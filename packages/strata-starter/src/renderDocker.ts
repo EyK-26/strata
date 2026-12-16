@@ -106,7 +106,7 @@ function renderDockerfile(): string {
 		'COPY . .',
 	);
 
-	lines.push('RUN mkdir -p storage && chown -R bun:bun /app', 'USER bun', 'EXPOSE 3000');
+	lines.push('RUN mkdir -p storage && chown bun:bun storage', 'USER bun', 'EXPOSE 3000');
 
 	lines.push(
 		'# Readiness: anonymous dependency/schema probe; use a separate process check for liveness.',
@@ -125,6 +125,11 @@ function renderDockerignore(): string {
 		'.env.*',
 		'!.env.example',
 		'coverage',
+		'storage',
+		'logs',
+		'tests',
+		'docker',
+		'.strata',
 		'docker-compose.yml',
 	];
 

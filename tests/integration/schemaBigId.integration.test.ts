@@ -28,11 +28,19 @@ for (const driver of ['pgsql'] as const) {
 
 			const table = quote(name);
 
+			const childName = `${name}_child`;
+
+			const childTable = quote(childName);
+
 			try {
 				await Schema.run(db, driver, (schema) => {
 					schema.create(name, (columns) => {
 						columns.bigId('order_id');
 						columns.string('label');
+					});
+					schema.create(childName, (columns) => {
+						columns.id();
+						columns.foreignId('order_id').references(name, 'order_id').cascadeOnDelete();
 					});
 				});
 				await db.unsafe(`INSERT INTO ${table} (label) VALUES ('first')`);
@@ -51,11 +59,20 @@ for (const driver of ['pgsql'] as const) {
 				);
 
 				expect(Number(rows[0]?.order_id)).toBe(2147483648);
+				const [linked] = await db.unsafe<{ order_id: string }>(
+					`INSERT INTO ${childTable} (order_id) VALUES (2147483648) RETURNING order_id::text`,
+				);
+
+				expect(linked?.order_id).toBe('2147483648');
+				await expect(
+					db.unsafe(`INSERT INTO ${childTable} (order_id) VALUES (2147483649)`),
+				).rejects.toThrow(/foreign key/);
 				await expect(
 					db.unsafe(`INSERT INTO ${table} (order_id,label) VALUES (2147483648,'duplicate')`),
 				).rejects.toThrow();
 			} finally {
 				try {
+					await db.unsafe(`DROP TABLE IF EXISTS ${childTable}`);
 					await db.unsafe(`DROP TABLE IF EXISTS ${table}`);
 				} finally {
 					await db.close?.();

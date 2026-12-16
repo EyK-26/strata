@@ -29,11 +29,6 @@ describe('CLI invocation in documentation and generators', () => {
 
 		for (const pattern of SOURCES) {
 			for await (const file of new Bun.Glob(pattern).scan({ cwd: ROOT })) {
-				// The upgrade guide names the old command to tell people to replace it.
-				if (file === 'docs/UPGRADING.md') {
-					continue;
-				}
-
 				if (UNSAFE_INVOCATION.test(await Bun.file(join(ROOT, file)).text())) {
 					offenders.push(file);
 				}

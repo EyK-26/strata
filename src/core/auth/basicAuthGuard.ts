@@ -146,7 +146,15 @@ class BasicAuthGuard implements AuthGuard {
 			return null;
 		}
 
-		const refusal = await this.options.credentialAdmission?.(request, credentials.username);
+		let refund: (() => Promise<void>) | undefined;
+
+		const refusal = await this.options.credentialAdmission?.(
+			request,
+			credentials.username,
+			(release) => {
+				refund = release;
+			},
+		);
 
 		if (refusal) {
 			throw new CredentialAdmissionError(refusal);
@@ -189,6 +197,8 @@ class BasicAuthGuard implements AuthGuard {
 					return null;
 				}
 			}
+
+			await refund?.();
 
 			return {
 				id: record.id,
@@ -251,6 +261,8 @@ class BasicAuthGuard implements AuthGuard {
 					return null;
 				}
 			}
+
+			await refund?.();
 
 			return user;
 		}

@@ -16,7 +16,7 @@ const migration: Migration = {
 
 			schema.create('api_token', (table) => {
 				table.id();
-				table.foreignId('user_id').constrained('users').cascadeOnDelete();
+				table.foreignId('user_id', 'integer').constrained('users').cascadeOnDelete();
 				table.string('name');
 				table.string('token_hash').unique();
 				table.timestamp('last_used_at').nullable();

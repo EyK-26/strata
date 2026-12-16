@@ -6,6 +6,14 @@ Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(regis
 
 Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can implement `handle(payload)` or accept a second argument for the execution context.
 
+For custom queue wiring, `createSystemQueueServices(invoke, options)` takes
+`jobContext`, `handoff`, a `systemJobs` allowlist, and `resolveTenant(id)`.
+`createQueueServices` takes the same tenant resolver option.
+`createQueueProvider(environment, { handoff, resolveTenant, operations })` takes
+a resolver that receives the selected database and tenant ID. With RLS, pass
+the operations invocation for privileged tenant lookup and recovery.
+Applications composed via `defineApp` get this wiring at boot.
+
 ## Dispatch and transactions
 
 Application queues snapshot the job payload and signed identity at dispatch. In an owned database transaction, `await queue.dispatch(job, payload)` registers publication for after commit. This applies to sync and Redis, including RLS requests. A released savepoint passes its registrations to the parent. Rolling back a savepoint or the outer transaction discards the corresponding work. Outside a transaction dispatch starts immediately.
@@ -14,13 +22,18 @@ Use `await queue.dispatch(job, payload, { immediate: true })` only when publicat
 
 Always await dispatch inside the transaction. A detached task that tries to defer work after its transaction or savepoint has finished receives a `PersistenceError` with code `DATABASE_TRANSACTION_FINISHED`. The queue does not publish that job.
 
-After a confirmed commit and connection release, the framework attempts each callback in registration order even if an earlier callback failed or the client disconnected. Callbacks and their nested work share a cooperative deadline of 30 seconds from the start of this phase, independent of the caller’s deadline and abort signal. Shutdown stops admitting callbacks for ordinary commands and jobs. Requests and executions configured to drain can continue until the shutdown deadline.
+After a confirmed commit and connection release, the framework attempts each callback in registration order even if an earlier callback failed or the client disconnected. Callbacks and their nested work share `POST_COMMIT_TIMEOUT_MS` from the start of this phase, with a default of 30 seconds. This cooperative deadline is independent of the caller’s deadline and abort signal. Shutdown stops admitting callbacks for ordinary commands and jobs. Requests and executions configured to drain can continue until the shutdown deadline.
 
 A failure reports `DATABASE_POST_COMMIT_FAILED` with `data: 'committed'`. Do not retry the business write. Inspect `error.failedObservers` for the one-based position and original cause of each failed callback in the final committed list. Registrations discarded by a savepoint rollback do not count. A batch uses its first position. A single failure retains its original `error.cause`. Multiple failures produce an `AggregateError` cause in the same order. Keep these causes private. HTTP logs include the failure count, up to 16 positions and recognized transport codes.
 
 A transport error can leave delivery uncertain. A process crash between commit and publication can lose work. For durable delivery, write a transactional outbox event alongside the business change and make its listener idempotent.
 
 For tenant jobs use [scoped database access](TENANCY.md#background-jobs). Use `runWorkspaceAction` to recheck workspace authority at execution.
+Signed tenant handoffs carry a tenant reference with `id`; workers resolve the
+full tenant for each attempt. A failed lookup reports `QUEUE_JOB_TENANT_UNRESOLVED`.
+Import `QueueJobTenantError` from `@getstrata/core` or
+`@getstrata/core/queue/jobTenantError` and inspect its `permanent` flag to
+distinguish an unusable tenant from a resolver failure subject to retry.
 
 ## Worker concurrency
 
@@ -34,7 +47,7 @@ A bounded `XAUTOCLAIM COUNT 1` scan retains its cursor across polls and recovers
 
 Streams workers renew ownership immediately before recording a terminal failure, including cancellation and deadline expiry. PostgreSQL enforces a unique `failed_job.delivery_key` derived from the stream, entry ID and logical job ID. If ownership changes during the SQL write, both writers converge on the first retained row. Replay creates a new entry, so it can fail independently even with the same logical job ID. This safeguard does not deduplicate handler side effects or survive deletion of the recovery row.
 
-Successful handling (or a successfully persisted terminal `failed_job` record) permits `XACK` and `XDEL` in the same Lua operation. A failed SQL recovery-record write leaves the entry pending. Messages that cannot be read or trusted are moved to a `:stream:invalid` stream before acknowledgement; a bad quarantine destination retains the source. A verified job this worker does not know is recorded as a failed job instead (see [Quarantine](#quarantine)). Monitor and review the quarantine; do not trim live stream entries. Acknowledged entries are deleted, so these Streams are work queues, not event-history feeds. Additional consumer groups are unsupported.
+Successful handling or a persisted terminal `failed_job` record permits `XACK` and `XDEL` in the same Lua operation. If SQL cannot record a terminal outcome, the entry stays pending until its fifth delivery. If that delivery also fails to record the outcome, the worker moves it to `:stream:invalid` while it still owns the lease. Redis counts deliveries per physical entry, including reclaims across worker restarts. Heartbeats preserve the count, and a scheduled retry starts a new entry. A bad quarantine destination retains the source. Monitor and review the quarantine and avoid trimming live stream entries. Acknowledged entries are deleted. Additional consumer groups are unsupported.
 
 Delivery is **at least once**. A process can complete an external effect and die before acknowledgement; handlers must make business effects idempotent. An optional second handler argument exposes the transport identity and cooperative ownership-loss signal:
 
@@ -53,11 +66,11 @@ class Deliver extends Job<{ businessId: string }> {
 
 `context.jobId` combines the queue namespace and a generated identity. Both inline and Streams producers use this format. Inline jobs need no Redis connection. The ID survives reclamation, automatic retries and manual replay. Ownership loss or forced close aborts the signal. Handlers must cooperate with cancellation. Graceful stop drains the admitted handler before closing.
 
-Redis persistence, replication/failover, memory, and eviction settings determine storage durability; configure queue Redis without eviction and alert on pending age, failed jobs, quarantine growth, and replication failures. Queue depth for Streams counts queued, **in-flight**, and scheduled retry entries; per-priority snapshots are atomic during transitions. Use a dedicated non-sharded Redis deployment; Redis Cluster is not qualified by this implementation's cross-key scripts. Streams retries persist the next attempt and its due time in a per-priority sorted set (`:stream:retries`), fenced against expired or replaced ownership, before acknowledging the current entry. Backoff remains linear (`backoffMs * nextAttempt`), but workers release ownership during that wait. Redis [server time](https://redis.io/docs/latest/commands/time/) sets the due time, so worker clock differences do not trigger early execution. Workers atomically promote at most 100 due retries per priority per poll, copying each envelope before removing its schedule. Promotion needs a running worker; downtime delays execution rather than resetting attempts. Job retry settings are read from the currently deployed handler on each attempt. Retry delays must be nonnegative safe-integer milliseconds, with room for the epoch timestamp; invalid values fail without acknowledging the source. The sync driver retains in-process retry behavior. Redis Streams is the only Redis queue transport.
+Redis persistence, replication/failover, memory, and eviction settings determine storage durability; configure queue Redis without eviction and alert on pending age, failed jobs, quarantine growth, and replication failures. Queue depth for Streams counts queued, **in-flight**, and scheduled retry entries; per-priority snapshots are atomic during transitions. Use a dedicated non-sharded Redis deployment; Redis Cluster is not qualified by this implementation's cross-key scripts. Streams retries persist the next attempt and its due time in a per-priority sorted set (`:stream:retries`), fenced against expired or replaced ownership, before acknowledging the current entry. Workers compute linear backoff from `backoffMs * nextAttempt`, and randomly select 75% to 100% of that delay, rounded down to whole milliseconds with a minimum of 1 ms when backoff is positive. A zero backoff remains immediate. Workers release ownership during the wait. Redis [server time](https://redis.io/docs/latest/commands/time/) sets the due time, so worker clock differences do not trigger early execution. Workers atomically promote at most 100 due retries per priority per poll, copying each envelope before removing its schedule. Promotion needs a running worker; downtime delays execution rather than resetting attempts. Job retry settings are read from the currently deployed handler on each attempt. Retry delays must be nonnegative safe-integer milliseconds, with room for the epoch timestamp; invalid values fail without acknowledging the source. Inline dispatch retries immediately inside the process. Redis Streams is the only Redis queue transport.
 
 Stop and drain older Streams workers before deploying this retry format: older workers ignore its logical identity and retry scheduling contract. New workers accept old producer envelopes. Do not revert workers while scheduled retries remain; older releases cannot promote them. Queue storage has no automatic expiry because it contains unfinished work; sorted-set entries are removed on promotion, leaving no separate payload metadata.
 
-A crash during handler execution still replays the admitted attempt. Terminal SQL failure recording and Redis acknowledgement remain separate: if SQL persistence fails, the pending entry is retained; a crash after SQL recording can create a duplicate recovery record. Delivery remains at least once. Manual SQL replay preserves identity when one was captured, as described below.
+A crash during handler execution still replays the admitted attempt. Terminal SQL recording and Redis acknowledgement remain separate. A crash between them can redeliver the attempt. The delivery key keeps repeated terminal writes for that stream entry in a single recovery row. Delivery remains at least once. Manual SQL replay preserves identity when one was captured, as described below.
 
 ## Total job deadlines
 
@@ -86,7 +99,9 @@ try {
 
 Admission reads Redis server time and persists one absolute `deadlineAtMs` in the envelope. The lifetime starts at that clock read, includes admission latency, queue waiting, every handler attempt, and retry backoff, and never resets after recovery. Retry schedules are capped at the deadline so a long backoff cannot postpone expiry processing. The optional `JobContext.deadlineAtMs` exposes the same timestamp to handlers.
 
-Before calling a handler, workers check Redis time: expired work is recorded as `Streams job deadline exceeded` in SQL failed-job storage and then acknowledged with ownership fencing. If SQL recording fails, the pending entry remains recoverable. Live deadlines abort the handler signal using bounded timers that recheck Redis time; clock-read failures abort processing without acknowledging the entry. The worker also checks the deadline after the handler exits, including if an event-loop stall delayed the timer. Expiry is processed by workers, so an outage can delay failure recording.
+After a job transaction commits, its registered post-commit callbacks get a separate cooperative deadline (`POST_COMMIT_TIMEOUT_MS`). They can continue after Streams lease loss, job cancellation or the job deadline. Pass the execution context signal to I/O and stop promptly when it aborts. The worker keeps awaiting admitted callbacks and their effects until they settle.
+
+Before calling a handler, workers check Redis time: expired work is recorded as `Streams job deadline exceeded` in SQL failed-job storage and then acknowledged with ownership fencing. Failed SQL recording follows the Streams delivery bound. Live deadlines abort the handler signal using bounded timers that recheck Redis time; clock-read failures abort processing without acknowledging the entry. The worker also checks the deadline after the handler exits, including if an event-loop stall delayed the timer. Expiry is processed by workers, so an outage can delay failure recording.
 
 Handlers must pass the signal to cancellable I/O and support replay. A deadline cannot undo an external side effect, interrupt blocking JavaScript, or terminate a handler that ignores its signal. Workers keep renewing ownership and wait for the handler to finish before recording deadline failure; they do not detach still-running work. Retrying a failed deadline job manually is a deliberate new execution with the same recorded identity and no inherited deadline.
 
@@ -107,7 +122,7 @@ const accepted = await queue.cancel(jobId);
 
 `cancel` accepts a returned UUID identity in this queue's current namespace. It returns `true` when Redis retains the request, including repeated requests; `false` means there is no control record (completed, not opted in, or unknown). A namespace/identity mismatch throws. The framework supplies transport control, not tenant/shopper authorization: applications must authorize cancellation before calling it. An accepted request does not certify that external effects stopped or were undone. If the reply is lost, repeat the call with the same ID.
 
-Each opted-in unfinished job has one Redis hash (`:stream:control:<uuid>`) recording active/cancelled state and, after retry admission, its latest retry envelope. There is no time-based expiry that could forget cancellation during a long wait. Requests wake a currently scheduled retry by setting its due score to zero; already-promoted retries are not copied again. Queued or reclaimed cancelled work is recorded as `Streams job cancelled` in SQL failed-job storage before acknowledgement. Failed SQL recording retains both the pending work and the request for recovery.
+Each opted-in unfinished job has one Redis hash (`:stream:control:<uuid>`) recording active/cancelled state and, after retry admission, its latest retry envelope. There is no time-based expiry that could forget cancellation during a long wait. Requests wake a currently scheduled retry by setting its due score to zero; already-promoted retries are not copied again. Queued or reclaimed cancelled work is recorded as `Streams job cancelled` in SQL failed-job storage before acknowledgement. Failed SQL recording retains pending work and its request until the Streams delivery bound. Quarantine removes the control hash when it removes the source entry.
 
 Running workers check cancellation during lease renewal and before terminal processing. Once observed, the handler signal aborts; the worker keeps renewing and waits for the handler to exit. Cancellation also fences deferred retry admission. Observation latency depends on visibility/renewal cadence and Redis availability, so this is cooperative cancellation rather than an immediate interrupt. A handler that completes before observing the request may already have performed its effect. Shutdown/ownership-loss aborts remain distinct from durable cancellation.
 
@@ -117,25 +132,24 @@ Ordinary `dispatch` and `enqueue` without cancellation allocate no control hashe
 
 ## Quarantine
 
-Both Redis workers make the same first decision about a stored message. A message they
-cannot run is set aside in quarantine with a reason, or recorded as a failed job:
+The Streams worker can quarantine an entry or record a failed job, depending on the reason.
 
 | Message                                                                                               | Outcome                                                      |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Not a queue envelope: malformed JSON, unknown fields, wrong field types                               | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
 | Handoff missing where required, tampered, from another key or audience, or present without a verifier | Quarantined, `QUEUE_HANDOFF_INVALID`                         |
 | Cancellable Streams job whose id cannot address its cancellation state                                | Quarantined, `QUEUE_CONTROL_INVALID`                         |
+| Terminal failure storage still unavailable on the fifth Streams delivery                              | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
 | Verified job this worker does not know                                                                | Failed job under its own name, `Unknown job "<name>".`       |
 | Tenant that cannot be resolved                                                                        | Failed job, after retries when the lookup failed temporarily |
 
-Quarantine holds messages that cannot be trusted or interpreted, so it is never replayed
-and never written to `failed_job`. A job this worker does not know is valid work for a
+Quarantine holds raw entries for review and deletion. The recovery CLI cannot replay these entries. A job this worker does not know is valid work for a
 release that knows it: deploy that release, then run `queue:retry <id>`.
 
-- `strata queue:quarantined [limit]` lists the newest messages of each priority (50 by
+- `bun strata queue:quarantined [limit]` lists the newest messages of each priority (50 by
   default, at most 1000) with an id, the reason, the time and a preview.
-- `strata queue:forget-quarantined <id>` deletes one message.
-- `strata queue:flush-quarantined` deletes every quarantined message and prints the count.
+- `bun strata queue:forget-quarantined <id>` deletes one message.
+- `bun strata queue:flush-quarantined --force` deletes every quarantined message and prints the count.
 
 The commands use `REDIS_URL`. Applications can call
 `createRedisQueueQuarantine({ redisUrl, keys })`. Each `<queue>:stream:invalid` entry
@@ -143,6 +157,10 @@ contains `sourceId`, `payload` and `reason`. Monitor the `quarantined` state in
 [queue metrics](RUNTIME-METRICS.md).
 
 ## Failed-job identity and replay
+
+Deploy the `failed_job` schema before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The generated `0009_failed_job_storage` migration ensures the unique delivery key and the `failed_at` listing index. Framework schema changes are shipped as new versioned starter migrations. Add the corresponding migration to an existing app’s migration directory and apply it with `bun strata migrate` before starting the updated workers. Rollback of `0009` preserves recovery identities.
+
+Run `bun strata queue:flush-failed --force` to delete every failed job.
 
 Recovery-row IDs (`FailedJobRecord.id`) are `number | string`: PostgreSQL SERIAL
 returns a number and BIGSERIAL returns lossless decimal text. Pass the returned ID
@@ -158,10 +176,24 @@ Direct callers of `FailedJobService.retry(id, callback)` receive `record.job_id`
 
 ## Operational observations
 
+Retry failures log at debug level and terminal failures log at error level. Both include `jobName`, `jobId`, the one-based `attempt` and `nextDelayMs`. Terminal attempts have a null delay. Queue failure logs omit payloads and handler exceptions.
+
+Workers warn when a Redis connection is lost and when polling resumes. Warnings are limited to one outage and recovery pair per 30 seconds. `connectionMetrics()` reports the worker-local outage count and current availability. The warning records include the cumulative `strata_queue_worker_redis_outages_total` counter for log-based monitoring. The HTTP metrics endpoint separately measures Redis availability through `strata_queue_collector_success`.
+
 See [runtime metrics](RUNTIME-METRICS.md) for opt-in bounded Redis queue snapshots and authenticated scrape wiring. Shared gauges, capped inflight samples, omitted unavailable values and stream-residence age have explicit semantics; they are not end-to-end delivery guarantees.
 
 ## Recovering failed outbox deliveries
 
 Run `bun strata outbox:failed` to inspect up to 50 failed deliveries. Supply a limit up to 100 to change the page size. The command displays identifiers, attempts, and an error code. Run `bun strata outbox:replay <event-id> <listener>` to schedule a specific failed listener again. Confirm the listener is safe to repeat before replaying it.
+
+Run `bun strata outbox:prune [retention-days] [limit]` periodically to delete
+completed events and their delivery rows. Each invocation deletes at most
+1,000 events by default. It keeps events for at least seven days after every
+delivery completes. Use positive whole numbers to configure retention up to
+36,500 days and a batch size up to 1,000. For RLS applications the command uses
+the operations connection, which needs DELETE on `strata_outbox_event`.
+Pending, processing and failed deliveries keep their event available. After an
+event is pruned, the same event ID can be published again. Set retention to
+cover the period during which a producer may retry publication.
 
 With tracing enabled, a Streams message or outbox event can carry the publishing trace identity across retries. The outbox migration includes a nullable `traceparent VARCHAR(55)` column on `strata_outbox_event`. Add that column in an application migration before starting these workers against an existing table.

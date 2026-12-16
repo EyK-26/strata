@@ -7,7 +7,7 @@ import {
 	Schedule,
 	SchedulerLeaseLostError,
 	type SchedulerLeaseStore,
-	type SchedulerRunError,
+	SchedulerRunError,
 } from '@getstrata/core/scheduler/schedule';
 
 import { SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
@@ -139,6 +139,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 	expect(causes).toHaveLength(4);
 	const names = (failure as SchedulerRunError).failedTasks;
 
+	expect(failure).toBeInstanceOf(SchedulerRunError);
 	expect(names).toEqual(['claim', 'handler', 'handler', 'completion']);
 	expect(Object.isFrozen(names)).toBe(true);
 	expect(Object.isFrozen(schedule.tasksList()[0])).toBe(true);

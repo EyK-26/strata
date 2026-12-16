@@ -8,12 +8,14 @@ import {
 import {
 	consumeRedisThrottle,
 	createRedisThrottleConsumer,
+	createRedisThrottleStore,
 	createThrottleMiddleware,
 	redisThrottleKey,
 } from '@getstrata/core/http/throttleMiddleware';
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
+import { assertCredentialReservations } from '../helpers/credentialReservationContract';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -21,6 +23,33 @@ const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 const describeRedis = redisUrl ? describe : describe.skip;
 
 describeRedis('atomic distributed throttles', () => {
+	test('Redis credential reservations refund only their original window', async () => {
+		const client = new RedisClient(redisUrl);
+
+		const namespace = `credential-reservation-${crypto.randomUUID()}`;
+
+		const store = createRedisThrottleStore({ redisUrl });
+
+		try {
+			await assertCredentialReservations(
+				store,
+				async (pairKey) => {
+					expect(await client.send('PEXPIREAT', [pairKey, '1'])).toBe(1);
+				},
+				namespace,
+			);
+		} finally {
+			const keys: string[] = await client.send('KEYS', [`${namespace}:*`]);
+
+			if (keys.length > 0) {
+				await client.send('DEL', keys);
+			}
+
+			store.dispose();
+			client.close();
+		}
+	});
+
 	test('three independent clients enforce one route bucket and retain a TTL', async () => {
 		const clients = [
 			new RedisClient(redisUrl),

@@ -6,8 +6,7 @@ import { defaultQueueKeys } from './redisQueueKeys';
 import { parseStreamEntry } from './redisStreamsProtocol';
 
 /**
- * Why a worker set a message aside instead of running it. Quarantine holds messages that
- * cannot be trusted or interpreted: they are kept for review and deletion, never replayed.
+ * Why a worker set a message aside. Quarantine holds messages for review and deletion.
  * A valid message for a job the worker does not know is recorded as a failed job instead,
  * so `queue:retry` can run it once that job is deployed.
  */
@@ -17,19 +16,23 @@ type QueueQuarantineReason =
 	/** The signature is missing where one is required, tampered or from another key. */
 	| 'QUEUE_HANDOFF_INVALID'
 	/** A cancellable Streams job whose cancellation state cannot be addressed. */
-	| 'QUEUE_CONTROL_INVALID';
+	| 'QUEUE_CONTROL_INVALID'
+	/** Terminal recovery storage remained unavailable through the delivery limit. */
+	| 'QUEUE_FAILURE_STORAGE_UNAVAILABLE';
 
 const QUEUE_QUARANTINE_REASONS: readonly QueueQuarantineReason[] = Object.freeze([
 	'QUEUE_ENVELOPE_INVALID',
 	'QUEUE_HANDOFF_INVALID',
 	'QUEUE_CONTROL_INVALID',
+	'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
 ]);
 
 /**
  * What a worker does with a message it has reserved: extend the reservation, acknowledge it,
  * or set the message aside. Setting it aside always names the reason.
  */
-type QueueReservationAction = 'renew' | 'ack' | { readonly quarantine: QueueQuarantineReason };
+type QueueReservationAction =
+	'renew' | 'ack' | { readonly quarantine: QueueQuarantineReason; readonly minDeliveries?: number };
 
 function isQueueQuarantineReason(value: unknown): value is QueueQuarantineReason {
 	return QUEUE_QUARANTINE_REASONS.some((reason) => reason === value);

@@ -1044,16 +1044,37 @@ for (const tenancy of ['rls'] as const) {
 					await admin.unsafe('UPDATE users SET password=$1 WHERE id=$2', [hash, id]);
 					expect(await login()).toMatchObject({ ok: true });
 
-					const issue = (userId: number) =>
-						invoke((ports) =>
-							workflows.issueSignedAuthMail(
-								ports,
-								services,
+					const issue = async (userId: number) => {
+						let delivery: Promise<void> | undefined;
+
+						await invoke((ports) =>
+							workflows.requestPasswordReset(
+								{ ...ports, established: { tenant: { id: userId === id ? 1 : 2 } } },
+								{
+									...services,
+									dispatchPasswordReset(
+										tenantId: number,
+										work: (ports: ExecutionPersistence) => Promise<void>,
+									) {
+										delivery = boot.invoke(
+											{
+												kind: 'command',
+												tenant: { id: tenantId },
+												actor: { kind: 'system', policy: 'fixture.password-delivery' },
+											},
+											work,
+											{ drainOnStop: true },
+										);
+									},
+								},
 								new Request('http://app.test/forgot-password'),
 								userId === id ? email : String(neighbor.get('email')),
 								'/reset-password',
 							),
 						);
+						expect(delivery).toBeDefined();
+						await delivery;
+					};
 
 					const reset = (request: Request) =>
 						invoke((ports) =>
@@ -1229,7 +1250,7 @@ test(
 			Object.assign(process.env, {
 				FEATURE_OAUTH: 'false',
 				JWT_SECRET: 'fixture-account-state-jwt-secret-at-least-32-characters',
-				LOGIN_RATE_LIMIT_PER_WINDOW: '4',
+				LOGIN_RATE_LIMIT_PER_WINDOW: '2',
 				MAIL_DRIVER: 'smtp',
 				MAIL_HOST: '127.0.0.1',
 				MAIL_PORT: String(port),
@@ -1245,6 +1266,10 @@ test(
 
 			const logs: string[] = [];
 
+			const delivered = Promise.withResolvers<void>();
+
+			let failuresObserved = 0;
+
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
 					migrate: false,
@@ -1255,6 +1280,13 @@ test(
 						sink: {
 							write(line: string) {
 								logs.push(line);
+
+								if (
+									line.includes('Password reset mail delivery failed') &&
+									++failuresObserved === 2
+								) {
+									delivered.resolve();
+								}
 							},
 						},
 					},
@@ -1296,6 +1328,11 @@ test(
 
 					expect(browser.status).toBe(302);
 					expect(browser.headers.get('location')).toBe('/forgot-password');
+
+					if (email === known) {
+						await delivered.promise;
+					}
+
 					expect(
 						await admin.unsafe(
 							"SELECT id FROM auth_one_time_tokens WHERE purpose='password_reset'",

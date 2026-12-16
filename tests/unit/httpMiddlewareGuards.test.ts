@@ -235,6 +235,32 @@ describe('requireAbilityMiddleware error paths', () => {
 });
 
 describe('requirePasswordConfirmMiddleware guests', () => {
+	test('uses the configured safe fallback after a non-GET request', async () => {
+		const options = {
+			...passwordConfirmOptionsFromEnvironment(process.env),
+			fallbackPath: '/account/mfa',
+		};
+
+		const response = await runWithAuthUser({ id: 1, role: 'member' }, () =>
+			createRequirePasswordConfirmMiddleware(options)(
+				new Request('http://example.test/account/mfa', { method: 'POST' }),
+				async () => new Response('must not run'),
+			),
+		);
+
+		expect(response.status).toBe(302);
+		expect(response.headers.get('location')).toBe('/confirm-password?redirect=%2Faccount%2Fmfa');
+
+		const unsafe = await runWithAuthUser({ id: 1, role: 'member' }, () =>
+			createRequirePasswordConfirmMiddleware({ ...options, fallbackPath: '//example.net' })(
+				new Request('http://example.test/account/mfa', { method: 'POST' }),
+				async () => new Response('must not run'),
+			),
+		);
+
+		expect(unsafe.headers.get('location')).toBe('/confirm-password?redirect=%2F');
+	});
+
 	test('redirects unauthenticated browser requests to the login page', async () => {
 		const response = await runWithAuthUser(null, () =>
 			createRequirePasswordConfirmMiddleware(passwordConfirmOptionsFromEnvironment(process.env))(

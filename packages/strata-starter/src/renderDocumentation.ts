@@ -100,9 +100,9 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (plan.decisions.pendingMfa) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/confirm-password` | Verify the current password and set an epoch-bound confirmation cookie. Requires verified session and CSRF. |',
-			'| `GET` | `/api/v1/auth/mfa` | Returns a fresh proposed `{ secret, otpauth }`; requires verified session. Does not enable MFA. |',
-			'| `POST` | `/api/v1/auth/mfa` | `{ secret, code }` enables MFA and returns `{ recoveryCodes }` once. Requires verified session, password confirmation and CSRF; revokes prior credentials. Login again with `mfa_code`. |',
+			'| `POST` | `/api/v1/auth/confirm-password` | Confirm the password for the verified session or API credential and keep the returned confirmation cookie. Cookie authentication requires CSRF. |',
+			'| `GET` | `/api/v1/auth/mfa` | For a verified account, returns a fresh proposed `{ secret, otpauth }`. |',
+			'| `POST` | `/api/v1/auth/mfa` | `{ secret, code }` enables MFA and returns `{ recoveryCodes }` once. Send the confirmation cookie with the same credential. Cookie authentication also requires CSRF. Enrollment revokes prior credentials. Login again with `mfa_code`. |',
 		);
 	}
 
@@ -346,7 +346,7 @@ selected stack, feature workflow and validation commands. Keep it current as the
 
 ## HTTP tests
 
-After installing dependencies and starting PostgreSQL, export \`TEST_DATABASE_URL\` (restricted runtime role), \`TEST_MIGRATION_DATABASE_URL\` (migration owner)${plan.decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL` (separate operations role)' : ''} for the same dedicated test database in your private shell environment. Use a different database from development and production. Keep the application keys private.
+After installing dependencies and starting PostgreSQL, export \`TEST_DATABASE_URL\` (restricted runtime role)${plan.decisions.rls ? ',' : ' and'} \`TEST_MIGRATION_DATABASE_URL\` (migration owner)${plan.decisions.rls ? ' and `TEST_OPERATIONS_DATABASE_URL` (separate operations role)' : ''} for the same dedicated test database in your private shell environment. Use a different database from development and production. Keep the application keys private.
 
 Migrate from the app root. The subshell overrides both runtime URL settings for this command only. \`TEST_MIGRATION_DATABASE_URL\` is a shell variable for this example, never required by the HTTP test.
 
@@ -548,8 +548,10 @@ Bun >=1.4.5 is required. The generated \`.bun-version\` and Docker stages pin Bu
 
 \`\`\`bash
 docker build -t ${projectName} .
-docker run --rm -p 3000:3000 --env-file .env.production ${projectName}
+docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${projectName}
 \`\`\`
+
+Choose a container stop timeout longer than the application’s \`SHUTDOWN_TIMEOUT_MS\` (default 30000 ms). The example allows 35 seconds. If you deploy the app or a worker with Compose, use \`stop_grace_period\` for the same budget.
 
 Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${projectName} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
 The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything else in the Production list below comes from your environment (the \`.env.production\` file above is one way).
@@ -560,7 +562,7 @@ The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything
 
 - Give production its own secrets, for example from \`openssl rand -base64 48\` (generate two independent 32-byte keys for \`KMS_ENCRYPTION_KEYRING\`; see the framework encryption rotation guide). The guard rejects the \`change-me\` placeholders in \`.env.example\`, published encryption/lookup keys, and signing secrets shorter than 32 characters.
 - Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` redacts signed links and does not deliver messages. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
-- Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected.
+- Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected. When TLS terminates at a reverse proxy, set \`CSRF_TARGET_ORIGIN\` to this public origin so browser form origins match the public site.
 - Set \`AUTH_DEV_HEADERS=false\`.
 - Routes declared with \`kernel.route(handler, { auth: "public-read" })\` follow \`FEATURE_PUBLIC_READS\`. The generated \`false\` default requires login; \`true\` permits anonymous reads. With tenancy enabled, production guests require an application-approved host resolver bound to \`CORE_PUBLIC_TENANCY_TOKEN\`; unknown hosts fail closed. Keep \`TENANT_DEV_HEADERS=false\` in production. See the framework TENANCY guide for proxy trust and rollout.
 - Add explicitly approved application headers with \`CORS_ADDITIONAL_ALLOWED_HEADERS=Idempotency-Key,X-Correlation-Id\`; this extends the defaults, validates header names and never reflects requested headers. OpenAPI metadata does not grant CORS access.

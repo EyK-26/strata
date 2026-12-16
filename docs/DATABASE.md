@@ -215,17 +215,21 @@ const sameCategory = await database
 ```
 
 Relationship `where()` accepts a plain predicate object, including inside
-`whereHas` callbacks. Pass `relation.where({ id: { in: ids } })`. Passing a
-callback to the relation's own `where()` throws. The relation copies the
-predicate when you add it, so later changes to `ids` leave the query unchanged.
+`whereHas` callbacks. Pass `relation.where({ id: { in: ids } })` with an array
+for either `in` or `notIn`. A callback or malformed membership operand throws
+when you compose the filter. Omit absent filter keys and use `null` for a null
+comparison. The relation copies the predicate when you add it, so later
+changes to `ids` leave the query unchanged.
 
 Use eager loading (`with`) for lists to avoid a query per row. `withCount` adds
 relation counts without loading the related rows. Other builders include
 `hasMany`, `hasOne`, `belongsToMany`, through and polymorphic relationships;
 [relationship reference](ORM-REFERENCE.md#relationship-methods) specifies their keys and pivot options.
 Class-reference relationships preserve the related subclass. Heterogeneous
-`morphTo` maps retain less specific typing. Eager child queries do not inherit a
-parent row lock. Relationships do not replace ownership checks or database RLS.
+`morphTo` maps retain less specific typing. Eager loads take the relation and
+parent key from a single snapshot when the query runs. Eager child queries do
+not inherit a parent row lock. Relationships do not replace ownership checks
+or database RLS.
 
 ## Transactions and tenancy
 
@@ -286,7 +290,11 @@ reset, not a production upgrade. Restore missing historical files before rollbac
 
 `defineMigration` executes the accumulated schema plan after its callback resolves.
 Raw `db.unsafe(...)` calls run immediately: use a later migration or explicit
-`Schema.run` before data changes that depend on newly created tables. The migration runner defaults to a transaction for each migration; use
+`Schema.run` before data changes that depend on newly created tables. The migration
+runner uses an advisory lock when it checks migration history and defaults to a
+transaction for each migration. A failed transactional migration rolls back its
+schema and history changes. Previous successful migrations stay applied.
+`migrate:status` also reports applied migrations whose source files are missing. Use
 `transactional: false` for operations that PostgreSQL requires outside transactions.
 The setting applies to rollback too.
 
@@ -299,6 +307,13 @@ Schema details worth deciding before migration:
 - Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
   data must prevent a rollback.
+- Default index names longer than PostgreSQL's 63-byte limit keep a prefix and
+  receive a stable hash suffix. Explicit index names should fit the limit.
+  If a migration already ran with a long default name, inspect `pg_indexes`
+  and add a forward migration to create any missing index or rename a truncated one.
+- `foreignId(name)` uses `BIGINT` for references to `bigId` keys. Use
+  `foreignId(name, 'integer')` for a 32-bit `id` key when the column should
+  remain `INTEGER`. PostgreSQL's native driver returns `BIGINT` values as text.
 
 For supported constraints and explicit engine selection, see the
 [schema reference](ORM-REFERENCE.md#schema-and-migrations).
@@ -316,10 +331,15 @@ repository’s `hooks.transformWrite` also applies to bulk writes.
 
 For `repository.upsert(values, conflictColumns, updateColumns?)`, omitting
 `updateColumns` updates all supplied non-conflict columns after transformation.
-An empty list keeps the existing row on conflict. For a nonempty list, Strata
-rejects the write before SQL if any listed column is missing or `undefined`
-after transformation. The list must also include every non-conflict column
-that `transformWrite` adds or changes.
+An empty list keeps the existing row on conflict. Strata checks column names
+against the table declaration and requires each update column to have a defined
+insert value after transformation. A nonempty update list must include every
+non-conflict column that `transformWrite` adds or changes, unless the caller
+explicitly declares a supplied, independent column in the fourth argument.
+For example, `repository.upsert(values, ['id'], ['name'], { insertOnlyColumns: ['email'] })`
+allows a hook to normalize the supplied email for insertion while updating only
+the name on conflict. Declare a column insert-only only if its stored value can
+remain valid when any listed update column changes.
 
 For example, if the hook derives `email_digest` from `email`, leave the digest
 out of the input and pass `['email', 'email_digest']` as the update list. Strata

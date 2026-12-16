@@ -14,7 +14,7 @@ import {
 	type AuthOutcome,
 	authUserFromOutcome,
 } from '@getstrata/core/auth/guard';
-import { isSessionInvalidated } from '@getstrata/core/auth/sessionCookie';
+import { isSessionInvalidated, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { UnauthorizedError } from '@getstrata/core/errors/http';
@@ -260,37 +260,45 @@ export class CookieSessionStore {
 		}
 	}
 
+	private browserCookieName(): string {
+		return sessionBrowserCookieName(this.cookieName, this.config.production);
+	}
+
 	cookieHeader(_user: SessionUser, sessionId: string): string {
 		const payload = `${sessionId}.${this.sign(sessionId)}`;
 
 		return this.withSecureFlag(
-			`${this.cookieName}=${payload}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${this.maxAgeSeconds}`,
+			`${this.browserCookieName()}=${payload}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${this.maxAgeSeconds}`,
 		);
 	}
 
 	clearCookieHeader(): string {
-		return this.withSecureFlag(`${this.cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+		return this.withSecureFlag(
+			`${this.browserCookieName()}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+		);
 	}
 
 	hasCredential(request: Request): boolean {
 		// Check presence before decoding/signature validation: malformed supplied cookies
 		// are invalid credentials, never an excuse to try a weaker guard.
 		return (
-			readRequestCookie(request, this.cookieName) !== null ||
+			readRequestCookie(request, this.browserCookieName()) !== null ||
 			(request.headers
 				.get('cookie')
 				?.split(';')
 				.some((part) => {
 					const separator = part.indexOf('=');
 
-					return (separator === -1 ? part : part.slice(0, separator)).trim() === this.cookieName;
+					return (
+						(separator === -1 ? part : part.slice(0, separator)).trim() === this.browserCookieName()
+					);
 				}) ??
 				false)
 		);
 	}
 
 	sessionIdFromRequest(request: Request): string | null {
-		const cookie = readRequestCookie(request, this.cookieName);
+		const cookie = readRequestCookie(request, this.browserCookieName());
 
 		const raw = cookie ?? null;
 

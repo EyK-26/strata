@@ -51,6 +51,7 @@ async function withOutboxApplication(
 function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 	outboxFailedCommand: StrataCommand;
 	outboxReplayCommand: StrataCommand;
+	outboxPruneCommand: StrataCommand;
 } {
 	return {
 		async outboxFailedCommand(...args) {
@@ -100,6 +101,20 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 				}
 
 				console.log(`Requeued ${eventId} for ${listenerName}.`);
+			});
+		},
+
+		async outboxPruneCommand(...args) {
+			if (args.length > 2 || args.some((arg) => !/^[1-9]\d*$/.test(arg))) {
+				throw new Error('Usage: outbox:prune [retention-days] [limit]');
+			}
+
+			const [retentionDays, limit] = args.map(Number);
+
+			await withOutboxApplication(boot, async (operations) => {
+				const count = await operations.pruneCompleted(retentionDays, limit);
+
+				console.log(`Pruned ${count} completed outbox event(s).`);
 			});
 		},
 	};

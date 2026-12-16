@@ -5,6 +5,7 @@ import {
 	CORE_MAIL_TOKEN,
 	defaultSmtpTransport,
 	resolveSmtpConfig,
+	transportErrorCodes,
 } from '@getstrata/core/mail/mailer';
 import { createApplication } from '@getstrata/core/runtime/application';
 import type { Socket, TLSOptions } from 'bun';
@@ -22,6 +23,9 @@ type Mode =
 	| 'accepted-close'
 	| 'accepted-quit-stall'
 	| 'reject'
+	| 'reject-temporary'
+	| 'reject-auth'
+	| 'unexpected-reply'
 	| 'oversized'
 	| 'unicode-oversized'
 	| 'malformed';
@@ -124,7 +128,11 @@ function fixture(mode: Mode, tls?: TLSOptions) {
 							return;
 						}
 
-						socket.write('250-fixture\r\n250 AUTH LOGIN\r\n');
+						socket.write(
+							mode === 'unexpected-reply'
+								? '220 unexpected\r\n'
+								: '250-fixture\r\n250 AUTH LOGIN\r\n',
+						);
 					} else if (line === 'AUTH LOGIN') {
 						socket.data.auth = 1;
 						socket.write('334 username\r\n');
@@ -133,13 +141,22 @@ function fixture(mode: Mode, tls?: TLSOptions) {
 						socket.write('334 password\r\n');
 					} else if (socket.data.auth === 2) {
 						socket.data.auth = 0;
-						socket.write('235 authenticated\r\n');
+						socket.write(
+							mode === 'reject-auth'
+								? '535 synthetic-secret-is-not-for-logs\r\n'
+								: '235 authenticated\r\n',
+						);
 					} else if (line.startsWith('MAIL FROM:')) {
 						socket.write('250 sender\r\n');
 					} else if (line.startsWith('RCPT TO:')) {
-						socket.write(
-							mode === 'reject' ? '550 synthetic-secret-is-not-for-logs\r\n' : '250 recipient\r\n',
-						);
+						const reply =
+							mode === 'reject'
+								? '550 synthetic-secret-is-not-for-logs'
+								: mode === 'reject-temporary'
+									? '450 synthetic-secret-is-not-for-logs'
+									: '250 recipient';
+
+						socket.write(`${reply}\r\n`);
 					} else if (line === 'DATA') {
 						socket.data.data = true;
 						socket.write('354 proceed\r\n');
@@ -240,6 +257,7 @@ for (const mode of ['silent-greeting', 'silent-data'] as const) {
 			);
 
 			expect(error.name).toBe('TimeoutError');
+			expect(transportErrorCodes(error)).toEqual(['SMTP_TIMEOUT']);
 			await closed(server.sockets);
 		} finally {
 			server.close();
@@ -285,7 +303,14 @@ for (const mode of ['accepted-close', 'accepted-quit-stall'] as const) {
 	});
 }
 
-for (const mode of ['reject', 'oversized', 'unicode-oversized', 'malformed'] as const) {
+for (const mode of [
+	'reject',
+	'reject-temporary',
+	'unexpected-reply',
+	'oversized',
+	'unicode-oversized',
+	'malformed',
+] as const) {
 	test(`native SMTP ${mode} rejects with bounded sanitized protocol errors`, async () => {
 		const server = fixture(mode);
 
@@ -295,6 +320,13 @@ for (const mode of ['reject', 'oversized', 'unicode-oversized', 'malformed'] as 
 			expect(error).toBeInstanceOf(Error);
 			expect(error.message).not.toContain('synthetic-secret');
 			expect(error.name).not.toBe('TimeoutError');
+			expect(transportErrorCodes(error)).toEqual(
+				mode === 'reject'
+					? ['SMTP_REPLY_5XX']
+					: mode === 'reject-temporary'
+						? ['SMTP_REPLY_4XX']
+						: [],
+			);
 			await closed(server.sockets);
 		} finally {
 			server.close();
@@ -334,13 +366,19 @@ test('secure SMTP uses verified implicit TLS and refuses plaintext/untrusted pee
 		secure = fixture('normal', { key: certificate.key, cert: certificate.cert });
 		await defaultSmtpTransport({ ...secure.config, tls: { ca: certificate.cert } }, message);
 		expect(secure.messages).toHaveLength(1);
-		await expect(defaultSmtpTransport(secure.config, message)).rejects.toThrow();
-		await expect(
-			defaultSmtpTransport(
-				{ ...secure.config, tls: { ca: certificate.cert, serverName: 'wrong.example.test' } },
-				message,
-			),
-		).rejects.toThrow();
+		const untrusted = await defaultSmtpTransport(secure.config, message).catch(
+			(error: unknown) => error,
+		);
+
+		expect(untrusted).toBeInstanceOf(Error);
+		expect(transportErrorCodes(untrusted)).toEqual(['SMTP_TLS_VERIFICATION_FAILED']);
+		const mismatch = await defaultSmtpTransport(
+			{ ...secure.config, tls: { ca: certificate.cert, serverName: 'wrong.example.test' } },
+			message,
+		).catch((error: unknown) => error);
+
+		expect(mismatch).toBeInstanceOf(Error);
+		expect(transportErrorCodes(mismatch)).toEqual(['SMTP_TLS_VERIFICATION_FAILED']);
 		await expect(
 			defaultSmtpTransport({ ...plain.config, secure: true, allowInsecureLocal: false }, message),
 		).rejects.toThrow();
@@ -352,6 +390,32 @@ test('secure SMTP uses verified implicit TLS and refuses plaintext/untrusted pee
 		await certificate.close();
 	}
 }, 15000);
+
+test('native SMTP 535 logs a permanent reply code without the server text', async () => {
+	const certificate = await createSmtpCertificate();
+
+	const server = fixture('reject-auth', { key: certificate.key, cert: certificate.cert });
+
+	try {
+		const error = await defaultSmtpTransport(
+			{
+				...server.config,
+				username: 'mail-user',
+				password: 'mail-password',
+				tls: { ca: certificate.cert },
+			},
+			message,
+		).catch((failure: unknown) => failure);
+
+		expect(error).toBeInstanceOf(Error);
+		expect(error).toHaveProperty('message', 'Unexpected SMTP response code: 535');
+		expect(transportErrorCodes(error)).toEqual(['SMTP_REPLY_5XX']);
+		await closed(server.sockets);
+	} finally {
+		server.close();
+		await certificate.close();
+	}
+});
 
 test('native SMTP DATA cannot terminate early or inject commands from text/HTML', async () => {
 	const server = fixture('normal');

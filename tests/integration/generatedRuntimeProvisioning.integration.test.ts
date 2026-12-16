@@ -362,8 +362,7 @@ try {
 							new Response(child.stderr).text(),
 						]);
 
-						// The probe runs one process with the array cache and sync queue, so production
-						// names exactly those two drivers; anything else on stderr is a failure.
+						// The probe uses an array cache, sync queue and default local storage.
 						expect({
 							exit,
 							stderr: stderr
@@ -372,7 +371,11 @@ try {
 								.map((line) => line.split(':', 1)[0]),
 						}).toEqual({
 							exit: 0,
-							stderr: ['[production] CACHE_DRIVER is array', '[production] QUEUE_DRIVER is sync'],
+							stderr: [
+								'[production] CACHE_DRIVER is array',
+								'[production] QUEUE_DRIVER is sync',
+								'[production] STORAGE_DRIVER is local',
+							],
 						});
 
 						if (denied) {

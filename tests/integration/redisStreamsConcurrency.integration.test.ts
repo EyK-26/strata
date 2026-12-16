@@ -30,10 +30,10 @@ function latch() {
 	return { promise, release };
 }
 
-async function until(predicate: () => boolean): Promise<void> {
+async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
 	const deadline = performance.now() + 5000;
 
-	while (!predicate()) {
+	while (!(await predicate())) {
 		if (performance.now() > deadline) {
 			throw new Error('Queue concurrency condition did not settle.');
 		}
@@ -348,6 +348,8 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
 			const signals: AbortSignal[] = [];
 
+			const stream = streamQueueKey(key);
+
 			registry.register(
 				'bounded',
 				() =>
@@ -364,8 +366,8 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 						}
 					})(),
 			);
-			await add({});
-			await add({});
+			const ids = [String(await add({})), String(await add({}))];
+
 			const run = worker.run();
 
 			try {
@@ -373,20 +375,13 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				worker.close();
 				await run;
 				expect(signals.every((signal) => signal.aborted)).toBe(true);
-				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(2);
-				let recovered = 0;
+				expect(Number(await client.send('XLEN', [stream]))).toBe(2);
+				const recovered: string[] = [];
 
 				const recoveryRegistry = new JobRegistry();
 
-				recoveryRegistry.register(
-					'bounded',
-					() =>
-						new (class extends Job {
-							async handle() {
-								recovered++;
-							}
-						})(),
-				);
+				const recoveryVisibilityMs = 30;
+
 				const recovery = new RedisStreamsWorker(
 					redisUrl,
 					persistence.services,
@@ -394,16 +389,69 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 					0,
 					[key],
 					{ maxAttempts: 1, backoffMs: 0 },
-					30,
+					recoveryVisibilityMs,
 					2,
 				);
 
 				try {
-					await Bun.sleep(40);
+					const connection = Object.getOwnPropertyDescriptor(recovery, 'client')?.value;
+
+					const owner = Object.getOwnPropertyDescriptor(recovery, 'owner')?.value;
+
+					if (!(connection instanceof RedisClient) || typeof owner !== 'string') {
+						throw new Error('Expected a native recovery connection and consumer');
+					}
+
+					const refreshOwnedLease = `
+local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
+if #pending == 0 or pending[1][2] ~= ARGV[3] then return {} end
+return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
+`;
+
+					recoveryRegistry.register(
+						'bounded',
+						() =>
+							new (class extends Job {
+								async handle(_payload: object, context?: JobContext) {
+									const id = context?.jobId.slice(stream.length + 1);
+
+									if (!id) {
+										throw new Error('Expected a claimed Streams entry');
+									}
+
+									// Refresh on the same connection at the end of the fixture handler
+									// so its 30 ms lease does not depend on host scheduling during admission.
+									const refreshed = await connection.send('EVAL', [
+										refreshOwnedLease,
+										'1',
+										stream,
+										STREAM_GROUP,
+										id,
+										owner,
+									]);
+
+									expect(refreshed).toEqual([id]);
+									recovered.push(id);
+								}
+							})(),
+					);
+					await until(async () => {
+						const pending = await client.send('XPENDING', [stream, STREAM_GROUP, '-', '+', '2']);
+
+						return (
+							Array.isArray(pending) &&
+							pending.length === 2 &&
+							pending.every(
+								(entry, index) =>
+									entry[0] === ids[index] && Number(entry[2]) >= recoveryVisibilityMs,
+							)
+						);
+					});
 					await expect(recovery.processNext()).resolves.toBe(true);
 					await expect(recovery.processNext()).resolves.toBe(true);
-					expect(recovered).toBe(2);
-					expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+					expect(recovered).toEqual(ids);
+					expect(Number(await client.send('XLEN', [stream]))).toBe(0);
+					expect(await persistence.services.listRecent()).toEqual([]);
 				} finally {
 					recovery.close();
 				}

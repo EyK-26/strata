@@ -35,17 +35,23 @@ function renderAuthProvider(plan: StarterFeaturePlan): string {
 	const d = plan.decisions;
 
 	if (d.users) {
-		return `import { createAccountServices, type AccountServicesOptions } from "@getstrata/bootstrap/auth/accounts";
+		return `import { createAccountServices } from "@getstrata/bootstrap/auth/accounts";
+import type { ApplicationAuthOptions } from "@getstrata/bootstrap/application";
 import { createServiceToken } from "@getstrata/core/contracts/token";
 import authConfig${d.tenantUsers ? ', { workspaceGrants }' : ''} from "../config/auth.ts";
 import { accounts } from "./authDirectory.ts";
 ${d.pendingMfa ? 'import { createPendingMfaHelpers } from "./pendingMfa.ts";' : ''}
 
-export function createStarterAuthServices(options: AccountServicesOptions) {
-  const services = createAccountServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''} }, accounts);
+export function createStarterAuthServices(options: ApplicationAuthOptions) {
+  if (typeof options.dispatchPasswordReset !== "function") {
+    throw new TypeError("Account services require password reset dispatch.");
+  }
+
+  const services = createAccountServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''}${d.htmlAuth && d.mfa ? ' passwordConfirmFallbackPath: "/account/mfa",' : ''} }, accounts);
 
   return Object.freeze({
-    ...services,${d.serverViews ? '\n    flash: services.flash!,' : ''}${d.tenantUsers ? '\n    workspace: services.workspace!,' : ''}${d.pendingMfa ? '\n    pendingMfa: createPendingMfaHelpers({secret: options.sessionSecret!, production: options.production}),' : ''}
+    ...services,
+    dispatchPasswordReset: options.dispatchPasswordReset,${d.serverViews ? '\n    flash: services.flash!,' : ''}${d.tenantUsers ? '\n    workspace: services.workspace!,' : ''}${d.pendingMfa ? '\n    pendingMfa: createPendingMfaHelpers({secret: options.sessionSecret!, production: options.production}),' : ''}
   });
 }
 

@@ -30,6 +30,9 @@ const HMAC_SECRETS = [
 	'CSRF_SECRET',
 ] as const;
 
+/** Bearer tokens must have the same minimum strength as signing secrets. */
+const BEARER_SECRETS = ['METRICS_TOKEN'] as const;
+
 /** Example encryption keys published in framework and generator sources (hex). */
 const PUBLISHED_ENCRYPTION_KEYS = new Set([
 	'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -134,7 +137,7 @@ function assertSessionSecret(env: Record<string, string | undefined>): void {
 
 /** Each HMAC key that is set must be long enough to resist offline guessing. */
 function assertSecretLengths(env: Record<string, string | undefined>): void {
-	const weak = HMAC_SECRETS.filter((name) => {
+	const weak = [...HMAC_SECRETS, ...BEARER_SECRETS].filter((name) => {
 		const value = env[name]?.trim() ?? '';
 
 		return value !== '' && value.length < MIN_SECRET_LENGTH;
@@ -224,6 +227,12 @@ function warnSingleProcessDrivers(env: Record<string, string | undefined>): void
 			`[production] QUEUE_DRIVER is ${queue}: jobs run in the process that dispatches them and are lost when it stops. Use QUEUE_DRIVER=redis for background work.`,
 		);
 	}
+
+	if ((env.STORAGE_DRIVER?.trim() || 'local') === 'local') {
+		console.warn(
+			'[production] STORAGE_DRIVER is local: uploads need persistent storage to survive container replacement. Each replica has its own files unless they share a volume. Set STORAGE_DRIVER=s3 for shared object storage.',
+		);
+	}
 }
 
 function assertPublishedTestTokensRotated(env: Record<string, string | undefined>): void {
@@ -269,6 +278,12 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 		) {
 			throw new Error(
 				'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
+			);
+		}
+
+		if (scimToken && scimToken.length < MIN_SECRET_LENGTH) {
+			throw new Error(
+				`Production startup blocked: SCIM_BEARER_TOKEN must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
 			);
 		}
 	}
@@ -421,30 +436,19 @@ async function assertRlsLiveDatabaseRole(
 	assertRlsUsesAppDatabaseRole(env);
 	const expected = postgresUrlUsername(runtime.raw);
 
-	let role: LivePostgresRole;
+	let role: LivePostgresRole | null;
 
 	try {
 		const inspected = await inspect();
 
-		if (!inspected) {
-			throw new TypeError('Missing live PostgreSQL role.');
-		}
-
-		const { rolname, rolsuper, rolbypassrls, owns_rls_tables, has_privileged_membership } =
-			inspected;
-
-		if (
-			typeof rolname !== 'string' ||
-			!rolname.trim() ||
-			typeof rolsuper !== 'boolean' ||
-			typeof rolbypassrls !== 'boolean' ||
-			typeof owns_rls_tables !== 'boolean' ||
-			typeof has_privileged_membership !== 'boolean'
-		) {
-			throw new TypeError('Malformed live PostgreSQL role.');
-		}
-
-		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables, has_privileged_membership };
+		// Snapshot the inspected properties before validating the identity.
+		role = inspected && {
+			rolname: inspected.rolname,
+			rolsuper: inspected.rolsuper,
+			rolbypassrls: inspected.rolbypassrls,
+			owns_rls_tables: inspected.owns_rls_tables,
+			has_privileged_membership: inspected.has_privileged_membership,
+		};
 	} catch {
 		throw new Error(
 			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +

@@ -104,7 +104,9 @@ describe('shared credential admission', () => {
 		for (const name of ['loginWithCookie', 'loginWithToken', 'loginWithJwt']) {
 			const action = auth.split(`${name}: BusinessRouteHandler =`)[1]?.split(/^ {2}\w+:/m)[0];
 
-			expect(action).toMatch(/credentialAdmission\(request, email\)[\s\S]*runWithLoginUser\(/);
+			expect(action).toMatch(
+				/reserveCredential\(authServices, request, email\)[\s\S]*runWithLoginUser\(/,
+			);
 		}
 	});
 
@@ -117,7 +119,7 @@ describe('shared credential admission', () => {
 		for (const name of ['loginWithToken', 'loginWithJwt', 'loginWithCookie']) {
 			const action = rendered.split(`'${name}'`)[1]?.split('return runWithLoginUser')[0];
 
-			expect(action).toContain('credentialAdmission(request, email)');
+			expect(action).toContain('reserveCredential(authServices, request, email)');
 			expect(action).toContain('if (refused)');
 		}
 	});

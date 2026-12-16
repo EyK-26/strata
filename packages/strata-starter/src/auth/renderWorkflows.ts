@@ -13,7 +13,7 @@ export function renderAuthHelpers({
 	'plan' | 'cookie' | 'htmlAuth' | 'mfa' | 'verify' | 'tenantCreateField' | 'samlTenantCreateField'
 >) {
 	const helpers = `
-function withAuthDatabase(ports: BusinessRequestPorts, database: SelectedSession): BusinessRequestPorts {
+function withAuthDatabase<Ports extends AccountPersistence>(ports: Ports, database: SelectedSession): Ports {
   return { ...ports, database };
 }
 
@@ -25,7 +25,7 @@ function runWithLockedAccount<T>(ports: BusinessRequestPorts, id: number, work: 
   return runWithLockedAuthUser(ports, id, (record, child) => work(record, withAuthDatabase(ports, child.database)));
 }
 
-function authTimestamp(ports: BusinessRequestPorts, value = new Date()): string {
+function authTimestamp(ports: AccountPersistence, value = new Date()): string {
   return ports.database.dialect.timestampValue(value);
 }
 
@@ -38,7 +38,7 @@ async function deferAuthEffect(ports: BusinessRequestPorts, work: () => void | P
 }
 
 ${
-	!plan.decisions.tenantTable
+	!plan.decisions.schemaTenants
 		? ''
 		: `function establishedTenantId(ports: BusinessRequestPorts): number {
   const id = ports.established.tenant?.id;
@@ -53,6 +53,16 @@ ${
 }
 function recordAuthRefusal(services: StarterAuthServices, refusal: Response, mechanism: "password" | "mfa") {
   services.events.record("login", refusal.status === 429 ? "rate-limited" : "unavailable", mechanism);
+}
+
+async function reserveCredential(services: StarterAuthServices, request: Request, account: string | null | undefined) {
+  let refund: () => Promise<void> = async () => {};
+
+  const refused = await services.credentialAdmission(request, account, release => {
+    refund = release;
+  });
+
+  return { refused, refund };
 }
 
 function recordAuthSuccess(
@@ -80,11 +90,11 @@ function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, passwor
   }, password);
 }
 
-async function runAuthWrite<T>(ports: BusinessRequestPorts, identifier: string | number, callback: (ports: BusinessRequestPorts) => Promise<T>): Promise<T> {
+async function runAuthWrite<Ports extends AccountPersistence, T>(ports: Ports, identifier: string | number, callback: (ports: Ports) => Promise<T>): Promise<T> {
   return withAuthIdentifier(ports, identifier, database => callback(withAuthDatabase(ports, database)));
 }
 
-async function prepareSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, to: string, subject: string, path: string, purpose: string, userId: number, extra: Record<string, string> = {}) {
+async function prepareSignedAuthMail(ports: AccountPersistence, services: StarterAuthServices, to: string, subject: string, path: string, purpose: string, userId: number, extra: Record<string, string> = {}) {
   return prepareAccountMail(ports, { to, subject, path, purpose, userId, extra: purpose === AUTH_ONE_TIME_PURPOSES.emailVerify ? { ...extra, address: hashOneTimeToken(to, services.config.tokenPepper) } : extra }, {
     issue: () => generateOneTimeToken(services.config.tokenPepper),
     store: (ports, token) => runAuthWrite(ports, token.userId, async (ports) => {
@@ -95,19 +105,43 @@ async function prepareSignedAuthMail(ports: BusinessRequestPorts, services: Star
   });
 }
 
-function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, target: string | { id: string | number; authVersion?: number }, path: string) {
+async function requestPasswordReset(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, email: string, path: string) {
+  const refusal = await services.credentialAdmission(request, email, undefined, "recovery-request");
+
+  if (refusal) {
+    return refusal;
+  }
+
+  services.dispatchPasswordReset(ports.established.tenant.id, async persistence => {
+    const candidate = await createStarterAuthDirectory(persistence).findByEmail(email);
+
+    if (!candidate) {
+      return;
+    }
+
+    const message = await runWithLockedAuthUser(persistence, candidate.id, (account, child) =>
+      account?.is_active && account.email === email
+        ? prepareSignedAuthMail(child, services, email, "Reset your password", path, AUTH_ONE_TIME_PURPOSES.passwordReset, account.id, { email })
+        : Promise.resolve(undefined)
+    );
+
+    if (message) {
+      await deliverPasswordResetMail(services.mail, message);
+    }
+  });
+
+  return undefined;
+}
+
+function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, target: { id: string | number; authVersion?: number }, path: string) {
   return requestAccountMail<BusinessRequestPorts>(request, target, {
     admit: services.credentialAdmission,
     lookup: email => createStarterAuthDirectory(ports).findByEmail(email),
     lock: (id, work) => runWithLockedAccount(ports, id, work),
-    issue: async (child, id, email, verification) => {
-      const message = verification
-        ? await prepareSignedAuthMail(child, services, email, "Verify your email", path, AUTH_ONE_TIME_PURPOSES.emailVerify, id, { id: String(id) })
-        : await prepareSignedAuthMail(child, services, email, "Reset your password", path, AUTH_ONE_TIME_PURPOSES.passwordReset, id, { email });
+    issue: async (child, id, email) => {
+      const message = await prepareSignedAuthMail(child, services, email, "Verify your email", path, AUTH_ONE_TIME_PURPOSES.emailVerify, id, { id: String(id) });
 
-      await deferAuthEffect(child, () =>
-        verification ? services.mail.send(message) : deliverPasswordResetMail(services.mail, message),
-      );
+      await deferAuthEffect(child, () => services.mail.send(message));
     },
   });
 }
@@ -115,7 +149,7 @@ function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthS
 async function createRegistration(ports: BusinessRequestPorts, ${verify ? 'services' : '_services'}: StarterAuthServices, credentials: { name: string; email: string; password: string }${verify ? ', verificationPath: string' : ''}) {
   const { email } = credentials;
 
-  return registerAccount(ports, email, {
+  return registerAccount<BusinessRequestPorts, ${verify ? 'Awaited<ReturnType<typeof prepareSignedAuthMail>>' : 'void'}>(ports, email, {
     write: runAuthWrite, transaction: runAuthTransaction,
     create: async (ports) => {
       ${verify ? 'const created = ' : ''}await ports.database.model(User).create({
@@ -279,6 +313,16 @@ ${
 function redirectTo(path: string, status = 302): Response {
   return new Response(null, { status, headers: { location: path } });
 }
+
+async function signInBrowser(request: Request, ports: BusinessRequestPorts, services: StarterAuthServices, record: StarterAuthUserRecord) {
+  const location = readIntendedUrl(request, services.intendedUrl) ?? "/";
+
+  const signed = await services.session(ports).signInRedirect(sessionUser(record), location, 302, { request });
+
+  signed.headers.append("set-cookie", clearIntendedUrlCookie(services.intendedUrl));
+
+  return signed;
+}
 `
 		: ''
 }
@@ -351,9 +395,7 @@ async function completeBrowserSsoLogin(
 
   `
 			: ''
-	}  const auth = services.session(ports);
-
-  const signed = await auth.signInRedirect(sessionUser(record), "/", 302, { request });
+	}  const signed = await signInBrowser(request, ports, services, record);
 
   recordAuthSuccess(ports, services, "login", mechanism);
 

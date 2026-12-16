@@ -125,6 +125,24 @@ function buildUpsertQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 	conflictColumns: readonly string[],
 	updateColumns?: readonly string[],
 ): { text: string; params: unknown[] } {
+	const declared = new Set<string>(table.columns);
+
+	for (const column of conflictColumns) {
+		if (!declared.has(column)) {
+			throw new TypeError(
+				`Upsert conflictColumns includes undeclared column ${column} on ${table.name}.`,
+			);
+		}
+	}
+
+	for (const column of updateColumns ?? []) {
+		if (!declared.has(column)) {
+			throw new TypeError(
+				`Upsert updateColumns includes undeclared column ${column} on ${table.name}.`,
+			);
+		}
+	}
+
 	const entries = getDefinedColumnEntries(table, values);
 
 	if (entries.length === 0) {

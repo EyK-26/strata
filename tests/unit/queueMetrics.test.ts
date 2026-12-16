@@ -45,7 +45,7 @@ describe('collectQueueMetrics', () => {
 		process.env.QUEUE_DRIVER = 'sync';
 
 		try {
-			const metrics = await collectQueueMetrics({ listRecent: async () => [] });
+			const metrics = await collectQueueMetrics({ countForMetrics: async () => 0 });
 
 			expect(metrics.driver).toBe('sync');
 			expect(metrics.pending).toEqual({

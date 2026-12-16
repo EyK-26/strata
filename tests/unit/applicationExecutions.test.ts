@@ -264,10 +264,12 @@ test('envelope metadata is copied frozen and absent optional fields never inheri
 		assert.equal(Object.isFrozen(context.tenant), true);
 		assert.equal(context.externalId, 'caller');
 		await app.run({ kind: 'request', actor: undefined, tenant: undefined }, (scope) => {
-			for (const key of ['actor', 'tenant', 'externalId', 'deadlineAtMs']) {
+			for (const key of ['actor', 'tenant', 'externalId']) {
 				assert.equal(Object.hasOwn(scope.context, key), false);
 			}
 
+			assert.ok(Object.keys(scope.context).includes('deadlineAtMs'));
+			assert.equal(scope.context.deadlineAtMs, undefined);
 			assert.deepEqual(scope.context.metadata, {});
 		});
 	} finally {

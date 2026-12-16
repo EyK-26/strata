@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 assert.ok(
@@ -128,6 +131,31 @@ async function run(args: string[], overrides: Record<string, string> = {}) {
 	return out;
 }
 
+async function grantPlatformRebindingAccess() {
+	const role = decodeURIComponent(new URL(fixture.runtimeUrl).username);
+
+	assert.match(role, /^[a-z_][a-z0-9_]{0,62}$/i);
+	const runtime = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 1 });
+
+	const owner = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
+
+	try {
+		// The default RLS profile grants no access to this unscoped platform fixture.
+		await assert.rejects(
+			runtime.unsafe('SELECT id FROM rebinding_items'),
+			/permission denied for table rebinding_items/,
+		);
+		const privileges = modelWriteHooks ? 'SELECT, INSERT, UPDATE' : 'SELECT, INSERT';
+
+		await owner.unsafe(`
+			GRANT ${privileges} ON rebinding_items TO "${role}";
+			GRANT USAGE ON SEQUENCE rebinding_items_id_seq TO "${role}";
+		`);
+	} finally {
+		await Promise.all([runtime.close(), owner.close()]);
+	}
+}
+
 try {
 	// Application schema belongs to an explicit migration, never the runtime client.
 	await writeFile(
@@ -183,6 +211,11 @@ export default migration;
 	await run([join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'], {
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
+
+	if (auditExportContracts) {
+		await grantPlatformRebindingAccess();
+	}
+
 	const consumer = join(fixture.app, 'src/qualification/repositoryRebinding.ts');
 
 	await mkdir(join(fixture.app, 'src/qualification'));

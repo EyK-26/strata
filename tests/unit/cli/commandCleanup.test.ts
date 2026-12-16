@@ -84,7 +84,11 @@ test('failed-job factories preserve bootstrap failure and reject invalid admissi
 	});
 
 	await expect(commands.queueFailedCommand()).rejects.toThrow('boot failed');
-	await expect(commands.queueFlushFailedCommand()).rejects.toThrow('boot failed');
+	for (const args of [[], ['--help'], ['--force', '--help']]) {
+		await expect(commands.queueFlushFailedCommand(...args)).rejects.toThrow('--force');
+	}
+
+	await expect(commands.queueFlushFailedCommand('--force')).rejects.toThrow('boot failed');
 	await expect(commands.queueRetryCommand('1')).rejects.toThrow('boot failed');
 	await expect(commands.queueRetryCommand('invalid')).rejects.toThrow('positive integer');
 	expect(boots).toBe(3);

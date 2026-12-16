@@ -19,9 +19,11 @@ import { SQL } from 'bun';
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import { renderAuditWidthMigration } from '../../packages/strata-starter/src/renderStorageMigrations';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
-import { acknowledgeAuditLogs } from '../../src/core/audit/exportStore';
+import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import widenRootAudit from '../../src/db/migrations/0043_widen_audit_identifiers';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
@@ -29,6 +31,16 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
+
+async function loadGeneratedMigration(source: string): Promise<Migration> {
+	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(source);
+
+	const generated: { default: Migration } = await import(
+		`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
+	);
+
+	return generated.default;
+}
 
 for (const tenancy of ['none', 'rls'] as const) {
 	postgresAdminTest(
@@ -77,19 +89,30 @@ for (const tenancy of ['none', 'rls'] as const) {
 					tenancy,
 				});
 
-				const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-					renderStarterSchemaMigration(plan),
-				);
+				const generated = await loadGeneratedMigration(renderStarterSchemaMigration(plan));
 
-				const generated: { default: Migration } = await import(
-					`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
-				);
+				const widened = await loadGeneratedMigration(renderAuditWidthMigration());
 
 				operations = await createOperationsRole(database.url);
 				await withMigrationDatabase(
 					connection,
 					async (selected) => {
-						await generated.default.up(selected);
+						await generated.up(selected);
+						await selected.unsafe(
+							"INSERT INTO audit_log (action, subject_type) VALUES ('legacy','task')",
+						);
+						await widened.up(selected);
+						await widened.down(selected);
+						await widenRootAudit.up(selected);
+						await widenRootAudit.down(selected);
+						await widened.up(selected);
+						const [legacy] = await selected.unsafe<{ id: string }>(
+							"SELECT id::text AS id FROM audit_log WHERE action='legacy'",
+						);
+
+						expect(legacy).toEqual({ id: '1' });
+						await selected.unsafe("DELETE FROM audit_log WHERE action='legacy'");
+						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
 						await createAuditLogMigration('fixture_audit', { rls: tenancy === 'rls' }).up(selected);
 						await grantPostgresAppRolePrivileges(selected, {
 							database: database.name,
@@ -187,7 +210,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const ids: number[] = [];
 
 				ids.push(
-					await runWithAuthUser({ id: '7' }, () =>
+					await runWithAuthUser({ id: '2147483648' }, () =>
 						runWithTenant({ id: 1, slug: 'first' }, () =>
 							runWithRequestMeta({ ipAddress: '127.0.0.1', userAgent: 'Audit fixture' }, () =>
 								runWithTraceContext({ traceId: 'trace-one', spanId: 'span-one' }, () =>
@@ -195,7 +218,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 										writeAuditEvent(selected, {
 											action: 'task.created',
 											subjectType: 'task',
-											subjectId: 1,
+											subjectId: Number.MAX_SAFE_INTEGER,
 											payload: { name: 'first', password: 'never-store' },
 											previousPayload: { access_token: 'never-store-either' },
 										}),
@@ -205,6 +228,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 						),
 					),
 				);
+				expect(ids[0]).toBe(2147483648);
 				for (let index = 1; index < 7; index++) {
 					ids.push(
 						await native.tenant(1, (selected) =>
@@ -234,7 +258,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				const [first] = await native.tenant(1, (selected) =>
 					selected.execute<{
-						user_id: number;
+						user_id: string;
 						tenant_id: number;
 						trace_id: string;
 						ip_address: string;
@@ -245,7 +269,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				);
 
 				expect(first).toMatchObject({
-					user_id: 7,
+					user_id: '2147483648',
 					tenant_id: 1,
 					trace_id: 'trace-one',
 					ip_address: '127.0.0.1',
@@ -356,8 +380,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 				await withMigrationDatabase(
 					connection,
 					async (selected) => {
-						await selected.unsafe('ALTER TABLE audit_log ALTER COLUMN id TYPE BIGINT');
-						await selected.unsafe('ALTER SEQUENCE audit_log_id_seq AS BIGINT');
 						await selected.unsafe("SELECT setval('audit_log_id_seq',9007199254740991,true)");
 					},
 					controls,
@@ -377,7 +399,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					await withMigrationDatabase(
 						connection,
 						async (selected) => {
-							await selected.unsafe("SELECT setval('audit_log_id_seq',100,true)");
+							await selected.unsafe("SELECT setval('audit_log_id_seq',2147483748,true)");
 						},
 						controls,
 					);
@@ -523,6 +545,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				expect(await exporter()).toBe(5);
 				expect(batches.map((batch) => batch.length)).toEqual([2, 2, 1]);
+				expect(batches[0]?.[0]).toMatchObject({
+					event_id: '2147483648',
+					actor_user_id: 2147483648,
+					subject_id: Number.MAX_SAFE_INTEGER,
+				});
 				expect(JSON.stringify(batches).includes('never-store')).toBe(false);
 				const acknowledgements = statements
 					.slice(before)
@@ -541,6 +568,22 @@ for (const tenancy of ['none', 'rls'] as const) {
 				expect(await exporter()).toBe(3);
 				expect(batches[retryStart]?.map((event) => event.event_id)).toEqual(failedIds);
 				expect(await pending()).toBe(0);
+
+				await runSql((selected) =>
+					selected.execute({
+						text: "INSERT INTO audit_log (action, subject_type, subject_id, tenant_id) VALUES ('invalid.external', 'task', 9007199254740992, 1)",
+						params: [],
+					}),
+				);
+				await expect(readPendingAuditLogs(runSql, 1)).rejects.toThrow(
+					'identifiers must be safe integers',
+				);
+				await runSql((selected) =>
+					selected.execute({
+						text: "DELETE FROM audit_log WHERE action='invalid.external'",
+						params: [],
+					}),
+				);
 
 				for (let index = 0; index < 4; index++) {
 					await native.tenant(1, (selected) =>

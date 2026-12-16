@@ -26,13 +26,13 @@ export function createGeneratedSourceApps(options: { rlsAuth?: AuthStack } = {})
 
 	try {
 		for (const [targetDir, preset] of [
-			[rls, 'hiroapp'],
-			[team, 'hiroapp-team'],
-			[hobby, 'hiroapp-hobby'],
+			[rls, 'strata-enterprise'],
+			[team, 'strata-team'],
+			[hobby, 'strata-hobby'],
 		] as const) {
 			const layers = exampleAppLayers(preset);
 
-			if (preset === 'hiroapp' && options.rlsAuth) {
+			if (preset === 'strata-enterprise' && options.rlsAuth) {
 				layers.auth = options.rlsAuth;
 			}
 

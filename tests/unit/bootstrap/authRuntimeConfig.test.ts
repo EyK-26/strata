@@ -125,6 +125,27 @@ test('enabled auth transports require explicit composition secrets', () => {
 	).toThrow('SESSION_SECRET');
 });
 
+test('password confirmation snapshots its protected destination and browser session cookie', () => {
+	const config = createAuthRuntimeConfig(
+		{
+			environment: {
+				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+				SESSION_COOKIE_NAME: 'app_session',
+			},
+			production: true,
+			jwtSecret: 'j'.repeat(40),
+			sessionSecret: 's'.repeat(40),
+		},
+		{ ...features, cookie: true, passwordConfirmFallbackPath: '/account/mfa' },
+	);
+
+	expect(config.passwordConfirmation.fallbackPath).toBe('/account/mfa');
+	expect(config.passwordConfirmation.sessionCookie).toEqual({
+		cookieName: 'app_session',
+		production: true,
+	});
+});
+
 test('provider credentials are ignored until the provider is registered', () => {
 	const config = createAuthRuntimeConfig(
 		{

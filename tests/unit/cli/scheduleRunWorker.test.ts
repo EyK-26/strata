@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
+
+import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
@@ -13,6 +15,8 @@ let boots = 0;
 
 let stops = 0;
 
+let hungBoot: ReturnType<typeof Promise.withResolvers<never>> | undefined;
+
 const previousSiemExport = process.env.FEATURE_SIEM_EXPORT;
 
 const previousCoordination = process.env.SCHEDULER_COORDINATION;
@@ -22,6 +26,10 @@ beforeAll(() => {
 	process.env.SCHEDULER_COORDINATION = 'single-runner';
 	mock.module('../../../src/cli/commands/queueApplication', () => ({
 		bootQueueApplication: async (withWorker: boolean) => {
+			if (hungBoot) {
+				return hungBoot.promise;
+			}
+
 			expect(withWorker).toBe(false);
 			boots++;
 
@@ -93,5 +101,71 @@ describe('schedule:run cron worker', () => {
 		expect((failure as AggregateError).errors.map((error: Error) => error.message)).toEqual([
 			'Schedule application shutdown did not complete cleanly.',
 		]);
+	});
+
+	test('queue and schedule internal entrypoints retain the configured shutdown budget during hung boot', async () => {
+		const { queueWorkCommand } = await import('../../../src/cli/commands/queueWork.ts');
+
+		const { scheduleRunCommand } = await import('../../../src/cli/commands/scheduleRun.ts');
+
+		const previous = process.env.SHUTDOWN_TIMEOUT_MS;
+
+		const timers = spyOn(globalThis, 'setTimeout');
+
+		const register = LifecycleCoordinator.prototype.register;
+
+		let installed: LifecycleCoordinator | undefined;
+
+		const capture = spyOn(LifecycleCoordinator.prototype, 'register').mockImplementation(function (
+			this: LifecycleCoordinator,
+			...args
+		) {
+			installed = this;
+
+			return register.apply(this, args);
+		});
+
+		try {
+			process.env.SHUTDOWN_TIMEOUT_MS = '1234';
+			for (const run of [queueWorkCommand, scheduleRunCommand]) {
+				const boot = Promise.withResolvers<never>();
+
+				hungBoot = boot;
+				installed = undefined;
+				timers.mockClear();
+				const result = run().catch((error: unknown) => error);
+
+				try {
+					const coordinator = ((): LifecycleCoordinator | undefined => installed)();
+
+					expect(coordinator).toBeInstanceOf(LifecycleCoordinator);
+
+					if (!coordinator) {
+						throw new Error('Worker boot did not install its lifecycle.');
+					}
+
+					const shutdown = coordinator.shutdown('SIGTERM');
+
+					await Promise.resolve();
+					const expire = timers.mock.calls.find((call) => call[1] === 1484)?.[0];
+
+					expect(expire).toBeFunction();
+
+					if (typeof expire === 'function') {
+						Reflect.apply(expire, undefined, []);
+					}
+
+					expect(await shutdown).toMatchObject({ timedOut: true, successful: false });
+				} finally {
+					boot.reject(new Error('release hung worker boot'));
+					await result;
+				}
+			}
+		} finally {
+			capture.mockRestore();
+			timers.mockRestore();
+			hungBoot = undefined;
+			restoreEnvVar('SHUTDOWN_TIMEOUT_MS', previous);
+		}
 	});
 });

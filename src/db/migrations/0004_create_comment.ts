@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('comment', (table) => {
 				table.id();
-				table.foreignId('task_id').constrained('task').cascadeOnDelete();
+				table.foreignId('task_id', 'integer').constrained('task').cascadeOnDelete();
 				table.text('body');
 				table.timestamp('created_at').defaultRaw('NOW()');
 				table.index(['task_id'], { name: 'idx_comment_task_id' });

@@ -1,11 +1,13 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
 	consumeRedisThrottle,
+	createCredentialAdmission,
 	createRedisThrottleConsumer,
+	createRedisThrottleStore,
 	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,
@@ -43,6 +45,85 @@ describe('resolveThrottleIdentity', () => {
 });
 
 describe('distributed throttle failure boundaries', () => {
+	test('a Redis refund uses the original window and sends once when repeated', async () => {
+		const expiresAt = 1_800_000_000_000;
+
+		const send = mock(async (_command: string, args: string[]) =>
+			args.at(-1) === '1' ? expiresAt : 0,
+		);
+
+		const store = createRedisThrottleStore({ redisUrl: 'redis://unused', redisClient: { send } });
+
+		try {
+			const refund = await store.reserve?.('account', {
+				scope: 'credential',
+				maxAttempts: 1,
+				decaySeconds: 60,
+			});
+
+			expect(refund).toBeFunction();
+
+			if (typeof refund !== 'function') {
+				throw new Error('Redis did not reserve the credential attempt.');
+			}
+
+			await Promise.all([refund(), refund()]);
+			expect(send.mock.calls).toEqual([
+				['EVAL', [expect.any(String), '1', 'account', '60000', '1']],
+				['EVAL', [expect.any(String), '1', 'account', '60000', String(expiresAt)]],
+			]);
+		} finally {
+			store.dispose();
+		}
+	});
+
+	test('a failed Redis reservation reports unavailable without a refund', async () => {
+		const send = mock(async () => {
+			throw new Error('private Redis backend failure');
+		});
+
+		const store = createRedisThrottleStore({ redisUrl: 'redis://unused', redisClient: { send } });
+
+		try {
+			expect(
+				await store.reserve?.('account', { scope: 'credential', maxAttempts: 1, decaySeconds: 60 }),
+			).toBe('unavailable');
+			expect(send).toHaveBeenCalledTimes(1);
+		} finally {
+			store.dispose();
+		}
+	});
+
+	test('a reserve rejection refunds earlier charges before refusing the request', async () => {
+		const refund = mock(async () => {});
+
+		const reserve = mock(async (_key: string, { scope }: { scope: string }) => {
+			if (scope === 'credential-v2-ip') {
+				return refund;
+			}
+
+			throw new Error('private Redis backend failure');
+		});
+
+		const attempt = mock(async () => 'allowed' as const);
+
+		const admit = createCredentialAdmission(
+			{ attempt, reserve, dispose() {} },
+			{ maxAttempts: 1, decaySeconds: 60 },
+		);
+
+		const refused = await admit(new Request('https://example.test/login'), 'alice@example.test');
+
+		expect(refused?.status).toBe(503);
+		expect(await refused?.text()).not.toContain('private');
+		expect(reserve.mock.calls.map(([, { scope }]) => scope)).toEqual([
+			'credential-v2-ip',
+			'credential-v2-pair',
+		]);
+		expect(refund).toHaveBeenCalledTimes(1);
+		expect(attempt).not.toHaveBeenCalled();
+	});
+
 	test('failed, malformed, and stalled stores return 503 without calling the handler', async () => {
 		for (const send of [
 			async () => {
@@ -288,6 +369,30 @@ describe('application-owned quota policy', () => {
 });
 
 describe('Redis throttle ownership', () => {
+	test('a successful Redis command cannot publish an admission after disposal', async () => {
+		for (const operation of ['attempt', 'reserve'] as const) {
+			const store = createRedisThrottleStore({
+				redisUrl: 'redis://unused',
+				redisClient: {
+					async send() {
+						return {
+							valueOf() {
+								// Queue disposal between the consumer validating the reply and the store publishing it.
+								queueMicrotask(() => queueMicrotask(() => store.dispose()));
+
+								return 1;
+							},
+						};
+					},
+				},
+			});
+
+			expect(
+				await store[operation]?.('late', { scope: 'admission', maxAttempts: 1, decaySeconds: 60 }),
+			).toBe('unavailable');
+		}
+	});
+
 	test('disposal cancels a pending command without closing or reusing an injected client', async () => {
 		let calls = 0;
 

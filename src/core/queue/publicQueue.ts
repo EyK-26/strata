@@ -22,6 +22,7 @@ import {
 	type QueueServices,
 } from './queueServices';
 import { RedisStreamsQueue, RedisStreamsWorker } from './redisStreams';
+import type { StreamWorkerServices } from './redisStreamsWorker';
 import { ResilientQueue } from './resilientQueue.ts';
 
 function createTrackedJob<TPayload extends object>(
@@ -74,7 +75,7 @@ function createProductionQueue(
 
 function createQueueWorker(
 	redisUrl: string,
-	failedJobs: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
+	failedJobs: StreamWorkerServices,
 	registry: JobRegistry,
 	options: {
 		readonly runtime?: QueueRuntimeConfig;

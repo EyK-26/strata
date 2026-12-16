@@ -1,7 +1,7 @@
 import type { RedisClient } from 'bun';
 
 import type { QueueJobEnvelope } from './jobRunner';
-import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
+import { DEFAULT_QUEUE_VISIBILITY_MS, MAX_STREAM_RETRY_DELAY_MS } from './queueConfig';
 import type { QueueReservationAction } from './queueQuarantine';
 import { streamQueueKey } from './redisQueueKeys';
 import {
@@ -162,7 +162,7 @@ async function scheduleStreamRetry(
 	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 ): Promise<void> {
 	// Keep server timestamp arithmetic exact, including its epoch component.
-	if (!Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > Number.MAX_SAFE_INTEGER / 2) {
+	if (!Number.isSafeInteger(delayMs) || delayMs < 0 || delayMs > MAX_STREAM_RETRY_DELAY_MS) {
 		throw new Error('Invalid Streams retry delay');
 	}
 
@@ -204,7 +204,7 @@ async function pollStreamPriorities(
 	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 ): Promise<{
 	cursors: string[];
-	hit: { index: number; reservation: StreamReservation } | null;
+	hit: { index: number; reservation: CountedStreamReservation } | null;
 }> {
 	const keys: string[] = [];
 
@@ -238,7 +238,7 @@ async function pollStreamPriorities(
 		return { cursors: raw.slice(1).map(String), hit: null };
 	}
 
-	if (flag !== '1' || raw.length !== cursorCount + 4) {
+	if (flag !== '1' || raw.length !== cursorCount + 5) {
 		throw new Error('Invalid Redis stream poll response');
 	}
 
@@ -248,11 +248,17 @@ async function pollStreamPriorities(
 		throw new Error('Invalid Redis stream poll response');
 	}
 
+	const deliveries = Number(raw[4]);
+
+	if (!Number.isSafeInteger(deliveries) || deliveries < 1) {
+		throw new Error('Invalid Redis stream delivery count');
+	}
+
 	return {
-		cursors: raw.slice(4).map(String),
+		cursors: raw.slice(5).map(String),
 		hit: {
 			index: index - 1,
-			reservation: { id: String(raw[2]), owner, payload: String(raw[3]) },
+			reservation: { id: String(raw[2]), owner, payload: String(raw[3]), deliveries },
 		},
 	};
 }
@@ -270,6 +276,8 @@ async function readStreamQueueDepth(client: RedisClient, key: string): Promise<n
 }
 
 type StreamReservation = { id: string; owner: string; payload: string };
+
+type CountedStreamReservation = StreamReservation & { deliveries: number };
 
 async function ensureStreamGroup(client: RedisClient, key: string): Promise<void> {
 	try {
@@ -342,6 +350,7 @@ async function updateStreamReservation(
 				reservation.payload,
 				controlKey ? '1' : '0',
 				typeof action === 'string' ? '' : action.quarantine,
+				typeof action === 'string' ? '' : String(action.minDeliveries ?? ''),
 			]),
 		) === 1
 	);
@@ -415,4 +424,4 @@ export {
 	updateStreamReservation,
 	watchStreamDeadline,
 };
-export type { StreamReservation, StreamsEnqueueOptions };
+export type { CountedStreamReservation, StreamReservation, StreamsEnqueueOptions };

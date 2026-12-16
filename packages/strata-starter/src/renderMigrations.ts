@@ -1,6 +1,7 @@
 import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
 import {
 	enableTenantRlsSql,
+	enableUserOwnedRlsSql,
 	generatedRlsBootstrapSql,
 } from '../../../src/core/tenant/enableTenantRls.ts';
 
@@ -37,7 +38,7 @@ function tokenTable(plan: StarterFeaturePlan): string {
 
 	return `CREATE TABLE IF NOT EXISTS api_tokens (
     id ${d.id},
-    user_id INTEGER NOT NULL,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
     name ${d.text} NOT NULL,
     token_hash ${d.keyText} NOT NULL UNIQUE,
     abilities ${d.defaultText} NOT NULL DEFAULT '[]',
@@ -70,8 +71,23 @@ function tokenPolicies(): string[] {
 	];
 }
 
+function credentialHomeTenantSql(table: string): string[] {
+	return [
+		`ALTER TABLE ${table} ADD COLUMN owner_tenant_id INTEGER NOT NULL`,
+		`ALTER TABLE ${table} ADD CONSTRAINT ${table}_home_user FOREIGN KEY (owner_tenant_id, user_id)
+    REFERENCES users (tenant_id, id) ON UPDATE CASCADE ON DELETE CASCADE`,
+		`CREATE TRIGGER strata_credential_home_tenant BEFORE INSERT OR UPDATE OF user_id ON ${table}
+    FOR EACH ROW EXECUTE FUNCTION strata_credential_home_tenant()`,
+		`CREATE INDEX idx_${table}_owner_tenant ON ${table}(owner_tenant_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_${table}_identifier ON ${table}((user_id::text))`,
+		enableUserOwnedRlsSql(table, 'user_id', 'owner_tenant_id'),
+	];
+}
+
 function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	const d = SQL_COLUMNS;
+
+	const userReference = plan.decisions.rls ? '' : ' REFERENCES users(id) ON DELETE CASCADE';
 
 	const statements: string[] = [];
 
@@ -90,15 +106,20 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     failed_at ${d.timestamp}
   )`);
 
-	statements.push(...auditLogStatements());
+	statements.push(...auditLogStatements(false, 'integer'));
 
 	if (plan.decisions.schemaTenants) {
 		statements.push(tenantTable());
+
+		if (!plan.decisions.rls) {
+			// SCIM uses the non-tenant runtime's built-in default identity.
+			statements.push("INSERT INTO tenant (slug) VALUES ('default') ON CONFLICT (slug) DO NOTHING");
+		}
 	}
 
 	if (plan.decisions.users) {
 		const tenantColumn = plan.decisions.schemaTenants
-			? '\n    tenant_id INTEGER NOT NULL DEFAULT 1,'
+			? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE NO ACTION,'
 			: '';
 
 		const mfaColumns = mfaOn
@@ -118,7 +139,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		statements.push(`CREATE TABLE IF NOT EXISTS auth_one_time_tokens (
     id ${d.id},
     purpose ${d.keyText} NOT NULL,
-    user_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL${userReference},
     token_hash ${d.keyText} NOT NULL UNIQUE,
     expires_at ${d.timestamp},
     consumed_at ${d.timestampNull}
@@ -128,7 +149,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	if (plan.decisions.cookie) {
 		statements.push(`CREATE TABLE IF NOT EXISTS sessions (
     id ${d.keyText} PRIMARY KEY,
-    user_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL${userReference},
     expires_at ${d.timestamp},
     user_agent ${d.text},
     ip_address ${d.text},
@@ -161,8 +182,18 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 
 		if (plan.decisions.users) {
 			statements.push(
-				'CREATE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id,id)',
+				'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id,id)',
 				'CREATE INDEX IF NOT EXISTS idx_users_identifier ON users((id::text))',
+				`CREATE FUNCTION strata_credential_home_tenant() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+    BEGIN
+      SELECT tenant_id INTO NEW.owner_tenant_id FROM public.users WHERE id = NEW.user_id;
+      IF NOT FOUND THEN
+        RAISE foreign_key_violation USING MESSAGE = 'Credential user is missing or out of scope';
+      END IF;
+      RETURN NEW;
+    END;
+    $$`,
 			);
 			userOwnedTables.push('auth_one_time_tokens');
 		}
@@ -175,13 +206,11 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 			rlsTables.push('api_tokens');
 		}
 
-		for (const table of userOwnedTables) {
-			statements.push(
-				`CREATE INDEX IF NOT EXISTS idx_${table}_identifier ON ${table}((user_id::text))`,
-			);
-		}
+		statements.push(generatedRlsBootstrapSql(rlsTables).trim());
 
-		statements.push(generatedRlsBootstrapSql(rlsTables, userOwnedTables).trim());
+		for (const table of userOwnedTables) {
+			statements.push(...credentialHomeTenantSql(table));
+		}
 
 		if (plan.decisions.users) {
 			statements.push(
@@ -272,7 +301,7 @@ ${upCalls}
   },
 
   async down(db) {
-${downCalls}${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");' : ''}
+${downCalls}${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
   },
 };
 
@@ -280,7 +309,7 @@ export default migration;
 `;
 }
 
-function renderMigrationRuntimeTs(_plan: StarterFeaturePlan): string {
+function renderMigrationRuntimeTs(plan: StarterFeaturePlan): string {
 	return `import { join } from "node:path";
 import { loadMigrationsFromDirectory } from "@getstrata/core/database/migrations";
 import type { MigrationDatabase } from "@getstrata/core/database/migrations/types";
@@ -292,7 +321,7 @@ export function loadStarterMigrations() {
 }
 
 export function withMigrationDatabase<T>(operation: (db: MigrationDatabase) => Promise<T>, controls: { grantRuntimePrivileges?: boolean; environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<T> {
-  const environment = databaseEnvironment(controls.environment ?? process.env);
+  const environment = { ...databaseEnvironment(controls.environment ?? process.env), TENANCY_DRIVER: "${plan.layers.tenancy}" };
 
   return runMigrationDatabase(databaseOptions(environment), operation, { ...controls, environment });
 }
@@ -314,10 +343,15 @@ import { User } from "../models/User.ts";
 
 	const tenant = plan.decisions.schemaTenants
 		? `
-    const [tenant] = await selected.execute<{count:string|number}>({text:"SELECT COUNT(*) AS count FROM tenant",params:[]});
+    const [existingTenant] = await selected.execute<{id:number}>({text:"SELECT id FROM tenant ORDER BY id LIMIT 1",params:[]});
 
-    if (Number(tenant?.count ?? 0) === 0) {
-      await selected.execute({text:\`INSERT INTO tenant (slug) VALUES (\${selected.dialect.placeholder(1)})\`,params:["default"]});
+    const [homeTenant] = existingTenant ? [existingTenant] : await selected.execute<{id:number}>({
+      text:"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
+      params:[],
+    });
+
+    if (!homeTenant) {
+      throw new Error("Demo seeding could not find a home workspace.");
     }`
 		: '';
 
@@ -327,7 +361,7 @@ import { User } from "../models/User.ts";
     const users = selected.model(User);
 
     if ((await users.query().value("id")) === null) {
-      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? '1, ' : ''}async values => (await users.create(values)).toObject());
+      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create(values)).toObject());
 
       await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
       await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
@@ -523,6 +557,9 @@ ${ensureCall(false)}  const rolledBack = await withMigrationDatabase(async (db) 
       onMigration: (name) => {
         console.log(\`Rolling back \${name}...\`);
       },
+      onRolledBack: (name) => {
+        console.log(\`Rolled back \${name}.\`);
+      },
     });
   }, { environment });
 
@@ -619,8 +656,9 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 	if (after.decisions.schemaTenants && !before.decisions.schemaTenants) {
 		up.push(
 			tenantTable(),
-			"INSERT INTO tenant (slug) VALUES ('default')",
-			'ALTER TABLE users ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1',
+			'ALTER TABLE users ADD COLUMN tenant_id INTEGER REFERENCES tenant(id) ON DELETE NO ACTION',
+			"WITH home AS (INSERT INTO tenant (slug) VALUES ('default') RETURNING id) UPDATE users SET tenant_id = (SELECT id FROM home)",
+			'ALTER TABLE users ALTER COLUMN tenant_id SET NOT NULL',
 		);
 		down.push('ALTER TABLE users DROP COLUMN tenant_id', 'DROP TABLE tenant');
 	}

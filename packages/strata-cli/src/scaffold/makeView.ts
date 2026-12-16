@@ -5,7 +5,7 @@ import { scaffoldChoices, toKebabCase, toPascalCase, webViewsDirectory } from '.
 
 async function makeViewCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
-		console.log('Usage: strata make:view <name|group/name[.tsx]>');
+		console.log('Usage: bun strata make:view <name|group/name[.tsx]>');
 		console.log(
 			'Creates a React page in resources/js/Pages. Existing files are never overwritten.',
 		);

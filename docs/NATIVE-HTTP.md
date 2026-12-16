@@ -39,6 +39,31 @@ const server = createWebServer<{ userId: number }>({
 
 `onRequest` now covers native registered routes as well as fallback/asset requests, with socket metadata already installed and route templates available for native dispatch. Explicit OPTIONS and synthesized CORS preflights also run the hook once. Bun transport rejection before dispatch cannot execute this hook. This corrects the previous native-route omission; audit existing hooks for unintended duplicated business work. A hook is not a substitute for authentication, tenant resolution or CORS policy.
 
+## Request identifiers and handler responses
+
+An incoming `X-Request-Id` is a correlation hint. The framework accepts
+one to 200 visible ASCII characters excluding double quotes and backslashes.
+An absent or invalid value gets a generated UUID. The request ID middleware
+echoes the selected value in the response.
+
+Kernel route handlers return a `Response` or `Promise<Response>`. If a
+handler returns any other value, the framework logs the route template and
+produces a 500. Unhandled route errors also produce a plain 500.
+
+## Request throttling
+
+`kernel.wrapApi()`, the API route map wrappers and generated module routes
+apply the API limit once per request. A route receives its throttle after
+authentication and tenant resolution, before business work starts. Use the
+API wrappers for routes that need this policy. `kernel.group('api')` supplies
+CSRF middleware for a manually composed chain.
+
+The application owns the throttle store used by its kernels. With the memory
+store, new API identities can share an overflow bucket after the ordinary
+buckets fill. The default overflow allocation is 100 identities. Login,
+registration and SCIM limits refuse requests when their stores have no
+capacity. Set the generated memory store bound with `THROTTLE_MAX_BUCKETS`.
+
 ## Static file URL paths
 
 Static `/assets/*` handlers decode URL pathnames exactly once

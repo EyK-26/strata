@@ -55,6 +55,7 @@ async function run(
 	timeout = 60000,
 	expected = 0,
 	environment: Record<string, string> = {},
+	outputStream: 'stdout' | 'combined' = expected === 0 ? 'stdout' : 'combined',
 ) {
 	const child = Bun.spawn(args, {
 		cwd: root,
@@ -82,7 +83,8 @@ async function run(
 			throw new Error(`${args[0]} ${args[1]} exited ${code}, expected ${expected}: ${diagnostic}`);
 		}
 
-		let output = `${stdout}\n${stderr}`.trim();
+		// Successful commands may still emit diagnostics on stderr. Keep structured stdout parseable.
+		let output = (outputStream === 'stdout' ? stdout : `${stdout}\n${stderr}`).trim();
 
 		for (const secret of secrets) {
 			output = output.replaceAll(secret, '[redacted]');
@@ -98,7 +100,6 @@ try {
 	const configEnv = {
 		APP_ENV: 'production',
 		APP_URL: 'https://docker-acceptance.example.test',
-		POSTGRES_USER: 'postgres',
 		POSTGRES_DB: 'docker_acceptance',
 		OPERATIONS_DATABASE_URL: `postgresql://strata_operations:${operationsPassword}@postgres:5432/docker_acceptance`,
 		POSTGRES_PASSWORD: adminPassword,
@@ -110,9 +111,13 @@ try {
 		METRICS_TOKEN: metrics,
 		MAIL_DRIVER: 'log',
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
+		CSRF_TARGET_ORIGIN: 'https://docker-acceptance.example.test',
+		TRUSTED_PROXIES: '172.16.0.0/12',
 	};
 
 	for (const overlay of [false, true]) {
+		const postgresUser = overlay ? 'postgres' : '';
+
 		const files = [
 			'-f',
 			'docker-compose.prod.yml',
@@ -124,6 +129,8 @@ try {
 				[
 					'docker',
 					'compose',
+					'--env-file',
+					'/dev/null',
 					...files,
 					'--profile',
 					'administration',
@@ -133,11 +140,21 @@ try {
 				],
 				60000,
 				0,
-				configEnv,
+				{
+					...configEnv,
+					POSTGRES_USER: postgresUser,
+					SHUTDOWN_TIMEOUT_MS: overlay ? '42000' : '',
+					STOP_GRACE_PERIOD: overlay ? '47s' : '',
+				},
 			),
 		);
 
 		for (const service of ['app', 'worker']) {
+			assert.equal(config.services[service].stop_grace_period, overlay ? '47s' : '35s');
+			assert.equal(
+				config.services[service].environment.SHUTDOWN_TIMEOUT_MS,
+				overlay ? '42000' : '30000',
+			);
 			assert.equal(config.services[service].environment.MIGRATION_DATABASE_URL, undefined);
 			assert.equal(
 				new URL(config.services[service].environment.DATABASE_URL).username,
@@ -151,9 +168,12 @@ try {
 			assert.ok(!config.services[service].command.includes('seed'));
 		}
 
+		assert.equal(config.services.app.environment.CSRF_TARGET_ORIGIN, configEnv.CSRF_TARGET_ORIGIN);
+		assert.equal(config.services.app.environment.TRUSTED_PROXIES, configEnv.TRUSTED_PROXIES);
+		assert.equal(config.services.postgres.environment.POSTGRES_USER, postgresUser || 'app');
 		assert.equal(
 			new URL(config.services.migrate.environment.MIGRATION_DATABASE_URL).username,
-			'postgres',
+			config.services.postgres.environment.POSTGRES_USER,
 		);
 		assert.ok(config.services.migrate.command.includes('migrate'));
 	}
@@ -410,8 +430,10 @@ try {
 	}
 
 	if (!ready) {
+		const logs = await run(['docker', 'logs', server], 60000, 0, {}, 'combined');
+
 		throw new Error(
-			`Production image did not become ready (${lastReadiness}): ${await run(['docker', 'logs', server])}; health=${await run(['docker', 'inspect', server, '--format', '{{json .State.Health}}'])}`,
+			`Production image did not become ready (${lastReadiness}): ${logs}; health=${await run(['docker', 'inspect', server, '--format', '{{json .State.Health}}'])}`,
 		);
 	}
 
@@ -468,6 +490,34 @@ try {
 	}
 
 	assert.equal((await fetch(`${base}/metrics`, { signal: AbortSignal.timeout(5000) })).status, 404);
+	for (const file of ['docker-compose.yml', 'docker-compose.prod.yml']) {
+		const config = JSON.parse(
+			await run(
+				['docker', 'compose', '--env-file', '/dev/null', '-f', file, 'config', '--format', 'json'],
+				60000,
+				0,
+				configEnv,
+			),
+		);
+
+		const health = config.services.redis.healthcheck.test;
+
+		assert.equal(health[0], 'CMD-SHELL');
+		const args = [
+			'docker',
+			'exec',
+			'--env',
+			'REDIS_PASSWORD',
+			redis,
+			'sh',
+			'-c',
+			health[1].replaceAll('$$', '$'),
+		];
+
+		await run(args, 60000, 0, { REDIS_PASSWORD: redisPassword });
+		await run(args, 60000, 1, { REDIS_PASSWORD: 'wrong-password-for-healthcheck' });
+	}
+
 	assert.equal(
 		(await fetch(`${publicBase}/api/v1/auth/csrf`, { signal: AbortSignal.timeout(5000) })).status,
 		200,
@@ -483,6 +533,9 @@ try {
     if (process.env.NODE_EXTRA_CA_CERTS || process.env.STRATA_DOCKER_PROXY_CA) throw new Error("Build-only CA configuration leaked into runtime");
     if (await Bun.file("/run/secrets/proxy_ca").exists()) throw new Error("Build-only CA secret copied into release image");
     if (await Bun.file("/workspace/apps/hiroapp/package.json").exists() || await Bun.file("/app/apps/hiroapp/package.json").exists()) throw new Error("Legacy app copied into image");
+    const { access, constants } = await import("node:fs/promises");
+    if (await access("/app/package.json", constants.W_OK).then(() => true, () => false)) throw new Error("Application files are writable by the runtime user");
+    await access("/app/storage", constants.W_OK);
     const db = new Bun.SQL({url:process.env.DATABASE_URL,database:decodeURIComponent(new URL(process.env.DATABASE_URL).pathname.slice(1))});
     console.log(JSON.stringify(await db.unsafe("SELECT rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")));
     await db.close();`,

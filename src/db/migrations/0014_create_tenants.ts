@@ -15,7 +15,7 @@ const migration: Migration = {
 			});
 
 			schema.table('organization', (table) => {
-				table.foreignId('tenant_id').nullable().constrained('tenant');
+				table.foreignId('tenant_id', 'integer').nullable().constrained('tenant');
 			});
 		});
 

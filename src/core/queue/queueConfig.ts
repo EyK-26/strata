@@ -8,6 +8,8 @@ const QUEUE_DRIVERS = ['sync', 'redis'] as const;
 
 const MAX_TIMER_MS = 2147483647;
 
+const MAX_STREAM_RETRY_DELAY_MS = Math.floor(Number.MAX_SAFE_INTEGER / 2);
+
 /** Every queue variable the framework reads, with the defaults its readers apply. */
 const queueEnvSchema = defineEnvSchema({
 	QUEUE_DRIVER: { oneOf: QUEUE_DRIVERS, default: 'sync' },
@@ -145,6 +147,7 @@ export {
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	MAX_QUEUE_CONCURRENCY,
+	MAX_STREAM_RETRY_DELAY_MS,
 	QUEUE_DRIVERS,
 	queueEnvSchema,
 	readQueueConcurrency,

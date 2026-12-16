@@ -28,12 +28,20 @@ const articleTable = defineTable<Article, 'id'>({
 
 describe('Phase 3 query builder: orWhere and nested groups', () => {
 	test('rejects malformed qualified column references', () => {
-		expect(() => resolveQualifiedColumn(dialectFor('pgsql'), 'article', 'bad.')).toThrow(
-			'Invalid qualified column: bad.',
-		);
-		expect(() => parseQualifiedColumn('invalid')).toThrow(
-			'Join columns must be qualified as table.column: invalid',
-		);
+		const dialect = dialectFor('pgsql');
+
+		for (const reference of ['notes.body.ignored', 'notes.', '.body', 'notes..body']) {
+			const resolve = () => resolveQualifiedColumn(dialect, 'article', reference);
+
+			const parse = () => parseQualifiedColumn(reference);
+
+			expect(resolve).toThrow(TypeError);
+			expect(resolve).toThrow(`Invalid qualified column: ${reference}`);
+			expect(parse).toThrow(TypeError);
+			expect(parse).toThrow(`Join columns must be qualified as table.column: ${reference}`);
+		}
+
+		expect(() => parseQualifiedColumn('invalid')).toThrow(TypeError);
 	});
 
 	test('builds OR conditions from where nodes', () => {

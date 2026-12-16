@@ -334,6 +334,9 @@ export function compileStarterFeatures(
 		'src/models/register.ts',
 		'src/policies/register.ts',
 		'src/db/migrations/0001_starter_schema.ts',
+		'src/db/migrations/0009_failed_job_storage.ts',
+		'src/db/migrations/0010_widen_audit_identifiers.ts',
+		'src/db/migrations/0011_index_outbox_retention.ts',
 	];
 
 	if (decisions.users) {

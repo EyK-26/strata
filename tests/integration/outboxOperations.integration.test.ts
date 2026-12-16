@@ -5,6 +5,7 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { Migration } from '@getstrata/core/database/migrations/types';
 import {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
@@ -15,6 +16,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { renderOutboxRetentionMigration } from '../../packages/strata-starter/src/renderStorageMigrations';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -79,7 +81,8 @@ async function operationsFixture(url: string) {
 				FOR EACH ROW EXECUTE FUNCTION reject_outbox_bypass();
 			GRANT USAGE ON SCHEMA public TO ${appRole}, ${operationsRole};
 			GRANT SELECT, INSERT, UPDATE ON strata_outbox_event, strata_outbox_delivery,
-				effects, tenants TO ${appRole}, ${operationsRole};`);
+				effects, tenants TO ${appRole}, ${operationsRole};
+			GRANT DELETE ON strata_outbox_event TO ${operationsRole};`);
 		const appUrl = new URL(url);
 
 		appUrl.username = appRole;
@@ -265,6 +268,77 @@ async function operationsFixture(url: string) {
 		throw error;
 	}
 }
+
+test('outbox pruning deletes only bounded fully completed events through the RLS operations owner', () =>
+	withOperations(async ({ admin, invoke, outbox, phases, publish, delivery }) => {
+		const ids = [
+			'oldest',
+			'older',
+			'old',
+			'failed',
+			'pending',
+			'processing',
+			'recent',
+			'unknown',
+			'two-days',
+		];
+
+		for (const [index, id] of ids.entries()) {
+			await publish(id, (index % 2) + 1);
+		}
+
+		await admin.unsafe(`UPDATE strata_outbox_event SET created_at = 100;
+			UPDATE strata_outbox_event SET created_at = 1 WHERE id = 'oldest';
+			UPDATE strata_outbox_event SET created_at = 2 WHERE id = 'older';
+			UPDATE strata_outbox_delivery SET status = 'completed', completed_at = 100;
+			INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
+				VALUES ('failed', 'other', 'failed', 2, 100),
+				('pending', 'other', 'pending', 2, 100), ('processing', 'other', 'processing', 2, 100);
+			UPDATE strata_outbox_delivery SET completed_at = 32503680000000 WHERE event_id = 'recent';
+			UPDATE strata_outbox_delivery SET completed_at =
+				(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 172800000 WHERE event_id = 'two-days';
+			UPDATE strata_outbox_delivery SET completed_at = NULL WHERE event_id = 'unknown';`);
+		const retentionIndex = async () =>
+			(await admin.unsafe("SELECT to_regclass('strata_outbox_retention')::text AS name"))[0]?.name;
+
+		expect(await retentionIndex()).toBe('strata_outbox_retention');
+		const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
+			renderOutboxRetentionMigration(),
+		);
+
+		const { default: migration }: { default: Migration } = await import(
+			`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
+		);
+
+		await migration.down(admin);
+		expect(await retentionIndex()).toBeNull();
+		await migration.up(admin);
+		expect(await retentionIndex()).toBe('strata_outbox_retention');
+		await expect(outbox.pruneCompleted(0)).rejects.toThrow('between 1 and 36500 days');
+		await expect(outbox.pruneCompleted(7, 1001)).rejects.toThrow('between 1 and 1000 events');
+		await expect(
+			invoke({ kind: 'command' }, ({ database }) =>
+				database.transaction(() => outbox.pruneCompleted()),
+			),
+		).rejects.toThrow();
+		expect(phases).not.toContain('outbox.prune');
+		await admin.begin(async (transaction) => {
+			await transaction.unsafe("SELECT id FROM strata_outbox_event WHERE id='oldest' FOR UPDATE");
+			expect(await outbox.pruneCompleted(3, 1)).toBe(1);
+			expect(await delivery('older')).toBeNull();
+			expect(await delivery('oldest')).toMatchObject({ status: 'completed' });
+		});
+		expect(await outbox.pruneCompleted(7, 1)).toBe(1);
+		expect(await delivery('oldest')).toBeNull();
+		expect(await outbox.pruneCompleted()).toBe(1);
+		expect(await outbox.pruneCompleted()).toBe(0);
+		expect(await outbox.pruneCompleted(1)).toBe(1);
+		expect(phases).toEqual(Array(5).fill('outbox.prune'));
+		expect(
+			Array.from(await admin.unsafe('SELECT id FROM strata_outbox_event ORDER BY id')),
+		).toEqual(['failed', 'pending', 'processing', 'recent', 'unknown'].map((id) => ({ id })));
+		expect(await outbox.replay('failed', 'other')).toBe(true);
+	}));
 
 test('two-pool RLS outbox retains publication, observation and listener scopes', () =>
 	withOperations(async (fixture) => {

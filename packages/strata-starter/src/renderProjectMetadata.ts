@@ -3,9 +3,12 @@ import type { StarterFeaturePlan } from './featurePlan.ts';
 function renderGitignore(): string {
 	return `node_modules
 .env
-.env.local
+.env.*
+!.env.example
+/storage/
 dist
 coverage
+logs/
 *.tsbuildinfo
 `;
 }

@@ -105,6 +105,13 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 	};
 
 	return Object.freeze({
+		async reserve(key: string, { scope, maxAttempts, decaySeconds }: ThrottleAttempt) {
+			const reservation = !disposed
+				? partitionFor(scope, decaySeconds)?.buckets.reserve(key, maxAttempts)
+				: undefined;
+
+			return reservation ?? ('unavailable' as const);
+		},
 		async attempt(key: string, { scope, maxAttempts, decaySeconds, overflow }: ThrottleAttempt) {
 			if (disposed) {
 				return 'unavailable' as const;

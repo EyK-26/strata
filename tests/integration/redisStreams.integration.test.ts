@@ -1,9 +1,10 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { createProductionQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
 
 const jobRegistry = new JobRegistry();
 
@@ -164,6 +165,114 @@ async function agePending(client: RedisClient, key: string) {
 }
 
 describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
+	for (const terminal of ['handler', 'cancelled', 'expired'] as const) {
+		test(`bounds redelivery when SQL cannot store a terminal ${terminal} failure`, async () => {
+			await fixture(async (client, keys, services, persistence) => {
+				let attempts = 0;
+
+				const job = new (class extends Job {
+					override readonly maxAttempts = 1;
+					async handle() {
+						attempts++;
+						throw new Error('ordinary job failure');
+					}
+				})();
+
+				const name = tracked(job);
+
+				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+				const quarantine = createRedisQueueQuarantine({ redisUrl, keys });
+
+				const key = keys[1];
+
+				const canWrite = (allowed: boolean) =>
+					persistence.run((database) =>
+						database.execute({
+							text: allowed
+								? 'ALTER TABLE failed_job DROP CONSTRAINT test_recovery_write_failure'
+								: 'ALTER TABLE failed_job ADD CONSTRAINT test_recovery_write_failure CHECK (false) NOT VALID',
+							params: [],
+						}),
+					);
+
+				try {
+					const enqueue = async () => {
+						if (terminal === 'expired') {
+							await client.send('XADD', [
+								streamQueueKey(key),
+								'*',
+								'payload',
+								JSON.stringify({ name, payload: {}, deadlineAtMs: 1 }),
+							]);
+						} else {
+							const id = await queue.enqueue(job, {}, { cancellable: terminal === 'cancelled' });
+
+							if (terminal === 'cancelled') {
+								expect(await queue.cancel(id)).toBe(true);
+							}
+						}
+					};
+
+					const delivery = async (storageRejection = false) => {
+						const worker = createFixtureWorker(redisUrl, services, jobRegistry, 0, [key]);
+
+						try {
+							if (storageRejection) {
+								await expect(worker.processNext()).rejects.toThrow(
+									'Value violates a database constraint.',
+								);
+							} else {
+								expect(await worker.processNext()).toBe(true);
+							}
+						} finally {
+							worker.close();
+						}
+					};
+
+					await canWrite(false);
+					await enqueue();
+					const original = required((await entries(client, key))[0]);
+
+					for (let count = 1; count <= 5; count++) {
+						if (count > 1) {
+							await agePending(client, key);
+						}
+
+						await delivery(terminal !== 'handler' && count < 5);
+						expect(await services.listRecent()).toEqual([]);
+
+						if (count < 5) {
+							expect(await entries(client, key)).toEqual([original]);
+							expect(await quarantine.list()).toEqual([]);
+						}
+					}
+
+					expect(await entries(client, key)).toEqual([]);
+					const [instance] = await quarantine.list();
+
+					expect(instance).toMatchObject({
+						reason: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
+						payload: original[1][1],
+					});
+					expect(attempts).toBe(terminal === 'handler' ? 5 : 0);
+
+					await enqueue();
+					await delivery(terminal !== 'handler');
+					await canWrite(true);
+					await agePending(client, key);
+					await delivery();
+					expect(await services.listRecent()).toHaveLength(1);
+					expect(await entries(client, key)).toEqual([]);
+					expect(await quarantine.list()).toHaveLength(1);
+				} finally {
+					quarantine.close();
+					queue.close();
+				}
+			});
+		});
+	}
+
 	test('inline failure replays on Streams only in its original namespace with the same logical ID', async () => {
 		await fixture(async (client, keys, service) => {
 			const seen: string[] = [];
@@ -666,6 +775,10 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 				let failures = 0;
 
+				const ignoredCancellation = Promise.withResolvers<void>();
+
+				const releaseIgnoredJob = Promise.withResolvers<void>();
+
 				const job = new (class extends Job {
 					async handle(_payload: object, context?: JobContext) {
 						const signal = required(context).signal;
@@ -677,7 +790,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 								signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
 							);
 						} else {
-							await Bun.sleep(350);
+							signal.addEventListener('abort', () => ignoredCancellation.resolve(), { once: true });
+							await releaseIgnoredJob.promise;
 							expect(signal.aborted).toBe(true);
 						}
 
@@ -712,16 +826,21 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					expect(await queue.cancel(id)).toBe(true);
 
 					if (!cooperative) {
-						await Bun.sleep(230);
+						await bounded(
+							ignoredCancellation.promise,
+							'worker observes cancellation during renewal',
+						);
 						expect(returned).toBe(false);
 						expect(await competitor.processNext()).toBe(false);
 						expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(1);
+						releaseIgnoredJob.resolve();
 					}
 
 					expect(await running).toBe(true);
 					expect(failures).toBe(1);
 					expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(0);
 				} finally {
+					releaseIgnoredJob.resolve();
 					worker.close();
 					competitor.close();
 					queue.close();
@@ -1706,7 +1825,27 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const peer = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
 
-			const heartbeat = Promise.withResolvers<void>();
+			const heartbeat = Promise.withResolvers<unknown>();
+
+			const connection = Object.getOwnPropertyDescriptor(worker, 'client')?.value;
+
+			expect(connection).toBeInstanceOf(RedisClient);
+
+			if (!(connection instanceof RedisClient)) {
+				throw new Error('Missing native Redis worker client');
+			}
+
+			const send = connection.send.bind(connection);
+
+			const nativeSend = spyOn(connection, 'send').mockImplementation((command, args) => {
+				const reply = send(command, args);
+
+				if (command === 'EVAL' && args[9] === 'renew') {
+					void reply.then(heartbeat.resolve, heartbeat.reject);
+				}
+
+				return reply;
+			});
 
 			const setIntervalNative = globalThis.setInterval;
 
@@ -1720,7 +1859,6 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				return setIntervalNative(() => {
 					callback(...args);
 					callback(...args);
-					heartbeat.resolve();
 				}, delay);
 			};
 
@@ -1730,8 +1868,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 				await bounded(started, 'first Streams job');
 				await expect(worker.processNext()).rejects.toThrow('already processing');
-				await bounded(heartbeat.promise, 'back-to-back Redis heartbeat ticks');
-				await Bun.sleep(650);
+				expect(await bounded(heartbeat.promise, 'Redis renews the held lease')).toBe(1);
 				expect(await peer.processNext()).toBe(false);
 				await queue.dispatch(job, {});
 				worker.requestStop();
@@ -1742,6 +1879,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(await worker.processNext()).toBe(false);
 			} finally {
 				globalThis.setInterval = setIntervalNative;
+				nativeSend.mockRestore();
 				release();
 				worker.close();
 				peer.close();

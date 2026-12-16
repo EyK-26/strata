@@ -50,7 +50,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 	let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
 
 	try {
-		const plan = compileStarterFeatures(exampleAppLayers('hiroapp'));
+		const plan = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
 
 		const schema = renderStarterSchemaMigration(plan);
 

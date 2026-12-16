@@ -2,6 +2,24 @@ import { describe, expect, test } from 'bun:test';
 
 import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
+import { defaultIndexName } from '../../../../src/core/database/schema/grammars/compileStatements';
+
+test('default index names keep identifiers through 63 UTF-8 bytes and hash longer names', () => {
+	for (const table of ['a'.repeat(50), 'a'.repeat(51), 'é'.repeat(25), `é${'a'.repeat(49)}`]) {
+		expect(defaultIndexName(table, ['x'], 'index')).toBe(`idx_${table}_x_index`);
+	}
+
+	for (const table of ['a'.repeat(52), `a${'é'.repeat(25)}a`]) {
+		const name = defaultIndexName(table, ['x'], 'index');
+
+		expect(Buffer.byteLength(name)).toBeLessThanOrEqual(63);
+		expect(name).toMatch(/_[a-f0-9]{16}$/);
+		expect(name).not.toContain('�');
+		expect(name).toBe(defaultIndexName(table, ['x'], 'index'));
+		expect(name).not.toBe(defaultIndexName(table, ['y'], 'index'));
+	}
+});
+
 function buildSampleBlueprint(): Blueprint {
 	const blueprint = new Blueprint('posts', 'create');
 
@@ -28,7 +46,7 @@ describe('PostgresGrammar', () => {
   "title" TEXT NOT NULL,
   "body" TEXT NULL,
   "published" BOOLEAN NOT NULL DEFAULT FALSE,
-  "user_id" INTEGER NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+  "user_id" BIGINT NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
   "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   "deleted_at" TIMESTAMPTZ NULL,

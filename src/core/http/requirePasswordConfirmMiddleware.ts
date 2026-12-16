@@ -42,9 +42,11 @@ function createRequirePasswordConfirmMiddleware(options: PasswordConfirmReadOpti
 
 		const url = new URL(request.url);
 
-		const intended = request.method === 'GET' ? `${url.pathname}${url.search}` : '/account';
+		const fallbackPath = sanitizeInternalPath(options.fallbackPath ?? '/');
 
-		const redirect = sanitizeInternalPath(intended, '/account');
+		const intended = request.method === 'GET' ? `${url.pathname}${url.search}` : fallbackPath;
+
+		const redirect = sanitizeInternalPath(intended, fallbackPath);
 
 		return Response.redirect(
 			`${PASSWORD_CONFIRM_PATH}?redirect=${encodeURIComponent(redirect)}`,

@@ -318,31 +318,84 @@ $$`;
 const POSTGRES_PRIVILEGE_LOCK_SQL =
 	"SELECT pg_advisory_xact_lock(hashtext('strata:postgres-privileges'), hashtext(current_database()))";
 
-function postgresAppRolePrivilegeSql(options: { database: string; role?: string }): string {
+type PostgresAppRoleGrants = { database: string; role?: string; rls?: boolean };
+
+function postgresRlsAppTableGrants(role: string): string {
+	// Shared tables with explicit runtime callers. Tenant resolution, failed-job recovery,
+	// migration tracking writes and initial-admin provisioning have separate owners.
+	return `DO $strata_runtime_grants$
+DECLARE
+  target record;
+BEGIN
+  FOR target IN
+    SELECT c.oid, c.relname,
+      CASE c.relname
+        WHEN 'framework_migrations' THEN 'SELECT'
+        WHEN 'auth_saml_assertions' THEN 'SELECT, INSERT, DELETE'
+        WHEN 'webhooks' THEN 'SELECT'
+        WHEN 'webhook_deliveries' THEN 'INSERT'
+        WHEN 'subscription' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT' END
+        WHEN 'strata_outbox_event' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT' END
+        WHEN 'strata_outbox_delivery' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT' END
+        WHEN 'audit_log' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT' END
+        WHEN 'failed_job' THEN NULL
+        WHEN 'tenant' THEN NULL
+        WHEN 'initial_admin_provisioning' THEN NULL
+        WHEN 'stripe_webhook_event' THEN NULL
+        ELSE CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT, UPDATE, DELETE' END
+      END AS privileges
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+  LOOP
+    IF target.privileges IS NOT NULL THEN
+      EXECUTE format('GRANT %s ON TABLE public.%I TO %I', target.privileges, target.relname, '${role}');
+      IF target.privileges LIKE '%INSERT%' THEN
+        DECLARE
+          sequence record;
+        BEGIN
+          FOR sequence IN
+            SELECT n.nspname, s.relname
+            FROM pg_depend d
+            JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
+            JOIN pg_namespace n ON n.oid = s.relnamespace
+            WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
+              AND d.refobjid = target.oid AND d.deptype IN ('a', 'i') AND n.nspname = 'public'
+          LOOP
+            EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I.%I TO %I', sequence.nspname, sequence.relname, '${role}');
+          END LOOP;
+        END;
+      END IF;
+    END IF;
+  END LOOP;
+END
+$strata_runtime_grants$;`;
+}
+
+function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 	const database = assertSafeSqlIdentifier(options.database, 'database name');
 
 	const role = assertSafeSqlIdentifier(options.role ?? POSTGRES_APP_ROLE, 'role name');
 
+	const grants = options.rls
+		? postgresRlsAppTableGrants(role)
+		: `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role};
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};`;
+
 	return `GRANT CONNECT ON DATABASE ${database} TO ${role};
 GRANT USAGE ON SCHEMA public TO ${role};
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role};
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};
+${grants}
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO ${role};
 `;
 }
 
-function postgresAppRoleSql(options: {
-	database: string;
-	role?: string;
-	password?: string;
-}): string {
+function postgresAppRoleSql(options: PostgresAppRoleGrants & { password?: string }): string {
 	const privileges = postgresAppRolePrivilegeSql(options);
 
 	return `-- Application login role. FORCE RLS applies because this role is NOSUPERUSER and NOBYPASSRLS.
@@ -357,7 +410,7 @@ ${privileges}
 
 async function grantPostgresAppRolePrivileges(
 	sql: PostgresSql,
-	options: { database: string; role?: string },
+	options: PostgresAppRoleGrants,
 ): Promise<void> {
 	// A single native SQL batch is atomic, also when composed inside a caller transaction.
 	// Grant-only owners can acquire the advisory lock without role-administration privileges.
@@ -368,7 +421,7 @@ async function grantPostgresAppRolePrivileges(
 
 async function ensurePostgresAppRole(
 	sql: PostgresSql,
-	options: { database: string; role?: string; password?: string },
+	options: PostgresAppRoleGrants & { password?: string },
 ): Promise<void> {
 	// One batch keeps the catalog lock through the grants too, including default
 	// ACL updates that would otherwise race on concurrent calls in the same database.
@@ -380,6 +433,7 @@ async function ensurePostgresDatabaseAndAppRole(options: {
 	migrationUrl?: string;
 	role?: string;
 	password?: string;
+	rls?: boolean;
 	connect?: ConnectPostgres;
 }): Promise<string> {
 	const name = postgresDatabaseNameFromUrl(options.runtimeUrl);
@@ -405,6 +459,7 @@ async function ensurePostgresDatabaseAndAppRole(options: {
 		await ensurePostgresAppRole(admin, {
 			database: name,
 			role: options.role,
+			rls: options.rls,
 			password: options.password ?? process.env.STRATA_APP_PASSWORD ?? POSTGRES_APP_ROLE_PASSWORD,
 		});
 	} finally {
@@ -446,9 +501,11 @@ async function inspectCurrentPostgresRole(sql: PostgresSql): Promise<LivePostgre
 function assertPostgresRoleCannotBypassRls(
 	role: LivePostgresRole | null,
 	source = 'DATABASE_URL',
-): void {
+): asserts role is LivePostgresRole {
 	if (
 		!role ||
+		typeof role.rolname !== 'string' ||
+		!role.rolname.trim() ||
 		typeof role.owns_rls_tables !== 'boolean' ||
 		typeof role.has_privileged_membership !== 'boolean' ||
 		typeof role.rolsuper !== 'boolean' ||

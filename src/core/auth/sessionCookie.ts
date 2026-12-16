@@ -79,6 +79,11 @@ function sessionCookieName(env: Readonly<Record<string, string | undefined>>): s
 	return appCookieName('session', env, env.SESSION_COOKIE_NAME);
 }
 
+/** Browser-visible cookie name shared by every session read, write and clear path. */
+function sessionBrowserCookieName(cookieName: string, production: boolean): string {
+	return browserCookieName(cookieName, production);
+}
+
 function sessionTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
 	const { SESSION_TTL_SECONDS } = sessionEnvSchema;
 
@@ -325,6 +330,7 @@ export {
 	readSession,
 	readSessionUserId,
 	SESSION_COOKIE,
+	sessionBrowserCookieName,
 	SESSION_REMEMBER_TTL_SECONDS,
 	SESSION_TTL_SECONDS,
 	sessionCookieName,

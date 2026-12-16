@@ -21,6 +21,7 @@ export interface ApplicationConfig {
 	readonly databaseUrl: string;
 	/** How long a graceful shutdown may take, from this boot's environment. */
 	readonly shutdownTimeoutMs: number;
+	readonly postCommitTimeoutMs?: number;
 }
 
 export function snapshotPublicTenancy(
@@ -68,12 +69,15 @@ export function loadApplicationConfig(
 		throw new TypeError('APP_URL must be an HTTP(S) URL without credentials.');
 	}
 
+	const lifecycle = resolveEnv(lifecycleEnvSchema, env);
+
 	return Object.freeze({
 		port: values.PORT,
 		logLevel: values.LOG_LEVEL,
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
 		databaseUrl: values.DATABASE_URL,
-		shutdownTimeoutMs: resolveEnv(lifecycleEnvSchema, env).SHUTDOWN_TIMEOUT_MS,
+		shutdownTimeoutMs: lifecycle.SHUTDOWN_TIMEOUT_MS,
+		postCommitTimeoutMs: lifecycle.POST_COMMIT_TIMEOUT_MS,
 	});
 }

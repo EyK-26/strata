@@ -1,5 +1,6 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
+import { runWithLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
@@ -51,6 +52,8 @@ for (const boundary of ['poll', 'ack'] as const) {
 
 			const name = `test.recovery.${crypto.randomUUID()}`;
 
+			const warnings: string[] = [];
+
 			jobRegistry.register(name, () => job);
 			jobRegistry.track(name, job);
 			// Producer uses priority keys; explicitly copy only this fixture envelope
@@ -70,13 +73,32 @@ for (const boundary of ['poll', 'ack'] as const) {
 				const watchdog = setTimeout(() => worker.close(), 5000);
 
 				try {
-					await worker.run();
+					await runWithLogger(
+						{
+							debug() {},
+							info() {},
+							error() {},
+							warn(message) {
+								warnings.push(message);
+
+								if (message === 'Queue Redis connection lost') {
+									expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: true });
+								}
+							},
+						},
+						() => worker.run(),
+					);
 				} finally {
 					clearTimeout(watchdog);
 				}
 				expect(effects).toBe(boundary === 'ack' ? 2 : 1);
 				expect(connection(worker)).not.toBe(original);
 				expect(worker.isRunning()).toBe(false);
+				expect(warnings).toEqual([
+					'Queue Redis connection lost',
+					'Queue Redis connection recovered',
+				]);
+				expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: false });
 				expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(0);
 			} finally {
 				worker.close();
@@ -86,6 +108,66 @@ for (const boundary of ['poll', 'ack'] as const) {
 		});
 	}, 10000);
 }
+
+test('Streams counts each Redis outage without flooding warnings during a short flap', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const key = `queue-flapping-${crypto.randomUUID()}`;
+
+		const registry = new JobRegistry();
+
+		const worker = new RedisStreamsWorker(url, services, registry, 0, [key], undefined, 200);
+
+		const oracle = new RedisClient(url);
+
+		const warnings: string[] = [];
+
+		let attempts = 0;
+
+		registry.register(
+			'flapping',
+			() =>
+				new (class extends Job {
+					async handle() {
+						if (++attempts <= 2) {
+							connection(worker).close();
+						} else {
+							worker.requestStop();
+						}
+					}
+				})(),
+		);
+
+		try {
+			await oracle.send('XADD', [
+				streamQueueKey(key),
+				'*',
+				'payload',
+				JSON.stringify({
+					name: 'flapping',
+					payload: {},
+				}),
+			]);
+			await runWithLogger(
+				{
+					debug() {},
+					info() {},
+					error() {},
+					warn(message) {
+						warnings.push(message);
+					},
+				},
+				() => worker.run(),
+			);
+			expect(attempts).toBe(3);
+			expect(worker.connectionMetrics()).toEqual({ outages: 2, unavailable: false });
+			expect(warnings).toEqual(['Queue Redis connection lost', 'Queue Redis connection recovered']);
+		} finally {
+			worker.close();
+			await oracle.del(streamQueueKey(key));
+			oracle.close();
+		}
+	});
+});
 
 test('Streams explicit close during reconnection backoff stays terminal', async () => {
 	await withQueuePersistence(async ({ services: failedJobs }) => {
@@ -161,7 +243,7 @@ function response(values: readonly string[]): string {
 	);
 }
 
-function reserved(name: string, id: string, extra: object = {}): string {
+function reserved(name: string, id: string, extra: object = {}, deliveries = 1): string {
 	return response([
 		'1',
 		'1',
@@ -172,9 +254,120 @@ function reserved(name: string, id: string, extra: object = {}): string {
 			attempts: 0,
 			...extra,
 		}),
+		String(deliveries),
 		'0-0',
 	]);
 }
+
+test('a failed terminal write at the delivery limit still cannot quarantine a lost lease', async () => {
+	await withQueuePersistence(async (persistence) => {
+		const marker = new Error('Terminal persistence unavailable');
+
+		const server = startScriptedRedis((command) => {
+			if (command[0] === 'TIME') {
+				return response(['1234', '0']);
+			}
+
+			if (command[0] === 'EVAL' && command[2] === '2') {
+				return reserved('expired', '1-0', { deadlineAtMs: 1 }, 5);
+			}
+
+			if (command[0] === 'EVAL') {
+				return command[10] === 'renew' ? ':1\r\n' : ':0\r\n';
+			}
+
+			return '+OK\r\n';
+		});
+
+		const worker = new RedisStreamsWorker(
+			server.url,
+			overrideQueueRecorder(persistence, {
+				async recordFailure() {
+					throw marker;
+				},
+			}),
+			new JobRegistry(),
+			0,
+			['lost-lease'],
+		);
+
+		try {
+			await expect(worker.processNext()).rejects.toBe(marker);
+			expect(
+				server.commands
+					.filter((command) => command[0] === 'EVAL' && command[2] === '3')
+					.map((command) => command[10]),
+			).toEqual(['renew', 'quarantine']);
+		} finally {
+			worker.close();
+			server.stop();
+		}
+	});
+});
+
+test('Redis loss during a heartbeat aborts the attempt and records one outage', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const key = `queue-renewal-loss-${crypto.randomUUID()}`;
+
+		const registry = new JobRegistry();
+
+		const entered = deferred();
+
+		const aborted = deferred();
+
+		const oracle = new RedisClient(url);
+
+		const worker = new RedisStreamsWorker(url, services, registry, 0, [key], undefined, 200);
+
+		let attempts = 0;
+
+		registry.register(
+			'lease',
+			() =>
+				new (class extends Job {
+					async handle(_payload: object, context?: JobContext) {
+						if (++attempts === 2) {
+							worker.requestStop();
+
+							return;
+						}
+
+						if (!context) {
+							throw new Error('Missing execution context');
+						}
+
+						context.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+						entered.resolve();
+						await aborted.promise;
+					}
+				})(),
+		);
+
+		try {
+			await oracle.send('XADD', [
+				streamQueueKey(key),
+				'*',
+				'payload',
+				JSON.stringify({ name: 'lease' }),
+			]);
+			const running = worker.processNext();
+
+			await bounded(entered.promise);
+			connection(worker).close();
+			await bounded(aborted.promise);
+			expect(await bounded(running)).toBe(true);
+			expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: true });
+			expect(await oracle.send('XLEN', [streamQueueKey(key)])).toBe(1);
+			await bounded(worker.run());
+			expect(attempts).toBe(2);
+			expect(worker.connectionMetrics()).toEqual({ outages: 1, unavailable: false });
+		} finally {
+			worker.close();
+			await oracle.del(streamQueueKey(key));
+			oracle.close();
+		}
+	});
+});
 
 test('a reservation reply after stop admits no handler or mutation', async () => {
 	await withQueuePersistence(async ({ services }) => {
@@ -522,7 +715,7 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 	await withQueuePersistence(async (persistence) => {
 		const heartbeat = deferred<(reply: string) => void>();
 
-		const exiting = deferred();
+		const terminalAttempt = deferred();
 
 		const updates: string[] = [];
 
@@ -556,7 +749,6 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 					override readonly maxAttempts = 1;
 					async handle() {
 						await heartbeat.promise;
-						exiting.resolve();
 						throw new Error('terminal failure');
 					}
 				})(),
@@ -578,13 +770,31 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 			200,
 		);
 
+		const send = spyOn(connection(worker), 'send');
+
 		try {
-			const run = worker.processNext();
+			const run = runWithLogger(
+				{
+					debug() {},
+					info() {},
+					warn() {},
+					error(message) {
+						if (message === 'Queue job failed') {
+							terminalAttempt.resolve();
+						}
+					},
+				},
+				() => worker.processNext(),
+			);
 
 			const respond = await bounded(heartbeat.promise);
 
-			await bounded(exiting.promise);
-			await Bun.sleep(0);
+			await bounded(terminalAttempt.promise);
+			// The terminal log and the call into the fence occur in the same turn.
+			// Inspect send calls here: Bun can buffer a command behind the first reply.
+			expect(
+				send.mock.calls.filter(([name, args]) => name === 'EVAL' && args[9] === 'renew'),
+			).toHaveLength(1);
 			expect(updates).toEqual(['renew']);
 			expect(writes).toBe(0);
 			respond(':1\r\n');
@@ -592,6 +802,7 @@ test('terminal recording waits for an in-flight heartbeat and checks ownership a
 			expect(updates).toEqual(['renew', 'renew']);
 			expect(writes).toBe(0);
 		} finally {
+			send.mockRestore();
 			worker.close();
 			server.stop();
 		}

@@ -80,14 +80,14 @@ describe('kernel credential admission ownership', () => {
 				),
 			).toBeUndefined();
 
-			const denied = await fromAddress('203.0.113.2', () =>
+			const denied = await fromAddress('203.0.113.1', () =>
 				first.admitCredential(request(), 'member@example.test'),
 			);
 
 			expect(denied?.status).toBe(429);
 			expect(denied?.headers.get('retry-after')).toBe('37');
 			expect(
-				await fromAddress('203.0.113.3', () =>
+				await fromAddress('203.0.113.1', () =>
 					second.admitCredential(request(), 'member@example.test'),
 				),
 			).toHaveProperty('status', 429);
@@ -158,7 +158,10 @@ describe('kernel credential admission ownership', () => {
 	test('a kernel without an injected store owns its credential throttle until disposal', async () => {
 		const kernel = createHttpKernel(fixture());
 
-		expect(await kernel.admitCredential(request(), null)).toBeUndefined();
+		for (let index = 0; index < 10; index++) {
+			expect(await kernel.admitCredential(request(), null)).toBeUndefined();
+		}
+
 		expect((await kernel.admitCredential(request(), null))?.status).toBe(429);
 		kernel.dispose();
 		await expectUnavailable(await kernel.admitCredential(request(), null));
@@ -240,7 +243,7 @@ describe('Basic credential denial through composed API routes', () => {
 							: 'Rate limiting is temporarily unavailable.',
 				});
 				expect(phases).toEqual(['metadata']);
-				expect(attempts).toEqual(['credential-ip']);
+				expect(attempts).toEqual(['credential-v2-ip']);
 				expect(findByEmail).not.toHaveBeenCalled();
 				expect(verifyCredentials).not.toHaveBeenCalled();
 				expect(business).not.toHaveBeenCalled();

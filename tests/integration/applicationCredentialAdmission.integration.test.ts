@@ -152,19 +152,34 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			expect(findByEmail).toHaveBeenCalledTimes(1);
 			expect(verifyCredentials).toHaveBeenCalledTimes(1);
 
-			// A second trusted address cannot evade the shared account budget.
-			const denied = await fromAddress('203.0.113.82', async () => route(request()));
+			const pairDenied = await fromAddress('203.0.113.81', async () => route(request()));
+
+			expect(pairDenied.status).toBe(429);
+			// A legitimate user on a different address can still attempt authentication.
+			for (const suffix of [82, 83, 84, 85]) {
+				expect(
+					(await fromAddress(`203.0.113.${suffix}`, async () => route(request()))).status,
+				).toBe(401);
+			}
+
+			// Distributed guessing still reaches the shared account ceiling.
+			const denied = await fromAddress('203.0.113.86', async () => route(request()));
 
 			expect(denied.status).toBe(429);
 			expect(denied.headers.get('retry-after')).toBe('43');
 			expect(await denied.json()).toEqual({
 				error: 'Too many credential attempts. Try again later.',
 			});
-			expect(findByEmail).toHaveBeenCalledTimes(1);
-			expect(verifyCredentials).toHaveBeenCalledTimes(1);
+			expect(findByEmail).toHaveBeenCalledTimes(5);
+			expect(verifyCredentials).toHaveBeenCalledTimes(5);
 			expect(business).not.toHaveBeenCalled();
 			expect(authWarnings.mock.calls).toEqual([
 				['Security event', { event: 'auth.login', outcome: 'denied', mechanism: 'basic' }],
+				['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],
+				...Array.from({ length: 4 }, (): (typeof authWarnings.mock.calls)[number] => [
+					'Security event',
+					{ event: 'auth.login', outcome: 'denied', mechanism: 'basic' },
+				]),
 				['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],
 			]);
 

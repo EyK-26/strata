@@ -31,6 +31,7 @@ interface JobContext {
 	readonly tenantDatabase?: import('../database/session').TransactionSession;
 	readonly attempt?: number;
 	readonly jobId: string;
+	/** Cooperative cancellation for the job attempt. Post-commit callbacks have their own execution context signal. */
 	readonly signal: AbortSignal;
 	readonly deadlineAtMs?: number;
 }

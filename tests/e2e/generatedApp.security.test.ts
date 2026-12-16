@@ -1,13 +1,14 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { get as httpGet } from 'node:http';
 
-import { generateOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import { hashOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
+import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type { Application } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import type { ServiceToken } from '@getstrata/core/contracts/token';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
-import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
+import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 import type { LivePostgresRole } from '@getstrata/core/tenant/enableTenantRls';
 
@@ -64,11 +65,8 @@ let inspectHealth: (() => Promise<unknown>) | undefined;
 
 let verifyAddressOwnership: (() => Promise<void>) | undefined;
 
-type SecurityApp = {
-	application: Application;
-	invoke: PersistenceInvocation;
+type SecurityApp = BootstrappedApp & {
 	server: import('bun').Server<unknown>;
-	routes: Record<string, unknown>;
 };
 
 let mainApp: SecurityApp;
@@ -521,12 +519,16 @@ describe('Generated application security', () => {
 		expect(role?.has_privileged_membership).toBe(false);
 	});
 
-	test('health requires the starter migration marker and read permission', async () => {
+	test('health requires the starter migration marker', async () => {
+		const url = `${origin}/health`;
+
 		try {
-			await sql.unsafe(
-				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema'",
+			const hidden = await sql.unsafe(
+				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema' RETURNING name",
 			);
-			const missing = await waitForHealthStatus(`${origin}/health`, 503);
+
+			expect(hidden).toEqual([{ name: 'e2e_hidden_starter_schema' }]);
+			const missing = await waitForHealthStatus(url, 503);
 
 			expect(missing.status).toBe(503);
 			expect(await missing.text()).toBe('degraded');
@@ -535,19 +537,32 @@ describe('Generated application security', () => {
 				"UPDATE framework_migrations SET name = '0001_starter_schema' WHERE name = 'e2e_hidden_starter_schema'",
 			);
 		}
-		try {
-			const readable = await waitForHealthStatus(`${origin}/health`, 200);
 
-			expect(await readable.text()).toBe('ok');
+		const restored = await waitForHealthStatus(url, 200);
+
+		expect(restored.status).toBe(200);
+		expect(await restored.text()).toBe('ok');
+	});
+
+	test('health requires read permission for the starter migration marker', async () => {
+		const url = `${origin}/health`;
+
+		try {
 			await sql.unsafe('REVOKE SELECT ON framework_migrations FROM strata_app');
-			const unreadable = await waitForHealthStatus(`${origin}/health`, 503);
+			const grants = await sql.unsafe(
+				"SELECT has_table_privilege('strata_app', 'framework_migrations', 'SELECT') AS readable",
+			);
+
+			expect(grants).toEqual([{ readable: false }]);
+			const unreadable = await waitForHealthStatus(url, 503);
 
 			expect(unreadable.status).toBe(503);
 			expect(await unreadable.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe('GRANT SELECT ON framework_migrations TO strata_app');
 		}
-		const restored = await waitForHealthStatus(`${origin}/health`, 200);
+
+		const restored = await waitForHealthStatus(url, 200);
 
 		expect(restored.status).toBe(200);
 		expect(await restored.text()).toBe('ok');
@@ -620,13 +635,21 @@ describe('Generated application security', () => {
 	});
 
 	test('MFA enroll revokes existing sessions', async () => {
+		const destination = '/account/mfa?source=protected';
+
+		const requested = await fetch(new URL(destination, origin), { redirect: 'manual' });
+
+		expect(requested.status).toBe(302);
+		expect(requested.headers.get('location')).toBe(
+			'/login?redirect=%2Faccount%2Fmfa%3Fsource%3Dprotected',
+		);
 		const loginPage = await fetch(`${origin}/login`);
 
 		const html = await loginPage.text();
 
 		const csrf = /name="_token" value="([^"]+)"/.exec(html)?.[1] ?? '';
 
-		let cookies = cookieHeader(loginPage);
+		let cookies = cookieHeader(loginPage, cookieHeader(requested));
 
 		const signedIn = await fetch(`${origin}/login`, {
 			method: 'POST',
@@ -644,6 +667,12 @@ describe('Generated application security', () => {
 		});
 
 		expect(signedIn.status).toBe(302);
+		expect(signedIn.headers.get('location')).toBe(destination);
+		expect(
+			signedIn.headers
+				.getSetCookie()
+				.some((cookie) => cookie.startsWith('strata_intended=') && cookie.includes('Max-Age=0')),
+		).toBe(true);
 		cookies = cookieHeader(signedIn, cookies);
 
 		const confirmPage = await fetch(`${origin}/confirm-password?redirect=/account/mfa`, {
@@ -684,6 +713,54 @@ describe('Generated application security', () => {
 		expect(secret).toBeTruthy();
 		cookies = cookieHeader(setupPage, cookies);
 
+		const postSetup = (cookie: string) =>
+			fetch(`${origin}/account/mfa`, {
+				method: 'POST',
+				headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams({ _token: setupCsrf, secret, code: generateTotp(secret) }),
+				redirect: 'manual',
+			});
+
+		const loggedOut = await fetch(`${origin}/logout`, {
+			method: 'POST',
+			headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({ _token: setupCsrf }),
+			redirect: 'manual',
+		});
+
+		expect(loggedOut.status).toBe(302);
+		let nextCookies = cookieHeader(loggedOut, cookies);
+
+		const signedInAgain = await fetch(`${origin}/login`, {
+			method: 'POST',
+			headers: { cookie: nextCookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				_token: setupCsrf,
+				email: 'demo@example.com',
+				password: 'StrataDemo!ChangeMe',
+			}),
+			redirect: 'manual',
+		});
+
+		expect(signedInAgain.status).toBe(302);
+		nextCookies = cookieHeader(signedInAgain, nextCookies);
+		const challenge = await postSetup(nextCookies);
+
+		expect(challenge.status).toBe(302);
+		expect(challenge.headers.get('location')).toBe('/confirm-password?redirect=%2Faccount%2Fmfa');
+		const confirmedAgain = await fetch(`${origin}${challenge.headers.get('location')}`, {
+			method: 'POST',
+			headers: { cookie: nextCookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({ _token: setupCsrf, password: 'StrataDemo!ChangeMe' }),
+			redirect: 'manual',
+		});
+
+		expect(confirmedAgain.status).toBe(302);
+		expect(confirmedAgain.headers.get('location')).toBe('/account/mfa');
+		cookies = cookieHeader(confirmedAgain, nextCookies);
+
+		const enrollmentCode = generateTotp(secret);
+
 		const enrolled = await fetch(`${origin}/account/mfa`, {
 			method: 'POST',
 			headers: {
@@ -694,12 +771,14 @@ describe('Generated application security', () => {
 			body: new URLSearchParams({
 				_token: setupCsrf,
 				secret,
-				code: generateTotp(secret),
+				code: enrollmentCode,
 			}),
 		});
 
 		expect(enrolled.status).toBe(200);
-		expect(await enrolled.text()).toContain('Recovery codes');
+		const enrolledHtml = await enrolled.text();
+
+		expect(enrolledHtml).toContain('Recovery codes');
 
 		const remaining = (await sql.unsafe(
 			'SELECT id FROM sessions WHERE user_id = $1',
@@ -733,6 +812,43 @@ describe('Generated application security', () => {
 		});
 
 		expect(cleanLogin.status).toBe(200);
+		const retry = await fetch(new URL(destination, origin), { redirect: 'manual' });
+
+		expect(retry.status).toBe(302);
+		cookies = cookieHeader(retry, cookieHeader(cleanLogin, cookies));
+		const pending = await fetch(`${origin}/login`, {
+			method: 'POST',
+			headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+			body: new URLSearchParams({
+				_token: setupCsrf,
+				email: 'demo@example.com',
+				password: 'StrataDemo!ChangeMe',
+			}),
+			redirect: 'manual',
+		});
+
+		expect(pending.headers.get('location')).toBe('/login/mfa');
+		cookies = cookieHeader(pending, cookies);
+		const recovery = /<li><code>([^<]+)<\/code><\/li>/.exec(enrolledHtml)?.[1];
+
+		expect(recovery).toBeTruthy();
+		const mfaProof = (code: string) =>
+			fetch(`${origin}/login/mfa`, {
+				method: 'POST',
+				headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams({ _token: setupCsrf, code }),
+				redirect: 'manual',
+			});
+
+		expect((await mfaProof(enrollmentCode)).status).toBe(422);
+		const completed = await mfaProof(recovery ?? '');
+
+		expect(completed.headers.get('location')).toBe(destination);
+		expect(
+			completed.headers
+				.getSetCookie()
+				.some((cookie) => cookie.startsWith('strata_intended=') && cookie.includes('Max-Age=0')),
+		).toBe(true);
 
 		await sql.unsafe(
 			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
@@ -1007,26 +1123,44 @@ describe('Generated application security', () => {
 		expect(signedIn.status).toBe(302);
 		cookies = cookieHeader(signedIn, cookies);
 
-		const issued = generateOneTimeToken(resolveTokenPepper(process.env));
+		const { STARTER_AUTH_SERVICES }: { STARTER_AUTH_SERVICES: ServiceToken<{ mail: MailSender }> } =
+			await import(`${appRoot}/src/bootstrap/auth.ts`);
 
-		await sql.unsafe(
-			'INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
-			['password_reset', 1, issued.hash, new Date(Date.now() + 3600_000).toISOString()],
-		);
-		const resetUrl = absoluteTemporarySignedUrl(
-			'/reset-password',
-			3600,
-			{
-				email: 'demo@example.com',
-				token: issued.plain,
-			},
-			process.env.APP_URL ?? 'http://localhost:3000',
-			requireConfiguredSecret(
-				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-				'signed-url-secret',
-				process.env,
-			),
-		);
+		const services = mainApp.context.container.resolve(STARTER_AUTH_SERVICES);
+
+		const sent = Promise.withResolvers<MailMessage>();
+
+		const mail = spyOn(services.mail, 'send').mockImplementation(async (message) => {
+			sent.resolve(message);
+		});
+
+		let resetUrl: string;
+
+		try {
+			const forgot = await fetch(new URL('/forgot-password', origin), {
+				method: 'POST',
+				headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams({ _token: csrf, email: 'demo@example.com' }),
+				redirect: 'manual',
+			});
+
+			expect(forgot.status).toBe(302);
+			const delivery = await sent.promise;
+
+			expect(delivery.to).toBe('demo@example.com');
+			resetUrl = delivery.body.trim().split('\n').at(-1) ?? '';
+			const plain = new URL(resetUrl).searchParams.get('token') ?? '';
+
+			expect(plain).not.toBe('');
+			expect(
+				await sql.unsafe(
+					'SELECT token_hash FROM auth_one_time_tokens WHERE purpose = $1 AND user_id = $2',
+					['password_reset', 1],
+				),
+			).toEqual([{ token_hash: hashOneTimeToken(plain, resolveTokenPepper(process.env)) }]);
+		} finally {
+			mail.mockRestore();
+		}
 
 		const resetParsed = new URL(resetUrl, origin);
 
@@ -1286,7 +1420,7 @@ describe('Generated application security', () => {
 					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 					JWT_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451b',
 					OAUTH_STATE_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451c',
-					SCIM_BEARER_TOKEN: 'security-owned-scim-7a29c',
+					SCIM_BEARER_TOKEN: 'security-owned-scim-7a29c-rotated-fixture',
 				},
 				async (app) => {
 					const actual = await app.invoke(commandEnvelope, ({ database }) =>
@@ -1298,6 +1432,27 @@ describe('Generated application security', () => {
 
 					expect(actual).toEqual([{ rolname: role, rolsuper: false, rolbypassrls: false }]);
 					expect((await fetch(new URL('/metrics', app.server.url))).status).toBe(404);
+					const {
+						STARTER_AUTH_SERVICES,
+					}: {
+						STARTER_AUTH_SERVICES: ServiceToken<{
+							config: { sessionCookie: { cookieName: string; production: boolean } };
+						}>;
+					} = await import(`${appRoot}/src/bootstrap/auth.ts`);
+
+					const cookie = app.context.container.resolve(STARTER_AUTH_SERVICES).config.sessionCookie;
+
+					const name = sessionBrowserCookieName(cookie.cookieName, true);
+
+					const invalid = await fetch(new URL('/login', app.server.url), {
+						headers: { cookie: `${name}=invalid-session` },
+						redirect: 'manual',
+					});
+
+					expect(invalid.status).toBe(401);
+					expect(
+						invalid.headers.getSetCookie().find((header) => header.startsWith(`${name}=`)),
+					).toContain('Max-Age=0');
 				},
 			);
 		} catch (error) {

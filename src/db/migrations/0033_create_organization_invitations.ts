@@ -8,10 +8,10 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('organization_invitation', (table) => {
 				table.id();
-				table.foreignId('organization_id').constrained('organization').cascadeOnDelete();
+				table.foreignId('organization_id', 'integer').constrained('organization').cascadeOnDelete();
 				table.string('email');
 				table.string('role').default('member').check("role IN ('owner', 'admin', 'member')");
-				table.foreignId('invited_by').constrained('users').cascadeOnDelete();
+				table.foreignId('invited_by', 'integer').constrained('users').cascadeOnDelete();
 				table.string('token_hash');
 				table.timestamp('expires_at');
 				table.timestamp('created_at').defaultRaw('NOW()');

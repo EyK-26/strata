@@ -7,7 +7,11 @@ function assertObject(value: unknown): asserts value is Record<string, unknown> 
 }
 
 /** Real generated routes only: fixture cookies are transported, never manufactured. */
-export async function verifyGeneratedAuthHttp(origin: string, requestHost?: string) {
+export async function verifyGeneratedAuthHttp(
+	origin: string,
+	credentialAttemptLimit: number,
+	requestHost?: string,
+) {
 	const credentials = { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' };
 
 	const request = (path: string, init: RequestInit = {}) =>
@@ -150,14 +154,33 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	// The seed's platform flag alone grants no workspace role, even on a fresh login.
 	const other = await issue('admin@example.test');
 
+	// No successful authentication above may spend a slot in this failure budget.
+	const credentialForms = ['/api/v1/auth/login', '/api/v1/auth/tokens', '/api/auth/token'] as const;
+
+	await me({ authorization: `Basic ${btoa(`${credentials.email}:Wrong!Password123`)}` }, 401);
+	for (let failures = 2; failures < credentialAttemptLimit; failures++) {
+		const path = credentialForms[failures % credentialForms.length] ?? credentialForms[0];
+
+		const rejected = await request(path, {
+			method: 'POST',
+			headers: csrf.headers,
+			body: JSON.stringify({ ...credentials, password: 'Wrong!Password123' }),
+		});
+
+		assert.equal(rejected.status, 422, `Failed credential attempt ${failures + 1} at ${path}`);
+		await rejected.text();
+	}
+
 	const limited = await request('/api/v1/auth/login', {
 		method: 'POST',
 		headers: csrf.headers,
-		body: JSON.stringify({ ...credentials, email: 'admin@example.test' }),
+		body: JSON.stringify(credentials),
 	});
 
-	assert.equal(limited.status, 429, 'Credential forms must share the same client budget.');
+	assert.equal(limited.status, 429, 'Credential forms must share the account and address budget.');
+	assert.ok(limited.headers.has('retry-after'));
 	await limited.text();
+	await browserSession('admin@example.test');
 
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	const otherUser = await me(

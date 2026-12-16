@@ -55,8 +55,8 @@ function defaultLayers(): StarterLayers {
 }
 
 const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
-	'hiroapp-hobby': defaultLayers(),
-	'hiroapp-team': withDocker(
+	'strata-hobby': defaultLayers(),
+	'strata-team': withDocker(
 		{
 			frontend: 'react',
 			auth: 'cookie',
@@ -68,7 +68,7 @@ const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
 		},
 		true,
 	),
-	hiroapp: withDocker(
+	'strata-enterprise': withDocker(
 		{
 			frontend: 'react',
 			auth: 'cookie-token',
@@ -86,4 +86,4 @@ function exampleAppLayers(id: ExampleAppId): StarterLayers {
 	return structuredClone(EXAMPLE_APPS[id]);
 }
 
-export { defaultLayers, EXAMPLE_APPS, enterpriseExtras, exampleAppLayers, noneExtras };
+export { defaultLayers, exampleAppLayers };

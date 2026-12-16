@@ -22,7 +22,7 @@ function createMemoryDb() {
 
 	const tables = new Set<string>();
 
-	const db: MigrationDatabase = {
+	const db: MigrationDatabase & Required<Pick<MigrationDatabase, 'begin'>> = {
 		async begin(work) {
 			const before = applied.map((row) => ({ ...row }));
 
@@ -199,6 +199,55 @@ describe('migration runner', () => {
 			expect(rolledBack).toBe(2);
 			expect(applied).toHaveLength(0);
 			expect(tables.has('widgets')).toBe(false);
+		});
+	});
+
+	test('rollback reports a successful step after its transaction commits even if the next step fails', async () => {
+		await runWithSqlDialect('pgsql', async () => {
+			const { db, applied } = createMemoryDb();
+
+			const completed: string[] = [];
+
+			let inTransaction = false;
+
+			const transactional: MigrationDatabase = {
+				...db,
+				async begin(work) {
+					inTransaction = true;
+					try {
+						await db.begin(work);
+					} finally {
+						inTransaction = false;
+					}
+				},
+			};
+
+			const rollbackMigrations = migrations.map((migration, index) =>
+				index === 0
+					? {
+							...migration,
+							async down() {
+								throw new Error('forced down failure');
+							},
+						}
+					: migration,
+			);
+
+			await migrateDatabase(db, rollbackMigrations);
+			await expect(
+				rollbackDatabase(transactional, rollbackMigrations, {
+					onRolledBack(name) {
+						expect(inTransaction).toBe(false);
+						expect(applied.some((row) => row.name === name)).toBe(false);
+						completed.push(name);
+					},
+				}),
+			).rejects.toMatchObject({
+				message: 'Migration 0001_create_widgets failed during down.',
+				cause: expect.objectContaining({ message: 'forced down failure' }),
+			});
+			expect(completed).toEqual(['0002_add_widget_color']);
+			expect(applied).toEqual([{ name: '0001_create_widgets', batch: 1 }]);
 		});
 	});
 

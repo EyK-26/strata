@@ -613,6 +613,7 @@ function tokensOf(source: string): Token[] {
 interface DependencyEdge {
 	path: string;
 	typeOnly: boolean;
+	exactEqualityImport?: boolean;
 }
 
 function dependencyEdge(tokens: Token[], index: number): DependencyEdge | undefined {
@@ -646,7 +647,14 @@ function dependencyEdge(tokens: Token[], index: number): DependencyEdge | undefi
 		return undefined;
 	}
 
-	return { path: specifier.value, typeOnly };
+	return {
+		path: specifier.value,
+		typeOnly,
+		exactEqualityImport:
+			tokens[index]?.text === 'import' &&
+			!typeOnly &&
+			/^\{ isDeepStrictEqual (?:, )?\}$/.test(clause.map((token) => token.text).join(' ')),
+	};
 }
 
 const privateAliases: Readonly<Record<string, string>> = {
@@ -729,12 +737,15 @@ function allows(file: string, edge: DependencyEdge): boolean {
 			PATH('database/modelRegistry'),
 			PATH('database/modelFacade'),
 			PATH('database/modelAttributes'),
-			PATH('database/repositoryWrites'),
 			PATH('database/model'),
 		].includes(file) &&
 		edge.path === 'node:util'
 	) {
 		return true;
+	}
+
+	if (file === PATH('database/repositoryWrites') && edge.path === 'node:util') {
+		return edge.exactEqualityImport === true;
 	}
 
 	const rules = layerDependencies[layerByFile.get(file) ?? ''];
@@ -794,7 +805,10 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 			// Bun validates syntax and scans executable imports, including require and dynamic import.
 			for (const edge of executableImports) {
 				if (!(
-					edge.kind === 'import-statement' && allows(file, { path: edge.path, typeOnly: false })
+					edge.kind === 'import-statement' &&
+					(allows(file, { path: edge.path, typeOnly: false }) ||
+						// Bun only reports the path. The source scan below checks the named import.
+						(file === PATH('database/repositoryWrites') && edge.path === 'node:util'))
 				)) {
 					report(
 						0,

@@ -1,411 +1,630 @@
 #!/usr/bin/env bun
 /**
- * CI gate: ratchets on ambient environment reads in framework source.
- *
- * Framework code should read settings from the environment snapshot the application booted
- * with, passed in by its caller. A `process.env` read, or a zero-argument call that falls back
- * to `process.env`, reads the live process instead: generated-app defaults are missing there,
- * a test that passes `environment` is ignored, and two reads of one setting can disagree.
- * The limit must equal the current count, so removing a read also lowers the limit.
- *
- * Counted, once each: `process.env`, `globalThis.process.env`, `Bun.env` and `import.meta.env`
- * (casts included), `env` destructured from `process`, every `env = process.env` parameter
- * default, and each call that leaves such an argument out or passes `undefined` for it, also
- * through a renamed import. Also follows named class expressions, static methods,
- * direct super() calls and local environment aliases. Destructured parameter defaults
- * count omitted arguments. Object contents at a call site are not inferred.
- * Not counted, as finding them needs type information: instance methods with such a
- * default, default exports, and an optional `env` passed through and defaulted further in.
- * Helpers are matched by name across files, so give each helper a distinct name.
+ * Ratchet on live environment reads in framework source and on calls that omit an
+ * argument defaulting to the live environment. Resolve lexical bindings, imports,
+ * and statically named properties of object literals and classes without running
+ * the source. Alias writes are followed in source order. Dynamic property names,
+ * branches, instance dispatch and the contents of arguments are outside this check.
  */
+import { posix } from 'node:path';
+
 import { parseForESLint } from 'eslint-parser-oxc';
 
-/** Exact number of ambient environment reads allowed under src/core and src/bootstrap. */
 export const AMBIENT_ENV_LIMIT = 32;
 
 type AstNode = { type: string; [key: string]: unknown };
 
-function isAstNode(value: unknown): value is AstNode {
+type Binding = ReturnType<
+	typeof parseForESLint
+>['scopeManager']['scopes'][number]['variables'][number];
+
+type Parsed = {
+	path: string;
+	ast: AstNode;
+	bindings: Map<unknown, Binding>;
+	parents: Map<AstNode, AstNode>;
+};
+
+type Intrinsic =
+	'globalThis' | 'process' | 'Bun' | 'import.meta' | 'Reflect' | 'Reflect.get' | 'environment';
+
+type Value =
+	Intrinsic | { node: AstNode; file: Parsed } | { namespace: Parsed } | { external: string };
+
+function environmentProperty(receiver: Value | undefined, key: string | undefined): boolean {
+	return (
+		key === 'env' && (receiver === 'process' || receiver === 'Bun' || receiver === 'import.meta')
+	);
+}
+
+function astNode(value: unknown): value is AstNode {
 	return (
 		typeof value === 'object' && value !== null && typeof Reflect.get(value, 'type') === 'string'
 	);
 }
 
-function named(node: unknown, name: string): boolean {
-	return (
-		isAstNode(node) &&
-		((node.type === 'Identifier' && node.name === name) ||
-			(node.type === 'Literal' && node.value === name))
-	);
+function nodes(value: unknown): AstNode[] {
+	return Array.isArray(value) ? value.filter(astNode) : [];
 }
-
-/** The expression inside any casts and parentheses. */
-function unwrapped(node: unknown): unknown {
-	let current = node;
-
-	while (
-		isAstNode(current) &&
-		[
-			'TSAsExpression',
-			'TSNonNullExpression',
-			'TSSatisfiesExpression',
-			'ParenthesizedExpression',
-		].includes(current.type)
-	) {
-		current = current.expression;
-	}
-
-	return current;
-}
-
-/** `process`, or `globalThis.process`. */
-function isProcess(node: unknown): boolean {
-	const target = unwrapped(node);
-
-	return (
-		named(target, 'process') ||
-		(isAstNode(target) &&
-			target.type === 'MemberExpression' &&
-			named(unwrapped(target.object), 'globalThis') &&
-			named(target.property, 'process'))
-	);
-}
-
-/** `import.meta`. */
-function isImportMeta(node: unknown): boolean {
-	return (
-		isAstNode(node) &&
-		node.type === 'MetaProperty' &&
-		named(node.meta, 'import') &&
-		named(node.property, 'meta')
-	);
-}
-
-/**
- * `process.env`, `Bun.env` or `import.meta.env`. Only the member expression itself matches, so a
- * cast around it (`process.env as Env`) is one read, not one per wrapper.
- */
-function isProcessEnv(node: unknown): boolean {
-	if (!isAstNode(node) || node.type !== 'MemberExpression' || !named(node.property, 'env')) {
-		return false;
-	}
-
-	const object = unwrapped(node.object);
-
-	return isProcess(object) || named(object, 'Bun') || isImportMeta(object);
-}
-
-/**
- * An argument that leaves a default in place: the identifier `undefined` or `void …`, cast or
- * not. The string `'undefined'` is a value, so it does not count.
- */
-function isUndefinedArgument(node: unknown): boolean {
-	const argument = unwrapped(node);
-
-	return (
-		isAstNode(argument) &&
-		((argument.type === 'Identifier' && argument.name === 'undefined') ||
-			(argument.type === 'UnaryExpression' && argument.operator === 'void'))
-	);
-}
-
-/** `const { env } = process`. */
-function destructuresEnv(node: AstNode): boolean {
-	return (
-		node.type === 'VariableDeclarator' &&
-		isProcess(node.init) &&
-		isAstNode(node.id) &&
-		node.id.type === 'ObjectPattern' &&
-		Array.isArray(node.id.properties) &&
-		node.id.properties.some((property) => isAstNode(property) && named(property.key, 'env'))
-	);
-}
-
-type ClassScope = { name?: string; base?: string };
 
 function walk(
-	source: string,
-	filePath: string,
-	visit: (node: AstNode, scope: ClassScope) => void,
+	node: AstNode,
+	visit: (node: AstNode, parent?: AstNode) => void,
+	parent?: AstNode,
 ): void {
-	const { ast } = parseForESLint(source, { filePath, sourceType: 'module' });
-
-	const step = (node: AstNode, enclosing: ClassScope, parent?: AstNode): void => {
-		let scope = enclosing;
-
-		if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
-			const id = parent?.type === 'VariableDeclarator' ? parent.id : node.id;
-
-			scope = {
-				name: isAstNode(id) ? String(id.name) : undefined,
-				base: isAstNode(node.superClass) ? String(node.superClass.name) : undefined,
-			};
+	visit(node, parent);
+	for (const [key, value] of Object.entries(node)) {
+		if (key === 'parent') {
+			continue;
 		}
 
-		visit(node, scope);
-
-		for (const [key, value] of Object.entries(node)) {
-			if (key === 'parent') {
-				continue;
-			}
-
-			for (const child of Array.isArray(value) ? value : [value]) {
-				if (isAstNode(child)) {
-					step(child, scope, node);
-				}
+		for (const child of Array.isArray(value) ? value : [value]) {
+			if (astNode(child)) {
+				walk(child, visit, node);
 			}
 		}
-	};
-
-	if (isAstNode(ast)) {
-		step(ast, {});
 	}
 }
 
-/** The name and parameters of a function declaration, or of a function assigned to a const. */
-function namedFunction(
-	node: AstNode,
-	scope: ClassScope,
-): { name: string; params: unknown[] } | undefined {
-	if (
-		node.type === 'MethodDefinition' &&
-		scope.name &&
-		isAstNode(node.value) &&
-		Array.isArray(node.value.params)
-	) {
-		if (node.kind === 'constructor') {
-			return { name: scope.name, params: node.value.params };
+function parse(source: string, path: string): Parsed {
+	const { ast, scopeManager } = parseForESLint(source, { filePath: path, sourceType: 'module' });
+
+	const bindings = new Map<unknown, Binding>();
+
+	const parents = new Map<AstNode, AstNode>();
+
+	for (const scope of scopeManager.scopes) {
+		for (const variable of scope.variables) {
+			for (const identifier of variable.identifiers) {
+				bindings.set(identifier, variable);
+			}
 		}
 
-		if (node.static && isAstNode(node.key) && node.key.type === 'Identifier') {
-			return { name: `${scope.name}.${node.key.name}`, params: node.value.params };
+		for (const reference of scope.references) {
+			if (reference.resolved) {
+				bindings.set(reference.identifier, reference.resolved);
+			}
 		}
 	}
 
-	const target = node.type === 'VariableDeclarator' ? node.init : node;
+	walk(ast, (node, parent) => {
+		if (parent) {
+			parents.set(node, parent);
+		}
+	});
 
-	const id = node.id;
+	return { path, ast, bindings, parents };
+}
 
-	if (
-		!isAstNode(target) ||
-		!Array.isArray(target.params) ||
-		!isAstNode(id) ||
-		id.type !== 'Identifier'
-	) {
+function keyOf(node: unknown, computed = false): string | undefined {
+	if (!astNode(node)) {
 		return undefined;
 	}
 
-	return { name: String(id.name), params: target.params };
+	if (!computed && node.type === 'Identifier' && typeof node.name === 'string') {
+		return node.name;
+	}
+
+	if (node.type === 'Literal' && typeof node.value === 'string') {
+		return node.value;
+	}
+
+	if (node.type === 'TemplateLiteral' && nodes(node.expressions).length === 0) {
+		const quasi = nodes(node.quasis)[0]?.value;
+
+		const cooked =
+			typeof quasi === 'object' && quasi !== null ? Reflect.get(quasi, 'cooked') : undefined;
+
+		return typeof cooked === 'string' ? cooked : undefined;
+	}
+
+	return undefined;
 }
 
-/**
- * Names of functions with a parameter that defaults to `process.env`, mapped to that
- * parameter's position. A call that stops before the position reads the live process.
- */
+function unwrap(node: unknown): unknown {
+	while (
+		astNode(node) &&
+		[
+			'TSAsExpression',
+			'TSTypeAssertion',
+			'TSNonNullExpression',
+			'TSSatisfiesExpression',
+			'ChainExpression',
+			'ParenthesizedExpression',
+		].includes(node.type)
+	) {
+		node = node.expression;
+	}
+
+	return node;
+}
+
+function argumentOmitted(args: AstNode[], slot: number, file: Parsed): boolean {
+	const arg = unwrap(args[slot]);
+
+	return (
+		!astNode(arg) ||
+		(arg.type === 'Identifier' &&
+			arg.name === 'undefined' &&
+			!file.bindings.get(arg)?.defs.length) ||
+		(arg.type === 'UnaryExpression' && arg.operator === 'void')
+	);
+}
+
+function isClass(node: AstNode): boolean {
+	return node.type === 'ClassDeclaration' || node.type === 'ClassExpression';
+}
+
+function patternPath(pattern: unknown, id: unknown): string[] | undefined {
+	if (pattern === id) {
+		return [];
+	}
+
+	if (!astNode(pattern)) {
+		return undefined;
+	}
+
+	if (pattern.type === 'AssignmentPattern') {
+		return patternPath(pattern.left, id);
+	}
+
+	if (pattern.type === 'ObjectPattern') {
+		for (const field of nodes(pattern.properties)) {
+			const key = keyOf(field.key, Boolean(field.computed));
+
+			const tail = patternPath(field.value, id);
+
+			if (key !== undefined && tail) {
+				return [key, ...tail];
+			}
+		}
+	}
+
+	return undefined;
+}
+
+class Analysis {
+	constructor(
+		private readonly files: ReadonlyMap<string, Parsed>,
+		private readonly known: ReadonlyMap<string, number>,
+	) {}
+
+	private module(file: Parsed, specifier: unknown): Parsed | undefined {
+		const name = keyOf(specifier);
+
+		if (!name) {
+			return undefined;
+		}
+
+		const path = name.startsWith('.')
+			? posix.normalize(posix.join(posix.dirname(file.path), name))
+			: name.replace(/^@getstrata\/(core|bootstrap)\//, 'src/$1/');
+
+		const stem = path.replace(/\.[cm]?js$/, '');
+
+		return [path, `${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`]
+			.map((candidate) => this.files.get(candidate))
+			.find(Boolean);
+	}
+
+	private exported(file: Parsed, name: string, seen: Set<AstNode>): Value | undefined {
+		for (const statement of nodes(file.ast.body)) {
+			if (seen.has(statement)) {
+				continue;
+			}
+
+			if (statement.type === 'ExportDefaultDeclaration' && name === 'default') {
+				return this.resolve(statement.declaration, file, seen);
+			}
+
+			if (statement.type === 'ExportNamedDeclaration') {
+				const declaration = statement.declaration;
+
+				if (astNode(declaration) && keyOf(declaration.id) === name) {
+					return this.resolve(declaration, file, seen);
+				}
+
+				if (astNode(declaration)) {
+					const id = nodes(declaration.declarations).find((item) => keyOf(item.id) === name)?.id;
+
+					if (id) {
+						return this.resolve(id, file, seen);
+					}
+				}
+
+				const alias = nodes(statement.specifiers).find((item) => keyOf(item.exported) === name);
+
+				if (alias) {
+					const original = keyOf(alias.local);
+
+					if (!statement.source) {
+						return this.resolve(alias.local, file, seen);
+					}
+
+					const source = this.module(file, statement.source);
+
+					return source && original
+						? this.exported(source, original, new Set([...seen, statement]))
+						: undefined;
+				}
+			}
+
+			if (statement.type === 'ExportAllDeclaration') {
+				const source = this.module(file, statement.source);
+
+				if (source && keyOf(statement.exported) === name) {
+					return { namespace: source };
+				}
+
+				if (source && !statement.exported && name !== 'default') {
+					const value = this.exported(source, name, new Set([...seen, statement]));
+
+					if (value) {
+						return value;
+					}
+				}
+			}
+		}
+
+		return undefined;
+	}
+
+	private property(value: Value | undefined, key: string, seen: Set<AstNode>): Value | undefined {
+		if (typeof value === 'string') {
+			if (value === 'globalThis' && (key === 'process' || key === 'Bun' || key === 'Reflect')) {
+				return key;
+			}
+
+			if (environmentProperty(value, key)) {
+				return 'environment';
+			}
+
+			return value === 'Reflect' && key === 'get' ? 'Reflect.get' : undefined;
+		}
+
+		if (!value) {
+			return undefined;
+		}
+
+		if ('namespace' in value) {
+			return this.exported(value.namespace, key, seen);
+		}
+
+		if ('external' in value) {
+			return { external: `${value.external}.${key}` };
+		}
+
+		const { node, file } = value;
+
+		if (node.type === 'ObjectExpression') {
+			const property = nodes(node.properties).findLast(
+				(item) => keyOf(item.key, Boolean(item.computed)) === key,
+			);
+
+			return this.resolve(property?.value, file, seen);
+		}
+
+		if (isClass(node) && !seen.has(node) && astNode(node.body)) {
+			const member = nodes(node.body.body).find(
+				(item) => item.static && keyOf(item.key, Boolean(item.computed)) === key,
+			);
+
+			return member
+				? this.resolve(member.value, file, seen)
+				: this.property(this.resolve(node.superClass, file, seen), key, new Set([...seen, node]));
+		}
+
+		return undefined;
+	}
+
+	private resolveIdentifier(node: AstNode, file: Parsed, seen: Set<AstNode>): Value | undefined {
+		const binding = file.bindings.get(node);
+
+		const definition = binding?.defs[0];
+
+		const name = keyOf(node);
+
+		if (!binding || !definition) {
+			if (name === 'process' || name === 'globalThis' || name === 'Bun' || name === 'Reflect') {
+				return name;
+			}
+
+			return name ? { external: name } : undefined;
+		}
+
+		const writes = binding.references.filter(
+			(reference) => reference.isWrite() && (!reference.init || definition.type === 'Variable'),
+		);
+
+		const write =
+			writes.findLast((reference) => reference.identifier.range[0] < Number(node.start)) ??
+			writes.find((reference) => reference.init);
+
+		if (write) {
+			let value = this.resolve(write.writeExpr, file, seen);
+
+			if (definition.type === 'Variable' && write.init) {
+				for (const key of patternPath(definition.node.id, definition.name) ?? []) {
+					value = this.property(value, key, seen);
+				}
+			}
+
+			return value;
+		}
+
+		if (definition.type === 'FunctionName' || definition.type === 'ClassName') {
+			return astNode(definition.node) ? { node: definition.node, file } : undefined;
+		}
+
+		if (definition.type === 'ImportBinding' && definition.parent.type === 'ImportDeclaration') {
+			const source = this.module(file, definition.parent.source);
+
+			if (definition.node.type === 'ImportNamespaceSpecifier') {
+				return source ? { namespace: source } : undefined;
+			}
+
+			const imported =
+				definition.node.type === 'ImportSpecifier' ? keyOf(definition.node.imported) : 'default';
+
+			if (imported) {
+				return source ? this.exported(source, imported, seen) : { external: imported };
+			}
+		}
+
+		return undefined;
+	}
+
+	private resolveReceiver(node: AstNode, file: Parsed, seen: Set<AstNode>): Value | undefined {
+		let member: AstNode | undefined;
+
+		for (let owner = file.parents.get(node); owner; owner = file.parents.get(owner)) {
+			if (owner.type === 'MethodDefinition' || owner.type === 'PropertyDefinition') {
+				member = owner;
+			}
+
+			if (isClass(owner)) {
+				if (node.type === 'Super') {
+					return this.resolve(owner.superClass, file, seen);
+				}
+
+				return member?.static ? { node: owner, file } : undefined;
+			}
+		}
+
+		return undefined;
+	}
+
+	resolve(expression: unknown, file: Parsed, previous = new Set<AstNode>()): Value | undefined {
+		const node = unwrap(expression);
+
+		if (!astNode(node) || previous.has(node)) {
+			return undefined;
+		}
+
+		const seen = new Set([...previous, node]);
+
+		switch (node.type) {
+			case 'Identifier':
+				return this.resolveIdentifier(node, file, seen);
+			case 'MemberExpression': {
+				const key = keyOf(node.property, Boolean(node.computed));
+
+				return key === undefined
+					? undefined
+					: this.property(this.resolve(node.object, file, seen), key, seen);
+			}
+			case 'MetaProperty':
+				return keyOf(node.meta) === 'import' && keyOf(node.property) === 'meta'
+					? 'import.meta'
+					: undefined;
+			case 'ThisExpression':
+			case 'Super':
+				return this.resolveReceiver(node, file, seen);
+			case 'CallExpression': {
+				const [target, key] = nodes(node.arguments);
+
+				const name = keyOf(key, true);
+
+				return name !== undefined && this.resolve(node.callee, file, seen) === 'Reflect.get'
+					? this.property(this.resolve(target, file, seen), name, seen)
+					: undefined;
+			}
+			default:
+				return { node, file };
+		}
+	}
+
+	private destructuresEnvironment(pattern: unknown, value: Value | undefined): boolean {
+		if (!astNode(pattern) || pattern.type !== 'ObjectPattern') {
+			return false;
+		}
+
+		return nodes(pattern.properties).some((field) => {
+			const key = keyOf(field.key, Boolean(field.computed));
+
+			if (key === undefined) {
+				return false;
+			}
+
+			const selected = this.property(value, key, new Set());
+
+			return environmentProperty(value, key) || this.destructuresEnvironment(field.value, selected);
+		});
+	}
+
+	private readsDefault(value: unknown, file: Parsed, seen: Set<AstNode>): boolean {
+		const node = unwrap(value);
+
+		return (
+			this.resolve(node, file, seen) === 'environment' ||
+			(astNode(node) && node.type === 'CallExpression' && this.usesDefault(node, file, seen))
+		);
+	}
+
+	private nestedDefault(pattern: AstNode, file: Parsed, seen: Set<AstNode>): boolean {
+		if (pattern.type === 'AssignmentPattern') {
+			return (
+				this.readsDefault(pattern.right, file, seen) ||
+				(astNode(pattern.left) && this.nestedDefault(pattern.left, file, seen))
+			);
+		}
+
+		return (
+			pattern.type === 'ObjectPattern' &&
+			nodes(pattern.properties).some(
+				(field) => astNode(field.value) && this.nestedDefault(field.value, file, seen),
+			)
+		);
+	}
+
+	positions(value: Value | undefined, seen = new Set<AstNode>()): number[] {
+		if (!value || typeof value === 'string' || 'namespace' in value) {
+			return [];
+		}
+
+		if ('external' in value) {
+			const position = this.known.get(value.external);
+
+			return position === undefined ? [] : [position];
+		}
+
+		const { node, file } = value;
+
+		if (seen.has(node)) {
+			return [];
+		}
+
+		const next = new Set([...seen, node]);
+
+		if (isClass(node) && astNode(node.body)) {
+			const constructorMethod = nodes(node.body.body).find((item) => item.kind === 'constructor');
+
+			return constructorMethod
+				? this.positions(this.resolve(constructorMethod.value, file), next)
+				: this.positions(this.resolve(node.superClass, file), next);
+		}
+
+		return nodes(node.params).flatMap((param, index) => {
+			const target = param.type === 'TSParameterProperty' ? param.parameter : param;
+
+			return astNode(target) &&
+				target.type === 'AssignmentPattern' &&
+				this.nestedDefault(target, file, next)
+				? [index]
+				: [];
+		});
+	}
+
+	private usesDefault(node: AstNode, file: Parsed, seen = new Set<AstNode>()): boolean {
+		const args = nodes(node.arguments);
+
+		return (
+			!args.some((arg) => arg.type === 'SpreadElement') &&
+			this.positions(this.resolve(node.callee, file), seen).some((position) =>
+				argumentOmitted(args, position, file),
+			)
+		);
+	}
+
+	count(file: Parsed): number {
+		let count = 0;
+
+		walk(file.ast, (node) => {
+			if (
+				node.type === 'MemberExpression' &&
+				environmentProperty(
+					this.resolve(node.object, file),
+					keyOf(node.property, Boolean(node.computed)),
+				)
+			) {
+				count++;
+			}
+
+			if (node.type === 'CallExpression' && this.resolve(node.callee, file) === 'Reflect.get') {
+				const [target, key] = nodes(node.arguments);
+
+				if (environmentProperty(this.resolve(target, file), keyOf(key, true))) {
+					count++;
+				}
+			}
+
+			if (
+				(node.type === 'VariableDeclarator' &&
+					this.destructuresEnvironment(node.id, this.resolve(node.init, file))) ||
+				(node.type === 'AssignmentExpression' &&
+					this.destructuresEnvironment(node.left, this.resolve(node.right, file)))
+			) {
+				count++;
+			}
+
+			if (
+				(node.type === 'CallExpression' || node.type === 'NewExpression') &&
+				this.usesDefault(node, file)
+			) {
+				count++;
+			}
+		});
+
+		return count;
+	}
+}
+
+/** A named helper's first parameter with an ambient default. */
 export function ambientDefaultHelpers(
 	source: string,
 	filePath = 'source.ts',
 	known: ReadonlyMap<string, number> = new Map(),
 ): Map<string, number> {
+	const file = parse(source, filePath);
+
+	const analysis = new Analysis(new Map(), known);
+
 	const helpers = new Map<string, number>();
 
-	const aliases = new Set<string>();
+	walk(file.ast, (node) => {
+		const name = keyOf(node.id);
 
-	function readsEnvironment(value: unknown): boolean {
-		const target = unwrapped(value);
-
-		return (
-			isProcessEnv(target) ||
-			(isAstNode(target) && target.type === 'Identifier' && aliases.has(String(target.name)))
-		);
-	}
-
-	walk(source, filePath, (node, scope) => {
-		if (
-			node.type === 'VariableDeclarator' &&
-			isAstNode(node.id) &&
-			node.id.type === 'Identifier' &&
-			readsEnvironment(node.init)
-		) {
-			aliases.add(String(node.id.name));
+		if (!name) {
+			return;
 		}
 
-		const fn = namedFunction(node, scope);
+		const value = analysis.resolve(node.type === 'VariableDeclarator' ? node.init : node, file);
 
-		const position =
-			fn?.params.findIndex((parameter) => {
-				const param =
-					isAstNode(parameter) && parameter.type === 'TSParameterProperty'
-						? parameter.parameter
-						: parameter;
+		const position = analysis.positions(value)[0];
 
-				if (!isAstNode(param) || param.type !== 'AssignmentPattern') {
-					return false;
-				}
-
-				const value = unwrapped(param.right);
-
-				if (
-					isAstNode(param.left) &&
-					param.left.type === 'ObjectPattern' &&
-					Array.isArray(param.left.properties)
-				) {
-					return param.left.properties.some(
-						(field) =>
-							isAstNode(field) &&
-							isAstNode(field.value) &&
-							field.value.type === 'AssignmentPattern' &&
-							readsEnvironment(field.value.right),
-					);
-				}
-
-				if (readsEnvironment(value)) {
-					return true;
-				}
-
-				if (
-					!isAstNode(value) ||
-					value.type !== 'CallExpression' ||
-					!isAstNode(value.callee) ||
-					!Array.isArray(value.arguments)
-				) {
-					return false;
-				}
-
-				const slot = known.get(String(value.callee.name));
-
-				return (
-					slot !== undefined &&
-					(slot >= value.arguments.length || isUndefinedArgument(value.arguments[slot]))
-				);
-			}) ?? -1;
-
-		if (fn !== undefined && position >= 0) {
-			helpers.set(fn.name, position);
+		if (position !== undefined) {
+			helpers.set(name, position);
 		}
 	});
 
 	return helpers;
 }
 
-/** Helpers imported under another name, keyed by the local name. */
-function renamedImports(
-	source: string,
-	filePath: string,
-	helpers: ReadonlyMap<string, number>,
-): Map<string, number> {
-	const renamed = new Map<string, number>();
-
-	walk(source, filePath, (node) => {
-		if (node.type !== 'ImportSpecifier' || !isAstNode(node.imported) || !isAstNode(node.local)) {
-			return;
-		}
-
-		const position = helpers.get(String(node.imported.name ?? node.imported.value));
-
-		if (position !== undefined) {
-			renamed.set(String(node.local.name), position);
-		}
-	});
-
-	return renamed;
-}
-
-/**
- * Counts `process.env` reads, and calls that leave out (or pass `undefined` for) an argument
- * the callee defaults to `process.env`.
- */
 export function countAmbientEnvReads(
 	source: string,
 	filePath = 'source.ts',
-	helpers: ReadonlyMap<string, number> = ambientDefaultHelpers(source, filePath),
+	known: ReadonlyMap<string, number> = new Map(),
 ): number {
-	const callable = new Map([...helpers, ...renamedImports(source, filePath, helpers)]);
+	const file = parse(source, filePath);
 
-	let count = 0;
-
-	walk(source, filePath, (node, scope) => {
-		if (isProcessEnv(node) || destructuresEnv(node)) {
-			count += 1;
-		}
-
-		if (
-			(node.type === 'CallExpression' || node.type === 'NewExpression') &&
-			isAstNode(node.callee) &&
-			Array.isArray(node.arguments) &&
-			!node.arguments.some((argument) => isAstNode(argument) && argument.type === 'SpreadElement')
-		) {
-			const callee = node.callee;
-
-			const name =
-				callee.type === 'Super'
-					? scope.base
-					: callee.type === 'Identifier'
-						? String(callee.name)
-						: callee.type === 'MemberExpression' &&
-							  isAstNode(callee.object) &&
-							  callee.object.type === 'Identifier' &&
-							  isAstNode(callee.property) &&
-							  !callee.computed
-							? `${callee.object.name}.${callee.property.name}`
-							: undefined;
-
-			const position = name === undefined ? undefined : callable.get(name);
-
-			if (
-				position !== undefined &&
-				(node.arguments.length <= position || isUndefinedArgument(node.arguments[position]))
-			) {
-				count += 1;
-			}
-		}
-	});
-
-	return count;
+	return new Analysis(new Map(), known).count(file);
 }
 
-/** Per-file counts over a set of sources, with helpers shared across all of them. */
 export function countSources(sources: ReadonlyMap<string, string>): Array<[string, number]> {
-	const helpers = new Map<string, number>();
+	const files = new Map(
+		[...sources].map(([path, source]) => [
+			posix.normalize(path),
+			parse(source, posix.normalize(path)),
+		]),
+	);
 
-	for (const [path, source] of sources) {
-		for (const [name, position] of ambientDefaultHelpers(source, path)) {
-			helpers.set(name, Math.min(position, helpers.get(name) ?? position));
-		}
-	}
+	const analysis = new Analysis(files, new Map());
 
-	// Follow defaults such as constructor(private keys = configuredKeys()) across files.
-	let changed = true;
+	return [...files].flatMap(([path, file]) => {
+		const count = analysis.count(file);
 
-	while (changed) {
-		changed = false;
-		for (const [path, source] of sources) {
-			if (!source.includes('=')) {
-				continue;
-			}
-
-			const known = new Map([...helpers, ...renamedImports(source, path, helpers)]);
-
-			for (const [name, index] of ambientDefaultHelpers(source, path, known)) {
-				if (index < (helpers.get(name) ?? Infinity)) {
-					helpers.set(name, index);
-					changed = true;
-				}
-			}
-		}
-	}
-
-	const perFile: Array<[string, number]> = [];
-
-	for (const [path, source] of sources) {
-		const count = countAmbientEnvReads(source, path, helpers);
-
-		if (count > 0) {
-			perFile.push([path, count]);
-		}
-	}
-
-	return perFile;
+		return count ? [[path, count]] : [];
+	});
 }
 
 export function checkAmbientEnvRatchet(count: number, limit: number): string[] {

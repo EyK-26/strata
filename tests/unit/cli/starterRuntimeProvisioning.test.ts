@@ -122,7 +122,7 @@ export const postgresOperationsRoleSql=()=>"";`,
 export const calls: unknown[]=[];
 export async function ensurePostgresDatabaseAndAppRole(options:unknown){calls.push(options);}
 const unused=()=>{throw new Error("Runtime provisioning must not open a migration connection.");};
-export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl};`,
+export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl,unused as postgresUrlUsername};`,
 	);
 	await Bun.write(
 		join(probeDirectory, 'probe.ts'),

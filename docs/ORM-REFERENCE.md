@@ -233,7 +233,7 @@ opt-out applies to both directions. Keep names/applied files stable.
 | `boolean(name)`                       | Native BOOLEAN.                                                                 |
 | `timestamp(name)`                     | TIMESTAMPTZ.                                                                    |
 | `json(name)`, `jsonb(name)`           | Both compile to native JSONB.                                                   |
-| `foreignId(name)`                     | Foreign-key integer column; specify its referenced table.                       |
+| `foreignId(name, type = 'bigint')`    | Foreign-key BIGINT, or INTEGER when passed `'integer'`.                         |
 | `timestamps()`                        | created_at and updated_at with NOW() defaults.                                  |
 | `softDeletes()`                       | Nullable deleted_at; enable the model policy separately.                        |
 

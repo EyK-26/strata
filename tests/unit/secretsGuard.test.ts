@@ -12,6 +12,7 @@ const PRODUCTION_BASELINE = {
 	MAIL_DRIVER: 'smtp',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
+	STORAGE_DRIVER: 's3',
 } as const;
 
 describe('assertProductionSecrets', () => {
@@ -804,9 +805,16 @@ describe('explicit live-role inspection boundary', () => {
 			has_privileged_membership: false,
 		},
 		{
-			rolname: 'app',
+			rolname: 'strata_app',
 			rolsuper: 'false',
 			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		},
+		{
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: 'false',
 			owns_rls_tables: false,
 			has_privileged_membership: false,
 		},
@@ -933,17 +941,25 @@ describe('production feature and token checks', () => {
 	});
 
 	test('FEATURE_SCIM requires a configured, rotated SCIM bearer token', () => {
-		for (const SCIM_BEARER_TOKEN of [undefined, '  ', 'strata-scim-test-token']) {
-			expect(() =>
-				assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN }),
-			).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
-		}
+		expect(() =>
+			assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: undefined }),
+		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+		expect(() =>
+			assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: '  ' }),
+		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+		expect(() =>
+			assertProductionSecrets({
+				...base,
+				FEATURE_SCIM: 'true',
+				SCIM_BEARER_TOKEN: 'strata-scim-test-token',
+			}),
+		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
 
 		expect(() =>
 			assertProductionSecrets({
 				...base,
 				FEATURE_SCIM: 'true',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-with-sufficient-length',
 			}),
 		).not.toThrow();
 	});
@@ -1049,6 +1065,22 @@ describe('production key strength, pepper and mail', () => {
 		});
 	}
 
+	for (const name of ['METRICS_TOKEN', 'SCIM_BEARER_TOKEN'] as const) {
+		test(`${name} must be at least 32 characters when configured`, () => {
+			const configured = name === 'SCIM_BEARER_TOKEN' ? { FEATURE_SCIM: 'true' } : {};
+
+			expect(() =>
+				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(31) }),
+			).toThrow(new RegExp(`${name} must be at least 32 characters`));
+			expect(() =>
+				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(32) }),
+			).not.toThrow();
+			expect(() =>
+				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(33) }),
+			).not.toThrow();
+		});
+	}
+
 	test('requires TOKEN_HASH_PEPPER for a cookie app without API tokens', () => {
 		expect(() => assertProductionSecrets({ ...valid, TOKEN_HASH_PEPPER: undefined })).toThrow(
 			/set TOKEN_HASH_PEPPER/,
@@ -1142,6 +1174,25 @@ describe('production key strength, pepper and mail', () => {
 			warn.mockClear();
 
 			assertProductionSecrets({ ...valid, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' });
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('warns about the default and explicit local storage only in production', () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			for (const STORAGE_DRIVER of [undefined, 'local']) {
+				expect(() => assertProductionSecrets({ ...valid, STORAGE_DRIVER })).not.toThrow();
+				expect(warn).toHaveBeenCalledTimes(1);
+				expect(String(warn.mock.calls[0]?.[0])).toContain('STORAGE_DRIVER is local');
+				warn.mockClear();
+			}
+
+			assertProductionSecrets({ ...valid, STORAGE_DRIVER: 's3' });
+			assertProductionSecrets({ ...valid, APP_ENV: 'local', STORAGE_DRIVER: 'local' });
 			expect(warn).not.toHaveBeenCalled();
 		} finally {
 			warn.mockRestore();

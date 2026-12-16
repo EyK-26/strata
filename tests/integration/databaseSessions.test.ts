@@ -1607,10 +1607,24 @@ test('caller cancellation during release does not skip the first committed obser
 			const start = Date.now();
 
 			const result = await scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
-				tx.afterCommit(() => {
-					assert.equal(scope.signal.aborted, false);
+				tx.afterCommit(async () => {
+					assert.equal(scope.signal.reason, external.signal.reason);
+					assert.equal(captured.signal.aborted, false);
 					assert.ok(captured.deadlineAtMs && captured.deadlineAtMs >= start + 30_000);
+					assert.ok('deadlineAtMs' in captured);
+					assert.ok(Object.keys(captured).includes('deadlineAtMs'));
 					assert.equal(scope.context.deadlineAtMs, captured.deadlineAtMs);
+					assert.equal(await rejected(scope.spawn(() => assert.fail())), scope.signal.reason);
+					assert.equal(
+						await rejected(
+							scope.acquire({
+								name: 'cancelled caller resource',
+								open: () => assert.fail(),
+								close: () => {},
+							}),
+						),
+						scope.signal.reason,
+					);
 					observers++;
 				});
 
@@ -1653,7 +1667,8 @@ test('a draining request gets one post-commit deadline even if its own deadline 
 			const error = await rejected(
 				scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
 					tx.afterCommit(() => {
-						assert.equal(scope.signal.aborted, false);
+						assert.equal(scope.signal.aborted, true);
+						assert.equal(scope.context.signal.aborted, false);
 						assert.equal(scope.context.deadlineAtMs, 32_000);
 						attempts.push(1);
 						now += 30_000;

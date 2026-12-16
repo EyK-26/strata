@@ -115,15 +115,33 @@ JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to req
 
 For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 
+The account `role` returned by `/api/v1/auth/me` is `admin` only after the account has both verified its email and completed MFA enrollment. An initial provisioned administrator who has not completed those steps receives `role: "member"`; this is intentional and prevents pre-verification/pre-MFA admin authority from being represented as active. The global-admin guard applies the same checks.
+
 A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnonymous: true }`, JSON writes can combine `ability` and `policy`, and `/admin/products` can require `admin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
 
 ## Email verification and password confirm
 
-Browser and API resends and password reset requests share the login limiter. Both
+Browser and API verification resends share the credential limiter. Both
 `POST /email/verification-notification` and `POST /api/v1/auth/verification-notification`
 require a current authenticated account. A verified account receives the normal
 success response without another email. An exhausted budget returns HTTP 429.
-Reset requests return a neutral response for unknown or inactive accounts.
+Password reset requests and signed-link submissions have separate limits. The
+reset request response is the same for known, unknown and inactive accounts,
+including when account lookup, token preparation or delivery fails. The starter
+accepts up to 32 concurrent recovery tasks per running app. It performs lookup
+and token writes in a fresh application-owned execution, then sends mail after
+commit. Accepted tasks may drain during normal shutdown. When this capacity is
+full or the process exits abruptly, a user can submit a new request.
+
+Password and MFA checks reserve attempts before verification. A successful
+credential check releases its own reservations. The per-address-and-account
+limit is `LOGIN_RATE_LIMIT_PER_WINDOW` (5 per 15 minutes by default in production).
+A single address can use ten times that budget across accounts, and an account
+has five times that budget across addresses. These ceilings let users behind a
+shared network sign in and limit distributed guessing without letting one address
+spend the full account budget. Basic authentication and all generated login
+types share the same counters. Recovery requests and link submissions debit
+their own corresponding limits on every attempt.
 
 The framework service `requestAccountMail` checks the current account under a
 row lock. Only the newest link for each account and purpose works, even when
@@ -149,7 +167,7 @@ Browser state lasts ten minutes, validates canonical encodings and rejects issua
 
 Only the winning request may proceed. A competing request, including one using another code from a now-stale snapshot, must reload/authenticate again; the helper does not retry stale decisions. A rejected stale write cannot reintroduce previously consumed hashes. Hashes and plaintext recovery codes are never included in rejection details. Ordinary TOTP and non-MFA logins perform no recovery-code write. Basic authentication maps rejected claims to no authenticated user and uses the verified user identifier's RLS scope, restoring the caller's scope afterwards.
 
-This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Published callers should retain the generated await-before-issuance ordering. This does not add TOTP replay prevention or change recovery-code generation/cryptography.
+This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Published callers should retain the generated await-before-issuance ordering. TOTP replay prevention is enforced with `users.mfa_last_totp_step`; a previously accepted time step cannot be accepted again. Recovery-code generation and cryptography are unchanged.
 
 ## Basic authentication within one HTTP request
 
@@ -258,7 +276,7 @@ The generated SCIM adapter accepts boolean `active` on create, PUT and PATCH. Cr
 
 `@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The generated helper delegates to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. Password confirmations optionally carry an epoch via `createPasswordConfirmCookie(id, authVersion, options)`; the official confirmation middleware checks it against the admitted principal. An old confirmation cannot authorize a fresh post-reactivation session. Legacy confirmation callers without account metadata retain their payload format. Both confirmation formats now bind their HMAC to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. Previously issued confirmation cookies require one fresh password confirmation after upgrading; session cookies remain valid.
 
-Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. This preserves existing valid cookie payloads while removing generated pending-MFA crypto duplication.
+Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. The starter binds password confirmation to the credential the guard authenticated. A fresh browser session or a different API token requires a fresh confirmation. Successful browser sign-in, including a separate MFA challenge, redirects to the sanitized path saved when authentication was required and clears that destination.
 
 ### Explicit cache privacy for authentication responses
 

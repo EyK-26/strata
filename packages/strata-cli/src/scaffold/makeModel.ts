@@ -92,12 +92,12 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 async function makeModelCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
-			'Usage: strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]',
+			'Usage: bun strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]',
 		);
 		console.log('Creates a model class in src/models; add fields and $fillable values as needed.');
 		console.log('-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.');
 		console.log(
-			'--resource creates a resource controller. Without -m, run strata make:migration separately.',
+			'--resource creates a resource controller. Without -m, run bun strata make:migration separately.',
 		);
 
 		return;

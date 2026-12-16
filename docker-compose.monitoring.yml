@@ -1,11 +1,26 @@
 services:
   otel-collector:
     image: otel/opentelemetry-collector:0.116.1
-    container_name: bun-testing-otel-collector
     command: ['--config=/etc/otelcol/config.yaml']
     volumes:
       - ./infra/otel/collector.yaml:/etc/otelcol/config.yaml:ro
     ports:
-      - '4318:4318'
+      - '127.0.0.1:4318:4318'
 
   prometheus:
+    image: prom/prometheus:v3.5.0
+    secrets:
+      - metrics_token
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - '127.0.0.1:9090:9090'
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
+
+volumes:
+  prometheus-data:

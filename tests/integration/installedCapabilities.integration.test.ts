@@ -58,7 +58,9 @@ for (const tenancy of ['none', 'rls']) {
 				}
 
 				await database.unsafe(
-					"INSERT INTO users (name, email, password) VALUES ('Buyer', 'buyer@example.test', 'fixture')",
+					tenancy === 'rls'
+						? "INSERT INTO users (name, email, password, tenant_id) VALUES ('Buyer', 'buyer@example.test', 'fixture', 1)"
+						: "INSERT INTO users (name, email, password) VALUES ('Buyer', 'buyer@example.test', 'fixture')",
 				);
 
 				for (const command of ['install:api', 'install:oidc', 'install:saml', 'install:scim']) {

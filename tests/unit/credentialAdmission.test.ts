@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 
 import { BasicAuthGuard, CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
 	createCredentialAdmission,
@@ -9,7 +10,27 @@ import {
 } from '@getstrata/core/http/throttleMiddleware';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
+import { assertCredentialReservations } from '../helpers/credentialReservationContract';
+
 const policy = { maxAttempts: 1, decaySeconds: 60, namespace: 'credential-tests' };
+
+test('memory reservations refund only an admitted attempt in the original window', async () => {
+	let now = 0;
+
+	const store = createMemoryThrottleStore({ now: () => now });
+
+	try {
+		await assertCredentialReservations(
+			store,
+			async () => {
+				now += 30_000;
+			},
+			'memory-reservations',
+		);
+	} finally {
+		store.dispose();
+	}
+});
 
 test('one application counts normalized accounts and trusted IPs in separate buckets', async () => {
 	const counts = new Map<string, number>();
@@ -49,15 +70,37 @@ test('one application counts normalized accounts and trusted IPs in separate buc
 		);
 
 	expect(await probe('/login', 'POST', '203.0.113.1', ' User@Example.Test ', 1)).toBeUndefined();
-	const accountDenied = await probe('/login/mfa', 'POST', '203.0.113.2', 'user@example.test', 2);
+	const pairDenied = await probe(
+		'/login/mfa',
+		'POST',
+		'::ffff:203.0.113.1',
+		'user@example.test',
+		2,
+	);
 
-	expect(accountDenied?.status).toBe(429);
-	expect(accountDenied?.headers.get('retry-after')).toBe('60');
-	expect(
-		(await probe('/basic', 'GET', '::ffff:203.0.113.1', 'other@example.test', 3))?.status,
-	).toBe(429);
+	expect(pairDenied?.status).toBe(429);
+	expect(pairDenied?.headers.get('retry-after')).toBe('60');
+	expect(await probe('/basic', 'GET', '203.0.113.1', 'other@example.test', 3)).toBeUndefined();
+
+	for (const suffix of [2, 3, 4, 5]) {
+		expect(
+			await probe('/login', 'POST', '203.0.113.' + suffix, 'user@example.test', 2),
+		).toBeUndefined();
+	}
+
+	expect((await probe('/login', 'POST', '203.0.113.6', 'user@example.test', 1))?.status).toBe(429);
+
+	for (let account = 0; account < 7; account++) {
+		expect(
+			await probe('/basic', 'GET', '203.0.113.1', 'other-' + account + '@example.test', 3),
+		).toBeUndefined();
+	}
+
+	expect((await probe('/basic', 'GET', '203.0.113.1', 'untouched@example.test', 3))?.status).toBe(
+		429,
+	);
 	// A refused address never spends the otherwise unused account's budget.
-	expect(await probe('/basic', 'GET', '203.0.113.3', 'other@example.test', 3)).toBeUndefined();
+	expect(await probe('/basic', 'GET', '203.0.113.7', 'untouched@example.test', 3)).toBeUndefined();
 });
 
 test('missing account identifiers debit only the transport address', async () => {
@@ -67,7 +110,7 @@ test('missing account identifiers debit only the transport address', async () =>
 
 	expect(await admit(new Request('https://api.test/login'), ' ')).toBeUndefined();
 	expect(attempt).toHaveBeenCalledTimes(1);
-	expect(attempt.mock.calls[0]?.[0]).toMatch(/:credential-ip:/);
+	expect(attempt.mock.calls[0]?.[0]).toMatch(/:credential-v2-ip:/);
 });
 
 test('a failed store refuses before credential verification', async () => {
@@ -135,7 +178,11 @@ test('Basic admission is opt-in and runs before account lookup and password veri
 		expect(denied.error.response).toBe(refusal);
 	}
 
-	expect(credentialAdmission).toHaveBeenCalledWith(request, 'user@example.test');
+	expect(credentialAdmission).toHaveBeenCalledWith(
+		request,
+		'user@example.test',
+		expect.any(Function),
+	);
 	expect(findByEmail).not.toHaveBeenCalled();
 	expect(verifyCredentials).not.toHaveBeenCalled();
 	expect((await new BasicAuthGuard(options).authenticate(request)).status).toBe('invalid');

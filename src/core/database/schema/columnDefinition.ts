@@ -91,8 +91,8 @@ class ColumnDefinition {
 }
 
 class ForeignIdColumnDefinition extends ColumnDefinition {
-	constructor(name: string) {
-		super(name, 'foreignId');
+	constructor(name: string, type: 'integer' | 'bigint' = 'bigint') {
+		super(name, type === 'integer' ? 'integer' : 'foreignId');
 		this.notNullable();
 	}
 

@@ -28,7 +28,23 @@ import {
 	updateStreamReservation,
 	watchStreamDeadline,
 } from './redisStreamsProtocol';
-import type { StreamReservation } from './redisStreamsProtocol';
+import type { CountedStreamReservation } from './redisStreamsProtocol';
+
+const FAILURE_STORAGE_DELIVERY_LIMIT = 5;
+
+const CONNECTION_WARNING_INTERVAL_MS = 30_000;
+
+function isRedisConnectionClosed(error: unknown): boolean {
+	return (
+		error !== null &&
+		typeof error === 'object' &&
+		'code' in error &&
+		error.code === redisConnectionClosed
+	);
+}
+
+type StreamWorkerServices = Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> &
+	Partial<Pick<QueueServices, 'assertStorageReady'>>;
 
 class RedisStreamsWorker {
 	private readonly retryPolicy: QueueRetryPolicy;
@@ -37,14 +53,19 @@ class RedisStreamsWorker {
 	private readonly cursors = new Map<string, string>();
 	private processing = false;
 	private initialized = false;
+	private storageReady = false;
 	private running = false;
 	private stopping = false;
 	private closed = false;
 	private runFailed = false;
+	private redisUnavailable = false;
+	private outageCount = 0;
+	private lastOutageWarning?: number;
+	private reportedOutage = false;
 	private readonly active = new Set<AbortController>();
 	constructor(
 		private readonly redisUrl: string,
-		private readonly failedJobs: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
+		private readonly failedJobs: StreamWorkerServices,
 		private readonly registry: JobRegistry,
 		private readonly timeoutSeconds = 5,
 		private readonly queueKeys: readonly string[] = defaultQueueKeys(),
@@ -56,13 +77,52 @@ class RedisStreamsWorker {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 		snapshotQueueConcurrency(concurrency);
 		readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(this.visibilityMs) });
-		this.client = new RedisClient(redisUrl);
+		this.client = new RedisClient(redisUrl, { autoReconnect: false });
 	}
 	requestStop(): void {
 		this.stopping = true;
 	}
 	isRunning(): boolean {
 		return this.running;
+	}
+	/** Process-local observations for a worker's metrics collector or log exporter. */
+	connectionMetrics(): { readonly outages: number; readonly unavailable: boolean } {
+		return { outages: this.outageCount, unavailable: this.redisUnavailable };
+	}
+	private reportConnectionLoss(): void {
+		if (this.redisUnavailable || this.closed) {
+			return;
+		}
+
+		this.redisUnavailable = true;
+		this.outageCount++;
+		const now = performance.now();
+
+		if (
+			this.lastOutageWarning === undefined ||
+			now - this.lastOutageWarning >= CONNECTION_WARNING_INTERVAL_MS
+		) {
+			this.reportedOutage = true;
+			this.lastOutageWarning = now;
+			appLogger.warn('Queue Redis connection lost', {
+				code: redisConnectionClosed,
+				strata_queue_worker_redis_outages_total: this.outageCount,
+			});
+		}
+	}
+	private reportConnectionRecovery(): void {
+		if (!this.redisUnavailable || this.runFailed) {
+			return;
+		}
+
+		this.redisUnavailable = false;
+
+		if (this.reportedOutage) {
+			this.reportedOutage = false;
+			appLogger.warn('Queue Redis connection recovered', {
+				strata_queue_worker_redis_outages_total: this.outageCount,
+			});
+		}
 	}
 	close(): void {
 		this.stopping = true;
@@ -78,6 +138,11 @@ class RedisStreamsWorker {
 	private async initialize(): Promise<void> {
 		if (this.initialized) {
 			return;
+		}
+
+		if (!this.storageReady) {
+			await this.failedJobs.assertStorageReady?.();
+			this.storageReady = true;
 		}
 
 		for (const key of this.queueKeys) {
@@ -108,7 +173,7 @@ class RedisStreamsWorker {
 	}
 	private async reserveNext(
 		owner: string,
-	): Promise<{ key: string; reservation: StreamReservation } | null> {
+	): Promise<{ key: string; reservation: CountedStreamReservation } | null> {
 		if (this.stopping || this.runFailed) {
 			return null;
 		}
@@ -128,6 +193,8 @@ class RedisStreamsWorker {
 				this.queueKeys.map((key) => this.cursors.get(key) ?? '0-0'),
 				this.visibilityMs,
 			);
+
+			this.reportConnectionRecovery();
 
 			this.queueKeys.forEach((key, index) => {
 				const cursor = polled.cursors[index];
@@ -158,7 +225,7 @@ class RedisStreamsWorker {
 
 		return null;
 	}
-	private async handle(key: string, reservation: StreamReservation): Promise<void> {
+	private async handle(key: string, reservation: CountedStreamReservation): Promise<void> {
 		const admission = admitQueueMessage(reservation.payload);
 
 		if ('quarantine' in admission) {
@@ -252,6 +319,10 @@ class RedisStreamsWorker {
 
 		let failureRecorded = false;
 
+		let failureStorageUnavailable = false;
+
+		let controlledFailure: { error: unknown } | undefined;
+
 		const loseOwnership = (error: unknown) => {
 			ownershipLost = true;
 			controller.abort(error);
@@ -294,7 +365,12 @@ class RedisStreamsWorker {
 				}
 			} catch (error) {
 				loseOwnership(error);
-				appLogger.error('Queue lease renewal failed', { error });
+
+				if (isRedisConnectionClosed(error)) {
+					this.reportConnectionLoss();
+				} else {
+					appLogger.error('Queue lease renewal failed');
+				}
 			} finally {
 				renewal = undefined;
 			}
@@ -328,13 +404,24 @@ class RedisStreamsWorker {
 
 		// Reclaims keep the same physical entry. A replay gets a new entry even
 		// when the logical ID, payload and attempt count are identical.
-		const recordFailure = (input: Parameters<QueueServices['recordFailure']>[0]) =>
-			this.failedJobs.recordFailure({
-				...input,
-				deliveryKey: new Bun.CryptoHasher('sha256')
-					.update(JSON.stringify([streamQueueKey(key), reservation.id, jobId]))
-					.digest('hex'),
-			});
+		const recordFailure = async (input: Parameters<QueueServices['recordFailure']>[0]) => {
+			try {
+				return await this.failedJobs.recordFailure({
+					...input,
+					deliveryKey: new Bun.CryptoHasher('sha256')
+						.update(JSON.stringify([streamQueueKey(key), reservation.id, jobId]))
+						.digest('hex'),
+				});
+			} catch (error) {
+				failureStorageUnavailable = true;
+				appLogger.warn('Queue failure storage unavailable', {
+					jobName: envelope.name,
+					jobId,
+					attempt: (envelope.attempts ?? 0) + 1,
+				});
+				throw error;
+			}
+		};
 
 		const attempts = {
 			runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs),
@@ -380,9 +467,18 @@ class RedisStreamsWorker {
 						}),
 					);
 					acknowledge = true;
-				} catch (error) {
-					if (!quarantine) {
-						appLogger.error('Queue job failed', { error });
+				} catch {
+					if (
+						!quarantine &&
+						!failureRecorded &&
+						!failureStorageUnavailable &&
+						!controller.signal.aborted
+					) {
+						appLogger.error('Queue reservation could not settle', {
+							jobName: envelope.name,
+							jobId,
+							attempt: (envelope.attempts ?? 0) + 1,
+						});
 					}
 				}
 			}
@@ -400,15 +496,34 @@ class RedisStreamsWorker {
 						envelope.deadlineAtMs !== undefined &&
 						envelope.deadlineAtMs <= (await readStreamTime(this.client)));
 
-				if ((cancelled || expired) && !failureRecorded && (await fenceFailure())) {
-					await recordFailure({
+				if (
+					(cancelled || expired) &&
+					!failureRecorded &&
+					!failureStorageUnavailable &&
+					(await fenceFailure())
+				) {
+					appLogger.error('Queue job failed', {
 						jobName: envelope.name,
 						jobId,
-						...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-						payload: envelope.payload,
-						exception: cancelled ? cancellationError.message : deadlineError.message,
+						attempt: (envelope.attempts ?? 0) + 1,
+						nextDelayMs: null,
 					});
-					acknowledge = true;
+					try {
+						await recordFailure({
+							jobName: envelope.name,
+							jobId,
+							...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
+							payload: envelope.payload,
+							exception: cancelled ? cancellationError.message : deadlineError.message,
+						});
+						acknowledge = true;
+					} catch (error) {
+						if (reservation.deliveries < FAILURE_STORAGE_DELIVERY_LIMIT) {
+							throw error;
+						}
+
+						controlledFailure = { error };
+					}
 				}
 			}
 		} finally {
@@ -433,6 +548,32 @@ class RedisStreamsWorker {
 			);
 
 			return;
+		}
+
+		if (
+			failureStorageUnavailable &&
+			!ownershipLost &&
+			reservation.deliveries >= FAILURE_STORAGE_DELIVERY_LIMIT
+		) {
+			const quarantined = await updateStreamReservation(
+				this.client,
+				key,
+				reservation,
+				{
+					quarantine: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE',
+					minDeliveries: FAILURE_STORAGE_DELIVERY_LIMIT,
+				},
+				controlKey,
+				this.visibilityMs,
+			);
+
+			if (quarantined) {
+				return;
+			}
+		}
+
+		if (controlledFailure) {
+			throw controlledFailure.error;
 		}
 
 		if (acknowledge && !ownershipLost && !released && !this.closed && !this.runFailed) {
@@ -464,19 +605,17 @@ class RedisStreamsWorker {
 			this.runFailed = true;
 			failures.push(error);
 			this.abortActive(error);
+
+			if (isRedisConnectionClosed(error)) {
+				this.reportConnectionLoss();
+			}
 		};
 
 		try {
 			while (true) {
 				if (failures.length) {
 					await Promise.all(active.values());
-					const closed = failures.every(
-						(error) =>
-							error !== null &&
-							typeof error === 'object' &&
-							'code' in error &&
-							error.code === redisConnectionClosed,
-					);
+					const closed = failures.every(isRedisConnectionClosed);
 
 					if (!closed) {
 						if (failures.length === 1) {
@@ -499,7 +638,7 @@ class RedisStreamsWorker {
 						return;
 					}
 
-					this.client = new RedisClient(this.redisUrl);
+					this.client = new RedisClient(this.redisUrl, { autoReconnect: false });
 					this.initialized = false;
 					this.cursors.clear();
 					this.runFailed = false;
@@ -558,3 +697,4 @@ class RedisStreamsWorker {
 }
 
 export { RedisStreamsWorker };
+export type { StreamWorkerServices };

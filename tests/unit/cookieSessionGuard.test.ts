@@ -863,12 +863,31 @@ describe('CookieSessionStore boundaries', () => {
 				);
 
 				const invalid = new Request('https://example.test', {
-					headers: { cookie: 'Secure_session=sid.invalid' },
+					headers: { cookie: '__Host-Secure_session=sid.invalid' },
 				});
 
 				expect(named.sessionIdFromRequest(invalid)).toBeNull();
+				const valid = named.cookieHeader({ id: 1, name: 'A', email: 'a@example.test' }, 'sid');
+
+				expect(valid).toStartWith('__Host-Secure_session=');
+				const pair = valid.split(';')[0] ?? '';
+
+				expect(
+					named.sessionIdFromRequest(
+						new Request('https://example.test', {
+							headers: { cookie: pair },
+						}),
+					),
+				).toBe('sid');
+				expect(
+					named.sessionIdFromRequest(
+						new Request('https://example.test', {
+							headers: { cookie: pair.replace('__Host-', '') },
+						}),
+					),
+				).toBeNull();
 				expect(named.clearCookieHeader()).toBe(
-					'Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
+					'__Host-Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
 				);
 			},
 			{ driver: 'pgsql' },

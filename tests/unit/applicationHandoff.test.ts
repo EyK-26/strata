@@ -320,11 +320,7 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 				false,
 				'uncoupled handed-off job does not inherit source cancellation',
 			);
-			assert.equal(
-				Object.hasOwn(unlinked, 'deadlineAtMs'),
-				false,
-				'uncoupled job has no inherited deadline',
-			);
+			assert.equal(unlinked.deadlineAtMs, undefined, 'uncoupled job has no inherited deadline');
 			assert.equal(
 				Object.hasOwn(unlinked, 'tenant'),
 				false,

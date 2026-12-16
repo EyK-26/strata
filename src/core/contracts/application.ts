@@ -115,6 +115,8 @@ interface ApplicationDefinition {
 	readonly overrides?: readonly ServiceDeclaration[];
 	readonly shutdownTimeoutMs?: number;
 	readonly startupCleanupTimeoutMs?: number;
+	/** Cooperative post-commit observer budget, in milliseconds (default 30000). */
+	readonly postCommitTimeoutMs?: number;
 }
 
 type ExecutionActor =
@@ -153,6 +155,8 @@ type ExecutionContext = ExecutionEnvelope & {
 	readonly executionId: string;
 	readonly metadata: ApplicationConfig;
 	readonly signal: AbortSignal;
+	/** Own property whose value follows the active execution or observer lifetime. */
+	readonly deadlineAtMs: number | undefined;
 };
 
 /** A child observation settles after its body, admitted descendants and owned cleanup. */
@@ -160,9 +164,11 @@ type ExecutionTaskOutcome<T> =
 	{ readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
 
 interface CommandScope {
+	/** The active frame's context; during post-commit work this carries the observer lifetime. */
 	readonly context: ExecutionContext;
 	readonly applicationId: string;
 	readonly config: ApplicationConfig;
+	/** Cancellation for this scope's own acquire and spawn operations. */
 	readonly signal: AbortSignal;
 	/** Composition access expires with this callback's body lease; owned resources remain through its joined subtree. */
 	resolve<T>(token: ServiceToken<T>): T;

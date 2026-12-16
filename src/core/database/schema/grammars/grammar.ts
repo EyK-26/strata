@@ -28,9 +28,9 @@ function compileColumnType(driver: DatabaseDriver, column: ColumnDefinition): st
 		case 'boolean':
 			return 'BOOLEAN';
 		case 'integer':
-		case 'foreignId':
 			return 'INTEGER';
 		case 'bigInteger':
+		case 'foreignId':
 			return 'BIGINT';
 		case 'timestamp':
 			return 'TIMESTAMPTZ';

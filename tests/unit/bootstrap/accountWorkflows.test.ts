@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import {
 	authenticatePasswordAccount,
 	completeAccountToken,
+	createPasswordResetDispatcher,
 	deliverPasswordResetMail,
 	grantTokenAbilities,
 	parseCredentialManagement,
@@ -15,11 +16,16 @@ import {
 	requestAccountMail,
 	withLoginAccount,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { runWithLogger } from '@getstrata/core/logging/logger';
+import { createApplication } from '@getstrata/core/runtime/application';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 test('login rechecks the account email after locking and passes the locked scope', async () => {
 	const ports = { tenant: 7, signal: new AbortController().signal };
@@ -643,4 +649,80 @@ test('password reset delivery logs only safe codes and remains neutral if loggin
 	expect(logs).toEqual([
 		['Password reset mail delivery failed', { codes: ['SMTP_CONNECTION_FAILED'] }],
 	]);
+});
+
+test('password reset work is bounded and application shutdown drains accepted tasks', async () => {
+	const application = createApplication({
+		providers: [],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: UNOPENED_POSTGRES },
+		}),
+	});
+
+	await application.start();
+	const invoke = createPersistenceInvocation(application, 'main');
+
+	const logs: unknown[] = [];
+
+	const dispatch = createPasswordResetDispatcher(invoke, {
+		error(...args) {
+			logs.push(args);
+			throw new Error('Logger unavailable');
+		},
+	});
+
+	const release = Promise.withResolvers<void>();
+
+	const allEntered = Promise.withResolvers<void>();
+
+	let entered = 0;
+
+	let finished = 0;
+
+	const work = async () => {
+		if (++entered === 32) {
+			allEntered.resolve();
+		}
+
+		await release.promise;
+		finished++;
+
+		if (finished === 1) {
+			throw new Error('private account details');
+		}
+	};
+
+	try {
+		for (let index = 0; index < 33; index++) {
+			dispatch(1, work);
+		}
+
+		expect(entered).toBe(0);
+		expect(logs).toEqual([['Password reset work unavailable', { codes: [] }]]);
+		await allEntered.promise;
+		const stopping = application.stop();
+
+		expect(finished).toBe(0);
+		release.resolve();
+		await stopping;
+		await application.completion;
+		expect(entered).toBe(32);
+		expect(finished).toBe(32);
+		expect(logs).toEqual(
+			Array.from({ length: 2 }, () => ['Password reset work unavailable', { codes: [] }]),
+		);
+
+		const refused = Promise.withResolvers<void>();
+
+		dispatch(1, async () => {
+			throw new Error('Cannot start work after shutdown.');
+		});
+		await Promise.resolve().then(() => refused.resolve());
+		await refused.promise;
+		expect(logs).toHaveLength(3);
+	} finally {
+		release.resolve();
+		await application.stop();
+	}
 });

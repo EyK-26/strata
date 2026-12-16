@@ -13,13 +13,18 @@ afterEach(() => {
 });
 
 describe('migrateCommand', () => {
-	test('delegates to migrateDatabase', async () => {
+	test('runs migrations and seeds only on request', async () => {
 		process.env.STRATA_SCHEMA = 'fixture';
-		let called = false;
+		const calls: string[] = [];
 
 		mock.module('../../../src/db/migrations/runner', () => ({
 			migrateDatabase: async () => {
-				called = true;
+				calls.push('migrate');
+			},
+		}));
+		mock.module('../../../src/db/seeders/runner', () => ({
+			seedDatabase: async () => {
+				calls.push('seed');
 			},
 		}));
 
@@ -27,7 +32,9 @@ describe('migrateCommand', () => {
 
 		await migrateCommand();
 
-		expect(called).toBe(true);
+		expect(calls).toEqual(['migrate']);
+		await migrateCommand('--seed');
+		expect(calls).toEqual(['migrate', 'migrate', 'seed']);
 	});
 });
 

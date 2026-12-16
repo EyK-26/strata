@@ -12,6 +12,7 @@ import {
 	SESSION_COOKIE,
 	SESSION_REMEMBER_TTL_SECONDS,
 	SESSION_TTL_SECONDS,
+	sessionBrowserCookieName,
 	sessionCookieName,
 	sessionCookieOptionsFromEnvironment,
 	sessionRememberTtlSeconds,
@@ -22,6 +23,11 @@ import { appCookieName } from '@getstrata/core/runtime/appKeyPrefix';
 import { purposeKey } from '../../src/core/security/purposeKey';
 
 describe('sessionCookie', () => {
+	test('uses one browser cookie name for production and local session paths', () => {
+		expect(sessionBrowserCookieName('shop_session', false)).toBe('shop_session');
+		expect(sessionBrowserCookieName('shop_session', true)).toBe('__Host-shop_session');
+	});
+
 	const originalAppEnv = process.env.APP_ENV;
 
 	const originalSessionSecret = process.env.SESSION_SECRET;

@@ -265,7 +265,12 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		fail(message.signal?.reason ?? new DOMException('Mail send aborted.', 'AbortError'));
 
 	const timer = setTimeout(
-		() => fail(new DOMException('SMTP send deadline exceeded.', 'TimeoutError')),
+		() =>
+			fail(
+				Object.assign(new DOMException('SMTP send deadline exceeded.', 'TimeoutError'), {
+					cause: { code: smtpFailure.timeout },
+				}),
+			),
 		timeoutMs,
 	);
 
@@ -289,7 +294,17 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		const code = response.slice(0, 3);
 
 		if (!expected.includes(code)) {
-			throw new Error(`Unexpected SMTP response code: ${code}`);
+			const error = new Error(`Unexpected SMTP response code: ${code}`);
+
+			if (code.startsWith('4')) {
+				throw Object.assign(error, { code: smtpFailure.reply4xx });
+			}
+
+			if (code.startsWith('5')) {
+				throw Object.assign(error, { code: smtpFailure.reply5xx });
+			}
+
+			throw error;
 		}
 
 		return response;
@@ -399,7 +414,11 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		},
 		handshake(value, success, authorizationError) {
 			if (!success || authorizationError || !value.authorized) {
-				fail(new Error('SMTP TLS verification failed.'));
+				fail(
+					Object.assign(new Error('SMTP TLS verification failed.'), {
+						code: smtpFailure.tlsVerification,
+					}),
+				);
 
 				return;
 			}

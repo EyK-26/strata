@@ -3,6 +3,9 @@ import type { Migration } from '../../database/migrations/types';
 import type { DatabaseDriver } from '../../database/schema/driver';
 import { dialectFor } from '../../database/sqlDialects';
 
+const outboxRetentionIndexSql =
+	'CREATE INDEX IF NOT EXISTS strata_outbox_retention ON strata_outbox_event (created_at, id)';
+
 /** Infrastructure tables belong to core; apps choose the file migration name and RLS mode. */
 function createOutboxMigration(
 	name: string,
@@ -33,6 +36,7 @@ function createOutboxMigration(
 			await db.unsafe(
 				'CREATE INDEX IF NOT EXISTS strata_outbox_expired ON strata_outbox_delivery (status, lease_until, event_id, listener_name)',
 			);
+			await db.unsafe(outboxRetentionIndexSql);
 
 			if (options.rls) {
 				await db.unsafe(`ALTER TABLE strata_outbox_event ENABLE ROW LEVEL SECURITY`);
@@ -65,4 +69,4 @@ function createOutboxMigration(
 	};
 }
 
-export { createOutboxMigration };
+export { createOutboxMigration, outboxRetentionIndexSql };

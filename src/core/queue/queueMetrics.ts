@@ -73,12 +73,12 @@ interface QueueMetricsOptions {
 }
 
 async function collectQueueMetrics(
-	failedJobs: Pick<QueueServices, 'listRecent'>,
+	failedJobs: Pick<QueueServices, 'countForMetrics'>,
 	options: QueueMetricsOptions = { driver: 'sync' },
 ): Promise<QueueMetricsSnapshot> {
 	const { driver, redisUrl } = options;
 
-	const failedCount = (await failedJobs.listRecent(1000)).length;
+	const failedCount = await failedJobs.countForMetrics();
 
 	if (driver !== 'redis') {
 		return {

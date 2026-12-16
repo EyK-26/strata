@@ -778,6 +778,22 @@ describe('relation query terminals', () => {
 			expect(trace.calls).toBe(0);
 		});
 	});
+	test('relation filters reject non-array membership operands at composition', async () => {
+		await withModels(async ({ Parent, trace }) => {
+			const parent = await Parent.findOrFail(1);
+
+			trace.calls = 0;
+			for (const operator of ['in', 'notIn']) {
+				for (const operand of [new Set([1]), null, '1', 1]) {
+					expect(() => parent.children().where({ id: { [operator]: operand } })).toThrow(
+						`WHERE ${operator} operand for id must be an array`,
+					);
+				}
+			}
+
+			expect(trace.calls).toBe(0);
+		});
+	});
 	test('relation filters capture nested membership arrays at composition', async () => {
 		await withModels(async ({ Parent }) => {
 			const parent = await Parent.findOrFail(1);

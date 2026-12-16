@@ -154,7 +154,9 @@ run `bun strata help` for the command list and `bun strata <command> --help`
 for the usage that command supports.
 
 For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
-an API module and a migration for a new `module_task` table. Review the migration,
+an API module and a migration for a new `module_task` table. The reserved singular
+`module_` prefix gives each module RLS table a stable, distinct name; ordinary and
+starter tables use plural snake case. Review the migration,
 add the generated model to `src/models/register.ts`, and run your normal migration
 command. Use your migration credentials for schema changes and the restricted
 runtime role for HTTP. The migration creates the table and its RLS policy together
@@ -365,6 +367,18 @@ for server options, body limits, WebSockets and response streaming.
 
 `dev` and `start` run HTTP. Run `bun run queue:work` separately for Redis jobs.
 
+### Application events
+
+Register in-process listeners with `EventBus.listen(event, handler)` and
+publish with `await EventBus.dispatch(event, payload)`. Dispatch captures
+the current listeners and awaits each in registration order. A failure leaves
+later listeners eligible and dispatch then rejects with `AggregateError`.
+Its `errors` array contains handler failures in order. Retrying dispatch can
+repeat the effects of listeners that already ran successfully.
+
+Use a transactional repository effect to reject a write before commit or
+`transaction.afterCommit` to publish an in-process event after commit.
+
 ### Durable events
 
 Publish durable outbox events in the same transaction as the business writes.
@@ -377,7 +391,7 @@ Use `bun strata queue:failed` and `bun strata queue:retry`. Retry retains the fa
 record until queue admission succeeds; a retry is not an exactly-once guarantee.
 Messages a worker cannot read or trust are quarantined instead: review them with
 `bun strata queue:quarantined` and delete them with `queue:forget-quarantined` or
-`queue:flush-quarantined`. See [queues](QUEUES.md) for worker settings and recovery.
+`queue:flush-quarantined --force`. See [queues](QUEUES.md) for worker settings and recovery.
 
 Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.
@@ -387,8 +401,8 @@ for shared services and startup work; see [application ownership](APPLICATION-OW
 ### Adopting file migrations from a legacy inline migrate.ts
 
 Move schema changes into `src/db/migrations` and use the generated migration runner.
-Preserve existing data and migration names; upgrading packages does not rewrite
-application files or deployed schemas. `migrate:fresh` is a destructive development
+Preserve existing data and migration names when adopting the file runner.
+Apply schema changes through application-owned migrations. `migrate:fresh` is a destructive development
 reset. See [migration guidance](DATABASE.md#application-migrations) before adoption.
 
 ## Continue

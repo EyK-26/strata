@@ -11,12 +11,20 @@ test('installed Postgres audit exporter releases only its own SQL scope before H
 		{
 			cwd: join(import.meta.dir, '../..'),
 			env: process.env,
-			stdout: 'inherit',
-			stderr: 'inherit',
+			stdout: 'pipe',
+			stderr: 'pipe',
 			timeout: 120000,
 			killSignal: 'SIGTERM',
 		},
 	);
 
-	expect(await child.exited).toBe(0);
+	const [stdout, stderr, exit] = await Promise.all([
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+		child.exited,
+	]);
+
+	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
+	expect(stdout).toContain('PASS installed repository binding pgsql');
+	expect(stdout).toContain('PASS installed audit exporter SQL scope');
 }, 130000);

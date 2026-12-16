@@ -220,6 +220,11 @@ test('generated credential checks share admission without a route-local login wr
 
 	const files = renderHttpFiles(plan);
 
+	const web = files['http/controllers/AuthWebController.ts'] ?? '';
+
+	expect(web).toContain('signInBrowser');
+	expect(web).not.toContain('sessionUser');
+
 	for (const [file, methods] of [
 		[
 			'http/controllers/AuthController.ts',
@@ -227,7 +232,7 @@ test('generated credential checks share admission without a route-local login wr
 				['loginWithCookie', 'runWithLoginUser'],
 				['loginWithToken', 'runWithLoginUser'],
 				['loginWithJwt', 'runWithLoginUser'],
-				['forgotPassword', 'issueSignedAuthMail'],
+				['forgotPassword', 'requestPasswordReset'],
 				['sendVerification', 'issueSignedAuthMail'],
 				['resetPassword', 'completeSignedPasswordReset'],
 				['confirmPassword', 'verifyPassword'],
@@ -239,7 +244,7 @@ test('generated credential checks share admission without a route-local login wr
 			[
 				['login', 'runWithLoginUser'],
 				['completeMfaChallenge', 'completePasswordLogin'],
-				['forgotPassword', 'issueSignedAuthMail'],
+				['forgotPassword', 'requestPasswordReset'],
 				['sendVerification', 'issueSignedAuthMail'],
 				['resetPassword', 'completeSignedPasswordReset'],
 				['confirmPassword', 'verifyPassword'],
@@ -254,6 +259,14 @@ test('generated credential checks share admission without a route-local login wr
 
 			expect(action, method).toContain('if (refused)');
 
+			if (operation === 'requestPasswordReset') {
+				expect(action.match(/requestPasswordReset\(/g), method).toHaveLength(1);
+				expect(files['http/auth/account.ts']).toContain(
+					'await services.credentialAdmission(request, email, undefined, "recovery-request")',
+				);
+				continue;
+			}
+
 			if (operation === 'issueSignedAuthMail') {
 				expect(action.match(/issueSignedAuthMail\(/g), method).toHaveLength(1);
 				expect(action).toContain('authServices, request, ');
@@ -263,9 +276,11 @@ test('generated credential checks share admission without a route-local login wr
 			}
 
 			expect(action, method).toMatch(
-				new RegExp(`credentialAdmission\\(request,[\\s\\S]*${operation}(?:\\?\\.)?\\(`),
+				new RegExp(
+					`(?:reserveCredential\\(authServices, request|credentialAdmission\\(request),[\\s\\S]*${operation}(?:\\?\\.)?\\(`,
+				),
 			);
-			expect(action.match(/credentialAdmission\(/g), method).toHaveLength(1);
+			expect(action.match(/(?:credentialAdmission|reserveCredential)\(/g), method).toHaveLength(1);
 		}
 	}
 

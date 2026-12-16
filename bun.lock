@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "bun",
+      "name": "strata-workspace",
       "dependencies": {
         "@faker-js/faker": "^10.6.0",
         "@getstrata/bootstrap": "workspace:*",
@@ -44,7 +44,6 @@
       "version": "7.0.0",
       "peerDependencies": {
         "@getstrata/core": "^7.0.0",
-        "typescript": "^5.9.0 || ^6.0.0 || ^7.0.0",
       },
     },
     "packages/strata-cli": {
@@ -72,7 +71,6 @@
       },
       "peerDependencies": {
         "@node-saml/node-saml": "^5.1.0",
-        "typescript": "^5.9.0 || ^6.0.0 || ^7.0.0",
       },
       "optionalPeers": [
         "@node-saml/node-saml",

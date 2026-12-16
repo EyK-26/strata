@@ -44,6 +44,7 @@ interface TransactionSession extends BoundRegistry {
 	readonly capabilities: DatabaseCapabilities;
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 	transaction<T>(work: (tx: TransactionSession) => T | Promise<T>): Promise<T>;
+	/** Joins work after commit. Observe the active execution context signal for cooperative cancellation. */
 	afterCommit(work: () => void | Promise<void>, batch?: AfterCommitBatch): void;
 	requestRollback(): void;
 }

@@ -6,6 +6,8 @@ import { isProductionEnv } from '../runtime/appEnv';
 import { namespacedRedisKey } from '../runtime/appKeyPrefix';
 
 import { SchedulerRunError } from './failures';
+
+export { SchedulerRunError } from './failures';
 import {
 	RedisSchedulerLeaseStore,
 	type SchedulerLeaseStore,
@@ -317,7 +319,6 @@ async function runDueScheduledTasks(
 	}
 }
 
-export type { SchedulerRunError } from './failures';
 export type { SchedulerLease, SchedulerLeaseStore } from './leases';
 export type { ScheduledTask, ScheduledTaskContext, SchedulerRunOptions };
 export {

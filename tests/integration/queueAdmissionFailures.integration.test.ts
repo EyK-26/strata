@@ -19,7 +19,9 @@ import {
 	type QueueTenantResolver,
 } from '../../src/core/queue/queueServices';
 import {
+	ensureStreamGroup,
 	RedisStreamsWorker,
+	reserveStreamJob,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
@@ -58,6 +60,7 @@ interface Scenario {
 	/** Execution starts that fail before the job is constructed (application not ready). */
 	readonly startFailures?: number;
 	readonly factoryFailure?: boolean;
+	readonly terminalStorageFailure?: boolean;
 	readonly maxAttempts?: number;
 	readonly expected: {
 		readonly outcome: Outcome;
@@ -137,6 +140,12 @@ const SCENARIOS: readonly Scenario[] = [
 		expected: { outcome: 'recorded', failure: 'Unknown job "missing.job".', lookups: 0 },
 	},
 	{
+		name: 'a terminal admission failure on the fifth delivery when SQL cannot store it',
+		message: signedFor('missing.job', { actor: SYSTEM }),
+		terminalStorageFailure: true,
+		expected: { outcome: 'quarantined', reason: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE', lookups: 0 },
+	},
+	{
 		name: 'a signed tenant job this worker does not know',
 		message: signedFor('missing.job', { actor: SYSTEM, tenant: { id: 2 } }),
 		expected: { outcome: 'recorded', failure: 'Unknown job "missing.job".', lookups: 1 },
@@ -149,6 +158,11 @@ const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'an unsigned job where handoffs are required',
 		message: unsigned({ name: JOB, payload: PAYLOAD }),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
+	},
+	{
+		name: 'an expired job with an unverified identity',
+		message: unsigned({ name: JOB, payload: PAYLOAD, deadlineAtMs: 1 }),
 		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
@@ -305,7 +319,7 @@ async function admit(scenario: Scenario) {
 
 	const redis = new RedisClient(redisUrl);
 
-	return withQueuePersistence(async ({ invoke }) => {
+	return withQueuePersistence(async ({ invoke, run }) => {
 		const handoff = createQueueHandoff({ key: KEY, audience: 'admission' });
 
 		let lookups = 0;
@@ -383,6 +397,34 @@ async function admit(scenario: Scenario) {
 			const stored = scenario.message(handoff);
 
 			await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', stored]);
+
+			if (scenario.terminalStorageFailure) {
+				await run((database) =>
+					database.execute({
+						text: 'ALTER TABLE failed_job ADD CONSTRAINT fixture_deny_record CHECK (false) NOT VALID',
+						params: [],
+					}),
+				);
+				await ensureStreamGroup(redis, keys[1]);
+				const { reservation } = await reserveStreamJob(redis, keys[1], 'previous-worker');
+
+				if (!reservation) {
+					throw new Error('Expected the prior worker to reserve the entry');
+				}
+
+				await redis.send('XCLAIM', [
+					streamQueueKey(keys[1]),
+					STREAM_GROUP,
+					reservation.owner,
+					'0',
+					reservation.id,
+					'IDLE',
+					String(VISIBILITY_MS),
+					'RETRYCOUNT',
+					'4',
+					'JUSTID',
+				]);
+			}
 
 			// Streams schedule retries as new entries; give every attempt a chance to run.
 			for (let pass = 0; pass < maxAttempts + 1; pass++) {

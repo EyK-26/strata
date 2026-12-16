@@ -94,6 +94,8 @@ try {
 		return app.queueServices;
 	};
 	const services: QueueServices = {
+		assertStorageReady: () => selected().assertStorageReady(),
+		countForMetrics: () => selected().countForMetrics(),
 		recordFailure: (input) => selected().recordFailure(input),
 		recordRetryFailure: (...args) => selected().recordRetryFailure(...args),
 		listRecent: (limit) => selected().listRecent(limit),

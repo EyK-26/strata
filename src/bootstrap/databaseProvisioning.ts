@@ -4,6 +4,7 @@ import {
 	grantPostgresAppRolePrivileges,
 	openPostgresAdminConnection,
 	postgresDatabaseNameFromUrl,
+	postgresUrlUsername,
 } from '@getstrata/core/tenant/enableTenantRls';
 
 import {
@@ -55,6 +56,8 @@ export async function grantMigrationDatabaseRoles(
 ): Promise<void> {
 	await (native.grantRuntime ?? grantPostgresAppRolePrivileges)(connection, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
+		role: postgresUrlUsername(runtimeUrl) ?? undefined,
+		rls: environment.TENANCY_DRIVER === 'rls',
 	});
 
 	if (

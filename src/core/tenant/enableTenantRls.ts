@@ -63,24 +63,42 @@ function enableUsersRlsSql(): string {
 	);
 }
 
-function userOwnedIdentifierPredicate(table: string, userIdColumn: string): string {
-	const userIdMatch = `${table}.${userIdColumn}::text = app_bypass_identifier()`;
+function userOwnedIdentifierPredicate(
+	table: string,
+	userIdColumn: string,
+	identifier: string,
+): string {
+	const userIdMatch = `${table}.${userIdColumn}::text = ${identifier}`;
 
 	if (table === 'sessions') {
-		return `((SELECT app_bypass_identifier()) IS NOT NULL AND (${table}.id::text = app_bypass_identifier() OR ${userIdMatch}))`;
+		return `(${table}.id::text = ${identifier} OR ${userIdMatch})`;
 	}
 
 	if (table === 'api_tokens' || table === 'auth_one_time_tokens') {
-		return `((SELECT app_bypass_identifier()) IS NOT NULL AND (${table}.token_hash = app_bypass_identifier() OR ${userIdMatch}))`;
+		return `(${table}.token_hash = ${identifier} OR ${userIdMatch})`;
 	}
 
-	return `((SELECT app_bypass_identifier()) IS NOT NULL AND ${userIdMatch})`;
+	return userIdMatch;
 }
 
-function enableUserOwnedRlsSql(tableName: string, userIdColumn = 'user_id'): string {
+function enableUserOwnedRlsSql(
+	tableName: string,
+	userIdColumn = 'user_id',
+	ownerTenantColumn?: string,
+): string {
 	const table = assertSafeIdentifier(tableName);
 
 	const column = assertSafeIdentifier(userIdColumn);
+
+	if (ownerTenantColumn !== undefined) {
+		// The caller must enforce (owner tenant, user ID) with a foreign key to users.
+		const tenant = assertSafeIdentifier(ownerTenantColumn);
+
+		return tenantIsolationPolicy(
+			table,
+			`${tenant} = (SELECT app_current_tenant_id()) OR ${userOwnedIdentifierPredicate(table, column, '(SELECT app_bypass_identifier())')}`,
+		);
+	}
 
 	// Keep point lookups independent of tenant size and avoid shadowing the outer table.
 	const owner = table.toLowerCase() === 'u' ? 'owner_user' : 'u';
@@ -91,7 +109,7 @@ function enableUserOwnedRlsSql(tableName: string, userIdColumn = 'user_id'): str
     SELECT 1 FROM users ${owner}
     WHERE ${owner}.id = ${table}.${column} AND ${owner}.tenant_id = app_current_tenant_id()
   )
-  OR ${userOwnedIdentifierPredicate(table, column)}`,
+  OR ((SELECT app_bypass_identifier()) IS NOT NULL AND ${userOwnedIdentifierPredicate(table, column, 'app_bypass_identifier()')})`,
 	);
 }
 

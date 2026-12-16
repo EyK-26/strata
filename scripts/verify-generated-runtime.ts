@@ -39,6 +39,8 @@ if (checkHttp) {
 // and a restricted runtime login with grants confined to this fixture database.
 const productionRls = args.includes('--production-rls');
 
+const credentialAttemptLimit = 9;
+
 const fixture = await createGeneratedSecurityApp('rls', ['--frontend=react'], {
 	runtimeRole: productionRls ? 'dedicated' : undefined,
 });
@@ -79,7 +81,7 @@ try {
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		APP_ENV: productionRls ? 'production' : 'local',
 		APP_DEBUG: 'false',
-		APP_NAME: 'HiroApp',
+		APP_NAME: 'Strata',
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
 		APP_URL: productionRls ? 'https://q01.example.test' : 'http://localhost:3000',
 		API_PREFIX: '/api',
@@ -87,8 +89,7 @@ try {
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		AUTH_BASIC_ENABLED: 'true',
-		// One failed login, three sessions, three tokens, Basic and JWT share nine slots.
-		LOGIN_RATE_LIMIT_PER_WINDOW: '9',
+		LOGIN_RATE_LIMIT_PER_WINDOW: String(credentialAttemptLimit),
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',
@@ -119,7 +120,6 @@ try {
 	};
 
 	delete env.DOGFOOD_APP;
-	delete env.HIROAPP_TEST;
 	delete env.STRATA_SCHEMA;
 
 	if (productionRls) {
@@ -644,7 +644,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		if (productionRls) {
 			const servers = [
-				{ url: `${env.APP_URL}/api`, description: 'HiroApp API' },
+				{ url: `${env.APP_URL}/api`, description: 'Strata API' },
 				{ url: env.APP_URL, description: 'Root (health, metrics, SCIM)' },
 			];
 
@@ -663,7 +663,11 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			const listed = await run([cli, 'queue:failed']);
 
 			assert.match(listed.output, /No failed jobs/);
-			const flushed = await run([cli, 'queue:flush-failed']);
+			const unconfirmed = await run([cli, 'queue:flush-failed'], { success: false });
+
+			assert.equal(unconfirmed.code, 1);
+			assert.match(unconfirmed.output, /requires exactly one --force/);
+			const flushed = await run([cli, 'queue:flush-failed', '--force']);
 
 			assert.match(flushed.output, /Removed 0 failed job/);
 			const retry = await run([cli, 'queue:retry', '999999'], { success: false });
@@ -831,7 +835,7 @@ await createMetricsMiddleware(registry)(new Request('http://localhost/fixture'),
 assert.equal(registry.getHttpRequestSummary().totalRequests,1);
 `,
 		]);
-		await verifyGeneratedAuthHttp(origin, requestHost);
+		await verifyGeneratedAuthHttp(origin, credentialAttemptLimit, requestHost);
 
 		if (productionRls) {
 			await verifyGeneratedScimHttp(origin, requestHost);

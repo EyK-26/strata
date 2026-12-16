@@ -49,6 +49,9 @@ describe('redacted transport diagnostics', () => {
 			),
 			{},
 			Object.defineProperties({}, { code: getter, cause: getter, errors: getter }),
+			Object.setPrototypeOf(new Error('private'), Object.defineProperty({}, 'code', getter)),
+			Object.create({ code: 'ENOTFOUND' }),
+			Object.setPrototypeOf(new Error('private'), Object.create({ code: 'ENOTFOUND' })),
 			{ code: 'EPIPE' },
 		]);
 
@@ -68,5 +71,18 @@ describe('redacted transport diagnostics', () => {
 
 		group.errors.push(group, ...Array.from({ length: 100 }, () => ({ code: 'ENOTFOUND' })));
 		expect(transportErrorCodes(group)).toEqual(Array<string>(15).fill('ENOTFOUND'));
+		const bounded = new AggregateError(
+			Array.from(
+				{ length: 8 },
+				(_, index) =>
+					new Error('wrapper', {
+						cause: Object.assign(new Error('leaf'), {
+							code: index === 7 ? 'EPIPE' : 'ENOTFOUND',
+						}),
+					}),
+			),
+		);
+
+		expect(transportErrorCodes(bounded)).toEqual(Array<string>(7).fill('ENOTFOUND'));
 	});
 });

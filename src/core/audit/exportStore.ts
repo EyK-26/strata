@@ -20,6 +20,20 @@ type PendingAuditLog = {
 	created_at: Date;
 };
 
+function readIdentifier(value: number | string | null): number | null {
+	if (value === null) {
+		return null;
+	}
+
+	const identifier = Number(value);
+
+	if (!Number.isSafeInteger(identifier)) {
+		throw new TypeError('Audit subject and actor identifiers must be safe integers.');
+	}
+
+	return identifier;
+}
+
 /** The supplied scope selects the application's connection and trusted SQL policy. */
 async function readPendingAuditLogs(
 	runSql: AuditExportSql,
@@ -29,7 +43,12 @@ async function readPendingAuditLogs(
 	signal?.throwIfAborted();
 
 	return runSql(async (selected) => {
-		const rows = await selected.execute<PendingAuditLog>({
+		const rows = await selected.execute<
+			Omit<PendingAuditLog, 'user_id' | 'subject_id'> & {
+				user_id: number | string | null;
+				subject_id: number | string | null;
+			}
+		>({
 			text: `SELECT id::text AS id,user_id,action,subject_type,subject_id,payload,ip_address,user_agent,checksum,tenant_id,trace_id,created_at
         FROM audit_log WHERE exported_at IS NULL ORDER BY audit_log.id LIMIT ${selected.dialect.placeholder(1)}`,
 			params: [batchSize],
@@ -37,6 +56,8 @@ async function readPendingAuditLogs(
 
 		return rows.map((row) => ({
 			...row,
+			user_id: readIdentifier(row.user_id),
+			subject_id: readIdentifier(row.subject_id),
 			created_at: new Date(row.created_at),
 			payload: typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload,
 		}));

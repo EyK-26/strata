@@ -1,5 +1,9 @@
 import { join, resolve } from 'node:path';
 
+import {
+	createPasswordResetDispatcher,
+	type PasswordResetDispatcher,
+} from '@getstrata/bootstrap/auth/accountWorkflows';
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
@@ -36,7 +40,7 @@ import {
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
-import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
+import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
@@ -115,9 +119,10 @@ import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
-import type { HttpPersistenceOptions } from './persistenceContracts';
+import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
+import { createPrivilegedTenantResolver } from './tenantResolution';
 
 export interface BootstrapOptions {
 	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
@@ -185,6 +190,8 @@ export type ApplicationAuthOptions = Omit<
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
+	readonly resolveTenant?: MetadataPorts['tenant'];
+	readonly dispatchPasswordReset: PasswordResetDispatcher;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -193,7 +200,9 @@ export type PublicTenancyFactory = (options: {
 	readonly invoke: PersistenceInvocation;
 }) => PublicTenancyOptions | undefined;
 
-export type OutboxCommandOperations = Readonly<Pick<SqlOutbox, 'listFailed' | 'replay'>>;
+export type OutboxCommandOperations = Readonly<
+	Pick<SqlOutbox, 'listFailed' | 'replay' | 'pruneCompleted'>
+>;
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
@@ -378,11 +387,15 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		production,
 		authEvents,
 		credentialAdmission,
+		resolveTenant,
+		dispatchPasswordReset,
 	}: {
 		env: NonNullable<BootstrapOptions['environment']>;
 		production: boolean;
 		authEvents: AuthEvents;
 		credentialAdmission: NonNullable<ApplicationAuthOptions['credentialAdmission']>;
+		resolveTenant: ApplicationAuthOptions['resolveTenant'];
+		dispatchPasswordReset: PasswordResetDispatcher;
 	},
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
@@ -397,6 +410,8 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		environment: env,
 		authEvents,
 		credentialAdmission,
+		resolveTenant,
+		dispatchPasswordReset,
 		production,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
@@ -519,7 +534,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const operations: PersistenceInvocation = (...args) =>
 			runWithLogger(logger, () => invokeOperations(...args));
 
-		const invokePublicTenancy: PersistenceInvocation = (envelope, work, options) => {
+		const invokeRequestTenancy: PersistenceInvocation = (envelope, work, options) => {
 			const requestSignal = currentRequestMeta().request?.signal;
 
 			if (!requestSignal) {
@@ -538,7 +553,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const configuredTenancy =
 			snapshotPublicTenancy(
 				definition.createPublicTenancy?.(
-					Object.freeze({ environment: env, invoke: invokePublicTenancy }),
+					Object.freeze({ environment: env, invoke: invokeRequestTenancy }),
 				),
 			) ?? definition.publicTenancy;
 
@@ -554,6 +569,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const isolated = privileged
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
+			: undefined;
+
+		const tenantResolver = definition.resolveTenant ?? resolveTenant;
+
+		const requestTenantResolver = isolated
+			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
 			: undefined;
 
 		const mode = options.mode ?? 'command';
@@ -607,6 +628,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			production,
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
+			resolveTenant: requestTenantResolver,
+			dispatchPasswordReset: createPasswordResetDispatcher(run, logger),
 		});
 
 		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
@@ -653,13 +676,15 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let healthProbes!: HealthProbeRuntime;
 
-		const queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
+		const queueServices: Pick<
+			QueueServices,
+			'admit' | 'assertStorageReady' | 'recordFailure' | 'runAttempt'
+		> = {
 			admit: (...args) => readyQueueServices.admit(...args),
+			assertStorageReady: () => readyQueueServices.assertStorageReady(),
 			recordFailure: (...args) => readyQueueServices.recordFailure(...args),
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};
-
-		const tenantResolver = definition.resolveTenant ?? resolveTenant;
 
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
@@ -700,7 +725,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				metadata: auth.metadata,
 				authEvents,
 				invalidSessionCookie: {
-					name: auth.config.sessionCookie.cookieName,
+					name: sessionBrowserCookieName(
+						auth.config.sessionCookie.cookieName,
+						auth.config.sessionCookie.production,
+					),
 					expiredHeader: clearSessionCookie(auth.config.sessionCookie),
 				},
 				responsePolicy,
@@ -725,7 +753,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				scim: auth.config.scimTenantForToken
 					? createScimAuthenticator({
 							resolveToken: auth.config.scimTenantForToken,
-							resolveTenant: tenantResolver,
+							resolveTenant: requestTenantResolver
+								? (_database, id) => requestTenantResolver(id)
+								: tenantResolver,
 						})
 					: undefined,
 			},
@@ -766,6 +796,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					outboxOperations = Object.freeze({
 						listFailed: coordinator.listFailed.bind(coordinator),
 						replay: coordinator.replay.bind(coordinator),
+						pruneCompleted: coordinator.pruneCompleted.bind(coordinator),
 					});
 				}
 
@@ -869,6 +900,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			definition: {
 				config: { application: { url: config.appUrl, production } },
 				shutdownTimeoutMs: config.shutdownTimeoutMs,
+				postCommitTimeoutMs: config.postCommitTimeoutMs,
 				providers: [
 					...definition.providers,
 					...(options.providers ?? []),

@@ -45,6 +45,7 @@ const scenarios = [
 	['root-first', ['@getstrata/core']],
 	['errors-first', ['@getstrata/core/errors/http']],
 	['queue-first', ['@getstrata/core/queue/failedJobRepository']],
+	['scheduler-first', ['@getstrata/core/scheduler/schedule']],
 ] as const;
 
 try {
@@ -135,6 +136,14 @@ const uploadApi = await import('@getstrata/core/http/parseMultipartUpload');
 const httpApi = await import('@getstrata/core/http');
 assert.strictEqual(root.UploadedFile, uploadApi.UploadedFile);
 assert.strictEqual(httpApi.UploadedFile, uploadApi.UploadedFile);
+const scheduler = await import('@getstrata/core/scheduler/schedule');
+assert.equal(typeof root.SchedulerRunError, 'function');
+assert.strictEqual(root.SchedulerRunError, scheduler.SchedulerRunError);
+const due = new scheduler.Schedule().command('* * * * *', 'failing task', () => { throw Error('task failure'); });
+await assert.rejects(
+ () => root.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner' }),
+ error => error instanceof scheduler.SchedulerRunError && error.failedTasks[0] === 'failing task',
+);
 const mediaApi = await import('@getstrata/core/media/imageTransform');
 const mediaInput = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 const transformedImage = await mediaApi.transformImageContents(mediaInput, {width:4,format:'webp',withoutEnlargement:false,contentType:'image/png'});

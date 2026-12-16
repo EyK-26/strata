@@ -16,12 +16,12 @@ test('constrained foreign ids infer the referenced table from the _id suffix', (
 	const table = new Blueprint('posts', 'create');
 
 	table.foreignId('author_id').constrained().cascadeOnDelete();
-	table.foreignId('editor_id').nullable().constrained('users').nullOnDelete();
+	table.foreignId('editor_id', 'integer').nullable().constrained('users').nullOnDelete();
 
 	const [statement] = compileBlueprint('pgsql', table);
 
 	expect(statement).toContain(
-		'"author_id" INTEGER NOT NULL REFERENCES "author"("id") ON DELETE CASCADE',
+		'"author_id" BIGINT NOT NULL REFERENCES "author"("id") ON DELETE CASCADE',
 	);
 	expect(statement).toContain(
 		'"editor_id" INTEGER NULL REFERENCES "users"("id") ON DELETE SET NULL',

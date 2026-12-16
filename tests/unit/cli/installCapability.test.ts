@@ -50,6 +50,36 @@ function project(args: string[]) {
 	};
 }
 
+function installWithMigration(
+	root: string,
+	capability: string,
+	install: (command: string) => string[],
+) {
+	const directory = join(root, 'src/db/migrations');
+
+	const history = () =>
+		Object.fromEntries(
+			readdirSync(directory)
+				.sort()
+				.map((file) => [file, readFileSync(join(directory, file), 'utf8')]),
+		);
+
+	const before = history();
+
+	const latest = Object.keys(before).at(-1)?.split('_', 1)[0];
+
+	const file = `${String(Number(latest) + 1).padStart(4, '0')}_install_${capability}.ts`;
+
+	const changed = install(`install:${capability}`);
+
+	expect(changed).toContain(`src/db/migrations/${file}`);
+	const sql = readFileSync(join(directory, file), 'utf8');
+
+	expect(history()).toEqual({ ...before, [file]: sql });
+
+	return { changed, sql };
+}
+
 test('installers compose, preserve registration and leave applied migrations and secrets intact', async () => {
 	const { root, read, install, cleanup } = project(['--tenancy=rls', '--registration']);
 
@@ -94,17 +124,16 @@ test('installers compose, preserve registration and leave applied migrations and
 });
 
 test('API applications support provisioning without installing browser providers', () => {
-	const { install, read, cleanup } = project(['--frontend=api']);
+	const { root, install, read, cleanup } = project(['--frontend=api']);
 
 	try {
 		expect(install('install:api')).toEqual([]);
 		expect(() => install('install:oidc')).toThrow('requires React');
 		expect(() => install('install:saml')).toThrow('requires React');
 		expect(() => install('install:unknown')).toThrow('Choose');
-		expect(install('install:scim')).toContain('src/db/migrations/0009_install_scim.ts');
-		expect(read('src/db/migrations/0009_install_scim.ts')).toContain(
-			'ALTER TABLE users ADD COLUMN',
-		);
+		const { sql } = installWithMigration(root, 'scim', install);
+
+		expect(sql).toContain('ALTER TABLE users ADD COLUMN');
 		expect(read('src/config/auth.ts')).not.toContain('saml:');
 	} finally {
 		cleanup();
@@ -286,19 +315,19 @@ test('formatter errors discard the incomplete owned tree before secret creation'
 
 test('passkeys install explicitly on React and API with immutable schema history', () => {
 	for (const profile of [['--tenancy=rls'], ['--frontend=api']]) {
-		const { read, install, cleanup } = project(profile);
+		const { root, read, install, cleanup } = project(profile);
 
 		try {
 			const schema = read('src/db/migrations/0001_starter_schema.ts');
 
 			expect(schema).not.toContain('auth_passkeys');
 			expect(read('package.json')).not.toContain('@simplewebauthn/server');
-			expect(install('install:passkeys')).toContain('src/http/controllers/PasskeyController.ts');
+			const { changed, sql } = installWithMigration(root, 'passkeys', install);
+
+			expect(changed).toContain('src/http/controllers/PasskeyController.ts');
 			expect(install('install:passkeys')).toEqual([]);
 			expect(read('src/db/migrations/0001_starter_schema.ts')).toBe(schema);
-			expect(read('src/db/migrations/0009_install_passkeys.ts')).toContain(
-				'auth_passkey_challenges',
-			);
+			expect(sql).toContain('auth_passkey_challenges');
 			expect(read('package.json')).toContain('@simplewebauthn/server');
 			expect(read('src/http/auth/account.ts')).toContain(
 				'await forgetPasskeys(ports.database, userId)',

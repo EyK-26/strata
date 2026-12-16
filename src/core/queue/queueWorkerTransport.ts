@@ -12,7 +12,7 @@ import {
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
-import type { QueueServices } from './queueServices';
+import type { StreamWorkerServices } from './redisStreamsWorker';
 
 interface QueueWorkerAdapter {
 	requestStop(): void;
@@ -33,14 +33,14 @@ function createQueueWorkerTransport(options: {
 	readonly redisUrl: string;
 	readonly logger?: LogWriter;
 	readonly registry: JobRegistry | (() => JobRegistry);
-	readonly queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>;
+	readonly queueServices: StreamWorkerServices;
 	readonly name?: string;
 	readonly runtime?: QueueRuntimeConfig;
 	readonly retryPolicy?: QueueRetryPolicy;
 	readonly concurrency?: number;
 	readonly createWorker?: (
 		redisUrl: string,
-		services: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
+		services: StreamWorkerServices,
 		registry: JobRegistry,
 	) => QueueWorkerAdapter;
 }): QueueWorkerTransport {

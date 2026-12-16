@@ -26,15 +26,26 @@ Use separate logins for request traffic, cross-tenant operations and schema chan
 
 RLS apps require the operations URL. Leave it unset for other tenancy modes.
 In development the generated Compose initializer creates the operations role.
-For other deployments provision it before startup. Grant connection and schema
-usage, DML on the required tables, and usage and select on the corresponding
-sequences. Apply equivalent default privileges for objects created by migrations.
-Keep schema ownership and administrative privileges separate. The ordinary login
-must have no membership path into an elevated role. Startup rejects direct
-or indirect membership in any `SUPERUSER` or `BYPASSRLS` role, including the
-operations role. This applies even to `NOINHERIT` logins because they can
-still have permission to use `SET ROLE`. Startup also rejects ownership of
-RLS tables, including ownership through membership.
+For other deployments, provision the roles before startup. Create the runtime
+login with SQL as `NOSUPERUSER NOBYPASSRLS`. Check the role memberships if
+your hosting console provisions logins with elevated privileges. Use a separate
+identity to own the schema. Startup reads the live `owns_rls_tables` and
+`has_privileged_membership` flags and rejects ownership of RLS tables (including
+through membership), and any membership path into a `SUPERUSER` or `BYPASSRLS`
+role. This also applies to `NOINHERIT` logins that can use `SET ROLE`.
+Custom role inspectors must provide both flags as booleans. Inspect direct and
+indirect role membership and ownership. Startup rejects missing or malformed
+role evidence.
+
+The migration command grants runtime data access to tables with forced RLS,
+plus a small set of platform tables used by health checks, SAML replay
+protection and outbound webhook dispatch. It keeps `failed_job`, `tenant`,
+`initial_admin_provisioning` and `stripe_webhook_event` behind the operations
+or migration connection. Audit and outbox writes remain part of the selected
+tenant transaction. Worker coordination, queue failure recovery and audit
+export use the operations connection. Add a policy before a migration
+introduces a new tenant-owned table. See the object grants in the provisioning
+guide for the exact rules. [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
@@ -45,8 +56,13 @@ even if a system process scheduled it.
 
 With `--tenancy=rls` the generated schema creates a tenant directory and
 `workspace_memberships`. Each identity has a provisioning home in
-`users.tenant_id`. The development seed creates the default tenant. Generated
-user and credential tables enable and force row-level security. Add a tenant key
+`users.tenant_id`. User creation supplies this ID explicitly. Reassign or
+remove the users before deleting their home workspace. Deleting a user removes
+their sessions, one-time tokens and API tokens. A session or one-time token
+stores its owner's home workspace for indexed tenant listings. PostgreSQL
+derives it when the credential is created and updates it with an account move.
+The development seed creates the default tenant when the directory is empty.
+Generated user and credential tables enable and force row-level security. Add a tenant key
 and a policy to each tenant-owned application table. The framework checks the
 live login when it opens the runtime pool. Health checks read schema readiness
 without returning tenant data.
@@ -174,13 +190,11 @@ stored under their own `global:` namespace, so a global key that happens to spel
   whole store.
 - Automatic model-cache invalidation records the writer's partition in the
   `cache.invalidate-tags` job payload as `scope`. The system job flushes that partition
-  through `runInCacheScope`, even though queue jobs carry no tenant context. Jobs queued
-  before upgrading have no `scope` and flush in whatever context the worker runs them.
+  through `runInCacheScope`, even though the system job carries no tenant context.
+  A payload without `scope` flushes from the worker's current context.
 - A scoped entry stores each application tag twice (in its partition and as a
   cross-partition alias) plus one membership tag. Every driver allows 32 tags per entry,
   which leaves 15 application tags per scoped entry.
-- Upgrading moves new entries under scoped keys. Entries cached before the upgrade
-  become cold misses and expire on their own TTL.
 
 Commands and scheduled tasks are application-wide work: they run outside any tenant, even
 when the execution envelope names one. To do per-tenant work in a command or scheduled task,
@@ -281,7 +295,7 @@ Without an explicit resolver, generated apps keep the production/staging default
 
 ### Shared tenant lookups across adapters
 
-Set `defineApp({ resolveTenant })` to supply the same application-owned tenant lookup to SCIM and durable outbox delivery. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. Ordinary HTTP authentication uses its existing metadata adapter. Reuse the application lookup there when it needs the same metadata.
+Set `defineApp({ resolveTenant })` to customize the trusted tenant lookup used by the built-in HTTP auth adapters, SCIM, jobs and durable outbox delivery in RLS apps. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. A custom HTTP metadata adapter supplies its own tenant lookup. Authentication and membership checks continue to use the restricted runtime connection.
 
 Core tenant and account lookups use typed repositories with bound identifiers. Under RLS, keep tenant-specific work on the database session supplied to the request or job.
 

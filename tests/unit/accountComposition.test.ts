@@ -329,3 +329,18 @@ test('guest and account metadata distinguish a default tenant from database sele
 		}
 	}
 });
+
+test('account metadata uses the injected tenant directory when tenancy is enabled', async () => {
+	const { ports, accounts } = fixture();
+
+	const app = createAccountServices(
+		{ ...options, resolveTenant: async (id) => (id === 7 ? { id, slug: 'operations' } : null) },
+		{ ...config, tenantTable: true },
+		accounts,
+	);
+
+	const lookup = app.metadata(ports);
+
+	expect(await lookup.tenant(7)).toEqual({ id: 7, slug: 'operations' });
+	expect(await lookup.tenant(8)).toBeNull();
+});

@@ -228,7 +228,11 @@ console.log('installed inflection contract passed');
 			digest,
 		);
 		assert.match(await run([cli, 'make:model', '../Escape'], 1), /relative name/);
-		assert.match(await run([cli, 'make:model', 'Other', '--migrations'], 1), /Unsupported/);
+		assert.match(
+			await run([cli, 'make:model', 'Other', '--migrations'], 1),
+			/^Unknown option for make:model: --migrations\./,
+		);
+		assert.equal(await Bun.file(join(fixture.app, 'src/models/Other.ts')).exists(), false);
 		assert.match(await run([cli, 'make:model', '--help']), /--primary-key/);
 		// Deliberate application-owned domain edits after generation; no schema inference.
 		await run([cli, 'make:model', 'Contact', '--table=workflow_contacts', '--key-type=string']);

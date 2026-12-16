@@ -371,4 +371,4 @@ async function resolveStarterPlan(
 }
 
 export type { ExtraKey, Prompter };
-export { createReadlinePrompter, EXTRA_CHOICES, isInteractive, promptLayers, resolveStarterPlan };
+export { createReadlinePrompter, promptLayers, resolveStarterPlan };

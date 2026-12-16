@@ -46,7 +46,13 @@ function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
 
 	const placeholder = '$1';
 
-	const fields = ['name', 'email', 'password', 'is_admin', ...(tenant ? ['tenant_id'] : [])];
+	const fields = [
+		'name',
+		'email',
+		'password',
+		'is_admin',
+		...(plan.decisions.schemaTenants ? ['tenant_id'] : []),
+	];
 
 	const placeholders = fields.map((_, index) => `$${index + 1}`);
 
@@ -104,7 +110,7 @@ ${
 `
 		: ''
 }
-          await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, input.email, passwordHash, true${tenant ? ', input.tenantId' : ''}]});
+          await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, input.email, passwordHash, true${tenant ? ', input.tenantId' : plan.decisions.schemaTenants ? ', 1' : ''}]});
 ${
 	rls
 		? `          const owned = await db.execute({

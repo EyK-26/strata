@@ -120,10 +120,21 @@ describe('queue:forget-quarantined', () => {
 });
 
 describe('queue:flush-quarantined', () => {
+	test('requires explicit force before opening quarantine or deleting messages', async () => {
+		const fake = fakeQuarantine([message({})]);
+
+		for (const args of [[], ['--help'], ['--force', '--help']]) {
+			await expect(fake.commands.queueFlushQuarantinedCommand(...args)).rejects.toThrow('--force');
+		}
+
+		expect(fake.calls).toEqual([]);
+		expect(fake.closed()).toBe(0);
+	});
+
 	test('reports how many messages it deleted', async () => {
 		const fake = fakeQuarantine([message({}), message({ id: 'default:other' })]);
 
-		expect(await output(() => fake.commands.queueFlushQuarantinedCommand())).toEqual([
+		expect(await output(() => fake.commands.queueFlushQuarantinedCommand('--force'))).toEqual([
 			'Deleted 2 quarantined message(s).',
 		]);
 		expect(fake.closed()).toBe(1);
@@ -189,5 +200,7 @@ test('quarantine commands capture their owning environment before invocation', a
 	await expect(commands.queueQuarantinedCommand()).rejects.toThrow('QUEUE_DRIVER="wrong-owner"');
 	const other = createQueueQuarantineCommands({ REDIS_URL: 'invalid' });
 
-	await expect(other.queueFlushQuarantinedCommand()).rejects.toThrow('valid redis:// or rediss://');
+	await expect(other.queueFlushQuarantinedCommand('--force')).rejects.toThrow(
+		'valid redis:// or rediss://',
+	);
 });

@@ -17,7 +17,7 @@ import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scripte
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 
-const noFailures = { listRecent: async () => [] };
+const noFailures = { countForMetrics: async () => 0 };
 
 let scripted: ScriptedRedisServer | undefined;
 
@@ -66,7 +66,7 @@ function snapshotWith(patch: Partial<QueuePrioritySnapshot>): RedisQueueSnapshot
 describe('collectQueueMetrics with the Redis driver', () => {
 	test('reports zero depth when no Redis URL is configured', async () => {
 		const metrics = await collectQueueMetrics(
-			{ listRecent: async () => [{}, {}] as never },
+			{ countForMetrics: async () => 2 },
 			{ driver: 'redis' },
 		);
 

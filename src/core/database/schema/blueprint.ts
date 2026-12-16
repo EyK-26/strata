@@ -157,8 +157,8 @@ class Blueprint {
 		return column;
 	}
 
-	foreignId(name: string): ForeignIdColumnDefinition {
-		const column = new ForeignIdColumnDefinition(name);
+	foreignId(name: string, type: 'integer' | 'bigint' = 'bigint'): ForeignIdColumnDefinition {
+		const column = new ForeignIdColumnDefinition(name, type);
 
 		this.columns.push(column);
 

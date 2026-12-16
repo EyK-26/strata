@@ -211,7 +211,7 @@ describe('starter tenancy and private environment contract', () => {
 	});
 
 	test('active optional keys use accepted formats and service credentials remain matched', () => {
-		const layers = exampleAppLayers('hiroapp');
+		const layers = exampleAppLayers('strata-enterprise');
 
 		layers.auth = 'cookie-token-jwt';
 		layers.extras.oauthGithub = true;

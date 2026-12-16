@@ -13,6 +13,7 @@ const irregular = [
 	['basis', 'bases'],
 	['crisis', 'crises'],
 	['diagnosis', 'diagnoses'],
+	['datum', 'data'],
 	['thesis', 'theses'],
 	['axis', 'axes'],
 	['index', 'indices'],
