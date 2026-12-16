@@ -1,14 +1,21 @@
 import type { Migration } from '../database/migrations/types';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '../tenant/enableTenantRls';
 
-function auditLogStatements(rls = false): string[] {
+function auditLogStatements(
+	rls = false,
+	identifierType: 'bigint' | 'integer' = 'bigint',
+): string[] {
+	const sequenceType = identifierType === 'bigint' ? 'BIGSERIAL' : 'SERIAL';
+
+	const columnType = identifierType.toUpperCase();
+
 	return [
 		`CREATE TABLE IF NOT EXISTS audit_log (
-    id SERIAL PRIMARY KEY,
-    user_id INTEGER,
+    id ${sequenceType} PRIMARY KEY,
+    user_id ${columnType},
     action TEXT NOT NULL,
     subject_type TEXT NOT NULL,
-    subject_id INTEGER,
+    subject_id ${columnType},
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     previous_payload JSONB,
     ip_address TEXT,
@@ -27,6 +34,16 @@ function auditLogStatements(rls = false): string[] {
 					enableTenantRlsSql('audit_log'),
 				]
 			: []),
+	];
+}
+
+function auditIdentifierWidthStatements(type: 'bigint' | 'integer'): readonly string[] {
+	return [
+		`ALTER TABLE audit_log
+  ALTER COLUMN id TYPE ${type},
+  ALTER COLUMN user_id TYPE ${type},
+  ALTER COLUMN subject_id TYPE ${type}`,
+		`ALTER SEQUENCE audit_log_id_seq AS ${type}`,
 	];
 }
 
@@ -70,4 +87,4 @@ $audit_rollback$;`);
 	};
 }
 
-export { auditLogStatements, createAuditLogMigration };
+export { auditIdentifierWidthStatements, auditLogStatements, createAuditLogMigration };

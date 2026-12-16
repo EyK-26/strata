@@ -17,6 +17,9 @@ migration command with migration credentials so its role-grant step follows the
 schema changes. Production operators must ensure externally managed roles and
 default privileges cover this table and its sequence. Ordinary rollback refuses to remove a populated audit table;
 an explicit development fresh reset follows the normal destructive-reset policy.
+Audit row, actor and subject columns use 64-bit PostgreSQL identifiers. The writer
+and JSON exporter represent actor and subject identifiers as safe integers. The
+exported event ID is a string.
 
 ## Write an event
 
