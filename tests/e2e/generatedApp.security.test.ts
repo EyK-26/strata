@@ -519,12 +519,16 @@ describe('Generated application security', () => {
 		expect(role?.has_privileged_membership).toBe(false);
 	});
 
-	test('health requires the starter migration marker and read permission', async () => {
+	test('health requires the starter migration marker', async () => {
+		const url = `${origin}/health`;
+
 		try {
-			await sql.unsafe(
-				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema'",
+			const hidden = await sql.unsafe(
+				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema' RETURNING name",
 			);
-			const missing = await waitForHealthStatus(`${origin}/health`, 503);
+
+			expect(hidden).toEqual([{ name: 'e2e_hidden_starter_schema' }]);
+			const missing = await waitForHealthStatus(url, 503);
 
 			expect(missing.status).toBe(503);
 			expect(await missing.text()).toBe('degraded');
@@ -533,19 +537,32 @@ describe('Generated application security', () => {
 				"UPDATE framework_migrations SET name = '0001_starter_schema' WHERE name = 'e2e_hidden_starter_schema'",
 			);
 		}
-		try {
-			const readable = await waitForHealthStatus(`${origin}/health`, 200);
 
-			expect(await readable.text()).toBe('ok');
+		const restored = await waitForHealthStatus(url, 200);
+
+		expect(restored.status).toBe(200);
+		expect(await restored.text()).toBe('ok');
+	});
+
+	test('health requires read permission for the starter migration marker', async () => {
+		const url = `${origin}/health`;
+
+		try {
 			await sql.unsafe('REVOKE SELECT ON framework_migrations FROM strata_app');
-			const unreadable = await waitForHealthStatus(`${origin}/health`, 503);
+			const grants = await sql.unsafe(
+				"SELECT has_table_privilege('strata_app', 'framework_migrations', 'SELECT') AS readable",
+			);
+
+			expect(grants).toEqual([{ readable: false }]);
+			const unreadable = await waitForHealthStatus(url, 503);
 
 			expect(unreadable.status).toBe(503);
 			expect(await unreadable.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe('GRANT SELECT ON framework_migrations TO strata_app');
 		}
-		const restored = await waitForHealthStatus(`${origin}/health`, 200);
+
+		const restored = await waitForHealthStatus(url, 200);
 
 		expect(restored.status).toBe(200);
 		expect(await restored.text()).toBe('ok');
