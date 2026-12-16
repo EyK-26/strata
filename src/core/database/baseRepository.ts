@@ -389,11 +389,12 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		values: MutationValues<TEntity>,
 		conflictColumns: readonly (keyof TEntity & string)[],
 		updateColumns?: readonly (keyof TEntity & string)[],
+		options?: { readonly insertOnlyColumns?: readonly (keyof TEntity & string)[] },
 	): Promise<TEntity | null> {
 		return this.runTerminal(
-			[values, conflictColumns, updateColumns],
-			(values, conflictColumns, updateColumns) =>
-				upsertRow(this.#ports, values, conflictColumns, updateColumns),
+			[values, conflictColumns, updateColumns, options],
+			(values, conflictColumns, updateColumns, options) =>
+				upsertRow(this.#ports, values, conflictColumns, updateColumns, options?.insertOnlyColumns),
 		);
 	}
 

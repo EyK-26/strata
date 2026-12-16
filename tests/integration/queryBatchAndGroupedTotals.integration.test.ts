@@ -9,12 +9,18 @@ import { defineTable } from '@getstrata/core/database/table';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-type Row = { id: number; bucket: string; label: string; deleted_at: Date | null };
+type Row = {
+	id: number;
+	bucket: string;
+	label: string;
+	deleted_at: Date | null;
+	metadata: { tags: string[] } | null;
+};
 
 const table = defineTable<Row, 'id'>({
 	name: 'batch_contract_rows',
 	primaryKey: 'id',
-	columns: ['id', 'bucket', 'label', 'deleted_at'],
+	columns: ['id', 'bucket', 'label', 'deleted_at', 'metadata'],
 	softDeletes: true,
 });
 
@@ -45,8 +51,24 @@ const transformedRows = defineRepository({
 				throw new Error('Requires individual update');
 			}
 
-			if (operation === 'upsert' && values.label === 'remove') {
-				return { id: values.id };
+			if (operation === 'upsert') {
+				if (values.label === 'remove') {
+					return { id: values.id };
+				}
+
+				if (values.label === 'unknown') {
+					const invalid = { ...values, misspelled: 'column' };
+
+					return invalid;
+				}
+
+				if (values.label?.startsWith('independent:')) {
+					return { ...values, bucket: values.bucket?.toLowerCase() };
+				}
+
+				if (values.label?.startsWith('raw:')) {
+					return { ...values, bucket: `index:${values.label}` };
+				}
 			}
 
 			return {
@@ -91,7 +113,7 @@ async function fixture(
 		try {
 			await native.run(async (selected) => {
 				await selected.execute({
-					text: 'CREATE TABLE batch_contract_rows (id INTEGER PRIMARY KEY, bucket TEXT, label TEXT, deleted_at TIMESTAMPTZ)',
+					text: 'CREATE TABLE batch_contract_rows (id INTEGER PRIMARY KEY, bucket TEXT, label TEXT, deleted_at TIMESTAMPTZ, metadata JSONB)',
 					params: [],
 				});
 				await selected.execute({
@@ -458,12 +480,75 @@ test('upsert rejects removed update columns and omitted transformed values befor
 		expect(await repo.findById(8)).toMatchObject({ label: 'eight', bucket: 'a' });
 	}));
 
+test('upsert permits an explicitly insert-only normalization while keeping companion columns protected', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		const options = { insertOnlyColumns: ['bucket'] } as const;
+
+		const input = { id: 11, label: 'independent:first', bucket: 'UPPER' };
+
+		expect(await repo.upsert(input, ['id'], ['label'], options)).toMatchObject({
+			label: 'independent:first',
+			bucket: 'upper',
+		});
+		expect(
+			await repo.upsert(
+				{ ...input, label: 'independent:second', bucket: 'NEW' },
+				['id'],
+				['label'],
+				options,
+			),
+		).toMatchObject({
+			label: 'independent:second',
+			bucket: 'upper',
+		});
+		statements.length = 0;
+		await expect(repo.upsert({ ...input, label: 'raw:third' }, ['id'], ['label'])).rejects.toThrow(
+			'transformWrite added or changed bucket',
+		);
+		await expect(
+			repo.upsert({ id: 11, label: 'raw:third' }, ['id'], ['label'], options),
+		).rejects.toThrow('requires a supplied value');
+		await expect(repo.upsert(input, ['id'], undefined, options)).rejects.toThrow(
+			'explicit updateColumns',
+		);
+		await expect(repo.upsert(input, ['id'], ['bucket'], options)).rejects.toThrow('excluded');
+		await expect(
+			repo.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['misspelled' as never] }),
+		).rejects.toThrow('insertOnlyColumns includes undeclared column misspelled');
+		expect(statements).toEqual([]);
+	}));
+
+test('upsert rejects undeclared input, conflict, update and transformed columns before SQL', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		const values = { id: 11, label: 'next' };
+
+		const invalid = { ...values, misspelled: 'column' };
+
+		await expect(repo.upsert(invalid, ['id'])).rejects.toThrow(
+			'Upsert values include undeclared column misspelled',
+		);
+		await expect(repo.upsert(values, ['misspelled' as never])).rejects.toThrow(
+			'conflictColumns includes undeclared column misspelled',
+		);
+		await expect(repo.upsert(values, ['id'], ['misspelled' as never])).rejects.toThrow(
+			'updateColumns includes undeclared column misspelled',
+		);
+		await expect(repo.upsert({ ...values, label: 'unknown' }, ['id'], [])).rejects.toThrow(
+			'transformWrite returned undeclared upsert column misspelled',
+		);
+		expect(statements).toEqual([]);
+	}));
+
 test('an explicit update list can exclude unchanged detached values', () =>
 	fixture(async (database) => {
 		const repo = database.repository(transformedRows);
 
 		const record = await repo.upsert(
-			{ id: 8, label: 'updated', deleted_at: new Date('2024-01-01') },
+			{ id: 8, label: 'updated', deleted_at: new Date('2024-01-01'), metadata: { tags: ['tag'] } },
 			['id'],
 			['label', 'bucket'],
 		);
@@ -472,6 +557,7 @@ test('an explicit update list can exclude unchanged detached values', () =>
 			label: 'created:updated',
 			bucket: 'index:updated',
 			deleted_at: null,
+			metadata: null,
 		});
 	}));
 

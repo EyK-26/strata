@@ -20,10 +20,12 @@ function resolveQualifiedColumn(
 	columnName: string,
 ): string {
 	if (columnName.includes('.')) {
-		const [table, column] = columnName.split('.', 2);
+		const parts = columnName.split('.');
 
-		if (!table || !column) {
-			throw new Error(`Invalid qualified column: ${columnName}`);
+		const [table, column] = parts;
+
+		if (!table || !column || parts.length !== 2) {
+			throw new TypeError(`Invalid qualified column: ${columnName}`);
 		}
 
 		return qualifyColumn(dialect, table, column);
@@ -33,10 +35,12 @@ function resolveQualifiedColumn(
 }
 
 function parseQualifiedColumn(reference: string): { table: string; column: string } {
-	const [table, column] = reference.split('.', 2);
+	const parts = reference.split('.');
 
-	if (!table || !column) {
-		throw new Error(`Join columns must be qualified as table.column: ${reference}`);
+	const [table, column] = parts;
+
+	if (!table || !column || parts.length !== 2) {
+		throw new TypeError(`Join columns must be qualified as table.column: ${reference}`);
 	}
 
 	return { table, column };

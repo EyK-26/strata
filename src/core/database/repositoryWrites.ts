@@ -28,8 +28,54 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 	values: MutationValues<TEntity>,
 	conflictColumns: readonly (keyof TEntity & string)[],
 	updateColumns: readonly (keyof TEntity & string)[] | undefined,
+	insertOnlyColumns: readonly (keyof TEntity & string)[] = [],
 ): Promise<TEntity | null> {
+	const declared = new Set<string>(ports.table.columns);
+
+	for (const column of Reflect.ownKeys(values)) {
+		if (typeof column !== 'string' || !declared.has(column)) {
+			throw new TypeError(
+				`Upsert values include undeclared column ${String(column)} on ${ports.table.name}.`,
+			);
+		}
+	}
+
+	for (const column of insertOnlyColumns) {
+		if (!declared.has(column)) {
+			throw new TypeError(
+				`Upsert insertOnlyColumns includes undeclared column ${column} on ${ports.table.name}.`,
+			);
+		}
+
+		if (
+			!updateColumns ||
+			updateColumns.includes(column) ||
+			!Object.hasOwn(values, column) ||
+			values[column] === undefined
+		) {
+			throw new TypeError(
+				`Upsert insertOnlyColumns requires a supplied value excluded from explicit updateColumns: ${column}.`,
+			);
+		}
+	}
+
 	const transformed = await ports.transformWrite('upsert', values);
+
+	for (const column of Reflect.ownKeys(transformed)) {
+		if (typeof column !== 'string' || !declared.has(column)) {
+			throw new TypeError(
+				`transformWrite returned undeclared upsert column ${String(column)} on ${ports.table.name}.`,
+			);
+		}
+	}
+
+	const { text, params } = buildUpsertQuery(
+		ports.dialect,
+		ports.table,
+		transformed,
+		conflictColumns,
+		updateColumns,
+	);
 
 	// Preserve the caller's column allowlist while keeping derived fields in sync.
 	// An empty list means ON CONFLICT DO NOTHING for the entire row.
@@ -38,6 +84,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 			if (
 				!conflictColumns.includes(column) &&
 				!updateColumns.includes(column) &&
+				!insertOnlyColumns.includes(column) &&
 				Object.hasOwn(transformed, column) &&
 				transformed[column] !== undefined &&
 				(!Object.hasOwn(values, column) || !isDeepStrictEqual(values[column], transformed[column]))
@@ -49,17 +96,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 		}
 	}
 
-	const dialect = ports.dialect;
-
 	return await withDatabaseErrorHandling(async () => {
-		const { text, params } = buildUpsertQuery(
-			dialect,
-			ports.table,
-			transformed,
-			conflictColumns,
-			updateColumns,
-		);
-
 		const [record] = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
 
 		return record === undefined ? null : ports.hydrateRow(record);

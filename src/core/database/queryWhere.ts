@@ -57,6 +57,12 @@ function assertDefinedFilter(
 			);
 		}
 
+		for (const key of ['in', 'notIn'] as const) {
+			if (Object.hasOwn(value, key) && value[key] !== undefined && !Array.isArray(value[key])) {
+				throw new TypeError(`WHERE ${key} operand for ${column} must be an array.`);
+			}
+		}
+
 		for (const operand of operands) {
 			assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
 		}
