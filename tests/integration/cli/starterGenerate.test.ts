@@ -3973,6 +3973,20 @@ export default probeModule;
 				expect(setup.status).toBe(200);
 				const { secret } = (await setup.json()) as { secret: string };
 
+				const unexpectedConfirm = await fetch(`${origin}/api/v1/auth/confirm-password`, {
+					method: 'POST',
+					headers,
+					body: JSON.stringify({ password }),
+				});
+
+				expect(unexpectedConfirm.status).toBe(404);
+				const wrongEnrollmentPassword = await fetch(url, {
+					method: 'POST',
+					headers,
+					body: JSON.stringify({ secret, code: generateTotp(secret), password: 'wrong-password' }),
+				});
+
+				expect(wrongEnrollmentPassword.status).toBe(403);
 				const enrolled = await fetch(url, {
 					method: 'POST',
 					headers,

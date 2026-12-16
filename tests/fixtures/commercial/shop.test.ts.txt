@@ -15,10 +15,17 @@ const tenant = { 'x-tenant-id': '1' };
 
 async function mail(subject: string, recipient = buyer, total = 1) {
 	const base = process.env.MAIL_API + '/api/v1/';
-	const list = (await (await fetch(base + 'messages')).json()) as {
-		messages: { ID: string; Subject: string; To: { Address: string }[] }[];
-	};
-	const deliveries = list.messages.filter((item) => item.Subject === subject);
+	const deadline = performance.now() + 5000;
+	let deliveries: { ID: string; Subject: string; To: { Address: string }[] }[];
+	do {
+		const response = await fetch(base + 'messages', { signal: AbortSignal.timeout(1000) });
+		assert.ok(response.ok, 'Read Mailpit deliveries');
+		const list = (await response.json()) as { messages: typeof deliveries };
+		deliveries = list.messages.filter((item) => item.Subject === subject);
+		if (deliveries.length < total) {
+			await Bun.sleep(50);
+		}
+	} while (deliveries.length < total && performance.now() < deadline);
 	assert.equal(deliveries.length, total, subject);
 	const matches = deliveries.filter((item) => item.To.some((to) => to.Address === recipient));
 	assert.equal(matches.length, 1, subject);
@@ -130,6 +137,12 @@ test('workspace storefront and account recovery', async () => {
 			.getSetCookie()
 			.map((c) => c.split(';')[0])
 			.join('; ');
+		const secondToken = await authenticate('owner@example.test');
+		await request('/api/v1/auth/mfa', 423, {
+			method: 'POST',
+			headers: { ...secondToken, cookie: proof, 'content-type': 'application/json' },
+			body: JSON.stringify({ secret, code: generateTotp(secret) }),
+		});
 		const enrollment = await request('/api/v1/auth/mfa', 200, {
 			method: 'POST',
 			headers: { ...initial, cookie: proof, 'content-type': 'application/json' },

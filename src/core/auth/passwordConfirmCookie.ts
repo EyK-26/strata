@@ -1,13 +1,16 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { ForbiddenError } from '@getstrata/core/errors/http';
 
 import { readRequestCookie } from '../http/cookies';
+import { readBasicCredentials, readBearerToken } from '../http/statelessAuth';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { matchesAuthVersion } from './accountState';
+import { currentCredentialSource } from './authContext';
 import { sessionBrowserCookieName } from './sessionCookie';
 
 const PASSWORD_CONFIRM_COOKIE = 'strata_password_confirmed';
@@ -53,7 +56,7 @@ export interface PasswordConfirmReadOptions {
 	readonly ttlSeconds: number;
 	/** Safe HTML destination after confirming an interrupted non-GET action. */
 	readonly fallbackPath?: string;
-	/** When configured, a proof is valid only for the browser session that confirmed it. */
+	/** When configured, bind a proof to the selected browser or Authorization credential. */
 	readonly sessionCookie?: Readonly<{ cookieName: string; production: boolean }>;
 }
 
@@ -66,7 +69,7 @@ function signPasswordConfirm(
 	confirmedAt: number,
 	authVersion?: number,
 	secret?: string,
-	session?: string,
+	credentialBinding?: string,
 ): string {
 	const payload =
 		authVersion === undefined
@@ -80,13 +83,13 @@ function signPasswordConfirm(
 		// Session cookies can use the same key and legacy userId.timestamp payload.
 		// Bind the proof to confirmation so a session cannot satisfy this challenge.
 		.update(`password-confirm:${payload}`)
-		.update(session === undefined ? '' : `:${session}`)
+		.update(credentialBinding === undefined ? '' : `:${credentialBinding}`)
 		.digest('hex');
 
 	return `${payload}.${signature}`;
 }
 
-function readConfirmingSession(
+function readConfirmingCredential(
 	request: Request | undefined,
 	options: PasswordConfirmReadOptions,
 ): string | undefined {
@@ -94,9 +97,31 @@ function readConfirmingSession(
 		return undefined;
 	}
 
+	const source = currentCredentialSource();
+
+	if (source === 'bearer') {
+		const token = readBearerToken(request);
+
+		return token ? JSON.stringify(['bearer', token]) : undefined;
+	}
+
+	if (source === 'basic') {
+		const credentials = readBasicCredentials(request);
+
+		return credentials
+			? JSON.stringify(['basic', credentials.username, credentials.password])
+			: undefined;
+	}
+
+	if (source === 'guest') {
+		return undefined;
+	}
+
 	const { cookieName, production } = options.sessionCookie;
 
-	return readRequestCookie(request, sessionBrowserCookieName(cookieName, production)) ?? undefined;
+	const session = readRequestCookie(request, sessionBrowserCookieName(cookieName, production));
+
+	return session ? JSON.stringify(['session', session]) : undefined;
 }
 
 function hasFreshPasswordConfirmation(
@@ -114,9 +139,9 @@ function hasFreshPasswordConfirmation(
 		return false;
 	}
 
-	const session = readConfirmingSession(request, options);
+	const credential = readConfirmingCredential(request, options);
 
-	if (options.sessionCookie && !session) {
+	if (options.sessionCookie && !credential) {
 		return false;
 	}
 
@@ -166,7 +191,7 @@ function hasFreshPasswordConfirmation(
 		confirmedAt,
 		proofVersion,
 		options.secret,
-		session,
+		credential,
 	)
 		.split('.')
 		.pop();
@@ -198,13 +223,15 @@ function createPasswordConfirmCookie(
 
 	const confirmedAt = Date.now();
 
-	const session = readConfirmingSession(request, options);
+	const credential = readConfirmingCredential(request, options);
 
-	if (options.sessionCookie && !session) {
-		throw new Error('Password confirmation requires a browser session.');
+	if (options.sessionCookie && !credential) {
+		throw new ForbiddenError(
+			'Password confirmation requires a browser session or Authorization credential.',
+		);
 	}
 
-	const value = signPasswordConfirm(userId, confirmedAt, authVersion, options.secret, session);
+	const value = signPasswordConfirm(userId, confirmedAt, authVersion, options.secret, credential);
 
 	const secure = options.production ? '; Secure' : '';
 
