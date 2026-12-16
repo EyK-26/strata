@@ -2,9 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-type Step = { name?: string; run?: string; if?: string; 'continue-on-error'?: boolean };
+type Step = {
+	name?: string;
+	run?: string;
+	uses?: string;
+	with?: Record<string, unknown>;
+	if?: string;
+	'continue-on-error'?: boolean;
+};
 
 type Workflow = {
+	permissions?: Record<string, string>;
 	jobs: Record<
 		string,
 		{
@@ -19,6 +27,38 @@ type Workflow = {
 
 const workflowSource = (name: string) =>
 	readFile(join(import.meta.dir, '../../.github/workflows', name), 'utf8');
+
+test.each(['ci.yml', 'security.yml', 'release.yml'])(
+	'%s checks lockfile dedupe and pins actions without persisting credentials',
+	async (name) => {
+		const workflow = Bun.YAML.parse(await workflowSource(name)) as Workflow;
+
+		let dedupeSteps = 0;
+
+		for (const job of Object.values(workflow.jobs)) {
+			for (const step of job.steps) {
+				const commands = step.run?.split('\n').map((line) => line.trim()) ?? [];
+
+				const dedupe = commands.indexOf('bun dedupe');
+
+				if (dedupe >= 0) {
+					dedupeSteps++;
+					expect(commands[dedupe + 1]).toBe('git diff --exit-code -- bun.lock');
+				}
+
+				if (step.uses) {
+					expect(step.uses).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+				}
+
+				if (step.uses?.startsWith('actions/checkout@')) {
+					expect(step.with?.['persist-credentials']).toBe(false);
+				}
+			}
+		}
+
+		expect(dedupeSteps).toBeGreaterThan(0);
+	},
+);
 
 describe('ci.yml quality gate', () => {
 	test('HiroApp runtime is strata_app on compose, not the postgres service URL', async () => {
@@ -109,5 +149,17 @@ describe('release.yml admission', () => {
 
 		expect(workflow.jobs['github-release']?.needs).toEqual(['publish-framework']);
 		expect(workflow.jobs.container?.needs).toEqual(['publish-framework']);
+	});
+
+	test('release permissions are limited to what each job needs', async () => {
+		const workflow = Bun.YAML.parse(await workflowSource('release.yml')) as Workflow;
+
+		expect(workflow.permissions).toEqual({});
+		expect(workflow.jobs['github-release']?.permissions).toEqual({ contents: 'write' });
+		expect(workflow.jobs.container?.permissions).toEqual({ contents: 'read', packages: 'write' });
+		expect(workflow.jobs['publish-framework']?.permissions).toEqual({
+			contents: 'read',
+			'id-token': 'write',
+		});
 	});
 });
