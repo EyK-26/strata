@@ -307,8 +307,13 @@ Schema details worth deciding before migration:
 - Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
   data must prevent a rollback.
-- Default index names longer than PostgreSQL's 63-byte limit keep a prefix and
-  receive a stable hash suffix. Explicit index names should fit the limit.
+- Index names longer than PostgreSQL's 63-byte limit, default or explicit, keep a
+  prefix and receive a stable hash suffix. `dropIndex(name)` resolves a long name
+  the same way. A database migrated before this holds the name PostgreSQL truncated:
+  `dropIndex` drops that index when its columns and kind produce the requested
+  default name, leaves it alone when it belongs to a different default name with the
+  same first 63 bytes, and otherwise fails instead of guessing (an explicit name or an
+  expression index such as full text). Drop such an index by its stored name.
   If a migration already ran with a long default name, inspect `pg_indexes`
   and add a forward migration to create any missing index or rename a truncated one.
 - `foreignId(name)` uses `BIGINT` for references to `bigId` keys. Use
