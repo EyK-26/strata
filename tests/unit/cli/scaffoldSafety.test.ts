@@ -76,7 +76,7 @@ test('module uses configured directory and ordinary model without pass-through s
 	expect(files).not.toContain('service.ts');
 	expect(files).not.toContain('provider.ts');
 	expect(await Bun.file(join(workspace, 'app/features/product/index.ts')).text()).toContain(
-		'policies: { "product": new ProductPolicy() }',
+		'policies: { product: new ProductPolicy() }',
 	);
 });
 test('scaffold rejects output symlinks before writing', async () => {

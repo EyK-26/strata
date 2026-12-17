@@ -307,7 +307,7 @@ describe('makeFactoryCommand', () => {
 			expect(factorySource).toContain('definition: () => WidgetRecord');
 			expect(factorySource).toContain('persist?: FactoryPersist<WidgetRecord>');
 			expect(factorySource).toContain(
-				'function createWidgetFactory(definition: () => WidgetRecord, persist?: FactoryPersist<WidgetRecord>)',
+				'function createWidgetFactory(\n  definition: () => WidgetRecord,\n  persist?: FactoryPersist<WidgetRecord>,\n)',
 			);
 			expect(factorySource).toContain('createFactory({ definition, persist })');
 			expect(factorySource).not.toContain('extends Factory');
