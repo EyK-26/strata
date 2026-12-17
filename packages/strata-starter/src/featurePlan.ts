@@ -349,6 +349,9 @@ export function compileStarterFeatures(
 			'src/db/migrations/0006_account_state.ts',
 			'src/db/migrations/0008_auth_credential_indexes.ts',
 			'src/db/migrations/0012_upgrade_credential_integrity.ts',
+			'src/db/migrations/0013_user_email_lookup.ts',
+			'src/db/migrations/0014_encryption_rotation.ts',
+			'src/cli/encryptionRotation.ts',
 		);
 	}
 

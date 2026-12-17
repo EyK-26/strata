@@ -143,7 +143,7 @@ export function createAccountServices(
 	authConfig: AccountConfig,
 	accounts: ReturnType<typeof defineAccountDirectory>,
 ) {
-	const { createAccountDirectory, withAuthIdentifier, rls } = accounts;
+	const { withAuthIdentifier, rls } = accounts;
 
 	const { workspaceGrants } = authConfig;
 
@@ -156,6 +156,14 @@ export function createAccountServices(
 	const workspace = workspaceGrants
 		? createWorkspacePolicy(snapshot.roleAbilities('member'), workspaceGrants)
 		: undefined;
+
+	const fieldEncryption = createFieldEncryptionCodec(env),
+		mfaSecrets = createMfaSecretCodec(env);
+
+	// One codec for every account email read and write; refuses encryption without a lookup column.
+	const emails = accounts.bindEmails(fieldEncryption);
+
+	const { createAccountDirectory } = emails;
 
 	const session = (ports: AccountPersistence) => {
 		if (!authConfig.cookie || !snapshot.sessionSecret?.trim()) {
@@ -173,8 +181,9 @@ export function createAccountServices(
 			cookieName: config.sessionCookie.cookieName,
 			mapUser: (user) => ({
 				id: user.id,
-				name: user.name,
-				email: user.email,
+				// A row without a name falls back to its stored email, which may be ciphertext.
+				name: user.name === user.email ? emails.revealEmail(user.email) : user.name,
+				email: emails.revealEmail(user.email),
 				authVersion: user.auth_version,
 				isActive: user.is_active,
 				mfaEnabled: user.mfa_enabled === true,
@@ -185,9 +194,6 @@ export function createAccountServices(
 			}),
 		});
 	};
-
-	const fieldEncryption = createFieldEncryptionCodec(env),
-		mfaSecrets = createMfaSecretCodec(env);
 
 	const credentialAdmission =
 		snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());
@@ -251,6 +257,8 @@ export function createAccountServices(
 			});
 		},
 		directory: (ports: AccountPersistence) => createAccountDirectory(ports, config.tokenPepper),
+		/** Account email storage, lookup and locked reads bound to this application's keyring. */
+		accounts: emails,
 		session,
 	});
 }

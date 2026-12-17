@@ -43,6 +43,7 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 			id: 'field.number()',
 			name: 'field.string()',
 			email: 'field.string()',
+			email_lookup: 'field.string()',
 			password: 'field.string()',
 			is_admin: 'field.boolean()',
 			is_active: 'field.boolean()',
@@ -59,10 +60,12 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 			session_valid_after: 'field.nullable(field.timestamp())',
 			email_verified_at: 'field.nullable(field.timestamp())',
 			created_at: 'field.timestamp()',
+			updated_at: 'field.timestamp()',
 		},
 		[
 			'name',
 			'email',
+			'email_lookup',
 			'password',
 			'is_admin',
 			'is_active',
@@ -71,7 +74,11 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 			'session_valid_after',
 			'email_verified_at',
 		],
-		['password', ...(mfa ? ['mfa_secret', 'mfa_recovery_codes', 'mfa_last_totp_step'] : [])],
+		[
+			'password',
+			'email_lookup',
+			...(mfa ? ['mfa_secret', 'mfa_recovery_codes', 'mfa_last_totp_step'] : []),
+		],
 	);
 }
 
@@ -80,24 +87,42 @@ function renderUserFactory(plan: StarterFeaturePlan): string {
 import { createFactory, type FactoryPersist } from "@getstrata/core/database/factory";
 import type { UserRecord } from "../../models/User.ts";
 
-/** Explicit credentials and persistence keep test data local to its invocation. */
-export async function createUserFactory(password: string, ${plan.decisions.schemaTenants ? 'tenantId: number, ' : ''}persist?: FactoryPersist<UserRecord>) {
+type EmailColumns = (email: string) => { email: string; email_lookup?: string };
+
+function plaintextEmailColumns(email: string) {
+  const normalized = email.trim().toLowerCase();
+
+  return { email: normalized, email_lookup: normalized };
+}
+
+/**
+ * Explicit credentials and persistence keep test data local to its invocation. Persisted rows
+ * store the email through \`emailColumns\`; pass the account services' \`accounts.emailColumns\`
+ * when field encryption is on.
+ */
+export async function createUserFactory(password: string, ${plan.decisions.schemaTenants ? 'tenantId: number, ' : ''}persist?: FactoryPersist<UserRecord>, emailColumns: EmailColumns = plaintextEmailColumns) {
   const hashedPassword = await hashPassword(password);
 
   return createFactory<UserRecord>({
-    definition: () => ({
-      id: 0,
-      name: "Test User",
-      email: \`user-\${crypto.randomUUID()}@example.test\`,
-      password: hashedPassword,
-      is_admin: false,
-      is_active: true,
-      auth_version: 0,
-${plan.decisions.schemaTenants ? '      tenant_id: tenantId,\n' : ''}${plan.decisions.mfa ? '      mfa_secret: null,\n      mfa_enabled: false,\n      mfa_recovery_codes: null,\n      mfa_last_totp_step: null,\n' : ''}      session_valid_after: null,
-      email_verified_at: null,
-      created_at: new Date().toISOString(),
-    }),
-    persist,
+    definition: () => {
+      const email = \`user-\${crypto.randomUUID()}@example.test\`;
+
+      return {
+        id: 0,
+        name: "Test User",
+        email,
+        email_lookup: email,
+        password: hashedPassword,
+        is_admin: false,
+        is_active: true,
+        auth_version: 0,
+${plan.decisions.schemaTenants ? '        tenant_id: tenantId,\n' : ''}${plan.decisions.mfa ? '        mfa_secret: null,\n        mfa_enabled: false,\n        mfa_recovery_codes: null,\n        mfa_last_totp_step: null,\n' : ''}        session_valid_after: null,
+        email_verified_at: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+    },
+    persist: persist && (values => persist({ ...values, ...emailColumns(String(values.email ?? "")) })),
   });
 }
 `;

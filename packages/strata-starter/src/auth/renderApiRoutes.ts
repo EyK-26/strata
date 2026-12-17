@@ -48,7 +48,7 @@ export function renderApiAuthRoutes(
               return refused;
             }
 
-            return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+            return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
@@ -185,7 +185,7 @@ ${
               return refused;
             }
 
-            return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+            return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
@@ -388,7 +388,7 @@ ${
 
             const { password } = await parseJsonBody(request, (payload) => validateObject(payload, { password: [required(), stringRule()] }));
 
-            return runWithLockedAccount(_ports, Number(user.id), async (record, _ports) => {
+            return runWithLockedAccount(_ports, authServices, Number(user.id), async (record, _ports) => {
               if (!record?.is_active || record.auth_version !== user.authVersion) {
                 throw new ConflictError("Account changed. Sign in again.");
               }
@@ -500,7 +500,7 @@ ${
               return refused;
             }
 
-            return runWithLoginUser(_ports, email ?? "", command.password, async (account, ports, verified) => {
+            return runWithLoginUser(_ports, authServices, email ?? "", command.password, async (account, ports, verified) => {
               if (!account?.is_active || account.id !== userId || account.auth_version !== user.authVersion || !verified(account.password)) {
                 return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
               }
@@ -578,7 +578,7 @@ ${
               return refused;
             }
 
-            return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+            return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {

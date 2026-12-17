@@ -49,6 +49,7 @@ function enableTenantRlsSql(tableName: string): string {
 	return tenantIsolationPolicy(table, `tenant_id = app_current_tenant_id()`);
 }
 
+/** Accounts are found by id or by `email_lookup`, the email column's normalized or keyed form. */
 function enableUsersRlsSql(): string {
 	return tenantIsolationPolicy(
 		'users',
@@ -57,7 +58,7 @@ function enableUsersRlsSql(): string {
     app_bypass_identifier() IS NOT NULL
     AND (
       id::text = app_bypass_identifier()
-      OR email = app_bypass_identifier()
+      OR email_lookup = app_bypass_identifier()
     )
   )`,
 	);

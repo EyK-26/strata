@@ -273,7 +273,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 
 	// A duplicate member is never promoted; the claim rolls back with the refusal.
 	await db.unsafe(
-		`INSERT INTO ${users} (name,email,password,is_admin${rls ? ',tenant_id' : ''}) VALUES ('Member','member@example.test','unchanged',${rls ? 'FALSE,1' : 'FALSE'})`,
+		`INSERT INTO ${users} (name,email,email_lookup,password,is_admin${rls ? ',tenant_id' : ''}) VALUES ('Member','member@example.test','member@example.test','unchanged',${rls ? 'FALSE,1' : 'FALSE'})`,
 	);
 	const member = await command('MEMBER@example.test');
 
@@ -297,7 +297,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		// An existing admin in another tenant must be visible through the operations role.
 		await db.unsafe("INSERT INTO tenant (slug) VALUES ('other')");
 		await db.unsafe(
-			"INSERT INTO users (name,email,password,is_admin,tenant_id) VALUES ('Other','other@example.test','unchanged',TRUE,2)",
+			"INSERT INTO users (name,email,email_lookup,password,is_admin,tenant_id) VALUES ('Other','other@example.test','other@example.test','unchanged',TRUE,2)",
 		);
 		const existingAdmin = await command('first@example.test');
 
@@ -307,7 +307,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		await db.unsafe("DELETE FROM users WHERE email='other@example.test'");
 	} else {
 		await db.unsafe(
-			`INSERT INTO ${users} (name,email,password,is_admin) VALUES ('Other','other@example.test','unchanged',TRUE)`,
+			`INSERT INTO ${users} (name,email,email_lookup,password,is_admin) VALUES ('Other','other@example.test','other@example.test','unchanged',TRUE)`,
 		);
 		const existingAdmin = await command('first@example.test');
 

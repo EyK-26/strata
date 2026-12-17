@@ -71,6 +71,22 @@ function tokenPolicies(): string[] {
 	];
 }
 
+/** Keeps users.updated_at (SCIM meta.lastModified) current for every writer. */
+const USERS_UPDATED_AT_TRIGGER: readonly string[] = [
+	`CREATE OR REPLACE FUNCTION strata_touch_updated_at() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+    BEGIN
+      IF ROW(NEW.*) IS DISTINCT FROM ROW(OLD.*) THEN
+        NEW.updated_at := NOW();
+      END IF;
+      RETURN NEW;
+    END;
+    $$`,
+	'DROP TRIGGER IF EXISTS strata_users_updated_at ON users',
+	`CREATE TRIGGER strata_users_updated_at BEFORE UPDATE ON users
+    FOR EACH ROW EXECUTE FUNCTION strata_touch_updated_at()`,
+];
+
 /** Copies the user's home workspace onto each credential row. Prefixed with CREATE. */
 const CREDENTIAL_HOME_TENANT_FUNCTION = `FUNCTION strata_credential_home_tenant() RETURNS trigger
     LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -142,12 +158,15 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     id ${d.id},
     name ${d.text} NOT NULL,
     email ${d.keyText} NOT NULL UNIQUE,
+    email_lookup ${d.keyText} NOT NULL UNIQUE,
     password ${d.text} NOT NULL,
     is_admin ${d.bool},${tenantColumn}${mfaColumns}
     session_valid_after ${d.timestampNull},
     email_verified_at ${d.timestampNull},
-    created_at ${d.timestamp}
+    created_at ${d.timestamp},
+    updated_at ${d.timestamp}
   )`);
+		statements.push(...USERS_UPDATED_AT_TRIGGER);
 		statements.push(`CREATE TABLE IF NOT EXISTS auth_one_time_tokens (
     id ${d.id},
     purpose ${d.keyText} NOT NULL,
@@ -239,7 +258,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     WITH CHECK (role = 'member' AND status = 'active' AND EXISTS (
       SELECT 1 FROM users u WHERE u.id = workspace_memberships.user_id
       AND u.tenant_id = workspace_memberships.tenant_id
-      AND u.email = app_bypass_identifier()
+      AND u.email_lookup = app_bypass_identifier()
     ))`,
 				`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
     LANGUAGE plpgsql AS $$
@@ -304,7 +323,7 @@ ${upCalls}
   },
 
   async down(db) {
-${downCalls}${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
+${downCalls}${plan.decisions.users ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");' : ''}${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
   },
 };
 
@@ -339,7 +358,9 @@ function renderMigrateTs(plan: StarterFeaturePlan): string {
 	const rlsOn = plan.decisions.rls;
 
 	const imports = usersOn
-		? `import { createUserFactory } from "./factories/UserFactory.ts";
+		? `import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
+import { createUserFactory } from "./factories/UserFactory.ts";
+import { accounts } from "../bootstrap/authDirectory.ts";
 import { User } from "../models/User.ts";
 `
 		: '';
@@ -364,7 +385,10 @@ import { User } from "../models/User.ts";
     const users = selected.model(User);
 
     if ((await users.query().value("id")) === null) {
-      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create(values)).toObject());
+      // Demo accounts follow FEATURE_FIELD_ENCRYPTION like every other account write.
+      const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+
+      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create(values)).toObject(), emailColumns);
 
       await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
       await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
@@ -721,6 +745,7 @@ export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
 
 export {
 	CREDENTIAL_HOME_TENANT_FUNCTION,
+	USERS_UPDATED_AT_TRIGGER,
 	credentialHomeTenantSql,
 	SQL_COLUMNS,
 	renderAccountStateMigration,

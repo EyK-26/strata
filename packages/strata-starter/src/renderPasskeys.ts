@@ -59,7 +59,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
         const {user,credentialSource} = await ports.auth.resolveWithSource(request);
         if(!user || ${d.cookie ? 'credentialSource !== "session"' : 'credentialSource !== "bearer" || user.tokenId === undefined'}) return deny();
         const {id,authVersion}=user;
-        return runWithLockedAccount(ports, Number(id), async(record,child)=>{
+        return runWithLockedAccount(ports, services, Number(id), async(record,child)=>{
           const keys = record && record.auth_version === authVersion && account(child,record);
           if(!keys) return deny();
           return privateJsonResponse({devices:await keys.devices()});
@@ -72,7 +72,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
         const body = await input(request);
         if(!body) return deny();
         if(body.action === "options"){
-          return runWithLockedAccount(ports,Number(id),async(record,child)=>{
+          return runWithLockedAccount(ports, services, Number(id),async(record,child)=>{
             const keys = record && record.auth_version === authVersion && account(child,record);
             return keys ? privateJsonResponse(await keys.begin("register")) : deny();
           });
@@ -83,7 +83,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
         if(!email) return deny();
         const refused = await services.credentialAdmission(request,email);
         if(refused) return refused;
-        return runWithLoginUser(ports,email,password,async(record,child,verification)=>{
+        return runWithLoginUser(ports, services, email,password,async(record,child,verification)=>{
           if(!record || record.id !== Number(id) || record.auth_version !== authVersion) return deny();
           const keys = account(child,record);
           if(!keys) return deny();
@@ -118,7 +118,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           return privateJsonResponse(await protocol.generateAuthenticationOptions({rpID:new URL(origin).hostname,userVerification:"required"}));
         }
         if(!candidate) return unknownAccount();
-        return runWithLockedAccount(ports,candidate.id,async(record,child)=>{
+        return runWithLockedAccount(ports, services, candidate.id,async(record,child)=>{
           if(!record || record.email !== email) return unknownAccount();
           const keys = account(child,record);
           if(!keys) return unknownAccount();

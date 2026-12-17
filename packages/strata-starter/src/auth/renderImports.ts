@@ -135,7 +135,7 @@ export function renderAuthImports({
 	}
 
 	imports.push(
-		`import { createStarterAuthDirectory, withAuthIdentifier, runWithLockedAuthUser, type StarterAuthUserRecord } from "../../bootstrap/authDirectory.ts";`,
+		`import { withAuthIdentifier, type StarterAuthUserRecord } from "../../bootstrap/authDirectory.ts";`,
 	);
 	imports.push(`import { User } from "../../models/User.ts";`);
 	imports.push(`import { AuthOneTimeToken } from "../../models/AuthOneTimeToken.ts";`);

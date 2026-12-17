@@ -35,7 +35,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             const submitted = (fields.code ?? "").trim();
 
-            return runWithLockedAccount(_ports, pending.userId, async (record, _ports) => {
+            return runWithLockedAccount(_ports, authServices, pending.userId, async (record, _ports) => {
             if (!record?.is_active || record.auth_version !== pending.authVersion) {
               authServices.events.record("login", "denied", "mfa");
 
@@ -155,7 +155,7 @@ ${
                 return refused;
               }
 
-              return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+              return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
               const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
               ${mfaLoginBranch}
@@ -370,7 +370,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
 
             const password = fields.password ?? "";
 
-            return runWithLockedAccount(_ports, Number(user.id), async (record, _ports) => {
+            return runWithLockedAccount(_ports, authServices, Number(user.id), async (record, _ports) => {
             if (!record?.is_active || record.auth_version !== user.authVersion) {
               return redirectTo("/login");
             }

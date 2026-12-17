@@ -51,7 +51,8 @@ describe('tenant RLS inventory', () => {
 		expect(sql).toContain('app.bypass_identifier');
 		expect(sql).toContain('app_bypass_identifier()');
 		expect(sql).toContain('id::text = app_bypass_identifier()');
-		expect(sql).toContain('email = app_bypass_identifier()');
+		expect(sql).toContain('email_lookup = app_bypass_identifier()');
+		expect(sql).not.toContain(' email = app_bypass_identifier()');
 		expect(enableTenantRlsSql('notes')).not.toContain('app_bypass_identifier');
 	});
 });

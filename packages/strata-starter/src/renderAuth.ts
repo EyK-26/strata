@@ -11,12 +11,15 @@ ${plan.decisions.token ? 'import { ApiToken } from "../models/ApiToken.ts";' : '
 
 export type StarterAuthUserRecord = AccountRecord;
 
+// Read and write account emails through the account services (\`services.accounts\`), which
+// bind the application's field-encryption keyring to this directory.
 export const accounts = defineAccountDirectory({
   model: User,${plan.decisions.token ? '\n  tokenModel: ApiToken,' : ''}
   rls: ${plan.decisions.rls},
+  emailLookup: true,
 });
 
-export const { createAccountDirectory: createStarterAuthDirectory, withAuthIdentifier, runWithLockedAuthUser } = accounts;
+export const { withAuthIdentifier } = accounts;
 `;
 }
 

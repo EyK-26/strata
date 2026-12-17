@@ -26,6 +26,44 @@ The generated Users adapter stores a single canonical email and display name; it
 
 The current generated schema persists account status. Boolean `active` is supported on POST/PUT/PATCH; malformed status still rejects. Both suspension and reactivation advance an authentication epoch and revoke stored credentials in the same tenant-scoped, account-locked transaction. Reactivation never revives old proofs. See the [account-state adoption and authentication protocol](AUTH.md#persisted-account-state-and-explicit-adoption), including the explicit users/session migration, coordinated upgrade of all auth writers, pending MFA binding and custom-directory obligations. Installing packages alone does not update an existing app. Live IdP deprovisioning, filtered PATCH, Groups and multi-email semantics remain separate qualification/extension boundaries. Feature flags, tenant bearer resolution, RLS and profile error contracts stay unchanged.
 
+### Generated SCIM query, error and version contract
+
+- **Filters.** `GET /scim/v2/Users` accepts exactly one of `userName eq "…"`,
+  `emails.value eq "…"` and `id eq "…"`, with a JSON string value; addresses match case
+  insensitively. Any other non-empty filter, including `externalId`, logical operators and
+  other operators, returns 400 with `scimType: "invalidFilter"`, never an unfiltered list.
+- **Paging.** `startIndex` and `count` must be integers; anything else returns 400 with
+  `scimType: "invalidValue"`. A `startIndex` below 1 counts as 1 and a negative `count` as 0;
+  `count` is capped at 200. `count=0` returns only `totalResults`, and a `startIndex` past
+  the end returns an empty page. Results are ordered by `id`.
+- **Errors.** Responses use the SCIM error schema. A `userName` that another account holds
+  returns 409 with `scimType: "uniqueness"`, also when the conflict surfaces as a database
+  unique violation on create or update. `GET`, `PUT`, `PATCH` and `DELETE` of a user that is
+  not in the tenant return 404, and malformed ids, emails and bodies return 400. `userName`
+  must be an email address.
+- **Versions.** Every user carries `meta.location`, `meta.created`, `meta.lastModified`
+  (from `users.updated_at`, which a trigger maintains) and `meta.version`, a weak entity tag
+  that the `ETag` response header repeats. `PUT`, `PATCH` and `DELETE` honour `If-Match`; a
+  stale tag returns 412 and changes nothing. `ServiceProviderConfig` reports `etag` as
+  supported.
+- **Email changes.** A new address is unproven: changing `userName` or `emails` clears
+  `email_verified_at`, advances the authentication epoch and revokes sessions and API tokens,
+  like suspension does.
+- **Security events.** Creation logs `auth.provisioning` (success), email changes
+  `auth.account-email-change`, suspension and reactivation `auth.account-suspension` and
+  `auth.account-reactivation`, deletion `auth.account-deletion`, and a missing, unknown or
+  tenantless bearer token `auth.provisioning` (denied), all with mechanism `scim`. Events of a
+  write are logged after it commits.
+
+Accounts are global identities: one address belongs to one account across the deployment, and
+sign-in by email does not depend on the tenant. A tenant's SCIM client therefore cannot create
+an address that another tenant holds. It receives the same 409 whether the address is taken in
+its own tenant or another, so it never learns which tenant holds an account. It can still learn
+that an address is registered somewhere in the deployment, as sign-up can.
+
+Unrecognized SCIM credentials are throttled per client address, issued ones per tenant and
+token (see [throttling](TENANCY.md)).
+
 ## Billing (`FEATURE_BILLING=true`)
 
 Set `STRIPE_WEBHOOK_SECRET`. Signature verification lives in core (`verifyStripeWebhookSignature`). `--billing` scaffolds `POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`, tables `subscription` / `stripe_webhook_event` (plus `tenant.stripe_customer_id` when tenancy is on), and `src/billing/applyStripeWebhook.ts`. After a valid signature the route calls `applyStripeWebhook`. The generated function returns without writing. Put plan and `tenant.plan` updates in that function, not in core. Put `tenant_id` (or equivalent) in Stripe metadata so you can map the event after verification.

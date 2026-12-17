@@ -161,8 +161,8 @@ postgresAdminTest(
 				const token = crypto.randomUUID();
 
 				const [user] = await admin<{ id: number }[]>`
-				INSERT INTO users (name, email, password, tenant_id, is_admin, mfa_enabled, email_verified_at)
-				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}, ${platformAdmin}, TRUE, NOW())
+				INSERT INTO users (name, email, email_lookup, password, tenant_id, is_admin, mfa_enabled, email_verified_at)
+				VALUES ('Test user', ${`${token}@example.test`}, ${`${token}@example.test`}, 'unused-password', ${tenant}, ${platformAdmin}, TRUE, NOW())
 				RETURNING id
 			`;
 

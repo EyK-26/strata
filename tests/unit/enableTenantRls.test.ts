@@ -46,7 +46,8 @@ describe('enableTenantRls', () => {
 		expect(sql).toContain('ALTER TABLE users ENABLE ROW LEVEL SECURITY');
 		expect(sql).toContain('ALTER TABLE users FORCE ROW LEVEL SECURITY');
 		expect(sql).toContain('id::text = app_bypass_identifier()');
-		expect(sql).toContain('email = app_bypass_identifier()');
+		expect(sql).toContain('email_lookup = app_bypass_identifier()');
+		expect(sql).not.toContain(' email = app_bypass_identifier()');
 	});
 
 	test('emits FORCE RLS for user-owned tables without tenant_id', () => {

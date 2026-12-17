@@ -102,7 +102,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 
 		await admin.unsafe("INSERT INTO tenant(id,slug) VALUES (1,'one'),(2,'two')");
 		await admin.unsafe(
-			"INSERT INTO users (id,name,email,password,tenant_id) VALUES (1,'One','one@test','fixture',1),(2,'Two','two@test','fixture',2)",
+			"INSERT INTO users (id,name,email,email_lookup,password,tenant_id) VALUES (1,'One','one@test','one@test','fixture',1),(2,'Two','two@test','two@test','fixture',2)",
 		);
 		await admin.unsafe(
 			"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) VALUES ('reset',1,'expired',$1),('verify',2,'active',NOW()+interval '1 day')",

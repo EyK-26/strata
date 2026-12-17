@@ -34,6 +34,15 @@ import {
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
 import {
+	emailLookupMigrationName,
+	renderEmailLookupMigration,
+} from './renderEmailLookupMigration.ts';
+import {
+	encryptionRotationMigrationName,
+	renderEncryptionRotationCommand,
+	renderEncryptionRotationMigration,
+} from './renderEncryptionRotation.ts';
+import {
 	renderApiDocs,
 	renderEnvExample,
 	renderGitignore,
@@ -212,6 +221,21 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
 	}
 
+	const encryptionRotationCommand = renderEncryptionRotationCommand(plan);
+
+	const encryptionRotationMigration = renderEncryptionRotationMigration(plan);
+
+	if (encryptionRotationCommand && encryptionRotationMigration) {
+		writeText(join(src, 'cli/encryptionRotation.ts'), encryptionRotationCommand);
+		writeText(
+			join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
+			encryptionRotationMigration,
+		);
+	} else {
+		removeIfExists(join(src, 'cli/encryptionRotation.ts'));
+		removeIfExists(join(src, `db/migrations/${encryptionRotationMigrationName}.ts`));
+	}
+
 	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
@@ -257,10 +281,15 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 			join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
 			renderCredentialIntegrityMigration(plan),
 		);
+		writeText(
+			join(src, `db/migrations/${emailLookupMigrationName}.ts`),
+			renderEmailLookupMigration(plan),
+		);
 	} else {
 		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
 		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
 		removeIfExists(join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`));
+		removeIfExists(join(src, `db/migrations/${emailLookupMigrationName}.ts`));
 	}
 
 	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));

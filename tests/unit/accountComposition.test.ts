@@ -9,8 +9,10 @@ import {
 import { hashPassword } from '@getstrata/core/auth/password';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 const secret = 'synthetic-key-for-account-bootstrap-tests';
@@ -37,7 +39,7 @@ const config = {
 	guards: ['api'],
 } as const;
 
-function fixture(rls = true) {
+function fixture(rls = true, emailLookup = false) {
 	const model = class User {};
 
 	const tokenModel = class ApiToken {};
@@ -46,6 +48,7 @@ function fixture(rls = true) {
 		model: model as never,
 		tokenModel: tokenModel as never,
 		rls,
+		emailLookup,
 	});
 
 	const scopes: unknown[] = [];
@@ -135,7 +138,9 @@ function fixture(rls = true) {
 test('administrators require both assurance factors, and password checks cannot bypass enrollment', async () => {
 	const { ports, accounts, account, child, writes } = fixture(false);
 
-	const directory = accounts.createAccountDirectory(ports);
+	const plaintext = accounts.bindEmails(createFieldEncryptionCodec({}));
+
+	const directory = plaintext.createAccountDirectory(ports);
 
 	account.password = await hashPassword('test-password');
 	for (const mfa of [false, true]) {
@@ -154,7 +159,7 @@ test('administrators require both assurance factors, and password checks cannot 
 	expect(await directory.verifyCredentials('p@example.test', 'wrong')).toBeNull();
 	expect(await directory.findByEmail('unknown')).toBeNull();
 	await expect(directory.findByIdOrThrow(6)).rejects.toThrow();
-	await accounts.runWithLockedAuthUser(ports, 7, async (user, selected) => {
+	await plaintext.runWithLockedAuthUser(ports, 7, async (user, selected) => {
 		expect(Object.is(selected.database, child)).toBe(true);
 		expect(user?.id).toBe(7);
 	});
@@ -166,10 +171,68 @@ test('administrators require both assurance factors, and password checks cannot 
 	}
 });
 
+test('bound account emails store ciphertext beside a lookup and never leave it encrypted', async () => {
+	const codec = createFieldEncryptionCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() });
+
+	expect(() => fixture(true, false).accounts.bindEmails(codec)).toThrow(
+		'Field encryption needs the users.email_lookup column.',
+	);
+
+	const { ports, accounts, account, scopes } = fixture(true, true);
+
+	const emails = accounts.bindEmails(codec);
+
+	const stored = emails.emailColumns(' P@Example.test ');
+
+	const lookup = codec.emailLookupForQuery('p@example.test');
+
+	expect(stored.email.startsWith('enc:v2:')).toBe(true);
+	expect(stored.email_lookup).toBe(lookup);
+	expect(emails.emailWhere('P@example.test ')).toEqual({ email_lookup: lookup });
+	expect(emails.emailIdentifier('P@example.test')).toBe(lookup);
+	expect(emails.revealEmail(stored.email)).toBe('p@example.test');
+	Object.assign(account, stored);
+
+	const found = await emails.createAccountDirectory(ports).findByEmail(' P@EXAMPLE.test');
+
+	expect(found?.email).toBe('p@example.test');
+	expect(scopes).toContainEqual({ kind: 'identifier', identifier: lookup });
+	await emails.runWithLockedAuthUser(ports, 7, async (user) => {
+		expect(user?.email).toBe('p@example.test');
+	});
+	// Bound without the keyring, the directory refuses ciphertext instead of returning it as an address.
+	await expect(
+		accounts
+			.bindEmails(createFieldEncryptionCodec({}))
+			.createAccountDirectory(ports)
+			.findByIdOrThrow(7),
+	).rejects.toThrow('Encrypted fields require KMS_ENCRYPTION_KEYRING.');
+});
+
+test('plaintext account emails are stored normalized, with or without a lookup column', () => {
+	const plaintext = createFieldEncryptionCodec({});
+
+	const legacy = fixture(false, false).accounts.bindEmails(plaintext);
+
+	expect(legacy.emailColumns(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
+	expect(legacy.emailWhere(' A@Example.TEST ')).toEqual({ email: 'a@example.test' });
+	expect(legacy.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
+
+	const current = fixture(false, true).accounts.bindEmails(plaintext);
+
+	expect(current.emailColumns(' A@Example.TEST ')).toEqual({
+		email: 'a@example.test',
+		email_lookup: 'a@example.test',
+	});
+	expect(current.emailIdentifier(' A@Example.TEST ')).toBe('a@example.test');
+});
+
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
 	const { ports, accounts, account, token, writes, scopes } = fixture();
 
-	const directory = accounts.createAccountDirectory(ports, secret);
+	const directory = accounts
+		.bindEmails(createFieldEncryptionCodec({}))
+		.createAccountDirectory(ports, secret);
 
 	expect(await directory.resolveUserFromToken('a.b.c')).toBeNull();
 	expect(scopes).toEqual([]);

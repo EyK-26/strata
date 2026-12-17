@@ -432,6 +432,8 @@ Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials$
 
 From the app root, use \`bunx create-strata install:scim\` for provisioning${plan.decisions.serverViews ? ', `install:oidc` or `install:saml` for browser sign-in, and `install:api` for external API tokens' : ''}. Review changes and copy required settings from \`.env.example\` with your own secrets. Run \`bun install\` and \`bun run db:migrate\`.
 
+Account emails go through the account services. \`users.email_lookup\` holds what sign-in, email uniqueness${plan.decisions.rls ? ' and the RLS account identifier' : ''} match, so write users with \`services.accounts.emailColumns(email)\` rather than setting \`email\` alone. To encrypt addresses at rest, deploy \`KMS_ENCRYPTION_KEYRING\`, stop the app and its workers, set \`FEATURE_FIELD_ENCRYPTION=true\`, run \`bun strata encryption:rotate\` and start again; the command also re-encrypts data after a key rotation. Read the [field encryption guide](https://github.com/EyK-26/strata/blob/main/docs/ENCRYPTION-ROTATION.md) first.${layers.extras.oidc || layers.extras.oauthGithub || layers.extras.saml ? ' Browser SSO signs in with an address its identity provider verified; when that address belongs to an account whose email was never verified, the SSO user takes the account over and every earlier password, session, token and MFA factor stops working.' : ''}
+
 ${
 	plan.decisions.initialAdmin
 		? `

@@ -17,6 +17,7 @@ import type {
 	ScopedPolicy,
 	SelectedSession,
 } from '@getstrata/core/contracts/persistence';
+import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
 import { createIdentityQueue } from '@getstrata/core/queue/createAppQueue';
@@ -65,6 +66,32 @@ afterEach(() => {
 
 	Object.assign(process.env, original);
 });
+
+/** The generated app's account email columns under this fixture's keyring. */
+async function accountEmails(
+	app: string,
+): Promise<(email: string) => { email: string; email_lookup: string }> {
+	const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+
+	const emails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+
+	return (email) => {
+		const columns: unknown = emails.emailColumns(email);
+
+		if (
+			!columns ||
+			typeof columns !== 'object' ||
+			!('email' in columns) ||
+			!('email_lookup' in columns) ||
+			typeof columns.email !== 'string' ||
+			typeof columns.email_lookup !== 'string'
+		) {
+			throw new Error('Expected stored email columns');
+		}
+
+		return { email: columns.email, email_lookup: columns.email_lookup };
+	};
+}
 
 async function withApp(
 	tenancy: 'none' | 'rls',
@@ -304,6 +331,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
+			const emailColumns = await accountEmails(app);
+
 			const { value: boot } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
 					migrate: true,
@@ -345,7 +374,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const user = await run(async (database) =>
 					selectedUsers(database).create({
 						name: 'Fixture',
-						email: 'mfa@example.test',
+						...emailColumns('mfa@example.test'),
 						password: await hashPassword(password),
 						is_admin: false,
 						email_verified_at: new Date().toISOString(),
@@ -354,19 +383,19 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const id = Number(user.get('id'));
 
-				const neighbor = await run(async (database) =>
+				await run(async (database) =>
 					selectedUsers(database).create({
 						name: 'Neighbor',
-						email: 'neighbor@example.test',
+						...emailColumns('neighbor@example.test'),
 						password: await hashPassword(password),
 						is_admin: false,
 						email_verified_at: new Date().toISOString(),
 					}),
 				);
 
-				const actor = await client(origin, user.get('email'), password);
+				const actor = await client(origin, 'mfa@example.test', password);
 
-				const other = await client(origin, neighbor.get('email'), password);
+				const other = await client(origin, 'neighbor@example.test', password);
 
 				expect((await actor.confirm()).status).toBe(302);
 				const secret = await actor.setup();
@@ -493,7 +522,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 						'mfa_recovery_codes',
 					),
 				).toBe(committed.get('mfa_recovery_codes'));
-				const fresh = await client(origin, user.get('email'), password, [
+				const fresh = await client(origin, 'mfa@example.test', password, [
 					generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
 					String(undeliveredCodes[0]),
 					String(undeliveredCodes[1]),
@@ -518,7 +547,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(final.get('mfa_recovery_codes')).not.toBe(committed.get('mfa_recovery_codes'));
 				expect(await fresh.statuses()).toEqual([401, 401, 401]);
 				expect(await other.statuses()).toEqual([200, 200, 200]);
-				const renewed = await client(origin, user.get('email'), password, codes);
+				const renewed = await client(origin, 'mfa@example.test', password, codes);
 
 				expect((await renewed.request('/account/mfa')).status).toBe(200);
 				expect(await renewed.statuses()).toEqual([200, 200, 200]);
@@ -540,6 +569,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
+
+			const emailColumns = await accountEmails(app);
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
@@ -611,7 +642,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					selectedUsers(database).create({
 						name: 'Neighbor',
 						tenant_id: 3,
-						email: 'neighbor@example.test',
+						...emailColumns('neighbor@example.test'),
 						password: await hashPassword(password),
 						is_admin: false,
 						email_verified_at: new Date().toISOString(),
@@ -636,7 +667,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(
 					await admin.unsafe('SELECT id FROM users WHERE id=$1', [neighbor.get('id')]),
 				).toHaveLength(1);
-				const other = await client(origin, neighbor.get('email'), password, undefined, 3);
+				const other = await client(origin, 'neighbor@example.test', password, undefined, 3);
 
 				for (const replacement of [false, true]) {
 					const email = `race-${replacement}@example.test`;
@@ -647,7 +678,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 						selectedUsers(database).create({
 							name: 'Race',
 							tenant_id: tenant,
-							email,
+							...emailColumns(email),
 							password: await hashPassword(password),
 							is_admin: false,
 							email_verified_at: new Date().toISOString(),
@@ -807,12 +838,14 @@ test.skipIf(!adminSource || !runtimeSource)(
 			try {
 				const email = 'lead@example.test';
 
+				const stored = (await accountEmails(app))(email);
+
 				const password = 'Initial!Password123';
 
 				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'other')");
 				await db.unsafe(
-					"INSERT INTO users(name,email,password,is_admin,email_verified_at,tenant_id) VALUES('Lead',$1,$2,true,now(),1)",
-					[email, await hashPassword(password)],
+					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id) VALUES('Lead',$1,$2,$3,true,now(),1)",
+					[stored.email, stored.email_lookup, await hashPassword(password)],
 				);
 				await db.unsafe("UPDATE workspace_memberships SET role='owner' WHERE tenant_id=1");
 				await db.unsafe("INSERT INTO workspace_memberships VALUES (2,1,'member','active')");
@@ -927,12 +960,17 @@ test.skipIf(!adminSource || !runtimeSource)(
 			);
 			const { bootstrapApp, handoff } = await import(file);
 
+			const emailColumns = await accountEmails(app);
+
 			const boot: BootstrappedApp = await bootstrapApp({ mode: 'command', migrate: true });
 
 			try {
 				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'other')");
+				const lead = emailColumns('lead@example.test');
+
 				await db.unsafe(
-					"INSERT INTO users(name,email,password,is_admin,email_verified_at,tenant_id,mfa_enabled) VALUES('Lead','lead@example.test','unused',false,now(),1,true)",
+					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id,mfa_enabled) VALUES('Lead',$1,$2,'unused',false,now(),1,true)",
+					[lead.email, lead.email_lookup],
 				);
 				await db.unsafe("INSERT INTO workspace_memberships VALUES (2,1,'admin','active')");
 				const policy = createWorkspacePolicy([], {
@@ -1033,8 +1071,11 @@ test.skipIf(!adminSource || !runtimeSource)(
 						),
 					);
 
+				const guest = emailColumns('guest@example.test');
+
 				await db.unsafe(
-					"INSERT INTO users(name,email,password,is_admin,tenant_id) VALUES('Guest','guest@example.test','unused',false,1)",
+					"INSERT INTO users(name,email,email_lookup,password,is_admin,tenant_id) VALUES('Guest',$1,$2,'unused',false,1)",
+					[guest.email, guest.email_lookup],
 				);
 				expect(await command(actor)).toBe(true);
 				await expect(command({ kind: 'system', policy: 'maintenance' })).rejects.toThrow(

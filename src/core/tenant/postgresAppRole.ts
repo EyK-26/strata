@@ -344,6 +344,7 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
 	framework_migrations: { privileges: 'SELECT' },
 	initial_admin_provisioning: null,
 	sessions: { privileges: RUNTIME_DML, forced: true },
+	strata_encryption_rotation: null,
 	strata_outbox_delivery: { privileges: 'SELECT, INSERT', forced: true },
 	strata_outbox_event: { privileges: 'SELECT, INSERT', forced: true },
 	stripe_webhook_event: null,

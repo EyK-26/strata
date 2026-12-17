@@ -212,6 +212,8 @@ beforeAll(async () => {
 	process.env.FEATURE_REGISTRATION = 'true';
 	process.env.FEATURE_SAML = 'false';
 	process.env.FEATURE_MFA = 'true';
+	// As in the generated .env: MFA secrets encrypt, account emails stay plaintext.
+	process.env.FEATURE_FIELD_ENCRYPTION = 'false';
 	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring(
 		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 	);
@@ -1322,7 +1324,7 @@ describe('Generated application security', () => {
 
 		expect(otherId).toBeGreaterThan(1);
 		await sql.unsafe(
-			'INSERT INTO users (name, email, password, is_admin, tenant_id) VALUES ($1, $2, $3, false, $4) ON CONFLICT (email) DO UPDATE SET tenant_id = $4',
+			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4) ON CONFLICT (email) DO UPDATE SET tenant_id = $4',
 			['Other', 'other-tenant@example.test', 'x', otherId],
 		);
 
@@ -1770,7 +1772,7 @@ describe('Generated application security', () => {
 		])) as Array<{ password: string }>;
 
 		await sql.unsafe(
-			'INSERT INTO users (name, email, password, is_admin, tenant_id, email_verified_at) VALUES ($1, $2, $3, false, $4, $5) ON CONFLICT (email) DO UPDATE SET tenant_id = $4, password = $3',
+			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4, $5) ON CONFLICT (email) DO UPDATE SET tenant_id = $4, password = $3',
 			[
 				'Second Tenant',
 				'second-tenant@example.test',
@@ -1971,7 +1973,7 @@ describe('Generated application security', () => {
 			])) as Array<{ id: number; password: string }>;
 
 			await sql.unsafe(
-				'INSERT INTO users (name, email, password, is_admin, tenant_id, email_verified_at) VALUES ($1, $2, $3, false, $4, $5) ON CONFLICT (email) DO UPDATE SET tenant_id = $4, password = $3',
+				'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id, email_verified_at) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4, $5) ON CONFLICT (email) DO UPDATE SET tenant_id = $4, password = $3',
 				[
 					'RLS Probe Other',
 					'rls-other@example.test',

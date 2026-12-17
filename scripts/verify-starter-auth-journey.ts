@@ -382,6 +382,17 @@ try {
 
 	const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
 
+	const { createFieldEncryptionCodec } = (await import(
+		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
+	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+
+	const { accounts: accountDirectory } = await import(
+		join(fixture.app, 'src/bootstrap/authDirectory.ts')
+	);
+
+	// The configured keyring encrypts account emails, so users are found by their email lookup.
+	const accountEmails = accountDirectory.bindEmails(createFieldEncryptionCodec(process.env));
+
 	async function bootApplication(
 		services: readonly ServiceDeclaration[] = [],
 		effects: readonly RepositoryEffectsDeclaration[] = [],
@@ -453,7 +464,7 @@ try {
 	const tenant = { id: 1, slug: 'default' };
 
 	const userPredicate = (email: string) => ({
-		email,
+		...accountEmails.emailWhere(email),
 		...(profile.tenancy === 'none' ? {} : { tenant_id: tenant.id }),
 	});
 
@@ -728,6 +739,8 @@ try {
 	const registered = await readUser();
 
 	assert.ok(registered);
+	assert.match(String(registered.get('email')), /^enc:v2:/, 'Registration encrypts the email.');
+	assert.equal(accountEmails.revealEmail(registered.get('email')), email);
 	assert.equal(await Bun.password.verify(password, registered.get('password')), true);
 	assert.equal(registered.get('email_verified_at'), null);
 	assert.equal(await withModels((User, _tokens) => User.where(userPredicate(email)).count()), 1);
