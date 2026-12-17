@@ -137,9 +137,13 @@ export {
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
+	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_SUPERUSER_PASSWORD,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
+	postgresRoleWarnings,
 	postgresUrlUsername,
+	quoteSqlIdentifier,
+	quoteSqlLiteral,
 } from './postgresAppRole';
 export { enableTenantRlsSql, enableUserOwnedRlsSql, generatedRlsBootstrapSql, RLS_HELPER_SQL };

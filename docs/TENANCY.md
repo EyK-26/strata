@@ -53,6 +53,14 @@ grants your own migrations write, such as `GRANT SELECT` on a shared lookup
 table. See the object grants in the provisioning guide for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
+The grant step then fails the migration when the runtime role can read or
+write a relation with a `tenant_id` column that RLS does not isolate: a table
+without forced row-level security, a view without `security_invoker`, or a
+materialized view in the `public` schema, through a direct, column-level or
+PUBLIC grant. Revoke the grant, force RLS or recreate the view
+`WITH (security_invoker = true)`. For a deliberately shared relation, list its
+name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment.
+
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
 public operations invocation. A tenant-scoped job uses the ordinary connection

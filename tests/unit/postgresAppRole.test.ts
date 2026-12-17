@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { ensurePostgresDatabaseAndAppRole as ensureFromEnableTenantRls } from '../../src/core/tenant/enableTenantRls.ts';
 import {
+	assertPostgresIdentifier,
 	assertPostgresRoleCannotBypassRls,
-	assertSafeSqlIdentifier,
 	dropPostgresTablesAsAdmin,
 	ensurePostgresAppRole,
 	ensurePostgresDatabaseAndAppRole,
@@ -13,16 +13,22 @@ import {
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
+	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_SUPERUSER_PASSWORD,
 	postgresAdminUrls,
 	postgresAppRoleCreateSql,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
+	postgresRoleWarnings,
 	type PostgresSql,
+	postgresUnisolatedTenantRelationsSql,
 	postgresUrlUsername,
+	quoteSqlIdentifier,
 	quoteSqlLiteral,
 } from '../../src/core/tenant/postgresAppRole.ts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+const LOCAL = { production: false } as const;
 
 function createFakeCluster(existing: string[] = []) {
 	const databases = new Set(existing);
@@ -128,10 +134,31 @@ function fakeSql(
 }
 
 describe('postgresAppRole', () => {
-	test('rejects unsafe identifiers and quotes passwords', () => {
-		expect(() => assertSafeSqlIdentifier('strata-app', 'role name')).toThrow(
-			/unsafe Postgres role name/,
+	test('accepts any identifier PostgreSQL can store, always quoted, and quotes passwords', () => {
+		for (const [name, quoted] of [
+			['user', '"user"'],
+			['order', '"order"'],
+			['MyApp', '"MyApp"'],
+			['123app', '"123app"'],
+			['strata-app', '"strata-app"'],
+			['a"b', '"a""b"'],
+			["o'r", '"o\'r"'],
+			['x'.repeat(POSTGRES_IDENTIFIER_MAX_BYTES), `"${'x'.repeat(63)}"`],
+		] as const) {
+			expect(assertPostgresIdentifier(name, 'role name')).toBe(name);
+			expect(quoteSqlIdentifier(name)).toBe(quoted);
+		}
+
+		expect(() => assertPostgresIdentifier('', 'role name')).toThrow(
+			'Refusing invalid Postgres role name: "".',
 		);
+		expect(() => quoteSqlIdentifier('a\0b')).toThrow('Refusing invalid Postgres identifier');
+		// PostgreSQL would truncate a longer name: refused, naming the limit, never compared
+		// later with the truncated name it would have stored.
+		expect(() => assertPostgresIdentifier('c'.repeat(64), 'database name')).toThrow(
+			`Postgres database name "${'c'.repeat(64)}" is 64 bytes long; PostgreSQL limits identifiers to 63 bytes and would truncate it. Choose a shorter name.`,
+		);
+		expect(() => quoteSqlIdentifier('é'.repeat(32))).toThrow('is 64 bytes long');
 		expect(quoteSqlLiteral('dev-strata-app-change-me')).toBe("'dev-strata-app-change-me'");
 		expect(quoteSqlLiteral("o'reilly")).toBe("'o''reilly'");
 		expect(isPostgresUrl('sqlite:./app.sqlite')).toBe(false);
@@ -149,81 +176,87 @@ describe('postgresAppRole', () => {
 		expect(() => postgresDatabaseNameFromUrl('postgresql://strata_app@localhost')).toThrow(
 			'missing a database name',
 		);
-		expect(() => postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/bad-name')).toThrow(
-			'unsafe Postgres database name',
+		expect(postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/bad-name')).toBe(
+			'bad-name',
 		);
+		expect(postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/user')).toBe('user');
+		expect(() =>
+			postgresDatabaseNameFromUrl(`postgresql://strata_app@localhost/${'d'.repeat(64)}`),
+		).toThrow('PostgreSQL limits identifiers to 63 bytes');
 		expect(postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/strata_db')).toBe(
 			'strata_db',
 		);
 	});
 
-	test('lists migration URL then compose and legacy superuser URLs', () => {
-		const urls = postgresAdminUrls({
-			runtimeUrl: 'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
-		});
+	test('an explicit migration URL is the only candidate; without one, development guesses', () => {
+		const runtimeUrl =
+			'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test';
 
-		expect(urls[0]).toContain('postgres:dev-postgres-change-me');
-		expect(urls.some((url) => /:\/\/postgres:postgres@/.test(url))).toBe(true);
-		expect(urls.some((url) => url.includes('strata_app'))).toBe(false);
+		const migrationUrl = 'postgresql://admin:explicit@localhost:54329/strata_test';
+
+		expect(postgresAdminUrls({ ...LOCAL, runtimeUrl, migrationUrl })).toEqual([migrationUrl]);
+		expect(postgresAdminUrls({ ...LOCAL, runtimeUrl, migrationUrl: '  ' })).toEqual([
+			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
+			'postgresql://postgres:postgres@localhost:54329/strata_test',
+		]);
 		expect(POSTGRES_SUPERUSER_PASSWORD).toBe('dev-postgres-change-me');
 		expect(POSTGRES_APP_ROLE).toBe('strata_app');
 		expect(POSTGRES_APP_ROLE_PASSWORD).toBe('dev-strata-app-change-me');
 	});
 
-	test('omits the legacy postgres password when APP_ENV is production', () => {
+	test('the caller decides production, never the ambient APP_ENV', () => {
 		const previous = process.env.APP_ENV;
 
-		process.env.APP_ENV = 'production';
-		try {
-			const urls = postgresAdminUrls({
-				runtimeUrl: 'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
-				migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
-			});
+		const runtimeUrl = 'postgresql://strata_app:secret@localhost:54329/strata_test';
 
-			expect(urls.some((url) => /:\/\/postgres:postgres@/.test(url))).toBe(false);
+		try {
+			process.env.APP_ENV = 'production';
+			expect(postgresAdminUrls({ runtimeUrl, production: false })).toHaveLength(2);
+			process.env.APP_ENV = 'local';
+			expect(postgresAdminUrls({ runtimeUrl, production: true })).toEqual([]);
 		} finally {
 			restoreEnvVar('APP_ENV', previous);
 		}
 	});
 
-	test('production/staging never try inferred development admin credentials', async () => {
-		const previous = process.env.APP_ENV;
+	test('production never tries inferred development admin credentials', async () => {
+		const runtimeUrl = 'postgresql://strata_app:private@localhost/production';
 
-		try {
-			for (const mode of ['production', 'staging']) {
-				process.env.APP_ENV = mode;
-				const runtimeUrl = 'postgresql://strata_app:private@localhost/production';
+		const migrationUrl = 'postgresql://migration:explicit@localhost/production';
 
-				const migrationUrl = 'postgresql://migration:explicit@localhost/production';
+		const production = true;
 
-				expect(postgresAdminUrls({ runtimeUrl })).toEqual([]);
-				expect(postgresAdminUrls({ runtimeUrl, migrationUrl })).toEqual([migrationUrl]);
-				expect(postgresAdminUrls({ runtimeUrl, superuserPassword: 'explicit-admin' })).toEqual([
-					'postgresql://postgres:explicit-admin@localhost/production',
-				]);
-				const tried: string[] = [];
+		expect(postgresAdminUrls({ runtimeUrl, production })).toEqual([]);
+		expect(postgresAdminUrls({ runtimeUrl, migrationUrl, production })).toEqual([migrationUrl]);
+		expect(
+			postgresAdminUrls({ runtimeUrl, production, superuserPassword: 'explicit-admin' }),
+		).toEqual(['postgresql://postgres:explicit-admin@localhost/production']);
+		await expect(
+			openPostgresAdminConnection({ runtimeUrl, production, connect: () => fakeSql([]) }),
+		).rejects.toThrow('Could not open a Postgres superuser connection');
 
-				await expect(
-					openPostgresAdminConnection({
-						runtimeUrl,
-						migrationUrl,
-						connect(url) {
-							tried.push(url);
+		const tried: string[] = [];
 
-							return {
-								async unsafe() {
-									throw new Error('configured admin unavailable');
-								},
-							};
+		await expect(
+			openPostgresAdminConnection({
+				...LOCAL,
+				runtimeUrl,
+				migrationUrl,
+				production,
+				connect(url) {
+					tried.push(url);
+
+					return {
+						async unsafe() {
+							throw new Error('configured admin unavailable');
 						},
-					}),
-				).rejects.toThrow('configured admin unavailable');
-				expect(tried).toEqual([migrationUrl]);
-			}
-		} finally {
-			restoreEnvVar('APP_ENV', previous);
-		}
+					};
+				},
+			}),
+		).rejects.toThrow(
+			'Could not open an administrative PostgreSQL connection. Tried:\n- migration@localhost/production (MIGRATION_DATABASE_URL): configured admin unavailable',
+		);
+		expect(tried).toEqual([migrationUrl]);
 	});
 
 	test('SQL creates the role idempotently and grants existing tables', () => {
@@ -232,8 +265,8 @@ describe('postgresAppRole', () => {
 		expect(sql).toContain('NOBYPASSRLS');
 		expect(sql).toContain('already-existing volume');
 		expect(sql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
-		expect(sql).toContain('ALTER ROLE strata_app WITH LOGIN PASSWORD');
-		expect(postgresAppRoleCreateSql()).toContain('CREATE ROLE strata_app LOGIN');
+		expect(sql).toContain('ALTER ROLE "strata_app" WITH LOGIN PASSWORD');
+		expect(postgresAppRoleCreateSql()).toContain('CREATE ROLE "strata_app" LOGIN');
 	});
 
 	test('SQL reconciles existing and future runtime object ACLs before explicit DML grants', () => {
@@ -241,20 +274,20 @@ describe('postgresAppRole', () => {
 
 		for (const [revoke, grant] of [
 			[
-				'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM runtime_custom;',
-				'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO runtime_custom;',
+				'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM "runtime_custom";',
+				'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "runtime_custom";',
 			],
 			[
-				'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM runtime_custom;',
-				'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO runtime_custom;',
+				'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM "runtime_custom";',
+				'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "runtime_custom";',
 			],
 			[
-				'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM runtime_custom;',
-				'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO runtime_custom;',
+				'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM "runtime_custom";',
+				'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "runtime_custom";',
 			],
 			[
-				'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM runtime_custom;',
-				'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO runtime_custom;',
+				'ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM "runtime_custom";',
+				'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "runtime_custom";',
 			],
 		] as const) {
 			expect(sql).toContain(revoke);
@@ -263,13 +296,81 @@ describe('postgresAppRole', () => {
 		}
 
 		expect(sql).not.toContain('GRANT ALL');
-		expect(sql).toContain('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO runtime_custom;');
+		expect(sql).toContain('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO "runtime_custom";');
+	});
+
+	test('SQL quotes reserved, uppercase and digit-leading database and role names', () => {
+		const sql = postgresAppRoleSql({ database: 'user', role: 'Order', rls: true });
+
+		expect(sql).toContain('GRANT CONNECT ON DATABASE "user" TO "Order";');
+		expect(sql).toContain('CREATE ROLE "Order" LOGIN');
+		expect(sql).toContain("WHERE rolname = 'Order'");
+		expect(sql).toContain("FROM %I', target.relname, 'Order');");
+		expect(postgresAppRoleSql({ database: '123app', role: 'o\'r"x' })).toContain(
+			'GRANT CONNECT ON DATABASE "123app" TO "o\'r""x";',
+		);
+		expect(postgresAppRoleCreateSql({ role: "o'r" })).toContain("WHERE rolname = 'o''r'");
+		expect(() => postgresAppRoleCreateSql({ role: 'x$strata_role$' })).toThrow(
+			'cannot contain $strata_role$',
+		);
+		expect(() => postgresAppRoleSql({ database: 'db', role: 'x$strata_runtime_grants$' })).toThrow(
+			'Refusing Postgres role name',
+		);
+		expect(() => postgresAppRoleSql({ database: 'd'.repeat(64) })).toThrow('63 bytes');
+	});
+
+	test('SQL revokes TEMPORARY on the database from PUBLIC and the runtime role', () => {
+		for (const rls of [false, true]) {
+			const sql = postgresAppRoleSql({ database: 'user', rls });
+
+			expect(sql).toContain('REVOKE TEMPORARY ON DATABASE "user" FROM PUBLIC;');
+			expect(sql).toContain('REVOKE TEMPORARY ON DATABASE "user" FROM "strata_app";');
+		}
+	});
+
+	test('the RLS isolation check runs only when requested, with its exemptions', () => {
+		expect(postgresAppRoleSql({ database: 'db', rls: true })).not.toContain('$strata_unisolated$');
+		expect(
+			postgresAppRoleSql({ database: 'db', rls: false, unisolatedTables: { exempt: [] } }),
+		).not.toContain('$strata_unisolated$');
+		const checked = postgresAppRoleSql({
+			database: 'db',
+			rls: true,
+			unisolatedTables: { exempt: ['shared_lookup', "o'r"] },
+		});
+
+		expect(checked).toContain('RAISE EXCEPTION');
+		expect(checked).toContain("c.relname NOT IN ('shared_lookup', 'o''r')");
+		expect(checked.indexOf('$strata_unisolated$')).toBeGreaterThan(
+			checked.indexOf('$strata_runtime_grants$;'),
+		);
+		expect(postgresUnisolatedTenantRelationsSql('strata_app', [])).not.toContain('NOT IN');
+	});
+
+	test('role warnings flag TEMPORARY without refusing startup', () => {
+		const role = {
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		};
+
+		expect(postgresRoleWarnings(role)).toEqual([]);
+		expect(postgresRoleWarnings({ ...role, can_create_temp: false })).toEqual([]);
+		const temp = { ...role, can_create_temp: true };
+
+		assertPostgresRoleCannotBypassRls(temp);
+		expect(postgresRoleWarnings(temp, 'APP_DATABASE_URL')).toEqual([
+			'APP_DATABASE_URL role strata_app can create temporary tables in this database (TEMPORARY, usually through PUBLIC). Run the migrations, which revoke it, or REVOKE TEMPORARY ON DATABASE from PUBLIC and the role.',
+		]);
 	});
 
 	test('opens an admin connection to the runtime database, not postgres/template1', async () => {
 		const cluster = createFakeCluster(['strata_db']);
 
 		const sql = await openPostgresAdminConnection({
+			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 			connect: cluster.connect,
@@ -281,17 +382,104 @@ describe('postgresAppRole', () => {
 		expect(cluster.tried.some((url) => /\/template1$/.test(new URL(url).pathname))).toBe(false);
 	});
 
-	test('fails closed when every admin candidate fails', async () => {
+	test('fails closed when every admin candidate fails, reporting each failure', async () => {
+		const failure = openPostgresAdminConnection({
+			...LOCAL,
+			...LOCAL,
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+			connect: (url) => ({
+				async unsafe() {
+					throw url.includes(':postgres@') ? new Error('legacy refused') : 'not-an-error';
+				},
+			}),
+		});
+
+		await expect(failure).rejects.toBeInstanceOf(AggregateError);
+		await expect(failure).rejects.toThrow(
+			[
+				'Could not open an administrative PostgreSQL connection. Tried:',
+				'- postgres@localhost/strata_db (the development superuser password): not-an-error',
+				'- postgres@localhost/strata_db (the legacy development superuser password): legacy refused',
+			].join('\n'),
+		);
+		await failure.catch((error: AggregateError) => {
+			expect(error.errors).toEqual(['not-an-error', new Error('legacy refused')]);
+			expect(error.message).not.toContain('dev-postgres-change-me');
+			expect(error.message).not.toContain('secret');
+		});
 		await expect(
 			openPostgresAdminConnection({
+				...LOCAL,
+				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 				connect: () => ({
 					async unsafe() {
-						throw 'not-an-error';
+						throw { code: 'not an Error' };
 					},
 				}),
 			}),
-		).rejects.toThrow('Could not open a Postgres superuser connection');
+		).rejects.toThrow('(the development superuser password): unknown error');
+	});
+
+	test('an explicit MIGRATION_DATABASE_URL that fails is reported, never replaced by guessed credentials', async () => {
+		const tried: string[] = [];
+
+		const warnings: string[] = [];
+
+		await expect(
+			openPostgresAdminConnection({
+				...LOCAL,
+				...LOCAL,
+				runtimeUrl: 'postgresql://strata_app:secret@db.internal:5432/strata_db',
+				migrationUrl: 'postgresql://weird_admin:WrongPw@db.internal:5432/strata_db',
+				warn: (message) => warnings.push(message),
+				connect(url) {
+					tried.push(url);
+
+					return {
+						async unsafe() {
+							throw new Error('password authentication failed for user "weird_admin"');
+						},
+					};
+				},
+			}),
+		).rejects.toThrow(
+			'- weird_admin@db.internal:5432/strata_db (MIGRATION_DATABASE_URL): password authentication failed for user "weird_admin"',
+		);
+		expect(tried).toEqual(['postgresql://weird_admin:WrongPw@db.internal:5432/strata_db']);
+		expect(warnings).toEqual([]);
+	});
+
+	test('a guessed development credential that opens the connection is reported', async () => {
+		const warnings: string[] = [];
+
+		const cluster = createFakeCluster(['strata_db']);
+
+		const sql = await openPostgresAdminConnection({
+			...LOCAL,
+			...LOCAL,
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+			connect: cluster.connect,
+			warn: (message) => warnings.push(message),
+		});
+
+		await sql.close?.();
+		expect(warnings).toEqual([
+			'MIGRATION_DATABASE_URL is not set; administrative changes use postgres@localhost/strata_db with the development superuser password. Set MIGRATION_DATABASE_URL to choose the migration credential explicitly.',
+		]);
+		const explicit: string[] = [];
+
+		await (
+			await openPostgresAdminConnection({
+				...LOCAL,
+				...LOCAL,
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+				superuserPassword: 'configured',
+				connect: cluster.connect,
+				warn: (message) => explicit.push(message),
+			})
+		).close?.();
+		expect(explicit).toEqual([]);
 	});
 
 	test('creates a missing database on a maintenance DB then GRANTs on the target', async () => {
@@ -299,17 +487,22 @@ describe('postgresAppRole', () => {
 
 		const previous = process.env.STRATA_APP_PASSWORD;
 
-		process.env.STRATA_APP_PASSWORD = 'custom-app-secret';
+		// The password comes from the caller, never from the ambient environment.
+		process.env.STRATA_APP_PASSWORD = 'ambient-app-secret';
 		try {
 			await ensurePostgresDatabaseAndAppRole({
+				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/newdb',
 				migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/postgres',
 				connect: cluster.connect,
 			});
-			expect(cluster.calls.some((line) => line.includes('CREATE DATABASE newdb'))).toBe(true);
+			expect(cluster.calls.some((line) => line.includes('ambient-app-secret'))).toBe(false);
+			expect(cluster.calls.some((line) => line.includes(`'${POSTGRES_APP_ROLE_PASSWORD}'`))).toBe(
+				true,
+			);
 			expect(
 				cluster.calls.some(
-					(line) => line.includes('CREATE DATABASE newdb') && line.includes('@/postgres'),
+					(line) => line.includes('CREATE DATABASE "newdb"') && line.includes('@/postgres'),
 				),
 			).toBe(true);
 			expect(cluster.calls.some((line) => line.includes('CREATE ROLE'))).toBe(true);
@@ -329,10 +522,19 @@ describe('postgresAppRole', () => {
 		const cluster = createFakeCluster(['strata_db']);
 
 		await ensurePostgresDatabaseAndAppRole({
+			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: cluster.connect,
 		});
 		expect(cluster.calls.some((line) => line.startsWith('CREATE DATABASE '))).toBe(false);
+		await expect(
+			ensurePostgresDatabaseAndAppRole({
+				production: true,
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+				migrationUrl: 'postgresql://postgres:x@localhost/strata_db',
+				connect: cluster.connect,
+			}),
+		).rejects.toThrow('Set an explicit runtime role password for production/staging provisioning.');
 	});
 
 	test('inspects the live role and rejects bypass capabilities', async () => {
@@ -383,7 +585,7 @@ describe('postgresAppRole', () => {
 		const calls: string[] = [];
 
 		await grantPostgresAppRolePrivileges(fakeSql(calls), { database: 'strata_db' });
-		expect(calls.some((line) => line.includes('GRANT CONNECT ON DATABASE strata_db'))).toBe(true);
+		expect(calls.some((line) => line.includes('GRANT CONNECT ON DATABASE "strata_db"'))).toBe(true);
 		expect(calls).toHaveLength(1);
 		expect(calls[0]).toContain('pg_advisory_xact_lock');
 		expect(calls[0]).not.toContain('pg_authid');
@@ -400,6 +602,7 @@ describe('postgresAppRole', () => {
 		const cluster = createFakeCluster(['strata_db']);
 
 		await ensurePostgresDatabaseAndAppRole({
+			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: cluster.connect,
 		});
@@ -414,6 +617,7 @@ describe('postgresAppRole', () => {
 
 	test('lists only the migration URL when the runtime URL is not Postgres', () => {
 		const urls = postgresAdminUrls({
+			...LOCAL,
 			runtimeUrl: 'mysql://app:secret@localhost/app',
 			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 		});
@@ -426,6 +630,7 @@ describe('postgresAppRole', () => {
 
 		await expect(
 			dropPostgresTablesAsAdmin(['notes'], {
+				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/requested',
 				connect: () => fakeSql(calls),
 			}),
@@ -436,6 +641,7 @@ describe('postgresAppRole', () => {
 	test('uses Bun.SQL when no connect override is provided', async () => {
 		await expect(
 			openPostgresAdminConnection({
+				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@127.0.0.1:1/strata_db',
 			}),
 		).rejects.toThrow();
@@ -446,6 +652,7 @@ describe('postgresAppRole', () => {
 
 		await expect(
 			openPostgresAdminConnection({
+				...LOCAL,
 				runtimeUrl: 'mysql://app:secret@localhost/app',
 				migrationUrl: '::::',
 				connect: (url) => {
@@ -476,24 +683,26 @@ describe('postgresAppRole', () => {
 		const cluster = createFakeCluster(['strata_db']);
 
 		await dropPostgresTablesAsAdmin(['notes', 'users'], {
+			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 			connect: cluster.connect,
 		});
 		expect(cluster.tried[0]).toMatch(/\/strata_db$/);
-		expect(cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS notes CASCADE'))).toBe(
-			true,
-		);
-		expect(cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS users CASCADE'))).toBe(
-			true,
-		);
+		expect(
+			cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS "notes" CASCADE')),
+		).toBe(true);
+		expect(
+			cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS "users" CASCADE')),
+		).toBe(true);
 	});
 
-	test('dropPostgresTablesAsAdmin rejects unsafe table names before connecting', async () => {
+	test('dropPostgresTablesAsAdmin rejects invalid table names before connecting', async () => {
 		const tried: string[] = [];
 
 		await expect(
-			dropPostgresTablesAsAdmin(['notes;drop'], {
+			dropPostgresTablesAsAdmin(['notes', 't'.repeat(64)], {
+				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 				connect: (url) => {
 					tried.push(url);
@@ -501,7 +710,7 @@ describe('postgresAppRole', () => {
 					return fakeSql([]);
 				},
 			}),
-		).rejects.toThrow(/unsafe Postgres table name/);
+		).rejects.toThrow('Postgres table name');
 		expect(tried).toEqual([]);
 	});
 
@@ -518,6 +727,7 @@ describe('postgresAppRole', () => {
 
 		await expect(
 			dropPostgresTablesAsAdmin(['notes'], {
+				...LOCAL,
 				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 				connect: () => sql,
 			}),
@@ -526,6 +736,7 @@ describe('postgresAppRole', () => {
 
 	test('ignores close failures after a successful DROP', async () => {
 		await dropPostgresTablesAsAdmin(['notes'], {
+			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
@@ -546,6 +757,7 @@ describe('postgresAppRole', () => {
 		let pings = 0;
 
 		const sql = await openPostgresAdminConnection({
+			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
@@ -577,6 +789,7 @@ describe('postgresAppRole', () => {
 		const cluster = createFakeCluster(['strata_db']);
 
 		const sql = await openPostgresAdminConnection({
+			...LOCAL,
 			runtimeUrl: 'mysql://app:secret@localhost/app',
 			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 			connect: cluster.connect,
@@ -589,33 +802,34 @@ describe('postgresAppRole', () => {
 	test('skips non-postgres and unparseable admin URLs when rewriting the target database', async () => {
 		const tried: string[] = [];
 
-		const sql = await openPostgresAdminConnection({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			migrationUrl: 'http://localhost/not-pg',
-			connect: (url) => {
-				tried.push(url);
+		await expect(
+			openPostgresAdminConnection({
+				...LOCAL,
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+				migrationUrl: 'http://localhost/not-pg',
+				connect: (url) => {
+					tried.push(url);
 
-				return fakeSql([], { failPing: url.startsWith('http://') || url.includes('::::') });
-			},
-		});
-
-		await sql.close?.();
-		expect(tried).toContain('http://localhost/not-pg');
-		expect(tried.some((url) => url.includes('/strata_db'))).toBe(true);
+					return fakeSql([], { failPing: true });
+				},
+			}),
+		).rejects.toThrow('- (no user)@localhost/not-pg (MIGRATION_DATABASE_URL): ping failed');
+		expect(tried).toEqual(['http://localhost/not-pg']);
 
 		const unparseable: string[] = [];
 
-		const recovered = await openPostgresAdminConnection({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			migrationUrl: '::::',
-			connect: (url) => {
-				unparseable.push(url);
+		await expect(
+			openPostgresAdminConnection({
+				...LOCAL,
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+				migrationUrl: '::::',
+				connect: (url) => {
+					unparseable.push(url);
 
-				return fakeSql([], { failPing: url === '::::' });
-			},
-		});
-
-		await recovered.close?.();
-		expect(unparseable).toContain('::::');
+					return fakeSql([], { failPing: true });
+				},
+			}),
+		).rejects.toThrow('- an unparsable URL (MIGRATION_DATABASE_URL): ping failed');
+		expect(unparseable).toEqual(['::::']);
 	});
 });
