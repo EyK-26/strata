@@ -183,9 +183,14 @@ await serveApplication(async () => ({
 await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, port: server.port }));
 `,
 		);
+		// `bun test --no-orphans` (the coverage gate) exports BUN_FEATURE_FLAG_NO_ORPHANS, and a
+		// wrapper inheriting it would have Bun kill the server outright the moment the wrapper
+		// dies. Start the wrapper as a shell would, so its own supervision is what is tested.
+		const { BUN_FEATURE_FLAG_NO_ORPHANS: _runnerNoOrphans, ...shell } = process.env;
+
 		const wrapper = Bun.spawn([process.execPath, cli, command], {
 			cwd: root,
-			env: { ...process.env, APP_ENV: 'local' },
+			env: { ...shell, APP_ENV: 'local' },
 			stdin: 'ignore',
 			stdout: 'ignore',
 			stderr: 'ignore',
