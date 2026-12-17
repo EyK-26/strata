@@ -46,21 +46,24 @@ async function migrate(sql: SQL, migrations: readonly Migration[]) {
 	await runWithSqlDialect('pgsql', () => migrateDatabase(migrationDatabase(sql), [...migrations]));
 }
 
-type TableRow = { relname: string; forced: boolean };
+type TableRow = { relname: string; forced: boolean; tenantOwned: boolean };
 
 async function publicTables(sql: SQL): Promise<TableRow[]> {
-	return sql.unsafe<
-		TableRow[]
-	>(`SELECT c.relname, (c.relrowsecurity AND c.relforcerowsecurity) AS forced
+	return sql.unsafe<TableRow[]>(`SELECT c.relname,
+			(c.relrowsecurity AND c.relforcerowsecurity) AS forced,
+			(c.relrowsecurity OR EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)) AS "tenantOwned"
 		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname`);
 }
 
-/** Tables the RLS grant renderer leaves to the application's own migrations. */
+/**
+ * Tables the RLS grant renderer leaves to the application's own migrations: no framework
+ * name, no row security and no policy.
+ */
 function unmanaged(tables: readonly TableRow[]): string[] {
 	return tables
 		.filter(
-			(table) => !table.forced && !Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname),
+			(table) => !table.tenantOwned && !Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname),
 		)
 		.map((table) => table.relname);
 }
@@ -109,7 +112,7 @@ async function ownedSequencePrivileges(sql: SQL, role: string, table: string) {
 }
 
 postgresAdminTest(
-	'RLS grants reset framework and forced-RLS tables and keep application grants across migrations',
+	'RLS grants reset framework and tenant-owned tables and keep application grants across migrations',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const database = f.databases[0];
@@ -184,6 +187,92 @@ postgresAdminTest(
 				f.runtime.unsafe("INSERT INTO countries (code) VALUES ('BE')"),
 			).rejects.toMatchObject({ errno: '42501' });
 			expect(unmanaged(await publicTables(f.admin))).toEqual(['countries', 'ledger_notes']);
+		});
+	},
+	60_000,
+);
+
+postgresAdminTest(
+	'a tenant-owned table loses its runtime grants once it stops forcing RLS',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			const database = f.databases[0];
+
+			const reapply = () =>
+				grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+
+			const dml = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
+
+			const sequences = async (table: string) =>
+				(await ownedSequencePrivileges(f.admin, f.runtimeRole, table)).map(
+					({ usage, select, update }) => ({ usage, select, update }),
+				);
+
+			// Each table forces RLS, and its own migration also granted the runtime role directly.
+			await f.admin.unsafe(`
+				CREATE TABLE tenant_notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
+				ALTER TABLE tenant_notes ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE tenant_notes FORCE ROW LEVEL SECURITY;
+				CREATE TABLE tenant_events (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
+				ALTER TABLE tenant_events ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE tenant_events FORCE ROW LEVEL SECURITY;
+				CREATE POLICY tenant_events_all ON tenant_events USING (true) WITH CHECK (true);
+				CREATE TABLE countries (id SERIAL PRIMARY KEY, code TEXT NOT NULL);
+				GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_notes, tenant_events, countries
+					TO ${f.runtimeRole};
+				GRANT USAGE, SELECT ON SEQUENCE tenant_notes_id_seq, tenant_events_id_seq
+					TO ${f.runtimeRole};
+			`);
+			await reapply();
+
+			for (const table of ['tenant_notes', 'tenant_events', 'countries']) {
+				expect({ table, privileges: await tablePrivileges(f.admin, f.runtimeRole, table) }).toEqual(
+					{ table, privileges: dml },
+				);
+			}
+
+			expect(await sequences('tenant_notes')).toEqual([
+				{ usage: true, select: true, update: false },
+			]);
+
+			// Row security still on but no longer forced, and no policy: relrowsecurity alone.
+			// RLS turned off while its policy remains: the policy alone. A later migration that
+			// grants again does not survive the next reapply either.
+			await f.admin.unsafe(`
+				ALTER TABLE tenant_notes NO FORCE ROW LEVEL SECURITY;
+				ALTER TABLE tenant_events DISABLE ROW LEVEL SECURITY;
+				GRANT SELECT ON tenant_events TO ${f.runtimeRole};
+			`);
+			await reapply();
+
+			for (const table of ['tenant_notes', 'tenant_events']) {
+				expect({ table, privileges: await tablePrivileges(f.admin, f.runtimeRole, table) }).toEqual(
+					{ table, privileges: [] },
+				);
+				expect(await sequences(table)).toEqual([{ usage: false, select: false, update: false }]);
+				await expect(f.runtime.unsafe(`SELECT body FROM ${table}`)).rejects.toMatchObject({
+					errno: '42501',
+				});
+			}
+
+			// A plain application table keeps the row grants its migration wrote.
+			expect(await tablePrivileges(f.admin, f.runtimeRole, 'countries')).toEqual(dml);
+			expect(unmanaged(await publicTables(f.admin))).toEqual(['countries']);
+
+			// The operator restores FORCE; the next reapply restores access.
+			await f.admin.unsafe(`
+				ALTER TABLE tenant_notes FORCE ROW LEVEL SECURITY;
+				ALTER TABLE tenant_events ENABLE ROW LEVEL SECURITY;
+			`);
+			await reapply();
+
+			for (const table of ['tenant_notes', 'tenant_events']) {
+				expect({ table, privileges: await tablePrivileges(f.admin, f.runtimeRole, table) }).toEqual(
+					{ table, privileges: dml },
+				);
+			}
+
+			expect(await f.runtime.unsafe('SELECT body FROM tenant_events')).toEqual([]);
 		});
 	},
 	60_000,

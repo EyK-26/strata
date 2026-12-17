@@ -88,6 +88,7 @@ try {
  await runtime.run(async scope=>{const rows=await scope.resolve(DATABASE_SESSION_TOKEN).execute({text:countSql,params:[]});assert.equal(rows[0]?.count,${auth === 'token' ? 2 : 1});});
 } finally { assert.equal((await runtime.stop()).successful,true); }
 await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,${auth === 'token' ? 2 : 1}); }, {environment:snapshot});
+await assert.rejects(() => rollback({...snapshot,APP_ENV:"production"}), /Rollback changes the database schema in the production environment; pass --force to confirm/);
 ${auth === 'token' ? 'await assert.rejects(() => rollback(snapshot), /Removing account state/);' : 'await rollback(snapshot);'}
 await fresh(snapshot);
 await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,${auth === 'token' ? 0 : 1}); }, {environment:snapshot});

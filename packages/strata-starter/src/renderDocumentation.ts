@@ -535,7 +535,7 @@ The app uses the database named in \`DATABASE_URL\` and creates it on first migr
 ${renderOpenApiReadme()}
 ## Migration status
 
-Run \`bun run src/db/status.ts\` to inspect existing migration history. Status does not initialize missing history or repair runtime grants; missing history/read access fails with the database error. Initialize a new database with the explicit migrate command first. Migrate, fresh and rollback remain administrative mutations. Status needs only CONNECT, schema USAGE and SELECT on framework_migrations through its configured migration connection; it does not need schema CREATE or grant authority. The generated status call opts out of the migration helper's privilege repair, while mutation callers retain that repair. Package upgrades do not rewrite these generated application files.
+Run \`bun run src/db/status.ts\` to inspect existing migration history. Status does not initialize missing history or repair runtime grants; missing history/read access fails with the database error. Initialize a new database with the explicit migrate command first. Migrate, fresh and rollback remain administrative mutations. Fresh refuses production and staging; outside \`local\`, \`development\` and \`test\`, a rollback runs only with \`--force\` (\`bun strata migrate:rollback --force\` or \`bun run src/db/rollback.ts --force\`). Status needs only CONNECT, schema USAGE and SELECT on framework_migrations through its configured migration connection; it does not need schema CREATE or grant authority. The generated status call opts out of the migration helper's privilege repair, while mutation callers retain that repair. Package upgrades do not rewrite these generated application files.
 
 ## Deploy
 
