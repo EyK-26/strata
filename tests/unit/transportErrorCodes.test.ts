@@ -34,6 +34,7 @@ describe('redacted transport diagnostics', () => {
 		for (const code of [...postgresTransportCodes, ...redisTransportCodes, 'EPROTO']) {
 			expect(transportErrorCodes(Object.assign(new Error('secret'), { code }))).toEqual([code]);
 		}
+
 		expect(postgresTransportCodes).toContain('ERR_POSTGRES_TLS_UPGRADE_FAILED');
 		expect(postgresTransportCodes).toContain('ERR_POSTGRES_AUTHENTICATION_FAILED_PBKDF2');
 		expect(redisTransportCodes).toContain('ERR_REDIS_TLS_UPGRADE_FAILED');
@@ -41,6 +42,7 @@ describe('redacted transport diagnostics', () => {
 	});
 	test('names a failure by its class without reading messages or invoking getters', () => {
 		class LedgerUnavailableError extends Error {}
+
 		Object.defineProperty(LedgerUnavailableError.prototype, 'name', {
 			value: 'LedgerUnavailableError',
 		});
