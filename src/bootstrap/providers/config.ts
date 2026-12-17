@@ -9,10 +9,10 @@ import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMi
 import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { type QueueConfig, resolveQueueConfig } from '@getstrata/core/queue/queueConfig';
 import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import { type QueueConfig, resolveQueueConfig } from '@getstrata/core/queue/queueConfig';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 import { loadApplicationConfig } from '../application/config';

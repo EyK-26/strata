@@ -447,6 +447,50 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,select
 `,
 		);
 		assert.match(await run(['model-contract.ts']), /"explicitRegistration":true/);
+		// GENERATORS.md: a seeder that writes an application model runs from the demo seed.
+		await run([cli, 'make:seeder', 'Catalog']);
+		await writeFile(
+			join(fixture.app, 'src/db/seeders/CatalogSeeder.ts'),
+			`import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+import { StockItem } from "../../models/StockItem.ts";
+
+export async function CatalogSeeder(selected: DatabaseSession | TransactionSession): Promise<void> {
+  const items = selected.model(StockItem);
+  if ((await items.find("seeded-001")) === null) await items.create({ sku: "seeded-001" });
+}
+`,
+		);
+		const migratePath = join(fixture.app, 'src/db/migrate.ts');
+
+		const migrateSource = await readFile(migratePath, 'utf8');
+
+		const seedBody =
+			/const writeSeed = async \(\s*_?selected: DatabaseSession \| TransactionSession,?\s*\) => \{/;
+
+		assert.match(migrateSource, seedBody);
+		await writeFile(
+			migratePath,
+			`import { CatalogSeeder } from "./seeders/CatalogSeeder.ts";\n${migrateSource.replace(
+				seedBody,
+				'const writeSeed = async (selected: DatabaseSession | TransactionSession) => {\n await CatalogSeeder(selected);',
+			)}`,
+		);
+		assert.match(await run(['run', 'db:seed:demo']), /Demo database seeded\./);
+		await writeFile(
+			join(fixture.app, 'seed-contract.ts'),
+			`import assert from 'node:assert/strict';
+import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {StockItem} from './src/models/StockItem.ts';
+const app=await bootstrapApp({migrate:false,mode:'command'});
+try{
+ await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.generated-seed'}},async({database})=>{
+  assert.equal((await database.model(StockItem).find('seeded-001'))?.toObject().sku,'seeded-001');
+ });
+}finally{await app.application.stop();}
+console.log('seeder workflow passed');
+`,
+		);
+		assert.match(await run(['seed-contract.ts']), /seeder workflow passed/);
 		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),
 			`import {createStockItemFactory} from './db/factories/StockItemFactory.ts';

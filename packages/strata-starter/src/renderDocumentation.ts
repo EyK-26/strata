@@ -1,6 +1,7 @@
+import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import { GENERATED_POSTGRES_APP_ROLE, usesComposePostgres } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
-import { renderDockerCompose } from './renderDocker.ts';
+import { dockerImageName, renderDockerCompose } from './renderDocker.ts';
 import { renderSupportingToolsReadme } from './renderSupportingTools.ts';
 import type { GenerateOptions } from './types.ts';
 
@@ -115,7 +116,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (layers.extras.metrics) {
 		rows.push(
-			'| `GET` | `/metrics` | Prometheus text. Production requires `Authorization: Bearer <METRICS_TOKEN>`. |',
+			'| `GET` | `/metrics` | Prometheus text. Requires `Authorization: Bearer <METRICS_TOKEN>` in every environment; the generated `.env` sets the token. |',
 		);
 	}
 
@@ -491,7 +492,7 @@ JWT mint: \`POST /api/auth/token\` with email and password. Short-lived. Do not 
 	}${
 		layers.extras.metrics
 			? `
-Prometheus scrape: \`GET /metrics\`. Production requires \`Authorization: Bearer <METRICS_TOKEN>\`.
+Prometheus scrape: \`GET /metrics\` with \`Authorization: Bearer <METRICS_TOKEN>\`. The token is required in every environment whenever \`METRICS_TOKEN\` is set, and the generated \`.env\` sets one, so local requests without it get 404. Production refuses every scrape when \`METRICS_TOKEN\` is unset.
 
 Metrics default to HTTP-only. In \`src/bootstrap/server.ts\`, pass explicit \`runtimeMetrics\` options to \`bootstrapApp\`:
 
@@ -539,18 +540,18 @@ Run \`bun run src/db/status.ts\` to inspect existing migration history. Status d
 
 ## Deploy
 
-Bun >=1.4.5 is required. The generated \`.bun-version\` and Docker stages pin Bun 1.4.5. The Bun types use the same minimum. Upgrade these pins deliberately and rerun checks before deployment. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
+Bun >=${SUPPORTED_BUN_VERSION} is required. The generated \`.bun-version\` and Docker stages pin Bun ${SUPPORTED_BUN_VERSION}. The Bun types (\`@types/bun\` and the \`bun-types\` override) are pinned to \`~${SUPPORTED_BUN_VERSION}\`, the same minor line. Upgrade these pins deliberately and rerun checks before deployment. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
 
 \`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).
 
 \`\`\`bash
-docker build -t ${projectName} .
-docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${projectName}
+docker build -t ${dockerImageName(projectName)} .
+docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${dockerImageName(projectName)}
 \`\`\`
 
 Choose a container stop timeout longer than the application’s \`SHUTDOWN_TIMEOUT_MS\` (default 30000 ms). The example allows 35 seconds. If you deploy the app or a worker with Compose, use \`stop_grace_period\` for the same budget.
 
-Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${projectName} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
+Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${dockerImageName(projectName)} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
 The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything else in the Production list below comes from your environment (the \`.env.production\` file above is one way).
 
 ## Production

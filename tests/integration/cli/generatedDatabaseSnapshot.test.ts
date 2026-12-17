@@ -12,6 +12,25 @@ import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts
 
 const root = resolve(import.meta.dir, '../../..');
 
+/** The generated `.env.example` assignments; values are single-line, optionally quoted. */
+function dotenvValues(source: string): Record<string, string> {
+	const values: Record<string, string> = {};
+
+	for (const line of source.split('\n')) {
+		const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
+
+		if (match?.[1] !== undefined && match[2] !== undefined) {
+			const value = match[2];
+
+			const quoted = /^(["'])(.*)\1$/.exec(value);
+
+			values[match[1]] = quoted?.[2] ?? value;
+		}
+	}
+
+	return values;
+}
+
 const directories: string[] = [];
 
 const databases: IsolatedPostgres[] = [];
@@ -70,7 +89,8 @@ import { rollback } from "./src/db/rollback.ts";
 import { withMigrationDatabase } from "./src/db/migrationRuntime.ts";
 const selected = ${JSON.stringify(database.url)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
 const countSql = ${JSON.stringify(auth === 'token' ? 'SELECT COUNT(*)::int AS count FROM users' : "SELECT COUNT(*)::int AS count FROM framework_migrations WHERE name = '0001_starter_schema'")};
-const snapshot = Object.freeze({APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected});
+// The demo seed boots the application, so the snapshot carries the generated app settings.
+const snapshot = Object.freeze({...${JSON.stringify(dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')))},APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected});
 assert.notEqual(process.cwd(),import.meta.dir);
 assert.equal(databaseOptions(snapshot).driver,"pgsql");
 assert.equal(databaseOptions(snapshot).url,selected);

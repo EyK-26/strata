@@ -98,6 +98,9 @@ Updating package versions alone never rewrites generated files.
 | `--no-docker`                      | Use locally available services; no Compose file |
 | `--docker-services=postgres,redis` | Generate only the selected compatible services  |
 
+A listed service that no selected option uses (for example `mailpit` with `--mail=log`,
+or `adminer` without `postgres`) is left out with a warning.
+
 `--yes` does not imply Docker. Add `adminer` explicitly to `--docker-services` for
 a PostgreSQL UI; the interactive wizard also offers it. Start the debug
 profile with `docker compose --profile debug up -d --wait`. Adminer binds to

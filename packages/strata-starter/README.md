@@ -24,7 +24,7 @@ From the project directory, `bunx create-strata install:api` adds external token
 bunx @getstrata/starter my-app --yes --frontend=react --docker
 ```
 
-Use `--help` for supported flags. A target can be a project name or directory path. Existing output paths are refused, including with `--force`.
+Use `--help` for supported flags. A target can be a project name or directory path, including `.` or another empty directory (for example a fresh clone of an empty repository). Existing files are never overwritten: a directory with content is refused, including with `--force`. The database name is derived from the project name: lowercase, letters, digits and underscores, starting with a letter, never a PostgreSQL reserved word (`user` becomes `user_app`, `123app` becomes `app_123app`), and at most 63 bytes.
 
 Generated apps contain model classes in `src/models`, named controllers in `src/http/controllers`, and explicit browser/API routes in `src/routes/web.ts` and `src/routes/api.ts`. Application configuration lives in `src/config/app.ts` and `src/bootstrap/createApp.ts`. Selected features determine the authentication routes, views, migrations, and integrations included.
 
