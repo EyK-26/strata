@@ -30,6 +30,10 @@ The current generated schema persists account status. Boolean `active` is suppor
 
 Set `STRIPE_WEBHOOK_SECRET`. Signature verification lives in core (`verifyStripeWebhookSignature`). `--billing` scaffolds `POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`, tables `subscription` / `stripe_webhook_event` (plus `tenant.stripe_customer_id` when tenancy is on), and `src/billing/applyStripeWebhook.ts`. After a valid signature the route calls `applyStripeWebhook`. The generated function returns without writing. Put plan and `tenant.plan` updates in that function, not in core. Put `tenant_id` (or equivalent) in Stripe metadata so you can map the event after verification.
 
+`verifyStripeWebhookSignature(rawBody, header, secret, toleranceSeconds = 300, now = Date.now())` requires `t=` to be plain Unix seconds (`/^\d+$/`, at most 12 digits, once) and within the tolerance of now in either direction, so neither stale nor future-dated signatures pass. Only lowercase 64-digit hex `v1` signatures are compared, in constant time; other schemes are ignored. Failures throw `UnauthorizedError` (HTTP 401).
+
+The generated route answers 400 for a signed body that is not JSON or not an event object with a string `id` and `type` (for example `null` or an array). It then records the event id with `INSERT INTO stripe_webhook_event … ON CONFLICT DO NOTHING` and calls `applyStripeWebhook` in the same transaction. A replayed or retried event whose id is already recorded is acknowledged with `{"received":true,"duplicate":true}` and not applied again. If `applyStripeWebhook` throws, the record rolls back with it and Stripe's retry applies the event. In RLS apps the runtime role has `INSERT` only on `stripe_webhook_event`.
+
 Inbound Stripe POSTs start outside the shopper's tenant execution. Verify the
 signature, resolve the event's tenant through a trusted application mapping, then
 apply idempotency and billing writes through that tenant's owned session and
@@ -43,7 +47,36 @@ Generated billing migrations also reverse their owned `tenant.stripe_customer_id
 
 ## Outbound webhooks
 
-`--webhooks` creates `webhooks` / `webhook_deliveries`, `src/webhooks/dispatchWebhook.ts`, and `src/jobs/dispatchOutboundWebhookJob.ts` (`static jobName = "webhook.dispatch"`). Call `dispatchWebhook({ database, queue, options }, event, data)` with an explicit public payload. Resolve the queue and webhook options at application composition using `APPLICATION_QUEUE` and `APPLICATION_WEBHOOKS`; do not pass full account records. Subscriptions match the event name or `*`. No demo model or automatic account listener is generated. The job signs the JSON body with `signWebhookBody()` / `webhookSignatureHeader()` and POSTs through `safeFetch`. The delivery insert uses PostgreSQL placeholders (`$1`) and the worker's explicit owned session and scoped policy. A trusted tenant envelope selects tenant access; platform delivery needs an explicitly authorized bypass capability.
+`--webhooks` creates `webhooks` / `webhook_deliveries`, `src/webhooks/dispatchWebhook.ts`, and `src/jobs/dispatchOutboundWebhookJob.ts` (`static jobName = "webhook.dispatch"`). Call `dispatchWebhook({ database, queue, options }, event, data)` with an explicit public payload; do not pass full account records. `APPLICATION_QUEUE` and `APPLICATION_WEBHOOKS` (from `@getstrata/bootstrap/application`) resolve in route factories, module providers and listener declarations. In a route factory, `webhookDispatchPorts(context)` resolves both once:
+
+```ts
+import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+
+import { dispatchWebhook, webhookDispatchPorts } from '../webhooks/dispatchWebhook.ts';
+
+export function orderRoutes(context: ModuleRouteContext) {
+	const webhooks = webhookDispatchPorts(context);
+
+	return {
+		'/api/v1/orders': {
+			POST: context.kernel.route(
+				async (request, ports) => {
+					const order = { id: 42 }; // your committed write
+					await dispatchWebhook({ ...webhooks, database: ports.database }, 'order.created', order);
+					return Response.json(order, { status: 201 });
+				},
+				{ auth: 'required' },
+			),
+		},
+	};
+}
+```
+
+Subscriptions match the event name or `*`. No demo model, route or automatic account listener is generated, so nothing sends deliveries until your code calls `dispatchWebhook`. Each matching subscription gets one queued `webhook.dispatch` job whose payload is `{ webhookId, event, body, deliveryId, allowPrivate, signatureHeader }`: the subscription URL and signing secret are not copied into Redis or `failed_job`. The worker reads them from `webhooks` when the attempt runs, through `context.withTenantDatabase` for a job a tenant dispatched and the job's owned `context.database` otherwise. A subscription that was removed or deactivated in the meantime receives nothing; the attempt is recorded in `webhook_deliveries` with an error and not retried. Messages queued by earlier releases (which carried `url` and `secret`) are delivered the same way: their stored URL and secret are ignored, and their delivery id is derived from the queue job id.
+
+Each request carries one signature header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`) of the form `t=<unix seconds>,id=<delivery id>,v1=<hex HMAC-SHA256>`. The HMAC covers `` `${t}.${id}.${body}` `` with the subscription secret (`signWebhookPayload` / `webhookSignatureHeaderValue` in `@getstrata/core/security/webhookSignature`). `t` is the time of the attempt; `id` is the same on every retry of one delivery. Receivers verify with `verifyWebhookSignature(rawBody, header, secretOrSecrets, { toleranceSeconds = 300 })`, which compares in constant time, accepts several secrets during rotation, rejects timestamps outside the tolerance in either direction, and returns `{ id, timestamp }`. Store the returned id for at least the tolerance window and drop a repeat to stop replays and duplicate retries.
+
+The job POSTs through `safeFetch`. The delivery insert uses PostgreSQL placeholders (`$1`). A trusted tenant envelope selects tenant access; platform delivery needs an explicitly authorized bypass capability.
 
 Wire dispatch to your own commit-aware model listener using `defineModelListener(Model, "created", handler)` or an explicit outbox handler. Model repository events are commit-aware. `create()` inside an owned transaction under explicit tenant policy does not run listeners until that transaction commits. If the callback throws, queued events are dropped, so a rolled-back order cannot enqueue `webhook.dispatch`. Nested transactions keep that guarantee until the outermost commit. Listeners then run with the tenant that was active at the write. `eventBus.dispatch` for non-model events is still immediate. Model observers (`creating` / `created`) still run inside the transaction.
 

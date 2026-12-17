@@ -64,6 +64,41 @@ const created=createServiceToken<AfterCommitRepositoryListener<NoteRecord>>('qua
 export default {services:[service(created,{lifetime:'application',dependencies:[APPLICATION_QUEUE,APPLICATION_WEBHOOKS],create:(queue,options)=>async(data,{database})=>{await dispatchWebhook({database,queue,options},'notes.created',data);}})],repositoryEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
 `,
 		);
+		// A native sink fault: delivery rows for the "recording" event fail after the delivery.
+		await writeFile(
+			join(app, 'src/db/migrations/9000_qualification_webhook_fault.ts'),
+			`import type {Migration} from '@getstrata/core/database/migrations/types';
+export default {name:'9000_qualification_webhook_fault',async up(db){await db.unsafe(${JSON.stringify(
+				"CREATE FUNCTION qualification_recording_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event = 'recording' THEN RAISE EXCEPTION 'qualification recording fault'; END IF; RETURN NEW; END $$",
+			)});await db.unsafe(${JSON.stringify(
+				'CREATE TRIGGER qualification_recording_fault BEFORE INSERT ON webhook_deliveries FOR EACH ROW EXECUTE FUNCTION qualification_recording_fault()',
+			)});},async down(db){await db.unsafe('DROP TRIGGER IF EXISTS qualification_recording_fault ON webhook_deliveries');await db.unsafe('DROP FUNCTION IF EXISTS qualification_recording_fault()');}} satisfies Migration;\n`,
+		);
+		// The route-composition example from the generated README, as an installed module.
+		await mkdir(join(app, 'src/modules/qualificationWebhooks'), { recursive: true });
+		await writeFile(
+			join(app, 'src/modules/qualificationWebhooks/index.ts'),
+			`import type { AppModule } from "@getstrata/bootstrap/contracts";
+import { dispatchWebhook, webhookDispatchPorts } from "../../webhooks/dispatchWebhook.ts";
+
+export default {
+  name: "qualification.webhook-route",
+  routes(context) {
+    const webhooks = webhookDispatchPorts(context);
+
+    return {
+      "/qualification/orders": {
+        POST: context.kernel.route(async (request, ports) => {
+          const order = (await request.json()) as { id: number };
+          await dispatchWebhook({ ...webhooks, database: ports.database }, "orders.paid", order);
+          return Response.json(order, { status: 201 });
+        }, { csrf: "exempt" }),
+      },
+    };
+  },
+} satisfies AppModule;
+`,
+		);
 	}
 
 	return migration;

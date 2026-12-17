@@ -203,6 +203,20 @@ postgresAdminTest(
 				await sql.unsafe(
 					"INSERT INTO webhook_deliveries(webhook_id,event,payload) VALUES(1,'updated','{}')",
 				);
+				// Stripe idempotency: the runtime records an event id and learns whether it was new,
+				// without reading the table (another tenant recorded 'other').
+				for (const [id, expected] of [
+					['evt_runtime', [{ recorded: 1 }]],
+					['evt_runtime', []],
+					['other', []],
+				] as const) {
+					expect(
+						await sql.unsafe(
+							"INSERT INTO stripe_webhook_event(id,event_type) VALUES($1,'invoice.paid') ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
+							[id],
+						),
+					).toEqual([...expected]);
+				}
 				await sql.unsafe("INSERT INTO auth_saml_assertions(assertion_id) VALUES('verified')");
 				await sql.unsafe(
 					"DELETE FROM auth_saml_assertions WHERE consumed_at < now() + interval '1 minute'",

@@ -28,6 +28,7 @@ import {
 	APPLICATION_CACHE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_STORAGE,
+	APPLICATION_WEBHOOKS,
 	createApplicationConfigProvider,
 	createApplicationProviders,
 	createApplicationServices,
@@ -216,6 +217,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 				billing: scope.resolve(APPLICATION_BILLING),
+				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
 				storage: scope.resolve(APPLICATION_STORAGE),
 				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 				appConfig,
@@ -554,6 +556,7 @@ test('application view data renders established users, guest state and captured 
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 				billing: scope.resolve(APPLICATION_BILLING),
+				webhooks: scope.resolve(APPLICATION_WEBHOOKS),
 				storage: scope.resolve(APPLICATION_STORAGE),
 				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 			});

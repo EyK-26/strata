@@ -346,7 +346,7 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
 	sessions: { privileges: RUNTIME_DML, forced: true },
 	strata_outbox_delivery: { privileges: 'SELECT, INSERT', forced: true },
 	strata_outbox_event: { privileges: 'SELECT, INSERT', forced: true },
-	stripe_webhook_event: null,
+	stripe_webhook_event: { privileges: 'INSERT' },
 	subscription: { privileges: 'SELECT', forced: true },
 	tenant: null,
 	users: { privileges: RUNTIME_DML, forced: true },

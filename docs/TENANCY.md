@@ -39,9 +39,10 @@ role evidence.
 
 The migration command grants runtime data access to tables with forced RLS,
 plus a small set of platform tables used by health checks, SAML replay
-protection and outbound webhook dispatch. It keeps `failed_job`, `tenant`,
-`initial_admin_provisioning` and `stripe_webhook_event` behind the operations
-or migration connection. Audit and outbox writes remain part of the selected
+protection, outbound webhook dispatch and Stripe event idempotency (`INSERT`
+only on `stripe_webhook_event`, so the runtime can record an event id but never
+read the table). It keeps `failed_job`, `tenant` and
+`initial_admin_provisioning` behind the operations or migration connection. Audit and outbox writes remain part of the selected
 tenant transaction. Worker coordination, queue failure recovery and audit
 export use the operations connection. Add a policy before a migration
 introduces a new tenant-owned table. A table with row security enabled or a
@@ -164,7 +165,7 @@ class RebuildReport extends Job<{ reportId: number }> {
 - A scoped job dispatched without a tenant fails and is recorded as a failed job. A bare `SyncQueue` has no database or tenant and refuses to dispatch scoped jobs.
 - Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
 
-Webhook dispatch jobs require `tenantId` and scope lookup and delivery to that tenant. Blocked outbound URLs (`assertSafeOutboundUrl`) are recorded and do not fail the originating model write.
+The generated `webhook.dispatch` job reads its subscription and records the delivery through `context.withTenantDatabase` when a tenant dispatched it, and through the job's owned `context.database` otherwise. A blocked outbound URL is recorded as a failed delivery and retried within the queue's bound; it never fails the write that dispatched it, because dispatch happens after commit.
 
 Owned session transactions defer after-commit repository/model effects until durability. A throw drops those events. Re-entering a same-tenant scope on an active connection uses a SQL savepoint and restores the outer tenant, bypass, and bypass-identifier settings. Switching tenants inside an active transaction is rejected. Await sibling scopes sequentially. An exception converted to an HTTP error response by framework error handling rolls the open transaction or savepoint back; a normal 4xx return does not. See [DATABASE.md](./DATABASE.md) and [INTEGRATIONS.md](./INTEGRATIONS.md#outbound-webhooks).
 

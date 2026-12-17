@@ -121,14 +121,14 @@ your own migrations wrote. Run `ALTER TABLE ... FORCE ROW LEVEL SECURITY` (and
 `ENABLE` if you disabled it), then migrate again to restore access. These framework
 tables have narrower access:
 
-| Table                                                                        | Runtime privileges       |
-| ---------------------------------------------------------------------------- | ------------------------ |
-| `tenant`, `failed_job`, `initial_admin_provisioning`, `stripe_webhook_event` | None                     |
-| `framework_migrations`, `webhooks`                                           | `SELECT`                 |
-| `auth_saml_assertions`                                                       | `SELECT, INSERT, DELETE` |
-| `webhook_deliveries`                                                         | `INSERT`                 |
-| `subscription` (forced RLS)                                                  | `SELECT`                 |
-| `audit_log`, `strata_outbox_event`, `strata_outbox_delivery` (forced RLS)    | `SELECT, INSERT`         |
+| Table                                                                     | Runtime privileges       |
+| ------------------------------------------------------------------------- | ------------------------ |
+| `tenant`, `failed_job`, `initial_admin_provisioning`                      | None                     |
+| `framework_migrations`, `webhooks`                                        | `SELECT`                 |
+| `auth_saml_assertions`                                                    | `SELECT, INSERT, DELETE` |
+| `webhook_deliveries`, `stripe_webhook_event`                              | `INSERT`                 |
+| `subscription` (forced RLS)                                               | `SELECT`                 |
+| `audit_log`, `strata_outbox_event`, `strata_outbox_delivery` (forced RLS) | `SELECT, INSERT`         |
 
 The listed tables and `api_tokens`, `auth_one_time_tokens`, `auth_passkeys`,
 `auth_passkey_challenges`, `sessions`, `users` and `workspace_memberships` are

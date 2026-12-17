@@ -19,9 +19,11 @@ import {
 
 const repoRoot = join(import.meta.dir, '..');
 
-function stripeSignature(rawBody: string, secret: string): string {
-	const timestamp = Math.floor(Date.now() / 1000).toString();
-
+function stripeSignature(
+	rawBody: string,
+	secret: string,
+	timestamp = Math.floor(Date.now() / 1000).toString(),
+): string {
 	const signature = createHmac('sha256', secret)
 		.update(`${timestamp}.${rawBody}`, 'utf8')
 		.digest('hex');
@@ -124,6 +126,21 @@ async function main(): Promise<void> {
 		await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		await runChild(['bun', 'install'], app, children);
+
+		// The first apply of this event type fails, so the smoke can show the record rolls back.
+		const applyHook = join(app, 'src/billing/applyStripeWebhook.ts');
+
+		await writeFile(
+			applyHook,
+			(await readFile(applyHook, 'utf8')).replace(
+				'async function applyStripeWebhook(_event: StripeWebhookEvent, _ports: BusinessRequestPorts): Promise<void> {\n  return;',
+				'let smokeFailures = 0;\n\nasync function applyStripeWebhook(_event: StripeWebhookEvent, _ports: BusinessRequestPorts): Promise<void> {\n  if (_event.type === "smoke.fail_once" && smokeFailures++ === 0) {\n    throw new Error("smoke apply failure");\n  }\n\n  return;',
+			),
+		);
+		assert(
+			(await readFile(applyHook, 'utf8')).includes('smoke.fail_once'),
+			'applyStripeWebhook template changed; update the smoke override',
+		);
 
 		// A throwaway PostgreSQL database; the smoke migrates and serves through one URL.
 		database = await createIsolatedPostgres('integrations_smoke');
@@ -321,9 +338,71 @@ async function main(): Promise<void> {
 			);
 		}
 
-		const stripeJson = (await stripe.json()) as { received?: boolean };
+		const stripeJson = (await stripe.json()) as { received?: boolean; duplicate?: boolean };
 
 		assert(stripeJson.received === true, 'stripe webhook body missing received:true');
+		assert(stripeJson.duplicate === false, 'first stripe delivery must be applied');
+
+		const postStripe = (body: string, signature: string) =>
+			fetch(`${origin}/billing/webhooks/stripe`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', 'stripe-signature': signature },
+				body,
+			});
+
+		// A replay inside the tolerance (fresh signature, same event id) is acknowledged only.
+		const replay = await postStripe(rawBody, stripeSignature(rawBody, stripeWebhookSecret));
+
+		assert(replay.status === 200, `stripe replay status ${replay.status}`);
+		assert(
+			((await replay.json()) as { duplicate?: boolean }).duplicate === true,
+			'stripe replay must be reported as a duplicate',
+		);
+
+		// A failed apply rolls its record back, so the retry applies the event.
+		const failing = JSON.stringify({ id: 'evt_smoke_fail', type: 'smoke.fail_once' });
+
+		const failedFirst = await postStripe(failing, stripeSignature(failing, stripeWebhookSecret));
+
+		assert(failedFirst.status === 500, `failing apply status ${failedFirst.status}`);
+		await failedFirst.body?.cancel();
+		for (const expected of [false, true]) {
+			const retried = await postStripe(failing, stripeSignature(failing, stripeWebhookSecret));
+
+			assert(retried.status === 200, `stripe retry status ${retried.status}`);
+			assert(
+				((await retried.json()) as { duplicate?: boolean }).duplicate === expected,
+				`stripe retry duplicate flag must be ${expected}`,
+			);
+		}
+
+		for (const body of ['null', '[]', '"evt"', '{"type":"no.id"}', '{"id":"evt_x","type":7}']) {
+			const rejected = await postStripe(body, stripeSignature(body, stripeWebhookSecret));
+
+			assert(rejected.status === 400, `signed ${body} status ${rejected.status}`);
+			assert(
+				((await rejected.json()) as { error?: string }).error === 'Invalid Stripe event.',
+				`signed ${body} error contract`,
+			);
+		}
+
+		const now = Math.floor(Date.now() / 1000);
+
+		for (const [timestamp, error] of [
+			[String(now + 3600), 'Stripe signature timestamp is in the future.'],
+			[`${now}abc`, 'Invalid Stripe signature timestamp.'],
+		] as const) {
+			const rejected = await postStripe(
+				rawBody,
+				stripeSignature(rawBody, stripeWebhookSecret, timestamp),
+			);
+
+			assert(rejected.status === 401, `stripe t=${timestamp} status ${rejected.status}`);
+			assert(
+				((await rejected.json()) as { error?: string }).error === error,
+				`stripe t=${timestamp} error contract`,
+			);
+		}
 	} catch (error) {
 		failed = true;
 		primary = error;

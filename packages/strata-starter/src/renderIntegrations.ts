@@ -159,29 +159,87 @@ function sqlParams(count: number): string {
 function renderDispatchOutboundWebhookJob(): string {
 	const values = sqlParams(6);
 
-	return `import { Job, type JobContext } from "@getstrata/core/queue";
+	return `import { createHash } from "node:crypto";
+import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+import { Job, type JobContext } from "@getstrata/core/queue";
 import { safeFetch } from "@getstrata/core/security/safeFetch";
-import { signWebhookBody } from "@getstrata/core/security/webhookSignature";
+import { webhookSignatureHeaderValue } from "@getstrata/core/security/webhookSignature";
 
+/**
+ * The queued message names the subscription. The worker loads its URL and secret when the
+ * attempt runs, so neither is copied into queue storage or failed_job rows.
+ */
 interface DispatchOutboundWebhookPayload {
   webhookId: number;
   event: string;
-  url: string;
-  secret: string;
   body: string;
+  /** One id per delivery, kept across retries so receivers can deduplicate. */
+  deliveryId: string;
   allowPrivate: boolean;
   signatureHeader: string;
+}
+
+type WebhookDatabase = DatabaseSession | TransactionSession;
+
+type WebhookSession = <T>(work: (database: WebhookDatabase) => Promise<T>) => Promise<T>;
+
+type QueuedPayload = Readonly<Partial<Record<keyof DispatchOutboundWebhookPayload, unknown>>>;
+
+function readPayload(payload: QueuedPayload, jobId: string): DispatchOutboundWebhookPayload {
+  const { webhookId, event, body, deliveryId, allowPrivate, signatureHeader } = payload;
+
+  if (
+    typeof webhookId !== "number" || !Number.isSafeInteger(webhookId) || webhookId <= 0 ||
+    typeof event !== "string" || !event ||
+    typeof body !== "string" ||
+    (deliveryId !== undefined && typeof deliveryId !== "string") ||
+    typeof signatureHeader !== "string" || !signatureHeader
+  ) {
+    throw new TypeError("Invalid webhook.dispatch payload.");
+  }
+
+  return {
+    webhookId,
+    event,
+    body,
+    // Messages queued before delivery ids existed (they also carried url and secret, which are
+    // ignored) get an id derived from the queue job id, which every retry of that job shares.
+    deliveryId: deliveryId ?? \`legacy-\${createHash("sha256").update(jobId).digest("hex").slice(0, 32)}\`,
+    allowPrivate: allowPrivate === true,
+    signatureHeader,
+  };
+}
+
+function webhookSession(context: JobContext | undefined): WebhookSession {
+  if (context?.withTenantDatabase) {
+    const tenantDatabase = context.withTenantDatabase;
+
+    return (work) => tenantDatabase(work);
+  }
+
+  const database = context?.database;
+
+  if (!database) {
+    throw new Error("Webhook delivery requires an owned queue invocation.");
+  }
+
+  return (work) => work(database);
 }
 
 class DispatchOutboundWebhookJob extends Job<DispatchOutboundWebhookPayload> {
   static override readonly jobName = "webhook.dispatch";
 
-  override async handle(payload: DispatchOutboundWebhookPayload, context?: JobContext): Promise<void> {
-    if (!context?.database) {
-      throw new Error("Webhook delivery requires an owned queue invocation.");
-    }
+  override async handle(queued: DispatchOutboundWebhookPayload, context?: JobContext): Promise<void> {
+    const session = webhookSession(context);
 
-    const allowPrivate = payload.allowPrivate === true;
+    const payload = readPayload(queued, context?.jobId ?? "");
+
+    const [hook] = await session((database) =>
+      database.execute<{ url: string; secret: string; active: number | boolean }>({
+        text: "SELECT url, secret, active FROM webhooks WHERE id = $1",
+        params: [payload.webhookId],
+      }),
+    );
 
     let responseStatus: number | null = null;
 
@@ -189,41 +247,58 @@ class DispatchOutboundWebhookJob extends Job<DispatchOutboundWebhookPayload> {
 
     let failure: Error | undefined;
 
-    try {
-      const response = await safeFetch(
-        payload.url,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            [payload.signatureHeader]: signWebhookBody(payload.secret, payload.body),
+    if (!hook?.active) {
+      // A removed or deactivated subscription receives nothing; the attempt is recorded once.
+      error = "Webhook subscription is inactive or was removed.";
+    } else {
+      try {
+        const response = await safeFetch(
+          hook.url,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              [payload.signatureHeader]: webhookSignatureHeaderValue({
+                secret: hook.secret,
+                body: payload.body,
+                id: payload.deliveryId,
+                timestamp: Math.floor(Date.now() / 1000),
+              }),
+            },
+            body: payload.body,
+            signal: context?.signal,
           },
-          body: payload.body,
-          signal: context.signal,
-        },
-        { timeoutMs: 10_000, maxRedirects: 0, allowPrivate, allowHttp: allowPrivate },
-      );
+          {
+            timeoutMs: 10_000,
+            maxRedirects: 0,
+            allowPrivate: payload.allowPrivate,
+            allowHttp: payload.allowPrivate,
+          },
+        );
 
-      responseStatus = response.status;
+        responseStatus = response.status;
 
-      if (!response.ok) {
-        error = \`HTTP \${response.status}\`;
-        failure = new Error(error);
+        if (!response.ok) {
+          error = \`HTTP \${response.status}\`;
+          failure = new Error(error);
+        }
+
+        // Only the status is needed. Explicit cancellation releases safeFetch's
+        // transport/body deadline even when the receiver sends an unread body.
+        await response.body?.cancel();
+      } catch (caught) {
+        error = caught instanceof Error ? caught.message : "webhook dispatch failed";
+        failure = caught instanceof Error ? caught : new Error(error, { cause: caught });
       }
-
-      // Only the status is needed. Explicit cancellation releases safeFetch's
-      // transport/body deadline even when the receiver sends an unread body.
-      await response.body?.cancel();
-    } catch (caught) {
-      error = caught instanceof Error ? caught.message : "webhook dispatch failed";
-      failure = caught instanceof Error ? caught : new Error(error, { cause: caught });
     }
 
     try {
-      await context.database.execute({
-        text: "INSERT INTO webhook_deliveries (webhook_id, event, payload, response_status, attempt, error) VALUES (${values})",
-        params: [payload.webhookId, payload.event, payload.body, responseStatus, context.attempt ?? 1, error],
-      });
+      await session((database) =>
+        database.execute({
+          text: "INSERT INTO webhook_deliveries (webhook_id, event, payload, response_status, attempt, error) VALUES (${values})",
+          params: [payload.webhookId, payload.event, payload.body, responseStatus, context?.attempt ?? 1, error],
+        }),
+      );
     } catch (recordingFailure) {
       if (failure) {
         throw new AggregateError([failure, recordingFailure], \`Webhook delivery failed: \${failure.message}; recording also failed.\`, { cause: failure });
@@ -246,7 +321,9 @@ export type { DispatchOutboundWebhookPayload };
 }
 
 function renderDispatchWebhook(): string {
-	return `import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+	return `import type { ModuleRouteContext } from "@getstrata/bootstrap/contracts";
+import { APPLICATION_QUEUE, APPLICATION_WEBHOOKS } from "@getstrata/bootstrap/application";
+import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import type { QueueDispatcher } from "@getstrata/core/queue";
 import DispatchOutboundWebhookJob from "../jobs/dispatchOutboundWebhookJob.ts";
 
@@ -256,7 +333,25 @@ interface WebhookPorts {
   options: Readonly<{ allowPrivate: boolean; signatureHeader: string }>;
 }
 
-/** Call after commit; choose a public payload explicitly, excluding account credentials. */
+/**
+ * Resolves the queue and webhook options once, when a route factory runs:
+ *
+ *   const webhooks = webhookDispatchPorts(context);
+ *   // in a handler, after the domain write commits:
+ *   await dispatchWebhook({ ...webhooks, database: ports.database }, "order.created", { id });
+ */
+export function webhookDispatchPorts({ dependencies }: Pick<ModuleRouteContext, "dependencies">): Omit<WebhookPorts, "database"> {
+  return Object.freeze({
+    queue: dependencies.container.resolve(APPLICATION_QUEUE),
+    options: dependencies.container.resolve(APPLICATION_WEBHOOKS),
+  });
+}
+
+/**
+ * Call after commit; choose a public payload explicitly, excluding account credentials.
+ * Each matching subscription gets one queued delivery that carries only its id: the worker
+ * reads the URL and signing secret when it sends.
+ */
 export async function dispatchWebhook({ database, queue, options }: WebhookPorts, event: string, data: unknown): Promise<void> {
   if (!event.trim()) {
     throw new Error("A webhook event name is required.");
@@ -266,11 +361,9 @@ export async function dispatchWebhook({ database, queue, options }: WebhookPorts
 
   const hooks = await database.execute<{
     id: number;
-    url: string;
-    secret: string;
     active: number | boolean;
     events: string;
-  }>({ text: "SELECT id, url, secret, active, events FROM webhooks", params: [] });
+  }>({ text: "SELECT id, active, events FROM webhooks", params: [] });
 
   for (const hook of hooks) {
     if (!hook.active || (hook.events !== "*" && hook.events !== event)) {
@@ -280,9 +373,8 @@ export async function dispatchWebhook({ database, queue, options }: WebhookPorts
     await queue.dispatch(new DispatchOutboundWebhookJob(), {
       webhookId: hook.id,
       event,
-      url: hook.url,
-      secret: hook.secret,
       body,
+      deliveryId: crypto.randomUUID(),
       allowPrivate: options.allowPrivate,
       signatureHeader: options.signatureHeader,
     });
@@ -295,22 +387,38 @@ function renderApplyStripeWebhook(): string {
 	return `import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
 
 interface StripeWebhookEvent {
-  id?: string;
-  type?: string;
+  id: string;
+  type: string;
   data?: { object?: Record<string, unknown> };
 }
 
+/** A signed body is applied only when it is an event object with a string id and type. */
+function isStripeWebhookEvent(value: unknown): value is StripeWebhookEvent {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+
+  const { id, type, data } = value as Record<string, unknown>;
+
+  return (
+    typeof id === "string" && id.length > 0 && id.length <= 255 &&
+    typeof type === "string" && type.length > 0 && type.length <= 255 &&
+    (data === undefined || (typeof data === "object" && data !== null && !Array.isArray(data)))
+  );
+}
+
 /**
- * Called after the Stripe signature verifies. The default does nothing.
- * Plan and tenant updates belong here. Use the explicit ports to establish a
- * database policy from verified account data before writing tenant tables.
+ * Called once per Stripe event id, after the signature verifies, inside the transaction that
+ * records the id in stripe_webhook_event. Throw to roll both back so Stripe retries. The
+ * default does nothing. Plan and tenant updates belong here. Use the explicit ports to
+ * establish a database policy from verified account data before writing tenant tables.
  */
 async function applyStripeWebhook(_event: StripeWebhookEvent, _ports: BusinessRequestPorts): Promise<void> {
   return;
 }
 
 export type { StripeWebhookEvent };
-export { applyStripeWebhook };
+export { applyStripeWebhook, isStripeWebhookEvent };
 `;
 }
 
@@ -338,7 +446,7 @@ function renderBillingParts(plan: StarterFeaturePlan, actions?: ControllerAction
 	const support = `import type { AppModule, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import { jsonResponse } from "@getstrata/core/http/response";
 import { verifyStripeWebhookSignature } from "@getstrata/core/security/stripeWebhook";
-import { applyStripeWebhook } from "../../billing/applyStripeWebhook.ts";
+import { applyStripeWebhook, isStripeWebhookEvent } from "../../billing/applyStripeWebhook.ts";
 import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata/bootstrap/application";
 
 `;
@@ -375,16 +483,39 @@ import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata
           const rawBody = await request.text();
 
           verifyStripeWebhookSignature(rawBody, request.headers.get("stripe-signature"), secret);
-          let event: { id?: string; type?: string; data?: { object?: Record<string, unknown> } };
+          let parsed: unknown;
 
           try {
-            event = JSON.parse(rawBody) as typeof event;
+            parsed = JSON.parse(rawBody);
           } catch {
             return jsonResponse({ error: "Invalid JSON." }, { status: 400 });
           }
-          await applyStripeWebhook(event, ports);
 
-          return jsonResponse({ received: true, id: event.id ?? null, type: event.type ?? null });
+          if (!isStripeWebhookEvent(parsed)) {
+            return jsonResponse({ error: "Invalid Stripe event." }, { status: 400 });
+          }
+
+          const event = parsed;
+
+          // Recording the event id and applying it commit together: a replay finds the id and is
+          // acknowledged without applying again, and a failed apply leaves no record, so Stripe's
+          // retry applies it.
+          const applied = await ports.database.transaction(async (database) => {
+            const recorded = await database.execute<{ recorded: number }>({
+              text: "INSERT INTO stripe_webhook_event (id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
+              params: [event.id, event.type],
+            });
+
+            if (recorded.length === 0) {
+              return false;
+            }
+
+            await applyStripeWebhook(event, { ...ports, database });
+
+            return true;
+          });
+
+          return jsonResponse({ received: true, duplicate: !applied, id: event.id, type: event.type });
         }`,
 				)}, { identity: true, csrf: "exempt" }),
       },

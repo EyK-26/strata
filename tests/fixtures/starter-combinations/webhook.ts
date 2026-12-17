@@ -7,6 +7,7 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
+import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
 import { RedisClient } from 'bun';
 
 const {
@@ -16,6 +17,7 @@ const {
 const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 const { default: Dispatch } = await import(resolve('src/jobs/dispatchOutboundWebhookJob.ts'));
+const { dispatchWebhook } = await import(resolve('src/webhooks/dispatchWebhook.ts'));
 type Hook = { id: number; url: string; secret: string; events: string; active: boolean | number };
 type Delivery = {
 	id: number;
@@ -82,14 +84,22 @@ try {
 	const webhookOptions = (await app.application.run((scope: CommandScope) =>
 		scope.resolve(STARTER_WEBHOOK_OPTIONS_TOKEN),
 	)) as Readonly<{ allowPrivate: boolean; signatureHeader: string }>;
-	const received: Array<{ path: string; event: string }> = [];
+	const secret = 'owned-fixture-secret';
+	const received: Array<{ path: string; event: string; deliveryId: string }> = [];
 	const ownedReceiver = Bun.serve({
 		hostname: '127.0.0.1',
 		port: 0,
 		async fetch(request) {
 			const path = new URL(request.url).pathname;
-			const body = (await request.json()) as { event: string };
-			received.push({ path, event: body.event });
+			const raw = await request.text();
+			// Every delivery must verify with the subscription secret; the id names the delivery.
+			const { id } = verifyWebhookSignature(
+				raw,
+				request.headers.get(webhookOptions.signatureHeader),
+				secret,
+			);
+			const { event } = JSON.parse(raw) as { event: string };
+			received.push({ path, event, deliveryId: id });
 			const count = received.filter((row) => row.path === path).length;
 			return new Response('owned response body', {
 				status:
@@ -106,57 +116,46 @@ try {
 				/* Bounded processing through the real worker. */
 			}
 	}
-	async function dispatch(event: string, url: string, corruptId = false) {
-		const hook = await run((database) =>
-			database.repository(hooksDefinition).create({
-				url,
-				secret: 'owned-fixture-secret',
-				events: '*',
-				active: false,
-			}),
+	async function subscribe(url: string, events: string, active = true) {
+		return run((database) =>
+			database.repository(hooksDefinition).create({ url, secret, events, active }),
 		);
-		const payload = {
-			webhookId: hook.id,
-			event,
-			url,
-			secret: hook.secret,
-			body: JSON.stringify({ event }),
-			allowPrivate: webhookOptions.allowPrivate,
-			signatureHeader: webhookOptions.signatureHeader,
-		};
-		if (corruptId) Reflect.set(payload, 'webhookId', null); // Native NOT NULL sink fault; no wider database grants.
-		await queue.dispatch(new Dispatch(), payload);
-		await drain();
 	}
+	async function dispatch(event: string, url: string) {
+		// Each probe event has its own subscription, kept out of the model and route dispatches.
+		const hook = await subscribe(url, event);
+		await run((database) =>
+			dispatchWebhook({ database, queue, options: webhookOptions }, event, { probe: event }),
+		);
+		await drain();
+		return hook;
+	}
+	const deliveriesFor = (event: string) =>
+		run((database) =>
+			database
+				.repository(deliveriesDefinition)
+				.query()
+				.where({ event })
+				.orderBy({ id: 'ASC' })
+				.get(),
+		);
 	await dispatch('transient', `${ownedReceiver.url}transient`);
-	const recovered = await run((database) =>
-		database
-			.repository(deliveriesDefinition)
-			.query()
-			.where({ event: 'transient' })
-			.orderBy({ id: 'ASC' })
-			.get(),
-	);
 	assert.deepEqual(
-		recovered.map((row) => [row.attempt, row.response_status]),
+		(await deliveriesFor('transient')).map((row) => [row.attempt, row.response_status]),
 		[
 			[1, 503],
 			[2, 200],
 		],
 	);
+	const transientIds = received
+		.filter((row) => row.path === '/transient')
+		.map((row) => row.deliveryId);
+	assert.equal(transientIds.length, 2);
+	assert.equal(new Set(transientIds).size, 1, 'Every retry of one delivery carries its id');
 	assert.equal((await failed.listRecent()).length, 0);
 	await dispatch('permanent', `${ownedReceiver.url}permanent`);
 	assert.deepEqual(
-		(
-			await run((database) =>
-				database
-					.repository(deliveriesDefinition)
-					.query()
-					.where({ event: 'permanent' })
-					.orderBy({ id: 'ASC' })
-					.get(),
-			)
-		).map((row) => row.attempt),
+		(await deliveriesFor('permanent')).map((row) => row.attempt),
 		[1, 2, 3],
 	);
 	assert.equal((await failed.listRecent()).length, 1);
@@ -165,7 +164,8 @@ try {
 	closed.stop(true);
 	await dispatch('transport', unavailable);
 	assert.equal((await failed.listRecent()).length, 2);
-	await dispatch('recording', `${ownedReceiver.url}recording`, true);
+	// The fixture's trigger rejects this event's delivery row after the delivery is attempted.
+	await dispatch('recording', `${ownedReceiver.url}recording`);
 	assert.equal((await failed.listRecent()).length, 3);
 	const terminalRows = await failed.listRecent();
 	assert.ok(
@@ -178,20 +178,61 @@ try {
 		terminalRows.find((row) => row.payload.event === 'recording')?.exception.includes('HTTP 503'),
 		'Recording faults must retain the original delivery failure',
 	);
+	for (const row of terminalRows) {
+		assert.deepEqual(Object.keys(row.payload).sort(), [
+			'allowPrivate',
+			'body',
+			'deliveryId',
+			'event',
+			'signatureHeader',
+			'webhookId',
+		]);
+		assert.ok(!JSON.stringify(row.payload).includes(secret), 'failed_job must not hold the secret');
+	}
+	// A subscription removed before its job runs receives nothing and is not retried.
+	const removed = await subscribe(`${ownedReceiver.url}removed`, 'removed');
+	await run((database) => database.repository(hooksDefinition).deleteById(removed.id));
+	await queue.dispatch(new Dispatch(), {
+		webhookId: removed.id,
+		event: 'removed',
+		body: '{}',
+		deliveryId: crypto.randomUUID(),
+		allowPrivate: webhookOptions.allowPrivate,
+		signatureHeader: webhookOptions.signatureHeader,
+	});
+	await drain();
+	assert.deepEqual(
+		(await deliveriesFor('removed')).map((row) => [row.attempt, row.response_status, row.error]),
+		[[1, null, 'Webhook subscription is inactive or was removed.']],
+	);
+	assert.equal(received.filter((row) => row.path === '/removed').length, 0);
+	assert.equal((await failed.listRecent()).length, 3);
+	// A message queued by 7.0 carried url and secret. Both are ignored: the stored subscription
+	// decides where the delivery goes and which secret signs it.
+	const legacyHook = await subscribe(`${ownedReceiver.url}legacy`, 'legacy');
+	await queue.dispatch(new Dispatch(), {
+		webhookId: legacyHook.id,
+		event: 'legacy',
+		url: `${ownedReceiver.url}legacy-payload-url`,
+		secret: 'legacy-payload-secret',
+		body: JSON.stringify({ event: 'legacy' }),
+		allowPrivate: webhookOptions.allowPrivate,
+		signatureHeader: webhookOptions.signatureHeader,
+	} as never);
+	await drain();
+	const legacy = received.filter((row) => row.event === 'legacy');
+	assert.deepEqual(
+		legacy.map((row) => row.path),
+		['/legacy'],
+	);
+	assert.match(legacy[0]?.deliveryId ?? '', /^legacy-[0-9a-f]{32}$/);
 	for (const [name, events, active] of [
 		['wildcard', '*', true],
 		['matching', 'notes.created', true],
 		['different', 'orders.paid', true],
 		['inactive', '*', false],
 	] as const)
-		await run((database) =>
-			database.repository(hooksDefinition).create({
-				url: `${ownedReceiver.url}${name}`,
-				secret: 'owned-fixture-secret',
-				events,
-				active,
-			}),
-		);
+		await subscribe(`${ownedReceiver.url}${name}`, events, active);
 	await run((database) => database.model(Note).create({ body: 'committed note' }));
 	await drain();
 	assert.deepEqual(
@@ -201,6 +242,23 @@ try {
 			.sort(),
 		['/matching', '/wildcard'],
 	);
+	// The generated README's route example: queue and options resolved at route composition.
+	const orderRoute = Object.entries(app.routes).find(([path]) =>
+		path.endsWith('/qualification/orders'),
+	);
+	assert.ok(orderRoute, `Route example missing from ${Object.keys(app.routes).join(', ')}`);
+	const ordered = await orderRoute[1].POST(
+		new Request(`http://localhost${orderRoute[0]}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ id: 42 }),
+		}),
+	);
+	assert.equal(ordered.status, 201, await ordered.clone().text());
+	await drain();
+	const paid = received.filter((row) => row.event === 'orders.paid');
+	assert.deepEqual(paid.map((row) => row.path).sort(), ['/different', '/wildcard']);
+	assert.equal(new Set(paid.map((row) => row.deliveryId)).size, 2, 'One id per delivery');
 	const before = received.length;
 	await assert.rejects(
 		run((database) =>
@@ -215,6 +273,8 @@ try {
 	console.log(
 		JSON.stringify({
 			consumer: 'webhook-delivery-selection-and-recovery',
+			signedDeliveries: received.length,
+			routeComposition: 'dispatched',
 			queue: process.env.QUEUE_DRIVER,
 			transientAttempts: 2,
 			terminalAttempts: 3,
