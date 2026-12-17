@@ -622,7 +622,7 @@ test('every repository and model write rejects undeclared keys before SQL', () =
 
 		// Set-based updates still refuse to rewrite the primary key.
 		await expect(
-			database.repository(rows).updateWhere({ id: 40 }, { where: { id: 2 } }),
+			database.repository(rows).updateWhere({ id: 40 } as never, { where: { id: 2 } }),
 		).rejects.toThrow('Conditional updates require declared non-primary-key columns.');
 
 		const models = database.model(openEntries);
