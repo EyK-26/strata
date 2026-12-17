@@ -20,9 +20,10 @@ function positiveIntQueryParam(params: URLSearchParams, name: string, fallback: 
 		return fallback;
 	}
 
-	const parsed = Number.parseInt(value, 10);
+	// Digits only: parseInt would read `1e3` as 1 and `12abc` as 12.
+	const parsed = /^\d+$/.test(value) ? Number(value) : Number.NaN;
 
-	if (!Number.isInteger(parsed) || parsed <= 0) {
+	if (!Number.isSafeInteger(parsed) || parsed <= 0) {
 		throw new BadRequestError(`Invalid query parameter "${name}". Expected a positive integer.`);
 	}
 
@@ -40,6 +41,11 @@ function parsePaginationQuery(request?: Request): PaginationQuery {
 		throw new BadRequestError(
 			`Invalid query parameter "per_page". Maximum allowed value is ${MAX_PER_PAGE}.`,
 		);
+	}
+
+	// The repository computes this offset; refuse a page it cannot reach with a 400, not a 500.
+	if (!Number.isSafeInteger((page - 1) * perPage)) {
+		throw new BadRequestError('Invalid query parameter "page". The page is out of range.');
 	}
 
 	return { page, perPage };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { BadRequestError } from '@getstrata/core/errors/http';
 import {
 	buildPaginationMeta,
 	paginatedResponse,
@@ -23,6 +24,47 @@ describe('parsePaginationQuery', () => {
 		expect(() => parsePaginationQuery(request)).toThrow(
 			'Invalid query parameter "page". Expected a positive integer.',
 		);
+	});
+
+	test.each([
+		['page', '1e3'],
+		['page', '12abc'],
+		['page', '-1'],
+		['page', '+2'],
+		['page', '2.0'],
+		['page', ' 2'],
+		['page', '0x10'],
+		['page', '99999999999999999999'],
+		['per_page', '15abc'],
+		['per_page', '1e1'],
+	])('rejects %s=%p with a 400 instead of reading a prefix', (name, value) => {
+		const request = new Request(
+			`http://example.test/organizations?${name}=${encodeURIComponent(value)}`,
+		);
+
+		expect(() => parsePaginationQuery(request)).toThrow(
+			new BadRequestError(`Invalid query parameter "${name}". Expected a positive integer.`),
+		);
+	});
+
+	test('rejects a page whose offset the repository cannot compute with a 400', () => {
+		const largest = new Request(
+			`http://example.test/organizations?page=${Number.MAX_SAFE_INTEGER}&per_page=1`,
+		);
+
+		expect(parsePaginationQuery(largest)).toEqual({ page: Number.MAX_SAFE_INTEGER, perPage: 1 });
+
+		for (const query of [`page=${Number.MAX_SAFE_INTEGER}`, `page=${2 ** 50}&per_page=100`]) {
+			expect(() =>
+				parsePaginationQuery(new Request(`http://example.test/organizations?${query}`)),
+			).toThrow(new BadRequestError('Invalid query parameter "page". The page is out of range.'));
+		}
+	});
+
+	test('accepts digits with leading zeros', () => {
+		const request = new Request('http://example.test/organizations?page=007&per_page=010');
+
+		expect(parsePaginationQuery(request)).toEqual({ page: 7, perPage: 10 });
 	});
 
 	test('rejects per_page above the configured maximum', () => {
