@@ -5,6 +5,7 @@ import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { buildInClause } from '../queryMembership.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { assertExactParameter } from '../querySql.ts';
 import type { BelongsToManyRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
@@ -37,6 +38,15 @@ function pivotIdKey(id: unknown): unknown {
 	}
 
 	return typeof id === 'number' || typeof id === 'bigint' ? String(id) : id;
+}
+
+/** Pivot keys bind directly, so they meet the same exactness rule as query parameters. */
+function exactPivotIds(ids: readonly unknown[]): readonly unknown[] {
+	for (const id of ids) {
+		assertExactParameter(id, 'Pivot key');
+	}
+
+	return ids;
 }
 
 function hasRepeatedId(ids: readonly unknown[]): boolean {
@@ -301,7 +311,7 @@ class BelongsToManyRelationQuery<
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
-				const list = Array.isArray(_input.ids) ? _input.ids : [_input.ids];
+				const list = exactPivotIds(Array.isArray(_input.ids) ? _input.ids : [_input.ids]);
 
 				if (list.length === 0) {
 					return;
@@ -319,7 +329,7 @@ class BelongsToManyRelationQuery<
 				plan.requireParentKey();
 				const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
 
-				const list = Array.isArray(_input.ids) ? _input.ids : [_input.ids];
+				const list = exactPivotIds(Array.isArray(_input.ids) ? _input.ids : [_input.ids]);
 
 				if (list.length === 0) {
 					return;
@@ -389,7 +399,7 @@ class BelongsToManyRelationQuery<
 					return;
 				}
 
-				const list = Array.isArray(_input.ids) ? _input.ids : [_input.ids];
+				const list = exactPivotIds(Array.isArray(_input.ids) ? _input.ids : [_input.ids]);
 
 				if (list.length === 0) {
 					return;
@@ -432,6 +442,10 @@ class BelongsToManyRelationQuery<
 				: '';
 
 		const extraValues = extraKeys.map((key) => this.pivotValues[key]);
+
+		for (const value of extraValues) {
+			assertExactParameter(value, 'Pivot value');
+		}
 
 		const width = 2 + extraKeys.length;
 
@@ -502,6 +516,7 @@ class BelongsToManyRelationQuery<
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
+				exactPivotIds(_input.ids);
 				await plan.atomically(async (connection) => {
 					const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
 

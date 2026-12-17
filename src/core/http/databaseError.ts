@@ -55,6 +55,7 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 					'DATABASE_RELATED_RECORD_CONSTRAINT',
 					'DATABASE_NOT_NULL_CONSTRAINT',
 					'DATABASE_CHECK_CONSTRAINT',
+					'DATABASE_INVALID_CHARACTER',
 				].includes(direct.code)
 			) {
 				failure = direct;
@@ -70,6 +71,7 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 			return preserveCause(new UnprocessableEntityError(failure.message), error);
 		case 'DATABASE_NOT_NULL_CONSTRAINT':
 		case 'DATABASE_CHECK_CONSTRAINT':
+		case 'DATABASE_INVALID_CHARACTER':
 			return preserveCause(new BadRequestError(failure.message), error);
 		default:
 			return preserveCause(new InternalServerError(failure.message), error);

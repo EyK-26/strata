@@ -109,6 +109,27 @@ describe('mapDatabaseHttpError', () => {
 		expect(error.message).toContain('database constraint');
 	});
 
+	test('maps a character the encoding cannot store (22021, such as U+0000) to a bad request', () => {
+		const direct = mapDatabaseHttpError({
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '22021',
+			message: 'invalid byte sequence for encoding "UTF8": 0x00',
+		});
+
+		expect(direct).toBeInstanceOf(BadRequestError);
+		expect(direct.message).toBe('Value contains a character the database cannot store.');
+		expect(direct.message).not.toContain('0x00');
+
+		const inTransaction = mapDatabaseHttpError(
+			new PersistenceError('DATABASE_TRANSACTION_FAILED', {
+				data: 'rolled-back',
+				cause: { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '22021' },
+			}),
+		);
+
+		expect(inTransaction).toBeInstanceOf(BadRequestError);
+	});
+
 	test('maps unknown postgres sql states with fallback metadata', () => {
 		const error = mapDatabaseHttpError({
 			code: 'ERR_POSTGRES_SERVER_ERROR',

@@ -1,0 +1,177 @@
+import { describe, expect, test } from 'bun:test';
+
+import { buildOrderByClause } from '../../src/core/database/queryClauses';
+import { pushParam } from '../../src/core/database/querySql';
+import {
+	buildAdvancedWhereClause,
+	buildWhereClause,
+	remapExistsSql,
+} from '../../src/core/database/queryWhere';
+import { dialectFor } from '../../src/core/database/sqlDialects';
+
+const dialect = dialectFor('pgsql');
+
+describe('ordering directions', () => {
+	test.each(['asc', 'ASC', 'Asc', 'desc', 'DESC', 'dEsC'])('accepts %p', (direction) => {
+		expect(buildOrderByClause(dialect, 'task', [{ column: 'id', direction } as never])).toBe(
+			` ORDER BY "task"."id" ${direction.toUpperCase()}`,
+		);
+	});
+
+	test.each(['descending', 'DESC ', ' asc', 'desc; drop table tasks', '', 'up', 1, null])(
+		'refuses %p instead of ordering ascending',
+		(direction) => {
+			expect(() =>
+				buildOrderByClause(dialect, 'task', [{ column: 'id', direction } as never]),
+			).toThrow(new TypeError('Invalid ordering direction: expected asc or desc.'));
+			expect(() => buildOrderByClause(dialect, 'task', { id: direction } as never)).toThrow(
+				TypeError,
+			);
+		},
+	);
+
+	test('an omitted direction still orders ascending', () => {
+		expect(buildOrderByClause(dialect, 'task', [{ column: 'id' } as never])).toBe(
+			' ORDER BY "task"."id" ASC',
+		);
+	});
+});
+
+describe('null membership follows the scalar null rule', () => {
+	test.each([
+		[{ in: [1, null] }, '("t"."c" IN ($1) OR "t"."c" IS NULL)', [1]],
+		[{ in: [null] }, '"t"."c" IS NULL', []],
+		[{ notIn: [1, null] }, '("t"."c" NOT IN ($1) AND "t"."c" IS NOT NULL)', [1]],
+		[{ notIn: [null, null] }, '"t"."c" IS NOT NULL', []],
+		[[2, null], '("t"."c" IN ($1) OR "t"."c" IS NULL)', [2]],
+		[{ in: [1, 2] }, '"t"."c" IN ($1, $2)', [1, 2]],
+		[{ notIn: [1] }, '"t"."c" NOT IN ($1)', [1]],
+	])('%j', (filter, sql, params) => {
+		expect(buildWhereClause(dialect, 't', { c: filter } as never)).toEqual({
+			clause: ` WHERE ${sql}`,
+			params,
+		});
+	});
+
+	test('a large list strips null members from the bound array', () => {
+		const values = [null, ...Array.from({ length: 1000 }, (_, index) => index)];
+
+		const { clause, params } = buildWhereClause(dialect, 't', { c: { notIn: values } } as never);
+
+		expect(clause).toBe(' WHERE ("t"."c" <> ALL($1) AND "t"."c" IS NOT NULL)');
+		expect(String(params[0])).not.toContain('NULL');
+	});
+});
+
+describe('exact operands', () => {
+	test.each([2 ** 53, -(2 ** 53), 2 ** 60, 1e300, Number.NaN, Number.NEGATIVE_INFINITY])(
+		'refuses %p as a filter, a raw subquery parameter and a bound value',
+		(value) => {
+			expect(() => buildWhereClause(dialect, 't', { big: value } as never)).toThrow(
+				`WHERE value for big is not an exact number (${String(value)})`,
+			);
+			expect(() => buildWhereClause(dialect, 't', { big: { gte: value } } as never)).toThrow(
+				'WHERE gte operand for big is not an exact number',
+			);
+			expect(() => buildWhereClause(dialect, 't', { big: { notIn: [value] } } as never)).toThrow(
+				'WHERE notIn values for big is not an exact number',
+			);
+			expect(() =>
+				buildAdvancedWhereClause(dialect, 't', {}, [
+					{ kind: 'and', compareRow: { columns: ['big'], operator: 'gt', values: [value] } },
+				]),
+			).toThrow('Query parameter is not an exact number');
+			expect(() => remapExistsSql('SELECT $1', [value], [])).toThrow(
+				'Raw subquery parameter is not an exact number',
+			);
+			expect(() => pushParam(dialect, [], value)).toThrow('Pass a bigint or a string instead.');
+		},
+	);
+
+	test.each([
+		Number.MAX_SAFE_INTEGER,
+		Number.MIN_SAFE_INTEGER,
+		0,
+		-0,
+		1.5,
+		0.1 + 0.2,
+		1e-300,
+		2n ** 60n,
+		'9007199254740993',
+	])('accepts %p', (value) => {
+		const params: unknown[] = [];
+
+		expect(pushParam(dialect, params, value)).toBe('$1');
+		expect(params).toEqual([value]);
+		expect(buildWhereClause(dialect, 't', { big: value } as never).params).toEqual([value]);
+	});
+
+	test('refuses a NUL character in any bound string', () => {
+		expect(() => buildWhereClause(dialect, 't', { title: { eq: 'a\0' } } as never)).toThrow(
+			new TypeError('WHERE eq operand for title cannot contain a NUL character (U+0000).'),
+		);
+		expect(() => pushParam(dialect, [], '\0')).toThrow(
+			new TypeError('Query parameter cannot contain a NUL character (U+0000).'),
+		);
+	});
+});
+
+describe('raw subquery placeholders', () => {
+	function remap(sql: string, own: readonly unknown[], prior = 2): [string, unknown[]] {
+		const params: unknown[] = Array(prior).fill('prior');
+
+		return [remapExistsSql(sql, own, params), params.slice(prior)];
+	}
+
+	test('renumbers placeholders after the parameters bound before the fragment', () => {
+		expect(remap('SELECT 1 FROM c WHERE c.a = $1 AND c.b = $2', ['x', 'y'])).toEqual([
+			'SELECT 1 FROM c WHERE c.a = $3 AND c.b = $4',
+			['x', 'y'],
+		]);
+		expect(remap('SELECT $1::int+$1', [1], 0)).toEqual(['SELECT $1::int+$1', [1]]);
+	});
+
+	test('copies quoted text, quoted identifiers, dollar quotes and comments unchanged', () => {
+		const text = [
+			"SELECT 1 WHERE c.body = '$1' AND c.note = 'it''s $1'",
+			`AND "col$1" = $1 AND "a""$1" = E'\\'$1' AND e = e'\\\\' || $1`,
+			'AND x = $$ $1 $$ AND y = $tag$ $1 $$ $1 $tag$ AND z = $_t1$ $1 $_t1$',
+			'AND w$1 = 1 -- $1 in a comment',
+			'AND v = /* $1 /* nested $1 */ $1 */ $1',
+		].join('\n');
+
+		const expected = [
+			"SELECT 1 WHERE c.body = '$1' AND c.note = 'it''s $1'",
+			`AND "col$1" = $3 AND "a""$1" = E'\\'$1' AND e = e'\\\\' || $3`,
+			'AND x = $$ $1 $$ AND y = $tag$ $1 $$ $1 $tag$ AND z = $_t1$ $1 $_t1$',
+			'AND w$1 = 1 -- $1 in a comment',
+			'AND v = /* $1 /* nested $1 */ $1 */ $3',
+		].join('\n');
+
+		expect(remap(text, ['body'])).toEqual([expected, ['body']]);
+	});
+
+	test.each(['SELECT $2', 'SELECT $0', 'SELECT $1 + $99999999999999999999'])(
+		'refuses %p, a placeholder outside the fragment parameters, without binding anything',
+		(sql) => {
+			const params: unknown[] = ['prior'];
+
+			expect(() => remapExistsSql(sql, [1], params)).toThrow(RangeError);
+			expect(params).toEqual(['prior']);
+		},
+	);
+
+	test.each(["SELECT '$1", 'SELECT "x', 'SELECT $$ x', 'SELECT /* x', "SELECT E'\\'"])(
+		'refuses unterminated text %p',
+		(sql) => {
+			expect(() => remapExistsSql(sql, [], [])).toThrow(
+				'Raw subquery SQL has an unterminated quoted string',
+			);
+		},
+	);
+
+	test('refuses a fragment that is not an SQL string with a parameter array', () => {
+		expect(() => remapExistsSql(1 as never, [], [])).toThrow(TypeError);
+		expect(() => remapExistsSql('SELECT 1', 'x' as never, [])).toThrow(TypeError);
+	});
+});

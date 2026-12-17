@@ -63,12 +63,47 @@ plans. Each terminal captures its inputs when called.
 Filter operators are `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`,
 `lte`, `isNull`, PostgreSQL `ilike` and `tsMatch` (English
 `plainto_tsquery`). A scalar `null` or `{ eq: null }` means IS NULL;
-`{ ne: null }` means IS NOT NULL. A scalar array is an IN filter.
+`{ ne: null }` means IS NOT NULL. A scalar array is an IN filter. A `null`
+member follows the same rule: `{ in: [1, null] }` matches 1 or IS NULL, and
+`{ notIn: [1, null] }` excludes 1 and NULL (on lists of any length). Without a
+`null` member, `notIn` keeps SQL's rule that a NULL row is never "not in" a
+list, so `{ notIn: [1] }` also excludes NULL rows.
 Values, `eq`/`ne` operands and `in`/`notIn` members must be strings, numbers,
 bigints, booleans, Dates or `null`; `gt`, `gte`, `lt` and `lte` take a string,
 number, bigint or Date, and `ilike` a string. Any other operand (an object, a
 nested array, a function or a symbol) throws `TypeError` before SQL execution,
 on repositories, model queries and relation filters alike.
+
+**Numbers must be exact.** A JavaScript number is sent as a 64-bit integer when it
+is a safe integer and as a double otherwise. An integer beyond
+`Number.MAX_SAFE_INTEGER` (2^53 - 1) is already rounded in JavaScript, and as a
+double it equals every neighbouring `BIGINT`, so `where({ big: 2 ** 60 })` could
+match, update or delete rows it does not name. Filters, row comparisons,
+`whereExists` parameters, written values, increments and pivot keys therefore
+reject such integers, `NaN` and `Infinity` with a `TypeError` before SQL
+execution. Pass a bigint (`2n ** 60n`) or a decimal string (`'1152921504606846976'`)
+instead; PostgreSQL's native driver returns `BIGINT` and `NUMERIC` values as
+text, so read values round-trip as strings. A fractional number is sent as a
+double, and PostgreSQL keeps 15 significant digits when it stores a double in a
+`NUMERIC` column, so write exact decimals (money, for one) as strings.
+
+**Text cannot contain U+0000.** PostgreSQL text rejects the NUL character, so a
+bound string that holds one throws `TypeError` before SQL execution, and the
+`stringRule()` and `readRequiredString` validators answer 422. Raw SQL that
+reaches the server with one fails with `PersistenceError`
+(`code: 'DATABASE_INVALID_CHARACTER'`, SQLSTATE 22021), which HTTP routes
+answer with 400.
+
+**Ordering directions are `asc` or `desc`**, in any letter case. Any other value,
+including surrounding whitespace, throws `TypeError` instead of ordering
+ascending; validate a direction taken from a query string before passing it.
+
+**`whereExists(sql, params)` numbers its own placeholders.** `$1` is the
+fragment's first parameter; the builder renumbers it after the parameters
+bound before the fragment. Placeholders inside quoted strings, quoted
+identifiers, dollar-quoted text and comments are left as written. A
+placeholder outside `1..params.length` throws `RangeError`, and unterminated
+quoting throws `TypeError`. `withSubqueryCount` follows the same rules.
 
 **Operands are not checked against column types.** A table definition lists
 column names only, and typed model fields such as `field.number()` and

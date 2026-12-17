@@ -112,6 +112,11 @@ describe('validateObject', () => {
 		expect(optional()('name', 'value', {})).toBeUndefined();
 
 		expect(stringRule()('name', 42, {})).toBe('"name" must be a string.');
+		// PostgreSQL text cannot store U+0000: a 422 here instead of a 500 from the database.
+		expect(stringRule()('name', 'a\0b', {})).toBe('"name" must not contain a NUL character.');
+		expect(() =>
+			validateObject({ name: 'a\u0000b' }, { name: [required(), stringRule()] }),
+		).toThrow(ValidationError);
 		expect(maxLength(3)('name', 'abcd', {})).toContain('at most 3');
 		expect(positiveIntegerRule()('count', 0, {})).toContain('positive integer');
 		expect(positiveIntegerRule()('count', '', {})).toBeUndefined();

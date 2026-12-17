@@ -303,7 +303,9 @@ Schema details worth deciding before migration:
 - `uuid("id").primary()` uses the PostgreSQL UUID type;
   it does not generate UUIDs. Supply validated strings, for example `crypto.randomUUID()`.
 - `bigId()` generates 64-bit identities; `bigInteger()` is not automatically generated.
-  Match foreign-key widths and handle values above JavaScript's safe-integer range.
+  Match foreign-key widths and handle values above JavaScript's safe-integer range:
+  pass them as bigints or strings, because filters and writes reject a number
+  beyond `Number.MAX_SAFE_INTEGER` (see [exact numbers](ORM-REFERENCE.md#query-builder)).
 - Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
   data must prevent a rollback.

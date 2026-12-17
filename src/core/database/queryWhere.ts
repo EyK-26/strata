@@ -1,6 +1,11 @@
 import { fullTextVector, textSearchQuery } from './fullText.ts';
 import { buildInClause } from './queryMembership.ts';
-import { pushParam, qualifyColumn, resolveQualifiedColumn } from './querySql.ts';
+import {
+	assertExactParameter,
+	pushParam,
+	qualifyColumn,
+	resolveQualifiedColumn,
+} from './querySql.ts';
 import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryFilterValue, QueryOperator, QueryOptions, QueryWhere } from './types.ts';
@@ -63,7 +68,37 @@ function assertScalarOperands(
 		if (!accepts(value)) {
 			throw new TypeError(`WHERE ${label} for ${column} must be ${expected}.`);
 		}
+
+		assertExactParameter(value, `WHERE ${label} for ${column}`);
 	}
+}
+
+/**
+ * Null members follow the scalar null rule: `in` also matches IS NULL and `notIn` also
+ * excludes it, instead of SQL's three-valued `IN (..., NULL)` that never matches a null row.
+ */
+function buildMembershipFilter(
+	dialect: SqlDialect,
+	column: string,
+	values: readonly unknown[],
+	params: unknown[],
+	negated = false,
+): string {
+	const members = values.filter((value) => value !== null);
+
+	if (members.length === values.length) {
+		return buildInClause(dialect, column, values, params, negated);
+	}
+
+	const nullTest = `${column} ${negated ? 'IS NOT NULL' : 'IS NULL'}`;
+
+	if (!members.length) {
+		return nullTest;
+	}
+
+	const membership = buildInClause(dialect, column, members, params, negated);
+
+	return `(${membership} ${negated ? 'AND' : 'OR'} ${nullTest})`;
 }
 
 function assertDefinedFilter(
@@ -183,11 +218,11 @@ function buildOperatorClauses(
 	}
 
 	if (operator.in !== undefined) {
-		clauses.push(buildInClause(dialect, column, operator.in, params));
+		clauses.push(buildMembershipFilter(dialect, column, operator.in, params));
 	}
 
 	if (operator.notIn !== undefined) {
-		clauses.push(buildInClause(dialect, column, operator.notIn, params, true));
+		clauses.push(buildMembershipFilter(dialect, column, operator.notIn, params, true));
 	}
 
 	if (operator.gt !== undefined) {
@@ -242,7 +277,7 @@ function appendWhereParts<TEntity extends object>(
 		const column = resolveQualifiedColumn(dialect, tableName, columnName);
 
 		if (Array.isArray(filterValue)) {
-			clauses.push(buildInClause(dialect, column, filterValue, params));
+			clauses.push(buildMembershipFilter(dialect, column, filterValue, params));
 			continue;
 		}
 
@@ -277,12 +312,135 @@ function buildWhereClause<TEntity extends object>(
 	};
 }
 
+const IDENTIFIER_CHAR = /[A-Za-z0-9_$\u0080-\uffff]/;
+
+const DOLLAR_QUOTE_TAG = /^\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/;
+
+/** Index just past a quoted or commented region that starts at `start`, or -1 for ordinary text. */
+function skipSqlLiteral(sql: string, start: number): number {
+	const char = sql[start];
+
+	const startsWord = start === 0 || !IDENTIFIER_CHAR.test(sql[start - 1] ?? '');
+
+	if (char === "'" || char === '"') {
+		const escaped =
+			char === "'" &&
+			(sql[start - 1] === 'E' || sql[start - 1] === 'e') &&
+			(start === 1 || !IDENTIFIER_CHAR.test(sql[start - 2] ?? ''));
+
+		for (let index = start + 1; index < sql.length; index += 1) {
+			if (escaped && sql[index] === '\\') {
+				index += 1;
+			} else if (sql[index] === char) {
+				if (sql[index + 1] !== char) {
+					return index + 1;
+				}
+
+				index += 1;
+			}
+		}
+
+		return sql.length + 1;
+	}
+
+	if (char === '-' && sql[start + 1] === '-') {
+		const end = sql.indexOf('\n', start);
+
+		return end === -1 ? sql.length : end + 1;
+	}
+
+	if (char === '/' && sql[start + 1] === '*') {
+		let depth = 0;
+
+		for (let index = start; index < sql.length - 1; index += 1) {
+			const pair = sql.slice(index, index + 2);
+
+			if (pair === '/*' || pair === '*/') {
+				depth += pair === '/*' ? 1 : -1;
+				index += 1;
+
+				if (depth === 0) {
+					return index + 1;
+				}
+			}
+		}
+
+		return sql.length + 1;
+	}
+
+	const tag = char === '$' && startsWord ? DOLLAR_QUOTE_TAG.exec(sql.slice(start))?.[0] : undefined;
+
+	if (tag) {
+		const end = sql.indexOf(tag, start + tag.length);
+
+		return end === -1 ? sql.length + 1 : end + tag.length;
+	}
+
+	return -1;
+}
+
+/**
+ * Renumbers `$n` placeholders of a raw subquery (whereExists, withSubqueryCount) after the
+ * parameters bound before it.
+ * Quoted strings, quoted identifiers, dollar-quoted text and comments are copied unchanged, and
+ * every placeholder must name one of the fragment's own parameters.
+ */
 function remapExistsSql(sql: string, existsParams: readonly unknown[], params: unknown[]): string {
+	if (typeof sql !== 'string' || !Array.isArray(existsParams)) {
+		throw new TypeError('A raw subquery requires an SQL string and an array of parameters.');
+	}
+
+	for (const value of existsParams) {
+		assertExactParameter(value, 'Raw subquery parameter');
+	}
+
 	const offset = params.length;
+
+	let output = '';
+
+	let index = 0;
+
+	while (index < sql.length) {
+		const end = skipSqlLiteral(sql, index);
+
+		if (end > sql.length) {
+			throw new TypeError(
+				'Raw subquery SQL has an unterminated quoted string, quoted identifier, dollar quote or comment.',
+			);
+		}
+
+		if (end !== -1) {
+			output += sql.slice(index, end);
+			index = end;
+			continue;
+		}
+
+		const placeholder =
+			sql[index] === '$' && (index === 0 || !IDENTIFIER_CHAR.test(sql[index - 1] ?? ''))
+				? /^\$(\d+)/.exec(sql.slice(index))
+				: null;
+
+		if (!placeholder) {
+			output += sql[index];
+			index += 1;
+			continue;
+		}
+
+		const position = Number(placeholder[1]);
+
+		if (!Number.isSafeInteger(position) || position < 1 || position > existsParams.length) {
+			throw new RangeError(
+				`Raw subquery placeholder $${placeholder[1]} has no parameter; the fragment binds ${existsParams.length}.`,
+			);
+		}
+
+		output += `$${offset + position}`;
+		index += placeholder[0].length;
+	}
 
 	params.push(...existsParams);
 
-	return sql.replace(/\$(\d+)/g, (_match, index: string) => `$${offset + Number(index)}`);
+	return output;
 }
 
 function buildWhereNodeClause<TEntity extends object>(

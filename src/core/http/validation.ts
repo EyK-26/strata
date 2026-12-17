@@ -138,6 +138,10 @@ function readRequiredString(
 
 	const trimmed = value.trim();
 
+	if (trimmed.includes('\0')) {
+		throw new ValidationError(`"${field}" must not contain a NUL character.`);
+	}
+
 	if (options.minLength !== undefined && trimmed.length < options.minLength) {
 		throw new ValidationError(`"${field}" must be at least ${options.minLength} characters.`);
 	}
