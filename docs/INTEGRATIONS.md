@@ -16,7 +16,7 @@ Validate env: `APP_ENV=production bun strata secrets:check`
 
 Generate with `--scim` or run `bunx create-strata install:scim`. The generated authentication configuration reads `FEATURE_SCIM` at boot and supplies one token resolver to the directory adapter and the HTTP kernel. Restart after rotating credentials.
 
-Set `SCIM_TENANT_TOKENS` to a comma-separated list of `tenantId:secret` pairs. Use a distinct random secret per tenant. A separate `SCIM_BEARER_TOKEN` is optional and maps only to tenant 1. Rejecting ambiguous credentials at startup prevents one credential from selecting multiple tenants.
+Set `SCIM_TENANT_TOKENS` to a comma-separated list of `tenantId:secret` pairs. Use a distinct random secret per tenant; production refuses to boot when any of them, or `SCIM_BEARER_TOKEN`, is shorter than 32 characters. A separate `SCIM_BEARER_TOKEN` is optional and maps only to tenant 1. Rejecting ambiguous credentials at startup prevents one credential from selecting multiple tenants.
 
 The adapter exposes `/scim/v2/Users` and `/scim/v2/ServiceProviderConfig`. It scopes user queries to the established tenant and refuses missing tenant context. With `--tenancy=rls`, PostgreSQL also enforces row isolation on users and the selected account tables. Extend the module if you need Groups.
 

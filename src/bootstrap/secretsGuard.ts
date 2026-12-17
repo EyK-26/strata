@@ -286,6 +286,15 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 				`Production startup blocked: SCIM_BEARER_TOKEN must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
 			);
 		}
+
+		// Each mapped token authenticates a tenant's provisioning on its own: same minimum.
+		for (const [tenantId, token] of tokens) {
+			if (token.length < MIN_SECRET_LENGTH) {
+				throw new Error(
+					`Production startup blocked: the SCIM_TENANT_TOKENS token for tenant ${tenantId} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
+				);
+			}
+		}
 	}
 
 	if (envFlagEnabled(env.FEATURE_SAML)) {
