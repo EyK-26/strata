@@ -1,6 +1,6 @@
 # Graceful lifecycle
 
-Generated HTTP, queue worker and scheduler entrypoints use `LifecycleCoordinator` from `@getstrata/core/lifecycle/gracefulShutdown`. Existing custom entrypoints need to adopt it explicitly. Upgrading packages alone does not replace application-owned signal handlers.
+Generated HTTP, queue worker and scheduler entrypoints use `LifecycleCoordinator` from `@getstrata/core/lifecycle/gracefulShutdown`. A custom entrypoint gets this behaviour only by using the coordinator; the framework never replaces application-owned signal handlers.
 
 The application owner performs shutdown in this order: stop admission, drain admitted work, flush telemetry, close infrastructure. Repeated application stop calls share shutdown work. The signal coordinator is a one-shot adapter around that owner; create another for another application lifetime. Its own callbacks run sequentially in registration order within each phase.
 
