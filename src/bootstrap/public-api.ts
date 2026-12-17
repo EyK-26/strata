@@ -20,6 +20,7 @@ export {
 export type {
 	ScheduledTask,
 	ScheduledTaskContext,
+	SchedulerAcquireOptions,
 	SchedulerLease,
 	SchedulerLeaseStore,
 	SchedulerRunOptions,

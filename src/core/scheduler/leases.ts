@@ -6,10 +6,26 @@ import { LEASE_SCRIPT } from './leaseScript.ts';
 
 type SchedulerLease = { taskId: string; occurrenceId: string; token: string };
 
+type SchedulerAcquireOptions = {
+	/** Also claim an occurrence recorded as failed (a deliberate operator retry). */
+	retryFailed?: boolean;
+};
+
 interface SchedulerLeaseStore {
-	acquire(lease: SchedulerLease, leaseMs: number): Promise<boolean>;
+	/**
+	 * Claims the occurrence unless another runner holds the task or the occurrence has a
+	 * completed or failed record (a failed one only without `retryFailed`).
+	 */
+	acquire(
+		lease: SchedulerLease,
+		leaseMs: number,
+		options?: SchedulerAcquireOptions,
+	): Promise<boolean>;
 	renew(lease: SchedulerLease, leaseMs: number): Promise<boolean>;
 	complete(lease: SchedulerLease, retentionMs: number): Promise<boolean>;
+	/** Records the owned occurrence as failed, so peers skip it, and frees the task. */
+	fail(lease: SchedulerLease, retentionMs: number): Promise<boolean>;
+	/** Frees an owned occurrence that never started, so another runner may claim it. */
 	release(lease: SchedulerLease): Promise<void>;
 }
 
@@ -116,14 +132,17 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 			clearTimeout(timer);
 		}
 	}
-	acquire(lease: SchedulerLease, leaseMs: number) {
-		return this.execute('acquire', lease, leaseMs);
+	acquire(lease: SchedulerLease, leaseMs: number, options: SchedulerAcquireOptions = {}) {
+		return this.execute(options.retryFailed === true ? 'retry' : 'acquire', lease, leaseMs);
 	}
 	renew(lease: SchedulerLease, leaseMs: number) {
 		return this.execute('renew', lease, leaseMs);
 	}
 	complete(lease: SchedulerLease, retentionMs: number) {
 		return this.execute('complete', lease, retentionMs);
+	}
+	fail(lease: SchedulerLease, retentionMs: number) {
+		return this.execute('fail', lease, retentionMs);
 	}
 	async release(lease: SchedulerLease) {
 		await this.execute('release', lease, 1);
@@ -140,16 +159,25 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 class SingleRunnerLeaseStore implements SchedulerLeaseStore {
 	private readonly tasks = new Map<
 		string,
-		{ active?: SchedulerLease; expires: number; completed?: number }
+		{ active?: SchedulerLease; expires: number; completed?: number; failed?: number }
 	>();
-	async acquire(lease: SchedulerLease, leaseMs: number): Promise<boolean> {
+	async acquire(
+		lease: SchedulerLease,
+		leaseMs: number,
+		options: SchedulerAcquireOptions = {},
+	): Promise<boolean> {
 		const task = this.tasks.get(lease.taskId) ?? { expires: 0 };
 
 		if (task.active && task.expires > performance.now()) {
 			return false;
 		}
 
-		if ((task.completed ?? -Infinity) >= Number(lease.occurrenceId)) {
+		const occurrence = Number(lease.occurrenceId);
+
+		if (
+			(task.completed ?? -Infinity) >= occurrence &&
+			!(options.retryFailed === true && task.failed === occurrence)
+		) {
 			return false;
 		}
 
@@ -160,9 +188,9 @@ class SingleRunnerLeaseStore implements SchedulerLeaseStore {
 		return true;
 	}
 	async renew(lease: SchedulerLease, leaseMs: number): Promise<boolean> {
-		const task = this.tasks.get(lease.taskId);
+		const task = this.owned(lease);
 
-		if (!task || task.active?.token !== lease.token || task.expires <= performance.now()) {
+		if (!task) {
 			return false;
 		}
 
@@ -171,16 +199,10 @@ class SingleRunnerLeaseStore implements SchedulerLeaseStore {
 		return true;
 	}
 	async complete(lease: SchedulerLease): Promise<boolean> {
-		const task = this.tasks.get(lease.taskId);
-
-		if (!task || task.active?.token !== lease.token || task.expires <= performance.now()) {
-			return false;
-		}
-
-		task.completed = Number(lease.occurrenceId);
-		task.active = undefined;
-
-		return true;
+		return this.finish(lease, false);
+	}
+	async fail(lease: SchedulerLease): Promise<boolean> {
+		return this.finish(lease, true);
 	}
 	async release(lease: SchedulerLease): Promise<void> {
 		const task = this.tasks.get(lease.taskId);
@@ -189,7 +211,32 @@ class SingleRunnerLeaseStore implements SchedulerLeaseStore {
 			task.active = undefined;
 		}
 	}
+	private owned(lease: SchedulerLease) {
+		const task = this.tasks.get(lease.taskId);
+
+		if (!task || task.active?.token !== lease.token || task.expires <= performance.now()) {
+			return undefined;
+		}
+
+		return task;
+	}
+	/** A failed occurrence counts as attempted: it moves the mark but stays retryable. */
+	private finish(lease: SchedulerLease, failed: boolean): boolean {
+		const task = this.owned(lease);
+
+		if (!task) {
+			return false;
+		}
+
+		const occurrence = Number(lease.occurrenceId);
+
+		task.completed = Math.max(task.completed ?? -Infinity, occurrence);
+		task.failed = failed ? occurrence : task.failed === occurrence ? undefined : task.failed;
+		task.active = undefined;
+
+		return true;
+	}
 }
 
-export type { SchedulerLease, SchedulerLeaseStore };
+export type { SchedulerAcquireOptions, SchedulerLease, SchedulerLeaseStore };
 export { RedisSchedulerLeaseStore, SingleRunnerLeaseStore };

@@ -39,7 +39,18 @@ type SchedulerRunOptions = {
 	leaseMs?: number;
 	renewalMs?: number;
 	commandTimeoutMs?: number;
+	/** How long completed and failed records stay, so peers skip the occurrence. */
 	completedRetentionMs?: number;
+	/**
+	 * Also run occurrences recorded as failed. Only for a deliberate retry, with the original
+	 * `now`: by default a failed occurrence is not run again, by this or any other runner.
+	 */
+	retryFailed?: boolean;
+	/**
+	 * Called when this runner has claimed a task, just before its handler runs. A throw fails
+	 * that task like a handler error.
+	 */
+	onTaskStart?: (task: { readonly name: string; readonly scheduledAt: Date }) => void;
 };
 
 class SchedulerLeaseLostError extends Error {
@@ -217,7 +228,7 @@ async function runDueScheduledTasks(
 			try {
 				const lease = { taskId: task.name, occurrenceId, token: crypto.randomUUID() };
 
-				if (!(await store.acquire(lease, leaseMs))) {
+				if (!(await store.acquire(lease, leaseMs, { retryFailed: options.retryFailed === true }))) {
 					continue;
 				}
 
@@ -265,6 +276,7 @@ async function runDueScheduledTasks(
 
 				timer = setTimeout(tick, renewalMs);
 				try {
+					options.onTaskStart?.({ name: task.name, scheduledAt: new Date(Number(occurrenceId)) });
 					await task.run({
 						taskName: task.name,
 						occurrenceId: createHash('sha256')
@@ -294,10 +306,12 @@ async function runDueScheduledTasks(
 					clearTimeout(timer);
 					await renewal;
 					recordFailure(task, error);
+					// The occurrence was attempted. Record it so no runner starts it again
+					// (a failure that releases it would let each replica retry it in turn).
 					try {
-						await store.release(lease);
-					} catch (releaseError) {
-						recordFailure(task, releaseError);
+						await store.fail(lease, retention);
+					} catch (recordError) {
+						recordFailure(task, recordError);
 					}
 				} finally {
 					stopped = true;
@@ -319,7 +333,7 @@ async function runDueScheduledTasks(
 	}
 }
 
-export type { SchedulerLease, SchedulerLeaseStore } from './leases';
+export type { SchedulerAcquireOptions, SchedulerLease, SchedulerLeaseStore } from './leases';
 export type { ScheduledTask, ScheduledTaskContext, SchedulerRunOptions };
 export {
 	RedisSchedulerLeaseStore,

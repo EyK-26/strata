@@ -2,7 +2,7 @@
 class SchedulerRunError extends AggregateError {
 	declare readonly failedTasks: readonly string[];
 	constructor(errors: unknown[], names: string[]) {
-		super(errors, 'Scheduled tasks failed.');
+		super(errors, `Scheduled tasks failed: ${[...new Set(names)].join(', ')}.`);
 		const failedTasks = Object.freeze(names);
 
 		Object.defineProperty(this, 'failedTasks', { value: failedTasks });
