@@ -140,9 +140,9 @@ function createOpenApiCheckCommand(
 
 			if (committed !== generated) {
 				console.error('OpenAPI spec drift detected.');
-				console.error('Run `strata openapi:generate` and commit docs/openapi.json.');
+				console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
 				console.error(
-					'Add that generate step next to `strata openapi:check` in CI so new routes cannot ship undocumented.',
+					'Add that generate step next to `bun strata openapi:check` in CI so new routes cannot ship undocumented.',
 				);
 
 				return 1;

@@ -116,6 +116,9 @@ describe('openapiCheckCommand', () => {
 		expect(cleanupRuns).toBe(1);
 		expect(exit.getCode()).toBe(1);
 		expect(output.errors.some((line) => line.includes('OpenAPI spec drift detected.'))).toBe(true);
+		expect(output.errors).toContain(
+			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
+		);
 	});
 });
 
