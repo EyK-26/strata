@@ -66,6 +66,29 @@ Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
 public operations invocation. A tenant-scoped job uses the ordinary connection
 even if a system process scheduled it.
 
+### What row-level security does not cover
+
+Policies filter what a query reads and writes. PostgreSQL does not apply them to:
+
+- **Foreign keys.** A single-column key such as `comments.task_id REFERENCES tasks(id)` is
+  checked against every tenant's rows. One tenant can then point a row at another
+  tenant's task, learn from the error whether an id exists, have its rows deleted by
+  the other tenant's `ON DELETE CASCADE`, or block that tenant's deletes. Use a
+  tenant-scoped key, `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`:
+  in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
+  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model --rls` and
+  `make:module --rls` have it. Pivot tables need the same key on both sides.
+- **Views** run with their owner's rights unless they are created
+  `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
+  every tenant's rows.
+- **`SECURITY DEFINER` functions** run as their owner. PostgreSQL grants `EXECUTE` on
+  new functions to PUBLIC, so the runtime role can call one. Keep such functions away
+  from tenant tables, or revoke `EXECUTE` from PUBLIC and grant it deliberately.
+
+The migration grant step refuses a `tenant_id` view without `security_invoker` or a
+materialized view that the runtime role can read (see above). It cannot inspect
+foreign keys or function bodies.
+
 ## Generated applications
 
 With `--tenancy=rls` the generated schema creates a tenant directory and

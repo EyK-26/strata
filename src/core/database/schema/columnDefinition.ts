@@ -16,6 +16,8 @@ interface ForeignKeyOptions {
 	referencesTable: string;
 	referencesColumn: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
+	/** Set by constrainedToTenant: the key is (tenantColumn, column) → (tenantColumn, id). */
+	tenantColumn?: string;
 }
 
 class ColumnDefinition {
@@ -109,6 +111,29 @@ class ForeignIdColumnDefinition extends ColumnDefinition {
 		const referencesTable = table ?? inferReferencedTable(this.name);
 
 		return this.references(referencesTable);
+	}
+
+	/**
+	 * A tenant-scoped foreign key: (tenant_id, this column) references the parent's
+	 * (tenant_id, id), so a row can only point at a parent of its own tenant. PostgreSQL checks
+	 * and cascades foreign keys without row-level security; a single-column key lets one tenant
+	 * link to, probe for and cascade-delete another tenant's rows. The parent needs
+	 * `UNIQUE (tenant_id, id)` (`table.unique(['tenant_id', 'id'])`).
+	 */
+	constrainedToTenant(table?: string, tenantColumn = 'tenant_id'): this {
+		if (!tenantColumn || tenantColumn === this.name) {
+			throw new Error(
+				`A tenant-scoped foreign key needs a tenant column distinct from ${this.name}.`,
+			);
+		}
+
+		this.foreignKey = {
+			referencesTable: table ?? inferReferencedTable(this.name),
+			referencesColumn: 'id',
+			tenantColumn,
+		};
+
+		return this;
 	}
 
 	cascadeOnDelete(): this {

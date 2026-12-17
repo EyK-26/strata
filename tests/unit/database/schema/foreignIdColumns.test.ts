@@ -50,3 +50,46 @@ test('delete actions require a foreign key reference first', () => {
 		'Foreign key is not defined for column editor_id',
 	);
 });
+
+test('tenant-scoped foreign ids compile to a composite key on the tenant column', () => {
+	const table = new Blueprint('comments', 'create');
+
+	table.integer('tenant_id');
+	table.foreignId('task_id').constrainedToTenant().cascadeOnDelete();
+	table.foreignId('reply_to_id').nullable().constrainedToTenant('comments').nullOnDelete();
+	table.foreignId('owner_id').constrainedToTenant('people', 'workspace_id');
+
+	const [statement] = compileBlueprint('pgsql', table);
+
+	// The columns themselves carry no single-column reference.
+	expect(statement).toContain('"task_id" BIGINT NOT NULL,');
+	expect(statement).toContain('"reply_to_id" BIGINT NULL,');
+	expect(statement).not.toContain('REFERENCES "task"("id")');
+	expect(statement).toContain(
+		'FOREIGN KEY ("tenant_id", "task_id") REFERENCES "task"("tenant_id", "id") ON DELETE CASCADE',
+	);
+	// SET NULL clears only the reference: the row keeps its tenant.
+	expect(statement).toContain(
+		'FOREIGN KEY ("tenant_id", "reply_to_id") REFERENCES "comments"("tenant_id", "id") ON DELETE SET NULL ("reply_to_id")',
+	);
+	expect(statement).toContain(
+		'FOREIGN KEY ("workspace_id", "owner_id") REFERENCES "people"("workspace_id", "id")\n',
+	);
+
+	const alter = new Blueprint('comments', 'alter');
+
+	alter.foreignId('task_id').constrainedToTenant('tasks');
+	expect(compileBlueprint('pgsql', alter)).toEqual([
+		'ALTER TABLE "comments"\nADD COLUMN IF NOT EXISTS "task_id" BIGINT NOT NULL',
+		'ALTER TABLE "comments" ADD FOREIGN KEY ("tenant_id", "task_id") REFERENCES "tasks"("tenant_id", "id")',
+	]);
+	expect(() => alter.foreignId('tenant_id').constrainedToTenant('tasks')).toThrow(
+		'A tenant-scoped foreign key needs a tenant column distinct from tenant_id.',
+	);
+	expect(() => alter.foreignId('task_id').constrainedToTenant('tasks', '')).toThrow(
+		'A tenant-scoped foreign key needs a tenant column distinct from task_id.',
+	);
+	expect(() => alter.foreignId('task').constrainedToTenant()).toThrow(
+		'Cannot infer referenced table from column task',
+	);
+});

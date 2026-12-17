@@ -333,6 +333,11 @@ Schema details worth deciding before migration:
 - `foreignId(name)` uses `BIGINT` for references to `bigId` keys. Use
   `foreignId(name, 'integer')` for a 32-bit `id` key when the column should
   remain `INTEGER`. PostgreSQL's native driver returns `BIGINT` values as text.
+- Foreign keys, views that run with their owner's rights and `SECURITY DEFINER`
+  functions bypass row-level security. In an RLS app, reference tenant-owned tables
+  with `constrainedToTenant()` (a composite `(tenant_id, parent_id)` key), create
+  views `WITH (security_invoker = true)` and keep `SECURITY DEFINER` functions away
+  from tenant tables. See [what RLS does not cover](TENANCY.md#what-row-level-security-does-not-cover).
 
 For supported constraints and explicit engine selection, see the
 [schema reference](ORM-REFERENCE.md#schema-and-migrations).
