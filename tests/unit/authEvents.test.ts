@@ -38,7 +38,7 @@ test('one Basic credential attempt records one decision, even with multiple read
 	const guard = new BasicAuthGuard({
 		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
 		credentials: { verifyCredentials: async () => ({ id: 7, role: 'member' }) },
-		mfaSecrets: createMfaSecretCodec({}),
+		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,
 		authEvents: events,
 	});
@@ -65,7 +65,7 @@ test('a failed logging sink cannot replace an authentication outcome', async () 
 	const guard = new BasicAuthGuard({
 		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
 		credentials: { verifyCredentials: async () => null },
-		mfaSecrets: createMfaSecretCodec({}),
+		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,
 		authEvents: new AuthEvents({ info: failure, warn: failure }),
 	});
@@ -91,7 +91,7 @@ test('Basic logging distinguishes a rejected quota from unavailable authenticati
 	const guard = new BasicAuthGuard({
 		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
 		credentials: { verifyCredentials },
-		mfaSecrets: createMfaSecretCodec({}),
+		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,
 		authEvents: new AuthEvents({ info, warn }),
 		credentialAdmission: async (request) => {

@@ -68,7 +68,7 @@ describe('SQLite configuration is refused', () => {
 });
 
 describe('queue commands refuse SQLite', () => {
-	const keys = ['APP_ENV', 'DATABASE_URL', 'DB_CONNECTION'] as const;
+	const keys = ['APP_ENV', 'DATABASE_URL', 'DB_CONNECTION', 'FEATURE_MFA'] as const;
 
 	const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 
@@ -90,6 +90,7 @@ describe('queue commands refuse SQLite', () => {
 		],
 	])('%s', async (_name, environment: Record<string, string>) => {
 		process.env.APP_ENV = 'local';
+		process.env.FEATURE_MFA = 'false';
 		delete process.env.DB_CONNECTION;
 		Object.assign(process.env, environment);
 

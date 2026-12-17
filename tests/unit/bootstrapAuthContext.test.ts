@@ -26,7 +26,12 @@ function createDependencies(authUser: AuthUser | null): AppDependencies {
 
 describe('bootstrap auth context', () => {
 	test('wrapWebGlobalAdmin reads the same async auth store as createAuthMiddleware', async () => {
-		const admin: AuthUser = { id: 1, role: 'admin', abilities: ['*'] };
+		const admin: AuthUser = {
+			id: 1,
+			role: 'admin',
+			abilities: ['*'],
+			emailVerifiedAt: new Date(0),
+		};
 
 		const dependencies = createDependencies(admin);
 

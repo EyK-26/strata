@@ -62,7 +62,15 @@ Production checks also apply to staging, `NODE_ENV=production`, unrecognized `AP
 APP_ENV=production bun strata secrets:check
 ```
 
-The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `TOKEN_HASH_PEPPER`, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
+The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `DATABASE_URL`, `TOKEN_HASH_PEPPER` or CSRF key, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. They run before any other production setting is read, and one error lists every problem they find, for example:
+
+```text
+Production startup blocked by 2 problems; fix them all before restarting:
+  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.
+  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.
+```
+
+A single problem is reported on its own, with its own message. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
 
 | Configuration                   | Required use                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -74,12 +82,21 @@ The checks reject generated `change-me` placeholders, the example encryption key
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                       |
 | `JWT_SECRET`                    | JWT authentication; configure a private signing secret for the selected auth stack.                                                       |
 | `OAUTH_STATE_SECRET`            | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                               |
-| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data.                                                                      |
+| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data. MFA is on unless `FEATURE_MFA=false`, so the boot requires it.       |
 | `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                                |
 | `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                 |
 | `METRICS_TOKEN`                 | Production access to `/metrics`.                                                                                                          |
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.               |
 | `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 7.0 or newer; boot refuses an older server.                                       |
+
+Two account features are on unless their flag is exactly `false`, in every environment:
+
+| Flag                         | When unset or blank                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `FEATURE_EMAIL_VERIFICATION` | Routes marked `auth: 'verified'` refuse an account whose email address is not verified.                      |
+| `FEATURE_MFA`                | Boot requires `KMS_ENCRYPTION_KEYRING`, which encrypts MFA secrets; set `FEATURE_MFA=false` to turn MFA off. |
+
+A generated app records its choice for both in `src/config/app.ts` `defaults`, which every environment reads, including a container that never sees `.env`. A deployment needs to set them only to override that choice.
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 

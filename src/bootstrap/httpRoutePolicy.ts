@@ -137,7 +137,7 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.signed && !signatureSecret) {
-		throw new Error('Explicit signed URL configuration is required.');
+		throw new Error('Signed routes need a signed URL key: set SIGNED_URL_SECRET.');
 	}
 
 	const publicRead =

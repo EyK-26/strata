@@ -135,6 +135,8 @@ const original = { ...process.env };
 const PRODUCTION_BASELINE = {
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
+	// The fixture applications have no MFA; MFA is on unless this says otherwise.
+	FEATURE_MFA: 'false',
 } as const;
 
 /** A connection string for a database that is never opened: only configuration reads it. */
@@ -960,8 +962,19 @@ test('production derived from defaults never provisions from a development datab
 		owners.push(owner);
 	};
 
+	// One error names every problem: the missing database URL and, because MFA is on unless
+	// FEATURE_MFA=false and a blank value counts as unset, the missing keyring.
+	await expect(
+		app.createApp({ environment: { ...environment, FEATURE_MFA: ' ' }, onConstructed }),
+	).rejects.toThrow(
+		[
+			'Production startup blocked by 2 problems; fix them all before restarting:',
+			'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+			'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
+		].join('\n'),
+	);
 	await expect(app.createApp({ environment, onConstructed })).rejects.toThrow(
-		'DATABASE_URL: expected a value (required)',
+		'Production startup blocked: set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 	);
 	expect(provisions).toBe(0);
 

@@ -38,6 +38,7 @@ import {
 	MEMBER_ABILITIES,
 	resolveAbilitiesForRole,
 } from '@getstrata/core/auth/abilityCatalog';
+import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
@@ -339,6 +340,12 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		);
 	}
 
+	// Every missing or unsafe production setting at once, before any reader below fails on the
+	// first one it needs.
+	if (production) {
+		assertProductionSecrets(env);
+	}
+
 	// Every deterministic setting is resolved here, before provisioning or migrations, and the
 	// services, routes and HTTP transport are built from these values rather than re-reading.
 	const serviceConfig = resolveApplicationServiceConfig(env, definition.root, {
@@ -360,10 +367,6 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	resolveAuditExportConfig(env);
 
 	const runMigrate = options.migrate === true;
-
-	if (production) {
-		assertProductionSecrets(env);
-	}
 
 	const config = loadApplicationConfig(env);
 
@@ -749,7 +752,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				intendedUrl,
 				flash,
 				features: {
-					emailVerificationRequired: env.FEATURE_EMAIL_VERIFICATION === 'true',
+					emailVerificationRequired: isEmailVerificationRequired(env),
 					viewsEnabled: isViewsMode(frontendMode),
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					etagEnabled: env.FEATURE_ETAG !== 'false',

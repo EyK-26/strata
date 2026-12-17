@@ -23,7 +23,7 @@ const secret = 'capability-fixture-signing-key-at-least-32-characters';
 function options(mechanisms: MetadataAuthOptions['mechanisms']): MetadataAuthOptions {
 	return {
 		mechanisms,
-		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }),
+		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test', FEATURE_MFA: 'false' }),
 		production: true,
 		allowDevHeaders: false,
 		jwtSecret: secret,
@@ -206,14 +206,14 @@ describe('selected authentication capabilities', () => {
 		};
 
 		const byId = new BasicAuthGuard({
-			mfaSecrets: createMfaSecretCodec(process.env),
+			mfaSecrets: createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' }),
 			accounts,
 			credentials,
 			persistRecovery,
 		});
 
 		const byEmail = new BasicAuthGuard({
-			mfaSecrets: createMfaSecretCodec(process.env),
+			mfaSecrets: createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' }),
 			accounts,
 			credentials,
 			emailLookup: { findByEmail: async () => record },
@@ -227,7 +227,7 @@ describe('selected authentication capabilities', () => {
 			let lookups = 0;
 
 			const guard = new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec(process.env),
+				mfaSecrets: createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' }),
 				accounts: {
 					findByIdOrThrow: async () => {
 						lookups++;
@@ -270,7 +270,7 @@ describe('selected authentication capabilities', () => {
 		expect(
 			() =>
 				new BasicAuthGuard({
-					mfaSecrets: createMfaSecretCodec(process.env),
+					mfaSecrets: createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' }),
 					accounts,
 					persistRecovery: recover,
 				} as never),
@@ -278,7 +278,7 @@ describe('selected authentication capabilities', () => {
 		expect(
 			() =>
 				new BasicAuthGuard({
-					mfaSecrets: createMfaSecretCodec(process.env),
+					mfaSecrets: createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' }),
 					accounts,
 					emailLookup: {} as never,
 					persistRecovery: recover,
@@ -287,7 +287,7 @@ describe('selected authentication capabilities', () => {
 		expect(
 			() =>
 				new BasicAuthGuard({
-					mfaSecrets: createMfaSecretCodec(process.env),
+					mfaSecrets: createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' }),
 					accounts,
 					credentials: {} as never,
 					persistRecovery: recover,

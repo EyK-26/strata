@@ -1,5 +1,9 @@
 import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import {
+	envFlagEnabled,
+	envFlagOnUnlessFalse,
+	isProductionEnv,
+} from '@getstrata/core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
 import {
@@ -265,7 +269,7 @@ function assertTokenAuthProductionSecrets(env: Record<string, string | undefined
 	}
 }
 
-function assertFeatureProductionSecrets(env: Record<string, string | undefined>): void {
+function assertScimProductionSecrets(env: Record<string, string | undefined>): void {
 	if (envFlagEnabled(env.FEATURE_SCIM)) {
 		const scimToken = env.SCIM_BEARER_TOKEN?.trim();
 
@@ -296,7 +300,9 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 			}
 		}
 	}
+}
 
+function assertSamlProductionSecrets(env: Record<string, string | undefined>): void {
 	if (envFlagEnabled(env.FEATURE_SAML)) {
 		const required = [
 			'SAML_IDP_CERT',
@@ -320,39 +326,56 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 			);
 		}
 	}
+}
 
-	if (envFlagEnabled(env.UPLOAD_ALLOW_UNKNOWN_MIME)) {
-		throw new Error(
-			'Production startup blocked: set UPLOAD_ALLOW_UNKNOWN_MIME=false (unknown MIME types are not allowed).',
-		);
-	}
+type Check = (env: Record<string, string | undefined>) => void;
 
-	if (envFlagEnabled(env.FEATURE_BILLING) && !env.STRIPE_WEBHOOK_SECRET?.trim()) {
-		throw new Error(
-			'Production startup blocked: set STRIPE_WEBHOOK_SECRET when billing webhooks are enabled.',
-		);
-	}
-
-	if (isOAuthEnabled(env) && !env.OAUTH_STATE_SECRET?.trim()) {
-		throw new Error(
-			'Production startup blocked: set OAUTH_STATE_SECRET for OAuth CSRF protection.',
-		);
-	}
-
-	if (isCorsConfigured(env)) {
-		const corsOrigins = (env.CORS_ALLOWED_ORIGINS ?? '*').split(',').map((origin) => origin.trim());
-
-		if (corsOrigins.includes('*')) {
+/** Feature switches that production refuses, or that need their own key. */
+const FEATURE_CHECKS: readonly Check[] = [
+	assertScimProductionSecrets,
+	assertSamlProductionSecrets,
+	(env) => {
+		if (envFlagEnabled(env.UPLOAD_ALLOW_UNKNOWN_MIME)) {
 			throw new Error(
-				'Production startup blocked: set explicit CORS_ALLOWED_ORIGINS instead of wildcard.',
+				'Production startup blocked: set UPLOAD_ALLOW_UNKNOWN_MIME=false (unknown MIME types are not allowed).',
 			);
 		}
-	}
+	},
+	(env) => {
+		if (envFlagEnabled(env.FEATURE_BILLING) && !env.STRIPE_WEBHOOK_SECRET?.trim()) {
+			throw new Error(
+				'Production startup blocked: set STRIPE_WEBHOOK_SECRET when billing webhooks are enabled.',
+			);
+		}
+	},
+	(env) => {
+		if (isOAuthEnabled(env) && !env.OAUTH_STATE_SECRET?.trim()) {
+			throw new Error(
+				'Production startup blocked: set OAUTH_STATE_SECRET for OAuth CSRF protection.',
+			);
+		}
+	},
+	(env) => {
+		if (isCorsConfigured(env)) {
+			const corsOrigins = (env.CORS_ALLOWED_ORIGINS ?? '*')
+				.split(',')
+				.map((origin) => origin.trim());
 
-	if (envFlagEnabled(env.TENANT_DEV_HEADERS)) {
-		throw new Error('Production startup blocked: set TENANT_DEV_HEADERS=false.');
-	}
+			if (corsOrigins.includes('*')) {
+				throw new Error(
+					'Production startup blocked: set explicit CORS_ALLOWED_ORIGINS instead of wildcard.',
+				);
+			}
+		}
+	},
+	(env) => {
+		if (envFlagEnabled(env.TENANT_DEV_HEADERS)) {
+			throw new Error('Production startup blocked: set TENANT_DEV_HEADERS=false.');
+		}
+	},
+];
 
+function warnSiemExport(env: Record<string, string | undefined>): void {
 	if (!env.SIEM_EXPORT_URL?.trim() && envFlagEnabled(env.FEATURE_SIEM_EXPORT)) {
 		console.warn('[secrets] SIEM_EXPORT_URL is not configured; audit logs remain database-only.');
 	}
@@ -500,47 +523,144 @@ function assertPublicAppUrl(env: Record<string, string | undefined>): void {
 	}
 }
 
-function assertProductionSecrets(env: Record<string, string | undefined> = process.env): void {
-	// Explicit keyring configuration is validated at boot, also in development.
-	const encryption = resolveFieldEncryptionKeyring(env);
-
-	if (
-		(envFlagEnabled(env.FEATURE_FIELD_ENCRYPTION) || envFlagEnabled(env.FEATURE_MFA)) &&
-		!encryption
-	) {
-		throw new Error('Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.');
+/** Every runtime boot opens the application database: production has no default for it. */
+function assertDatabaseUrl(env: Record<string, string | undefined>): void {
+	if (!env.APP_DATABASE_URL?.trim() && !env.DATABASE_URL?.trim()) {
+		throw new Error(
+			'Production startup blocked: set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
+		);
 	}
+}
 
-	if (!isProductionEnv(env)) {
-		return;
-	}
-
-	assertNoPlaceholderSecrets(env);
-	assertSecretLengths(env);
-	assertTokenPepper(env);
-	assertEncryptionKeys(env);
-	assertMailDelivers(env);
-	assertAuthDevHeadersDisabled(env);
-	assertPublicAppUrl(env);
-
+function assertNotHeaderOnlyAuth(env: Record<string, string | undefined>): void {
 	if (isHeaderOnlyAuth(env)) {
 		throw new Error(
 			'Production startup blocked: header-only authentication is not allowed. Configure cookie, token, or JWT auth.',
 		);
 	}
+}
 
-	if (isTokenAuthEnabled(env)) {
-		assertTokenAuthProductionSecrets(env);
-	}
-
-	assertFeatureProductionSecrets(env);
-
+/** Every boot signs CSRF tokens. API-only apps set CSRF_SECRET; browser apps use SESSION_SECRET. */
+function assertCsrfKey(env: Record<string, string | undefined>): void {
+	// Browser apps are told to set SESSION_SECRET by their own check.
 	if (isViewsMode(parseFrontendMode(env.FRONTEND_MODE))) {
-		assertSessionSecret(env);
+		return;
 	}
 
-	assertRlsUsesAppDatabaseRole(env);
-	warnSingleProcessDrivers(env);
+	if (!env.CSRF_SECRET?.trim() && !env.SESSION_SECRET?.trim()) {
+		throw new Error(
+			`Production startup blocked: set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), ${MIN_SECRET_LENGTH}+ characters. CSRF tokens are signed with it.`,
+		);
+	}
+}
+
+/** Run every check; each one that fails adds its error instead of hiding the rest. */
+function collectFailures(
+	env: Record<string, string | undefined>,
+	checks: readonly Check[],
+): unknown[] {
+	const failures: unknown[] = [];
+
+	for (const check of checks) {
+		try {
+			check(env);
+		} catch (error) {
+			failures.push(error);
+		}
+	}
+
+	return failures;
+}
+
+const PRODUCTION_PREFIX = 'Production startup blocked: ';
+
+function failureMessage(failure: unknown): string {
+	const message = Error.isError(failure) ? failure.message : String(failure);
+
+	return message.startsWith(PRODUCTION_PREFIX) ? message.slice(PRODUCTION_PREFIX.length) : message;
+}
+
+/** One error for every problem, so one restart fixes them all. A single problem is thrown as is. */
+function startupBlocked(failures: readonly unknown[]): unknown {
+	if (failures.length === 1) {
+		return failures[0];
+	}
+
+	return new Error(
+		`Production startup blocked by ${failures.length} problems; fix them all before restarting:\n${failures.map((failure) => `  - ${failureMessage(failure)}`).join('\n')}`,
+	);
+}
+
+function assertProductionSecrets(env: Record<string, string | undefined> = process.env): void {
+	const production = isProductionEnv(env);
+
+	let encryption: ReturnType<typeof resolveFieldEncryptionKeyring> | undefined;
+
+	// Explicit keyring configuration is validated at boot, also in development.
+	const keyringInvalid = collectFailures(env, [
+		(checked) => {
+			encryption = resolveFieldEncryptionKeyring(checked);
+		},
+	]);
+
+	const keyringChecks: Check[] =
+		keyringInvalid.length > 0
+			? []
+			: [
+					(checked) => {
+						if (
+							(envFlagEnabled(checked.FEATURE_FIELD_ENCRYPTION) ||
+								envFlagOnUnlessFalse(checked.FEATURE_MFA)) &&
+							!encryption
+						) {
+							throw new Error(
+								'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+							);
+						}
+					},
+					...(production ? [assertEncryptionKeys] : []),
+				];
+
+	const failures = [
+		...keyringInvalid,
+		...collectFailures(env, [
+			...keyringChecks,
+			...(production
+				? [
+						assertDatabaseUrl,
+						assertNoPlaceholderSecrets,
+						assertSecretLengths,
+						assertTokenPepper,
+						assertCsrfKey,
+						assertMailDelivers,
+						assertAuthDevHeadersDisabled,
+						assertPublicAppUrl,
+						assertNotHeaderOnlyAuth,
+						(checked: Record<string, string | undefined>) => {
+							if (isTokenAuthEnabled(checked)) {
+								assertTokenAuthProductionSecrets(checked);
+							}
+						},
+						...FEATURE_CHECKS,
+						(checked: Record<string, string | undefined>) => {
+							if (isViewsMode(parseFrontendMode(checked.FRONTEND_MODE))) {
+								assertSessionSecret(checked);
+							}
+						},
+						assertRlsUsesAppDatabaseRole,
+					]
+				: []),
+		]),
+	];
+
+	if (failures.length > 0) {
+		throw startupBlocked(failures);
+	}
+
+	if (production) {
+		warnSiemExport(env);
+		warnSingleProcessDrivers(env);
+	}
 }
 
 export { assertProductionSecrets, assertRlsLiveDatabaseRole };

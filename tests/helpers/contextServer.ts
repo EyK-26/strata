@@ -31,6 +31,8 @@ export interface AppOptions extends AppContextOptions {
 		schedule: import('@getstrata/core/scheduler/schedule').Schedule;
 		options: import('@getstrata/core/scheduler/schedule').SchedulerRunOptions;
 	}>;
+	/** Clock for the signal handler's repeated-signal window. */
+	readonly signalClock?: () => number;
 }
 
 class App {
@@ -38,7 +40,9 @@ class App {
 	private readonly owner: ApplicationContextHandle;
 	private readonly shutdownTimeoutMs: number;
 	private uninstallSignals?: () => void;
+	private readonly signalClock?: () => number;
 	constructor(options: AppOptions) {
+		this.signalClock = options.signalClock;
 		const environment = Object.freeze({ ...(options.environment ?? process.env) });
 
 		// Provider boot (which assigns this) always completes before any transport setup runs.
@@ -129,7 +133,11 @@ class App {
 				},
 				'stop',
 			);
-			this.uninstallSignals = installGracefulShutdownSignals(undefined, lifecycle);
+			this.uninstallSignals = installGracefulShutdownSignals(
+				undefined,
+				lifecycle,
+				this.signalClock ? { now: this.signalClock } : {},
+			);
 		})();
 
 		return this.startup;

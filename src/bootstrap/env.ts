@@ -26,7 +26,10 @@ import {
 } from './config';
 import { rateLimitEnvSchema } from './rateLimit';
 
-/** Flags read as on only for exactly `true`; any other value except `false` is a mistake. */
+/**
+ * Flags take exactly `true` or `false`; any other value is a mistake. Unset, most are off.
+ * `FEATURE_EMAIL_VERIFICATION`, `FEATURE_MFA` and `FEATURE_ETAG` are on unless `false`.
+ */
 const FRAMEWORK_FLAGS = [
 	'APP_DEBUG',
 	'AUTH_DEV_HEADERS',

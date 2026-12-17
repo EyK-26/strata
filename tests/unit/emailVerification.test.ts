@@ -8,11 +8,17 @@ import {
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('emailVerification', () => {
-	test('isEmailVerificationRequired reads FEATURE_EMAIL_VERIFICATION', () => {
+	test('isEmailVerificationRequired is on unless FEATURE_EMAIL_VERIFICATION is false', () => {
 		const previous = process.env.FEATURE_EMAIL_VERIFICATION;
 
 		try {
 			delete process.env.FEATURE_EMAIL_VERIFICATION;
+			expect(isEmailVerificationRequired(process.env)).toBe(true);
+
+			process.env.FEATURE_EMAIL_VERIFICATION = '';
+			expect(isEmailVerificationRequired(process.env)).toBe(true);
+
+			process.env.FEATURE_EMAIL_VERIFICATION = ' false ';
 			expect(isEmailVerificationRequired(process.env)).toBe(false);
 
 			process.env.FEATURE_EMAIL_VERIFICATION = 'true';

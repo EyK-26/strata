@@ -16,7 +16,12 @@ import { withPolicyPersistence } from '../helpers/policyPersistence';
 const secret = 'synthetic-key-for-account-bootstrap-tests';
 
 const options: AccountServicesOptions = {
-	environment: { APP_ENV: 'test', TOKEN_HASH_PEPPER: secret, AUTH_BASIC_ENABLED: 'true' },
+	environment: {
+		APP_ENV: 'test',
+		TOKEN_HASH_PEPPER: secret,
+		AUTH_BASIC_ENABLED: 'true',
+		FEATURE_MFA: 'false',
+	},
 	production: false,
 	allowDevHeaders: false,
 	jwtSecret: secret,

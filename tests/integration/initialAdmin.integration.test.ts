@@ -20,6 +20,7 @@ import { renderInitialAdminMigration } from '../../packages/strata-starter/src/r
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
@@ -224,6 +225,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 					MAIL_DRIVER: 'log',
 					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 					TOKEN_HASH_PEPPER: `fixture-initial-admin-pepper-${'p'.repeat(32)}`,
+					// The app enables MFA, so production requires the keyring.
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 					DATABASE_URL: url,
 					APP_DATABASE_URL: url,
 					...(operationsUrl ? { OPERATIONS_DATABASE_URL: operationsUrl } : {}),
