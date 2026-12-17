@@ -1062,7 +1062,11 @@ export async function serveApplication(
 		},
 		'stop',
 	);
-	installGracefulShutdownSignals(undefined, lifecycle);
+	// A supervising `strata start` or `strata dev` that dies, even by SIGKILL, stops the server
+	// through the same graceful path as SIGTERM.
+	installGracefulShutdownSignals(undefined, lifecycle, {
+		supervisorPid: app.config.supervisorPid,
+	});
 	console.log(`Listening on ${app.server.url.origin} (APP_URL ${app.config.appUrl})`);
 
 	return app;

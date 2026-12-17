@@ -78,10 +78,15 @@ test('one-shot dual failures retain both errors and the original cause', async (
 test('failed-job factories preserve bootstrap failure and reject invalid admission before acquiring an owner', async () => {
 	let boots = 0;
 
-	const commands = createQueueFailedCommands(async () => {
-		boots++;
-		throw new Error('boot failed');
-	});
+	const commands = createQueueFailedCommands(
+		async () => {
+			boots++;
+			throw new Error('boot failed');
+		},
+		() => {
+			throw new Error('the quarantine is not opened before a failed job is read');
+		},
+	);
 
 	await expect(commands.queueFailedCommand()).rejects.toThrow('boot failed');
 	for (const args of [[], ['--help'], ['--force', '--help']]) {

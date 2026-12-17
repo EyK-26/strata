@@ -22,13 +22,9 @@ async function devCommand(
 		await migrateCommand(app, []);
 	}
 
-	// The server exits when this wrapper dies, even by SIGKILL, instead of serving orphaned.
-	const args = [
-		'--no-orphans',
-		...(app.preload ? ['--preload', app.preload] : []),
-		'--watch',
-		app.server,
-	];
+	// STRATA_SUPERVISOR_PID lets the server notice this wrapper's death, even by SIGKILL, and
+	// stop through its graceful shutdown. Bun's --no-orphans would kill it before it drains.
+	const args = [...(app.preload ? ['--preload', app.preload] : []), '--watch', app.server];
 
 	const code = await launch(app, args);
 

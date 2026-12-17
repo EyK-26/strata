@@ -72,25 +72,32 @@ describe('csrfMiddleware token configuration', () => {
 		expect(reached).toBe(false);
 	});
 
-	test('accepts the legacy _csrf form field when _token is absent', async () => {
+	test('reads only the documented _token field and refuses the removed _csrf field', async () => {
 		const options = csrfTokenOptionsFromEnvironment(process.env);
 
 		const { token, cookie } = createCsrfTokenCookie(options);
 
-		const response = await createCsrfMiddleware({ token: options })(
-			new Request('http://example.test/projects', {
-				method: 'POST',
-				headers: {
-					cookie: cookie.split(';')[0] ?? '',
-					'content-type': 'application/x-www-form-urlencoded',
-					origin: 'http://example.test',
-				},
-				body: new URLSearchParams({ _token: '  ', _csrf: ` ${token} `, name: 'Acme' }),
-			}),
-			async () => new Response('created', { status: 201 }),
-		);
+		const middleware = createCsrfMiddleware({ token: options });
 
-		expect(response.status).toBe(201);
+		const submit = (fields: Record<string, string>) =>
+			middleware(
+				new Request('http://example.test/projects', {
+					method: 'POST',
+					headers: {
+						cookie: cookie.split(';')[0] ?? '',
+						'content-type': 'application/x-www-form-urlencoded',
+						origin: 'http://example.test',
+					},
+					body: new URLSearchParams({ ...fields, name: 'Acme' }),
+				}),
+				async () => new Response('created', { status: 201 }),
+			);
+
+		await expect(submit({ _token: '  ', _csrf: ` ${token} ` })).rejects.toBeInstanceOf(
+			ForbiddenError,
+		);
+		await expect(submit({ _csrf: token })).rejects.toBeInstanceOf(ForbiddenError);
+		expect((await submit({ _token: ` ${token} ` })).status).toBe(201);
 	});
 });
 

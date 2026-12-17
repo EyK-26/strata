@@ -1,4 +1,9 @@
-import { postgresTransportCodes } from '../database/postgresCodes';
+import {
+	isPostgresAuthenticationSqlState,
+	postgresAuthenticationFailed,
+	postgresServerError,
+	postgresTransportCodes,
+} from '../database/postgresCodes';
 import { smtpFailure } from '../mail/smtpCodes';
 import { redisTransportCodes } from '../queue/redisCodes';
 
@@ -41,7 +46,13 @@ export function transportErrorCodes(error: unknown): string[] {
 
 			const code: unknown = descriptor?.value;
 
-			if (typeof code === 'string' && safeCodes.has(code)) {
+			// A server error names no cause; its SQLSTATE class tells an authentication failure apart.
+			if (
+				code === postgresServerError &&
+				isPostgresAuthenticationSqlState(Object.getOwnPropertyDescriptor(value, 'errno')?.value)
+			) {
+				codes.push(postgresAuthenticationFailed);
+			} else if (typeof code === 'string' && safeCodes.has(code)) {
 				codes.push(code);
 			}
 

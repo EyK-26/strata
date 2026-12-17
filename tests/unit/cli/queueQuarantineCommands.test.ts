@@ -41,6 +41,11 @@ function fakeQuarantine(messages: QuarantinedQueueMessage[] = [], boot?: QueueFa
 
 			return { recovered: 2, retained: [{ id: 'low:1-0', reason: 'QUEUE_HANDOFF_INVALID' }] };
 		},
+		async holding(deliveryKey) {
+			calls.push(`holding:${deliveryKey}`);
+
+			return null;
+		},
 		close() {
 			closed++;
 		},

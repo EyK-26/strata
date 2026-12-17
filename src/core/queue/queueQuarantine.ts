@@ -1,7 +1,7 @@
 import { RedisClient } from 'bun';
 
 import type { QueuePriority } from './job';
-import { admitQueueMessage } from './jobRunner';
+import { admitQueueMessage, type QueueJobEnvelope } from './jobRunner';
 import type { QueueServices } from './queueServices';
 import { streamDeadLetterKey } from './redisQueue';
 import { defaultQueueKeys, streamQueueKey } from './redisQueueKeys';
@@ -78,6 +78,12 @@ interface QueueQuarantine {
 	recoverStorageUnavailable(
 		services: QueueQuarantineRecoveryServices,
 	): Promise<QueueQuarantineRecovery>;
+	/**
+	 * The id of the `QUEUE_FAILURE_STORAGE_UNAVAILABLE` message whose recovery records the given
+	 * failed-job delivery key, or null when none does. While one does, that failed job may be
+	 * recorded again, so `queue:retry` refuses it until recovery has deleted the message.
+	 */
+	holding(deliveryKey: string): Promise<string | null>;
 	close(): void;
 }
 
@@ -157,6 +163,46 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 		return separator > 0 && target ? { key: target.key, entry: id.slice(separator + 1) } : null;
 	};
 
+	/** Visits every storage-unavailable entry of every priority, a page at a time. */
+	const eachStorageUnavailable = async (
+		visit: (message: {
+			readonly id: string;
+			readonly key: string;
+			readonly queueKey: string;
+			readonly entry: ReturnType<typeof parseStreamEntry>;
+		}) => Promise<void>,
+	) => {
+		for (const { priority, key, queueKey } of byPriority) {
+			let start = '-';
+
+			for (;;) {
+				const page: unknown = await client.send('XRANGE', [
+					key,
+					start,
+					'+',
+					'COUNT',
+					String(RECOVERY_PAGE_SIZE),
+				]);
+
+				const entries = Array.isArray(page) ? page : [];
+
+				for (const value of entries) {
+					const entry = parseStreamEntry(value);
+
+					start = `(${entry.id}`;
+
+					if (entry.field('reason') === 'QUEUE_FAILURE_STORAGE_UNAVAILABLE') {
+						await visit({ id: `${priority}:${entry.id}`, key, queueKey, entry });
+					}
+				}
+
+				if (entries.length < RECOVERY_PAGE_SIZE) {
+					break;
+				}
+			}
+		}
+	};
+
 	return Object.freeze({
 		async list(limit = 50) {
 			if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
@@ -210,52 +256,37 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 
 			const retained: { id: string; reason: string }[] = [];
 
-			for (const { priority, key, queueKey } of byPriority) {
-				let start = '-';
+			await eachStorageUnavailable(async ({ id, key, queueKey, entry }) => {
+				const failure = recoveryInput(queueKey, entry, services);
 
-				for (;;) {
-					const page: unknown = await client.send('XRANGE', [
-						key,
-						start,
-						'+',
-						'COUNT',
-						String(RECOVERY_PAGE_SIZE),
-					]);
+				if ('retain' in failure) {
+					retained.push({ id, reason: failure.retain });
 
-					const entries = Array.isArray(page) ? page : [];
-
-					for (const value of entries) {
-						const entry = parseStreamEntry(value);
-
-						start = `(${entry.id}`;
-
-						if (entry.field('reason') !== 'QUEUE_FAILURE_STORAGE_UNAVAILABLE') {
-							continue;
-						}
-
-						const id = `${priority}:${entry.id}`;
-
-						const failure = recoveryInput(queueKey, entry, services);
-
-						if ('retain' in failure) {
-							retained.push({ id, reason: failure.retain });
-							continue;
-						}
-
-						await services.recordFailure(failure.record);
-
-						if (Number(await client.send('XDEL', [key, entry.id])) === 1) {
-							recovered++;
-						}
-					}
-
-					if (entries.length < RECOVERY_PAGE_SIZE) {
-						break;
-					}
+					return;
 				}
-			}
+
+				await services.recordFailure(failure.record);
+
+				if (Number(await client.send('XDEL', [key, entry.id])) === 1) {
+					recovered++;
+				}
+			});
 
 			return { recovered, retained };
+		},
+
+		async holding(deliveryKey: string) {
+			let holder: string | null = null;
+
+			await eachStorageUnavailable(async ({ id, queueKey, entry }) => {
+				const identity = recoveryIdentity(queueKey, entry);
+
+				if (holder === null && 'deliveryKey' in identity && identity.deliveryKey === deliveryKey) {
+					holder = id;
+				}
+			});
+
+			return holder;
 		},
 
 		close() {
@@ -265,15 +296,19 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 }
 
 /**
- * The failed-job record for a quarantined message, or why it stays quarantined. The job id
- * and delivery key are derived as the worker derived them from the same source entry.
+ * The envelope, job id and delivery key a quarantined message is recorded under, derived as the
+ * worker derived them from the same source entry, or why it cannot be recorded.
  */
-function recoveryInput(
+function recoveryIdentity(
 	queueKey: string,
 	entry: ReturnType<typeof parseStreamEntry>,
-	services: QueueQuarantineRecoveryServices,
 ):
-	{ readonly record: Parameters<QueueServices['recordFailure']>[0] } | { readonly retain: string } {
+	| {
+			readonly envelope: QueueJobEnvelope;
+			readonly jobId: string;
+			readonly deliveryKey: string;
+	  }
+	| { readonly retain: string } {
 	const sourceId = entry.field('sourceId');
 
 	if (sourceId === undefined || !/^\d+-\d+$/.test(sourceId)) {
@@ -289,6 +324,33 @@ function recoveryInput(
 	const { envelope } = admission;
 
 	const jobId = envelope.jobId ?? `${streamQueueKey(queueKey)}/${sourceId}`;
+
+	return {
+		envelope,
+		jobId,
+		deliveryKey: new Bun.CryptoHasher('sha256')
+			.update(JSON.stringify([streamQueueKey(queueKey), sourceId, jobId]))
+			.digest('hex'),
+	};
+}
+
+/**
+ * The failed-job record for a quarantined message, or why it stays quarantined. The job id
+ * and delivery key are derived as the worker derived them from the same source entry.
+ */
+function recoveryInput(
+	queueKey: string,
+	entry: ReturnType<typeof parseStreamEntry>,
+	services: QueueQuarantineRecoveryServices,
+):
+	{ readonly record: Parameters<QueueServices['recordFailure']>[0] } | { readonly retain: string } {
+	const identity = recoveryIdentity(queueKey, entry);
+
+	if ('retain' in identity) {
+		return identity;
+	}
+
+	const { envelope, jobId, deliveryKey } = identity;
 
 	let verified: ReturnType<QueueQuarantineRecoveryServices['admit']>;
 
@@ -312,9 +374,7 @@ function recoveryInput(
 			jobName: envelope.name,
 			jobId,
 			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-			deliveryKey: new Bun.CryptoHasher('sha256')
-				.update(JSON.stringify([streamQueueKey(queueKey), sourceId, jobId]))
-				.digest('hex'),
+			deliveryKey,
 			payload: envelope.payload,
 			exception: QUARANTINE_RECOVERY_EXCEPTION,
 		},

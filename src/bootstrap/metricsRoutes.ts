@@ -15,6 +15,10 @@ import {
 	renderFailedJobMetrics,
 	renderRedisQueueMetrics,
 } from '@getstrata/core/queue/queueMetrics';
+import {
+	type QueueWorkerTransport,
+	renderQueueWorkerMetrics,
+} from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	renderTracingMetrics,
@@ -80,6 +84,8 @@ interface MetricsRoutesOptions {
 	failedJobs?: Pick<FailedJobMetricsCollector, 'collect'>;
 	/** Process-local password-reset dispatch: pending tasks, capacity and dropped requests. */
 	passwordResets?: Pick<ObservedPasswordResetDispatcher, 'snapshot'>;
+	/** This process's queue worker: its Redis outage count and current availability. */
+	queueWorker?: Pick<QueueWorkerTransport, 'connectionMetrics'>;
 }
 
 function renderPasswordResetMetrics({
@@ -123,7 +129,8 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 			!options.transactionAcquisition &&
 			!options.databasePools &&
 			!options.failedJobs &&
-			!options.passwordResets
+			!options.passwordResets &&
+			!options.queueWorker
 		) {
 			return Promise.resolve('');
 		}
@@ -136,11 +143,12 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 				| 'database_acquisition'
 				| 'database_pool'
 				| 'queue_failed_job'
-				| 'password_reset',
+				| 'password_reset'
+				| 'queue_worker',
 		) =>
 			`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`;
 
-		const { tracing, transactionAcquisition, databasePools, passwordResets } = options;
+		const { tracing, transactionAcquisition, databasePools, passwordResets, queueWorker } = options;
 
 		collection ??= Promise.all([
 			options.queue
@@ -179,6 +187,13 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 				? Promise.resolve()
 						.then(() => renderPasswordResetMetrics(passwordResets.snapshot()))
 						.catch(() => failure('password_reset'))
+				: Promise.resolve(''),
+			queueWorker
+				? Promise.resolve()
+						.then(() => queueWorker.connectionMetrics())
+						// Before the application acquires its worker there is nothing to report.
+						.then((snapshot) => (snapshot ? renderQueueWorkerMetrics(snapshot) : ''))
+						.catch(() => failure('queue_worker'))
 				: Promise.resolve(''),
 		])
 			.then((parts) => parts.join(''))

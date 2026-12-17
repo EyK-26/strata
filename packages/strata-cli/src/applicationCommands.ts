@@ -25,7 +25,7 @@ import {
 import { createOutboxFailedCommands } from './outboxFailed';
 import { runOutboxWorkerCommand } from './outboxWorker';
 import { createQueueFailedCommands } from './queueFailed';
-import { createQueueQuarantineCommands } from './queueQuarantine';
+import { createQueueQuarantineCommands, environmentQuarantineOpener } from './queueQuarantine';
 import { runQueueWorkerCommand } from './queueWorker';
 import { createScheduleRunCommand } from './schedule';
 import type { StrataAppConfig, StrataCommandMap } from './types';
@@ -45,7 +45,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 
 	const boot = async () => (await load()).bootstrapApp({ migrate: false, mode: 'command' });
 
-	const failed = createQueueFailedCommands(boot);
+	const failed = createQueueFailedCommands(boot, environmentQuarantineOpener(process.env));
 
 	const outboxFailed = createOutboxFailedCommands(boot);
 
@@ -55,6 +55,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 		'queue:work': async () => () =>
 			runQueueWorkerCommand({
 				timeoutMs: resolveShutdownTimeoutMs(process.env),
+				environment: Object.freeze({ ...process.env }),
 				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'worker' }),
 			}),
 		'outbox:work': async () => () =>

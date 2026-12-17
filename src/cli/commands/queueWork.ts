@@ -8,6 +8,7 @@ async function queueWorkCommand(): Promise<void> {
 
 	await runQueueWorkerCommand({
 		timeoutMs: resolveShutdownTimeoutMs(environment),
+		environment,
 		boot: () => bootQueueApplication(true, { environment }),
 	});
 }
