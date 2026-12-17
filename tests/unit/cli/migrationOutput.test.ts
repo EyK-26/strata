@@ -222,6 +222,7 @@ test('running the generated rollback directly applies the same --force rule', as
 			const env: Record<string, string | undefined> = { ...process.env, APP_ENV: appEnv };
 
 			delete env.NODE_ENV;
+
 			if (appEnv === undefined) {
 				delete env.APP_ENV;
 			}
