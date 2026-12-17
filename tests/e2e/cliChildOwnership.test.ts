@@ -45,6 +45,20 @@ async function ownedChildAlive(pid: number, root: string) {
 	}
 }
 
+/**
+ * The child can exit between the ownership check and the kill. Only ESRCH is expected there; a
+ * cleanup throw would hide the failure that brought the test to its cleanup.
+ */
+function killExitedOrRunning(pid: number) {
+	try {
+		process.kill(pid, 'SIGKILL');
+	} catch (error) {
+		if (Reflect.get(Object(error), 'code') !== 'ESRCH') {
+			throw error;
+		}
+	}
+}
+
 test('installed CLI start, run and dev supervise real children through candidate packages', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-packed-child-'));
 
@@ -175,7 +189,7 @@ test('installed CLI start, run and dev supervise real children through candidate
 
 				if (childPid !== undefined && (await ownedChildAlive(childPid, root))) {
 					// Confirm the unique owned cwd before targeting a recorded PID; avoid stale-PID cleanup.
-					process.kill(childPid, 'SIGKILL');
+					killExitedOrRunning(childPid);
 				}
 
 				await Promise.all([output, errors]);

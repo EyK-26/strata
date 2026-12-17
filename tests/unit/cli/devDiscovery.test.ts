@@ -7,7 +7,66 @@ import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
 import { watchDevDiscovery } from '../../../packages/strata-cli/src/devDiscovery.ts';
 import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
 
-const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+const cliSource = join(import.meta.dir, '../../../packages/strata-cli/src');
+
+/**
+ * Runs `strata dev` as the CLI does, through the dev server's own discovery seams, and records
+ * each discovery root scan and change notification so a test can wait for discovery to settle.
+ */
+function observedDevDriver(): string {
+	const source = (file: string) => JSON.stringify(join(cliSource, file));
+
+	return `
+import {appendFileSync} from "node:fs";
+import {devCommand} from ${source('commands/dev.ts')};
+import {scanDirectory,watchDevDiscovery} from ${source('devDiscovery.ts')};
+import {runDevServer} from ${source('devServer.ts')};
+import {resolveApp} from ${source('resolveApp.ts')};
+const record=(line)=>appendFileSync("discovery",line+"\\n");
+async function* scan(root){
+  try{yield* scanDirectory(root);}finally{record("scan "+root);}
+}
+const watch=(app,onChange,signal)=>watchDevDiscovery(app,()=>{record("change");onChange();},signal,scan);
+await devCommand(await resolveApp(process.cwd()),process.argv.slice(2),(app,args)=>runDevServer(app,args,{watch}));
+`;
+}
+
+async function discovery(root: string): Promise<string[]> {
+	try {
+		return (await readFile(join(root, 'discovery'), 'utf8')).split('\n').filter(Boolean);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Waits until a child is running and a whole discovery poll that began after it started has
+ * ended without a change. One poll scans every root once; 2 x roots + 1 completed scans after a
+ * point include one whole poll plus the first scan of the next, and a poll reports its change
+ * before the next one starts. A change means another restart, so wait for that child too.
+ */
+async function settledDiscovery(root: string): Promise<void> {
+	for (;;) {
+		await until(async () => (await events(root)).at(-1)?.kind === 'start');
+		const seen = await discovery(root);
+
+		const roots = new Set(seen.filter((line) => line.startsWith('scan ')));
+
+		const scans = seen.filter((line) => line.startsWith('scan ')).length;
+
+		const changes = seen.filter((line) => line === 'change').length;
+
+		await until(
+			async () =>
+				(await discovery(root)).filter((line) => line.startsWith('scan ')).length >=
+				scans + 2 * roots.size + 1,
+		);
+
+		if ((await discovery(root)).filter((line) => line === 'change').length === changes) {
+			return;
+		}
+	}
+}
 
 interface Event {
 	kind: string;
@@ -110,8 +169,9 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			);
 			const migrate = signal === 'SIGTERM';
 
+			await writeFile(join(root, 'observed-dev.ts'), observedDevDriver());
 			child = Bun.spawn(
-				[process.execPath, '--no-env-file', cli, 'dev', ...(migrate ? ['--migrate'] : [])],
+				[process.execPath, '--no-env-file', 'observed-dev.ts', ...(migrate ? ['--migrate'] : [])],
 				{
 					cwd: root,
 					stdin: 'ignore',
@@ -176,9 +236,9 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 				),
 			);
 
-			// Let the poller observe the burst after a child that already saw those files booted.
-			await Bun.sleep(350);
-			await until(async () => (await events(root)).at(-1)?.kind === 'start');
+			// A poll may still report the burst after a child that already saw those files booted;
+			// signal only once discovery has settled, so the signal reaches the final child.
+			await settledDiscovery(root);
 			child.kill(signal);
 			const [code, , stderr] = await observation;
 

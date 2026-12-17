@@ -117,4 +117,4 @@ async function watchDevDiscovery(
 }
 
 export type { DevDiscoveryWatcher };
-export { watchDevDiscovery };
+export { scanDirectory, watchDevDiscovery };
