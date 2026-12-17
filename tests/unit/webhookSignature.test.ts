@@ -39,7 +39,7 @@ describe('webhook signing', () => {
 		expect(pkg.exports['./security/webhookSignature']).toBeDefined();
 	});
 
-	test('signs `${t}.${id}.${body}` and sends t, id and v1 in one header', () => {
+	test('signs timestamp.id.body and sends t, id and v1 in one header', () => {
 		const input = { secret, body, id, timestamp };
 
 		expect(signWebhookPayload(input)).toBe(signature);

@@ -217,6 +217,7 @@ postgresAdminTest(
 						),
 					).toEqual([...expected]);
 				}
+
 				await sql.unsafe("INSERT INTO auth_saml_assertions(assertion_id) VALUES('verified')");
 				await sql.unsafe(
 					"DELETE FROM auth_saml_assertions WHERE consumed_at < now() + interval '1 minute'",
