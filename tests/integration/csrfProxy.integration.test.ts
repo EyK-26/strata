@@ -27,6 +27,7 @@ import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
+import { launchChromium } from '../../scripts/playwright-chromium';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -656,21 +657,12 @@ test('the app adapter does not authenticate the proxy: direct matching-host tran
 testWithInfrastructure(await chromiumAvailable(), 'No Chromium for the installed Playwright')(
 	'a real browser sends Secure cookies and HTTPS Origin through the TLS-offload edge',
 	async () => {
-		const { chromium } = await import('playwright');
-
 		let browser: import('playwright').Browser | undefined;
 
 		const errors: unknown[] = [];
 
 		try {
-			browser = await chromium.launch({
-				headless: true,
-				...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-					? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
-					: {}),
-				timeout: 30_000,
-				args: ['--no-sandbox'],
-			});
+			browser = await launchChromium({ timeout: 30_000, args: ['--no-sandbox'] });
 			for (const boundary of ['default', 'adapter', 'target', 'kernel'] as const) {
 				let f: Awaited<ReturnType<typeof fixture>> | undefined;
 

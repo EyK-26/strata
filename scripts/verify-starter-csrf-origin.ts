@@ -6,9 +6,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Subprocess } from 'bun';
-import { chromium } from 'playwright';
+import type { Browser } from 'playwright';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
+
+import { launchChromium } from './playwright-chromium';
 
 const publishedVersion = process.argv.find((value) => value.startsWith('--published='))?.slice(12);
 
@@ -42,7 +44,7 @@ type ProbeChild = {
 
 const children: ProbeChild[] = [];
 
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let browser: Browser | undefined;
 
 let browserContext: Awaited<ReturnType<NonNullable<typeof browser>['newContext']>> | undefined;
 
@@ -498,9 +500,7 @@ if(signalled){
 
 	assert.deepEqual(malformedWireStatuses, [403, 400]);
 
-	browser = await chromium.launch({
-		headless: true,
-	});
+	browser = await launchChromium();
 	browserContext = await browser.newContext({ ignoreHTTPSErrors: true });
 	{
 		const page = await browserContext.newPage();
