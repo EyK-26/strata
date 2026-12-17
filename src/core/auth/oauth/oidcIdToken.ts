@@ -181,11 +181,6 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 
 	const declaredIssuer = 'issuer' in document ? document.issuer : undefined;
 
-	// OIDC Discovery 4.3: the document's issuer must be identical to the issuer it was fetched for.
-	if (declaredIssuer !== issuer) {
-		throw new Error('OIDC discovery issuer does not match the configured issuer.');
-	}
-
 	if (
 		typeof authorization_endpoint !== 'string' ||
 		!authorization_endpoint.trim() ||
@@ -197,6 +192,11 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 		throw new Error(
 			'OIDC discovery document did not include authorization_endpoint, jwks_uri, and token_endpoint.',
 		);
+	}
+
+	// OIDC Discovery 4.3: the document's issuer must be identical to the issuer it was fetched for.
+	if (declaredIssuer !== issuer) {
+		throw new Error('OIDC discovery issuer does not match the configured issuer.');
 	}
 
 	// Public clients share this cache entry: retain only validated immutable strings.

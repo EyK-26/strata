@@ -365,7 +365,10 @@ describe('request-path RLS bypass fence', () => {
 
 		expect(unboundedPolicies(job)).toHaveLength(0);
 		expect(job).toContain('Webhook delivery requires an owned queue invocation.');
-		expect(job).toContain('await context.database.execute({');
+		// Tenant-signed jobs read and record in their tenant scope, system jobs on the queue database.
+		expect(job).toContain('if (context?.withTenantDatabase) {');
+		expect(job).toContain('const database = context?.database;');
+		expect(job).toContain('return (work) => work(database);');
 		expect(
 			unboundedPolicies(
 				await readFile(join(integrations, 'src/http/controllers/BillingController.ts'), 'utf8'),

@@ -88,7 +88,7 @@ describe('createWebRoutes missing assets', () => {
 	test("render through the application's registered error view", async () => {
 		const routes = createWebRoutes(createTestDependencies(customNotFound), { modules: [] });
 
-		const response = await routes['/assets/*'](
+		const response = await routes['/assets/*'].GET(
 			new Request('http://localhost/assets/missing-fixture.css'),
 		);
 
