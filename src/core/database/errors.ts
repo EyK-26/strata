@@ -1,5 +1,3 @@
-import { isPostgresAuthenticationSqlState } from './postgresCodes';
-
 /** A requested record does not exist, independent of its transport. */
 class RecordNotFoundError extends Error {
 	constructor(message = 'Record not found.') {
@@ -221,7 +219,8 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 			kind = 'cancelled';
 			break;
 		default:
-			if (isPostgresAuthenticationSqlState(sqlState)) {
+			// Class 28, invalid authorization specification: a rejected password or login.
+			if (sqlState?.startsWith('28')) {
 				kind = 'authentication';
 			} else {
 				kind =
