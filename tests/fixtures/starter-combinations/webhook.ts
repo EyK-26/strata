@@ -247,7 +247,15 @@ try {
 		path.endsWith('/qualification/orders'),
 	);
 	assert.ok(orderRoute, `Route example missing from ${Object.keys(app.routes).join(', ')}`);
-	const ordered = await orderRoute[1].POST(
+	const orderHandler: unknown = orderRoute[1];
+	assert.ok(
+		typeof orderHandler === 'object' &&
+			orderHandler !== null &&
+			'POST' in orderHandler &&
+			typeof orderHandler.POST === 'function',
+		'Route example must expose a POST handler',
+	);
+	const ordered = await orderHandler.POST(
 		new Request(`http://localhost${orderRoute[0]}`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
