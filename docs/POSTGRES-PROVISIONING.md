@@ -143,11 +143,12 @@ await db.unsafe('GRANT SELECT ON countries TO strata_app');
 ```
 
 Use the runtime role your deployment provisions. A tenant-owned table needs a
-policy and forced RLS instead; the renderer then manages its grants. Because the
-renderer leaves application tables alone, a table that an earlier release
-granted to the runtime role (such as `ALL TABLES` grants or default privileges
-from an older provisioning script) keeps that grant. Revoke it in a migration
-if the table should not be reachable at runtime.
+policy and forced RLS instead; the renderer then manages its grants. The
+renderer keeps the row privileges (`SELECT`, `INSERT`, `UPDATE`, `DELETE`)
+of application tables as your migrations wrote them, so a table that an earlier
+release granted to the runtime role (such as `ALL TABLES` grants or default
+privileges from an older provisioning script) keeps those row privileges.
+Revoke them in a migration if the table should not be reachable at runtime.
 
 Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
 the grant-only helper and generated init and repeatable SQL use these rules.

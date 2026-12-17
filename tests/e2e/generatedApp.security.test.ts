@@ -206,8 +206,9 @@ beforeAll(async () => {
 	process.env.TOKEN_HASH_PEPPER = process.env.TOKEN_HASH_PEPPER || 'dev-token-pepper-change-me';
 	process.env.FEATURE_API_TOKENS = 'true';
 	process.env.FEATURE_SCIM = 'true';
-	process.env.SCIM_BEARER_TOKEN = 'strata-scim-tenant-1';
-	process.env.SCIM_TENANT_TOKENS = '1:strata-scim-tenant-1,2:strata-scim-tenant-2';
+	process.env.SCIM_BEARER_TOKEN = 'strata-scim-tenant-1-production-length-token';
+	process.env.SCIM_TENANT_TOKENS =
+		'1:strata-scim-tenant-1-production-length-token,2:strata-scim-tenant-2-production-length-token';
 	process.env.FEATURE_REGISTRATION = 'true';
 	process.env.FEATURE_SAML = 'false';
 	process.env.FEATURE_MFA = 'true';
@@ -1326,12 +1327,14 @@ describe('Generated application security', () => {
 		);
 
 		await withOwner(
-			{ SCIM_TENANT_TOKENS: `1:strata-scim-tenant-1,${otherId}:strata-scim-tenant-2` },
+			{
+				SCIM_TENANT_TOKENS: `1:strata-scim-tenant-1-production-length-token,${otherId}:strata-scim-tenant-2-production-length-token`,
+			},
 			async (app) => {
 				const origin = app.server.url.origin;
 
 				const list = await fetch(`${origin}/scim/v2/Users`, {
-					headers: { authorization: 'Bearer strata-scim-tenant-1' },
+					headers: { authorization: 'Bearer strata-scim-tenant-1-production-length-token' },
 				});
 
 				expect(list.status).toBe(200);
@@ -1342,7 +1345,7 @@ describe('Generated application security', () => {
 				);
 
 				const reverse = await fetch(`${origin}/scim/v2/Users`, {
-					headers: { authorization: 'Bearer strata-scim-tenant-2' },
+					headers: { authorization: 'Bearer strata-scim-tenant-2-production-length-token' },
 				});
 
 				expect(reverse.status).toBe(200);

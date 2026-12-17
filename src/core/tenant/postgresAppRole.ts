@@ -376,6 +376,7 @@ function postgresRlsAppTableGrants(role: string): string {
 DECLARE
   target record;
   sequence record;
+  excess record;
 BEGIN
   FOR target IN
     SELECT c.oid, c.relname,
@@ -404,6 +405,22 @@ ${cases.join('\n')}
         EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I.%I TO %I', sequence.nspname, sequence.relname, '${role}');
       END IF;
     END LOOP;
+  END LOOP;
+  -- Application tables keep their row privileges; the runtime role never keeps TRUNCATE,
+  -- REFERENCES, TRIGGER or MAINTAIN on any table, nor UPDATE (setval) on any sequence.
+  FOR excess IN
+    SELECT c.relname, c.relkind, a.privilege_type
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    CROSS JOIN LATERAL aclexplode(c.relacl) a
+    WHERE n.nspname = 'public'
+      AND a.grantee = (SELECT r.oid FROM pg_roles r WHERE r.rolname = '${role}')
+      AND (
+        (c.relkind IN ('r', 'p') AND a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))
+        OR (c.relkind = 'S' AND a.privilege_type = 'UPDATE')
+      )
+  LOOP
+    EXECUTE format('REVOKE %s ON %s public.%I FROM %I', excess.privilege_type,
+      CASE WHEN excess.relkind = 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, excess.relname, '${role}');
   END LOOP;
 END
 $strata_runtime_grants$;`;

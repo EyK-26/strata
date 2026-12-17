@@ -161,11 +161,17 @@ postgresAdminTest(
 				CREATE TABLE ledger_notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
 				INSERT INTO ledger_notes (body) VALUES ('private');
 				GRANT SELECT ON countries TO ${f.runtimeRole};
+				-- Privileges the runtime role never keeps, even on an application table.
+				GRANT TRUNCATE, REFERENCES, TRIGGER ON countries TO ${f.runtimeRole};
+				GRANT USAGE, UPDATE ON SEQUENCE countries_id_seq TO ${f.runtimeRole};
 			`);
 			await reapply();
 			await reapply(); // Every migrate applies the grants again.
 
 			expect(await tablePrivileges(f.admin, f.runtimeRole, 'countries')).toEqual(['SELECT']);
+			expect([...(await ownedSequencePrivileges(f.admin, f.runtimeRole, 'countries'))]).toEqual([
+				{ sequence: 'countries_id_seq', usage: true, select: false, update: false },
+			]);
 			expect(await tablePrivileges(f.admin, f.runtimeRole, 'ledger_notes')).toEqual([]);
 			expect([...(await ownedSequencePrivileges(f.admin, f.runtimeRole, 'ledger_notes'))]).toEqual([
 				{ sequence: 'ledger_notes_id_seq', usage: false, select: false, update: false },
