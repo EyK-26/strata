@@ -434,6 +434,24 @@ END
 $strata_runtime_grants$;`;
 }
 
+/**
+ * The audit log is append-only for the runtime role of a database without RLS: it keeps
+ * SELECT and INSERT, and may only mark rows exported. The RLS branch grants SELECT, INSERT.
+ */
+function appendOnlyAuditLogSql(role: string): string {
+	return `DO $strata_audit_grants$
+BEGIN
+  IF to_regclass('public.audit_log') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE ON TABLE public.audit_log FROM ${role};
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'audit_log' AND column_name = 'exported_at') THEN
+      GRANT UPDATE (exported_at) ON TABLE public.audit_log TO ${role};
+    END IF;
+  END IF;
+END
+$strata_audit_grants$;`;
+}
+
 function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 	const database = assertSafeSqlIdentifier(options.database, 'database name');
 
@@ -448,7 +466,8 @@ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
 GRANT ${RUNTIME_DML} ON ALL TABLES IN SCHEMA public TO ${role};
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ${RUNTIME_DML} ON TABLES TO ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};`;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};
+${appendOnlyAuditLogSql(role)}`;
 
 	return `GRANT CONNECT ON DATABASE ${database} TO ${role};
 GRANT USAGE ON SCHEMA public TO ${role};

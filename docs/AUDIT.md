@@ -1,9 +1,14 @@
 # Audit events and SIEM delivery
 
 New starter applications include PostgreSQL `audit_log` storage, its pending-export
-index, and tenant RLS when selected. Normal migration provisioning grants the
-runtime role table DML and sequence access; the operations role receives its
-separate DML grants. HTTP continues to use the restricted runtime connection.
+index, and tenant RLS when selected. The log is append-only for the runtime role:
+migration provisioning grants it `SELECT` and `INSERT` on `audit_log` and the
+sequence access inserts need, never `DELETE` or an `UPDATE` of recorded columns.
+Without tenant RLS the runtime role may also update `exported_at` alone, because
+the exporter acknowledges delivery on that connection; with RLS the exporter runs
+on the operations connection, which keeps its separate DML grants. The grant step
+reapplies this after every migration. HTTP continues to use the restricted runtime
+connection.
 Existing applications can add an explicit migration without editing applied history:
 
 ```ts
