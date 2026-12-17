@@ -10,11 +10,19 @@ import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvo
 import { DatabaseManager } from '../../src/core/database/manager';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import {
+	cleanupIsolatedPostgres,
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
-	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+
+const compositionDatabaseLabels = [
+	'b3_composition',
+	'b3_composition',
+	'b3_composition',
+	'b3_composition',
+] as const;
 
 test('persistence bindings reject malformed connection and preparation metadata before startup', () => {
 	const definition = {
@@ -57,7 +65,7 @@ test('database manager requires its default connection to be configured', () => 
 // This proves actual invocation selection; transport/worker/CLI witnesses remain separate.
 test('BP7 configured invocation captures one application and selected pool across overlap', async () => {
 	// Each application owns two databases, so the unselected connection really lacks the table.
-	const databases = await isolatedDatabases(4);
+	const databases = await createIsolatedPostgresDatabases(compositionDatabaseLabels);
 
 	const apps = [0, 1].map((index) =>
 		createApplication({
@@ -123,32 +131,13 @@ test('BP7 configured invocation captures one application and selected pool acros
 			item.resolve();
 		});
 		await Promise.all(apps.map((app) => app.stop()));
-		await dropAll(databases);
+		await cleanupIsolatedPostgres(databases);
 	}
 });
-
-async function isolatedDatabases(count: number): Promise<IsolatedPostgres[]> {
-	const created: IsolatedPostgres[] = [];
-
-	try {
-		for (let index = 0; index < count; index++) {
-			created.push(await createIsolatedPostgres('b3_composition'));
-		}
-	} catch (error) {
-		await dropAll(created);
-		throw error;
-	}
-
-	return created;
-}
 
 /** PostgreSQL results are arrays with result metadata; compare only the rows. */
 function plain<T>(rows: Promise<readonly T[]>): Promise<T[]> {
 	return rows.then((result) => [...result]);
-}
-
-function dropAll(databases: readonly IsolatedPostgres[]): Promise<unknown> {
-	return Promise.all(databases.map((database) => database.drop()));
 }
 
 function present<T>(value: T | undefined | null): T {
@@ -288,7 +277,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('published managers accept only their genuine configured pools and keep both applications usable', async () => {
-	const databases = await isolatedDatabases(4);
+	const databases = await createIsolatedPostgresDatabases(compositionDatabaseLabels);
 
 	const apps = [0, 1].map((index) =>
 		createApplication({
@@ -358,7 +347,7 @@ test('published managers accept only their genuine configured pools and keep bot
 				(result) => result.successful && result.snapshot.retainedResources.length === 0,
 			),
 		);
-		await dropAll(databases);
+		await cleanupIsolatedPostgres(databases);
 	}
 });
 
@@ -388,7 +377,7 @@ test('eager model loads and related repository reads reject foreign app, pool an
 
 	let sql = 0;
 
-	const databases = await isolatedDatabases(4);
+	const databases = await createIsolatedPostgresDatabases(compositionDatabaseLabels);
 
 	const definition = (index: number) => ({
 		default: 'main',
@@ -421,8 +410,8 @@ test('eager model loads and related repository reads reject foreign app, pool an
 		b = await open(1);
 	} catch (error) {
 		await Promise.allSettled(opened.map((app) => app.close()));
-		await dropAll(databases);
-		throw error;
+
+		return cleanupIsolatedPostgres(databases, { error });
 	}
 
 	const many = {
@@ -509,6 +498,6 @@ test('eager model loads and related repository reads reject foreign app, pool an
 		});
 	} finally {
 		await Promise.all([a.close(), b.close()]);
-		await dropAll(databases);
+		await cleanupIsolatedPostgres(databases);
 	}
 });
