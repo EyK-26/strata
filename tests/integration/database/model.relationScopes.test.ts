@@ -794,6 +794,81 @@ describe('relation query terminals', () => {
 			expect(trace.calls).toBe(0);
 		});
 	});
+	test('non-scalar filter operands fail with a clear error before SQL on every path', async () => {
+		await withModels(async ({ database, trace, Parent, Child }) => {
+			const parent = await Parent.findOrFail(1);
+
+			const repository = database.repository(ChildrenRepository);
+
+			const scalar = 'must be a string, number, bigint, boolean, Date or null.';
+
+			const comparable = 'must be a string, number, bigint or Date.';
+
+			// One case per rejected input class; each reached SQL before (R2-06).
+			const cases: Array<[unknown, string]> = [
+				[{ eq: {} }, `WHERE eq operand for id ${scalar}`],
+				[{ eq: new Map() }, `WHERE eq operand for id ${scalar}`],
+				[{ ne: [1] }, `WHERE ne operand for id ${scalar}`],
+				[{ eq: () => 1 }, `WHERE eq operand for id ${scalar}`],
+				[{ eq: Symbol('id') }, `WHERE eq operand for id ${scalar}`],
+				[{ in: [{}] }, `WHERE in values for id ${scalar}`],
+				[{ notIn: [[1]] }, `WHERE notIn values for id ${scalar}`],
+				[{ gt: {} }, `WHERE gt operand for id ${comparable}`],
+				[{ gte: true }, `WHERE gte operand for id ${comparable}`],
+				[{ lt: null }, `WHERE lt operand for id ${comparable}`],
+				[{ lte: [1] }, `WHERE lte operand for id ${comparable}`],
+				[{ ilike: 1 }, 'WHERE ilike operand for id must be a string.'],
+				[[{}], `WHERE values for id ${scalar}`],
+				[() => 1, `WHERE value for id ${scalar}`],
+				[Symbol('id'), `WHERE value for id ${scalar}`],
+			];
+
+			const paths: Array<[string, (where: never) => unknown]> = [
+				['repository read', (where) => repository.findAll({ where })],
+				['repository count', (where) => repository.count({ where })],
+				['repository query', (where) => repository.query(where).get()],
+				['repository update', (where) => repository.updateWhere({ active: 1 }, { where })],
+				['repository delete', (where) => repository.deleteWhere({ where })],
+				['model query', (where) => Child.query().where(where).get()],
+				['relation', (where) => parent.children().where(where).get()],
+				[
+					'relation existence',
+					(where) =>
+						Parent.query()
+							.whereHas('children', (query) => query.where?.(where))
+							.get(),
+				],
+			];
+
+			trace.calls = 0;
+			for (const [path, run] of paths) {
+				for (const [operand, message] of cases) {
+					let thrown: unknown;
+
+					try {
+						await run({ id: operand } as never);
+					} catch (error) {
+						thrown = error;
+					}
+
+					expect({ path, thrown: String(thrown) }).toEqual({
+						path,
+						thrown: `TypeError: ${message}`,
+					});
+				}
+			}
+
+			expect(trace.calls).toBe(0);
+			expect(
+				(
+					await database.execute<{ active: number }>({
+						text: 'SELECT active FROM scope_children ORDER BY id',
+						params: [],
+					})
+				).map((row) => row.active),
+			).toEqual([1, 0, 1, 0, 1, 1]);
+		});
+	});
 	test('relation filters capture nested membership arrays at composition', async () => {
 		await withModels(async ({ Parent }) => {
 			const parent = await Parent.findOrFail(1);

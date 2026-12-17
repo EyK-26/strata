@@ -64,6 +64,11 @@ Filter operators are `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`,
 `lte`, `isNull`, PostgreSQL `ilike` and `tsMatch` (English
 `plainto_tsquery`). A scalar `null` or `{ eq: null }` means IS NULL;
 `{ ne: null }` means IS NOT NULL. A scalar array is an IN filter.
+Values, `eq`/`ne` operands and `in`/`notIn` members must be strings, numbers,
+bigints, booleans, Dates or `null`; `gt`, `gte`, `lt` and `lte` take a string,
+number, bigint or Date, and `ilike` a string. Any other operand (an object, a
+nested array, a function or a symbol) throws `TypeError` before SQL execution,
+on repositories, model queries and relation filters alike.
 
 **Undefined is an error, never an omitted predicate.** This includes object values,
 operator operands, array members, sparse arrays and row-comparison values.

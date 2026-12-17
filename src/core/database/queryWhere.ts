@@ -36,6 +36,36 @@ function assertDefinedValues(values: readonly unknown[]): void {
 	}
 }
 
+const SCALAR_OPERANDS = 'a string, number, bigint, boolean, Date or null';
+
+function isComparableOperand(value: unknown): boolean {
+	return (
+		typeof value === 'string' ||
+		typeof value === 'number' ||
+		typeof value === 'bigint' ||
+		value instanceof Date
+	);
+}
+
+function isScalarOperand(value: unknown): boolean {
+	return value === null || typeof value === 'boolean' || isComparableOperand(value);
+}
+
+/** Bound parameters must be scalars; objects, arrays, functions and symbols never reach SQL. */
+function assertScalarOperands(
+	column: string,
+	label: string,
+	values: readonly unknown[],
+	accepts: (value: unknown) => boolean = isScalarOperand,
+	expected = SCALAR_OPERANDS,
+): void {
+	for (const value of values) {
+		if (!accepts(value)) {
+			throw new TypeError(`WHERE ${label} for ${column} must be ${expected}.`);
+		}
+	}
+}
+
 function assertDefinedFilter(
 	column: string,
 	value: QueryFilterValue | undefined,
@@ -48,6 +78,7 @@ function assertDefinedFilter(
 
 	if (Array.isArray(value)) {
 		assertDefinedValues(value);
+		assertScalarOperands(column, 'values', value);
 	} else if (isQueryOperator(value)) {
 		const operands = Object.values(value);
 
@@ -66,6 +97,42 @@ function assertDefinedFilter(
 		for (const operand of operands) {
 			assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
 		}
+
+		for (const key of ['eq', 'ne'] as const) {
+			if (Object.hasOwn(value, key)) {
+				assertScalarOperands(column, `${key} operand`, [value[key]]);
+			}
+		}
+
+		for (const key of ['in', 'notIn'] as const) {
+			if (Object.hasOwn(value, key)) {
+				assertScalarOperands(column, `${key} values`, value[key] ?? []);
+			}
+		}
+
+		for (const key of ['gt', 'gte', 'lt', 'lte'] as const) {
+			if (Object.hasOwn(value, key)) {
+				assertScalarOperands(
+					column,
+					`${key} operand`,
+					[value[key]],
+					isComparableOperand,
+					'a string, number, bigint or Date',
+				);
+			}
+		}
+
+		if (Object.hasOwn(value, 'ilike')) {
+			assertScalarOperands(
+				column,
+				'ilike operand',
+				[value.ilike],
+				(operand) => typeof operand === 'string',
+				'a string',
+			);
+		}
+	} else {
+		assertScalarOperands(column, 'value', [value]);
 	}
 }
 
