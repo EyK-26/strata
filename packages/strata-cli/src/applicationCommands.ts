@@ -55,6 +55,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 		'queue:work': async () => () =>
 			runQueueWorkerCommand({
 				timeoutMs: resolveShutdownTimeoutMs(process.env),
+				environment: Object.freeze({ ...process.env }),
 				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'worker' }),
 			}),
 		'outbox:work': async () => () =>

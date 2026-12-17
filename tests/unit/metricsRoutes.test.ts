@@ -152,3 +152,57 @@ test('outbox failure preserves HTTP metrics and exposes failure rather than empt
 		restoreEnvVar('METRICS_TOKEN', previousToken);
 	}
 });
+
+test('a queue worker reports its Redis outages, nothing before it is acquired, and a failed read', async () => {
+	const authorization = { production: false };
+
+	const scrape = async (connectionMetrics: () => ReturnType<typeof snapshot>) =>
+		(
+			await createMetricsRoutes({ authorization, queueWorker: { connectionMetrics } })['/metrics'](
+				metricsRequest(),
+			)
+		).text();
+
+	const snapshot = (): { outages: number; unavailable: boolean } | undefined => ({
+		outages: 3,
+		unavailable: true,
+	});
+
+	expect(await scrape(snapshot)).toContain(
+		[
+			'# HELP strata_queue_worker_redis_outages_total Redis connection outages this worker observed.',
+			'# TYPE strata_queue_worker_redis_outages_total counter',
+			'strata_queue_worker_redis_outages_total 3',
+			'# HELP strata_queue_worker_redis_unavailable Whether this worker has lost its Redis connection now.',
+			'# TYPE strata_queue_worker_redis_unavailable gauge',
+			'strata_queue_worker_redis_unavailable 1',
+			'',
+		].join('\n'),
+	);
+	expect(await scrape(() => ({ outages: 0, unavailable: false }))).toContain(
+		'strata_queue_worker_redis_outages_total 0\n',
+	);
+	expect(await scrape(() => ({ outages: 0, unavailable: false }))).toContain(
+		'strata_queue_worker_redis_unavailable 0\n',
+	);
+
+	const before = await scrape(() => undefined);
+
+	expect(before).not.toContain('strata_queue_worker');
+
+	const failed = 'strata_queue_worker_collector_success 0\n';
+
+	for (const broken of [
+		() => {
+			throw new Error('worker gone');
+		},
+		() => ({ outages: -1, unavailable: false }),
+		() => ({ outages: 1.5, unavailable: false }),
+		() => ({ outages: 1, unavailable: 'no' as unknown as boolean }),
+	]) {
+		const text = await scrape(broken);
+
+		expect(text).toContain(failed);
+		expect(text).not.toContain('strata_queue_worker_redis');
+	}
+});

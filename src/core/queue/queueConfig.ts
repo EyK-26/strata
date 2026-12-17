@@ -22,6 +22,8 @@ const queueEnvSchema = defineEnvSchema({
 		maximum: MAX_TIMER_MS,
 		default: String(DEFAULT_QUEUE_VISIBILITY_MS),
 	},
+	/** Opt-in `/metrics` listener of `queue:work`; 0 picks a free port. Unset: no listener. */
+	QUEUE_METRICS_PORT: { integer: true, minimum: 0, maximum: 65535 },
 });
 
 interface QueueConfig {

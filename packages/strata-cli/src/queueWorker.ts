@@ -1,17 +1,114 @@
+import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+import { resolveEnv } from '@getstrata/core/config/envSchema';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { queueEnvSchema, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import type { Server } from 'bun';
 
 import type { QueueCommandApplication } from './queueFailed';
 
 type QueueWorkerBoot = () => QueueCommandApplication | Promise<QueueCommandApplication>;
 
+type Environment = Readonly<Record<string, string | undefined>>;
+
+interface QueueMetricsListener {
+	readonly hostname: string;
+	readonly port: number;
+	readonly token?: string;
+	readonly production: boolean;
+	readonly redisUrl?: string;
+	readonly queueKeys: readonly [string, string, string];
+}
+
+/**
+ * The opt-in `/metrics` listener that `QUEUE_METRICS_PORT` enables, or undefined when it is
+ * unset. It binds to loopback unless `QUEUE_METRICS_HOST` names another address, and follows the
+ * HTTP application's `METRICS_TOKEN` rule, which production requires.
+ */
+function resolveQueueMetricsListener(environment: Environment): QueueMetricsListener | undefined {
+	if (!environment.QUEUE_METRICS_PORT?.trim()) {
+		return undefined;
+	}
+
+	const { QUEUE_METRICS_PORT } = resolveEnv(
+		{ QUEUE_METRICS_PORT: { ...queueEnvSchema.QUEUE_METRICS_PORT, required: true } },
+		environment,
+	);
+
+	const hostname = environment.QUEUE_METRICS_HOST?.trim() || '127.0.0.1';
+
+	if (!/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\]|[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*)$/.test(hostname)) {
+		throw new Error('QUEUE_METRICS_HOST must be a host name or IP address.');
+	}
+
+	const token = environment.METRICS_TOKEN?.trim() || undefined;
+
+	const production = isProductionEnv(environment);
+
+	if (production && !token) {
+		throw new Error('QUEUE_METRICS_PORT requires METRICS_TOKEN in production.');
+	}
+
+	return Object.freeze({
+		hostname: hostname.replace(/^\[(.*)\]$/, '$1'),
+		port: QUEUE_METRICS_PORT,
+		...(token ? { token } : {}),
+		production,
+		redisUrl: environment.REDIS_URL?.trim() || undefined,
+		queueKeys: resolveQueueRuntimeConfig(environment).queueKeys,
+	});
+}
+
+/** Serves the worker's metrics on their own listener; every other path is 404. */
+function serveQueueMetrics(
+	listener: QueueMetricsListener,
+	application: QueueCommandApplication,
+): Server<undefined> {
+	const routes = createMetricsRoutes({
+		authorization: { token: listener.token, production: listener.production },
+		...(listener.redisUrl
+			? { queue: { redisUrl: listener.redisUrl, queueKeys: listener.queueKeys } }
+			: {}),
+		queueWorker: { connectionMetrics: () => application.worker?.connectionMetrics?.() },
+	});
+
+	return Bun.serve({
+		hostname: listener.hostname,
+		port: listener.port,
+		fetch: async (request) => {
+			if (request.method !== 'GET' || new URL(request.url).pathname !== '/metrics') {
+				return new Response('Not Found', { status: 404 });
+			}
+
+			const response = await routes['/metrics'](request);
+
+			// The route answers 404 only to a refused credential, which hides it on an application's
+			// public port. This listener serves nothing else, so it says what the scraper must send.
+			return response.status === 404
+				? new Response('Unauthorized', {
+						status: 401,
+						headers: { 'www-authenticate': 'Bearer', 'cache-control': 'no-store' },
+					})
+				: response;
+		},
+	});
+}
+
 async function runQueueWorkerCommand(options: {
 	boot: QueueWorkerBoot;
 	lifecycle?: LifecycleCoordinator;
 	timeoutMs?: number;
+	/** The environment the command was started with; selects the opt-in metrics listener. */
+	environment?: Environment;
 }): Promise<void> {
+	// An invalid listener setting fails before boot, so nothing is opened.
+	const metrics = resolveQueueMetricsListener(options.environment ?? {});
+
+	let metricsServer: Server<undefined> | undefined;
+
 	let application: QueueCommandApplication | undefined;
 
 	const lifecycle =
@@ -70,6 +167,14 @@ async function runQueueWorkerCommand(options: {
 		},
 		'close',
 	);
+	// Metrics stay up while the worker drains and close after the application.
+	lifecycle.register(
+		`${name}:metrics`,
+		async () => {
+			await metricsServer?.stop(true);
+		},
+		'close',
+	);
 	const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
 
 	let failure: unknown;
@@ -89,6 +194,11 @@ async function runQueueWorkerCommand(options: {
 
 			if (!application.worker) {
 				throw new Error('Queue boot must configure an application-owned worker transport.');
+			}
+
+			if (metrics) {
+				metricsServer = serveQueueMetrics(metrics, application);
+				console.log(`[queue:work] Serving metrics at ${new URL('/metrics', metricsServer.url)}`);
 			}
 
 			console.log('[queue:work] Starting Redis queue polling; idle until jobs are available.');
@@ -116,5 +226,5 @@ async function runQueueWorkerCommand(options: {
 	}
 }
 
-export type { QueueWorkerBoot };
-export { runQueueWorkerCommand };
+export type { QueueMetricsListener, QueueWorkerBoot };
+export { resolveQueueMetricsListener, runQueueWorkerCommand };

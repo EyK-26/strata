@@ -4,6 +4,7 @@ import type { QueueInvocation, QueueServices } from '@getstrata/core/queue/creat
 import { assertFailedJobId } from '@getstrata/core/queue/failedJobService';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
+import type { QueueWorkerConnectionMetrics } from '@getstrata/core/queue/queueWorkerTransport';
 import type { FailedJobRecord } from '@getstrata/core/queue/types';
 
 import type { StrataCommand } from './types.ts';
@@ -17,7 +18,11 @@ interface QueueCommandApplication {
 	readonly queueReplay?: NonNullable<Queue['replay']>;
 	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
 	readonly registry: JobRegistry;
-	readonly worker?: { start(): Promise<void> };
+	readonly worker?: {
+		start(): Promise<void>;
+		/** Redis outage observations for the `queue:work` metrics listener. */
+		connectionMetrics?(): QueueWorkerConnectionMetrics | undefined;
+	};
 }
 
 type QueueFailedBoot = () => QueueCommandApplication | Promise<QueueCommandApplication>;
