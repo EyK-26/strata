@@ -111,6 +111,10 @@ test('private supervisor construction is effect-free and captures cwd, argv, env
 	const oldMarker = process.env.STRATA_CHILD_CAPTURE_TEST;
 
 	process.env.STRATA_CHILD_CAPTURE_TEST = 'original';
+
+	const oldSupervisor = process.env.STRATA_SUPERVISOR_PID;
+
+	process.env.STRATA_SUPERVISOR_PID = '1';
 	let calls = 0;
 
 	let captured: NativeSpawnOptions | undefined;
@@ -143,6 +147,8 @@ test('private supervisor construction is effect-free and captures cwd, argv, env
 		assert.deepEqual(argv?.slice(1), ['script.ts', 'literal argument']);
 		assert.equal(captured?.cwd, '/owned/original');
 		assert.equal(captured?.env.STRATA_CHILD_CAPTURE_TEST, 'original');
+		// The child watches this process, even when the caller's environment names another.
+		assert.equal(captured?.env.STRATA_SUPERVISOR_PID, String(process.pid));
 		assert.deepEqual(
 			[captured?.stdin, captured?.stdout, captured?.stderr],
 			['inherit', 'inherit', 'inherit'],
@@ -154,6 +160,12 @@ test('private supervisor construction is effect-free and captures cwd, argv, env
 	} finally {
 		child.exit(3);
 		signals.recover();
+
+		if (oldSupervisor === undefined) {
+			delete process.env.STRATA_SUPERVISOR_PID;
+		} else {
+			process.env.STRATA_SUPERVISOR_PID = oldSupervisor;
+		}
 
 		if (oldMarker === undefined) {
 			delete process.env.STRATA_CHILD_CAPTURE_TEST;

@@ -22,6 +22,8 @@ export interface ApplicationConfig {
 	/** How long a graceful shutdown may take, from this boot's environment. */
 	readonly shutdownTimeoutMs: number;
 	readonly postCommitTimeoutMs?: number;
+	/** The `strata start` or `strata dev` process that supervises this server, if any. */
+	readonly supervisorPid?: number;
 }
 
 export function snapshotPublicTenancy(
@@ -79,5 +81,8 @@ export function loadApplicationConfig(
 		databaseUrl: values.DATABASE_URL,
 		shutdownTimeoutMs: lifecycle.SHUTDOWN_TIMEOUT_MS,
 		postCommitTimeoutMs: lifecycle.POST_COMMIT_TIMEOUT_MS,
+		...(lifecycle.STRATA_SUPERVISOR_PID === undefined
+			? {}
+			: { supervisorPid: lifecycle.STRATA_SUPERVISOR_PID }),
 	});
 }

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
+const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
+
 /** Upper bound only: each wait ends as soon as its condition holds. */
 const DEADLINE_MS = 20_000;
 
@@ -46,17 +48,38 @@ async function serves(port: number): Promise<boolean> {
 }
 
 for (const command of ['start', 'dev']) {
-	test(`the ${command} server stops serving when its wrapper is killed with SIGKILL`, async () => {
+	test(`the ${command} server shuts down gracefully when its wrapper is killed with SIGKILL`, async () => {
 		const root = await mkdtemp(join(tmpdir(), `strata-${command}-orphan-`));
 
 		const ready = join(root, 'ready.json');
 
+		const journal = join(root, 'shutdown.log');
+
 		let child: number | undefined;
 
 		await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+		// The generated entrypoint's path: serveApplication over the boot environment's config.
+		// Its owner records the graceful stop; an exit hook records how the process ended.
 		await writeFile(
 			join(root, 'server.ts'),
-			`const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+			`import { appendFileSync } from "node:fs";
+import { serveApplication } from ${JSON.stringify(join(bootstrap, 'application.ts'))};
+import { loadApplicationConfig } from ${JSON.stringify(join(bootstrap, 'application/config.ts'))};
+
+const record = (line: string) => appendFileSync(${JSON.stringify(journal)}, line + "\\n");
+const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+process.on("exit", (code) => record("exit " + code));
+await serveApplication(async () => ({
+  server,
+  config: loadApplicationConfig({ ...process.env, DATABASE_URL: "postgres://unused@127.0.0.1/unused" }),
+  application: {
+    stop: async ({ reason }: { reason: string }) => {
+      await server.stop();
+      record("stopped " + reason);
+      return { successful: true };
+    },
+  },
+}) as never);
 await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, port: server.port }));
 `,
 		);
@@ -88,6 +111,12 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 				`orphaned ${command} server ${server.pid} to exit`,
 			);
 			expect(await serves(server.port)).toBe(false);
+			// The owner stopped before the process exited, with the signal path's exit code.
+			expect((await readFile(journal, 'utf8')).split('\n')).toEqual([
+				'stopped SIGNAL',
+				'exit 0',
+				'',
+			]);
 		} finally {
 			wrapper.kill('SIGKILL');
 
