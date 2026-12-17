@@ -189,6 +189,7 @@ function transformChanges<TEntity extends object, PrimaryKey extends keyof TEnti
 	changes: UpdateValues<TEntity, PrimaryKey>,
 ) {
 	assertDeclaredColumns(ports.table, changes, `${operation} values`);
+
 	// Every key of UpdateValues belongs to TEntity, but TypeScript cannot relate
 	// generic Partial<Omit<TEntity, PrimaryKey>> to Partial<TEntity>.
 	return ports.transformWrite(operation, changes as Partial<TEntity>);
