@@ -1419,8 +1419,9 @@ describe('durable SQL outbox', () => {
 
 		const hostile = new AggregateError([]);
 
+		// The tree has one entry whose descriptor read throws: reflection fails closed.
 		Object.defineProperty(hostile, 'errors', {
-			value: new Proxy([], {
+			value: new Proxy([refused], {
 				getOwnPropertyDescriptor() {
 					throw new Error('redacted');
 				},
