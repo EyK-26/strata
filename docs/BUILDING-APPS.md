@@ -154,9 +154,10 @@ run `bun strata help` for the command list and `bun strata <command> --help`
 for the usage that command supports.
 
 For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
-an API module and a migration for a new `module_task` table. The reserved singular
-`module_` prefix gives each module RLS table a stable, distinct name; ordinary and
-starter tables use plural snake case. Review the migration,
+an API module and a migration for a new `module_task` table. The singular `module_`
+prefix is reserved for module RLS tables: the other generators refuse a table name
+that starts with it, so ordinary and starter tables, which use plural snake case,
+cannot collide with a module table. Review the migration,
 add the generated model to `src/models/register.ts`, and run your normal migration
 command. Use your migration credentials for schema changes and the restricted
 runtime role for HTTP. The migration creates the table and its RLS policy together
@@ -391,7 +392,9 @@ Use `bun strata queue:failed` and `bun strata queue:retry`. Retry retains the fa
 record until queue admission succeeds; a retry is not an exactly-once guarantee.
 Messages a worker cannot read or trust are quarantined instead: review them with
 `bun strata queue:quarantined` and delete them with `queue:forget-quarantined` or
-`queue:flush-quarantined --force`. See [queues](QUEUES.md) for worker settings and recovery.
+`queue:flush-quarantined --force`. Messages set aside because failed-job storage was down
+are recorded as failed jobs with `queue:recover-quarantined --force` once it is back. See
+[queues](QUEUES.md) for worker settings and recovery.
 
 Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.

@@ -11,6 +11,8 @@ import {
 	qualificationNotesModule,
 } from '../tests/helpers/qualificationNotes';
 
+import { launchChromium } from './playwright-chromium';
+
 const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
 
 const frontend = process.argv.find((a) => a.startsWith('--frontend='))?.slice(11);
@@ -676,9 +678,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	}
 
 	await start();
-	const { chromium } = await import('playwright');
-
-	browser = await chromium.launch();
+	browser = await launchChromium();
 	page = await browser.newPage({ javaScriptEnabled: false });
 	const browserPage = page;
 

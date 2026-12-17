@@ -51,7 +51,7 @@ export function createStarterAuthServices(options: ApplicationAuthOptions) {
 
   return Object.freeze({
     ...services,
-    dispatchPasswordReset: options.dispatchPasswordReset,${d.serverViews ? '\n    flash: services.flash!,' : ''}${d.tenantUsers ? '\n    workspace: services.workspace!,' : ''}${d.pendingMfa ? '\n    pendingMfa: createPendingMfaHelpers({secret: options.sessionSecret!, production: options.production}),' : ''}
+    dispatchPasswordReset: options.dispatchPasswordReset,${d.serverViews ? '\n    flash: services.flash!,' : ''}${d.tenantUsers ? '\n    workspace: services.workspace!,' : ''}${d.pendingMfa ? '\n    pendingMfa: createPendingMfaHelpers({secret: options.sessionSecret!, production: options.production, environment: options.environment}),' : ''}
   });
 }
 

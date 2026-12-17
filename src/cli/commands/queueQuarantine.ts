@@ -1,6 +1,17 @@
 import { createQueueQuarantineCommands } from '@getstrata/cli/queueQuarantine';
 
-const { queueQuarantinedCommand, queueForgetQuarantinedCommand, queueFlushQuarantinedCommand } =
-	createQueueQuarantineCommands(process.env);
+import { bootQueueApplication } from './queueApplication';
 
-export { queueFlushQuarantinedCommand, queueForgetQuarantinedCommand, queueQuarantinedCommand };
+const {
+	queueQuarantinedCommand,
+	queueForgetQuarantinedCommand,
+	queueFlushQuarantinedCommand,
+	queueRecoverQuarantinedCommand,
+} = createQueueQuarantineCommands(process.env, bootQueueApplication);
+
+export {
+	queueFlushQuarantinedCommand,
+	queueForgetQuarantinedCommand,
+	queueQuarantinedCommand,
+	queueRecoverQuarantinedCommand,
+};

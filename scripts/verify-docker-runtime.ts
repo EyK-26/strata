@@ -532,7 +532,7 @@ try {
     if (process.env.MIGRATION_DATABASE_URL) throw new Error("HTTP inherited admin credentials");
     if (process.env.NODE_EXTRA_CA_CERTS || process.env.STRATA_DOCKER_PROXY_CA) throw new Error("Build-only CA configuration leaked into runtime");
     if (await Bun.file("/run/secrets/proxy_ca").exists()) throw new Error("Build-only CA secret copied into release image");
-    if (await Bun.file("/workspace/apps/hiroapp/package.json").exists() || await Bun.file("/app/apps/hiroapp/package.json").exists()) throw new Error("Legacy app copied into image");
+    if ((await import("node:fs")).existsSync("/workspace/apps") || (await import("node:fs")).existsSync("/app/apps")) throw new Error("A workspace apps/ directory was copied into the image");
     const { access, constants } = await import("node:fs/promises");
     if (await access("/app/package.json", constants.W_OK).then(() => true, () => false)) throw new Error("Application files are writable by the runtime user");
     await access("/app/storage", constants.W_OK);

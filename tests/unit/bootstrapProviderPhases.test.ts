@@ -1,10 +1,13 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
 import { createApplicationContext } from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import type { LogContext, LogWriter } from '@getstrata/core/logging/logger';
 import { defineProvider } from '@getstrata/core/runtime/application';
 
 function dependencies(): ServiceProvider {
@@ -207,3 +210,75 @@ test('legacy resources stay retained when cleanup fails after a canonical boot f
 	await owner.application.stop();
 	expect(closes).toBe(1);
 });
+
+function warningLogger(onWarn: () => void) {
+	const warnings: [string, LogContext | undefined][] = [];
+
+	const ignore = () => {};
+
+	const logger: LogWriter = {
+		debug: ignore,
+		info: ignore,
+		error: ignore,
+		warn(message, context) {
+			warnings.push([message, context]);
+			onWarn();
+		},
+	};
+
+	return { warnings, logger };
+}
+
+for (const source of ['context option', 'logger service'] as const) {
+	test(`an expired post-commit budget warns through the ${source}`, async () => {
+		const { promise: warned, resolve } = Promise.withResolvers<void>();
+
+		const { warnings, logger } = warningLogger(resolve);
+
+		// A warning that bypasses the logger also ends the observer, so the assertions report it.
+		const consoleWarnings = spyOn(console, 'warn').mockImplementation(() => resolve());
+
+		const owner = createApplicationContext(
+			[
+				dependencies(),
+				...(source === 'logger service'
+					? [
+							{
+								name: 'fixture.logger',
+								register({ container }) {
+									container.set(CORE_LOGGER_TOKEN, logger);
+								},
+							} satisfies ServiceProvider,
+						]
+					: []),
+			],
+			{
+				connection: 'main',
+				...(source === 'context option' ? { logger } : {}),
+				definition: { providers: [], postCommitTimeoutMs: 1 },
+			},
+		);
+
+		const context = await owner.start();
+
+		try {
+			let executionId: string | undefined;
+
+			await context.application.run(async (scope) => {
+				executionId = scope.context.executionId;
+				await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(() => warned);
+			});
+
+			expect(warnings).toEqual([
+				[
+					'Post-commit observers exceeded their deadline.',
+					{ applicationId: context.application.id, executionId },
+				],
+			]);
+			expect(consoleWarnings).not.toHaveBeenCalled();
+		} finally {
+			consoleWarnings.mockRestore();
+			await context.dispose();
+		}
+	});
+}

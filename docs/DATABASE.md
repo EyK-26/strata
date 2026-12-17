@@ -307,8 +307,13 @@ Schema details worth deciding before migration:
 - Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
   data must prevent a rollback.
-- Default index names longer than PostgreSQL's 63-byte limit keep a prefix and
-  receive a stable hash suffix. Explicit index names should fit the limit.
+- Index names longer than PostgreSQL's 63-byte limit, default or explicit, keep a
+  prefix and receive a stable hash suffix. `dropIndex(name)` resolves a long name
+  the same way. A database migrated before this holds the name PostgreSQL truncated:
+  `dropIndex` drops that index when its columns and kind produce the requested
+  default name, leaves it alone when it belongs to a different default name with the
+  same first 63 bytes, and otherwise fails instead of guessing (an explicit name or an
+  expression index such as full text). Drop such an index by its stored name.
   If a migration already ran with a long default name, inspect `pg_indexes`
   and add a forward migration to create any missing index or rename a truncated one.
 - `foreignId(name)` uses `BIGINT` for references to `bigId` keys. Use
@@ -339,7 +344,16 @@ explicitly declares a supplied, independent column in the fourth argument.
 For example, `repository.upsert(values, ['id'], ['name'], { insertOnlyColumns: ['email'] })`
 allows a hook to normalize the supplied email for insertion while updating only
 the name on conflict. Declare a column insert-only only if its stored value can
-remain valid when any listed update column changes.
+remain valid when any listed update column changes. Strata does not check this:
+it sees what the hook returns, not which inputs it read.
+
+Every insert-only column must be supplied by the caller. A column that only the hook
+adds cannot be declared insert-only, because Strata cannot tell a digest of the
+insert-only `email` from a value derived from the updated `name`, which would go
+stale on conflict. To keep a hook-derived companion of an insert-only column, compute
+it before the call, supply it and declare both:
+`repository.upsert({ ...values, email_digest }, ['id'], ['name'], { insertOnlyColumns: ['email', 'email_digest'] })`.
+The hook may still rewrite both on insert.
 
 For example, if the hook derives `email_digest` from `email`, leave the digest
 out of the input and pass `['email', 'email_digest']` as the update list. Strata

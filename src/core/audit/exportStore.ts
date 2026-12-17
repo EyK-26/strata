@@ -5,12 +5,15 @@ type AuditExportSql = <T>(
 	signal?: AbortSignal,
 ) => Promise<T>;
 
+/** Identifiers beyond JavaScript's safe-integer range stay exact as decimal text. */
+type AuditIdentifier = number | string;
+
 type PendingAuditLog = {
 	id: string;
-	user_id: number | null;
+	user_id: AuditIdentifier | null;
 	action: string;
 	subject_type: string;
-	subject_id: number | null;
+	subject_id: AuditIdentifier | null;
 	payload: Record<string, unknown>;
 	ip_address: string | null;
 	user_agent: string | null;
@@ -20,18 +23,22 @@ type PendingAuditLog = {
 	created_at: Date;
 };
 
-function readIdentifier(value: number | string | null): number | null {
+/**
+ * The framework writer stores safe integers only. A BIGINT written out of band can exceed
+ * Number.MAX_SAFE_INTEGER; it is exported as exact decimal text instead of blocking export.
+ */
+function readIdentifier(value: number | string | null): AuditIdentifier | null {
 	if (value === null) {
 		return null;
 	}
 
 	const identifier = Number(value);
 
-	if (!Number.isSafeInteger(identifier)) {
-		throw new TypeError('Audit subject and actor identifiers must be safe integers.');
+	if (Number.isSafeInteger(identifier)) {
+		return identifier;
 	}
 
-	return identifier;
+	return String(value);
 }
 
 /** The supplied scope selects the application's connection and trusted SQL policy. */

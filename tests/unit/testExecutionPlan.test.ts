@@ -109,7 +109,7 @@ describe('test execution harness contracts', () => {
 		await expect(
 			prepareTestWorkerEnvironment({
 				APP_ENV: 'production',
-				DATABASE_URL: 'postgres://fixture@127.0.0.1:1/bun_testing_test',
+				DATABASE_URL: 'postgres://fixture@127.0.0.1:1/strata_fixture_test',
 			}),
 		).rejects.toThrow('Framework fixture commands are disabled');
 		await expect(

@@ -239,3 +239,62 @@ test('follows renamed re-exports and namespace members from their own module', (
 		['src/b.ts', 2],
 	]);
 });
+
+test.each([
+	['default import of node:process', "import proc from 'node:process'; const a = proc.env.A;", 1],
+	['process-named default import', "import process from 'node:process'; process.env.A;", 1],
+	['bare process module', "import proc from 'process'; proc.env.A;", 1],
+	['named env import', "import { env } from 'node:process'; const a = env.A;", 1],
+	['renamed env import', "import { env as e } from 'node:process'; e.A;", 1],
+	['named default import', "import { default as p } from 'node:process'; p.env.A;", 1],
+	['namespace import', "import * as p from 'node:process'; p.env.A; p.default.env.B;", 2],
+	['namespace destructuring', "import * as p from 'node:process'; const { env } = p;", 1],
+	['other process exports', "import { cwd, argv } from 'node:process'; cwd(); argv[0];", 0],
+	['require member', "const a = require('node:process').env.A;", 1],
+	['require destructuring', "const { env } = require('process');", 1],
+	['required alias', "const p = require('node:process'); p.env.A;", 1],
+	[
+		'shadowed require',
+		"function f(require: (s: string) => any) { return require('process').env; }",
+		0,
+	],
+	['dynamic import', "const { env } = await import('node:process');", 1],
+	['dynamic import default', "const m = await import('node:process'); m.default.env.A;", 1],
+	['comma expression', 'const a = (0, process).env.A;', 1],
+	['property descriptor', "const d = Object.getOwnPropertyDescriptor(process, 'env');", 1],
+	[
+		'reflective descriptor',
+		"const d = Reflect.getOwnPropertyDescriptor(globalThis.process, 'env');",
+		1,
+	],
+	[
+		'other descriptors',
+		"Object.getOwnPropertyDescriptor(process, 'argv'); Object.getOwnPropertyDescriptor(o, 'env');",
+		0,
+	],
+	['re-exported env', "export { env } from 'node:process';", 1],
+	['unrelated modules', "import a from './process'; import b from 'node:os'; a.env; b.env;", 0],
+])('counts the process module like the global process: %s', (_name, source, expected) => {
+	expect(countAmbientEnvReads(source)).toBe(expected);
+});
+
+test('follows the process module through re-exports into other files', () => {
+	expect(
+		countSources(
+			new Map([
+				[
+					'src/a.ts',
+					"export { default as proc, env } from 'node:process'; export * as pm from 'node:process';",
+				],
+				['src/b.ts', "import { proc, pm } from './a'; proc.env.A; pm.env.B;"],
+				['src/c.ts', "export * from 'node:process';"],
+				['src/d.ts', "import * as c from './c'; c.default.env.X; c.cwd();"],
+			]),
+		),
+	).toEqual([
+		['src/a.ts', 1],
+		['src/b.ts', 2],
+		['src/c.ts', 1],
+		['src/d.ts', 1],
+	]);
+});

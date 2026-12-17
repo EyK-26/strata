@@ -2,7 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
-import { defaultIndexName } from '../../../../src/core/database/schema/grammars/compileStatements';
+import {
+	defaultIndexName,
+	indexIdentifier,
+} from '../../../../src/core/database/schema/grammars/compileStatements';
 
 test('default index names keep identifiers through 63 UTF-8 bytes and hash longer names', () => {
 	for (const table of ['a'.repeat(50), 'a'.repeat(51), 'é'.repeat(25), `é${'a'.repeat(49)}`]) {
@@ -18,6 +21,47 @@ test('default index names keep identifiers through 63 UTF-8 bytes and hash longe
 		expect(name).toBe(defaultIndexName(table, ['x'], 'index'));
 		expect(name).not.toBe(defaultIndexName(table, ['y'], 'index'));
 	}
+});
+
+test('dropIndex resolves names over 63 bytes like index creation and validates identifiers', () => {
+	const drop = (table: string, name: string) => {
+		const blueprint = new Blueprint(table, 'alter');
+
+		blueprint.dropIndex(name);
+
+		return compileBlueprint('pgsql', blueprint);
+	};
+
+	for (const length of [62, 63]) {
+		const name = `idx_${'a'.repeat(length - 10)}_index`;
+
+		expect(drop('invoices', name)).toEqual([`DROP INDEX IF EXISTS "${name}"`]);
+		expect(indexIdentifier(name)).toBe(name);
+	}
+
+	const table = 'a'.repeat(52);
+
+	const name = `idx_${table}_x_index`;
+
+	const [statement] = drop(table, name);
+
+	expect(Buffer.byteLength(name)).toBe(64);
+	expect(statement).toStartWith('DO $strata_drop_index$');
+	expect(statement).toContain(`'${defaultIndexName(table, ['x'], 'index')}'`);
+	expect(statement).toContain(`'${name.slice(0, 63)}'`);
+	expect(statement).toContain(`derived = '${name}'`);
+
+	// Multibyte identifiers never reach SQL: creation and drop reject them alike.
+	for (const invalid of [`idx_${'é'.repeat(30)}_x_index`, 'idx_é_x_index']) {
+		expect(() => drop('invoices', invalid)).toThrow('Invalid SQL identifier');
+		const blueprint = new Blueprint('invoices', 'alter');
+
+		blueprint.index('x', { name: invalid });
+		expect(() => compileBlueprint('pgsql', blueprint)).toThrow('Invalid SQL identifier');
+	}
+
+	expect(() => drop('invoicé', 'idx_invoices_x_index')).toThrow('Invalid SQL identifier');
+	expect(() => drop('invoicé', name)).toThrow('Invalid SQL identifier');
 });
 
 function buildSampleBlueprint(): Blueprint {

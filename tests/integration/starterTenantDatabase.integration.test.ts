@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,9 +15,12 @@ import {
 	renderStarterSchemaMigration,
 } from '../../packages/strata-starter/src/renderMigrations';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
+import { runWithSqlDialect } from '../../src/core/database/dialect';
+import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration } from '../../src/core/database/migrations/types';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { withGeneratedStarterMigrations } from '../helpers/generatedStarterMigrations';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
@@ -106,15 +109,18 @@ postgresAdminTest(
 			await f.admin.unsafe(`
 			CREATE TABLE framework_migrations(name TEXT PRIMARY KEY);
 			CREATE TABLE initial_admin_provisioning(id INT PRIMARY KEY,email TEXT);
-			CREATE TABLE unprotected_tenant_data(tenant_id INT NOT NULL,payload TEXT NOT NULL);
 			INSERT INTO framework_migrations VALUES ('0001_starter_schema');
 			INSERT INTO initial_admin_provisioning VALUES (1,'other@example.test');
-			INSERT INTO unprotected_tenant_data VALUES (2,'private data');
 			GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
 			GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
 			ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${f.runtimeRole};
 		`);
 			await grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+			// An application table created by a later migration receives no runtime grant.
+			await f.admin.unsafe(`
+			CREATE TABLE unprotected_tenant_data(tenant_id INT NOT NULL,payload TEXT NOT NULL);
+			INSERT INTO unprotected_tenant_data VALUES (2,'private data');
+		`);
 
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
@@ -425,3 +431,105 @@ for (const tenancy of ['rls', 'none'] as const) {
 		30_000,
 	);
 }
+
+/** The README's first-workspace step in one section, exactly as the generated README prints it. */
+function firstWorkspaceSnippet(readme: string, heading: string): string {
+	const section = readme.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+
+	const blocks = [...section.matchAll(/```sh\n(bun - <<'JS'\n[\s\S]*?\nJS)\n```/g)].map(
+		(match) => match[1] ?? '',
+	);
+
+	expect(blocks).toHaveLength(1);
+
+	return blocks[0] ?? '';
+}
+
+postgresAdminTest(
+	'the generated RLS README creates the first workspace on freshly migrated databases',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			const operationsRole = f.runtimeRole.replace('_app_', '_ops_');
+
+			f.ownRole(operationsRole);
+			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
+
+			await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+				const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+				// The development step runs after `bun run db:migrate`; the test step after the
+				// documented test migration. Each receives only the URLs its section documents.
+				for (const [database, heading, variable] of [
+					[f.databases[0], 'Run it', 'OPERATIONS_DATABASE_URL'],
+					[f.databases[1], 'HTTP tests', 'TEST_OPERATIONS_DATABASE_URL'],
+				] as const) {
+					const owner = f.connection(administrator.username, database);
+
+					await runWithSqlDialect('pgsql', () =>
+						migrateDatabase(
+							{
+								begin: (work) =>
+									owner.begin(async (tx) =>
+										work({ unsafe: (query, params = []) => tx.unsafe(query, [...params]) }),
+									),
+								unsafe: (query, params = []) => owner.unsafe(query, [...params]),
+							},
+							[...migrations],
+						),
+					);
+					await grantPostgresAppRolePrivileges(owner, {
+						database,
+						role: f.runtimeRole,
+						rls: true,
+					});
+					const url = (role: string) => {
+						const target = new URL(administrator);
+
+						target.pathname = `/${database}`;
+						target.username = role;
+						target.password = f.password;
+
+						return target.href;
+					};
+
+					await ensureLocalPostgresOperationsRole(
+						owner,
+						{ database, role: operationsRole, password: f.password, url: url(operationsRole) },
+						{ APP_ENV: 'local' },
+					);
+					const runtime = url(f.runtimeRole);
+
+					const step = Bun.spawn(['sh', '-c', firstWorkspaceSnippet(readme, heading)], {
+						cwd: app,
+						env: {
+							PATH: `${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
+							DATABASE_URL: runtime,
+							APP_DATABASE_URL: runtime,
+							TEST_DATABASE_URL: runtime,
+							[variable]: url(operationsRole),
+						},
+						stdout: 'pipe',
+						stderr: 'pipe',
+					});
+
+					const [stdout, stderr, exit] = await Promise.all([
+						new Response(step.stdout).text(),
+						new Response(step.stderr).text(),
+						step.exited,
+					]);
+
+					expect({ variable, exit, stdout, stderr }).toEqual({
+						variable,
+						exit: 0,
+						stdout: '1\n',
+						stderr: '',
+					});
+					expect(await owner.unsafe('SELECT id, slug FROM tenant')).toEqual([
+						{ id: 1, slug: 'default' },
+					]);
+				}
+			});
+		});
+	},
+	60_000,
+);

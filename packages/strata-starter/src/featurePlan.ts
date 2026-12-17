@@ -348,6 +348,7 @@ export function compileStarterFeatures(
 			'src/models/AuthOneTimeToken.ts',
 			'src/db/migrations/0006_account_state.ts',
 			'src/db/migrations/0008_auth_credential_indexes.ts',
+			'src/db/migrations/0012_upgrade_credential_integrity.ts',
 		);
 	}
 

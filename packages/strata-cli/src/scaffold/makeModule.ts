@@ -3,8 +3,14 @@ import { join, relative, sep } from 'node:path';
 
 import { renderModuleScaffold } from './renderModule';
 import { renderRlsModuleScaffold } from './renderRlsModule';
-import { scaffoldArguments, writeScaffoldFile, writeScaffoldFiles } from './scaffoldFile';
 import {
+	appRelativePath,
+	scaffoldArguments,
+	writeScaffoldFile,
+	writeScaffoldFiles,
+} from './scaffoldFile';
+import {
+	assertUnreservedTableName,
 	migrationDirectory,
 	moduleDirectory,
 	scaffoldChoices,
@@ -107,8 +113,8 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 				label: 'Migration',
 			},
 		]);
-		console.log(`Created RLS module scaffold in: ${directory}`);
-		console.log(`Created migration: ${migrationFile}`);
+		console.log(`Created RLS module scaffold in: ${appRelativePath(directory)}/`);
+		console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 		console.log(
 			'Review the migration, register the model, and configure abilities and the resource policy.',
 		);
@@ -117,6 +123,8 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	}
 
 	const { files, webFiles, viewFiles, pluralSlug, tableName } = renderModuleScaffold(options);
+
+	assertUnreservedTableName(tableName, 'make:module without --rls');
 
 	await writeModuleFiles(directory, files);
 
@@ -137,14 +145,10 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		await writeModuleFiles(directory, webFiles);
 	}
 
-	console.log(`Created module scaffold in: ${directory}`);
+	console.log(`Created module scaffold in: ${appRelativePath(directory)}/`);
 
 	if (createdViewsDirectory) {
-		const relativeViews = createdViewsDirectory.startsWith(process.cwd())
-			? createdViewsDirectory.slice(process.cwd().length + 1)
-			: createdViewsDirectory;
-
-		console.log(`Created web view scaffold in: ${relativeViews}/`);
+		console.log(`Created web view scaffold in: ${appRelativePath(createdViewsDirectory)}/`);
 		console.log(`API routes use API_PREFIX (default /api/v1); HTML collection: /${pluralSlug}`);
 	}
 

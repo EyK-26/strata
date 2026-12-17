@@ -306,7 +306,8 @@ test('unbranded definition-looking write data is detached ordinary data before a
 		table: defineTable<Values, 'id'>({
 			name: 'ordinary_snapshot_notes',
 			primaryKey: 'id',
-			columns: ['id', 'title'],
+			// Write input must use declared columns; the hook writes only the title.
+			columns: ['id', 'title', 'kind', 'metadata'],
 		}),
 		dependencies: [],
 		create: (binding) => new BaseRepository(binding),
@@ -334,7 +335,7 @@ test('unbranded definition-looking write data is detached ordinary data before a
 	try {
 		await app.run(async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE ordinary_snapshot_notes (id SERIAL PRIMARY KEY, title TEXT)',
+				text: 'CREATE TABLE ordinary_snapshot_notes (id SERIAL PRIMARY KEY, title TEXT, kind TEXT, metadata JSONB)',
 				params: [],
 			});
 			for (const kind of ['model', 'repository']) {

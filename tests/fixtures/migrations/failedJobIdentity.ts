@@ -1,5 +1,5 @@
 // Historical pre-2.x upgrade fixture: current starters create job_id in the initial schema.
-// Retained from HiroApp 0002 so populated-table upgrade/rollback assertions survive retirement.
+// Retained from the retired example application's 0002 so populated-table upgrade/rollback assertions survive retirement.
 
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import type { Migration } from '@getstrata/core/database/migrations/types';

@@ -127,11 +127,15 @@ require a current authenticated account. A verified account receives the normal
 success response without another email. An exhausted budget returns HTTP 429.
 Password reset requests and signed-link submissions have separate limits. The
 reset request response is the same for known, unknown and inactive accounts,
-including when account lookup, token preparation or delivery fails. The starter
-accepts up to 32 concurrent recovery tasks per running app. It performs lookup
-and token writes in a fresh application-owned execution, then sends mail after
-commit. Accepted tasks may drain during normal shutdown. When this capacity is
-full or the process exits abruptly, a user can submit a new request.
+including when account lookup, token preparation or delivery fails. Each running
+app accepts up to `PASSWORD_RESET_MAX_PENDING` concurrent recovery tasks (32 by
+default, 1 to 1024). It performs lookup and token writes in a fresh
+application-owned execution, after the response, then sends mail after commit.
+Accepted tasks drain during normal shutdown. When this capacity is full the
+request is dropped: the client still gets the neutral response, the
+`strata_password_reset_dropped_total` metric counts it, and a warning without
+account data is logged at most once every 30 seconds. After a drop or an abrupt
+exit, a user can submit a new request.
 
 Password and MFA checks reserve attempts before verification. A successful
 credential check releases its own reservations. The per-address-and-account
@@ -141,14 +145,18 @@ has five times that budget across addresses. These ceilings let users behind a
 shared network sign in and limit distributed guessing without letting one address
 spend the full account budget. Basic authentication and all generated login
 types share the same counters. Recovery requests and link submissions debit
-their own corresponding limits on every attempt.
+their own corresponding limits on every attempt. With Redis, each credential window is one
+hash holding its count and a random window token, under keys that start with
+`<APP_KEY_PREFIX>:credential-v3`; a release decrements only the window it was
+reserved in. Credential throttling, like the rest of Strata, needs Redis 7.0 or
+newer.
 
 The framework service `requestAccountMail` checks the current account under a
 row lock. Only the newest link for each account and purpose works, even when
 requests overlap. Delivery runs after commit. A mail failure can require a
 new request. Verification checks a keyed digest of the current email address
-in the signed URL. When adopting these handlers, request a new link for any
-outstanding verification email issued without the digest.
+in the signed URL, so a link stops working once the account's email address
+changes; the user then requests a new one.
 
 Declare these requirements through `kernel.route(handler, options)`. Cookie apps with email verification enabled ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
 
@@ -274,7 +282,7 @@ Generated `runWithLockedAuthUser` reloads the account under identified-user bypa
 
 The generated SCIM adapter accepts boolean `active` on create, PUT and PATCH. Creation defaults active; inactive creation issues no credentials. Missing status on an update retains the stored value. Each actual status transition (in either direction) persists status, increments the epoch and deletes old credentials atomically; repeating the same status leaves the epoch unchanged. Reactivation never resets the epoch or revives old credentials. Basic authentication may succeed with a fresh password/MFA proof after reactivation; old stored cookie/token/JWT and pending MFA proofs remain invalid. Suspension retains the account; deletion remains a separate generated CRUD operation. App-specific retention, orders and business policy stay in the application.
 
-`@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The generated helper delegates to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. Password confirmations optionally carry an epoch via `createPasswordConfirmCookie(id, authVersion, options)`; the official confirmation middleware checks it against the admitted principal. An old confirmation cannot authorize a fresh post-reactivation session. Legacy confirmation callers without account metadata retain their payload format. Both confirmation formats now bind their HMAC to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. Previously issued confirmation cookies require one fresh password confirmation after upgrading; session cookies remain valid.
+`@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The generated helper delegates to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. Password confirmations optionally carry an epoch via `createPasswordConfirmCookie(id, authVersion, options)`; the official confirmation middleware checks it against the admitted principal. An old confirmation cannot authorize a fresh post-reactivation session. Legacy confirmation callers without account metadata retain their payload format. Both confirmation formats bind their HMAC to the password-confirmation purpose, so a signed session cannot substitute for a confirmation; a confirmation cookie signed without that purpose is ignored and the user confirms the password again. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
 
 Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. The starter binds password confirmation to the credential the guard authenticated. A fresh browser session or a different API token requires a fresh confirmation. Successful browser sign-in, including a separate MFA challenge, redirects to the sanitized path saved when authentication was required and clears that destination.
 
@@ -282,7 +290,7 @@ Shared request-cookie parsing treats malformed percent encoding as an absent cre
 
 Generated auth routes use `privateJsonResponse` from `@getstrata/core/http/response` for identity, credentials, CSRF and handled auth JSON responses. It preserves payloads, status and supplied headers/cookies, and sets `Cache-Control: private, no-store` even if a conflicting cache header was supplied. Ordinary `jsonResponse` retains its existing defaults.
 
-Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })`. Namespace defaults are copied when the namespace is created; rendering remains explicit. Per-render headers override defaults with the same name, including replacing the complete Set-Cookie list. Other defaults survive and multiple cookies remain separate. Applications own their public/private page policy; no controller-name inference or global successful-response policy is introduced. Explicit redirects and arbitrary native responses retain their existing contracts. Existing apps must adopt this generated shape after upgrading; installing packages alone does not rewrite auth modules.
+Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })`. Namespace defaults are copied when the namespace is created; rendering remains explicit. Per-render headers override defaults with the same name, including replacing the complete Set-Cookie list. Other defaults survive and multiple cookies remain separate. Applications own their public/private page policy; no controller-name inference or global successful-response policy is introduced. Explicit redirects and arbitrary native responses keep the headers they set. The auth modules are generated application code, so package updates do not change them.
 
 ## JSON cookie account lifecycle
 
@@ -294,7 +302,7 @@ After admission, password recovery gives the same response for an unknown accoun
 
 With MFA selected, a verified session can request a proposed `{ secret, otpauth }` through `GET /api/v1/auth/mfa`. Confirm the current password with `POST /api/v1/auth/confirm-password`, retaining the official epoch-bound confirmation cookie, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Missing confirmation returns JSON 423; invalid proofs return 422. Enrollment shares the HTML path's conditional ORM write and transactional credential revocation, and returns `{ recoveryCodes }` once. Sign in again with `{ email, password, mfa_code }`; a missing code returns 401 `mfa_required`, and recovery codes cannot be reused. Old session/confirmation proofs cannot authorize a new enrollment after the epoch changes. Verification/registration feature flags retain their existing semantics.
 
-React apps with cookie authentication also include forms and redirects for browser users. Upgrading packages leaves application code unchanged. Compare the new starter routes and controllers with your own when upgrading.
+React apps with cookie authentication also include forms and redirects for browser users. These routes and controllers are generated application code: package updates do not change them, and a newer starter's versions are a reference to compare with your own.
 
 ### Explicit development header identities
 

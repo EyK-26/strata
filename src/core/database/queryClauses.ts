@@ -137,12 +137,30 @@ function buildReturningColumns<TEntity extends object>(
 	return table.columns.map((column) => qualifyColumn(dialect, table.name, column)).join(', ');
 }
 
+/** Every write path rejects keys that are not declared columns instead of dropping them. */
+function assertDeclaredColumns(
+	table: { readonly name: string; readonly columns: readonly string[] },
+	record: object,
+	subject: string,
+): void {
+	// A set keeps the check linear for wide tables; the column list is read once per call.
+	const declared = new Set(table.columns);
+
+	for (const key of Reflect.ownKeys(record)) {
+		if (typeof key !== 'string' || !declared.has(key)) {
+			throw new TypeError(`${subject} include undeclared column ${String(key)} on ${table.name}.`);
+		}
+	}
+}
+
 function getDefinedColumnEntries<TEntity, PrimaryKey extends keyof TEntity & string>(
 	table: TableDefinition<TEntity, PrimaryKey>,
 	record: Readonly<Record<string, unknown>>,
 	options: { exclude?: readonly (keyof TEntity & string)[] } = {},
 ): Array<[keyof TEntity & string, unknown]> {
 	const excluded = new Set<keyof TEntity & string>(options.exclude ?? []);
+
+	assertDeclaredColumns(table, record, 'Write values');
 
 	return table.columns.flatMap((column) => {
 		if (excluded.has(column) || !Object.hasOwn(record, column)) {
@@ -160,6 +178,7 @@ function getDefinedColumnEntries<TEntity, PrimaryKey extends keyof TEntity & str
 }
 
 export {
+	assertDeclaredColumns,
 	buildGroupByClause,
 	buildHavingClause,
 	buildJoinClause,

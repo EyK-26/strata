@@ -75,12 +75,18 @@ test('empty predicates and unsupported selection options are rejected before mut
 			expect(() =>
 				buildConditionalWriteQuery(dialectFor('pgsql'), table, 'update', {}, { where: { id: 1 } }),
 			).toThrow('value');
-			for (const changes of [JSON.parse('{"id":2}'), JSON.parse('{"stock;DROP":2}')]) {
+			for (const [changes, message] of [
+				[JSON.parse('{"id":2}'), 'non-primary'],
+				[
+					JSON.parse('{"stock;DROP":2}'),
+					'Write values include undeclared column stock;DROP on stock.',
+				],
+			] as const) {
 				expect(() =>
 					buildConditionalWriteQuery(dialectFor('pgsql'), table, 'update', changes, {
 						where: { id: 1 },
 					}),
-				).toThrow('non-primary');
+				).toThrow(message);
 			}
 
 			expect(() =>

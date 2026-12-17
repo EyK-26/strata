@@ -102,7 +102,11 @@ test('all shipped commands show help and reject unknown options before boot or d
 				expect(captured.errors.at(-1)).toContain(`Unknown option for ${command}: --typo.`);
 			}
 
-			for (const command of ['queue:flush-failed', 'queue:flush-quarantined']) {
+			for (const command of [
+				'queue:flush-failed',
+				'queue:flush-quarantined',
+				'queue:recover-quarantined',
+			]) {
 				expect(
 					await runCli({ cwd: root, exitProcess: false, commands: registry, argv: [command] }),
 				).toBe(1);
@@ -116,6 +120,57 @@ test('all shipped commands show help and reject unknown options before boot or d
 					}),
 				).toBe(0);
 				expect(captured.logs.at(-1)).toContain(`Usage: bun strata ${command} --force`);
+			}
+
+			for (const command of ['queue:flush-failed', 'queue:flush-quarantined']) {
+				for (const value of ['no', '', 'yes']) {
+					expect(
+						await runCli({
+							cwd: root,
+							exitProcess: false,
+							commands: registry,
+							argv: [command, `--force=${value}`],
+						}),
+					).toBe(1);
+					expect(captured.errors.at(-1)).toContain(
+						`${command} option --force does not take a value; pass --force on its own.`,
+					);
+				}
+			}
+
+			const previousAppEnv = process.env.APP_ENV;
+
+			try {
+				for (const command of ['migrate:rollback', ...(registry ? ['rollback'] : [])]) {
+					const run = (...args: string[]) =>
+						runCli({ cwd: root, exitProcess: false, commands: registry, argv: [command, ...args] });
+
+					for (const appEnv of ['production', 'staging', 'prod']) {
+						process.env.APP_ENV = appEnv;
+						expect(await run(), `${command} ${appEnv}`).toBe(1);
+						expect(captured.errors.at(-1)).toBe(
+							`${command} changes the database schema in the ${appEnv} environment; pass --force to confirm.`,
+						);
+						expect(await run('--force=yes')).toBe(1);
+						expect(captured.errors.at(-1)).toContain('does not take a value');
+						expect(await run('--force'), `${command} ${appEnv} --force`).toBe(1);
+						expect(captured.errors.at(-1)).toContain('must not import application');
+						expect(await run('--force', '--help')).toBe(0);
+						expect(captured.logs.at(-1)).toContain(`Usage: bun strata ${command} [--force]`);
+					}
+
+					for (const appEnv of ['local', 'test', 'development']) {
+						process.env.APP_ENV = appEnv;
+						expect(await run(), `${command} ${appEnv}`).toBe(1);
+						expect(captured.errors.at(-1)).toContain('must not import application');
+					}
+				}
+			} finally {
+				if (previousAppEnv === undefined) {
+					delete process.env.APP_ENV;
+				} else {
+					process.env.APP_ENV = previousAppEnv;
+				}
 			}
 
 			expect(
@@ -141,6 +196,32 @@ test('all shipped commands show help and reject unknown options before boot or d
 	}
 });
 
+test('--version prints the CLI package version without loading the application', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-command-version-'));
+
+	const captured = captureConsole();
+
+	try {
+		await writeFile(join(root, 'strata.config.ts'), 'throw new Error("config must not load");');
+		const { name, version } = await Bun.file(
+			join(import.meta.dir, '../../../packages/strata-cli/package.json'),
+		).json();
+
+		for (const registry of [repositoryCommands, undefined]) {
+			expect(
+				await runCli({ cwd: root, exitProcess: false, commands: registry, argv: ['--version'] }),
+			).toBe(0);
+			expect(captured.logs.at(-1)).toBe(`${name} ${version}`);
+		}
+
+		expect(name).toBe('@getstrata/cli');
+		expect(version).toMatch(/^\d+\.\d+\.\d+/);
+	} finally {
+		captured.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});
+
 test('recognized options and arguments owned by the command reach its handler', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-valid-options-'));
 
@@ -154,6 +235,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 
 	const commands = {
 		run: handler,
+		rollback: handler,
 		'make:model': handler,
 		'outbox:replay': handler,
 		'auth:provision-admin': handler,
@@ -163,6 +245,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 	try {
 		for (const argv of [
 			['run', '--verbose', 'script.ts', '--help', '--verbose'],
+			['rollback', '--force'],
 			['make:model', 'Item', '-mfsc', '--table=custom_items'],
 			['outbox:replay', '--', '--old-event', '-listener'],
 			['auth:provision-admin', '--password-stdin', '--name', '-h'],
@@ -173,6 +256,7 @@ test('recognized options and arguments owned by the command reach its handler', 
 
 		expect(calls).toEqual([
 			['script.ts', '--help', '--verbose'],
+			['--force'],
 			['Item', '-mfsc', '--table=custom_items'],
 			['--old-event', '-listener'],
 			['--password-stdin', '--name', '-h'],

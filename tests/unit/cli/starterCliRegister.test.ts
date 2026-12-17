@@ -71,6 +71,7 @@ const PRODUCT_COMMANDS = [
 	'queue:quarantined',
 	'queue:forget-quarantined',
 	'queue:flush-quarantined',
+	'queue:recover-quarantined',
 	'openapi:generate',
 	'openapi:validate',
 	'openapi:check',

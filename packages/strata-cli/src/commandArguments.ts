@@ -1,3 +1,5 @@
+import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+
 import { commandDescription } from './commands/help.ts';
 
 interface CommandSyntax {
@@ -8,6 +10,8 @@ interface CommandSyntax {
 	inline?: readonly string[];
 	maxPositionals?: number;
 	confirmDeletion?: boolean;
+	/** Outside local, development and test environments the command runs only with --force. */
+	confirmOutsideLocal?: boolean;
 	literalPositionals?: boolean;
 }
 
@@ -37,6 +41,13 @@ const newFlags = [
 
 const scaffoldName: CommandSyntax = { usage: '<Name>', maxPositionals: 1 };
 
+const rollback: CommandSyntax = {
+	usage:
+		'[--force]\nOutside local, development and test environments, --force confirms the rollback.',
+	flags: ['--force'],
+	confirmOutsideLocal: true,
+};
+
 const syntax: Record<string, CommandSyntax> = {
 	new: {
 		usage:
@@ -51,6 +62,8 @@ const syntax: Record<string, CommandSyntax> = {
 	run: { usage: '<file> [script arguments]', maxPositionals: 1 },
 	migrate: { usage: '[--seed]', flags: ['--seed'] },
 	'migrate:fresh': { usage: '[--seed]', flags: ['--seed'] },
+	'migrate:rollback': rollback,
+	rollback,
 	'make:model': {
 		...scaffoldName,
 		usage:
@@ -72,6 +85,7 @@ const syntax: Record<string, CommandSyntax> = {
 	'queue:forget-quarantined': { usage: '<id>', maxPositionals: 1 },
 	'queue:flush-failed': { usage: '--force', flags: ['--force'], confirmDeletion: true },
 	'queue:flush-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
+	'queue:recover-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
 	'outbox:failed': { usage: '[limit]', maxPositionals: 1 },
 	'outbox:replay': {
 		usage: '[--] <event-id> <listener>',
@@ -155,6 +169,7 @@ function validateCommandArguments(
 	command: string,
 	args: string[],
 	literalPositionals: number,
+	environment: EnvRecord,
 ): void {
 	const contract = commandSyntax(command);
 
@@ -194,6 +209,12 @@ function validateCommandArguments(
 			continue;
 		}
 
+		if (arg !== flag && contract.flags?.includes(flag)) {
+			throw new Error(
+				`${command} option ${flag} does not take a value; pass ${flag} on its own. Use --help for usage.`,
+			);
+		}
+
 		const usage = command === 'migrate:fresh' ? ' migrate:fresh supports only --seed.' : '';
 
 		throw new Error(`Unknown option for ${command}: ${flag}.${usage} Use --help for usage.`);
@@ -205,6 +226,12 @@ function validateCommandArguments(
 
 	if (contract.confirmDeletion && (args.length !== 1 || args[0] !== '--force')) {
 		throw new Error(`${command} requires exactly one --force option to confirm deletion.`);
+	}
+
+	if (contract.confirmOutsideLocal && isProductionEnv(environment) && !args.includes('--force')) {
+		throw new Error(
+			`${command} changes the database schema in the ${effectiveAppEnv(environment)} environment; pass --force to confirm.`,
+		);
 	}
 }
 

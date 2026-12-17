@@ -18,6 +18,7 @@ import { storageEnvSchema } from '@getstrata/core/storage/storage';
 import { tracingEnvSchema } from '@getstrata/core/tracing/tracingMiddleware';
 
 import { applicationEnvSchema } from './application/config';
+import { passwordResetEnvSchema } from './auth/accountWorkflows';
 import {
 	CACHE_MAX_ENTRIES_CONFIG_KEY,
 	CACHE_TTL_MS_CONFIG_KEY,
@@ -80,6 +81,7 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	sessionEnvSchema,
 	passwordConfirmEnvSchema,
 	intendedUrlEnvSchema,
+	passwordResetEnvSchema,
 );
 
 const appConfigKeys = {

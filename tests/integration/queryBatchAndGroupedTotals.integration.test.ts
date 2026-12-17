@@ -51,19 +51,26 @@ const transformedRows = defineRepository({
 				throw new Error('Requires individual update');
 			}
 
+			if (values.label === 'unknown') {
+				const invalid = { ...values, misspelled: 'column' };
+
+				return invalid;
+			}
+
 			if (operation === 'upsert') {
 				if (values.label === 'remove') {
 					return { id: values.id };
 				}
 
-				if (values.label === 'unknown') {
-					const invalid = { ...values, misspelled: 'column' };
-
-					return invalid;
-				}
-
 				if (values.label?.startsWith('independent:')) {
 					return { ...values, bucket: values.bucket?.toLowerCase() };
+				}
+
+				if (values.label?.startsWith('derived:')) {
+					const bucket = values.bucket?.toLowerCase();
+
+					// metadata is a companion derived only from the insert-only bucket.
+					return { ...values, bucket, metadata: { tags: [`digest:${bucket}`] } };
 				}
 
 				if (values.label?.startsWith('raw:')) {
@@ -94,6 +101,14 @@ const entries = defineModel({
 	construct: (state, binding) => new Entry(state, binding),
 });
 
+const openEntries = defineModel({
+	name: 'BatchContractOpenEntry',
+	repository: rows,
+	dependencies: [],
+	attributes: { timestamps: false, guarded: [] },
+	construct: (state, binding) => new Entry(state, binding),
+});
+
 async function fixture(
 	work: (database: DatabaseSession, statements: Array<{ text: string }>) => Promise<void>,
 ) {
@@ -105,7 +120,7 @@ async function fixture(
 				default: 'main',
 				connections: { main: isolatedConnection(database) },
 				repositories: [rows, transformedRows],
-				models: [entries],
+				models: [entries, openEntries],
 			},
 			(statement) => statements.push(statement),
 		);
@@ -520,6 +535,59 @@ test('upsert permits an explicitly insert-only normalization while keeping compa
 		expect(statements).toEqual([]);
 	}));
 
+test('an insert-only companion that the hook derives must be supplied by the caller', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		const input = { id: 12, label: 'derived:first', bucket: 'UPPER' };
+
+		statements.length = 0;
+		// Strata sees the hook's output, not its inputs: the companion is not inferred.
+		await expect(
+			repo.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['bucket'] }),
+		).rejects.toThrow('transformWrite added or changed metadata');
+		// A hook-added column cannot be declared insert-only. The counterexample: the hook
+		// derives bucket from label for raw: rows, so an insert-only bucket would stay
+		// stale while label changes on conflict. Strata cannot tell the two hooks apart.
+		await expect(
+			repo.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['bucket', 'metadata'] }),
+		).rejects.toThrow('requires a supplied value excluded from explicit updateColumns: metadata.');
+		await expect(
+			repo.upsert({ id: 12, label: 'raw:first' }, ['id'], ['label'], {
+				insertOnlyColumns: ['bucket'],
+			}),
+		).rejects.toThrow('requires a supplied value excluded from explicit updateColumns: bucket.');
+		expect(statements).toEqual([]);
+
+		// The caller declares the companion by supplying it, computed from insert-only input.
+		const options = { insertOnlyColumns: ['bucket', 'metadata'] } as const;
+
+		expect(
+			await repo.upsert(
+				{ ...input, metadata: { tags: ['digest:upper'] } },
+				['id'],
+				['label'],
+				options,
+			),
+		).toMatchObject({
+			label: 'derived:first',
+			bucket: 'upper',
+			metadata: { tags: ['digest:upper'] },
+		});
+		expect(
+			await repo.upsert(
+				{ ...input, label: 'derived:second', bucket: 'NEW', metadata: { tags: ['digest:new'] } },
+				['id'],
+				['label'],
+				options,
+			),
+		).toMatchObject({
+			label: 'derived:second',
+			bucket: 'upper',
+			metadata: { tags: ['digest:upper'] },
+		});
+	}));
+
 test('upsert rejects undeclared input, conflict, update and transformed columns before SQL', () =>
 	fixture(async (database, statements) => {
 		const repo = database.repository(transformedRows);
@@ -541,6 +609,97 @@ test('upsert rejects undeclared input, conflict, update and transformed columns 
 			'transformWrite returned undeclared upsert column misspelled',
 		);
 		expect(statements).toEqual([]);
+	}));
+
+test('every repository and model write rejects undeclared keys before SQL', () =>
+	fixture(async (database, statements) => {
+		const before = await database.execute({
+			text: 'SELECT * FROM batch_contract_rows ORDER BY id',
+			params: [],
+		});
+
+		statements.length = 0;
+
+		for (const definition of [rows, transformedRows]) {
+			const repo = database.repository(definition);
+
+			// Each write method with one row of caller input; undeclared keys are merged in.
+			const writes: Record<string, (extra: object) => Promise<unknown>> = {
+				create: (extra) => repo.create({ id: 30, label: 'new', ...extra }),
+				insertMany: (extra) =>
+					repo.insertMany([
+						{ id: 31, label: 'first' },
+						{ id: 32, label: 'second', ...extra },
+					]),
+				upsert: (extra) => repo.upsert({ id: 2, label: 'next', ...extra }, ['id']),
+				updateById: (extra) => repo.updateById(2, { label: 'next', ...extra }),
+				updateByIdOrThrow: (extra) => repo.updateByIdOrThrow(2, { label: 'next', ...extra }),
+				updateWhere: (extra) => repo.updateWhere({ label: 'next', ...extra }, { where: { id: 2 } }),
+				updateWhereReturning: (extra) =>
+					repo.updateWhereReturning({ label: 'next', ...extra }, ['id'], { where: { id: 2 } }),
+				...(definition === rows
+					? {
+							incrementById: (extra: object) => repo.incrementById(2, 'id', 0, extra),
+							decrementById: (extra: object) => repo.decrementById(2, 'id', 0, extra),
+						}
+					: {}),
+			};
+
+			for (const [method, write] of Object.entries(writes)) {
+				for (const [key, extra] of [
+					['misspelled', { misspelled: 'column' }],
+					['Symbol(hidden)', { [Symbol('hidden')]: 'column' }],
+				] as const) {
+					await expect(
+						write(extra).then(
+							() => 'resolved',
+							(error: unknown) => String(error),
+						),
+					).resolves.toMatch(
+						new RegExp(
+							`^TypeError: [A-Za-z]+ values include undeclared column ${key.replace(/[()]/g, '\\$&')} on batch_contract_rows\\.$`,
+						),
+					);
+					expect({ method, key, statements }).toEqual({ method, key, statements: [] });
+				}
+			}
+		}
+
+		// A hook that adds an undeclared column is rejected on every transformed write.
+		const repo = database.repository(transformedRows);
+
+		for (const write of [
+			() => repo.create({ id: 30, label: 'unknown' }),
+			() => repo.insertMany([{ id: 30, label: 'unknown' }]),
+			() => repo.updateById(2, { label: 'unknown' }),
+			() => repo.updateWhere({ label: 'unknown' }, { where: { id: 2 } }),
+			() => repo.updateWhereReturning({ label: 'unknown' }, ['id'], { where: { id: 2 } }),
+		]) {
+			await expect(write()).rejects.toThrow(
+				'Write values include undeclared column misspelled on batch_contract_rows.',
+			);
+		}
+
+		// Set-based updates still refuse to rewrite the primary key.
+		await expect(
+			database.repository(rows).updateWhere({ id: 40 } as never, { where: { id: 2 } }),
+		).rejects.toThrow('Conditional updates require declared non-primary-key columns.');
+
+		const models = database.model(openEntries);
+
+		for (const write of [
+			() => models.create({ id: 30, label: 'new', misspelled: 'column' } as never),
+			() => models.insertMany([{ id: 30, label: 'new', misspelled: 'column' } as never]),
+		]) {
+			await expect(write()).rejects.toThrow(
+				'values include undeclared column misspelled on batch_contract_rows.',
+			);
+		}
+
+		expect(statements).toEqual([]);
+		expect(
+			await database.execute({ text: 'SELECT * FROM batch_contract_rows ORDER BY id', params: [] }),
+		).toEqual(before);
 	}));
 
 test('an explicit update list can exclude unchanged detached values', () =>

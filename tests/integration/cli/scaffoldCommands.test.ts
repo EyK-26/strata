@@ -60,7 +60,8 @@ describe('makeModuleCommand', () => {
 				await Bun.file(join(moduleDirectory, 'policies/BillingWidgetPolicy.ts')).exists(),
 			).toBe(true);
 			expect(output.logs.some((line) => line.includes('Created module scaffold in:'))).toBe(true);
-			expect(output.logs.some((line) => line.includes(moduleDirectory))).toBe(true);
+			expect(output.logs).toContain('Created module scaffold in: src/modules/billing-widget/');
+			expect(output.logs.some((line) => line.includes(workspace))).toBe(false);
 			expect(
 				output.logs.some((line) =>
 					line.includes('bun strata make:migration create_billing_widgets'),
@@ -315,7 +316,7 @@ describe('makeFactoryCommand', () => {
 				`Factory already exists: ${factoryPath}`,
 			);
 			expect(await Bun.file(factoryPath).text()).toBe(factorySource);
-			expect(output.logs[0]).toBe(`Created factory: ${factoryPath}`);
+			expect(output.logs[0]).toBe('Created factory: src/db/factories/WidgetFactory.ts');
 		});
 	});
 
@@ -346,7 +347,7 @@ describe('makeJobCommand', () => {
 
 			expect(jobSource).toContain('from "@getstrata/core/queue"');
 			expect(jobSource).toContain('static override readonly jobName = "send-invoice"');
-			expect(output.logs[0]).toBe(`Created job in: ${jobPath}`);
+			expect(output.logs[0]).toBe('Created job in: src/jobs/SendInvoiceJob.ts');
 		});
 	});
 

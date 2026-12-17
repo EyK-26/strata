@@ -8,8 +8,9 @@ const descriptions: Record<string, string> = {
 	shell: 'Interactive application console',
 	migrate: 'Apply pending migrations; --seed also runs the seed entry',
 	'migrate:status': 'List applied, pending and missing migration definitions',
-	'migrate:rollback': 'Roll back the most recent migration batch',
-	rollback: 'Roll back the most recent migration batch',
+	'migrate:rollback':
+		'Roll back the most recent migration batch; requires --force outside local and test',
+	rollback: 'Roll back the most recent migration batch; requires --force outside local and test',
 	'migrate:fresh': 'Development/test only: reset and migrate the database; supports --seed',
 	seed: 'Run the application seed entry',
 	'make:model': 'Model class in src/models with optional -mfsc and --resource',
@@ -46,6 +47,8 @@ const descriptions: Record<string, string> = {
 	'queue:quarantined': 'List quarantined queue messages',
 	'queue:forget-quarantined': 'Delete one quarantined message by id',
 	'queue:flush-quarantined': 'Delete quarantined messages; requires --force',
+	'queue:recover-quarantined':
+		'Record messages quarantined during a storage outage as failed jobs; requires --force',
 	'route:list': 'List registered HTTP routes',
 	'openapi:generate': 'Generate the OpenAPI contract',
 	'openapi:validate': 'Validate the OpenAPI contract',

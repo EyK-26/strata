@@ -2,6 +2,11 @@ import type { Stats } from 'node:fs';
 import { lstat, mkdir, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+/** Report scaffold output relative to the application root, with forward slashes. */
+function appRelativePath(path: string): string {
+	return relative(process.cwd(), path).split(sep).join('/');
+}
+
 /** Validate before normalization so traversal and punctuation cannot become a different name. */
 function scaffoldNameParts(
 	value: string | undefined,
@@ -141,7 +146,7 @@ async function writeScaffoldFiles(outputs: readonly ScaffoldOutput[]): Promise<v
 	}
 }
 
-export { scaffoldNameParts, writeScaffoldFile, writeScaffoldFiles };
+export { appRelativePath, scaffoldNameParts, writeScaffoldFile, writeScaffoldFiles };
 
 function scaffoldArguments(
 	command: string,

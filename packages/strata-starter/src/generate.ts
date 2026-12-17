@@ -27,6 +27,10 @@ import {
 	renderStrataConfigTs,
 } from './renderBootstrap.ts';
 import { renderCliRegisterTs } from './renderCli.ts';
+import {
+	credentialIntegrityMigrationName,
+	renderCredentialIntegrityMigration,
+} from './renderCredentialIntegrityMigration.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
 import {
@@ -249,9 +253,14 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 			join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
 			renderAuthCredentialIndexesMigration(plan),
 		);
+		writeText(
+			join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
+			renderCredentialIntegrityMigration(plan),
+		);
 	} else {
 		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
 		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
+		removeIfExists(join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`));
 	}
 
 	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));

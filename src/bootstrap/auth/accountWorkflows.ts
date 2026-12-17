@@ -4,6 +4,7 @@ import {
 	type PasswordLoginResult,
 	preparePasswordVerification,
 } from '@getstrata/core/auth/passwordLogin';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
 import type {
 	ExecutionPersistence,
@@ -298,16 +299,50 @@ export type PasswordResetDispatcher = (
 	work: (ports: ExecutionPersistence) => Promise<void>,
 ) => void;
 
+/** Process-local reset dispatch observations for the metrics endpoint. */
+export interface PasswordResetDispatchSnapshot {
+	readonly pending: number;
+	readonly maxPending: number;
+	readonly dropped: number;
+}
+
+export type ObservedPasswordResetDispatcher = PasswordResetDispatcher & {
+	snapshot(): PasswordResetDispatchSnapshot;
+};
+
+/** The typed password-reset variables the framework reads, with their defaults. */
+export const passwordResetEnvSchema = defineEnvSchema({
+	PASSWORD_RESET_MAX_PENDING: { integer: true, minimum: 1, maximum: 1024, default: '32' },
+});
+
+/** Accepted reset tasks one process holds before it drops new requests. */
+export function passwordResetMaxPending(env: Readonly<Record<string, string | undefined>>): number {
+	return resolveEnv(passwordResetEnvSchema, env).PASSWORD_RESET_MAX_PENDING;
+}
+
+const DROP_WARNING_INTERVAL_MS = 30_000;
+
 /** Recovery owns a fresh execution and may drain after the HTTP response or client abort. */
 export function createPasswordResetDispatcher(
 	invoke: PersistenceInvocation,
-	logger: Pick<Logger, 'error'>,
-): PasswordResetDispatcher {
-	const maxPending = 32;
+	logger: Pick<Logger, 'error' | 'warn'>,
+	options: { readonly maxPending?: number; readonly now?: () => number } = {},
+): ObservedPasswordResetDispatcher {
+	const maxPending = options.maxPending ?? 32;
+
+	const now = options.now ?? (() => performance.now());
+
+	if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
+		throw new TypeError('Password reset maxPending must be a positive integer.');
+	}
 
 	let pending = 0;
 
-	const report = (error?: unknown) => {
+	let dropped = 0;
+
+	let warnedAt: number | undefined;
+
+	const report = (error: unknown) => {
 		try {
 			logger.error('Password reset work unavailable', { codes: transportErrorCodes(error) });
 		} catch {
@@ -315,9 +350,31 @@ export function createPasswordResetDispatcher(
 		}
 	};
 
-	return (tenantId, work) => {
-		if (pending === maxPending) {
-			report();
+	// A full dispatcher drops the request; the client still gets the neutral response.
+	const drop = () => {
+		dropped = Math.min(Number.MAX_SAFE_INTEGER, dropped + 1);
+
+		const at = now();
+
+		if (warnedAt !== undefined && at - warnedAt < DROP_WARNING_INTERVAL_MS) {
+			return;
+		}
+
+		warnedAt = at;
+
+		try {
+			logger.warn('Password reset dispatcher full; requests dropped', {
+				maxPending,
+				strata_password_reset_dropped_total: dropped,
+			});
+		} catch {
+			// A logging failure cannot alter the accepted response.
+		}
+	};
+
+	const dispatch: PasswordResetDispatcher = (tenantId, work) => {
+		if (pending >= maxPending) {
+			drop();
 
 			return;
 		}
@@ -332,10 +389,12 @@ export function createPasswordResetDispatcher(
 						actor: { kind: 'system', policy: 'auth.password-reset' },
 					},
 					async (ports) => {
-						// Yield before any account-specific database work.
+						// Leave the request's microtask continuation first, so the neutral response
+						// is complete before any account-specific work runs.
 						await Bun.sleep(0);
 						await work(ports);
 					},
+					// Shutdown waits for accepted resets, which keep their database access meanwhile.
 					{ drainOnStop: true },
 				);
 			} catch (error) {
@@ -348,6 +407,10 @@ export function createPasswordResetDispatcher(
 		// The application retains the invocation through settlement. This observer handles all failures.
 		void execute();
 	};
+
+	return Object.assign(dispatch, {
+		snapshot: (): PasswordResetDispatchSnapshot => Object.freeze({ pending, maxPending, dropped }),
+	});
 }
 
 /** A reset is neutral even for an unknown account. Verification requires a trusted principal.

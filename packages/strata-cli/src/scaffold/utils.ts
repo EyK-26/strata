@@ -76,14 +76,27 @@ async function scaffoldChoices(): Promise<{ views?: boolean; tenancy?: string } 
 	};
 }
 
+/** Tables named with this prefix belong to `make:module --rls`; no other generator may use it. */
+const RLS_MODULE_TABLE_PREFIX = 'module_';
+
+function assertUnreservedTableName(table: string, command: string): void {
+	if (table.toLowerCase().startsWith(RLS_MODULE_TABLE_PREFIX)) {
+		throw new Error(
+			`${command} cannot use table ${JSON.stringify(table)}: the ${RLS_MODULE_TABLE_PREFIX} prefix is reserved for make:module --rls tables. Choose a different name or --table.`,
+		);
+	}
+}
+
 function webViewsDirectory(pluralSlug: string): string {
 	return join(process.cwd(), 'resources', 'js', 'Pages', toPascalCase(pluralSlug));
 }
 
 export {
+	assertUnreservedTableName,
 	ensureDirectory,
 	migrationDirectory,
 	moduleDirectory,
+	RLS_MODULE_TABLE_PREFIX,
 	scaffoldChoices,
 	timestampForFilename,
 	toCamelCase,

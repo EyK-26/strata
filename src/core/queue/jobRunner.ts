@@ -5,6 +5,7 @@ import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { appLogger } from '../logging/logger';
+import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
@@ -385,7 +386,11 @@ async function runQueueJob(
 						? Math.max(1, Math.floor(backoffMs * (0.75 + 0.25 * (options.random ?? Math.random)())))
 						: backoffMs;
 
-			appLogger.debug('Queue job attempt failed', { ...attempt, nextDelayMs: delayMs });
+			appLogger.info('Queue job attempt failed', {
+				...attempt,
+				nextDelayMs: delayMs,
+				...failureDiagnostics(error),
+			});
 
 			if (options.deferRetry) {
 				await options.deferRetry(
@@ -413,7 +418,11 @@ async function runQueueJob(
 			return;
 		}
 
-		appLogger.error('Queue job failed', { ...attempt, nextDelayMs: null });
+		appLogger.error('Queue job failed', {
+			...attempt,
+			nextDelayMs: null,
+			...failureDiagnostics(error),
+		});
 		await failedJobs.recordFailure({
 			jobName: envelope.name,
 			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),

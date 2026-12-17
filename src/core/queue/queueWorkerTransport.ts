@@ -14,11 +14,20 @@ import {
 } from './queueConfig';
 import type { StreamWorkerServices } from './redisStreamsWorker';
 
+/** Process-local Redis outage observations of a worker. */
+interface QueueWorkerConnectionMetrics {
+	/** Connection losses since the worker was created, counted once per outage. */
+	readonly outages: number;
+	/** Whether the worker is currently waiting for Redis to return. */
+	readonly unavailable: boolean;
+}
+
 interface QueueWorkerAdapter {
 	requestStop(): void;
 	run(): Promise<void>;
 	processNext?(): Promise<boolean>;
 	close(): void | Promise<void>;
+	connectionMetrics?(): QueueWorkerConnectionMetrics;
 }
 
 interface QueueWorkerTransport {
@@ -27,6 +36,11 @@ interface QueueWorkerTransport {
 	start(): Promise<void>;
 	/** Admit one bounded poll with the same transport owner and drain barrier. */
 	processNext(): Promise<boolean>;
+	/**
+	 * A snapshot of the owned worker's Redis outage observations, for a metrics collector.
+	 * Undefined before the application acquires the worker, or for an adapter without them.
+	 */
+	connectionMetrics(): QueueWorkerConnectionMetrics | undefined;
 }
 
 function createQueueWorkerTransport(options: {
@@ -154,8 +168,15 @@ function createQueueWorkerTransport(options: {
 				Promise.resolve().then(() => runWithLogger(options.logger ?? appLogger, () => poll())),
 			);
 		},
+		connectionMetrics() {
+			const metrics = worker?.connectionMetrics?.();
+
+			return metrics
+				? Object.freeze({ outages: metrics.outages, unavailable: metrics.unavailable })
+				: undefined;
+		},
 	});
 }
 
-export type { QueueWorkerAdapter, QueueWorkerTransport };
+export type { QueueWorkerAdapter, QueueWorkerConnectionMetrics, QueueWorkerTransport };
 export { createQueueWorkerTransport };

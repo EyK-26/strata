@@ -8,7 +8,7 @@ const manifests = [
 	'packages/create-strata/package.json',
 ];
 
-test('published package requirements reject Bun 1.4.3 and allow 1.4.4 plus future 1.4 patches', async () => {
+test('published package requirements reject Bun 1.4.4 and allow 1.4.5 plus future 1.4 patches', async () => {
 	const inputs = await Promise.all(
 		manifests.map(async (path) => ({
 			path,
@@ -17,19 +17,19 @@ test('published package requirements reject Bun 1.4.3 and allow 1.4.4 plus futur
 	);
 
 	for (const { path, manifest } of inputs) {
-		expect(Bun.semver.satisfies('1.4.3', manifest.engines.bun), path).toBe(false);
-		expect(Bun.semver.satisfies('1.4.4', manifest.engines.bun), path).toBe(true);
+		expect(Bun.semver.satisfies('1.4.4', manifest.engines.bun), path).toBe(false);
+		expect(Bun.semver.satisfies('1.4.5', manifest.engines.bun), path).toBe(true);
 		expect(Bun.semver.satisfies('1.4.999', manifest.engines.bun), path).toBe(true);
 
 		if (manifest.devDependencies?.['@types/bun']) {
-			expect(Bun.semver.satisfies('1.4.3', manifest.devDependencies['@types/bun']), path).toBe(
+			expect(Bun.semver.satisfies('1.4.4', manifest.devDependencies['@types/bun']), path).toBe(
 				false,
 			);
-			expect(Bun.semver.satisfies('1.4.4', manifest.devDependencies['@types/bun']), path).toBe(
+			expect(Bun.semver.satisfies('1.4.5', manifest.devDependencies['@types/bun']), path).toBe(
 				true,
 			);
-			expect(Bun.semver.satisfies('1.4.3', manifest.overrides['bun-types']), path).toBe(false);
-			expect(Bun.semver.satisfies('1.4.4', manifest.overrides['bun-types']), path).toBe(true);
+			expect(Bun.semver.satisfies('1.4.4', manifest.overrides['bun-types']), path).toBe(false);
+			expect(Bun.semver.satisfies('1.4.5', manifest.overrides['bun-types']), path).toBe(true);
 		}
 	}
 });
@@ -57,7 +57,10 @@ test('generated applications require Bun 1.4.5 for their formatter and matching 
 test('the qualified repository runtime and framework Docker stages use the same supported patch', async () => {
 	const version = (await Bun.file(new URL('../../.bun-version', import.meta.url)).text()).trim();
 
-	expect(Bun.semver.satisfies(version, '>=1.4.4')).toBe(true);
+	expect(Bun.semver.satisfies(version, '>=1.4.5')).toBe(true);
+	expect((await Bun.file(new URL('../../package.json', import.meta.url)).json()).engines.bun).toBe(
+		`>=${version}`,
+	);
 	const docker = await Bun.file(new URL('../../Dockerfile', import.meta.url)).text();
 
 	const stages = [...docker.matchAll(/^FROM oven\/bun:([^\s]+) /gm)].map((match) => match[1]);

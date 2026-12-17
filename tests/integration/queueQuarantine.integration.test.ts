@@ -4,13 +4,22 @@ import { openEnvironmentQuarantine } from '@getstrata/cli/queueQuarantine';
 import {
 	createRedisQueueQuarantine,
 	type QueueQuarantine,
+	type QueueQuarantineRecoveryServices,
 } from '@getstrata/core/queue/queueQuarantine';
-import { streamDeadLetterKey } from '@getstrata/core/queue/redisQueue';
+import { streamDeadLetterKey, streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
 type Keys = readonly [string, string, string];
+
+function required<T>(value: T | undefined): T {
+	if (value === undefined) {
+		throw new Error('Missing test fixture value');
+	}
+
+	return value;
+}
 
 async function withQuarantine(
 	run: (redis: RedisClient, keys: Keys, quarantine: QueueQuarantine) => Promise<void>,
@@ -30,6 +39,37 @@ async function withQuarantine(
 		await redis.del(...keys.map(streamDeadLetterKey));
 		redis.close();
 	}
+}
+
+type RecordedFailure = Parameters<QueueQuarantineRecoveryServices['recordFailure']>[0];
+
+/** Services that admit everything but a `tampered` handoff and record into memory. */
+function recoveryServices(
+	overrides: Partial<QueueQuarantineRecoveryServices> = {},
+): QueueQuarantineRecoveryServices & { readonly records: RecordedFailure[] } {
+	const records: RecordedFailure[] = [];
+
+	return {
+		records,
+		admit: (job) =>
+			job.handoff === 'tampered' ? { quarantine: 'QUEUE_HANDOFF_INVALID' } : { accepted: true },
+		recordFailure: async (input) => {
+			records.push(input);
+
+			return {} as Awaited<ReturnType<QueueQuarantineRecoveryServices['recordFailure']>>;
+		},
+		...overrides,
+	};
+}
+
+function storageUnavailable(redis: RedisClient, key: string, id: string, fields: string[]) {
+	return redis.send('XADD', [key, id, ...fields, 'reason', 'QUEUE_FAILURE_STORAGE_UNAVAILABLE']);
+}
+
+function deliveryKey(queueKey: string, sourceId: string, jobId: string): string {
+	return new Bun.CryptoHasher('sha256')
+		.update(JSON.stringify([streamQueueKey(queueKey), sourceId, jobId]))
+		.digest('hex');
 }
 
 describe('queue quarantine options', () => {
@@ -188,6 +228,234 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 			await expect(quarantine.flush()).rejects.toThrow('Unexpected queue quarantine key type');
 			expect(await redis.send('XLEN', [high])).toBe(1);
 			expect(await redis.send('LRANGE', [low, '0', '-1'])).toEqual(['not a stream']);
+		});
+	});
+
+	test('recovery records storage-unavailable entries as the worker would, then deletes them', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const [high, normal] = keys.map(streamDeadLetterKey) as [string, string, string];
+
+			const envelope = {
+				name: 'report',
+				payload: { order: 7 },
+				jobId: `${streamQueueKey(keys[0])}/b7d7a3a0-7f43-4b8e-9f0c-1b5a3c8d9e01`,
+				handoff: 'signed',
+				attempts: 2,
+			};
+
+			await storageUnavailable(redis, high, '10-0', [
+				'sourceId',
+				'3-1',
+				'payload',
+				JSON.stringify(envelope),
+			]);
+			await storageUnavailable(redis, normal, '11-0', [
+				'sourceId',
+				'4-0',
+				'payload',
+				'{"name":"digest","payload":{},"deadlineAtMs":1}',
+			]);
+			await redis.send('XADD', [
+				normal,
+				'12-0',
+				'sourceId',
+				'5-0',
+				'payload',
+				'{"name":"other","payload":{}}',
+				'reason',
+				'QUEUE_HANDOFF_INVALID',
+			]);
+
+			const services = recoveryServices();
+
+			expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+				recovered: 2,
+				retained: [],
+			});
+
+			const exception =
+				'Failure storage was unavailable through the Streams delivery limit; recovered from queue quarantine.';
+
+			const derivedJobId = `${streamQueueKey(keys[1])}/4-0`;
+
+			expect(services.records).toEqual([
+				{
+					jobName: 'report',
+					jobId: envelope.jobId,
+					handoff: 'signed',
+					deliveryKey: deliveryKey(keys[0], '3-1', envelope.jobId),
+					payload: { order: 7 },
+					exception,
+				},
+				{
+					jobName: 'digest',
+					jobId: derivedJobId,
+					deliveryKey: deliveryKey(keys[1], '4-0', derivedJobId),
+					payload: {},
+					exception,
+				},
+			]);
+			expect((await quarantine.list()).map(({ id }) => id)).toEqual(['default:12-0']);
+			expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+				recovered: 0,
+				retained: [],
+			});
+			expect(services.records).toHaveLength(2);
+		});
+	});
+
+	test('recovery keeps every entry that fails a check and records none of them', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const key = streamDeadLetterKey(keys[2]);
+
+			const valid = '{"name":"report","payload":{}}';
+
+			await storageUnavailable(redis, key, '1-0', ['payload', valid]);
+			await storageUnavailable(redis, key, '2-0', ['sourceId', 'abc', 'payload', valid]);
+			await storageUnavailable(redis, key, '3-0', ['sourceId', '9-0', 'payload', '{not json']);
+			await storageUnavailable(redis, key, '4-0', ['sourceId', '9-1']);
+			await storageUnavailable(redis, key, '5-0', [
+				'sourceId',
+				'9-2',
+				'payload',
+				'{"name":"report","payload":{},"handoff":"tampered"}',
+			]);
+			await storageUnavailable(redis, key, '6-0', [
+				'sourceId',
+				'9-3',
+				'payload',
+				'{"name":"explodes","payload":{}}',
+			]);
+
+			const services = recoveryServices({
+				admit: (job) => {
+					if (job.name === 'explodes') {
+						throw new Error('verifier unavailable');
+					}
+
+					return job.handoff === 'tampered'
+						? { quarantine: 'QUEUE_HANDOFF_INVALID' }
+						: { accepted: true };
+				},
+			});
+
+			expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+				recovered: 0,
+				retained: [
+					{ id: 'low:1-0', reason: 'source entry id missing or invalid' },
+					{ id: 'low:2-0', reason: 'source entry id missing or invalid' },
+					{ id: 'low:3-0', reason: 'QUEUE_ENVELOPE_INVALID' },
+					{ id: 'low:4-0', reason: 'QUEUE_ENVELOPE_INVALID' },
+					{ id: 'low:5-0', reason: 'QUEUE_HANDOFF_INVALID' },
+					{ id: 'low:6-0', reason: 'admission check failed' },
+				],
+			});
+			expect(services.records).toEqual([]);
+			expect(await redis.send('XLEN', [key])).toBe(6);
+		});
+	});
+
+	test('a storage failure stops recovery and keeps the entry it could not record', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const key = streamDeadLetterKey(keys[1]);
+
+			for (const [id, name] of [
+				['1-0', 'first'],
+				['2-0', 'second'],
+				['3-0', 'third'],
+			] as const) {
+				await storageUnavailable(redis, key, id, [
+					'sourceId',
+					id,
+					'payload',
+					JSON.stringify({ name, payload: {} }),
+				]);
+			}
+
+			const services = recoveryServices();
+
+			const failing = recoveryServices({
+				recordFailure: async (input) => {
+					if (input.jobName === 'second') {
+						throw new Error('failed_job is unavailable');
+					}
+
+					return services.recordFailure(input);
+				},
+			});
+
+			await expect(quarantine.recoverStorageUnavailable(failing)).rejects.toThrow(
+				'failed_job is unavailable',
+			);
+			expect((await quarantine.list()).map(({ id }) => id)).toEqual(['default:3-0', 'default:2-0']);
+			expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+				recovered: 2,
+				retained: [],
+			});
+			expect(services.records.map(({ jobName }) => jobName)).toEqual(['first', 'second', 'third']);
+		});
+	});
+
+	test('recovery reads past its page size in every priority', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const counts = [99, 100, 101] as const;
+
+			for (const [index, count] of counts.entries()) {
+				const key = streamDeadLetterKey(required(keys[index]));
+
+				for (let entry = 1; entry <= count; entry++) {
+					await storageUnavailable(redis, key, `${entry}-0`, [
+						'sourceId',
+						`${entry}-0`,
+						'payload',
+						JSON.stringify({ name: `job-${index}`, payload: { entry } }),
+					]);
+				}
+			}
+
+			const services = recoveryServices();
+
+			expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+				recovered: 300,
+				retained: [],
+			});
+			expect(new Set(services.records.map(({ deliveryKey }) => deliveryKey)).size).toBe(300);
+
+			for (const key of keys.map(streamDeadLetterKey)) {
+				expect(await redis.send('XLEN', [key])).toBe(0);
+			}
+		});
+	});
+
+	test('concurrent recoveries delete each entry once', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const key = streamDeadLetterKey(keys[0]);
+
+			for (let entry = 1; entry <= 20; entry++) {
+				await storageUnavailable(redis, key, `${entry}-0`, [
+					'sourceId',
+					`${entry}-0`,
+					'payload',
+					JSON.stringify({ name: 'report', payload: { entry } }),
+				]);
+			}
+
+			const other = createRedisQueueQuarantine({ redisUrl, keys });
+
+			try {
+				const services = recoveryServices();
+
+				const results = await Promise.all([
+					quarantine.recoverStorageUnavailable(services),
+					other.recoverStorageUnavailable(services),
+				]);
+
+				expect(results.reduce((total, { recovered }) => total + recovered, 0)).toBe(20);
+				expect(new Set(services.records.map(({ deliveryKey }) => deliveryKey)).size).toBe(20);
+				expect(await redis.send('XLEN', [key])).toBe(0);
+			} finally {
+				other.close();
+			}
 		});
 	});
 });

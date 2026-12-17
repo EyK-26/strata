@@ -4,12 +4,13 @@ interface SiemAuditEvent {
 	event_id?: string;
 	timestamp: string;
 	event_type: string;
-	actor_user_id: number | null;
+	/** Exact decimal text when the stored identifier exceeds Number.MAX_SAFE_INTEGER. */
+	actor_user_id: number | string | null;
 	tenant_id: number | null;
 	trace_id: string | null;
 	action: string;
 	subject_type: string;
-	subject_id: number | null;
+	subject_id: number | string | null;
 	ip_address: string | null;
 	user_agent: string | null;
 	checksum: string | null;
@@ -21,8 +22,8 @@ function formatSiemAuditEvent(
 		id?: string | number | bigint;
 		action: string;
 		subject_type: string;
-		subject_id: number | null;
-		user_id: number | null;
+		subject_id: number | string | null;
+		user_id: number | string | null;
 		tenant_id?: number | null;
 		trace_id?: string | null;
 		ip_address?: string | null;

@@ -2,6 +2,7 @@
 
 The Redis driver shares values and loader ownership across processes. Loaders must be read-only
 or tolerate replay: cache fencing does not fence external side effects.
+The driver needs Redis 7.0 or newer for `EVAL_RO`; boot refuses an older server.
 
 ## Redis Cluster and namespace lifetime
 

@@ -1,6 +1,6 @@
-CREATE DATABASE hiroapp_test;
+CREATE DATABASE strata_test;
 
--- Application login role for HiroApp request traffic.
+-- Application login role for application request traffic.
 -- Superuser remains for volume init, GRANT, and migrate.
 -- Repeatable via ensurePostgresDatabaseAndAppRole() on an existing volume.
 BEGIN;
@@ -17,8 +17,8 @@ BEGIN
 END
 $$;
 
-GRANT CONNECT ON DATABASE hiroapp_test TO strata_app;
-GRANT CONNECT ON DATABASE bun_testing_test TO strata_app;
+GRANT CONNECT ON DATABASE strata_test TO strata_app;
+GRANT CONNECT ON DATABASE strata_fixture_test TO strata_app;
 GRANT USAGE, CREATE ON SCHEMA public TO strata_app;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO strata_app;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO strata_app;

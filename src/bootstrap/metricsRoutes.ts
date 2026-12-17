@@ -21,6 +21,11 @@ import {
 	type TracingRuntime,
 } from '@getstrata/core/tracing/tracingMiddleware';
 
+import type {
+	ObservedPasswordResetDispatcher,
+	PasswordResetDispatchSnapshot,
+} from './auth/accountWorkflows';
+
 function tokensMatch(left: string, right: string): boolean {
 	const leftBuffer = Buffer.from(left);
 
@@ -73,6 +78,27 @@ interface MetricsRoutesOptions {
 	databasePools?: Pick<DatabasePoolMetrics, 'snapshot'>;
 	/** Explicit global failed-job observation; caller owns collector shutdown. */
 	failedJobs?: Pick<FailedJobMetricsCollector, 'collect'>;
+	/** Process-local password-reset dispatch: pending tasks, capacity and dropped requests. */
+	passwordResets?: Pick<ObservedPasswordResetDispatcher, 'snapshot'>;
+}
+
+function renderPasswordResetMetrics({
+	pending,
+	maxPending,
+	dropped,
+}: PasswordResetDispatchSnapshot): string {
+	return [
+		'# HELP strata_password_reset_pending Accepted password reset tasks not yet settled in this process.',
+		'# TYPE strata_password_reset_pending gauge',
+		`strata_password_reset_pending ${pending}`,
+		'# HELP strata_password_reset_max_pending Password reset tasks this process accepts at once.',
+		'# TYPE strata_password_reset_max_pending gauge',
+		`strata_password_reset_max_pending ${maxPending}`,
+		'# HELP strata_password_reset_dropped_total Password reset requests dropped because the dispatcher was full.',
+		'# TYPE strata_password_reset_dropped_total counter',
+		`strata_password_reset_dropped_total ${dropped}`,
+		'',
+	].join('\n');
 }
 
 function metricsAuthorization(environment: Readonly<Record<string, string | undefined>>) {
@@ -96,7 +122,8 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 			!options.tracing &&
 			!options.transactionAcquisition &&
 			!options.databasePools &&
-			!options.failedJobs
+			!options.failedJobs &&
+			!options.passwordResets
 		) {
 			return Promise.resolve('');
 		}
@@ -108,11 +135,12 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 				| 'tracing'
 				| 'database_acquisition'
 				| 'database_pool'
-				| 'queue_failed_job',
+				| 'queue_failed_job'
+				| 'password_reset',
 		) =>
 			`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`;
 
-		const { tracing, transactionAcquisition, databasePools } = options;
+		const { tracing, transactionAcquisition, databasePools, passwordResets } = options;
 
 		collection ??= Promise.all([
 			options.queue
@@ -146,6 +174,11 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 						.then(() => options.failedJobs?.collect())
 						.then((snapshot) => (snapshot ? renderFailedJobMetrics(snapshot) : ''))
 						.catch(() => failure('queue_failed_job'))
+				: Promise.resolve(''),
+			passwordResets
+				? Promise.resolve()
+						.then(() => renderPasswordResetMetrics(passwordResets.snapshot()))
+						.catch(() => failure('password_reset'))
 				: Promise.resolve(''),
 		])
 			.then((parts) => parts.join(''))

@@ -268,8 +268,10 @@ try {
 			}
 		},
 	);
-	await check('explicit rollback repairs only the authorized runtime grants', async () => {
-		await admin.unsafe(`
+	await check(
+		'explicit rollback repairs runtime grants and keeps application row grants',
+		async () => {
+			await admin.unsafe(`
 			CREATE TABLE tenant_keep (id INT PRIMARY KEY, tenant_id INT NOT NULL);
 			INSERT INTO tenant_keep VALUES (1, 1), (2, 2);
 			ALTER TABLE tenant_keep ENABLE ROW LEVEL SECURITY;
@@ -279,46 +281,51 @@ try {
 			REVOKE ALL ON tenant_keep FROM strata_app;
 			GRANT SELECT, DELETE, TRUNCATE ON operator_keep TO strata_app;
 		`);
-		const result = await command(['src/db/rollback.ts']);
+			const result = await command(['src/db/rollback.ts']);
 
-		assert.equal(result.exit, 0, result.stderr);
-		const [row] = await admin.unsafe(
-			`SELECT
+			assert.equal(result.exit, 0, result.stderr);
+			const [row] = await admin.unsafe(
+				`SELECT
 				to_regclass('public.notes') IS NULL AS notes_rolled_back,
 				has_table_privilege('strata_app', 'tenant_keep', 'DELETE') AS tenant_delete,
 				has_table_privilege('strata_app', 'tenant_keep', 'TRUNCATE') AS tenant_truncate,
 				has_table_privilege('strata_app', 'operator_keep', 'SELECT') AS operator_select,
 				has_table_privilege('strata_app', 'operator_keep', 'DELETE') AS operator_delete,
 				has_table_privilege('strata_app', 'operator_keep', 'TRUNCATE') AS operator_truncate`,
-		);
-
-		assert.deepEqual(plain(row), {
-			notes_rolled_back: true,
-			tenant_delete: true,
-			tenant_truncate: false,
-			operator_select: false,
-			operator_delete: false,
-			operator_truncate: false,
-		});
-		const runtime = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 1 });
-
-		try {
-			await assert.rejects(
-				runtime.unsafe('SELECT body FROM operator_keep'),
-				/permission denied for table operator_keep/,
 			);
-			await runtime.begin(async (sql) => {
-				await sql.unsafe("SET LOCAL app.tenant_id='1'");
-				assert.deepEqual(plain(await sql.unsafe('DELETE FROM tenant_keep RETURNING id')), [
-					{ id: 1 },
-				]);
+
+			assert.deepEqual(plain(row), {
+				notes_rolled_back: true,
+				tenant_delete: true,
+				tenant_truncate: false,
+				// operator_keep is application-owned: its row grants stay, TRUNCATE never does.
+				operator_select: true,
+				operator_delete: true,
+				operator_truncate: false,
 			});
-		} finally {
-			await runtime.close();
-		}
-		assert.deepEqual(plain(await admin.unsafe('SELECT id FROM tenant_keep')), [{ id: 2 }]);
-		assert.equal((await admin.unsafe('SELECT * FROM operator_keep'))[0]?.body, 'operator-owned');
-	});
+			const runtime = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 1 });
+
+			try {
+				assert.deepEqual(plain(await runtime.unsafe('SELECT body FROM operator_keep')), [
+					{ body: 'operator-owned' },
+				]);
+				await assert.rejects(
+					runtime.unsafe('TRUNCATE operator_keep'),
+					/permission denied for table operator_keep/,
+				);
+				await runtime.begin(async (sql) => {
+					await sql.unsafe("SET LOCAL app.tenant_id='1'");
+					assert.deepEqual(plain(await sql.unsafe('DELETE FROM tenant_keep RETURNING id')), [
+						{ id: 1 },
+					]);
+				});
+			} finally {
+				await runtime.close();
+			}
+			assert.deepEqual(plain(await admin.unsafe('SELECT id FROM tenant_keep')), [{ id: 2 }]);
+			assert.equal((await admin.unsafe('SELECT * FROM operator_keep'))[0]?.body, 'operator-owned');
+		},
+	);
 } catch (error) {
 	errors.push(error);
 } finally {

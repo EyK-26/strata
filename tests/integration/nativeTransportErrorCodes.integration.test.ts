@@ -1,7 +1,58 @@
 import { expect, test } from 'bun:test';
 
 import { transportErrorCodes } from '@getstrata/core/mail/mailer';
-import { listen, RedisClient, SQL } from 'bun';
+import { listen, RedisClient, type Socket, SQL } from 'bun';
+
+import { redisTest } from '../helpers/infrastructure';
+
+/** A loopback peer that answers each read with `reply`, so each failure is a real client path. */
+function peer(reply: (socket: Socket<undefined>, data: Buffer) => void) {
+	return listen({ hostname: '127.0.0.1', port: 0, socket: { data: reply } });
+}
+
+async function redisFailure(
+	url: string,
+	options: ConstructorParameters<typeof RedisClient>[1] = {},
+) {
+	const client = new RedisClient(url, { autoReconnect: false, maxRetries: 0, ...options });
+
+	try {
+		return await client.send('PING', []).catch((failure: unknown) => failure);
+	} finally {
+		client.close();
+	}
+}
+
+async function sqlFailure(url: string) {
+	const sql = new SQL({ url, connectionTimeout: 2 });
+
+	try {
+		return await sql`SELECT 1`.catch((failure: unknown) => failure);
+	} finally {
+		await sql.close({ timeout: 0 });
+	}
+}
+
+/** A Postgres AuthenticationRequest message with the given method code. */
+function authenticationRequest(method: number, body = Buffer.alloc(0)): Buffer {
+	const message = Buffer.alloc(9 + body.length);
+
+	message.write('R', 0);
+	message.writeInt32BE(8 + body.length, 1);
+	message.writeInt32BE(method, 5);
+	body.copy(message, 9);
+
+	return message;
+}
+
+function expectCodes(error: unknown, codes: string[], secret?: string) {
+	expect(error).toBeInstanceOf(Error);
+	expect(transportErrorCodes(error)).toEqual(codes);
+
+	if (secret) {
+		expect(JSON.stringify(transportErrorCodes(error))).not.toContain(secret);
+	}
+}
 
 test('a Redis connection closed by its peer supplies a safe diagnostic code', async () => {
 	const peer = listen({
@@ -66,5 +117,91 @@ test('Bun SQL supplies safe connection codes for refused and closed connections'
 		expect(transportErrorCodes(error)).toEqual(['ERR_POSTGRES_CONNECTION_REFUSED']);
 	} finally {
 		await refused.close({ timeout: 0 });
+	}
+});
+
+redisTest('a rejected Redis password supplies the authentication code', async () => {
+	const url = new URL(process.env.REDIS_URL ?? '');
+
+	url.password = 'synthetic-wrong-password';
+	expectCodes(await redisFailure(url.toString()), ['ERR_REDIS_AUTHENTICATION_FAILED']);
+});
+
+test('Redis connection, idle and TLS failures supply safe codes', async () => {
+	const wrongPassword = peer((socket) =>
+		socket.write('-WRONGPASS invalid username-password pair or user is disabled.\r\n'),
+	);
+
+	const silent = peer(() => {});
+
+	// Answers the HELLO handshake, then never replies to the command.
+	const idle = peer((socket, data) => {
+		if (data.includes('HELLO')) {
+			socket.write('%1\r\n$6\r\nserver\r\n$5\r\nredis\r\n');
+		}
+	});
+
+	const plaintext = peer((socket) => socket.write('-ERR plaintext\r\n'));
+
+	try {
+		expectCodes(
+			await redisFailure(`redis://:synthetic@127.0.0.1:${wrongPassword.port}`),
+			['ERR_REDIS_AUTHENTICATION_FAILED'],
+			'synthetic',
+		);
+		expectCodes(await redisFailure(`redis://127.0.0.1:${silent.port}`, { connectionTimeout: 50 }), [
+			'ERR_REDIS_CONNECTION_TIMEOUT',
+		]);
+		expectCodes(await redisFailure(`redis://127.0.0.1:${idle.port}`, { idleTimeout: 50 }), [
+			'ERR_REDIS_IDLE_TIMEOUT',
+		]);
+		expectCodes(
+			await redisFailure(`rediss://127.0.0.1:${plaintext.port}`, { connectionTimeout: 2000 }),
+			['EPROTO'],
+		);
+	} finally {
+		for (const server of [wrongPassword, silent, idle, plaintext]) {
+			server.stop(true);
+		}
+	}
+});
+
+test('Bun SQL TLS and authentication failures supply safe codes', async () => {
+	let upgraded = false;
+
+	const refusesSsl = peer((socket) => socket.write('N'));
+
+	const brokenTls = peer((socket) => {
+		socket.write(upgraded ? 'not a TLS handshake\n' : 'S');
+		upgraded = true;
+	});
+
+	const gssOnly = peer((socket) => socket.write(authenticationRequest(7)));
+
+	const unknownMethod = peer((socket) => socket.write(authenticationRequest(99)));
+
+	const unknownSasl = peer((socket) =>
+		socket.write(authenticationRequest(10, Buffer.from('SYNTHETIC-MECHANISM\0\0'))),
+	);
+
+	const url = (port: number, query = '') =>
+		`postgres://synthetic:synthetic@127.0.0.1:${port}/db${query}`;
+
+	try {
+		expectCodes(await sqlFailure(url(refusesSsl.port, '?sslmode=require')), [
+			'ERR_POSTGRES_TLS_NOT_AVAILABLE',
+		]);
+		expectCodes(await sqlFailure(url(brokenTls.port, '?sslmode=require')), ['EPROTO']);
+		expectCodes(await sqlFailure(url(gssOnly.port)), [
+			'ERR_POSTGRES_UNSUPPORTED_AUTHENTICATION_METHOD',
+		]);
+		expectCodes(await sqlFailure(url(unknownMethod.port)), [
+			'ERR_POSTGRES_UNKNOWN_AUTHENTICATION_METHOD',
+		]);
+		expectCodes(await sqlFailure(url(unknownSasl.port)), ['ERR_POSTGRES_SASL_NO_KNOWN_MECHANISM']);
+	} finally {
+		for (const server of [refusesSsl, brokenTls, gssOnly, unknownMethod, unknownSasl]) {
+			server.stop(true);
+		}
 	}
 });

@@ -492,7 +492,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 				observer = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 				const activity = observer;
 
-				const batches: Array<Array<{ event_id: string; payload: Record<string, unknown> }>> = [];
+				const batches: Array<
+					Array<{ event_id: string; action: string; payload: Record<string, unknown> }>
+				> = [];
 
 				let status = 200;
 
@@ -569,21 +571,46 @@ for (const tenancy of ['none', 'rls'] as const) {
 				expect(batches[retryStart]?.map((event) => event.event_id)).toEqual(failedIds);
 				expect(await pending()).toBe(0);
 
+				// A BIGINT beyond Number.MAX_SAFE_INTEGER, written outside the framework writer,
+				// exports as exact decimal text and does not block the rows behind it.
 				await runSql((selected) =>
 					selected.execute({
-						text: "INSERT INTO audit_log (action, subject_type, subject_id, tenant_id) VALUES ('invalid.external', 'task', 9007199254740992, 1)",
+						text: "INSERT INTO audit_log (action, subject_type, user_id, subject_id, tenant_id) VALUES ('external.wide', 'task', 9007199254740993, 9223372036854775807, 1)",
 						params: [],
 					}),
 				);
-				await expect(readPendingAuditLogs(runSql, 1)).rejects.toThrow(
-					'identifiers must be safe integers',
-				);
-				await runSql((selected) =>
-					selected.execute({
-						text: "DELETE FROM audit_log WHERE action='invalid.external'",
-						params: [],
-					}),
-				);
+				for (let index = 0; index < 2; index++) {
+					await native.tenant(1, (selected) =>
+						writeAuditEvent(
+							selected,
+							{ action: 'after.wide', subjectType: 'task', subjectId: 7 },
+							{ tenantId: 1 },
+						),
+					);
+				}
+
+				expect(
+					(await readPendingAuditLogs(runSql, 1)).map(({ user_id, subject_id }) => ({
+						user_id,
+						subject_id,
+					})),
+				).toEqual([{ user_id: '9007199254740993', subject_id: '9223372036854775807' }]);
+				const wideStart = batches.length;
+
+				expect(await exporter()).toBe(3);
+				const wideEvents = batches.slice(wideStart).flat();
+
+				expect(wideEvents.map((event) => event.action)).toEqual([
+					'external.wide',
+					'after.wide',
+					'after.wide',
+				]);
+				expect(wideEvents[0]).toMatchObject({
+					actor_user_id: '9007199254740993',
+					subject_id: '9223372036854775807',
+				});
+				expect(wideEvents[1]).toMatchObject({ subject_id: 7 });
+				expect(await pending()).toBe(0);
 
 				for (let index = 0; index < 4; index++) {
 					await native.tenant(1, (selected) =>

@@ -15,6 +15,7 @@ import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityC
 import { Policy, policyResource } from '@getstrata/core/auth/policy';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import {
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
@@ -61,6 +62,7 @@ import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
+import { startFakeRedisServer } from '../helpers/fakeRedisServer';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { redisTest } from '../helpers/infrastructure';
 import {
@@ -70,6 +72,7 @@ import {
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const roots: string[] = [];
 
@@ -977,6 +980,44 @@ test('production derived from defaults never provisions from a development datab
 	expect(provisions).toBe(1);
 });
 
+test('the application entrypoint gives post-commit observers its configured budget', async () => {
+	const { app } = await fixture();
+
+	const previous = process.env.POST_COMMIT_TIMEOUT_MS;
+
+	// The boot environment carries the budget; a different process value must not be read.
+	process.env.POST_COMMIT_TIMEOUT_MS = '2222';
+	try {
+		const boot = await app.createApp({
+			environment: { ...process.env, POST_COMMIT_TIMEOUT_MS: '1137' },
+			onConstructed: (owner) => {
+				owners.push(owner);
+			},
+		});
+
+		const clock = spyOn(Date, 'now').mockReturnValue(50_000);
+
+		try {
+			const remaining = await boot.application.run(async (scope) => {
+				let observed: number | undefined;
+
+				await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(async () => {
+					observed = defined(scope.context.deadlineAtMs) - Date.now();
+				});
+
+				return observed;
+			});
+
+			expect(remaining).toBe(1137);
+		} finally {
+			clock.mockRestore();
+			await boot.application.stop({ reason: 'TEST_DONE' });
+		}
+	} finally {
+		restoreEnvVar('POST_COMMIT_TIMEOUT_MS', previous);
+	}
+});
+
 test('canonical provider boot completes before application route factories', async () => {
 	let ready = false;
 
@@ -1715,6 +1756,40 @@ test('invalid config and missing worker transport reject before schema side effe
 	expect(schemaChanges).toBe(0);
 });
 
+test('a Redis older than the supported minimum refuses every boot mode before schema side effects', async () => {
+	let schemaChanges = 0;
+
+	const { app } = await fixture({
+		ensureDatabase: async () => {
+			schemaChanges++;
+		},
+		migrate: async () => {
+			schemaChanges++;
+		},
+	});
+
+	const redis = startFakeRedisServer('6.2.24');
+
+	try {
+		for (const mode of ['http', 'command', 'worker'] as const) {
+			await expect(
+				app.bootstrapApp({
+					mode,
+					migrate: true,
+					environment: { ...process.env, REDIS_URL: redis.url },
+				}),
+				mode,
+			).rejects.toThrow(
+				'The Redis server behind REDIS_URL is 6.2; Strata requires Redis 7.0 or newer.',
+			);
+		}
+	} finally {
+		redis.stop();
+	}
+
+	expect(schemaChanges).toBe(0);
+});
+
 async function startPublicTenantServer(
 	publicTenancy?: PublicTenancyOptions,
 	appUrl = 'https://app.example.test',
@@ -2234,6 +2309,7 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		const environment = {
 			...process.env,
 			SHUTDOWN_TIMEOUT_MS: '4321',
+			PASSWORD_RESET_MAX_PENDING: '7',
 			METRICS_TOKEN: 'captured-metrics-token-000000000000000000000000000000000000000000000000000',
 		};
 
@@ -2261,7 +2337,14 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 			(await fetch(metrics, { headers: { authorization: 'Bearer ' + environment.METRICS_TOKEN } }))
 				.status,
 		).toBe(404);
-		expect((await fetch(metrics, { headers: { authorization } })).status).toBe(200);
+		const scrape = await fetch(metrics, { headers: { authorization } });
+
+		expect(scrape.status).toBe(200);
+		// The reset dispatcher takes its bound from the boot environment and reports drops.
+		const scraped = await scrape.text();
+
+		expect(scraped).toContain('strata_password_reset_max_pending 7\n');
+		expect(scraped).toContain('strata_password_reset_dropped_total 0\n');
 
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
@@ -2399,6 +2482,8 @@ test('worker composition owns its configured Redis transport', async () => {
 	});
 
 	expect(boot.worker).toBeDefined();
+	// queue:work boots this mode: its transport reports the owned worker's outage metrics.
+	expect(boot.worker?.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 });
 

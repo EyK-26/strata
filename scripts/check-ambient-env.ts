@@ -3,14 +3,17 @@
  * Ratchet on live environment reads in framework source and on calls that omit an
  * argument defaulting to the live environment. Resolve lexical bindings, imports,
  * and statically named properties of object literals and classes without running
- * the source. Alias writes are followed in source order. Dynamic property names,
- * branches, instance dispatch and the contents of arguments are outside this check.
+ * the source. Alias writes are followed in source order. The `process` module
+ * (`node:process` or `process`, imported, re-exported or required) is the global
+ * `process`, and its `env` export is the environment. Dynamic property names,
+ * branches, object spreads, instance dispatch and the contents of arguments are
+ * outside this check.
  */
 import { posix } from 'node:path';
 
 import { parseForESLint } from 'eslint-parser-oxc';
 
-export const AMBIENT_ENV_LIMIT = 32;
+export const AMBIENT_ENV_LIMIT = 29;
 
 type AstNode = { type: string; [key: string]: unknown };
 
@@ -26,15 +29,34 @@ type Parsed = {
 };
 
 type Intrinsic =
-	'globalThis' | 'process' | 'Bun' | 'import.meta' | 'Reflect' | 'Reflect.get' | 'environment';
+	| 'globalThis'
+	| 'process'
+	| 'process module'
+	| 'Bun'
+	| 'import.meta'
+	| 'Reflect'
+	| 'Reflect.get'
+	| 'getOwnPropertyDescriptor'
+	| 'environment';
 
 type Value =
 	Intrinsic | { node: AstNode; file: Parsed } | { namespace: Parsed } | { external: string };
 
 function environmentProperty(receiver: Value | undefined, key: string | undefined): boolean {
 	return (
-		key === 'env' && (receiver === 'process' || receiver === 'Bun' || receiver === 'import.meta')
+		key === 'env' &&
+		(receiver === 'process' ||
+			receiver === 'process module' ||
+			receiver === 'Bun' ||
+			receiver === 'import.meta')
 	);
+}
+
+/** `node:process` and `process` name the module whose default export is the global `process`. */
+function processModule(specifier: unknown): boolean {
+	const name = keyOf(specifier);
+
+	return name === 'node:process' || name === 'process';
 }
 
 function astNode(value: unknown): value is AstNode {
@@ -241,6 +263,12 @@ class Analysis {
 						return this.resolve(alias.local, file, seen);
 					}
 
+					if (processModule(statement.source)) {
+						return original === undefined
+							? undefined
+							: this.property('process module', original, seen);
+					}
+
 					const source = this.module(file, statement.source);
 
 					return source && original
@@ -250,6 +278,20 @@ class Analysis {
 			}
 
 			if (statement.type === 'ExportAllDeclaration') {
+				if (processModule(statement.source)) {
+					const value = statement.exported
+						? keyOf(statement.exported) === name
+							? 'process module'
+							: undefined
+						: this.property('process module', name, seen);
+
+					if (value) {
+						return value;
+					}
+
+					continue;
+				}
+
 				const source = this.module(file, statement.source);
 
 				if (source && keyOf(statement.exported) === name) {
@@ -279,6 +321,14 @@ class Analysis {
 				return 'environment';
 			}
 
+			if (value === 'process module' && key === 'default') {
+				return 'process';
+			}
+
+			if (value === 'Reflect' && key === 'getOwnPropertyDescriptor') {
+				return 'getOwnPropertyDescriptor';
+			}
+
 			return value === 'Reflect' && key === 'get' ? 'Reflect.get' : undefined;
 		}
 
@@ -291,7 +341,9 @@ class Analysis {
 		}
 
 		if ('external' in value) {
-			return { external: `${value.external}.${key}` };
+			return value.external === 'Object' && key === 'getOwnPropertyDescriptor'
+				? 'getOwnPropertyDescriptor'
+				: { external: `${value.external}.${key}` };
 		}
 
 		const { node, file } = value;
@@ -357,6 +409,17 @@ class Analysis {
 		}
 
 		if (definition.type === 'ImportBinding' && definition.parent.type === 'ImportDeclaration') {
+			if (processModule(definition.parent.source)) {
+				if (definition.node.type === 'ImportNamespaceSpecifier') {
+					return 'process module';
+				}
+
+				const imported =
+					definition.node.type === 'ImportSpecifier' ? keyOf(definition.node.imported) : 'default';
+
+				return imported === undefined ? undefined : this.property('process module', imported, seen);
+			}
+
 			const source = this.module(file, definition.parent.source);
 
 			if (definition.node.type === 'ImportNamespaceSpecifier') {
@@ -420,12 +483,34 @@ class Analysis {
 			case 'ThisExpression':
 			case 'Super':
 				return this.resolveReceiver(node, file, seen);
+			case 'SequenceExpression':
+				return this.resolve(nodes(node.expressions).at(-1), file, seen);
+			case 'AwaitExpression': {
+				const argument = unwrap(node.argument);
+
+				return astNode(argument) &&
+					argument.type === 'ImportExpression' &&
+					processModule(argument.source)
+					? 'process module'
+					: { node, file };
+			}
 			case 'CallExpression': {
 				const [target, key] = nodes(node.arguments);
 
+				const callee = this.resolve(node.callee, file, seen);
+
+				if (
+					typeof callee === 'object' &&
+					'external' in callee &&
+					callee.external === 'require' &&
+					processModule(target)
+				) {
+					return 'process';
+				}
+
 				const name = keyOf(key, true);
 
-				return name !== undefined && this.resolve(node.callee, file, seen) === 'Reflect.get'
+				return name !== undefined && callee === 'Reflect.get'
 					? this.property(this.resolve(target, file, seen), name, seen)
 					: undefined;
 			}
@@ -540,12 +625,28 @@ class Analysis {
 				count++;
 			}
 
-			if (node.type === 'CallExpression' && this.resolve(node.callee, file) === 'Reflect.get') {
+			if (node.type === 'CallExpression') {
+				const callee = this.resolve(node.callee, file);
+
 				const [target, key] = nodes(node.arguments);
 
-				if (environmentProperty(this.resolve(target, file), keyOf(key, true))) {
+				if (
+					(callee === 'Reflect.get' || callee === 'getOwnPropertyDescriptor') &&
+					environmentProperty(this.resolve(target, file), keyOf(key, true))
+				) {
 					count++;
 				}
+			}
+
+			// `import { env } from 'node:process'`, `export { env } from 'node:process'` and
+			// `export * from 'node:process'` each hand out the environment once.
+			if (
+				((node.type === 'ImportSpecifier' || node.type === 'ExportSpecifier') &&
+					keyOf(node.type === 'ImportSpecifier' ? node.imported : node.local) === 'env' &&
+					processModule(file.parents.get(node)?.source)) ||
+				(node.type === 'ExportAllDeclaration' && !node.exported && processModule(node.source))
+			) {
+				count++;
 			}
 
 			if (

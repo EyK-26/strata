@@ -22,7 +22,6 @@ export type {
 	ScheduledTaskContext,
 	SchedulerLease,
 	SchedulerLeaseStore,
-	SchedulerRunError,
 	SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
 export {
@@ -30,6 +29,7 @@ export {
 	runDueScheduledTasks,
 	Schedule,
 	SchedulerLeaseLostError,
+	SchedulerRunError,
 } from '@getstrata/core/scheduler/schedule';
 export type { BuildModuleRoutesOptions } from './buildModuleRoutes.ts';
 export { buildModuleRoutes } from './buildModuleRoutes.ts';

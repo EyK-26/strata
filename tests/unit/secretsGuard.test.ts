@@ -492,8 +492,9 @@ describe('assertProductionSecrets', () => {
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
 				FEATURE_PUBLIC_READS: 'false',
-				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@localhost/bun_testing_test',
-				APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/hiroapp_test',
+				DATABASE_URL:
+					'postgresql://postgres:rotated-superuser-secret@localhost/strata_fixture_test',
+				APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
 			}),
 		).not.toThrow();
 	});
@@ -644,7 +645,7 @@ describe('assertProductionSecrets', () => {
 				{
 					APP_ENV: 'local',
 					TENANCY_DRIVER: 'rls',
-					DATABASE_URL: 'postgresql://postgres:postgres@localhost/hiroapp',
+					DATABASE_URL: 'postgresql://postgres:postgres@localhost/strata_db',
 				},
 				async () => {
 					throw new Error('should not inspect');
@@ -656,8 +657,8 @@ describe('assertProductionSecrets', () => {
 				{
 					APP_ENV: 'local',
 					TENANCY_DRIVER: 'rls',
-					DATABASE_URL: 'postgresql://postgres:postgres@localhost/bun_testing_test',
-					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/hiroapp_test',
+					DATABASE_URL: 'postgresql://postgres:postgres@localhost/strata_fixture_test',
+					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
 				},
 				async () => ({
 					rolname: 'strata_app',
@@ -1080,6 +1081,45 @@ describe('production key strength, pepper and mail', () => {
 			).not.toThrow();
 		});
 	}
+
+	test('each SCIM_TENANT_TOKENS token must be at least 32 characters', () => {
+		const scim = { ...valid, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: undefined };
+
+		const tooShort = /SCIM_TENANT_TOKENS token for tenant 2 must be at least 32 characters/;
+
+		for (const [length, refused] of [
+			[31, true],
+			[32, false],
+			[33, false],
+		] as const) {
+			for (const mapping of [
+				`2:${'t'.repeat(length)}`,
+				`1:${'a'.repeat(32)},2:${'t'.repeat(length)}`,
+				` 2 : ${'t'.repeat(length)} `,
+			]) {
+				const boot = () => assertProductionSecrets({ ...scim, SCIM_TENANT_TOKENS: mapping });
+
+				if (refused) {
+					expect(boot, mapping).toThrow(tooShort);
+				} else {
+					expect(boot, mapping).not.toThrow();
+				}
+			}
+		}
+
+		// A strong shared token does not excuse a weak tenant token.
+		expect(() =>
+			assertProductionSecrets({
+				...scim,
+				SCIM_BEARER_TOKEN: 'b'.repeat(48),
+				SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}`,
+			}),
+		).toThrow(tooShort);
+		// The minimum applies only where SCIM is enabled.
+		expect(() =>
+			assertProductionSecrets({ ...valid, SCIM_TENANT_TOKENS: `2:${'t'.repeat(31)}` }),
+		).not.toThrow();
+	});
 
 	test('requires TOKEN_HASH_PEPPER for a cookie app without API tokens', () => {
 		expect(() => assertProductionSecrets({ ...valid, TOKEN_HASH_PEPPER: undefined })).toThrow(

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 
 import {
 	makeControllerCommand,
+	makeMigrationCommand,
 	makeModuleCommand,
 	scaffoldCommands,
 } from '@getstrata/cli/scaffold';
@@ -335,3 +336,91 @@ for (const views of [true, false]) {
 			}
 		}));
 }
+
+test('only make:module --rls may name a table with the reserved module_ prefix', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls",views:false};');
+		await makeModuleCommand('Tasks', '--rls');
+		const [moduleMigration] = await readdir(join(root, 'src/db/migrations'));
+
+		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
+		expect(await readFile(join(root, `src/db/migrations/${moduleMigration}`), 'utf8')).toContain(
+			'CREATE TABLE "module_tasks"',
+		);
+
+		for (const args of [
+			['ModuleTask', '-m'],
+			['ModuleTask'],
+			['Billing/Task', '--table=module_tasks'],
+			['Task', '--table=Module_Tasks', '-m'],
+			['Task', '--table=MODULE_x'],
+		]) {
+			await expect(command(...args)).rejects.toThrow(
+				'the module_ prefix is reserved for make:module --rls tables',
+			);
+		}
+
+		for (const name of ['create_module_tasks', 'CreateModuleTasks', 'create module_notes']) {
+			await expect(makeMigrationCommand(name)).rejects.toThrow('make:migration cannot use table');
+		}
+
+		expect(await readdir(join(root, 'src/db/migrations'))).toEqual([String(moduleMigration)]);
+		expect(existsSync(join(root, 'src/models/ModuleTask.ts'))).toBe(false);
+		expect(existsSync(join(root, 'src/models/Task.ts'))).toBe(false);
+
+		await makeMigrationCommand('add_status_to_module_tasks');
+		await command('Task', '--table=modules_tasks');
+		expect(await readdir(join(root, 'src/db/migrations'))).toHaveLength(2);
+	}));
+
+test('make:module without --rls cannot claim the reserved module_ table prefix', () =>
+	workspace(async (root) => {
+		await expect(makeModuleCommand('ModuleTask')).rejects.toThrow(
+			'make:module without --rls cannot use table "module_tasks"',
+		);
+		expect(existsSync(join(root, 'src'))).toBe(false);
+	}));
+
+test('every scaffold command reports its output relative to the application root', () =>
+	workspace(async (root) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"none",views:true};');
+		const argumentsFor: Record<string, string[]> = {
+			'make:listener': ['WidgetShipped', 'widgets.shipped'],
+			'make:view': ['widgets/show'],
+			'make:module': ['Gadget', '--with-web'],
+			'make:model': ['Widget', '-mc'],
+			'make:factory': ['Widget'],
+			'make:migration': ['create_parts'],
+		};
+
+		const logs: string[] = [];
+
+		const previous = console.log;
+
+		console.log = (...args: unknown[]) => {
+			logs.push(args.join(' '));
+		};
+		try {
+			for (const [command, loader] of Object.entries(scaffoldCommands)) {
+				logs.push(`# ${command}`);
+				await (
+					await loader()
+				)(...(argumentsFor[command] ?? [`Sample${command.slice(5)}`]));
+			}
+		} finally {
+			console.log = previous;
+		}
+
+		const created = logs.filter((line) => line.startsWith('Created '));
+
+		expect(created.length).toBeGreaterThanOrEqual(Object.keys(scaffoldCommands).length);
+		for (const line of created) {
+			const path = line.slice(line.indexOf(': ') + 2);
+
+			expect(path, line).not.toContain(root);
+			expect(path, line).toMatch(/^(?:src|resources|tests)\//);
+			expect(existsSync(join(root, path)), line).toBe(true);
+		}
+	}));

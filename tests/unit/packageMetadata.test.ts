@@ -1,0 +1,182 @@
+import { afterEach, expect, test } from 'bun:test';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import {
+	AUTHOR,
+	PACKAGE_DIRS,
+	verifyPackageMetadata,
+} from '../../scripts/verify-package-versions.ts';
+
+const ROOT = join(import.meta.dir, '../..');
+
+const roots: string[] = [];
+
+afterEach(async () => {
+	for (const root of roots.splice(0)) {
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+function git(root: string, ...args: string[]): void {
+	const result = Bun.spawnSync(['git', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+
+	if (result.exitCode !== 0) {
+		throw new Error(`git ${args.join(' ')} failed: ${result.stderr.toString()}`);
+	}
+}
+
+/** A Git checkout holding only the metadata the verifier reads, copied from this repository. */
+async function metadataCopy(): Promise<string> {
+	const root = await mkdtemp(join(tmpdir(), 'strata-package-metadata-'));
+
+	roots.push(root);
+	const files = ['LICENSE', '.bun-version', 'package.json'];
+
+	for (const manifest of Object.values(PACKAGE_DIRS)) {
+		const directory = dirname(manifest);
+
+		files.push(manifest, `${directory}/LICENSE`, `${directory}/README.md`);
+
+		if (await Bun.file(join(ROOT, directory, 'CHANGELOG.md')).exists()) {
+			files.push(`${directory}/CHANGELOG.md`);
+		}
+	}
+
+	for (const file of files) {
+		await mkdir(dirname(join(root, file)), { recursive: true });
+		await cp(join(ROOT, file), join(root, file));
+	}
+
+	git(root, 'init', '-q');
+	git(root, 'add', '.');
+
+	return root;
+}
+
+async function edit(root: string, file: string, change: (text: string) => string): Promise<void> {
+	const path = join(root, file);
+
+	const text = await readFile(path, 'utf8');
+
+	const changed = change(text);
+
+	expect(changed, file).not.toBe(text);
+	await writeFile(path, changed);
+}
+
+const core = PACKAGE_DIRS['@getstrata/core'] ?? '';
+
+test('the repository metadata passes', async () => {
+	expect(await verifyPackageMetadata()).toEqual([]);
+	expect(await verifyPackageMetadata(await metadataCopy())).toEqual([]);
+});
+
+test.each([
+	[
+		'a copyright holder other than the author',
+		async (root: string) => {
+			for (const file of [
+				'LICENSE',
+				...Object.values(PACKAGE_DIRS).map((path) => `${dirname(path)}/LICENSE`),
+			]) {
+				await edit(root, file, (text) => text.replace(AUTHOR, 'Strata contributors'));
+			}
+		},
+		[`LICENSE: the copyright line must name ${AUTHOR}.`],
+	],
+	[
+		'one package LICENSE that differs',
+		(root: string) =>
+			edit(root, 'packages/strata-cli/LICENSE', (text) => text.replace('MIT License', 'MIT')),
+		['@getstrata/cli: LICENSE must match the repository license.'],
+	],
+	[
+		'a missing author',
+		(root: string) => edit(root, core, (text) => text.replace(/\n\t"author": "[^"]*",/, '')),
+		['@getstrata/core: author must be "EyK-26".'],
+	],
+	[
+		'another author',
+		(root: string) =>
+			edit(root, 'packages/create-strata/package.json', (text) =>
+				text.replace(`"author": "${AUTHOR}"`, '"author": "Strata contributors"'),
+			),
+		['create-strata: author must be "EyK-26".'],
+	],
+	[
+		'a package engine below .bun-version',
+		(root: string) =>
+			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
+				text.replace('"bun": ">=1.4.5"', '"bun": ">=1.4.4"'),
+			),
+		['@getstrata/bootstrap: engines.bun must be >=1.4.5 to match .bun-version.'],
+	],
+	[
+		'a workspace engine below .bun-version',
+		(root: string) =>
+			edit(root, 'package.json', (text) => text.replace('"bun": ">=1.4.5"', '"bun": ">=1.4.4"')),
+		['package.json: engines.bun must be >=1.4.5 to match .bun-version.'],
+	],
+	[
+		'a README that names another minimum',
+		(root: string) =>
+			edit(root, 'packages/strata-starter/README.md', (text) =>
+				text.replace('Requires Bun >=1.4.5', 'Requires Bun >=1.4.4'),
+			),
+		['@getstrata/starter: README must state "Requires Bun >=1.4.5".'],
+	],
+	[
+		'a .bun-version that moves without the engines',
+		async (root: string) => {
+			await writeFile(join(root, '.bun-version'), '1.4.6\n');
+		},
+		[
+			'package.json: engines.bun must be >=1.4.6 to match .bun-version.',
+			...Object.keys(PACKAGE_DIRS).flatMap((name) => [
+				`${name}: engines.bun must be >=1.4.6 to match .bun-version.`,
+				`${name}: README must state "Requires Bun >=1.4.6".`,
+			]),
+		],
+	],
+	[
+		'tracked declaration files under entries',
+		async (root: string) => {
+			for (const file of [
+				'packages/strata-core/entries/database/model.d.ts',
+				'packages/strata-bootstrap/entries/index.d.ts',
+			]) {
+				await mkdir(dirname(join(root, file)), { recursive: true });
+				await writeFile(join(root, file), 'export {};\n');
+			}
+
+			git(root, 'add', 'packages');
+		},
+		[
+			'packages/strata-bootstrap/entries/index.d.ts: declaration files must not be tracked under packages/*/entries.',
+			'packages/strata-core/entries/database/model.d.ts: declaration files must not be tracked under packages/*/entries.',
+		],
+	],
+])('rejects %s', async (_name, change, expected) => {
+	const root = await metadataCopy();
+
+	await change(root);
+	expect((await verifyPackageMetadata(root)).sort()).toEqual([...expected].sort());
+});
+
+test('declaration files that Git does not track, or that sit outside entries, pass', async () => {
+	const root = await metadataCopy();
+
+	for (const file of [
+		'packages/strata-core/entries/untracked.d.ts',
+		'packages/strata-core/dist/index.d.ts',
+		'packages/strata-core/src/types.d.ts',
+	]) {
+		await mkdir(dirname(join(root, file)), { recursive: true });
+		await writeFile(join(root, file), 'export {};\n');
+	}
+
+	git(root, 'add', 'packages/strata-core/dist', 'packages/strata-core/src');
+	expect(await verifyPackageMetadata(root)).toEqual([]);
+});

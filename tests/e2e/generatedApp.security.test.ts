@@ -206,8 +206,9 @@ beforeAll(async () => {
 	process.env.TOKEN_HASH_PEPPER = process.env.TOKEN_HASH_PEPPER || 'dev-token-pepper-change-me';
 	process.env.FEATURE_API_TOKENS = 'true';
 	process.env.FEATURE_SCIM = 'true';
-	process.env.SCIM_BEARER_TOKEN = 'hiroapp-scim-tenant-1';
-	process.env.SCIM_TENANT_TOKENS = '1:hiroapp-scim-tenant-1,2:hiroapp-scim-tenant-2';
+	process.env.SCIM_BEARER_TOKEN = 'strata-scim-tenant-1-production-length-token';
+	process.env.SCIM_TENANT_TOKENS =
+		'1:strata-scim-tenant-1-production-length-token,2:strata-scim-tenant-2-production-length-token';
 	process.env.FEATURE_REGISTRATION = 'true';
 	process.env.FEATURE_SAML = 'false';
 	process.env.FEATURE_MFA = 'true';
@@ -427,7 +428,7 @@ describe('Generated application security', () => {
 		expect(await response.text()).toBe('ok');
 	});
 
-	test('HiroApp request traffic uses the NOBYPASSRLS APP_DATABASE_URL role', async () => {
+	test('Application request traffic uses the NOBYPASSRLS APP_DATABASE_URL role', async () => {
 		const rows = (await runtimeQuery(
 			`SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls
        FROM pg_roles r WHERE r.rolname = current_user`,
@@ -496,7 +497,7 @@ describe('Generated application security', () => {
 		expect(rows[0]?.rolname).toBe('strata_app');
 	});
 
-	test('live pg_roles inspect of the HiroApp request pool', async () => {
+	test('live pg_roles inspect of the application request pool', async () => {
 		expect(process.env.APP_ENV).toBe('local');
 		expect(process.env.TENANCY_DRIVER).toBe('rls');
 		const { assertRlsLiveDatabaseRole } = await import(
@@ -1326,12 +1327,14 @@ describe('Generated application security', () => {
 		);
 
 		await withOwner(
-			{ SCIM_TENANT_TOKENS: `1:hiroapp-scim-tenant-1,${otherId}:hiroapp-scim-tenant-2` },
+			{
+				SCIM_TENANT_TOKENS: `1:strata-scim-tenant-1-production-length-token,${otherId}:strata-scim-tenant-2-production-length-token`,
+			},
 			async (app) => {
 				const origin = app.server.url.origin;
 
 				const list = await fetch(`${origin}/scim/v2/Users`, {
-					headers: { authorization: 'Bearer hiroapp-scim-tenant-1' },
+					headers: { authorization: 'Bearer strata-scim-tenant-1-production-length-token' },
 				});
 
 				expect(list.status).toBe(200);
@@ -1342,7 +1345,7 @@ describe('Generated application security', () => {
 				);
 
 				const reverse = await fetch(`${origin}/scim/v2/Users`, {
-					headers: { authorization: 'Bearer hiroapp-scim-tenant-2' },
+					headers: { authorization: 'Bearer strata-scim-tenant-2-production-length-token' },
 				});
 
 				expect(reverse.status).toBe(200);
@@ -1522,7 +1525,7 @@ describe('Generated application security', () => {
 		const origin = address.origin;
 
 		const fixture = await createSignedSamlResponse({
-			audience: 'https://hiroapp.test/saml/metadata',
+			audience: 'https://strata.test/saml/metadata',
 			destination: `${origin}/auth/saml/acs`,
 		});
 
@@ -1531,7 +1534,7 @@ describe('Generated application security', () => {
 				FEATURE_SAML: 'true',
 				SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
 				SAML_IDP_CERT: fixture.cert,
-				SAML_SP_ENTITY_ID: 'https://hiroapp.test/saml/metadata',
+				SAML_SP_ENTITY_ID: 'https://strata.test/saml/metadata',
 				SAML_ACS_URL: `${origin}/auth/saml/acs`,
 				SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
 				APP_URL: origin,
@@ -1563,7 +1566,7 @@ describe('Generated application security', () => {
 					};
 
 					const unsigned = await createSignedSamlResponse({
-						audience: 'https://hiroapp.test/saml/metadata',
+						audience: 'https://strata.test/saml/metadata',
 						destination: `${origin}/auth/saml/acs`,
 						signed: false,
 					});
@@ -1600,7 +1603,7 @@ describe('Generated application security', () => {
 					expect(await wrong.json()).toEqual({ error: 'Invalid SAML response.' });
 
 					const evilIssuer = await createSignedSamlResponse({
-						audience: 'https://hiroapp.test/saml/metadata',
+						audience: 'https://strata.test/saml/metadata',
 						destination: `${origin}/auth/saml/acs`,
 						issuer: 'https://evil.example/idp',
 						cert: fixture.cert,
@@ -1620,7 +1623,7 @@ describe('Generated application security', () => {
 					expect(await evil.json()).toEqual({ error: 'Invalid SAML response.' });
 
 					const cookielessFixture = await createSignedSamlResponse({
-						audience: 'https://hiroapp.test/saml/metadata',
+						audience: 'https://strata.test/saml/metadata',
 						destination: `${origin}/auth/saml/acs`,
 						cert: fixture.cert,
 						privateKey: fixture.privateKey,
@@ -1682,7 +1685,7 @@ describe('Generated application security', () => {
 						new URL(mfaStart.headers.get('location') ?? '').searchParams.get('RelayState') ?? '';
 
 					const mfaFixture = await createSignedSamlResponse({
-						audience: 'https://hiroapp.test/saml/metadata',
+						audience: 'https://strata.test/saml/metadata',
 						destination: `${origin}/auth/saml/acs`,
 						email: 'demo@example.com',
 						cert: fixture.cert,

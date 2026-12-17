@@ -552,7 +552,7 @@ try {
 
 	assert.equal(mfa.status, 302);
 	assert.equal(mfa.headers.get('location'), '/login/mfa');
-	assert.ok(mfa.headers.getSetCookie().some((value) => value.startsWith('strata_mfa_pending=')));
+	assert.ok(mfa.headers.getSetCookie().some((value) => value.startsWith(`${prefix}_mfa_pending=`)));
 	const pending = await request(`${origin}/api/v1/auth/me`, mergeCookies(mfa, mfaIssued.cookie));
 
 	assert.equal(pending.status, 401, 'Pending MFA must not grant a session.');

@@ -44,8 +44,11 @@ protection and outbound webhook dispatch. It keeps `failed_job`, `tenant`,
 or migration connection. Audit and outbox writes remain part of the selected
 tenant transaction. Worker coordination, queue failure recovery and audit
 export use the operations connection. Add a policy before a migration
-introduces a new tenant-owned table. See the object grants in the provisioning
-guide for the exact rules. [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
+introduces a new tenant-owned table. Other application tables start without
+runtime access and keep the grants your own migrations write, such as
+`GRANT SELECT` on a shared lookup table. See the object grants in the
+provisioning guide for the exact rules.
+[PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
@@ -291,7 +294,7 @@ Host selection applies to signed-in requests as well as anonymous requests. Chan
 
 Without an explicit resolver, generated apps keep the production/staging default of mapping the `APP_URL` hostname to starter tenant 1 with no trusted proxy. An explicit resolver handles host selection in every environment. It includes the `APP_URL` hostname only if the application's lookup approves it. Keep `APP_URL` set to the app's canonical public URL for signed links and redirects. `CSRF_TARGET_ORIGIN` remains a separate single-origin setting. Approving a tenant hostname does not add it to the CSRF origin policy.
 
-**Upgrade:** remove the former assumption that `FEATURE_PUBLIC_READS` enables guest `x-tenant-id`. Development tests that deliberately select guest tenants must opt into `TENANT_DEV_HEADERS=true`. Keep it false in production. Existing tenancy-enabled applications must add the public host binding before upgrading their production login/storefront deployment. Enabling public reads is now allowed by the secrets guard; it does not bypass the host resolver or authentication on other routes. No automatic domain table/migration, data rewrite or wildcard approval is performed.
+`FEATURE_PUBLIC_READS` does not enable guest `x-tenant-id` selection. Development tests that select guest tenants opt in with `TENANT_DEV_HEADERS=true`, which production and staging reject. A tenancy-enabled production login or storefront needs the public host binding. The secrets guard allows public reads; they do not bypass the host resolver or authentication on other routes. The framework creates no domain table or migration, rewrites no data and approves no wildcard hosts.
 
 ### Shared tenant lookups across adapters
 

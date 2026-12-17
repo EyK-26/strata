@@ -104,13 +104,17 @@ For rollback, restore only the specific grant or membership actually removed, un
 
 The shared renderer reserves table maintenance for the migration or administrator
 identity. It replaces the runtime login's direct table and sequence privileges
-whenever the migration command reapplies grants. Non-RLS applications receive
+on the tables it manages whenever the migration command reapplies grants. It
+manages every table of a non-RLS application. Non-RLS applications receive
 table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`, including
 the executing migration owner's default ACLs for future objects.
 
-For RLS applications, the renderer applies grants after each migration run.
-Tables with enabled and forced RLS receive ordinary DML, subject to their
-policies. These framework tables have narrower access:
+For RLS applications, the renderer applies grants after each migration run and
+manages only the tables it knows: the framework tables below and every table with
+enabled and forced RLS. It revokes all runtime privileges on those tables and on
+the sequences their columns own, then grants them again. Tables with forced RLS
+receive ordinary DML, subject to their policies. These framework tables have
+narrower access:
 
 | Table                                                                        | Runtime privileges       |
 | ---------------------------------------------------------------------------- | ------------------------ |
@@ -121,10 +125,31 @@ policies. These framework tables have narrower access:
 | `subscription` (forced RLS)                                                  | `SELECT`                 |
 | `audit_log`, `strata_outbox_event`, `strata_outbox_delivery` (forced RLS)    | `SELECT, INSERT`         |
 
-Runtime sequence permissions cover sequences owned by columns on tables where
-runtime can insert. The RLS profile grants no default table or sequence
-privileges. Apply explicit grants after creating custom platform-wide tables
-that need runtime access, and keep those grants in your provisioning command.
+The listed tables and `api_tokens`, `auth_one_time_tokens`, `auth_passkeys`,
+`auth_passkey_challenges`, `sessions`, `users` and `workspace_memberships` are
+framework tables too: they receive DML only while they force RLS. Runtime
+sequence permissions cover sequences owned by columns on managed tables where
+runtime can insert.
+
+Every other table belongs to the application. The renderer neither grants nor
+revokes privileges on it, and the RLS profile grants no default table or
+sequence privileges, so a new application table starts without runtime access.
+Grant what a custom platform-wide table needs (a lookup or reference table, for
+example) in the migration that creates it; the grant survives later migrations:
+
+```ts
+await db.unsafe('CREATE TABLE countries (code TEXT PRIMARY KEY, name TEXT NOT NULL)');
+await db.unsafe('GRANT SELECT ON countries TO strata_app');
+```
+
+Use the runtime role your deployment provisions. A tenant-owned table needs a
+policy and forced RLS instead; the renderer then manages its grants. The
+renderer keeps the row privileges (`SELECT`, `INSERT`, `UPDATE`, `DELETE`)
+of application tables as your migrations wrote them, so a table that an earlier
+release granted to the runtime role (such as `ALL TABLES` grants or default
+privileges from an older provisioning script) keeps those row privileges.
+Revoke them in a migration if the table should not be reachable at runtime.
+
 Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
 the grant-only helper and generated init and repeatable SQL use these rules.
 

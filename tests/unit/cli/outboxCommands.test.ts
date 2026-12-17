@@ -30,9 +30,9 @@ test('outbox pruning validates arguments before boot and forwards retention and 
 	try {
 		const { outboxPruneCommand: prune } = createOutboxFailedCommands(boot);
 
-		await expect(prune('0')).rejects.toThrow('Usage: outbox:prune');
-		await expect(prune('7', '1e3')).rejects.toThrow('Usage: outbox:prune');
-		await expect(prune('7', '100', 'unexpected')).rejects.toThrow('Usage: outbox:prune');
+		await expect(prune('0')).rejects.toThrow('Usage: bun strata outbox:prune');
+		await expect(prune('7', '1e3')).rejects.toThrow('Usage: bun strata outbox:prune');
+		await expect(prune('7', '100', 'unexpected')).rejects.toThrow('Usage: bun strata outbox:prune');
 		expect(boot).not.toHaveBeenCalled();
 		await application.start();
 		await prune('14', '200');

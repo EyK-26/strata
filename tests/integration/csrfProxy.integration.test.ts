@@ -27,6 +27,7 @@ import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
+import { launchChromium } from '../../scripts/playwright-chromium';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -146,6 +147,8 @@ async function fixture(
 		nativeTls?: boolean;
 		targetOrigin?: boolean;
 		kernel?: boolean;
+		/** Kernel only: configure APP_URL as the public origin and leave CSRF_TARGET_ORIGIN unset. */
+		appUrlOnly?: boolean;
 	} = {},
 ) {
 	const observations: Observation[] = [];
@@ -305,12 +308,14 @@ async function fixture(
 			new AuthManager({ authenticate: () => authFixtureOutcome(null) }),
 		);
 		container.set(CORE_CONFIG_TOKEN, config);
-		config.set(CSRF_TARGET_ORIGIN_CONFIG_KEY, publicOrigin);
+		config.set(options.appUrlOnly ? 'app.url' : CSRF_TARGET_ORIGIN_CONFIG_KEY, publicOrigin);
 		kernel = createHttpKernel(
 			createMockDependencies(
 				container,
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
 				new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
+				undefined,
+				options.appUrlOnly ? { production: true } : undefined,
 			),
 		);
 		const ownedKernel = kernel;
@@ -656,21 +661,12 @@ test('the app adapter does not authenticate the proxy: direct matching-host tran
 testWithInfrastructure(await chromiumAvailable(), 'No Chromium for the installed Playwright')(
 	'a real browser sends Secure cookies and HTTPS Origin through the TLS-offload edge',
 	async () => {
-		const { chromium } = await import('playwright');
-
 		let browser: import('playwright').Browser | undefined;
 
 		const errors: unknown[] = [];
 
 		try {
-			browser = await chromium.launch({
-				headless: true,
-				...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-					? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
-					: {}),
-				timeout: 30_000,
-				args: ['--no-sandbox'],
-			});
+			browser = await launchChromium({ timeout: 30_000, args: ['--no-sandbox'] });
 			for (const boundary of ['default', 'adapter', 'target', 'kernel'] as const) {
 				let f: Awaited<ReturnType<typeof fixture>> | undefined;
 
@@ -834,6 +830,89 @@ test('explicit target is origin policy, not proxy authentication: valid direct v
 		expect(f.observations.at(-1)).toMatchObject({
 			forwardedProto: null,
 			requestIdentityPreserved: true,
+			tokenValidHandlerReached: true,
+		});
+	} finally {
+		await f.close();
+	}
+});
+
+test('production kernel without CSRF_TARGET_ORIGIN accepts APP_URL origin behind TLS offload', async () => {
+	const f = await fixture({ kernel: true, appUrlOnly: true });
+
+	try {
+		const { token, cookie } = await exchange(f.publicOrigin);
+
+		const response = await fetch(`${f.publicOrigin}/etf?source=app-url`, {
+			method: 'POST',
+			tls: { ca: cert },
+			headers: { Cookie: cookie, Origin: f.publicOrigin },
+			body: new URLSearchParams({ _token: token, email: 'invalid' }),
+		});
+
+		expect(response.status).toBe(422);
+		expect(await response.json()).toEqual({
+			email: 'invalid',
+			path: '/etf',
+			search: '?source=app-url',
+		});
+		expect(f.observations.at(-1)).toMatchObject({
+			protocol: 'http:',
+			browserOrigin: f.publicOrigin,
+			forwardedProto: 'https',
+			tokenValidHandlerReached: true,
+		});
+	} finally {
+		await f.close();
+	}
+});
+
+test('the APP_URL default rejects every other source origin through the proxy', async () => {
+	const f = await fixture({ kernel: true, appUrlOnly: true });
+
+	try {
+		const { token, cookie } = await exchange(f.publicOrigin);
+
+		for (const origin of [
+			'https://evil.example.test',
+			'https://127.0.0.2',
+			`${f.publicOrigin}/`,
+			f.publicOrigin.replace('https://', 'https://user@'),
+			'null',
+			undefined,
+		]) {
+			const response = await fetch(`${f.publicOrigin}/etf`, {
+				method: 'POST',
+				tls: { ca: cert },
+				headers: { Cookie: cookie, ...(origin === undefined ? {} : { Origin: origin }) },
+				body: new URLSearchParams({ _token: token, email: 'invalid' }),
+			});
+
+			expect(response.status, String(origin)).toBe(403);
+			expect(f.observations.at(-1)?.tokenValidHandlerReached, String(origin)).toBe(false);
+		}
+	} finally {
+		await f.close();
+	}
+});
+
+test('the APP_URL default adds no host admission: another virtual host keeps its own origin', async () => {
+	const f = await fixture({ kernel: true, appUrlOnly: true });
+
+	try {
+		const direct = f.backend.url.origin;
+
+		const { token, cookie } = await exchange(direct);
+
+		const response = await fetch(new URL('/etf', f.backend.url), {
+			method: 'POST',
+			headers: { Cookie: cookie, Origin: direct },
+			body: new URLSearchParams({ _token: token, email: 'invalid' }),
+		});
+
+		expect(response.status).toBe(422);
+		expect(f.observations.at(-1)).toMatchObject({
+			forwardedProto: null,
 			tokenValidHandlerReached: true,
 		});
 	} finally {
