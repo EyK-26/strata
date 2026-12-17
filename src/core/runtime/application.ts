@@ -351,7 +351,7 @@ class OwnedApplication implements Application {
 						drainOnStop ? this.cleanupCancellation.signal : this.cancellation.signal,
 						context.executionId,
 						() =>
-							console.warn('[application] Post-commit observers exceeded their deadline.', {
+							this.definition.logger.warn('Post-commit observers exceeded their deadline.', {
 								applicationId: this.id,
 								executionId: context.executionId,
 							}),

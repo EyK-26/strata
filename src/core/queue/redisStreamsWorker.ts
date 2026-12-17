@@ -1,6 +1,7 @@
 import { RedisClient } from 'bun';
 
 import { appLogger } from '../logging/logger';
+import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { runWithTraceparent } from '../tracing/traceContext';
 
 import type { JobRegistry } from './jobRegistry';
@@ -286,9 +287,14 @@ class RedisStreamsWorker {
 			}
 		}
 
-		const cancellationError = new Error('Streams job cancelled');
+		// Named so failure logs can tell a cancellation from an expiry without the message.
+		const cancellationError = Object.assign(new Error('Streams job cancelled'), {
+			name: 'QueueJobCancelledError',
+		});
 
-		const deadlineError = new Error('Streams job deadline exceeded');
+		const deadlineError = Object.assign(new Error('Streams job deadline exceeded'), {
+			name: 'QueueJobDeadlineError',
+		});
 
 		let cancellationRequested =
 			controlKey !== undefined && (await readStreamCancellation(this.client, controlKey));
@@ -418,6 +424,7 @@ class RedisStreamsWorker {
 					jobName: envelope.name,
 					jobId,
 					attempt: (envelope.attempts ?? 0) + 1,
+					...failureDiagnostics(error),
 				});
 				throw error;
 			}
@@ -467,7 +474,7 @@ class RedisStreamsWorker {
 						}),
 					);
 					acknowledge = true;
-				} catch {
+				} catch (error) {
 					if (
 						!quarantine &&
 						!failureRecorded &&
@@ -478,6 +485,7 @@ class RedisStreamsWorker {
 							jobName: envelope.name,
 							jobId,
 							attempt: (envelope.attempts ?? 0) + 1,
+							...failureDiagnostics(error),
 						});
 					}
 				}
@@ -507,6 +515,7 @@ class RedisStreamsWorker {
 						jobId,
 						attempt: (envelope.attempts ?? 0) + 1,
 						nextDelayMs: null,
+						...failureDiagnostics(cancelled ? cancellationError : deadlineError),
 					});
 					try {
 						await recordFailure({

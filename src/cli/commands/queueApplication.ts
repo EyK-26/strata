@@ -24,7 +24,10 @@ import { FAILED_JOB_SERVICE_TOKEN, type QueueServices } from '@getstrata/core/qu
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
+import {
+	createQueueWorkerTransport,
+	type QueueWorkerTransport,
+} from '@getstrata/core/queue/queueWorkerTransport';
 
 /** Process entrypoint snapshot; pool ownership belongs to this one application. */
 async function bootQueueApplication(
@@ -37,6 +40,8 @@ async function bootQueueApplication(
 	QueueCommandApplication & {
 		context: InitializedAppContext;
 		operations?: PersistenceInvocation;
+		/** The owned worker transport, including its Redis outage metrics. */
+		worker?: QueueWorkerTransport;
 	}
 > {
 	const environment = Object.freeze({ ...(bootOptions.environment ?? process.env) });

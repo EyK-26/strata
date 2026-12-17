@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { QueueCommandApplication, QueueFailedBoot } from '@getstrata/cli/queueFailed';
 import {
 	createQueueQuarantineCommands,
 	openEnvironmentQuarantine,
@@ -14,7 +15,7 @@ import { commands } from '../../../src/cli/register';
 
 import { captureConsole } from './helpers';
 
-function fakeQuarantine(messages: QuarantinedQueueMessage[] = []) {
+function fakeQuarantine(messages: QuarantinedQueueMessage[] = [], boot?: QueueFailedBoot) {
 	const calls: string[] = [];
 
 	let closed = 0;
@@ -35,6 +36,11 @@ function fakeQuarantine(messages: QuarantinedQueueMessage[] = []) {
 
 			return messages.length;
 		},
+		async recoverStorageUnavailable(services) {
+			calls.push(`recover:${typeof services.recordFailure}`);
+
+			return { recovered: 2, retained: [{ id: 'low:1-0', reason: 'QUEUE_HANDOFF_INVALID' }] };
+		},
 		close() {
 			closed++;
 		},
@@ -43,7 +49,30 @@ function fakeQuarantine(messages: QuarantinedQueueMessage[] = []) {
 	return {
 		calls,
 		closed: () => closed,
-		commands: createQueueQuarantineCommands(() => quarantine),
+		commands: createQueueQuarantineCommands(() => {
+			if (boot) {
+				calls.push('open');
+			}
+
+			return quarantine;
+		}, boot),
+	};
+}
+
+function fakeApplication(calls: string[], stopped = true): QueueFailedBoot {
+	return () => {
+		calls.push('boot');
+
+		return {
+			application: {
+				stop: async () => {
+					calls.push('stop');
+
+					return { successful: stopped };
+				},
+			},
+			queueServices: { recordFailure: async () => undefined },
+		} as unknown as QueueCommandApplication;
 	};
 }
 
@@ -141,6 +170,56 @@ describe('queue:flush-quarantined', () => {
 	});
 });
 
+describe('queue:recover-quarantined', () => {
+	test('requires explicit force before booting the application or opening quarantine', async () => {
+		const calls: string[] = [];
+
+		const fake = fakeQuarantine([], fakeApplication(calls));
+
+		for (const args of [[], ['--help'], ['--force', '--help'], ['--forced']]) {
+			await expect(fake.commands.queueRecoverQuarantinedCommand(...args)).rejects.toThrow(
+				'queue:recover-quarantined requires exactly one --force option to confirm deletion.',
+			);
+		}
+
+		expect([...calls, ...fake.calls]).toEqual([]);
+	});
+
+	test('requires an application to record failed jobs', async () => {
+		const fake = fakeQuarantine();
+
+		await expect(fake.commands.queueRecoverQuarantinedCommand('--force')).rejects.toThrow(
+			'queue:recover-quarantined requires the application to record failed jobs.',
+		);
+		expect(fake.calls).toEqual([]);
+	});
+
+	test('boots the application before opening quarantine, and reports kept messages', async () => {
+		const calls: string[] = [];
+
+		const fake = fakeQuarantine([], fakeApplication(calls));
+
+		expect(await output(() => fake.commands.queueRecoverQuarantinedCommand('--force'))).toEqual([
+			'Kept quarantined message low:1-0: QUEUE_HANDOFF_INVALID.',
+			'Recorded 2 quarantined message(s) as failed jobs.',
+		]);
+		expect(calls).toEqual(['boot', 'stop']);
+		expect(fake.calls).toEqual(['open', 'recover:function']);
+		expect(fake.closed()).toBe(1);
+	});
+
+	test('an unclean application stop fails the command after recovery', async () => {
+		const calls: string[] = [];
+
+		const fake = fakeQuarantine([], fakeApplication(calls, false));
+
+		await expect(
+			output(() => fake.commands.queueRecoverQuarantinedCommand('--force')),
+		).rejects.toThrow('Queue application shutdown did not complete cleanly.');
+		expect(fake.closed()).toBe(1);
+	});
+});
+
 describe('environment quarantine', () => {
 	test('requires REDIS_URL', () => {
 		expect(() => openEnvironmentQuarantine({})).toThrow(
@@ -165,6 +244,9 @@ describe('environment quarantine', () => {
 		);
 		expect(await commands['queue:flush-quarantined']?.()).toBe(
 			repositoryCommands.queueFlushQuarantinedCommand,
+		);
+		expect(await commands['queue:recover-quarantined']?.()).toBe(
+			repositoryCommands.queueRecoverQuarantinedCommand,
 		);
 	});
 });

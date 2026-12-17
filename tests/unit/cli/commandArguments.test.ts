@@ -102,7 +102,11 @@ test('all shipped commands show help and reject unknown options before boot or d
 				expect(captured.errors.at(-1)).toContain(`Unknown option for ${command}: --typo.`);
 			}
 
-			for (const command of ['queue:flush-failed', 'queue:flush-quarantined']) {
+			for (const command of [
+				'queue:flush-failed',
+				'queue:flush-quarantined',
+				'queue:recover-quarantined',
+			]) {
 				expect(
 					await runCli({ cwd: root, exitProcess: false, commands: registry, argv: [command] }),
 				).toBe(1);

@@ -15,6 +15,7 @@ import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityC
 import { Policy, policyResource } from '@getstrata/core/auth/policy';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import {
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
@@ -71,6 +72,7 @@ import {
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const roots: string[] = [];
 
@@ -976,6 +978,44 @@ test('production derived from defaults never provisions from a development datab
 	expect(configured?.DATABASE_URL).toBeUndefined();
 	expect(configured?.MIGRATION_DATABASE_URL).toBe(unopenedUrl('explicit_migration'));
 	expect(provisions).toBe(1);
+});
+
+test('the application entrypoint gives post-commit observers its configured budget', async () => {
+	const { app } = await fixture();
+
+	const previous = process.env.POST_COMMIT_TIMEOUT_MS;
+
+	// The boot environment carries the budget; a different process value must not be read.
+	process.env.POST_COMMIT_TIMEOUT_MS = '2222';
+	try {
+		const boot = await app.createApp({
+			environment: { ...process.env, POST_COMMIT_TIMEOUT_MS: '1137' },
+			onConstructed: (owner) => {
+				owners.push(owner);
+			},
+		});
+
+		const clock = spyOn(Date, 'now').mockReturnValue(50_000);
+
+		try {
+			const remaining = await boot.application.run(async (scope) => {
+				let observed: number | undefined;
+
+				await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(async () => {
+					observed = defined(scope.context.deadlineAtMs) - Date.now();
+				});
+
+				return observed;
+			});
+
+			expect(remaining).toBe(1137);
+		} finally {
+			clock.mockRestore();
+			await boot.application.stop({ reason: 'TEST_DONE' });
+		}
+	} finally {
+		restoreEnvVar('POST_COMMIT_TIMEOUT_MS', previous);
+	}
 });
 
 test('canonical provider boot completes before application route factories', async () => {
@@ -2442,6 +2482,8 @@ test('worker composition owns its configured Redis transport', async () => {
 	});
 
 	expect(boot.worker).toBeDefined();
+	// queue:work boots this mode: its transport reports the owned worker's outage metrics.
+	expect(boot.worker?.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 });
 

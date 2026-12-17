@@ -8,6 +8,7 @@ import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantin
 
 const jobRegistry = new JobRegistry();
 
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import {
@@ -18,11 +19,12 @@ import {
 	streamQueueKey,
 	updateStreamReservation,
 } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+import { listen, RedisClient, SQL } from 'bun';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import {
 	cancelStreamJob,
+	ensureStreamGroup,
 	promoteStreamRetries,
 	readStreamTime,
 	reserveStreamJob,
@@ -137,7 +139,7 @@ async function entries(client: RedisClient, key: string): Promise<Array<[string,
 	>;
 }
 
-async function agePending(client: RedisClient, key: string) {
+async function agePending(client: RedisClient, key: string, idleMs = 10_000) {
 	const pending = (await client.send('XPENDING', [
 		streamQueueKey(key),
 		STREAM_GROUP,
@@ -159,9 +161,184 @@ async function agePending(client: RedisClient, key: string) {
 		'0',
 		entry[0],
 		'IDLE',
-		'10000',
+		String(idleMs),
 		'JUSTID',
 	]);
+}
+
+async function pendingIdleMs(client: RedisClient, key: string): Promise<number> {
+	const [entry] = (await client.send('XPENDING', [
+		streamQueueKey(key),
+		STREAM_GROUP,
+		'IDLE',
+		'0',
+		'-',
+		'+',
+		'1',
+	])) as Array<[string, string, number, number]>;
+
+	return required(entry)[2];
+}
+
+/**
+ * Take over the Streams heartbeat timers, so the test fires each heartbeat itself instead of
+ * racing a real interval. Each tick fires every live heartbeat twice in one turn: a renewal
+ * already in flight must absorb the second call.
+ */
+function manualHeartbeats() {
+	const callbacks = new Map<unknown, () => void>();
+
+	const nativeSetInterval = globalThis.setInterval;
+
+	const cleared = spyOn(globalThis, 'clearInterval');
+
+	globalThis.setInterval = (...input: Parameters<typeof nativeSetInterval>) => {
+		const [callback, delay, ...args] = input;
+
+		if (delay !== Math.floor(FIXTURE_VISIBILITY_MS / 3)) {
+			return nativeSetInterval(callback, delay, ...args);
+		}
+
+		const handle = nativeSetInterval(() => {}, 2_147_483_647);
+
+		callbacks.set(handle, () => callback(...args));
+
+		return handle;
+	};
+
+	return {
+		tick() {
+			for (const [id] of cleared.mock.calls) {
+				callbacks.delete(id);
+			}
+
+			for (const callback of [...callbacks.values()]) {
+				callback();
+				callback();
+			}
+		},
+		restore() {
+			globalThis.setInterval = nativeSetInterval;
+			cleared.mockRestore();
+		},
+	};
+}
+
+/** Count a worker's renewal requests and replies on its own native connection. */
+function observeRenewals(worker: RedisStreamsWorker) {
+	const connection = Object.getOwnPropertyDescriptor(worker, 'client')?.value;
+
+	if (!(connection instanceof RedisClient)) {
+		throw new Error('Missing native Redis worker client');
+	}
+
+	const send = connection.send.bind(connection);
+
+	const inflight = new Set<Promise<unknown>>();
+
+	const replies: unknown[] = [];
+
+	let requests = 0;
+
+	const spy = spyOn(connection, 'send').mockImplementation((command, args) => {
+		const reply = send(command, args);
+
+		const settled = reply.then(
+			(value) => value,
+			(error: unknown) => error,
+		);
+
+		inflight.add(settled);
+		void settled.then(() => inflight.delete(settled));
+
+		if (command === 'EVAL' && args[9] === 'renew') {
+			requests++;
+			void settled.then((value) => replies.push(value));
+		}
+
+		return reply;
+	});
+
+	return {
+		get requests() {
+			return requests;
+		},
+		replies,
+		/** Wait until the worker's commands have settled and their continuations have run. */
+		async quiet() {
+			while (inflight.size) {
+				await Promise.all(inflight);
+			}
+
+			await new Promise<void>((resolve) => setImmediate(resolve));
+		},
+		restore() {
+			spy.mockRestore();
+		},
+	};
+}
+
+/**
+ * Age the held entry, fire one heartbeat and require exactly one renewal that Redis accepts
+ * and that resets the aged lease. A worker that stopped renewing fails at the request count.
+ */
+async function renewAgedLease(
+	client: RedisClient,
+	key: string,
+	heartbeats: ReturnType<typeof manualHeartbeats>,
+	renewals: ReturnType<typeof observeRenewals>,
+) {
+	await renewals.quiet();
+	const aged = Math.floor(FIXTURE_VISIBILITY_MS / 2);
+
+	await agePending(client, key, aged);
+	const before = renewals.requests;
+
+	heartbeats.tick();
+	expect(renewals.requests).toBe(before + 1);
+	await renewals.quiet();
+	expect(renewals.replies.at(-1)).toBe(1);
+	expect(await pendingIdleMs(client, key)).toBeLessThan(aged);
+}
+
+/** A real Bun SQL connection-refused failure, from a loopback port that no longer listens. */
+async function refusedSqlError(): Promise<unknown> {
+	const peer = listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const port = peer.port;
+
+	peer.stop(true);
+	const sql = new SQL({
+		url: `postgres://synthetic:synthetic-db-password@127.0.0.1:${port}/db`,
+		connectionTimeout: 2,
+	});
+
+	try {
+		return await sql`SELECT 1`.then(
+			() => {
+				throw new Error('Expected a refused connection');
+			},
+			(error: unknown) => error,
+		);
+	} finally {
+		await sql.close({ timeout: 0 });
+	}
+}
+
+/** Collect the JSON lines a worker writes at the default `info` level. */
+function captureLogs() {
+	const lines: string[] = [];
+
+	const logger = new Logger('queue', {
+		level: 'info',
+		sink: { write: (line: string) => void lines.push(line) },
+	});
+
+	return {
+		logger,
+		lines,
+		records: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>),
+	};
 }
 
 describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
@@ -265,6 +442,61 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					expect(await services.listRecent()).toHaveLength(1);
 					expect(await entries(client, key)).toEqual([]);
 					expect(await quarantine.list()).toHaveLength(1);
+
+					// Storage is back. A recovery stopped after its write keeps the entry, and the
+					// next one reuses the same row, so the bounded job is recorded exactly once.
+					await expect(
+						quarantine.recoverStorageUnavailable({
+							admit: services.admit,
+							recordFailure: async (input) => {
+								await services.recordFailure(input);
+								throw new Error('stopped before deletion');
+							},
+						}),
+					).rejects.toThrow('stopped before deletion');
+					expect(await quarantine.list()).toHaveLength(1);
+					expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+						recovered: 1,
+						retained: [],
+					});
+					expect(await quarantine.list()).toEqual([]);
+					expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+						recovered: 0,
+						retained: [],
+					});
+
+					const stored = JSON.parse(required(original[1][1])) as { jobId?: string };
+
+					const jobId = stored.jobId ?? `${streamQueueKey(key)}/${original[0]}`;
+
+					const records = await services.listRecent();
+
+					expect(records).toHaveLength(2);
+					const recovered = required(records.find((record) => record.job_id === jobId));
+
+					expect(recovered).toMatchObject({
+						job_name: name,
+						payload: {},
+						exception:
+							'Failure storage was unavailable through the Streams delivery limit; recovered from queue quarantine.',
+					});
+
+					// queue:retry admits the recovered record and replays it with its identity.
+					await services.retry(recovered.id, async (record) => {
+						await queue.replay(job, record.payload, required(record.job_id ?? undefined));
+					});
+					expect(await services.listRecent()).toHaveLength(1);
+					const replayedEntries = await entries(client, key);
+
+					expect(replayedEntries).toHaveLength(1);
+					const [replayed] = replayedEntries;
+
+					expect(JSON.parse(required(required(replayed)[1][1]))).toEqual({
+						name,
+						payload: {},
+						attempts: 0,
+						jobId,
+					});
 				} finally {
 					quarantine.close();
 					queue.close();
@@ -272,6 +504,103 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			});
 		});
 	}
+
+	test('failure logs classify storage and settlement failures with safe transport codes', async () => {
+		await fixture(async (client, keys, services) => {
+			const refused = await refusedSqlError();
+
+			expect(refused).toMatchObject({ code: 'ERR_POSTGRES_CONNECTION_REFUSED' });
+
+			const job = new (class extends Job {
+				override readonly maxAttempts = 1;
+				async handle() {
+					throw new Error('PAYLOAD-MARKER handler message');
+				}
+			})();
+
+			tracked(job);
+
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+			const key = keys[1];
+
+			const capture = captureLogs();
+
+			const run = async (overrides: Partial<QueueServices>) => {
+				const worker = createFixtureWorker(
+					redisUrl,
+					{ ...services, ...overrides },
+					jobRegistry,
+					0,
+					[key],
+				);
+
+				try {
+					return await runWithLogger(capture.logger, () =>
+						worker.processNext().catch((error: unknown) => error),
+					);
+				} finally {
+					worker.close();
+				}
+			};
+
+			try {
+				await queue.enqueue(job, { secret: 'PAYLOAD-MARKER payload' });
+				// The terminal failure cannot be stored: SQL refuses the connection.
+				expect(
+					await run({
+						recordFailure: async () => {
+							throw refused;
+						},
+					}),
+				).toBe(true);
+				await agePending(client, key);
+				// The attempt cannot even open: SQL refuses before the handler runs.
+				expect(
+					await run({
+						runAttempt: async () => {
+							throw refused;
+						},
+					}),
+				).toBe(true);
+
+				const postgres = { errorName: 'PostgresError', codes: ['ERR_POSTGRES_CONNECTION_REFUSED'] };
+
+				expect(
+					capture.records().map(({ level, message, attempt, errorName, codes }) => ({
+						level,
+						message,
+						attempt,
+						errorName,
+						codes,
+					})),
+				).toEqual([
+					{
+						level: 'error',
+						message: 'Queue job failed',
+						attempt: 1,
+						errorName: 'Error',
+						codes: [],
+					},
+					{
+						level: 'warn',
+						message: 'Queue failure storage unavailable',
+						attempt: 1,
+						...postgres,
+					},
+					{
+						level: 'error',
+						message: 'Queue reservation could not settle',
+						attempt: 1,
+						...postgres,
+					},
+				]);
+				expect(capture.lines.join('\n')).not.toMatch(/PAYLOAD-MARKER|synthetic-db-password/);
+			} finally {
+				queue.close();
+			}
+		});
+	});
 
 	test('inline failure replays on Streams only in its original namespace with the same logical ID', async () => {
 		await fixture(async (client, keys, service) => {
@@ -802,6 +1131,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				tracked(job);
 				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
+				const heartbeats = manualHeartbeats();
+
 				const worker = createFixtureWorker(
 					redisUrl,
 					overrideQueueRecorder(persistence, {
@@ -815,6 +1146,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					keys,
 				);
 
+				const renewals = observeRenewals(worker);
+
 				const competitor = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
 				try {
@@ -824,6 +1157,9 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 					await entered;
 					expect(await queue.cancel(id)).toBe(true);
+					// The next heartbeat's renewal reads the cancellation and aborts the handler.
+					await renewals.quiet();
+					heartbeats.tick();
 
 					if (!cooperative) {
 						await bounded(
@@ -831,7 +1167,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 							'worker observes cancellation during renewal',
 						);
 						expect(returned).toBe(false);
-						expect(await competitor.processNext()).toBe(false);
+
+						// The handler ignores the cancellation: every later heartbeat still renews.
+						for (let heartbeat = 0; heartbeat < 2; heartbeat++) {
+							await renewAgedLease(client, keys[1], heartbeats, renewals);
+							expect(await competitor.processNext()).toBe(false);
+						}
+
 						expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(1);
 						releaseIgnoredJob.resolve();
 					}
@@ -841,6 +1183,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(0);
 				} finally {
 					releaseIgnoredJob.resolve();
+					heartbeats.restore();
+					renewals.restore();
 					worker.close();
 					competitor.close();
 					queue.close();
@@ -1630,6 +1974,92 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 		});
 	});
 
+	test('a storage quarantine needs the minimum delivery count Redis holds for the entry', async () => {
+		await fixture(async (client, keys) => {
+			const key = keys[1];
+
+			const action = (minDeliveries: number) => ({
+				quarantine: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE' as const,
+				minDeliveries,
+			});
+
+			const deliveries = async () => {
+				const [entry] = (await client.send('XPENDING', [
+					streamQueueKey(key),
+					STREAM_GROUP,
+					'-',
+					'+',
+					'1',
+				])) as Array<[string, string, number, number]>;
+
+				return entry?.[3];
+			};
+
+			await ensureStreamGroup(client, key);
+			const id = String(await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'raw']));
+
+			const reserve = async () => {
+				const { reservation } = await reserveStreamJob(
+					client,
+					key,
+					'owner',
+					'0-0',
+					FIXTURE_VISIBILITY_MS,
+				);
+
+				expect(reservation?.id).toBe(id);
+
+				return required(reservation ?? undefined);
+			};
+
+			const first = await reserve();
+
+			expect(await deliveries()).toBe(1);
+			// Redis checks its own delivery count, so a premature quarantine is refused atomically.
+			expect(
+				await updateStreamReservation(
+					client,
+					key,
+					first,
+					action(2),
+					undefined,
+					FIXTURE_VISIBILITY_MS,
+				),
+			).toBe(false);
+			expect(await deliveries()).toBe(1);
+			expect(await client.send('XLEN', [streamDeadLetterKey(key)])).toBe(0);
+			expect((await entries(client, key)).map(([entry]) => entry)).toEqual([id]);
+
+			await agePending(client, key);
+			const second = await reserve();
+
+			expect(await deliveries()).toBe(2);
+			expect(
+				await updateStreamReservation(
+					client,
+					key,
+					second,
+					action(3),
+					undefined,
+					FIXTURE_VISIBILITY_MS,
+				),
+			).toBe(false);
+			expect(await client.send('XLEN', [streamDeadLetterKey(key)])).toBe(0);
+			expect(
+				await updateStreamReservation(
+					client,
+					key,
+					second,
+					action(2),
+					undefined,
+					FIXTURE_VISIBILITY_MS,
+				),
+			).toBe(true);
+			expect(await entries(client, key)).toEqual([]);
+			expect(await client.send('XLEN', [streamDeadLetterKey(key)])).toBe(1);
+		});
+	});
+
 	test("expired and stale owners cannot renew or acknowledge another consumer's work", async () => {
 		await fixture(async (client, keys, failedJobs, _persistence) => {
 			const key = keys[1];
@@ -1821,46 +2251,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			tracked(job);
 			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
+			const heartbeats = manualHeartbeats();
+
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
 
+			const renewals = observeRenewals(worker);
+
 			const peer = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
-
-			const heartbeat = Promise.withResolvers<unknown>();
-
-			const connection = Object.getOwnPropertyDescriptor(worker, 'client')?.value;
-
-			expect(connection).toBeInstanceOf(RedisClient);
-
-			if (!(connection instanceof RedisClient)) {
-				throw new Error('Missing native Redis worker client');
-			}
-
-			const send = connection.send.bind(connection);
-
-			const nativeSend = spyOn(connection, 'send').mockImplementation((command, args) => {
-				const reply = send(command, args);
-
-				if (command === 'EVAL' && args[9] === 'renew') {
-					void reply.then(heartbeat.resolve, heartbeat.reject);
-				}
-
-				return reply;
-			});
-
-			const setIntervalNative = globalThis.setInterval;
-
-			globalThis.setInterval = (...input: Parameters<typeof setIntervalNative>) => {
-				const [callback, delay, ...args] = input;
-
-				if (delay !== Math.floor(FIXTURE_VISIBILITY_MS / 3)) {
-					return setIntervalNative(callback, delay, ...args);
-				}
-
-				return setIntervalNative(() => {
-					callback(...args);
-					callback(...args);
-				}, delay);
-			};
 
 			try {
 				await queue.dispatch(job, {});
@@ -1868,8 +2265,14 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 				await bounded(started, 'first Streams job');
 				await expect(worker.processNext()).rejects.toThrow('already processing');
-				expect(await bounded(heartbeat.promise, 'Redis renews the held lease')).toBe(1);
-				expect(await peer.processNext()).toBe(false);
+
+				// A slow job keeps renewing: each heartbeat refreshes the aged lease, not only the first.
+				for (let heartbeat = 0; heartbeat < 2; heartbeat++) {
+					await renewAgedLease(client, key, heartbeats, renewals);
+					expect(await peer.processNext()).toBe(false);
+				}
+
+				expect(renewals.replies).toEqual([1, 1]);
 				await queue.dispatch(job, {});
 				worker.requestStop();
 				release();
@@ -1878,8 +2281,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(await entries(client, key)).toHaveLength(1);
 				expect(await worker.processNext()).toBe(false);
 			} finally {
-				globalThis.setInterval = setIntervalNative;
-				nativeSend.mockRestore();
+				heartbeats.restore();
+				renewals.restore();
 				release();
 				worker.close();
 				peer.close();

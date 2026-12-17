@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { type LogContext, runWithLogger } from '@getstrata/core/logging/logger';
+import { Logger, type LogLevel, runWithLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
@@ -13,7 +13,16 @@ for (const inline of [false, true]) {
 	test(`${inline ? 'inline' : 'Streams'} failure logs identify each attempt and actual next delay`, async () => {
 		const registry = new JobRegistry();
 
-		const failure = new Error('confidential application error');
+		class LedgerUnavailableError extends Error {
+			override readonly name = 'LedgerUnavailableError';
+		}
+
+		// A transport failure underneath an application error, as a real handler would throw it.
+		const failure = new LedgerUnavailableError('confidential application error', {
+			cause: Object.assign(new Error('password=confidential-secret'), {
+				code: 'ERR_POSTGRES_CONNECTION_REFUSED',
+			}),
+		});
 
 		const name = 'failed-attempt';
 
@@ -32,10 +41,13 @@ for (const inline of [false, true]) {
 
 		let envelope = { name, jobId, payload: { privateValue: 'confidential payload' }, attempts: 0 };
 
-		const logs: Array<{ level: string; message: string; context?: LogContext }> = [];
+		const lines: string[] = [];
 
-		const log = (level: string) => (message: string, context?: LogContext) =>
-			logs.push({ level, message, context });
+		// The default LOG_LEVEL is info: retried attempts must be visible at that level.
+		const logger = new Logger('queue', {
+			level: 'info',
+			sink: { write: (line: string, _level: LogLevel) => void lines.push(line) },
+		});
 
 		const random = [0, 0.5].values();
 
@@ -55,47 +67,69 @@ for (const inline of [false, true]) {
 			},
 		};
 
-		await runWithLogger(
-			{ debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
-			async () => {
-				const run = () =>
-					runQueueJob(envelope, services, registry, {
-						inline,
-						random: () => random.next().value ?? 0,
-						deferRetry: inline
-							? undefined
-							: async (next, delayMs) => {
-									envelope = { ...envelope, attempts: next.attempts ?? 0 };
-									delays.push(delayMs);
-								},
-					});
+		await runWithLogger(logger, async () => {
+			const run = () =>
+				runQueueJob(envelope, services, registry, {
+					inline,
+					random: () => random.next().value ?? 0,
+					deferRetry: inline
+						? undefined
+						: async (next, delayMs) => {
+								envelope = { ...envelope, attempts: next.attempts ?? 0 };
+								delays.push(delayMs);
+							},
+				});
 
-				if (!inline) {
-					await run();
-					await run();
-				}
+			if (!inline) {
+				await run();
+				await run();
+			}
 
-				await expect(run()).rejects.toBe(failure);
-			},
-		);
+			await expect(run()).rejects.toBe(failure);
+		});
 		expect(delays).toEqual(inline ? [] : [750, 1750]);
-		expect(logs).toEqual([
+		const diagnostics = {
+			errorName: 'LedgerUnavailableError',
+			codes: ['ERR_POSTGRES_CONNECTION_REFUSED'],
+		};
+
+		expect(
+			lines.map((line) => {
+				const { level, message, jobName, jobId, attempt, nextDelayMs, errorName, codes } =
+					JSON.parse(line);
+
+				return { level, message, jobName, jobId, attempt, nextDelayMs, errorName, codes };
+			}),
+		).toEqual([
 			{
-				level: 'debug',
+				level: 'info',
 				message: 'Queue job attempt failed',
-				context: { jobName: name, jobId, attempt: 1, nextDelayMs: inline ? 0 : 750 },
+				jobName: name,
+				jobId,
+				attempt: 1,
+				nextDelayMs: inline ? 0 : 750,
+				...diagnostics,
 			},
 			{
-				level: 'debug',
+				level: 'info',
 				message: 'Queue job attempt failed',
-				context: { jobName: name, jobId, attempt: 2, nextDelayMs: inline ? 0 : 1750 },
+				jobName: name,
+				jobId,
+				attempt: 2,
+				nextDelayMs: inline ? 0 : 1750,
+				...diagnostics,
 			},
 			{
 				level: 'error',
 				message: 'Queue job failed',
-				context: { jobName: name, jobId, attempt: 3, nextDelayMs: null },
+				jobName: name,
+				jobId,
+				attempt: 3,
+				nextDelayMs: null,
+				...diagnostics,
 			},
 		]);
+		expect(lines.join('\n')).not.toContain('confidential');
 	});
 }
 

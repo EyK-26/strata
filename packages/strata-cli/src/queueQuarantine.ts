@@ -6,6 +6,7 @@ import {
 	type QueueQuarantine,
 } from '@getstrata/core/queue/queueQuarantine';
 
+import { type QueueFailedBoot, withQueueApplication } from './queueFailed.ts';
 import type { StrataCommand } from './types.ts';
 
 type QueueQuarantineOpener = () => QueueQuarantine;
@@ -124,13 +125,50 @@ async function queueFlushQuarantinedCommand(
 	});
 }
 
-/** Quarantine can be reviewed and deleted; it is never replayed. */
+/**
+ * Records storage-unavailable messages as failed jobs through the application, then deletes
+ * them. The application boots first, so a configuration error deletes nothing.
+ */
+async function queueRecoverQuarantinedCommand(
+	open: QueueQuarantineOpener,
+	boot: QueueFailedBoot | undefined,
+	...args: string[]
+): Promise<void> {
+	if (args.length !== 1 || args[0] !== '--force') {
+		throw new Error(
+			'queue:recover-quarantined requires exactly one --force option to confirm deletion.',
+		);
+	}
+
+	if (!boot) {
+		throw new Error('queue:recover-quarantined requires the application to record failed jobs.');
+	}
+
+	await withQueueApplication(boot, ({ queueServices }) =>
+		withQuarantine(open, async (quarantine) => {
+			const { recovered, retained } = await quarantine.recoverStorageUnavailable(queueServices);
+
+			for (const { id, reason } of retained) {
+				console.log(`Kept quarantined message ${id}: ${reason}.`);
+			}
+
+			console.log(`Recorded ${recovered} quarantined message(s) as failed jobs.`);
+		}),
+	);
+}
+
+/**
+ * Quarantine can be reviewed and deleted; it is never replayed. Messages set aside because
+ * failure storage was unavailable can be recorded as failed jobs once it is back.
+ */
 function createQueueQuarantineCommands(
 	input: QueueQuarantineOpener | Readonly<Record<string, string | undefined>>,
+	boot?: QueueFailedBoot,
 ): {
 	queueQuarantinedCommand: StrataCommand;
 	queueForgetQuarantinedCommand: StrataCommand;
 	queueFlushQuarantinedCommand: StrataCommand;
+	queueRecoverQuarantinedCommand: StrataCommand;
 } {
 	const open = typeof input === 'function' ? input : environmentOpener(input);
 
@@ -138,6 +176,8 @@ function createQueueQuarantineCommands(
 		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
 		queueForgetQuarantinedCommand: (id?: string) => queueForgetQuarantinedCommand(open, id),
 		queueFlushQuarantinedCommand: (...args) => queueFlushQuarantinedCommand(open, ...args),
+		queueRecoverQuarantinedCommand: (...args) =>
+			queueRecoverQuarantinedCommand(open, boot, ...args),
 	};
 }
 
