@@ -18,7 +18,11 @@ schema changes. Production operators must ensure externally managed roles and
 default privileges cover this table and its sequence. Ordinary rollback refuses to remove a populated audit table;
 an explicit development fresh reset follows the normal destructive-reset policy.
 Audit row, actor and subject columns use 64-bit PostgreSQL identifiers. The writer
-and JSON exporter represent actor and subject identifiers as safe integers. The
+accepts actor and subject identifiers only as positive safe integers, and the exporter
+sends them as JSON numbers. A row written outside the framework writer can hold a value
+above `Number.MAX_SAFE_INTEGER`; the exporter sends that identifier as its exact decimal
+string (for example `"9007199254740993"`) instead of stopping the export, so SIEM
+consumers must accept a number or a string for `actor_user_id` and `subject_id`. The
 exported event ID is a string.
 
 ## Identifier width upgrade
