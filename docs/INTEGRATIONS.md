@@ -71,6 +71,8 @@ SAML is a real service provider (`SamlServiceProvider`); set `FEATURE_SAML=true`
 
 Outbound URL helpers resolve DNS, reject blocked answers, and fetch the resolved IP with the original Host and TLS server name. `allowPrivate: true` is ignored in production.
 
+The same address policy applies to URL literals and to every DNS answer (`@getstrata/core/security/safeUrl`). Blocked IPv4: the IANA special-purpose ranges that are not globally reachable (`0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`), multicast `224/4`, and `240/4` including broadcast `255.255.255.255`. IPv6 must be global unicast (`2000::/3`), excluding `2001::/23` (Teredo, benchmarking and other protocol assignments), `2001:db8::/32` and `3fff::/20`; this rejects loopback, unique-local `fc00::/7`, link-local `fe80::/10`, site-local `fec0::/10`, multicast `ff00::/8`, local-use NAT64 `64:ff9b:1::/48` and discard-only `100::/64`. Transition addresses are judged by the IPv4 address they carry: IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, IPv4-translated `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96` and 6to4 `2002::/16`. For example `64:ff9b::a9fe:a9fe` (169.254.169.254) is rejected and `64:ff9b::808:808` (8.8.8.8) is allowed. Hostnames are judged without a trailing root dot (`localhost.`).
+
 ## System handlers without tenant ALS
 
 Stripe webhooks, migration/seed and workers must establish an owned execution

@@ -5,6 +5,7 @@ import {
 	assertSafeOutboundUrlResolved as resolveNativeUrl,
 	type DnsLookup,
 	isBlockedHostname,
+	isBlockedIpAddress,
 	pinUrlToAddress,
 	resolveSafeOutboundTarget as resolveNativeTarget,
 	type SafeOutboundOptions,
@@ -234,3 +235,148 @@ test('native resolver errors fail closed when no resolver is injected', async ()
 		'blocked host',
 	);
 });
+
+describe('special-purpose address policy', () => {
+	// [address, blocked, reason]
+	const ipv4Cases: readonly (readonly [string, boolean, string])[] = [
+		['0.0.0.1', true, 'this network'],
+		['10.255.255.255', true, 'private-use'],
+		['100.64.0.0', true, 'shared address space start'],
+		['100.127.255.255', true, 'shared address space end'],
+		['100.128.0.0', false, 'just past shared address space'],
+		['100.63.255.255', false, 'just before shared address space'],
+		['127.255.255.254', true, 'loopback'],
+		['169.254.169.254', true, 'link-local metadata'],
+		['172.15.255.255', false, 'just before 172.16/12'],
+		['172.16.0.0', true, 'private-use 172.16/12 start'],
+		['172.31.255.255', true, 'private-use 172.16/12 end'],
+		['172.32.0.0', false, 'just past 172.16/12'],
+		['192.0.0.0', true, 'IETF protocol assignments start'],
+		['192.0.0.170', true, 'NAT64 discovery'],
+		['192.0.0.255', true, 'IETF protocol assignments end'],
+		['192.0.1.0', false, 'just past 192.0.0.0/24'],
+		['192.0.2.1', true, 'TEST-NET-1'],
+		['192.88.99.1', true, 'deprecated 6to4 relay anycast'],
+		['192.168.0.1', true, 'private-use'],
+		['198.17.255.255', false, 'just before benchmarking'],
+		['198.18.0.0', true, 'benchmarking start'],
+		['198.19.255.255', true, 'benchmarking end'],
+		['198.20.0.0', false, 'just past benchmarking'],
+		['198.51.100.7', true, 'TEST-NET-2'],
+		['203.0.113.9', true, 'TEST-NET-3'],
+		['223.255.255.255', false, 'last unicast address before multicast'],
+		['224.0.0.1', true, 'multicast'],
+		['239.255.255.255', true, 'multicast end'],
+		['240.0.0.1', true, 'reserved'],
+		['255.255.255.255', true, 'limited broadcast'],
+		['8.8.8.8', false, 'public'],
+		['1.1.1.1', false, 'public'],
+	];
+
+	const ipv6Cases: readonly (readonly [string, boolean, string])[] = [
+		['::', true, 'unspecified'],
+		['::1', true, 'loopback'],
+		['::ffff:169.254.169.254', true, 'IPv4-mapped metadata'],
+		['::ffff:a9fe:a9fe', true, 'IPv4-mapped metadata, hex form'],
+		['::ffff:8.8.8.8', false, 'IPv4-mapped public'],
+		['::a9fe:a9fe', true, 'IPv4-compatible metadata'],
+		['::127.0.0.1', true, 'IPv4-compatible loopback, dotted form'],
+		['::808:808', false, 'IPv4-compatible public'],
+		['::ffff:0:a00:5', true, 'IPv4-translated private'],
+		['::ffff:0:808:808', false, 'IPv4-translated public'],
+		['64:ff9b::a9fe:a9fe', true, 'NAT64 metadata'],
+		['64:ff9b::7f00:1', true, 'NAT64 loopback'],
+		['64:ff9b::a00:5', true, 'NAT64 private'],
+		['64:ff9b::10.0.0.5', true, 'NAT64 private, dotted form'],
+		['64:ff9b::808:808', false, 'NAT64 public'],
+		['64:ff9b:1::808:808', true, 'local-use NAT64 is not globally reachable'],
+		['64:ff9b:1:ffff:ffff:ffff:ffff:ffff', true, 'local-use NAT64 end'],
+		['2002:a9fe:a9fe::1', true, '6to4 metadata'],
+		['2002:7f00:1::', true, '6to4 loopback'],
+		['2002:c0a8:101::1', true, '6to4 private'],
+		['2002:808:808::1', false, '6to4 public'],
+		['100::1', true, 'discard-only'],
+		['2001::1', true, 'Teredo'],
+		['2001:2::1', true, 'benchmarking'],
+		['2001:1ff:ffff::1', true, 'IETF protocol assignments end'],
+		['2001:200::1', false, 'just past 2001::/23'],
+		['2001:db8::1', true, 'documentation'],
+		['3fff::1', true, 'documentation 3fff::/20'],
+		['3fff:fff::1', true, 'documentation 3fff::/20 end'],
+		['3fff:1000::1', false, 'just past 3fff::/20'],
+		['5f00::1', true, 'SRv6 SIDs'],
+		['fc00::1', true, 'unique local'],
+		['fdff:ffff::1', true, 'unique local end'],
+		['fe80::1', true, 'link-local'],
+		['fec0::1', true, 'site-local'],
+		['feff::1', true, 'site-local end'],
+		['ff02::1', true, 'multicast'],
+		['4000::1', true, 'outside global unicast 2000::/3'],
+		['1fff:ffff::1', true, 'just before global unicast'],
+		['2000::1', false, 'global unicast start'],
+		['3ffe:ffff::1', false, 'global unicast before 3fff::/20'],
+		['2606:4700:4700::1111', false, 'public'],
+		['1.2.3.4::1', true, 'dotted IPv4 is only valid in the last 32 bits'],
+		[':1::2', true, 'stray leading colon'],
+		['1:2:3:4::5:6:7:8', true, '"::" that stands for no group'],
+		['::ffff:1.2.3.4.5', true, 'malformed dotted tail'],
+	];
+
+	test.each([...ipv4Cases, ...ipv6Cases])('%s literal: blocked=%p (%s)', (address, blocked) => {
+		expect(isBlockedIpAddress(address)).toBe(blocked);
+		expect(isBlockedHostname(address.includes(':') ? `[${address}]` : address)).toBe(blocked);
+	});
+
+	test.each([...ipv4Cases, ...ipv6Cases].filter(([address]) => URL.canParse(urlFor(address))))(
+		'%s URL literal: blocked=%p (%s)',
+		async (address, blocked) => {
+			lookup = async () => {
+				throw new Error('DNS should not run for literal IPs');
+			};
+
+			const request = resolveSafeOutboundTarget(urlFor(address), { production: true });
+
+			if (blocked) {
+				await expect(request).rejects.toThrow(/blocked host/);
+			} else {
+				await expect(request).resolves.toMatchObject({ url: expect.any(URL) });
+			}
+		},
+	);
+
+	test.each([...ipv4Cases, ...ipv6Cases])(
+		'%s DNS answer: blocked=%p (%s)',
+		async (address, blocked) => {
+			lookup = async () => [
+				{ address: '8.8.4.4', family: 4 },
+				{ address, family: address.includes(':') ? 6 : 4 },
+			];
+
+			const request = resolveSafeOutboundTarget('https://hooks.example.com/hook', {
+				production: true,
+			});
+
+			if (blocked) {
+				await expect(request).rejects.toThrow(/blocked host/);
+			} else {
+				await expect(request).resolves.toMatchObject({
+					addresses: ['8.8.4.4', address],
+				});
+			}
+		},
+	);
+
+	test('judges a fully qualified hostname without its root dot', () => {
+		expect(isBlockedHostname('localhost.')).toBe(true);
+		expect(isBlockedHostname('metadata.google.internal.')).toBe(true);
+		expect(isBlockedHostname('printer.local.')).toBe(true);
+		expect(isBlockedHostname('127.0.0.1.')).toBe(true);
+		expect(isBlockedHostname('.')).toBe(true);
+		expect(isBlockedHostname('hooks.example.com.')).toBe(false);
+		expect(() => assertSafeOutboundUrl('https://localhost./hook')).toThrow(/blocked host/);
+	});
+});
+
+function urlFor(address: string): string {
+	return `https://${address.includes(':') ? `[${address}]` : address}/hook`;
+}
