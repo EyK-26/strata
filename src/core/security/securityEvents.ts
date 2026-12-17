@@ -12,6 +12,12 @@ const authActions = [
 	'email-verification',
 	'mfa-enrollment',
 	'privilege-escalation',
+	'account-claim',
+	'account-email-change',
+	'account-suspension',
+	'account-reactivation',
+	'account-deletion',
+	'provisioning',
 ] as const;
 
 const authOutcomes = ['success', 'denied', 'challenge', 'rate-limited', 'unavailable'] as const;
@@ -26,6 +32,7 @@ const authMechanisms = [
 	'saml',
 	'github',
 	'oidc',
+	'scim',
 ] as const;
 
 type AuthEventAction = (typeof authActions)[number];

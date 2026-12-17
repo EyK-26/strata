@@ -766,6 +766,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				publicTenancy: tenantHosts,
 				scim: auth.config.scimTenantForToken
 					? createScimAuthenticator({
+							authEvents,
 							resolveToken: auth.config.scimTenantForToken,
 							resolveTenant: requestTenantResolver
 								? (_database, id) => requestTenantResolver(id)
