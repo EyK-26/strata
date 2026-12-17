@@ -44,10 +44,13 @@ protection and outbound webhook dispatch. It keeps `failed_job`, `tenant`,
 or migration connection. Audit and outbox writes remain part of the selected
 tenant transaction. Worker coordination, queue failure recovery and audit
 export use the operations connection. Add a policy before a migration
-introduces a new tenant-owned table. Other application tables start without
-runtime access and keep the grants your own migrations write, such as
-`GRANT SELECT` on a shared lookup table. See the object grants in the
-provisioning guide for the exact rules.
+introduces a new tenant-owned table. A table with row security enabled or a
+policy is tenant-owned: while it does not force RLS (`NO FORCE`, or RLS disabled
+with its policies left in place) the next migration run revokes every runtime
+privilege on it, including your own grants, until `FORCE ROW LEVEL SECURITY` is
+restored. Other application tables start without runtime access and keep the
+grants your own migrations write, such as `GRANT SELECT` on a shared lookup
+table. See the object grants in the provisioning guide for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
 A command boot exposes `app.operations` for explicitly authorized system work.
