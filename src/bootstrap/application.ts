@@ -123,6 +123,7 @@ import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContrac
 import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
 import { createPrivilegedTenantResolver } from './tenantResolution';
+import { assertRedisServerVersion } from './redisServerVersion';
 
 export interface BootstrapOptions {
 	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
@@ -638,6 +639,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		if (runMigrate) {
 			await migrate(env);
 		}
+		const redisUrl = env.REDIS_URL?.trim();
+
+		// An unsupported Redis refuses the boot before any schema side effect.
+		if (redisUrl) {
+			await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
+		}
+
 
 		if (privileged) {
 			await assertOperationsDatabase(privileged, undefined, dbOptions);

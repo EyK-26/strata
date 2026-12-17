@@ -141,7 +141,11 @@ has five times that budget across addresses. These ceilings let users behind a
 shared network sign in and limit distributed guessing without letting one address
 spend the full account budget. Basic authentication and all generated login
 types share the same counters. Recovery requests and link submissions debit
-their own corresponding limits on every attempt.
+their own corresponding limits on every attempt. With Redis, each credential window is one
+hash holding its count and a random window token, under keys that start with
+`<APP_KEY_PREFIX>:credential-v3`; a release decrements only the window it was
+reserved in. Credential throttling, like the rest of Strata, needs Redis 7.0 or
+newer.
 
 The framework service `requestAccountMail` checks the current account under a
 row lock. Only the newest link for each account and purpose works, even when

@@ -79,7 +79,7 @@ The checks reject generated `change-me` placeholders, the example encryption key
 | `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                 |
 | `METRICS_TOKEN`                 | Production access to `/metrics`.                                                                                                          |
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.               |
-| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles.                                                                                         |
+| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 7.0 or newer; boot refuses an older server.                                       |
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 

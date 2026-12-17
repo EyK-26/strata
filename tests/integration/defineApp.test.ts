@@ -61,6 +61,7 @@ import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
+import { startFakeRedisServer } from '../helpers/fakeRedisServer';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { redisTest } from '../helpers/infrastructure';
 import {
@@ -1712,6 +1713,40 @@ test('invalid config and missing worker transport reject before schema side effe
 	await expect(app.bootstrapApp()).rejects.toThrow();
 	process.env.PORT = '3000';
 	await expect(app.bootstrapApp({ mode: 'worker' })).rejects.toThrow('REDIS_URL');
+	expect(schemaChanges).toBe(0);
+});
+
+test('a Redis older than the supported minimum refuses every boot mode before schema side effects', async () => {
+	let schemaChanges = 0;
+
+	const { app } = await fixture({
+		ensureDatabase: async () => {
+			schemaChanges++;
+		},
+		migrate: async () => {
+			schemaChanges++;
+		},
+	});
+
+	const redis = startFakeRedisServer('6.2.24');
+
+	try {
+		for (const mode of ['http', 'command', 'worker'] as const) {
+			await expect(
+				app.bootstrapApp({
+					mode,
+					migrate: true,
+					environment: { ...process.env, REDIS_URL: redis.url },
+				}),
+				mode,
+			).rejects.toThrow(
+				'The Redis server behind REDIS_URL is 6.2; Strata requires Redis 7.0 or newer.',
+			);
+		}
+	} finally {
+		redis.stop();
+	}
+
 	expect(schemaChanges).toBe(0);
 });
 
