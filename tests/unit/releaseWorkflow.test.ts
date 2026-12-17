@@ -12,10 +12,12 @@ type Step = {
 };
 
 type Workflow = {
+	env?: Record<string, string>;
 	permissions?: Record<string, string>;
 	jobs: Record<
 		string,
 		{
+			name?: string;
 			needs?: unknown;
 			if?: string;
 			permissions?: Record<string, string>;
@@ -27,6 +29,28 @@ type Workflow = {
 
 const workflowSource = (name: string) =>
 	readFile(join(import.meta.dir, '../../.github/workflows', name), 'utf8');
+
+function hostScimEnvironment(env: Record<string, string | undefined>) {
+	const result = Bun.spawnSync(
+		[
+			'sh',
+			join(import.meta.dir, '../../scripts/with-host-env.sh'),
+			'sh',
+			'-c',
+			`printf "%s\\n%s" "\${FEATURE_SCIM-unset}" "\${SCIM_BEARER_TOKEN-unset}"`,
+		],
+		{
+			cwd: import.meta.dir,
+			env: { PATH: process.env.PATH, ...env },
+			stdout: 'pipe',
+			stderr: 'pipe',
+		},
+	);
+
+	expect(result.exitCode, result.stderr.toString()).toBe(0);
+
+	return result.stdout.toString().split('\n');
+}
 
 test.each(['ci.yml', 'security.yml', 'release.yml'])(
 	'%s checks lockfile dedupe and pins actions without persisting credentials',
@@ -61,6 +85,53 @@ test.each(['ci.yml', 'security.yml', 'release.yml'])(
 );
 
 describe('ci.yml quality gate', () => {
+	test('the local host wrapper defaults to the CI SCIM fixture', async () => {
+		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
+
+		const feature = workflow.env?.FEATURE_SCIM ?? '';
+
+		const token = workflow.env?.SCIM_BEARER_TOKEN ?? '';
+
+		expect(feature).toBe('true');
+		expect(token).toBeTruthy();
+		expect(hostScimEnvironment({})).toEqual([feature, token]);
+	});
+
+	test('the host wrapper preserves explicit and tenant-only SCIM settings', () => {
+		expect(hostScimEnvironment({ FEATURE_SCIM: 'false' })).toEqual(['false', 'unset']);
+		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: 'caller-fixture' })).toEqual([
+			'true',
+			'caller-fixture',
+		]);
+		expect(hostScimEnvironment({ SCIM_BEARER_TOKEN: '' })).toEqual(['true', '']);
+		expect(hostScimEnvironment({ SCIM_TENANT_TOKENS: '2:caller-tenant' })).toEqual([
+			'true',
+			'unset',
+		]);
+	});
+
+	test.each([
+		{ APP_ENV: 'production' },
+		{ APP_ENV: 'staging' },
+		{ APP_ENV: 'typo' },
+		{ APP_ENV: 'test', NODE_ENV: ' Production ' },
+	])('the host wrapper leaves the SCIM fixture unset for %j', (env) => {
+		expect(hostScimEnvironment(env)).toEqual(['unset', 'unset']);
+	});
+
+	test('the existing coverage job provides the test-parallel required check', async () => {
+		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
+
+		const coverage = workflow.jobs.coverage;
+
+		expect(coverage?.name).toBe('test-parallel');
+		expect(coverage?.steps).toContainEqual({
+			name: 'Full unit and integration coverage',
+			run: 'scripts/with-host-env.sh bun run test:coverage',
+		});
+		expect(workflow.jobs.test?.needs).toContain('coverage');
+	});
+
 	test('HiroApp runtime is strata_app on compose, not the postgres service URL', async () => {
 		const text = await workflowSource('ci.yml');
 
