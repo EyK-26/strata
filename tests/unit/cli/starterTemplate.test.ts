@@ -124,6 +124,8 @@ test('CSRF deployment guidance and env example describe the optional public targ
 	expect(docs).toContain('CSRF_TARGET_ORIGIN=https://app.example.com');
 	expect(docs).toContain('Empty or invalid explicit values refuse kernel construction.');
 	expect(env).toContain('# CSRF_TARGET_ORIGIN=');
+	expect(env).toContain('# Production accepts form origins from APP_URL behind TLS offload.');
+	expect(docs).toContain('in production, the origin of `APP_URL`');
 	expect(env.split('\n').some((line) => line.startsWith('CSRF_TARGET_ORIGIN='))).toBe(false);
 	const values = await registerConfig(
 		createApplicationConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),

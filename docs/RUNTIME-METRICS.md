@@ -173,6 +173,19 @@ These are process-local observations of **selected session transaction outer che
 
 Tests cover saturated restricted-role Postgres waits, native cancellation without late admission, unchanged tenant scopes/savepoints, error identity, release and business failure boundaries, simultaneous waits, immutable snapshots, 10,000 observations with constant histogram/scrape cardinality, authenticated no-SQL scraping and invalid observation rejection. The API/type fixtures compile against source and packed root/subpath exports. Operational alert thresholds and sustained multi-process load/recovery qualification remain #139 work. #140 remains separate.
 
+## Password reset dispatch
+
+Applications composed with `defineApp` and a metrics route also report their password-reset
+dispatcher. These are process-local values with no labels:
+
+- `strata_password_reset_pending`: accepted reset tasks that have not settled.
+- `strata_password_reset_max_pending`: `PASSWORD_RESET_MAX_PENDING` (default 32, 1 to 1024).
+- `strata_password_reset_dropped_total`: requests dropped because the dispatcher was full. The
+  client still receives the neutral response. Alert on any increase.
+
+A snapshot that cannot be read sets `strata_password_reset_collector_success` to 0. Sum
+`dropped_total` across replicas; compare `pending` with `max_pending` per process.
+
 ## Opt-in SQL failed-job observations
 
 ```ts

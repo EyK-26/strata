@@ -79,7 +79,7 @@ The checks reject generated `change-me` placeholders, the example encryption key
 | `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                 |
 | `METRICS_TOKEN`                 | Production access to `/metrics`.                                                                                                          |
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.               |
-| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles.                                                                                         |
+| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 7.0 or newer; boot refuses an older server.                                       |
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 
@@ -97,9 +97,9 @@ Managed PostgreSQL services may allow schema migrations while restricting cluste
 
 ## HTTPS, proxy trust, and CSRF
 
-`APP_URL` selects public links and redirects; it does not change the request URL or establish proxy trust. Serve cookie authentication over HTTPS. Without an explicit CSRF target, cookie-form origin checks compare the browser's `Origin` with the request URL's origin; HTTPS termination with an HTTP upstream can therefore reject valid submissions.
+`APP_URL` selects public links and redirects; it does not change the request URL or establish proxy trust. Serve cookie authentication over HTTPS. Without an explicit CSRF target, cookie-form origin checks accept the browser's `Origin` when it equals the request URL's origin or, in production, the origin of `APP_URL`. HTTPS termination with an HTTP upstream therefore works without further settings. Production boot fails when `APP_URL` is not an HTTP(S) URL. This default adds no host check: other hostnames keep their own same-origin forms.
 
-For one public origin whose authority is preserved by ingress, explicitly configure:
+To also refuse every request whose `Host` is not the one public origin preserved by ingress, explicitly configure:
 
 ```dotenv
 APP_URL=https://app.example.com

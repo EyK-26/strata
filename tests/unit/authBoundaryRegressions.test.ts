@@ -215,7 +215,7 @@ describe('authentication boundary regressions', () => {
 			CACHE_DRIVER: 'redis',
 			QUEUE_DRIVER: 'redis',
 			FEATURE_SCIM: 'true',
-			SCIM_TENANT_TOKENS: '7:private-tenant-token,8:strata-scim-test-token',
+			SCIM_TENANT_TOKENS: '7:private-tenant-token-for-directory-sync,8:strata-scim-test-token',
 		};
 
 		expect(() => assertProductionSecrets(env)).toThrow(
@@ -224,7 +224,8 @@ describe('authentication boundary regressions', () => {
 		expect(() =>
 			assertProductionSecrets({
 				...env,
-				SCIM_TENANT_TOKENS: '7:private-tenant-token,8:another-private-tenant-token',
+				SCIM_TENANT_TOKENS:
+					'7:private-tenant-token-for-directory-sync,8:another-private-tenant-token-for-sync',
 			}),
 		).not.toThrow();
 	});

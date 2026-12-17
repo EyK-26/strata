@@ -10,6 +10,7 @@ import {
 import {
 	clearPendingMfaCookie,
 	createPendingMfaCookie,
+	pendingMfaCookieOptionsFromEnvironment,
 	readPendingMfaCookie,
 } from '@getstrata/core/auth/pendingMfaCookie';
 
@@ -38,12 +39,14 @@ function signed(payload: string) {
 }
 
 test('pending MFA proof binds account version and expires without accepting legacy proofs', () => {
-	process.env.APP_ENV = 'local';
-	const header = createPendingMfaCookie(3, 7, secret);
+	const local = pendingMfaCookieOptionsFromEnvironment({ APP_ENV: 'local' }, secret);
 
+	const header = createPendingMfaCookie(3, 7, local);
+
+	expect(header).toStartWith('strata_mfa_pending=v1.3.7.');
 	expect(header).toContain('HttpOnly; SameSite=Lax; Max-Age=600');
-	expect(readPendingMfaCookie(request(header), secret)).toEqual({ userId: 3, authVersion: 7 });
-	expect(matchesAuthVersion(readPendingMfaCookie(request(header), secret)?.authVersion, 8)).toBe(
+	expect(readPendingMfaCookie(request(header), local)).toEqual({ userId: 3, authVersion: 7 });
+	expect(matchesAuthVersion(readPendingMfaCookie(request(header), local)?.authVersion, 8)).toBe(
 		false,
 	);
 	for (const value of [
@@ -59,19 +62,52 @@ test('pending MFA proof binds account version and expires without accepting lega
 		signed(`v1.3.-1.${Date.now()}`),
 		signed(`v1.9007199254740992.7.${Date.now()}`),
 	]) {
-		expect(readPendingMfaCookie(request(value), secret)).toBeNull();
+		expect(readPendingMfaCookie(request(value), local)).toBeNull();
 	}
 
-	expect(clearPendingMfaCookie()).toContain('Max-Age=0');
-	process.env.APP_ENV = 'staging';
-	expect(createPendingMfaCookie(3, 7, secret)).toContain('Secure');
-	expect(clearPendingMfaCookie()).toContain('Secure');
+	expect(clearPendingMfaCookie(local)).toContain('Max-Age=0');
+	const staging = pendingMfaCookieOptionsFromEnvironment({ APP_ENV: 'staging' }, secret);
+
+	expect(createPendingMfaCookie(3, 7, staging)).toContain('Secure');
+	expect(clearPendingMfaCookie(staging)).toContain('Secure');
 	for (const version of [-1, NaN, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-		expect(() => createPendingMfaCookie(3, version, secret)).toThrow();
+		expect(() => createPendingMfaCookie(3, version, local)).toThrow();
 	}
 
-	expect(() => createPendingMfaCookie(0, 0, secret)).toThrow();
-	expect(() => createPendingMfaCookie(1, 0, '')).toThrow();
+	expect(() => createPendingMfaCookie(0, 0, local)).toThrow();
+	expect(() => createPendingMfaCookie(1, 0, { ...local, secret: '' })).toThrow();
+});
+
+test('the pending MFA cookie carries the app key prefix like the other auth cookies', () => {
+	for (const [env, name] of [
+		[{ APP_ENV: 'local' }, 'strata_mfa_pending'],
+		[{ APP_ENV: 'local', APP_KEY_PREFIX: 'forum' }, 'forum_mfa_pending'],
+		[{ APP_ENV: 'production', APP_KEY_PREFIX: ' forum ' }, '__Host-forum_mfa_pending'],
+	] as const) {
+		const options = pendingMfaCookieOptionsFromEnvironment(env, secret);
+
+		expect(Object.isFrozen(options)).toBe(true);
+		const header = createPendingMfaCookie(3, 7, options);
+
+		expect(header).toStartWith(`${name}=v1.3.7.`);
+		expect(clearPendingMfaCookie(options)).toStartWith(`${name}=;`);
+		expect(readPendingMfaCookie(request(header), options)).toEqual({ userId: 3, authVersion: 7 });
+	}
+
+	// Another application's proof on the same host is not this application's proof.
+	const forum = pendingMfaCookieOptionsFromEnvironment({ APP_KEY_PREFIX: 'forum' }, secret);
+
+	const shop = pendingMfaCookieOptionsFromEnvironment({ APP_KEY_PREFIX: 'shop' }, secret);
+
+	expect(readPendingMfaCookie(request(createPendingMfaCookie(3, 7, forum)), shop)).toBeNull();
+	for (const cookieName of ['', '  ']) {
+		expect(() => createPendingMfaCookie(3, 7, { ...forum, cookieName })).toThrow(
+			'A pending MFA cookie name is required.',
+		);
+		expect(() => readPendingMfaCookie(request('x=1'), { ...forum, cookieName })).toThrow(
+			'A pending MFA cookie name is required.',
+		);
+	}
 });
 
 test('password confirmation optionally binds the same account epoch and fails malformed cookies closed', () => {

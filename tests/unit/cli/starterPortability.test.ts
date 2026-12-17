@@ -880,6 +880,9 @@ describe('generated deploy files', () => {
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(readme).toContain('Set `APP_URL` to the public origin');
+		expect(readme).toContain(
+			'Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy.',
+		);
 		expect(readme).toContain('set `TRUSTED_PROXIES` to its addresses or CIDR ranges');
 		expect(readme).toContain('Cross-origin browser calls are off in production');
 		expect(readme).toContain('framework_migrations');

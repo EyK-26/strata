@@ -52,6 +52,7 @@ const ENV_KEYS = [
 	'FEATURE_FIELD_ENCRYPTION',
 	'KMS_ENCRYPTION_KEYRING',
 	'MAIL_DRIVER',
+	'APP_KEY_PREFIX',
 ] as const;
 
 const originalEnv = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -249,6 +250,7 @@ describe('starter security flows', () => {
 		process.env.FEATURE_MFA = 'true';
 		process.env.FEATURE_FIELD_ENCRYPTION = 'false';
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
+		process.env.APP_KEY_PREFIX = 'secboot';
 
 		const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
@@ -502,9 +504,10 @@ describe('starter security flows', () => {
 
 			expect(htmlWithoutMfa.status).toBe(302);
 			expect(htmlWithoutMfa.headers.get('location') ?? '').toContain('/login/mfa');
+			// The pending proof carries the app key prefix like the session cookie.
 			expect(
-				htmlWithoutMfa.headers.getSetCookie().some((item) => item.includes('strata_mfa_pending')),
-			).toBe(true);
+				htmlWithoutMfa.headers.getSetCookie().filter((item) => item.includes('_mfa_pending=')),
+			).toEqual([expect.stringMatching(/^secboot_mfa_pending=v1\./)]);
 		} finally {
 			await command?.context.dispose();
 			expect(

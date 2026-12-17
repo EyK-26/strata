@@ -243,7 +243,7 @@ describe('Basic credential denial through composed API routes', () => {
 							: 'Rate limiting is temporarily unavailable.',
 				});
 				expect(phases).toEqual(['metadata']);
-				expect(attempts).toEqual(['credential-v2-ip']);
+				expect(attempts).toEqual(['credential-v3-ip']);
 				expect(findByEmail).not.toHaveBeenCalled();
 				expect(verifyCredentials).not.toHaveBeenCalled();
 				expect(business).not.toHaveBeenCalled();
