@@ -550,11 +550,20 @@ if (import.meta.main) {
 
 function renderRollbackTs(): string {
 	return `${ENSURE_IMPORT}import { rollbackDatabase } from "@getstrata/core/database/migrations";
+import { effectiveAppEnv, isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
 import { databaseEnvironment } from "../bootstrap/database.ts";
 
-export async function rollback(input: Readonly<Record<string, string | undefined>> = process.env) {
+/** Outside local, development and test environments a rollback runs only with force. */
+export async function rollback(
+  input: Readonly<Record<string, string | undefined>> = process.env,
+  options: { force?: boolean } = {},
+) {
   const environment = databaseEnvironment(input);
+
+  if (isProductionEnv(environment) && options.force !== true) {
+    throw new Error(\`Rollback changes the database schema in the \${effectiveAppEnv(environment)} environment; pass --force to confirm.\`);
+  }
 ${ensureCall(false)}  const rolledBack = await withMigrationDatabase(async (db) => {
     return rollbackDatabase(db, await loadStarterMigrations(), {
       onMigration: (name) => {
@@ -574,7 +583,13 @@ ${ensureCall(false)}  const rolledBack = await withMigrationDatabase(async (db) 
 }
 
 if (import.meta.main) {
-  await rollback();
+  const args = process.argv.slice(2);
+
+  if (args.some((arg) => arg !== "--force")) {
+    throw new Error("rollback.ts takes no arguments other than --force.");
+  }
+
+  await rollback(process.env, { force: args.includes("--force") });
   process.exit(0);
 }
 `;
