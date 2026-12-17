@@ -112,12 +112,6 @@ async function readSubmittedCsrfTokenFromBody(request: Request): Promise<string 
 		if (typeof field === 'string' && field.trim().length > 0) {
 			return field.trim();
 		}
-
-		const legacyField = formData.get('_csrf');
-
-		if (typeof legacyField === 'string' && legacyField.trim().length > 0) {
-			return legacyField.trim();
-		}
 	}
 
 	return null;

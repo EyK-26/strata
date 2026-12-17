@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { join } from 'node:path';
 
+import { type QueueCommandApplication, queueRetryCommand } from '@getstrata/cli/queueFailed';
+import { createQueueQuarantineCommands } from '@getstrata/cli/queueQuarantine';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { createProductionQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -455,19 +457,52 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						}),
 					).rejects.toThrow('stopped before deletion');
 					expect(await quarantine.list()).toHaveLength(1);
-					expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
-						recovered: 1,
-						retained: [],
-					});
+
+					const stored = JSON.parse(required(original[1][1])) as { jobId?: string };
+
+					const jobId = stored.jobId ?? `${streamQueueKey(key)}/${original[0]}`;
+
+					const held = required(
+						(await services.listRecent()).find((record) => record.job_id === jobId),
+					);
+
+					// The operator commands, as `strata queue:retry` and `queue:recover-quarantined` run them.
+					const boot = async () =>
+						({
+							application: { stop: async () => ({ successful: true }) },
+							queueServices: services,
+							queue,
+							registry: jobRegistry,
+						}) as unknown as QueueCommandApplication;
+
+					const openQuarantine = () => createRedisQueueQuarantine({ redisUrl, keys });
+
+					const [heldEntry] = await quarantine.list();
+
+					// Replaying the row now would let the next recovery record and run it again.
+					await expect(queueRetryCommand(String(held.id), boot, openQuarantine)).rejects.toThrow(
+						`Failed job #${held.id} is still held in queue quarantine as ${required(heldEntry).id}. Run queue:recover-quarantined --force to finish its recovery, then retry it.`,
+					);
+					expect(await entries(client, key)).toEqual([]);
+					expect(await services.listRecent()).toHaveLength(2);
+
+					const log = spyOn(console, 'log').mockImplementation(() => undefined);
+
+					try {
+						await createQueueQuarantineCommands(
+							openQuarantine,
+							boot,
+						).queueRecoverQuarantinedCommand('--force');
+						expect(log).toHaveBeenCalledWith('Recorded 1 quarantined message(s) as failed jobs.');
+					} finally {
+						log.mockRestore();
+					}
+
 					expect(await quarantine.list()).toEqual([]);
 					expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
 						recovered: 0,
 						retained: [],
 					});
-
-					const stored = JSON.parse(required(original[1][1])) as { jobId?: string };
-
-					const jobId = stored.jobId ?? `${streamQueueKey(key)}/${original[0]}`;
 
 					const records = await services.listRecent();
 
@@ -475,16 +510,23 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					const recovered = required(records.find((record) => record.job_id === jobId));
 
 					expect(recovered).toMatchObject({
+						id: held.id,
 						job_name: name,
 						payload: {},
 						exception:
 							'Failure storage was unavailable through the Streams delivery limit; recovered from queue quarantine.',
 					});
 
-					// queue:retry admits the recovered record and replays it with its identity.
-					await services.retry(recovered.id, async (record) => {
-						await queue.replay(job, record.payload, required(record.job_id ?? undefined));
-					});
+					// Once recovery has finished, queue:retry replays the record with its identity.
+					const retryLog = spyOn(console, 'log').mockImplementation(() => undefined);
+
+					try {
+						await queueRetryCommand(String(recovered.id), boot, openQuarantine);
+						expect(retryLog).toHaveBeenCalledWith(`Enqueued failed job #${recovered.id}.`);
+					} finally {
+						retryLog.mockRestore();
+					}
+
 					expect(await services.listRecent()).toHaveLength(1);
 					const replayedEntries = await entries(client, key);
 

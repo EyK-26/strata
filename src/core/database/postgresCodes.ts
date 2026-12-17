@@ -2,6 +2,18 @@
 // constant and safe for redacted diagnostics. Never forward the server's message or detail.
 export const postgresServerError = 'ERR_POSTGRES_SERVER_ERROR';
 
+/**
+ * Not a Bun code: the diagnostic the framework reports for a server error of SQLSTATE class 28
+ * (invalid authorization specification), such as a rejected password (28P01) or a role that
+ * may not connect (28000). Bun reports both as `ERR_POSTGRES_SERVER_ERROR`.
+ */
+export const postgresAuthenticationFailed = 'ERR_POSTGRES_AUTHENTICATION_FAILED';
+
+/** Whether a server error's SQLSTATE is in class 28, invalid authorization specification. */
+export function isPostgresAuthenticationSqlState(sqlState: unknown): boolean {
+	return typeof sqlState === 'string' && /^28[0-9A-Z]{3}$/.test(sqlState);
+}
+
 /** Connecting, keeping and interrupting a connection. */
 export const postgresConnectionCodes = Object.freeze([
 	'ERR_POSTGRES_CONNECTION_CLOSED',
@@ -13,8 +25,9 @@ export const postgresConnectionCodes = Object.freeze([
 	'ERR_POSTGRES_QUERY_CANCELLED',
 ]);
 
-/** Client-side authentication failures. A rejected password arrives as a server error. */
+/** Authentication failures: the server's class 28 replies, then Bun's client-side checks. */
 export const postgresAuthenticationCodes = Object.freeze([
+	postgresAuthenticationFailed,
 	'ERR_POSTGRES_AUTHENTICATION_FAILED_PBKDF2',
 	'ERR_POSTGRES_CHANNEL_BINDING_FAILED',
 	'ERR_POSTGRES_CHANNEL_BINDING_REQUIRED',

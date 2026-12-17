@@ -229,9 +229,21 @@ describe('Redis cache fill waiting', () => {
 		});
 
 		await started.opened;
+		const claimed = gate();
+
+		// The owner's claim is settled; only the waiter claims from here. Its continuation reaches
+		// the poll timer in microtasks, so the next macrotask observes it waiting, however slowly
+		// the claim itself (a cold connection) answered.
+		interceptOperation('claim', async (forward) => {
+			const result = await forward();
+
+			setImmediate(claimed.open);
+
+			return result;
+		});
 		const waiting = waiter.getOrSet('item', async () => 'local').catch((error: Error) => error);
 
-		await Bun.sleep(80);
+		await claimed.opened;
 		waiter.close();
 		expect(((await waiting) as Error).message).toBe('Redis cache store is closed.');
 		release.open();

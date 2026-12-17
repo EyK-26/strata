@@ -41,7 +41,10 @@ function openEnvironmentQuarantine(
 	});
 }
 
-function environmentOpener(environment: Readonly<Record<string, string | undefined>>) {
+/** Opens the quarantine of a snapshot of the given environment on each call. */
+function environmentQuarantineOpener(
+	environment: Readonly<Record<string, string | undefined>>,
+): QueueQuarantineOpener {
 	const snapshot = Object.freeze({ ...environment });
 
 	return () => openEnvironmentQuarantine(snapshot);
@@ -170,7 +173,7 @@ function createQueueQuarantineCommands(
 	queueFlushQuarantinedCommand: StrataCommand;
 	queueRecoverQuarantinedCommand: StrataCommand;
 } {
-	const open = typeof input === 'function' ? input : environmentOpener(input);
+	const open = typeof input === 'function' ? input : environmentQuarantineOpener(input);
 
 	return {
 		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
@@ -182,4 +185,4 @@ function createQueueQuarantineCommands(
 }
 
 export type { QueueQuarantineOpener };
-export { createQueueQuarantineCommands, openEnvironmentQuarantine };
+export { createQueueQuarantineCommands, environmentQuarantineOpener, openEnvironmentQuarantine };

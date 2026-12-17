@@ -363,6 +363,18 @@ test('application config validates the observer budget independently of the shut
 	);
 });
 
+test('application config reads the supervising CLI process from the boot environment', () => {
+	const env = { DATABASE_URL: 'postgres://fixture/app' };
+
+	expect(loadApplicationConfig(env)).not.toHaveProperty('supervisorPid');
+	expect(loadApplicationConfig({ ...env, STRATA_SUPERVISOR_PID: '4242' }).supervisorPid).toBe(4242);
+	for (const value of ['0', 'abc', '1.5']) {
+		expect(() => loadApplicationConfig({ ...env, STRATA_SUPERVISOR_PID: value })).toThrow(
+			'STRATA_SUPERVISOR_PID',
+		);
+	}
+});
+
 for (const appUrl of [
 	'ftp://fixture.example',
 	'https://user:password@fixture.example',

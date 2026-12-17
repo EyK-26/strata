@@ -325,8 +325,11 @@ const RUNTIME_DML = 'SELECT, INSERT, UPDATE, DELETE';
 /**
  * Framework tables in an RLS database, with the runtime privileges each one receives.
  * `forced` grants only while the table forces RLS; `null` keeps the table behind the
- * operations or migration connection. Every other table is application-owned unless it
- * forces RLS, and keeps the grants its own migrations write.
+ * operations or migration connection. Every other table with row security enabled or a
+ * policy is tenant-owned: it receives runtime DML only while it forces RLS, so turning FORCE
+ * off (or disabling RLS while policies remain) withdraws access until FORCE is restored.
+ * Plain tables (no row security, no policy) are application-owned and keep the grants their
+ * own migrations write.
  */
 const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
 	Record<string, { privileges: string; forced?: true } | null>
@@ -354,10 +357,15 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
 
 const FORCED_RLS = 'c.relrowsecurity AND c.relforcerowsecurity';
 
+// A table that has, or had, tenant isolation: row security on, or a policy left behind.
+const TENANT_OWNED =
+	'c.relrowsecurity OR EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)';
+
 function postgresRlsAppTableGrants(role: string): string {
 	// Shared tables with explicit runtime callers. Tenant resolution, failed-job recovery,
 	// migration tracking writes and initial-admin provisioning have separate owners.
-	// Only framework tables and forced-RLS tables are managed: revoked, then granted again.
+	// Only framework tables and tenant-owned tables are managed: revoked, then granted again.
+	// A tenant-owned table that no longer forces RLS is left with no runtime grant.
 	const cases = Object.entries(POSTGRES_RLS_FRAMEWORK_TABLES).map(([table, grant]) => {
 		const privileges = grant
 			? grant.forced
@@ -386,7 +394,7 @@ ${cases.join('\n')}
       END AS privileges
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-      AND (c.relname IN (${names}) OR (${FORCED_RLS}))
+      AND (c.relname IN (${names}) OR ${TENANT_OWNED})
   LOOP
     EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM %I', target.relname, '${role}');
     IF target.privileges IS NOT NULL THEN

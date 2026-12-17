@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
+const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
+
 /** Upper bound only: each wait ends as soon as its condition holds. */
 const DEADLINE_MS = 20_000;
 
@@ -24,17 +26,115 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 	throw new Error(`Timed out waiting for ${what}.`);
 }
 
-/** A process that is gone or a zombie no longer runs code or holds its listening socket. */
-async function running(pid: number): Promise<boolean> {
-	try {
+function errorCode(error: unknown): unknown {
+	return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+}
+
+interface ProcessProbe {
+	/** `kill(pid, 0)`: throws ESRCH once no process has the id. */
+	readonly signal: (pid: number) => void;
+	/** `/proc/<pid>/stat`, or undefined when it cannot be read. */
+	readonly stat: (pid: number) => Promise<string | undefined>;
+}
+
+const liveProcesses: ProcessProbe = {
+	signal: (pid) => {
 		process.kill(pid, 0);
-	} catch {
+	},
+	stat: (pid) => readFile(`/proc/${pid}/stat`, 'utf8').catch(() => undefined),
+};
+
+/**
+ * A process that is gone or a zombie no longer runs code or holds its listening socket. A stat
+ * that cannot be read may belong to a process reaped after the first probe, so the process is
+ * probed again rather than assumed to be running.
+ */
+async function running(pid: number, probe: ProcessProbe = liveProcesses): Promise<boolean> {
+	const exists = () => {
+		try {
+			probe.signal(pid);
+
+			return true;
+		} catch (error) {
+			if (errorCode(error) === 'ESRCH') {
+				return false;
+			}
+
+			throw error;
+		}
+	};
+
+	if (!exists()) {
 		return false;
 	}
 
-	const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => undefined);
+	const stat = await probe.stat(pid);
 
-	return stat === undefined || stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
+	if (stat === undefined) {
+		return exists();
+	}
+
+	return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
+}
+
+test('running() probes again when a process is reaped before its stat is read', async () => {
+	const gone = Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+
+	const probe = (signals: readonly (Error | undefined)[], stat: string | undefined) => {
+		const outcomes = [...signals];
+
+		const calls: string[] = [];
+
+		return {
+			calls,
+			probe: {
+				signal: () => {
+					calls.push('signal');
+					const outcome = outcomes.shift();
+
+					if (outcome) {
+						throw outcome;
+					}
+				},
+				stat: async () => {
+					calls.push('stat');
+
+					return stat;
+				},
+			} satisfies ProcessProbe,
+		};
+	};
+
+	const reaped = probe([undefined, gone], undefined);
+
+	expect(await running(7, reaped.probe)).toBe(false);
+	expect(reaped.calls).toEqual(['signal', 'stat', 'signal']);
+
+	const unreadable = probe([undefined, undefined], undefined);
+
+	expect(await running(7, unreadable.probe)).toBe(true);
+	expect(await running(7, probe([gone], undefined).probe)).toBe(false);
+	expect(await running(7, probe([undefined], '7 (bun) Z 1').probe)).toBe(false);
+	expect(await running(7, probe([undefined], '7 (a) b) S 1').probe)).toBe(true);
+
+	const denied = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+
+	await expect(running(7, probe([denied], undefined).probe)).rejects.toBe(denied);
+});
+
+/** SIGKILLs a process still running; one reaped between the probe and the kill is gone. */
+async function killIfRunning(pid: number): Promise<void> {
+	if (!(await running(pid))) {
+		return;
+	}
+
+	try {
+		process.kill(pid, 'SIGKILL');
+	} catch (error) {
+		if (errorCode(error) !== 'ESRCH') {
+			throw error;
+		}
+	}
 }
 
 async function serves(port: number): Promise<boolean> {
@@ -46,23 +146,51 @@ async function serves(port: number): Promise<boolean> {
 }
 
 for (const command of ['start', 'dev']) {
-	test(`the ${command} server stops serving when its wrapper is killed with SIGKILL`, async () => {
+	test(`the ${command} server shuts down gracefully when its wrapper is killed with SIGKILL`, async () => {
 		const root = await mkdtemp(join(tmpdir(), `strata-${command}-orphan-`));
 
 		const ready = join(root, 'ready.json');
 
+		const journal = join(root, 'shutdown.log');
+
 		let child: number | undefined;
 
+		let exited = false;
+
 		await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+		// The generated entrypoint's path: serveApplication over the boot environment's config.
+		// Its owner records the graceful stop; an exit hook records how the process ended.
 		await writeFile(
 			join(root, 'server.ts'),
-			`const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+			`import { appendFileSync } from "node:fs";
+import { serveApplication } from ${JSON.stringify(join(bootstrap, 'application.ts'))};
+import { loadApplicationConfig } from ${JSON.stringify(join(bootstrap, 'application/config.ts'))};
+
+const record = (line: string) => appendFileSync(${JSON.stringify(journal)}, line + "\\n");
+const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+process.on("exit", (code) => record("exit " + code));
+await serveApplication(async () => ({
+  server,
+  config: loadApplicationConfig({ ...process.env, DATABASE_URL: "postgres://unused@127.0.0.1/unused" }),
+  application: {
+    stop: async ({ reason }: { reason: string }) => {
+      await server.stop();
+      record("stopped " + reason);
+      return { successful: true };
+    },
+  },
+}) as never);
 await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, port: server.port }));
 `,
 		);
+		// `bun test --no-orphans` (the coverage gate) exports BUN_FEATURE_FLAG_NO_ORPHANS, and a
+		// wrapper inheriting it would have Bun kill the server outright the moment the wrapper
+		// dies. Start the wrapper as a shell would, so its own supervision is what is tested.
+		const { BUN_FEATURE_FLAG_NO_ORPHANS: _runnerNoOrphans, ...shell } = process.env;
+
 		const wrapper = Bun.spawn([process.execPath, cli, command], {
 			cwd: root,
-			env: { ...process.env, APP_ENV: 'local' },
+			env: { ...shell, APP_ENV: 'local' },
 			stdin: 'ignore',
 			stdout: 'ignore',
 			stderr: 'ignore',
@@ -87,12 +215,20 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 				async () => ((await running(server.pid)) ? undefined : true),
 				`orphaned ${command} server ${server.pid} to exit`,
 			);
+			// Its id may be reused from here on, so cleanup must not signal it.
+			exited = true;
 			expect(await serves(server.port)).toBe(false);
+			// The owner stopped before the process exited, with the signal path's exit code.
+			expect((await readFile(journal, 'utf8')).split('\n')).toEqual([
+				'stopped SIGNAL',
+				'exit 0',
+				'',
+			]);
 		} finally {
 			wrapper.kill('SIGKILL');
 
-			if (child !== undefined && (await running(child))) {
-				process.kill(child, 'SIGKILL');
+			if (child !== undefined && !exited) {
+				await killIfRunning(child);
 			}
 
 			await rm(root, { recursive: true, force: true });

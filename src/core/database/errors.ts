@@ -128,6 +128,8 @@ type PostgresFailureKind =
 	| 'lock-not-available'
 	| 'cancelled'
 	| 'connection'
+	/** SQLSTATE class 28: the server rejected the credentials or the role's login. */
+	| 'authentication'
 	| 'other';
 
 interface PostgresFailure {
@@ -217,14 +219,19 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 			kind = 'cancelled';
 			break;
 		default:
-			kind =
-				sqlState?.startsWith('08') ||
-				['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
-				/^ERR_POSTGRES_CONNECTION_/.test(current.code)
-					? 'connection'
-					: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
-						? 'cancelled'
-						: 'other';
+			// Class 28, invalid authorization specification: a rejected password or login.
+			if (sqlState?.startsWith('28')) {
+				kind = 'authentication';
+			} else {
+				kind =
+					sqlState?.startsWith('08') ||
+					['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
+					/^ERR_POSTGRES_CONNECTION_/.test(current.code)
+						? 'connection'
+						: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
+							? 'cancelled'
+							: 'other';
+			}
 	}
 
 	return Object.freeze({

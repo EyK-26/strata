@@ -16,10 +16,18 @@ const MAX_TIMER_MS = 2_147_483_647;
 
 const SHUTDOWN_MARGIN_MS = 250;
 
+/** How often a supervised process checks that its supervisor is still its parent. */
+const SUPERVISOR_POLL_MS = 250;
+
 /** The typed lifecycle variables the framework reads, with the defaults it applies. */
 const lifecycleEnvSchema = defineEnvSchema({
 	SHUTDOWN_TIMEOUT_MS: { integer: true, minimum: 1, maximum: MAX_TIMER_MS, default: '30000' },
 	POST_COMMIT_TIMEOUT_MS: { integer: true, minimum: 1, maximum: MAX_TIMER_MS, default: '30000' },
+	/**
+	 * Set by `strata start` and `strata dev` to their own process id. A server whose parent is
+	 * no longer that process shuts down gracefully, as on SIGTERM.
+	 */
+	STRATA_SUPERVISOR_PID: { integer: true, minimum: 1, maximum: MAX_TIMER_MS },
 });
 
 function resolveShutdownTimeoutMs(
@@ -209,12 +217,28 @@ class LifecycleCoordinator {
 
 const installations = new WeakMap<LifecycleCoordinator, () => void>();
 
+interface GracefulShutdownOptions {
+	/**
+	 * The process expected to be this process's parent. When the parent changes, because that
+	 * process died, even by SIGKILL, shutdown runs as on a signal with the reason
+	 * `SUPERVISOR_EXIT`. The coordinator's deadline bounds it; the process then exits.
+	 */
+	readonly supervisorPid?: number;
+}
+
 function installGracefulShutdownSignals(
 	signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'],
 	lifecycle: LifecycleCoordinator,
+	options: GracefulShutdownOptions = {},
 ): () => void {
 	if (typeof lifecycle?.shutdown !== 'function') {
 		throw new TypeError('Signal installation requires an explicit lifecycle coordinator.');
+	}
+
+	const { supervisorPid } = options;
+
+	if (supervisorPid !== undefined && (!Number.isSafeInteger(supervisorPid) || supervisorPid < 1)) {
+		throw new TypeError('Supervisor process id must be a positive integer.');
 	}
 
 	const existing = installations.get(lifecycle);
@@ -262,7 +286,28 @@ function installGracefulShutdownSignals(
 		return () => process.off(signal, callback);
 	});
 
+	// A parent that dies cannot send a signal. Its loss starts shutdown, but never forces an
+	// exit: a server already draining for a signal keeps draining.
+	const supervision =
+		supervisorPid === undefined
+			? undefined
+			: setInterval(() => {
+					if (process.ppid === supervisorPid) {
+						return;
+					}
+
+					clearInterval(supervision);
+
+					if (!exiting) {
+						handler('SUPERVISOR_EXIT');
+					}
+				}, SUPERVISOR_POLL_MS);
+
+	supervision?.unref();
+
 	const uninstall = () => {
+		clearInterval(supervision);
+
 		for (const remove of callbacks) {
 			remove();
 		}
@@ -277,7 +322,14 @@ function installGracefulShutdownSignals(
 	return uninstall;
 }
 
-export type { ShutdownContext, ShutdownFailure, ShutdownHandler, ShutdownPhase, ShutdownResult };
+export type {
+	GracefulShutdownOptions,
+	ShutdownContext,
+	ShutdownFailure,
+	ShutdownHandler,
+	ShutdownPhase,
+	ShutdownResult,
+};
 export {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,

@@ -427,6 +427,60 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 		});
 	});
 
+	test('names the storage-unavailable entry that would record a delivery key', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const low = streamDeadLetterKey(keys[2]);
+
+			const jobId = 'explicit-job-id';
+
+			// Past one page, behind entries of other reasons and entries recovery cannot record.
+			for (let entry = 1; entry <= 100; entry++) {
+				await storageUnavailable(redis, low, `${entry}-0`, [
+					'sourceId',
+					`${entry}-0`,
+					'payload',
+					JSON.stringify({ name: 'filler', payload: { entry } }),
+				]);
+			}
+
+			await redis.send('XADD', [
+				low,
+				'101-0',
+				'sourceId',
+				'7-0',
+				'payload',
+				JSON.stringify({ name: 'report', payload: {}, jobId }),
+				'reason',
+				'QUEUE_HANDOFF_INVALID',
+			]);
+			await storageUnavailable(redis, low, '102-0', ['payload', '{"name":"report","payload":{}}']);
+			await storageUnavailable(redis, low, '103-0', ['sourceId', '7-0', 'payload', '{not json']);
+			expect(await quarantine.holding(deliveryKey(keys[2], '7-0', jobId))).toBeNull();
+
+			await storageUnavailable(redis, low, '104-0', [
+				'sourceId',
+				'7-0',
+				'payload',
+				JSON.stringify({ name: 'report', payload: {}, jobId }),
+			]);
+
+			const held = deliveryKey(keys[2], '7-0', jobId);
+
+			expect(await quarantine.holding(held)).toBe('low:104-0');
+			// The worker derives the job id from the source entry when the message has none.
+			expect(
+				await quarantine.holding(deliveryKey(keys[2], '1-0', `${streamQueueKey(keys[2])}/1-0`)),
+			).toBe('low:1-0');
+			// The same source entry on another priority's queue is another delivery.
+			expect(await quarantine.holding(deliveryKey(keys[0], '7-0', jobId))).toBeNull();
+
+			expect(await quarantine.recoverStorageUnavailable(recoveryServices())).toMatchObject({
+				recovered: 101,
+			});
+			expect(await quarantine.holding(held)).toBeNull();
+		});
+	});
+
 	test('concurrent recoveries delete each entry once', async () => {
 		await withQuarantine(async (redis, keys, quarantine) => {
 			const key = streamDeadLetterKey(keys[0]);

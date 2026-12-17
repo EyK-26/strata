@@ -5,9 +5,10 @@
  * and statically named properties of object literals and classes without running
  * the source. Alias writes are followed in source order. The `process` module
  * (`node:process` or `process`, imported, re-exported or required) is the global
- * `process`, and its `env` export is the environment. Dynamic property names,
- * branches, object spreads, instance dispatch and the contents of arguments are
- * outside this check.
+ * `process`, and its `env` export is the environment. A copy of an object
+ * (`{ ...process }`, `Object.assign({}, process)`) keeps the properties no later
+ * entry names. Dynamic property names, branches, instance dispatch and the contents
+ * of arguments are outside this check.
  */
 import { posix } from 'node:path';
 
@@ -348,12 +349,23 @@ class Analysis {
 
 		const { node, file } = value;
 
-		if (node.type === 'ObjectExpression') {
-			const property = nodes(node.properties).findLast(
-				(item) => keyOf(item.key, Boolean(item.computed)) === key,
-			);
+		const entries = this.copyEntries(node, file, seen);
 
-			return this.resolve(property?.value, file, seen);
+		if (entries) {
+			// The last entry that supplies the key wins; a spread supplies what its source has.
+			for (const entry of entries.toReversed()) {
+				if (entry.type === 'SpreadElement') {
+					const copied = this.property(this.resolve(entry.argument, file, seen), key, seen);
+
+					if (copied !== undefined) {
+						return copied;
+					}
+				} else if (keyOf(entry.key, Boolean(entry.computed)) === key) {
+					return this.resolve(entry.value, file, seen);
+				}
+			}
+
+			return undefined;
 		}
 
 		if (isClass(node) && !seen.has(node) && astNode(node.body)) {
@@ -367,6 +379,71 @@ class Analysis {
 		}
 
 		return undefined;
+	}
+
+	/**
+	 * The entries of an object literal, or of `Object.assign(target, ...sources)` as spreads
+	 * of each argument in order; undefined for any other node.
+	 */
+	private copyEntries(node: AstNode, file: Parsed, seen: Set<AstNode>): AstNode[] | undefined {
+		if (node.type === 'ObjectExpression') {
+			return nodes(node.properties);
+		}
+
+		if (node.type !== 'CallExpression' || seen.has(node)) {
+			return undefined;
+		}
+
+		const callee = this.resolve(node.callee, file, new Set([...seen, node]));
+
+		return typeof callee === 'object' && 'external' in callee && callee.external === 'Object.assign'
+			? nodes(node.arguments).map((argument) =>
+					argument.type === 'SpreadElement' ? argument : { type: 'SpreadElement', argument },
+				)
+			: undefined;
+	}
+
+	/**
+	 * The object a copy took `key` from: `process` for `{ ...process }.env`. A key an entry
+	 * names explicitly belongs to the copy itself, so `{ env: process.env }.env` is not a
+	 * second read of the environment.
+	 */
+	owner(
+		value: Value | undefined,
+		key: string | undefined,
+		seen = new Set<AstNode>(),
+	): Value | undefined {
+		if (key === undefined || !value || typeof value === 'string' || !('node' in value)) {
+			return value;
+		}
+
+		const { node, file } = value;
+
+		const entries = seen.has(node) ? undefined : this.copyEntries(node, file, seen);
+
+		if (!entries) {
+			return value;
+		}
+
+		const next = new Set([...seen, node]);
+
+		for (const entry of entries.toReversed()) {
+			if (entry.type !== 'SpreadElement') {
+				if (keyOf(entry.key, Boolean(entry.computed)) === key) {
+					return value;
+				}
+
+				continue;
+			}
+
+			const source = this.owner(this.resolve(entry.argument, file, next), key, next);
+
+			if (this.property(source, key, next) !== undefined) {
+				return source;
+			}
+		}
+
+		return value;
 	}
 
 	private resolveIdentifier(node: AstNode, file: Parsed, seen: Set<AstNode>): Value | undefined {
@@ -508,6 +585,14 @@ class Analysis {
 					return 'process';
 				}
 
+				if (
+					typeof callee === 'object' &&
+					'external' in callee &&
+					callee.external === 'Object.assign'
+				) {
+					return { node, file };
+				}
+
 				const name = keyOf(key, true);
 
 				return name !== undefined && callee === 'Reflect.get'
@@ -533,7 +618,10 @@ class Analysis {
 
 			const selected = this.property(value, key, new Set());
 
-			return environmentProperty(value, key) || this.destructuresEnvironment(field.value, selected);
+			return (
+				environmentProperty(this.owner(value, key), key) ||
+				this.destructuresEnvironment(field.value, selected)
+			);
 		});
 	}
 
@@ -615,14 +703,12 @@ class Analysis {
 		let count = 0;
 
 		walk(file.ast, (node) => {
-			if (
-				node.type === 'MemberExpression' &&
-				environmentProperty(
-					this.resolve(node.object, file),
-					keyOf(node.property, Boolean(node.computed)),
-				)
-			) {
-				count++;
+			if (node.type === 'MemberExpression') {
+				const key = keyOf(node.property, Boolean(node.computed));
+
+				if (environmentProperty(this.owner(this.resolve(node.object, file), key), key)) {
+					count++;
+				}
 			}
 
 			if (node.type === 'CallExpression') {
@@ -630,9 +716,11 @@ class Analysis {
 
 				const [target, key] = nodes(node.arguments);
 
+				const name = keyOf(key, true);
+
 				if (
 					(callee === 'Reflect.get' || callee === 'getOwnPropertyDescriptor') &&
-					environmentProperty(this.resolve(target, file), keyOf(key, true))
+					environmentProperty(this.owner(this.resolve(target, file), name), name)
 				) {
 					count++;
 				}

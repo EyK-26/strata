@@ -73,8 +73,13 @@ function builtinCommands(app: StrataAppConfig): StrataCommandMap {
 						throw new Error(`${path} must export ${exported}().`);
 					}
 
+					// The arguments were validated against this environment: --force is confirmed.
+					const environment = Object.freeze({ ...process.env });
+
 					try {
-						await entry[exported]();
+						await (exported === 'rollback'
+							? entry.rollback(environment, { force: args.includes('--force') })
+							: entry[exported](environment));
 					} finally {
 						if (typeof entry.close === 'function') {
 							await entry.close();

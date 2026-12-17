@@ -70,6 +70,23 @@ Queue metrics are opt-in. The collector reads Redis Streams without creating gro
 
 Each priority is read atomically through one Lua invocation; the three priorities are not a single cross-priority instant. Reads use cardinalities, rank-based retry counts, at most 501 pending entries, one oldest stream entry and one retry member/score. The retry member is never returned from Lua or parsed; the queue protocol stores the envelope as that member, so its size still affects transient Redis-side work. They do not use KEYS, scan jobs, parse retry payloads or enumerate consumers. Redis documents [bounded XRANGE reads](https://redis.io/docs/latest/commands/xrange/), [ZCOUNT cost](https://redis.io/docs/latest/commands/zcount/) and [XPENDING's consumer-enumerating summary cost](https://redis.io/docs/latest/commands/xpending/); this collector uses the bounded range form of XPENDING instead. These commands still consume Redis capacity: measure scrape frequency/cost with the target deployment. Redis Cluster hash-slot compatibility is unchanged from the existing queue protocol; no new Cluster support is claimed.
 
+## Queue worker metrics
+
+The stock `queue:work` command opens a metrics listener only when `QUEUE_METRICS_PORT` is set:
+
+```sh
+QUEUE_METRICS_PORT=9464 METRICS_TOKEN=... bun strata queue:work
+curl -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:9464/metrics
+```
+
+It binds to `127.0.0.1` unless `QUEUE_METRICS_HOST` is set (for example `0.0.0.0` in a container that Prometheus scrapes over the network). The format, names and `METRICS_TOKEN` rule are those of the HTTP application's `/metrics`. Production requires `METRICS_TOKEN`; `queue:work` refuses to start without it. Refused scrapes get 401 with `WWW-Authenticate: Bearer`, because this port serves nothing else. Port 0 picks a free port; the command logs the URL. An invalid port or host stops the command before boot.
+
+- `strata_queue_worker_redis_outages_total`: Redis connection outages this worker has observed since it started, counted even when the warning log was suppressed. Process-local: scrape every worker and sum `rate()` across them.
+- `strata_queue_worker_redis_unavailable`: 1 while this worker's Redis connection is lost, 0 otherwise. Absent until the application has acquired its worker. A snapshot that cannot be read sets `strata_queue_worker_collector_success` to 0.
+- With `REDIS_URL` set, the shared queue gauges below (`strata_queue_collector_success`, `strata_queue_jobs` and the rest) for the worker's namespace. They are shared across workers: use `max` or one designated target.
+
+Applications that compose their own metrics routes can pass a worker transport as `createMetricsRoutes({ queueWorker })` for the same two worker series.
+
 ## Metric semantics
 
 - `strata_queue_collector_success`: 1 on successful collection, 0 on dependency/configuration/timeout failure. On failure all queue observations are omitted, rather than reported as empty or stale. HTTP metrics remain available with status 200; alert on this gauge as well as Prometheus `up`. With the collector disabled this gauge is absent.

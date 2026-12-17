@@ -3,7 +3,9 @@ import { expect, test } from 'bun:test';
 import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import { listen, RedisClient, type Socket, SQL } from 'bun';
 
-import { redisTest } from '../helpers/infrastructure';
+import { classifyPostgresFailure } from '../../src/core/database/errors';
+import { databaseUnavailable } from '../../src/core/events/outbox/support';
+import { postgresAdminTest, redisTest } from '../helpers/infrastructure';
 
 /** A loopback peer that answers each read with `reply`, so each failure is a real client path. */
 function peer(reply: (socket: Socket<undefined>, data: Buffer) => void) {
@@ -205,3 +207,64 @@ test('Bun SQL TLS and authentication failures supply safe codes', async () => {
 		}
 	}
 });
+
+postgresAdminTest(
+	'a login the server rejects (SQLSTATE class 28) has its own code and counts as an outage',
+	async () => {
+		const admin = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
+
+		const role = `strata_auth_probe_${crypto.randomUUID().replaceAll('-', '')}`;
+
+		const password = `probe-${crypto.randomUUID()}`;
+
+		const login = (user: string, secret: string, database?: string) => {
+			const url = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
+
+			url.username = user;
+			url.password = secret;
+
+			if (database) {
+				url.pathname = `/${database}`;
+			}
+
+			return url.toString();
+		};
+
+		try {
+			await admin.unsafe(`CREATE ROLE ${role} NOLOGIN PASSWORD '${password}'`);
+
+			const cases = [
+				// Wrong password: 28P01.
+				{ url: login(role, 'wrong-password'), sqlState: '28P01' },
+				// The right password for a role that may not log in: 28000.
+				{ url: login(role, password), sqlState: '28000' },
+			];
+
+			for (const { url, sqlState } of cases) {
+				const failure = await sqlFailure(url);
+
+				expect(failure).toMatchObject({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: sqlState });
+				expectCodes(failure, ['ERR_POSTGRES_AUTHENTICATION_FAILED'], password);
+				expect(classifyPostgresFailure(failure)).toEqual({
+					kind: 'authentication',
+					sqlState,
+					transient: false,
+				});
+				expect(databaseUnavailable(failure)).toBe(true);
+				expect(databaseUnavailable(new AggregateError([failure, failure]))).toBe(true);
+			}
+
+			// Other server errors keep the generic code and are not an outage.
+			await admin.unsafe(`ALTER ROLE ${role} LOGIN`);
+			const missingDatabase = await sqlFailure(login(role, password, `${role}_missing`));
+
+			expect(missingDatabase).toMatchObject({ errno: '3D000' });
+			expectCodes(missingDatabase, ['ERR_POSTGRES_SERVER_ERROR']);
+			expect(classifyPostgresFailure(missingDatabase)?.kind).toBe('other');
+			expect(databaseUnavailable(missingDatabase)).toBe(false);
+		} finally {
+			await admin.unsafe(`DROP ROLE IF EXISTS ${role}`);
+			await admin.close();
+		}
+	},
+);

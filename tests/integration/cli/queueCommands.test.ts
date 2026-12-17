@@ -12,6 +12,7 @@ import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown
 import { Job, type Queue } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
+import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
 import type { FailedJobId } from '@getstrata/core/queue/types';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -310,6 +311,109 @@ describe('queueRetryCommand', () => {
 		await expect(queueRetryCommand(String(refusedRow.id), refusedBoot)).rejects.toThrow(
 			'cannot preserve',
 		);
+	});
+	test('checks the queue quarantine before replaying a Streams delivery, and closes it', async () => {
+		let replayed = 0;
+
+		const fixture = await failedFixture({
+			dispatch: async () => {
+				throw Error('Must preserve identity');
+			},
+			replay: async () => {
+				replayed++;
+			},
+		});
+
+		const plain = await record(fixture, registeredJob(), 'plain-identity');
+
+		const delivered = await fixture.services.recordFailure({
+			jobName: registeredJob(),
+			jobId: 'streams-identity',
+			deliveryKey: 'a'.repeat(64),
+			payload: {},
+			exception: 'failure',
+		});
+
+		const checks: string[] = [];
+
+		let closed = 0;
+
+		const unused = async (): Promise<never> => {
+			throw Error('queue:retry only checks the quarantine');
+		};
+
+		const quarantine =
+			(holding: (key: string) => Promise<string | null>) => (): QueueQuarantine => ({
+				list: unused,
+				forget: unused,
+				flush: unused,
+				recoverStorageUnavailable: unused,
+				holding: async (key) => {
+					checks.push(key);
+
+					return holding(key);
+				},
+				close: () => {
+					closed++;
+				},
+			});
+
+		// Every command stops the application it booted; this one stays up for the next command.
+		const boot = async () =>
+			({
+				...(await fixture.boot()),
+				application: { stop: async () => ({ successful: true }) },
+			}) as unknown as QueueCommandApplication;
+
+		const output = captureConsole();
+
+		try {
+			// A row no Streams worker wrote needs no quarantine, so none is opened.
+			await queueRetryCommand(
+				String(plain.id),
+				boot,
+				quarantine(async () => {
+					throw Error('must not be checked');
+				}),
+			);
+			expect([replayed, checks.length, closed]).toEqual([1, 0, 0]);
+
+			await expect(queueRetryCommand(String(delivered.id), boot)).rejects.toThrow(
+				`Failed job #${delivered.id} came from a Redis Streams delivery; queue:retry needs the queue quarantine to check it before replaying.`,
+			);
+			await expect(
+				queueRetryCommand(
+					String(delivered.id),
+					boot,
+					quarantine(async () => {
+						throw Error('Redis unavailable');
+					}),
+				),
+			).rejects.toThrow('Redis unavailable');
+			await expect(
+				queueRetryCommand(
+					String(delivered.id),
+					boot,
+					quarantine(async () => 'default:9-0'),
+				),
+			).rejects.toThrow(
+				`Failed job #${delivered.id} is still held in queue quarantine as default:9-0. Run queue:recover-quarantined --force to finish its recovery, then retry it.`,
+			);
+			expect([replayed, closed]).toEqual([1, 2]);
+			expect(await fixture.services.listRecent()).toHaveLength(1);
+
+			await queueRetryCommand(
+				String(delivered.id),
+				boot,
+				quarantine(async () => null),
+			);
+			expect([replayed, closed]).toEqual([2, 3]);
+			expect(checks).toEqual(Array(3).fill('a'.repeat(64)));
+			expect(await fixture.services.listRecent()).toEqual([]);
+		} finally {
+			output.restore();
+			await fixture.close();
+		}
 	});
 	test('requires a failed job id', async () => {
 		await expect(

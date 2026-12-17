@@ -70,6 +70,20 @@ number, bigint or Date, and `ilike` a string. Any other operand (an object, a
 nested array, a function or a symbol) throws `TypeError` before SQL execution,
 on repositories, model queries and relation filters alike.
 
+**Operands are not checked against column types.** A table definition lists
+column names only, and typed model fields such as `field.number()` and
+`field.timestamp()` are TypeScript types with no runtime column type. A model
+filter's declared types reject a Date for a `field.number()` column at compile
+time. A repository filter, a cast, or a JavaScript caller can still pass one,
+and PostgreSQL rejects the bound value. The call then fails with
+`PersistenceError` (`code: 'DATABASE_OPERATION_FAILED'`, message
+`Database operation failed.`). Its `cause` is the driver error, for example
+`PostgresError: invalid input syntax for type integer: "2026-12-17T17:24:04.371Z"`
+for `{ id: new Date() }` or `{ id: { gt: new Date() } }` on an integer column.
+No rows change. Model `casts` convert written and loaded values, not filter
+operands, so convert a Date to the column's representation (for example
+`date.getTime()` for epoch milliseconds) before filtering a non-temporal column.
+
 **Undefined is an error, never an omitted predicate.** This includes object values,
 operator operands, array members, sparse arrays and row-comparison values.
 `where({ owner_id: undefined })` throws `TypeError` before SQL execution.

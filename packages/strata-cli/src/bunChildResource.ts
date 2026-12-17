@@ -106,7 +106,8 @@ function createBunChildSupervisor(
 
 	const options: NativeSpawnOptions = Object.freeze({
 		cwd: app.root,
-		env: Object.freeze({ ...process.env }),
+		// The child stops gracefully when its parent is no longer this process.
+		env: Object.freeze({ ...process.env, STRATA_SUPERVISOR_PID: String(process.pid) }),
 		stdin: 'inherit',
 		stdout: 'inherit',
 		stderr: 'inherit',

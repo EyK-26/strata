@@ -178,5 +178,27 @@ function createQueueWorkerTransport(options: {
 	});
 }
 
+/**
+ * The worker's Redis outage observations in the Prometheus text format, under the names its
+ * warning records use. Process-local: scrape each worker; sum the counter's rate across them.
+ */
+function renderQueueWorkerMetrics(metrics: QueueWorkerConnectionMetrics): string {
+	const { outages, unavailable } = metrics;
+
+	if (!Number.isSafeInteger(outages) || outages < 0 || typeof unavailable !== 'boolean') {
+		throw new TypeError('Invalid queue worker metrics snapshot.');
+	}
+
+	return [
+		'# HELP strata_queue_worker_redis_outages_total Redis connection outages this worker observed.',
+		'# TYPE strata_queue_worker_redis_outages_total counter',
+		`strata_queue_worker_redis_outages_total ${outages}`,
+		'# HELP strata_queue_worker_redis_unavailable Whether this worker has lost its Redis connection now.',
+		'# TYPE strata_queue_worker_redis_unavailable gauge',
+		`strata_queue_worker_redis_unavailable ${unavailable ? 1 : 0}`,
+		'',
+	].join('\n');
+}
+
 export type { QueueWorkerAdapter, QueueWorkerConnectionMetrics, QueueWorkerTransport };
-export { createQueueWorkerTransport };
+export { createQueueWorkerTransport, renderQueueWorkerMetrics };

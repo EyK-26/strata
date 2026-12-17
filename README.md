@@ -139,6 +139,11 @@ before comparing branches. The focused run needs a disposable test database
 when integration tests are selected. Run `bun run validate:host` for full coverage,
 generated package checks and all end-to-end tests.
 
+CI also runs the integration suites that use Redis against Redis 7.0, the oldest
+supported server. To do the same locally, stop the `redis` service (both bind port 6379),
+then run `docker compose --profile redis-minimum up -d redis-minimum --wait` and
+`scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run`.
+
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
 tests without database services. `bun run verify:exports` builds the core

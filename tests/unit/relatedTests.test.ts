@@ -6,6 +6,7 @@ import {
 	buildImporters,
 	changedFiles,
 	type GitRunner,
+	redisSuites,
 	resolveSpecifier,
 	runRelatedTests,
 } from '../../scripts/related-tests.ts';
@@ -44,6 +45,54 @@ describe('related tests', () => {
 		expect(affectedTests([at('tests/unit/own.test.ts')], new Map())).toEqual([
 			'tests/unit/own.test.ts',
 		]);
+	});
+
+	test('selects the integration suites that connect to the Redis at REDIS_URL', async () => {
+		expect(
+			redisSuites([
+				[at('tests/integration/b.test.ts'), "const url = process.env.REDIS_URL ?? '';"],
+				[
+					at('tests/integration/a.test.ts'),
+					"import { redisTest } from '../helpers/infrastructure';",
+				],
+				[at('tests/integration/c.test.ts'), "config.set(KEY, env['REDIS_URL']);"],
+				[at('tests/integration/d.test.ts'), 'if (redisReachable) {}'],
+				// Clearing, forwarding or naming the variable does not use the server.
+				[at('tests/integration/cleared.test.ts'), "spawn({ env: { REDIS_URL: '' } });"],
+				[at('tests/integration/listed.test.ts'), "const keys = ['REDIS_URL'];"],
+				[at('tests/integration/config.test.ts'), "config.set(REDIS_URL_CONFIG_KEY, '');"],
+				[at('tests/integration/prefix.test.ts'), 'process.env.REDIS_URL_OVERRIDE;'],
+				// Only integration suites: unit tests use fakes, helpers are not suites.
+				[at('tests/unit/redis.test.ts'), 'process.env.REDIS_URL;'],
+				[at('tests/helpers/redis.ts'), 'process.env.REDIS_URL;'],
+				[at('tests/e2e/redis.test.ts'), 'process.env.REDIS_URL;'],
+			]),
+		).toEqual([
+			'tests/integration/a.test.ts',
+			'tests/integration/b.test.ts',
+			'tests/integration/c.test.ts',
+			'tests/integration/d.test.ts',
+		]);
+
+		const repositorySuites: Array<[string, string]> = [];
+
+		for await (const path of new Bun.Glob('tests/integration/**/*.test.ts').scan(repository)) {
+			repositorySuites.push([at(path), await Bun.file(at(path)).text()]);
+		}
+
+		const selected = redisSuites(repositorySuites);
+
+		for (const suite of [
+			'tests/integration/redisCache.integration.test.ts',
+			'tests/integration/redisStreams.integration.test.ts',
+			'tests/integration/throttle.integration.test.ts',
+			'tests/integration/schedulerLeases.integration.test.ts',
+			'tests/integration/queueQuarantine.integration.test.ts',
+		]) {
+			expect(selected).toContain(suite);
+		}
+
+		expect(selected).not.toContain('tests/integration/cli/starterGenerate.test.ts');
 	});
 
 	test('reads imports past a shebang and reports a source it cannot scan instead of skipping it', () => {

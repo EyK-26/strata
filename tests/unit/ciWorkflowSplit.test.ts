@@ -14,7 +14,10 @@ interface Job {
 	if?: string;
 	needs?: string[];
 	permissions?: Record<string, string>;
-	strategy?: { 'fail-fast'?: boolean; matrix: { include: { phase: string; shard: string }[] } };
+	strategy?: {
+		'fail-fast'?: boolean;
+		matrix: { include: { phase: string; shard: string }[] };
+	};
 	steps: Step[];
 	'continue-on-error'?: boolean;
 }
@@ -69,7 +72,7 @@ test('one build feeds every package-consuming phase from this workflow run', asy
 	const builds = job(config, 'build').steps.filter((step) => step.run === 'bun run build:packages');
 
 	expect(builds).toHaveLength(1);
-	for (const name of ['static', 'packages', 'coverage', 'e2e', 'qualification']) {
+	for (const name of ['static', 'packages', 'coverage', 'e2e', 'qualification', 'redis-minimum']) {
 		const selected = job(config, name);
 
 		expect(selected.needs).toEqual(['build']);
@@ -77,7 +80,10 @@ test('one build feeds every package-consuming phase from this workflow run', asy
 			step.uses?.startsWith('actions/download-artifact@'),
 		);
 
-		expect(download?.with).toEqual({ name: 'package-builds', path: '.ci-build' });
+		expect(download?.with).toEqual({
+			name: 'package-builds',
+			path: '.ci-build',
+		});
 		expect(selected.steps.some((step) => step.run === 'tar -xzf .ci-build/packages.tgz')).toBe(
 			true,
 		);
@@ -94,6 +100,7 @@ test('one build feeds every package-consuming phase from this workflow run', asy
 		'coverage',
 		'e2e',
 		'qualification',
+		'redis-minimum',
 	]);
 	expect(aggregate.if).toMatch(/^\$\{\{ always\(\) \}\}$/);
 	expect(aggregate.steps).toHaveLength(1);
@@ -151,6 +158,50 @@ test('coverage, all E2E phases, native qualification and Docker remain mandatory
 			.flatMap((entry) => entry.steps)
 			.some((step) => /bun (?:run deps:audit|audit)/.test(step.run ?? '')),
 	).toBe(false);
+});
+
+test('the Redis suites run against the documented minimum Redis with the fixture password', async () => {
+	const config = await workflow('ci.yml');
+
+	const commands = job(config, 'redis-minimum')
+		.steps.map((step) => step.run ?? '')
+		.join('\n');
+
+	expect(commands).toContain(
+		'docker compose --profile redis-minimum up -d postgres redis-minimum --wait',
+	);
+	expect(commands).toContain("sed -n 's/^redis_version://p'");
+	expect(commands).toContain('case "$version" in 7.0.*) ;; *) exit 1 ;; esac');
+	expect(commands).toContain('STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed');
+	expect(commands).toContain('scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run');
+	expect(commands).not.toMatch(/docker compose[^\n]* redis(?:\s|$)/);
+
+	const compose = Bun.YAML.parse(await readFile(join(root, 'docker-compose.yml'), 'utf8')) as {
+		services: Record<
+			string,
+			{
+				image?: string;
+				extends?: { service: string };
+				profiles?: string[];
+				container_name?: string;
+			}
+		>;
+	};
+
+	const minimum = compose.services['redis-minimum'];
+
+	// The same password, port and health check as the default Redis, on the oldest server.
+	expect(minimum).toEqual({
+		extends: { service: 'redis' },
+		image: 'redis:7.0-alpine',
+		container_name: 'strata-redis-minimum',
+		profiles: ['redis-minimum'],
+	});
+	expect(commands).toContain('docker exec strata-redis-minimum');
+
+	for (const doc of ['docs/QUEUES.md', 'docs/REDIS-CACHE.md', 'docs/PRODUCTION.md']) {
+		expect(await readFile(join(root, doc), 'utf8')).toContain('Redis 7.0 or newer');
+	}
 });
 
 test('built verification preserves cold imports and the full coverage directories', async () => {

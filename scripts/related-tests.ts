@@ -5,6 +5,9 @@
  *
  *   bun scripts/related-tests.ts [base]         list tests affected since `base` (origin/main)
  *   bun scripts/related-tests.ts [base] --run   run isolated unit and integration suites
+ *   bun scripts/related-tests.ts --redis [--run] list or run the integration suites that use the
+ *                                                Redis at REDIS_URL (CI runs them on the minimum
+ *                                                supported Redis)
  *
  * Changed files are the commits since `base` plus uncommitted and untracked files. A changed test
  * file counts as related to itself. Dynamic imports with a literal specifier count as edges.
@@ -106,6 +109,25 @@ async function repositorySources(): Promise<Array<[string, string]>> {
 	return sources;
 }
 
+/**
+ * A suite that reads the Redis fixture URL from its environment or gates on the Redis fixture
+ * helpers. Suites that only clear or forward REDIS_URL (`REDIS_URL: ''`, key lists) do not match.
+ */
+const REDIS_FIXTURE_USE =
+	/\benv(?:\.REDIS_URL|\[['"]REDIS_URL['"]\])(?!\w)|\bredis(?:Test|Reachable)\b/;
+
+/** Integration suites that connect to the Redis at REDIS_URL, sorted. */
+export function redisSuites(sources: Iterable<readonly [path: string, source: string]>): string[] {
+	return [...sources]
+		.filter(([file, source]) => {
+			const path = relative(repository, file);
+
+			return /^tests\/integration\/.*\.test\.ts$/.test(path) && REDIS_FIXTURE_USE.test(source);
+		})
+		.map(([file]) => relative(repository, file))
+		.sort();
+}
+
 /** Test files that reach any of `changed` through the reverse import graph. */
 export function affectedTests(
 	changed: Iterable<string>,
@@ -193,7 +215,10 @@ export async function runRelatedTests(
 	const integration = tests.filter((file) => file.startsWith('tests/integration/'));
 
 	if (unit.length) {
-		const code = run(['test', '--isolate', ...unit], { ...env, SKIP_FIXTURE_TEST_BOOTSTRAP: '1' });
+		const code = run(['test', '--isolate', ...unit], {
+			...env,
+			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
+		});
 
 		if (code !== 0) {
 			return code;
@@ -218,21 +243,34 @@ if (import.meta.main) {
 
 	const base = args.find((arg) => !arg.startsWith('--')) ?? 'origin/main';
 
-	const changed = changedFiles(base);
+	const sources = await repositorySources();
 
-	const { importers, unscanned } = buildImporters(await repositorySources());
+	let tests: string[];
 
-	if (unscanned.length > 0) {
-		console.error(`Could not scan the imports of:\n  ${unscanned.join('\n  ')}`);
-		process.exit(1);
-	}
+	if (args.includes('--redis')) {
+		tests = redisSuites(sources);
 
-	const tests = affectedTests(changed, importers);
+		if (tests.length === 0) {
+			console.error('No integration suite uses the Redis at REDIS_URL.');
+			process.exit(1);
+		}
+	} else {
+		const changed = changedFiles(base);
 
-	if (tests.length === 0) {
-		console.error(
-			`No unit, CLI or integration test imports the ${changed.length} TypeScript files changed since ${base}.`,
-		);
+		const { importers, unscanned } = buildImporters(sources);
+
+		if (unscanned.length > 0) {
+			console.error(`Could not scan the imports of:\n  ${unscanned.join('\n  ')}`);
+			process.exit(1);
+		}
+
+		tests = affectedTests(changed, importers);
+
+		if (tests.length === 0) {
+			console.error(
+				`No unit, CLI or integration test imports the ${changed.length} TypeScript files changed since ${base}.`,
+			);
+		}
 	}
 
 	if (!args.includes('--run')) {

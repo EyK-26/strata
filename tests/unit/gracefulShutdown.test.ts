@@ -126,6 +126,176 @@ describe('gracefulShutdown', () => {
 		expect(order).toEqual(['cleanup']);
 		expect(exitCode).toBe(0);
 	});
+	describe('supervisor watch', () => {
+		const supervisor = 4242;
+
+		/** Installs with a captured poll, a controlled parent id and a recorded exit. */
+		function supervised(lifecycle: LifecycleCoordinator, signals: NodeJS.Signals[] = ['SIGUSR2']) {
+			const intervals = spyOn(globalThis, 'setInterval');
+
+			const cleared = spyOn(globalThis, 'clearInterval');
+
+			let parent = supervisor;
+
+			const ppid = Object.getOwnPropertyDescriptor(process, 'ppid');
+
+			Object.defineProperty(process, 'ppid', { configurable: true, get: () => parent });
+
+			const exits: number[] = [];
+
+			const exit = Promise.withResolvers<number>();
+
+			const exiting = spyOn(process, 'exit').mockImplementation((code) => {
+				exits.push(Number(code));
+				exit.resolve(Number(code));
+
+				return undefined as never;
+			});
+
+			let uninstall = () => {};
+
+			signalCleanups.push(() => {
+				uninstall();
+				cleared.mockRestore();
+				exiting.mockRestore();
+
+				if (ppid) {
+					Object.defineProperty(process, 'ppid', ppid);
+				}
+			});
+
+			let call: unknown[] | undefined;
+
+			let timer: unknown;
+
+			try {
+				uninstall = installGracefulShutdownSignals(signals, lifecycle, {
+					supervisorPid: supervisor,
+				});
+				call = intervals.mock.calls.at(-1);
+				timer = intervals.mock.results.at(-1)?.value;
+			} finally {
+				intervals.mockRestore();
+			}
+
+			const poll = call?.[0];
+
+			if (typeof poll !== 'function' || call?.[1] !== 250) {
+				throw new Error('Missing supervisor poll.');
+			}
+
+			return {
+				poll: () => Reflect.apply(poll, undefined, []),
+				orphan: () => {
+					parent = 1;
+				},
+				cleared: () => cleared.mock.calls.filter(([id]) => id === timer).length,
+				referenced: () => (timer as { hasRef(): boolean }).hasRef(),
+				exits,
+				exit: exit.promise,
+				uninstall: () => uninstall(),
+			};
+		}
+
+		test('the poll does not keep the process alive and does nothing while the parent remains', () => {
+			const lifecycle = new LifecycleCoordinator();
+
+			let stopped = 0;
+
+			lifecycle.register('owner', () => {
+				stopped++;
+			});
+
+			const watch = supervised(lifecycle);
+
+			expect(watch.referenced()).toBe(false);
+			watch.poll();
+			watch.poll();
+			expect([stopped, watch.exits, watch.cleared(), lifecycle.isShuttingDown]).toEqual([
+				0,
+				[],
+				0,
+				false,
+			]);
+			watch.uninstall();
+			expect(watch.cleared()).toBe(1);
+		});
+
+		test('a lost parent runs the graceful shutdown once and exits with its result', async () => {
+			const lifecycle = new LifecycleCoordinator();
+
+			const reasons: string[] = [];
+
+			lifecycle.register(
+				'owner',
+				({ reason }) => {
+					reasons.push(reason);
+				},
+				'stop',
+			);
+
+			const watch = supervised(lifecycle);
+
+			watch.orphan();
+			watch.poll();
+			watch.poll();
+			expect(await watch.exit).toBe(0);
+			expect(reasons).toEqual(['SUPERVISOR_EXIT']);
+			expect(watch.exits).toEqual([0]);
+			expect(watch.cleared()).toBeGreaterThanOrEqual(1);
+			expect(process.listenerCount('SIGUSR2')).toBe(0);
+		});
+
+		test('a lost parent never forces the exit of a shutdown a signal started', async () => {
+			const lifecycle = new LifecycleCoordinator();
+
+			const drained = Promise.withResolvers<void>();
+
+			lifecycle.register('owner', () => drained.promise, 'drain');
+
+			const watch = supervised(lifecycle);
+
+			process.emit('SIGUSR2');
+			await Promise.resolve();
+			watch.orphan();
+			watch.poll();
+			expect(watch.exits).toEqual([]);
+			drained.resolve();
+			expect(await watch.exit).toBe(0);
+			expect(watch.exits).toEqual([0]);
+		});
+
+		test('a shutdown that does not finish exits non-zero at the coordinator deadline', async () => {
+			const lifecycle = new LifecycleCoordinator({ timeoutMs: 1 });
+
+			const logging = spyOn(console, 'error').mockImplementation(() => {});
+
+			try {
+				lifecycle.register('stuck', () => new Promise<void>(() => {}), 'drain');
+
+				const watch = supervised(lifecycle);
+
+				watch.orphan();
+				watch.poll();
+				expect(await watch.exit).toBe(1);
+			} finally {
+				logging.mockRestore();
+			}
+		});
+
+		test('rejects a supervisor process id that is not a positive integer', () => {
+			const lifecycle = new LifecycleCoordinator();
+
+			for (const supervisorPid of [0, -1, 1.5, Number.NaN]) {
+				expect(() =>
+					installGracefulShutdownSignals(['SIGUSR2'], lifecycle, { supervisorPid }),
+				).toThrow('Supervisor process id must be a positive integer.');
+			}
+
+			expect(process.listenerCount('SIGUSR2')).toBe(0);
+		});
+	});
+
 	test('the longest native timer schedules only the remaining margin on expiry', async () => {
 		const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: 2_147_483_647 });
 

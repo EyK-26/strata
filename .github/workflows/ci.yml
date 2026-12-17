@@ -268,6 +268,51 @@ jobs:
             scripts/with-host-env.sh bun run test:e2e --phase="$E2E_PHASE"
           fi
 
+  redis-minimum:
+    name: Redis 7.0 minimum
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: '.bun-version'
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile
+          bun dedupe
+          git diff --exit-code -- bun.lock
+
+      - name: Download this run's package builds
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: package-builds
+          path: .ci-build
+
+      - name: Restore package builds
+        run: tar -xzf .ci-build/packages.tgz
+
+      - name: Start services with the minimum supported Redis
+        run: docker compose --profile redis-minimum up -d postgres redis-minimum --wait
+
+      - name: Confirm the Redis server is 7.0
+        run: |
+          version="$(docker exec strata-redis-minimum sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO server' | tr -d '\r' | sed -n 's/^redis_version://p')"
+          echo "Redis $version"
+          case "$version" in 7.0.*) ;; *) exit 1 ;; esac
+
+      - name: Prepare fixture database
+        run: scripts/with-host-env.sh sh -c 'STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed'
+
+      - name: Redis integration suites on Redis 7.0
+        run: scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run
+
   qualification:
     needs: [build]
     runs-on: ubuntu-latest
@@ -306,7 +351,7 @@ jobs:
   # Preserve the primary required-check context without running any suite twice.
   test:
     if: ${{ always() }}
-    needs: [docker-install, static, packages, coverage, e2e, qualification]
+    needs: [docker-install, static, packages, coverage, e2e, qualification, redis-minimum]
     runs-on: ubuntu-latest
     steps:
       - name: Require every quality gate

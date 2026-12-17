@@ -44,6 +44,65 @@ describe('ambient environment ratchet', () => {
 		).toBe(7);
 	});
 
+	test('counts the environment read through a copy of the process object', () => {
+		const reads = [
+			'const a = { ...process }.env;',
+			"const b = ({ ...process })['env'].B;",
+			'const c = Object.assign({}, process).env;',
+			'const d = Object.assign({}, globalThis.process, { argv: [] }).env;',
+			'const copy = { ...globalThis }; const e = copy.process.env;',
+			'const twice = { ...{ ...process } }; const f = twice.env;',
+			'const { env } = { ...process };',
+			"const g = Reflect.get({ ...process }, 'env');",
+			"const h = Object.getOwnPropertyDescriptor(Object.assign({}, process), 'env');",
+		];
+
+		for (const read of reads) {
+			expect(countAmbientEnvReads(read), read).toBe(1);
+		}
+
+		expect(countAmbientEnvReads(reads.join('\n'))).toBe(reads.length);
+
+		// The default export of the process module is the same object.
+		expect(
+			countAmbientEnvReads(
+				[
+					"import proc from 'node:process';",
+					'const a = ({ ...proc }).env;',
+					'const b = Object.assign({}, proc).env.B;',
+				].join('\n'),
+			),
+		).toBe(2);
+		expect(
+			countSources(
+				new Map([
+					['src/core/a.ts', "export { default as proc } from 'node:process';"],
+					['src/core/b.ts', "import { proc } from './a';\nconst b = { ...proc }.env;"],
+				]),
+			),
+		).toEqual([['src/core/b.ts', 1]]);
+	});
+
+	test('a copy whose later entry replaces env, or an env copied into a field, is not counted twice', () => {
+		expect(
+			countAmbientEnvReads(
+				[
+					'const a = { ...process, env: {} }.env;',
+					'const b = Object.assign({}, process, { env: {} }).env;',
+					'const c = { ...other }.env;',
+					'const d = Object.assign({}, other).env;',
+					'const e = { ...process }.argv;',
+					'const f = { ...Object }.env;',
+				].join('\n'),
+			),
+		).toBe(0);
+		// The read is process.env itself; the field holding it is not a second read.
+		expect(countAmbientEnvReads('const config = { env: process.env }; const a = config.env;')).toBe(
+			1,
+		);
+		expect(countAmbientEnvReads('const a = { ...process.env }.A;')).toBe(1);
+	});
+
 	test('finds helpers whose parameter defaults to process.env, declared either way', () => {
 		const helpers = ambientDefaultHelpers(
 			[
