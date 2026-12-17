@@ -5,7 +5,13 @@ import { controllerScaffold } from './makeController';
 import { factoryScaffold } from './makeFactory';
 import { renderTableMigration } from './renderTableMigration';
 import { scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile';
-import { scaffoldChoices, timestampForFilename, toKebabCase, toPascalCase } from './utils';
+import {
+	assertUnreservedTableName,
+	scaffoldChoices,
+	timestampForFilename,
+	toKebabCase,
+	toPascalCase,
+} from './utils';
 
 function modelIdentifier(value: string, option: string): string {
 	if (
@@ -127,6 +133,8 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 		options.get('table') ?? pluralize(parts.map(toKebabCase).join('_').replaceAll('-', '_')),
 		'--table',
 	);
+
+	assertUnreservedTableName(table, 'make:model');
 
 	const keyType = options.get('key-type') ?? 'number';
 

@@ -1,7 +1,7 @@
 import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
 async function makeJobCommand(...args: string[]): Promise<void> {
@@ -57,7 +57,7 @@ export type { ${payloadType} };
 
 	await writeScaffoldFile(relative(process.cwd(), jobPath).split(sep), content, 'Job');
 
-	console.log(`Created job in: ${jobPath}`);
+	console.log(`Created job in: ${appRelativePath(jobPath)}`);
 	console.log(
 		`Dispatch it via queue.dispatch(new ${jobClass}(), payload) from your controller or listener.`,
 	);

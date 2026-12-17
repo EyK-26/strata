@@ -1,6 +1,7 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
 import { renderTableMigration } from './renderTableMigration';
+import { RLS_MODULE_TABLE_PREFIX } from './utils';
 
 interface RlsModuleNames {
 	moduleSlug: string;
@@ -12,7 +13,7 @@ function renderRlsModuleScaffold(
 	{ moduleSlug, moduleName, moduleIdentifier }: RlsModuleNames,
 	migrationName: string,
 ) {
-	const table = `module_${moduleSlug.replaceAll('-', '_')}`;
+	const table = `${RLS_MODULE_TABLE_PREFIX}${moduleSlug.replaceAll('-', '_')}`;
 
 	const index = `${table}_tenant_id_id_idx`;
 

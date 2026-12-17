@@ -1,6 +1,11 @@
 import type { StrataCommandLoader, StrataCommandMap } from '../types';
 
-import { scaffoldArguments, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
+import {
+	appRelativePath,
+	scaffoldArguments,
+	scaffoldNameParts,
+	writeScaffoldFile,
+} from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
 function template(
@@ -210,7 +215,7 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 
 			const target = await writeScaffoldFile(segments, content, label);
 
-			console.log(`Created ${label} in: ${target}`);
+			console.log(`Created ${label} in: ${appRelativePath(target)}`);
 		};
 }
 

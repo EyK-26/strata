@@ -154,9 +154,10 @@ run `bun strata help` for the command list and `bun strata <command> --help`
 for the usage that command supports.
 
 For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
-an API module and a migration for a new `module_task` table. The reserved singular
-`module_` prefix gives each module RLS table a stable, distinct name; ordinary and
-starter tables use plural snake case. Review the migration,
+an API module and a migration for a new `module_task` table. The singular `module_`
+prefix is reserved for module RLS tables: the other generators refuse a table name
+that starts with it, so ordinary and starter tables, which use plural snake case,
+cannot collide with a module table. Review the migration,
 add the generated model to `src/models/register.ts`, and run your normal migration
 command. Use your migration credentials for schema changes and the restricted
 runtime role for HTTP. The migration creates the table and its RLS policy together

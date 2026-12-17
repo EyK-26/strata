@@ -2,7 +2,12 @@ import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { migrationDirectory, timestampForFilename, toKebabCase } from './utils';
+import {
+	assertUnreservedTableName,
+	migrationDirectory,
+	timestampForFilename,
+	toKebabCase,
+} from './utils';
 
 async function makeMigrationCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:migration', args);
@@ -17,6 +22,12 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 
 	if (!normalizedName) {
 		throw new Error('make:migration requires a valid migration name.');
+	}
+
+	const createdTable = /^create_(.+)$/.exec(normalizedName)?.[1];
+
+	if (createdTable !== undefined) {
+		assertUnreservedTableName(createdTable, 'make:migration');
 	}
 
 	const fileBaseName = `${timestampForFilename()}_${normalizedName}`;
@@ -58,8 +69,10 @@ export default defineMigration({
 });
 `;
 
-	await writeScaffoldFile(relative(process.cwd(), filePath).split(sep), content, 'Migration');
-	console.log(`Created migration: ${filePath}`);
+	const segments = relative(process.cwd(), filePath).split(sep);
+
+	await writeScaffoldFile(segments, content, 'Migration');
+	console.log(`Created migration: ${segments.join('/')}`);
 }
 
 export { makeMigrationCommand };

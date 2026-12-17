@@ -73,9 +73,10 @@ table as `make:model BlogPost`. Collection routes and abilities use `blog-posts`
 Run `bun strata make:migration create_blog_posts`, then edit the migration stub
 to create the table with an `id` primary key and a `name` column. Define the reverse
 operation before running `bun strata migrate`. In an RLS app, `make:module BlogPost --rls`
-generates its own migration for `module_blog_post`. The singular, reserved `module_`
-prefix keeps these per-module RLS tables uniquely named and separate from the plural
-snake-case tables generated for ordinary models, including starter tables.
+generates its own migration for `module_blog_post`. The singular `module_` prefix is
+reserved for these per-module RLS tables: `make:model` (derived names and `--table`),
+`make:module` without `--rls` and `make:migration create_module_…` refuse a table that
+starts with `module_`, so no other generator can produce a colliding table.
 
 ## Enable module access
 

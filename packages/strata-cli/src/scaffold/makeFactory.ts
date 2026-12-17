@@ -1,6 +1,6 @@
 import { dirname, join, relative, sep } from 'node:path';
 
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
 
 async function makeFactoryCommand(...args: string[]): Promise<void> {
@@ -60,7 +60,7 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const path = await writeScaffoldFile(segments, content, label);
 
-	console.log(`Created factory: ${path}`);
+	console.log(`Created factory: ${appRelativePath(path)}`);
 }
 
 function factorySegments(classParts: string[]) {
