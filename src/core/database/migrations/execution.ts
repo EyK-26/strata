@@ -108,12 +108,60 @@ async function executeMigration<T>(
 
 		return result;
 	} catch (cause) {
-		// SQL text, parameters and row details stay in the original cause, outside the message.
-		const advice =
-			cause instanceof MigrationRollbackError ? ` ${cause.message}` : postgresFailureReason(cause);
-
-		throw new Error(`Migration ${name} failed during ${direction}.${advice}`, { cause });
+		throw migrationFailure(name, direction, cause);
 	}
 }
 
-export { executeMigration, withMigrationTransaction };
+function migrationFailure(
+	name: string,
+	direction: 'up' | 'down',
+	cause: unknown,
+	note = '',
+): Error {
+	// SQL text, parameters and row details stay in the original cause, outside the message.
+	const advice =
+		cause instanceof MigrationRollbackError ? ` ${cause.message}` : postgresFailureReason(cause);
+
+	return new Error(`Migration ${name} failed during ${direction}.${advice}${note}`, { cause });
+}
+
+/**
+ * Transactional migrations run in one transaction: every step commits, or none does. A
+ * rollback guard that refuses late in a batch then leaves the earlier steps in place.
+ */
+async function executeMigrationBatch<T>(
+	db: MigrationDatabase,
+	migrations: readonly Migration[],
+	direction: 'up' | 'down',
+	work: (selected: MigrationDatabase, migration: Migration) => Promise<T>,
+): Promise<T[]> {
+	if (migrations.some((migration) => migration.transactional === false)) {
+		throw new TypeError('A migration batch runs only transactional migrations.');
+	}
+
+	let current = migrations[0];
+
+	try {
+		return await withMigrationTransaction(db, async (selected) => {
+			const results: T[] = [];
+
+			for (const migration of migrations) {
+				current = migration;
+				results.push(await work(selected, migration));
+			}
+
+			return results;
+		});
+	} catch (cause) {
+		throw migrationFailure(
+			current?.name ?? 'batch',
+			direction,
+			cause,
+			migrations.length > 1
+				? ` None of the ${migrations.length} migrations in this transaction was ${direction === 'down' ? 'rolled back' : 'applied'}.`
+				: '',
+		);
+	}
+}
+
+export { executeMigration, executeMigrationBatch, withMigrationTransaction };

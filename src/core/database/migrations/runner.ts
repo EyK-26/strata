@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { isProductionEnv } from '../../runtime/appEnv.ts';
 import { dialectFor } from '../sqlDialects.ts';
 
-import { executeMigration, withMigrationTransaction } from './execution.ts';
+import { executeMigration, executeMigrationBatch, withMigrationTransaction } from './execution.ts';
 import type { Migration, MigrationDatabase, MigrationStatus } from './types.ts';
 
 type AppliedMigrationRow = {
@@ -274,43 +274,67 @@ async function rollbackSelected(
 ): Promise<number> {
 	const expected = new Map(applied.map((row) => [row.name, Number(row.batch)]));
 
-	let count = 0;
-
-	for (const migration of [...migrations].reverse()) {
+	const rollBack = async (selected: MigrationDatabase, migration: Migration): Promise<boolean> => {
 		const name = migration.name;
 
-		if (!selectedNames.has(name)) {
+		const current = await readAppliedMigrations(selected);
+
+		assertUnchangedHistory(current, expected);
+
+		if (!current.some((row) => row.name === name)) {
+			return false;
+		}
+
+		options.onMigration?.(name);
+
+		if (options.destructive) {
+			await migration.down(selected, { operation: 'fresh' });
+		} else {
+			await migration.down(selected);
+		}
+
+		await selected.unsafe(`DELETE FROM ${MIGRATIONS_TABLE} WHERE name = $1`, [name]);
+
+		return true;
+	};
+
+	// Consecutive transactional downs share one transaction, so a rollback guard that refuses
+	// late in the batch undoes nothing. A nontransactional migration runs on its own.
+	const segments: Migration[][] = [];
+
+	for (const migration of [...migrations].reverse()) {
+		if (!selectedNames.has(migration.name)) {
 			continue;
 		}
 
-		const removed = await executeMigration(db, migration, 'down', async (selected) => {
-			const current = await readAppliedMigrations(selected);
+		const last = segments.at(-1);
 
-			assertUnchangedHistory(current, expected);
-
-			if (!current.some((row) => row.name === name)) {
-				return false;
-			}
-
-			options.onMigration?.(name);
-
-			if (options.destructive) {
-				await migration.down(selected, { operation: 'fresh' });
-			} else {
-				await migration.down(selected);
-			}
-
-			await selected.unsafe(`DELETE FROM ${MIGRATIONS_TABLE} WHERE name = $1`, [name]);
-
-			return true;
-		});
-
-		expected.delete(name);
-
-		if (removed) {
-			count++;
-			options.onRolledBack?.(name);
+		if (last && migration.transactional !== false && last[0]?.transactional !== false) {
+			last.push(migration);
+		} else {
+			segments.push([migration]);
 		}
+	}
+
+	let count = 0;
+
+	for (const segment of segments) {
+		const [first] = segment;
+
+		const removed =
+			first?.transactional === false
+				? [await executeMigration(db, first, 'down', (selected) => rollBack(selected, first))]
+				: await executeMigrationBatch(db, segment, 'down', rollBack);
+
+		// History is re-read inside the next segment's transaction; this one has committed.
+		segment.forEach((migration, index) => {
+			expected.delete(migration.name);
+
+			if (removed[index]) {
+				count++;
+				options.onRolledBack?.(migration.name);
+			}
+		});
 	}
 
 	return count;

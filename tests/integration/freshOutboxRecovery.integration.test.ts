@@ -83,7 +83,7 @@ for (const driver of ['pgsql'] as const) {
 	);
 
 	test.skipIf(!enabled)(
-		`${driver}: failed fresh records completed downs so migrate restores missing schema before retry`,
+		`${driver}: a refused fresh reset undoes none of its downs, so schema and history stay whole`,
 		async () => {
 			await fixture(driver, async (db) => {
 				let refused = true;
@@ -118,18 +118,18 @@ for (const driver of ['pgsql'] as const) {
 
 				await migrateDatabase(db, migrations);
 				await expect(freshDatabase(db, migrations, { destructive: true })).rejects.toMatchObject({
-					message: 'Migration refusal failed during down.',
+					message:
+						'Migration refusal failed during down. None of the 3 migrations in this transaction was rolled back.',
 					cause: { message: 'Injected refusal' },
 				});
+				// The completed down of "later" was undone together with the refusal.
 				expect(await db.unsafe('SELECT name FROM framework_migrations ORDER BY name')).toEqual([
+					{ name: 'later' },
 					{ name: 'outbox' },
 					{ name: 'refusal' },
 				]);
-				await expect(
-					(async () => await db.unsafe('SELECT id FROM later_fixture'))(),
-				).rejects.toThrow();
-				expect(await migrateDatabase(db, migrations)).toBe(1);
 				expect(await db.unsafe('SELECT id FROM later_fixture')).toEqual([]);
+				expect(await migrateDatabase(db, migrations)).toBe(0);
 				refused = false;
 				await freshDatabase(db, migrations, { destructive: true });
 				expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(3);

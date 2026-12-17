@@ -202,7 +202,7 @@ describe('migration runner', () => {
 		});
 	});
 
-	test('rollback reports a successful step after its transaction commits even if the next step fails', async () => {
+	test('rollback reports its steps only after their shared transaction commits', async () => {
 		await runWithSqlDialect('pgsql', async () => {
 			const { db, applied } = createMemoryDb();
 
@@ -210,10 +210,13 @@ describe('migration runner', () => {
 
 			let inTransaction = false;
 
+			let transactions = 0;
+
 			const transactional: MigrationDatabase = {
 				...db,
 				async begin(work) {
 					inTransaction = true;
+					transactions++;
 					try {
 						await db.begin(work);
 					} finally {
@@ -221,6 +224,31 @@ describe('migration runner', () => {
 					}
 				},
 			};
+
+			await migrateDatabase(db, migrations);
+			expect(
+				await rollbackDatabase(transactional, migrations, {
+					onRolledBack(name) {
+						expect(inTransaction).toBe(false);
+						expect(applied.some((row) => row.name === name)).toBe(false);
+						completed.push(name);
+					},
+				}),
+			).toBe(2);
+			expect(completed).toEqual(['0002_add_widget_color', '0001_create_widgets']);
+			// One transaction reads the plan; one runs both downs.
+			expect(transactions).toBe(2);
+			expect(applied).toEqual([]);
+		});
+	});
+
+	test('a down that fails late in the batch undoes the steps before it', async () => {
+		await runWithSqlDialect('pgsql', async () => {
+			const { db, applied } = createMemoryDb();
+
+			const completed: string[] = [];
+
+			const started: string[] = [];
 
 			const rollbackMigrations = migrations.map((migration, index) =>
 				index === 0
@@ -235,19 +263,21 @@ describe('migration runner', () => {
 
 			await migrateDatabase(db, rollbackMigrations);
 			await expect(
-				rollbackDatabase(transactional, rollbackMigrations, {
-					onRolledBack(name) {
-						expect(inTransaction).toBe(false);
-						expect(applied.some((row) => row.name === name)).toBe(false);
-						completed.push(name);
-					},
+				rollbackDatabase(db, rollbackMigrations, {
+					onMigration: (name) => started.push(name),
+					onRolledBack: (name) => completed.push(name),
 				}),
 			).rejects.toMatchObject({
-				message: 'Migration 0001_create_widgets failed during down.',
+				message:
+					'Migration 0001_create_widgets failed during down. None of the 2 migrations in this transaction was rolled back.',
 				cause: expect.objectContaining({ message: 'forced down failure' }),
 			});
-			expect(completed).toEqual(['0002_add_widget_color']);
-			expect(applied).toEqual([{ name: '0001_create_widgets', batch: 1 }]);
+			expect(started).toEqual(['0002_add_widget_color', '0001_create_widgets']);
+			expect(completed).toEqual([]);
+			expect(applied).toEqual([
+				{ name: '0001_create_widgets', batch: 1 },
+				{ name: '0002_add_widget_color', batch: 1 },
+			]);
 		});
 	});
 
@@ -470,7 +500,7 @@ describe('explicit fresh migration context', () => {
 });
 
 describe('fresh reset progress', () => {
-	test('a later down failure retains only unapplied rollback steps; migrate restores completed downs', async () => {
+	test('a later down failure undoes the completed downs, so nothing is left to migrate', async () => {
 		return runWithSqlDialect('pgsql', async () => {
 			for (const destructive of [false, true]) {
 				const { db, applied } = createMemoryDb();
@@ -494,9 +524,8 @@ describe('fresh reset progress', () => {
 				await expect(freshDatabase(db, definitions, { destructive })).rejects.toMatchObject({
 					cause: { message: 'Injected refusal' },
 				});
-				expect(applied.map((row) => row.name)).toEqual(['base']);
-				expect(await migrateDatabase(db, definitions)).toBe(1);
 				expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
+				expect(await migrateDatabase(db, definitions)).toBe(0);
 				blocked = false;
 				await freshDatabase(db, definitions, { destructive });
 				expect(applied.map((row) => row.name)).toEqual(['base', 'later']);

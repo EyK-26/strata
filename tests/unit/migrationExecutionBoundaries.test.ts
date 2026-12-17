@@ -210,3 +210,41 @@ test('a failed migration names the PostgreSQL SQLSTATE and server message, never
 	);
 	expect(await failure('private string')).toBe('Migration 001_long failed during up.');
 });
+
+test('a migration batch refuses a nontransactional migration before opening a transaction', async () => {
+	const { executeMigrationBatch } = await import('@getstrata/core/database/migrations/execution');
+
+	let began = 0;
+
+	const db: MigrationDatabase = {
+		async unsafe() {
+			return [];
+		},
+		async begin(work) {
+			began++;
+
+			return work(db);
+		},
+	};
+
+	await expect(
+		executeMigrationBatch(
+			db,
+			[
+				{ name: '001_a', async up() {}, async down() {} },
+				{ name: '002_b', transactional: false, async up() {}, async down() {} },
+			],
+			'down',
+			async () => true,
+		),
+	).rejects.toThrow('A migration batch runs only transactional migrations.');
+	expect(began).toBe(0);
+	expect(
+		await executeMigrationBatch(
+			db,
+			[{ name: '001_a', async up() {}, async down() {} }],
+			'up',
+			async (_, migration) => migration.name,
+		),
+	).toEqual(['001_a']);
+});

@@ -304,6 +304,12 @@ schema and history changes. Previous successful migrations stay applied.
 `transactional: false` for operations that PostgreSQL requires outside transactions.
 The setting applies to rollback too.
 
+`migrate:rollback` and `migrate:fresh` run the downs of consecutive transactional
+migrations in one transaction. A down that fails or refuses (a rollback guard such as
+the starter's account-state migration) therefore undoes every down before it, and the
+batch stays fully applied. A `transactional: false` migration commits on its own, so
+downs that ran before it stay rolled back.
+
 Schema details worth deciding before migration:
 
 - `uuid("id").primary()` uses the PostgreSQL UUID type;
