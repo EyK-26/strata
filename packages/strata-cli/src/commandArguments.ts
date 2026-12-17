@@ -72,6 +72,7 @@ const syntax: Record<string, CommandSyntax> = {
 	'queue:forget-quarantined': { usage: '<id>', maxPositionals: 1 },
 	'queue:flush-failed': { usage: '--force', flags: ['--force'], confirmDeletion: true },
 	'queue:flush-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
+	'queue:recover-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
 	'outbox:failed': { usage: '[limit]', maxPositionals: 1 },
 	'outbox:replay': {
 		usage: '[--] <event-id> <listener>',

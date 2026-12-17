@@ -46,6 +46,8 @@ const descriptions: Record<string, string> = {
 	'queue:quarantined': 'List quarantined queue messages',
 	'queue:forget-quarantined': 'Delete one quarantined message by id',
 	'queue:flush-quarantined': 'Delete quarantined messages; requires --force',
+	'queue:recover-quarantined':
+		'Record messages quarantined during a storage outage as failed jobs; requires --force',
 	'route:list': 'List registered HTTP routes',
 	'openapi:generate': 'Generate the OpenAPI contract',
 	'openapi:validate': 'Validate the OpenAPI contract',

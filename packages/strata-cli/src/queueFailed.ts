@@ -156,4 +156,5 @@ export {
 	queueFailedCommand,
 	queueFlushFailedCommand,
 	queueRetryCommand,
+	withQueueApplication,
 };

@@ -1,8 +1,10 @@
 import { RedisClient } from 'bun';
 
 import type { QueuePriority } from './job';
+import { admitQueueMessage } from './jobRunner';
+import type { QueueServices } from './queueServices';
 import { streamDeadLetterKey } from './redisQueue';
-import { defaultQueueKeys } from './redisQueueKeys';
+import { defaultQueueKeys, streamQueueKey } from './redisQueueKeys';
 import { parseStreamEntry } from './redisStreamsProtocol';
 
 /**
@@ -50,6 +52,16 @@ interface QuarantinedQueueMessage {
 	readonly payload: string;
 }
 
+/** What recovery needs from the application that owns the queue. */
+type QueueQuarantineRecoveryServices = Pick<QueueServices, 'admit' | 'recordFailure'>;
+
+interface QueueQuarantineRecovery {
+	/** Messages recorded as failed jobs and then deleted from quarantine. */
+	readonly recovered: number;
+	/** Messages left in quarantine because they failed a check, with the check that failed. */
+	readonly retained: readonly { readonly id: string; readonly reason: string }[];
+}
+
 interface QueueQuarantine {
 	/** The newest messages of each priority, at most `limit` per priority. */
 	list(limit?: number): Promise<QuarantinedQueueMessage[]>;
@@ -57,8 +69,23 @@ interface QueueQuarantine {
 	forget(id: string): Promise<boolean>;
 	/** Deletes every quarantined message and returns how many there were. */
 	flush(): Promise<number>;
+	/**
+	 * Records every `QUEUE_FAILURE_STORAGE_UNAVAILABLE` message as a failed job, then deletes it.
+	 * Each message must still be a queue envelope that the application admits. The record uses
+	 * the delivery key the worker used, so running recovery again, or after a write the worker
+	 * could not confirm, keeps one row. A storage failure stops recovery and keeps the rest.
+	 */
+	recoverStorageUnavailable(
+		services: QueueQuarantineRecoveryServices,
+	): Promise<QueueQuarantineRecovery>;
 	close(): void;
 }
+
+/** Stored as the failed job's exception: the worker's own error was never written anywhere. */
+const QUARANTINE_RECOVERY_EXCEPTION =
+	'Failure storage was unavailable through the Streams delivery limit; recovered from queue quarantine.';
+
+const RECOVERY_PAGE_SIZE = 100;
 
 interface RedisQueueQuarantineOptions {
 	readonly redisUrl: string;
@@ -97,7 +124,10 @@ end
 return total
 `;
 
-/** Reads and deletes the quarantine of the Redis queue workers; it never replays a message. */
+/**
+ * Reads and deletes the quarantine of the Redis queue workers. It never replays a message;
+ * recovery records storage-unavailable messages as failed jobs for `queue:retry`.
+ */
 function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): QueueQuarantine {
 	const { redisUrl, keys = defaultQueueKeys() } = options;
 
@@ -105,10 +135,14 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 		throw new TypeError('Queue quarantine requires a Redis URL.');
 	}
 
-	const byPriority: readonly { readonly priority: QueuePriority; readonly key: string }[] = [
-		{ priority: 'high', key: streamDeadLetterKey(keys[0]) },
-		{ priority: 'default', key: streamDeadLetterKey(keys[1]) },
-		{ priority: 'low', key: streamDeadLetterKey(keys[2]) },
+	const byPriority: readonly {
+		readonly priority: QueuePriority;
+		readonly key: string;
+		readonly queueKey: string;
+	}[] = [
+		{ priority: 'high', key: streamDeadLetterKey(keys[0]), queueKey: keys[0] },
+		{ priority: 'default', key: streamDeadLetterKey(keys[1]), queueKey: keys[1] },
+		{ priority: 'low', key: streamDeadLetterKey(keys[2]), queueKey: keys[2] },
 	];
 
 	const client = new RedisClient(redisUrl);
@@ -171,16 +205,128 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 			);
 		},
 
+		async recoverStorageUnavailable(services: QueueQuarantineRecoveryServices) {
+			let recovered = 0;
+
+			const retained: { id: string; reason: string }[] = [];
+
+			for (const { priority, key, queueKey } of byPriority) {
+				let start = '-';
+
+				for (;;) {
+					const page: unknown = await client.send('XRANGE', [
+						key,
+						start,
+						'+',
+						'COUNT',
+						String(RECOVERY_PAGE_SIZE),
+					]);
+
+					const entries = Array.isArray(page) ? page : [];
+
+					for (const value of entries) {
+						const entry = parseStreamEntry(value);
+
+						start = `(${entry.id}`;
+
+						if (entry.field('reason') !== 'QUEUE_FAILURE_STORAGE_UNAVAILABLE') {
+							continue;
+						}
+
+						const id = `${priority}:${entry.id}`;
+
+						const failure = recoveryInput(queueKey, entry, services);
+
+						if ('retain' in failure) {
+							retained.push({ id, reason: failure.retain });
+							continue;
+						}
+
+						await services.recordFailure(failure.record);
+
+						if (Number(await client.send('XDEL', [key, entry.id])) === 1) {
+							recovered++;
+						}
+					}
+
+					if (entries.length < RECOVERY_PAGE_SIZE) {
+						break;
+					}
+				}
+			}
+
+			return { recovered, retained };
+		},
+
 		close() {
 			client.close();
 		},
 	});
 }
 
+/**
+ * The failed-job record for a quarantined message, or why it stays quarantined. The job id
+ * and delivery key are derived as the worker derived them from the same source entry.
+ */
+function recoveryInput(
+	queueKey: string,
+	entry: ReturnType<typeof parseStreamEntry>,
+	services: QueueQuarantineRecoveryServices,
+):
+	{ readonly record: Parameters<QueueServices['recordFailure']>[0] } | { readonly retain: string } {
+	const sourceId = entry.field('sourceId');
+
+	if (sourceId === undefined || !/^\d+-\d+$/.test(sourceId)) {
+		return { retain: 'source entry id missing or invalid' };
+	}
+
+	const admission = admitQueueMessage(entry.field('payload') ?? '');
+
+	if ('quarantine' in admission) {
+		return { retain: admission.quarantine };
+	}
+
+	const { envelope } = admission;
+
+	const jobId = envelope.jobId ?? `${streamQueueKey(queueKey)}/${sourceId}`;
+
+	let verified: ReturnType<QueueQuarantineRecoveryServices['admit']>;
+
+	try {
+		verified = services.admit(envelope, {
+			jobId,
+			signal: new AbortController().signal,
+			deadlineAtMs: envelope.deadlineAtMs,
+			attempt: (envelope.attempts ?? 0) + 1,
+		});
+	} catch {
+		return { retain: 'admission check failed' };
+	}
+
+	if ('quarantine' in verified) {
+		return { retain: verified.quarantine };
+	}
+
+	return {
+		record: {
+			jobName: envelope.name,
+			jobId,
+			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
+			deliveryKey: new Bun.CryptoHasher('sha256')
+				.update(JSON.stringify([streamQueueKey(queueKey), sourceId, jobId]))
+				.digest('hex'),
+			payload: envelope.payload,
+			exception: QUARANTINE_RECOVERY_EXCEPTION,
+		},
+	};
+}
+
 export type {
 	QuarantinedQueueMessage,
 	QueueQuarantine,
 	QueueQuarantineReason,
+	QueueQuarantineRecovery,
+	QueueQuarantineRecoveryServices,
 	QueueReservationAction,
 	RedisQueueQuarantineOptions,
 };

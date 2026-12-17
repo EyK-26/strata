@@ -442,6 +442,61 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					expect(await services.listRecent()).toHaveLength(1);
 					expect(await entries(client, key)).toEqual([]);
 					expect(await quarantine.list()).toHaveLength(1);
+
+					// Storage is back. A recovery stopped after its write keeps the entry, and the
+					// next one reuses the same row, so the bounded job is recorded exactly once.
+					await expect(
+						quarantine.recoverStorageUnavailable({
+							admit: services.admit,
+							recordFailure: async (input) => {
+								await services.recordFailure(input);
+								throw new Error('stopped before deletion');
+							},
+						}),
+					).rejects.toThrow('stopped before deletion');
+					expect(await quarantine.list()).toHaveLength(1);
+					expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+						recovered: 1,
+						retained: [],
+					});
+					expect(await quarantine.list()).toEqual([]);
+					expect(await quarantine.recoverStorageUnavailable(services)).toEqual({
+						recovered: 0,
+						retained: [],
+					});
+
+					const stored = JSON.parse(required(original[1][1])) as { jobId?: string };
+
+					const jobId = stored.jobId ?? `${streamQueueKey(key)}/${original[0]}`;
+
+					const records = await services.listRecent();
+
+					expect(records).toHaveLength(2);
+					const recovered = required(records.find((record) => record.job_id === jobId));
+
+					expect(recovered).toMatchObject({
+						job_name: name,
+						payload: {},
+						exception:
+							'Failure storage was unavailable through the Streams delivery limit; recovered from queue quarantine.',
+					});
+
+					// queue:retry admits the recovered record and replays it with its identity.
+					await services.retry(recovered.id, async (record) => {
+						await queue.replay(job, record.payload, required(record.job_id ?? undefined));
+					});
+					expect(await services.listRecent()).toHaveLength(1);
+					const replayedEntries = await entries(client, key);
+
+					expect(replayedEntries).toHaveLength(1);
+					const [replayed] = replayedEntries;
+
+					expect(JSON.parse(required(required(replayed)[1][1]))).toEqual({
+						name,
+						payload: {},
+						attempts: 0,
+						jobId,
+					});
 				} finally {
 					quarantine.close();
 					queue.close();

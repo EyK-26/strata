@@ -47,7 +47,7 @@ A bounded `XAUTOCLAIM COUNT 1` scan retains its cursor across polls and recovers
 
 Streams workers renew ownership immediately before recording a terminal failure, including cancellation and deadline expiry. PostgreSQL enforces a unique `failed_job.delivery_key` derived from the stream, entry ID and logical job ID. If ownership changes during the SQL write, both writers converge on the first retained row. Replay creates a new entry, so it can fail independently even with the same logical job ID. This safeguard does not deduplicate handler side effects or survive deletion of the recovery row.
 
-Successful handling or a persisted terminal `failed_job` record permits `XACK` and `XDEL` in the same Lua operation. If SQL cannot record a terminal outcome, the entry stays pending until its fifth delivery. If that delivery also fails to record the outcome, the worker moves it to `:stream:invalid` while it still owns the lease. Redis counts deliveries per physical entry, including reclaims across worker restarts. Heartbeats preserve the count, and a scheduled retry starts a new entry. A bad quarantine destination retains the source. Monitor and review the quarantine and avoid trimming live stream entries. Acknowledged entries are deleted. Additional consumer groups are unsupported.
+Successful handling or a persisted terminal `failed_job` record permits `XACK` and `XDEL` in the same Lua operation. If SQL cannot record a terminal outcome, the entry stays pending until its fifth delivery. If that delivery also fails to record the outcome, the worker moves it to `:stream:invalid` while it still owns the lease. A failed handler can therefore run up to five times during the outage; see [recovering after a failure-storage outage](#recovering-after-a-failure-storage-outage). Redis counts deliveries per physical entry, including reclaims across worker restarts. Heartbeats preserve the count, and a scheduled retry starts a new entry. A bad quarantine destination retains the source. Monitor and review the quarantine and avoid trimming live stream entries. Acknowledged entries are deleted. Additional consumer groups are unsupported.
 
 Delivery is **at least once**. A process can complete an external effect and die before acknowledgement; handlers must make business effects idempotent. An optional second handler argument exposes the transport identity and cooperative ownership-loss signal:
 
@@ -143,18 +143,37 @@ The Streams worker can quarantine an entry or record a failed job, depending on 
 | Verified job this worker does not know                                                                | Failed job under its own name, `Unknown job "<name>".`       |
 | Tenant that cannot be resolved                                                                        | Failed job, after retries when the lookup failed temporarily |
 
-Quarantine holds raw entries for review and deletion. The recovery CLI cannot replay these entries. A job this worker does not know is valid work for a
+Quarantine holds raw entries for review and deletion; it never replays them. A job this worker does not know is valid work for a
 release that knows it: deploy that release, then run `queue:retry <id>`.
 
 - `bun strata queue:quarantined [limit]` lists the newest messages of each priority (50 by
   default, at most 1000) with an id, the reason, the time and a preview.
 - `bun strata queue:forget-quarantined <id>` deletes one message.
 - `bun strata queue:flush-quarantined --force` deletes every quarantined message and prints the count.
+- `bun strata queue:recover-quarantined --force` records each `QUEUE_FAILURE_STORAGE_UNAVAILABLE`
+  message as a failed job, then deletes it from quarantine.
 
 The commands use `REDIS_URL`. Applications can call
 `createRedisQueueQuarantine({ redisUrl, keys })`. Each `<queue>:stream:invalid` entry
 contains `sourceId`, `payload` and `reason`. Monitor the `quarantined` state in
 [queue metrics](RUNTIME-METRICS.md).
+
+### Recovering after a failure-storage outage
+
+While SQL cannot store a terminal failure, the worker leaves the entry pending, so the
+handler can run again on each delivery, up to five deliveries, before the entry is
+quarantined with `QUEUE_FAILURE_STORAGE_UNAVAILABLE`. Handlers must tolerate those extra
+runs. Once failure storage is back, run `bun strata queue:recover-quarantined --force`.
+It boots the application and, for each of those messages, checks that the payload is still a
+queue envelope and that the application admits its identity handoff, records a failed job
+with the exception `Failure storage was unavailable through the Streams delivery limit;
+recovered from queue quarantine.`, and only then deletes the message. The worker's own
+error is not kept. The failed job takes the job id the worker used and the worker's delivery
+key for the source entry, so running the command again, including after it stopped between
+the write and the deletion, keeps one row. A storage failure stops the command and leaves
+the remaining messages in quarantine. A message that fails a check stays quarantined, and
+the command prints its id and the check. Run `queue:retry <id>` for each recorded job to
+run it again.
 
 ## Failed-job identity and replay
 

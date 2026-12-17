@@ -49,7 +49,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 
 	const outboxFailed = createOutboxFailedCommands(boot);
 
-	const quarantine = () => createQueueQuarantineCommands(process.env);
+	const quarantine = () => createQueueQuarantineCommands(process.env, boot);
 
 	const commands: StrataCommandMap = {
 		'queue:work': async () => () =>
@@ -71,6 +71,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 		'queue:quarantined': async () => quarantine().queueQuarantinedCommand,
 		'queue:forget-quarantined': async () => quarantine().queueForgetQuarantinedCommand,
 		'queue:flush-quarantined': async () => quarantine().queueFlushQuarantinedCommand,
+		'queue:recover-quarantined': async () => quarantine().queueRecoverQuarantinedCommand,
 	};
 
 	for (const [name, factory] of Object.entries({

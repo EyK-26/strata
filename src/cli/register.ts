@@ -29,6 +29,8 @@ const commands: StrataCommandMap = {
 		(await import('./commands/queueQuarantine.ts')).queueForgetQuarantinedCommand,
 	'queue:flush-quarantined': async () =>
 		(await import('./commands/queueQuarantine.ts')).queueFlushQuarantinedCommand,
+	'queue:recover-quarantined': async () =>
+		(await import('./commands/queueQuarantine.ts')).queueRecoverQuarantinedCommand,
 	'route:list': async () => (await import('./commands/routeList.ts')).routeListCommand,
 	'openapi:generate': async () =>
 		(await import('./commands/openapiGenerate.ts')).openapiGenerateCommand,
