@@ -1,8 +1,9 @@
 import { createQueueFailedCommands } from '@getstrata/cli/queueFailed';
+import { environmentQuarantineOpener } from '@getstrata/cli/queueQuarantine';
 
 import { bootQueueApplication } from './queueApplication';
 
 const { queueFailedCommand, queueFlushFailedCommand, queueRetryCommand } =
-	createQueueFailedCommands(bootQueueApplication);
+	createQueueFailedCommands(bootQueueApplication, environmentQuarantineOpener(process.env));
 
 export { queueFailedCommand, queueFlushFailedCommand, queueRetryCommand };

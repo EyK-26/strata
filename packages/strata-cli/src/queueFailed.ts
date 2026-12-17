@@ -3,6 +3,8 @@ import type { Queue } from '@getstrata/core/queue';
 import type { QueueInvocation, QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { assertFailedJobId } from '@getstrata/core/queue/failedJobService';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
+import type { FailedJobRecord } from '@getstrata/core/queue/types';
 
 import type { StrataCommand } from './types.ts';
 
@@ -19,6 +21,9 @@ interface QueueCommandApplication {
 }
 
 type QueueFailedBoot = () => QueueCommandApplication | Promise<QueueCommandApplication>;
+
+/** Opens the Redis queue quarantine that `queue:recover-quarantined` reads. */
+type QueueRetryQuarantine = () => QueueQuarantine;
 
 async function withQueueApplication<T>(
 	boot: QueueFailedBoot,
@@ -70,7 +75,49 @@ async function queueFailedCommand(boot: QueueFailedBoot): Promise<void> {
 	});
 }
 
-async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot): Promise<void> {
+/**
+ * Refuses a failed job that a storage-unavailable quarantine entry would record again. Recovery
+ * records the row before it deletes the entry; replaying the row in between would let the next
+ * recovery record, and run, the job a second time. Only Streams deliveries carry a delivery key.
+ */
+async function assertNotQuarantined(
+	failedJob: FailedJobRecord,
+	quarantine: QueueRetryQuarantine | undefined,
+): Promise<void> {
+	const deliveryKey = failedJob.delivery_key;
+
+	if (deliveryKey === null || deliveryKey === undefined) {
+		return;
+	}
+
+	if (!quarantine) {
+		throw new Error(
+			`Failed job #${failedJob.id} came from a Redis Streams delivery; queue:retry needs the queue quarantine to check it before replaying.`,
+		);
+	}
+
+	const opened = quarantine();
+
+	let holder: string | null;
+
+	try {
+		holder = await opened.holding(deliveryKey);
+	} finally {
+		opened.close();
+	}
+
+	if (holder !== null) {
+		throw new Error(
+			`Failed job #${failedJob.id} is still held in queue quarantine as ${holder}. Run queue:recover-quarantined --force to finish its recovery, then retry it.`,
+		);
+	}
+}
+
+async function queueRetryCommand(
+	id: string | undefined,
+	boot: QueueFailedBoot,
+	quarantine?: QueueRetryQuarantine,
+): Promise<void> {
 	try {
 		assertFailedJobId(id);
 	} catch {
@@ -85,6 +132,8 @@ async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot):
 			let retained = false;
 
 			await queueServices.retry(jobId, async (failedJob) => {
+				await assertNotQuarantined(failedJob, quarantine);
+
 				const job = registry.create(failedJob.job_name);
 
 				if (!job) {
@@ -138,19 +187,22 @@ async function queueFlushFailedCommand(boot: QueueFailedBoot, ...args: string[])
 	});
 }
 
-function createQueueFailedCommands(boot: QueueFailedBoot): {
+function createQueueFailedCommands(
+	boot: QueueFailedBoot,
+	quarantine: QueueRetryQuarantine,
+): {
 	queueFailedCommand: StrataCommand;
 	queueRetryCommand: StrataCommand;
 	queueFlushFailedCommand: StrataCommand;
 } {
 	return {
 		queueFailedCommand: () => queueFailedCommand(boot),
-		queueRetryCommand: (id?: string) => queueRetryCommand(id, boot),
+		queueRetryCommand: (id?: string) => queueRetryCommand(id, boot, quarantine),
 		queueFlushFailedCommand: (...args) => queueFlushFailedCommand(boot, ...args),
 	};
 }
 
-export type { QueueCommandApplication, QueueFailedBoot };
+export type { QueueCommandApplication, QueueFailedBoot, QueueRetryQuarantine };
 export {
 	createQueueFailedCommands,
 	queueFailedCommand,

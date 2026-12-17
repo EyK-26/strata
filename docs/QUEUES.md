@@ -175,6 +175,14 @@ the remaining messages in quarantine. A message that fails a check stays quarant
 the command prints its id and the check. Run `queue:retry <id>` for each recorded job to
 run it again.
 
+`queue:retry` refuses a failed job from a Streams delivery while a
+`QUEUE_FAILURE_STORAGE_UNAVAILABLE` message that would record the same delivery key is still
+in quarantine, and names that message. This happens when recovery stopped between its write
+and the deletion, or when the worker's own write succeeded without confirmation. Replaying
+the row then would let the next recovery record, and run, the job a second time. Finish
+recovery with `queue:recover-quarantined --force`, then retry. The check reads the quarantine
+through `REDIS_URL`; rows without a delivery key, such as inline failures, need no check.
+
 ## Failed-job identity and replay
 
 Deploy the `failed_job` schema before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The generated `0009_failed_job_storage` migration ensures the unique delivery key and the `failed_at` listing index. Framework schema changes are shipped as new versioned starter migrations. Add the corresponding migration to an existing app’s migration directory and apply it with `bun strata migrate` before starting the updated workers. Rollback of `0009` preserves recovery identities.
