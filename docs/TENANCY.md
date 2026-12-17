@@ -217,6 +217,26 @@ establishes the tenant database scope and the tenant context together, so cache 
 writes inside it use that tenant's partition. Without it, they use the application-wide
 cache.
 
+A command or job whose envelope has a system actor and no tenant
+(`{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } }`, or
+`kind: 'job'` in a scheduled task) may enter any tenant, one after another:
+
+```typescript
+await app.invoke(
+	{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } },
+	async ({ database, policy }) => {
+		for (const tenant of tenants) {
+			await runWithTenantDatabase(database, policy, tenant, (tx) => buildReport(tx));
+		}
+	},
+);
+```
+
+Each scope is its own transaction. Entering a different tenant inside another tenant's
+transaction is refused. An envelope that names a tenant, a request, and an execution
+without a system actor can enter only the envelope's tenant (`Established tenant identity
+mismatch.`).
+
 To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
 or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
 every key and tag your application uses is already tenant-qualified or genuinely
