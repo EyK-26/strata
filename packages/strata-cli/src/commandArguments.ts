@@ -1,43 +1,9 @@
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import { commandDescription } from './commands/help.ts';
+import type { CommandContract, CommandContracts } from './types.ts';
 
-interface CommandSyntax {
-	usage?: string;
-	flags?: readonly string[];
-	/** Options that take a separate argument, optionally also accepting =value. */
-	values?: readonly string[];
-	inline?: readonly string[];
-	maxPositionals?: number;
-	confirmDeletion?: boolean;
-	/** Outside local, development and test environments the command runs only with --force. */
-	confirmOutsideLocal?: boolean;
-	literalPositionals?: boolean;
-}
-
-const newValues = ['--frontend', '--tenancy', '--cache', '--queue', '--mail', '--docker-services'];
-
-const newInPlaceValues = ['--template', '--env'];
-
-const newFlags = [
-	'-y',
-	'--yes',
-	'--no-interactive',
-	'--docker',
-	'--no-docker',
-	'--extras',
-	'--corporate',
-	'--passkeys',
-	'--registration',
-	'--no-registration',
-	'--api-tokens',
-	'--mfa',
-	'--email-verification',
-	...['scim', 'metrics', 'oauth-github', 'oidc', 'saml', 'billing', 'webhooks'].flatMap((name) => [
-		`--${name}`,
-		`--no-${name}`,
-	]),
-];
+type CommandSyntax = Omit<CommandContract, 'description'>;
 
 const scaffoldName: CommandSyntax = { usage: '<Name>', maxPositionals: 1 };
 
@@ -49,21 +15,12 @@ const rollback: CommandSyntax = {
 };
 
 const syntax: Record<string, CommandSyntax> = {
-	new: {
-		usage:
-			'[app-name] [options]\nIn-place options: --frontend api|react, --template api|react, --env <file>.\nRun bunx create-strata --help to see project options.',
-		flags: [...newFlags, '--no-mfa', '--no-email-verification'],
-		values: [...newValues, ...newInPlaceValues, '--database', '--auth'],
-		inline: [...newValues, ...newInPlaceValues, '--database', '--auth'],
-		maxPositionals: 1,
-	},
 	dev: { usage: '[--migrate]', flags: ['--migrate'] },
 	start: { usage: '[--migrate]', flags: ['--migrate'] },
 	run: { usage: '<file> [script arguments]', maxPositionals: 1 },
 	migrate: { usage: '[--seed]', flags: ['--seed'] },
 	'migrate:fresh': { usage: '[--seed]', flags: ['--seed'] },
 	'migrate:rollback': rollback,
-	rollback,
 	'make:model': {
 		...scaffoldName,
 		usage:
@@ -100,7 +57,11 @@ const syntax: Record<string, CommandSyntax> = {
 	},
 };
 
-function commandSyntax(command: string): CommandSyntax | undefined {
+function commandSyntax(command: string, contracts?: CommandContracts): CommandSyntax | undefined {
+	if (contracts && Object.hasOwn(contracts, command)) {
+		return contracts[command];
+	}
+
 	if (Object.hasOwn(syntax, command)) {
 		return syntax[command];
 	}
@@ -112,16 +73,16 @@ function commandSyntax(command: string): CommandSyntax | undefined {
 	return undefined;
 }
 
-function printCommandHelp(command: string): void {
-	const usage = commandSyntax(command)?.usage;
+function printCommandHelp(command: string, contracts?: CommandContracts): void {
+	const usage = commandSyntax(command, contracts)?.usage;
 
 	console.log(
-		`Usage: bun strata ${command}${usage ? ` ${usage}` : ''}\n${commandDescription(command) ?? 'Application-defined command'}`,
+		`Usage: bun strata ${command}${usage ? ` ${usage}` : ''}\n${commandDescription(command, contracts) ?? 'Application-defined command'}`,
 	);
 }
 
-function parseCommandArguments(command: string, raw: string[]) {
-	const syntax = commandSyntax(command);
+function parseCommandArguments(command: string, raw: string[], contracts?: CommandContracts) {
+	const syntax = commandSyntax(command, contracts);
 
 	const separator = syntax?.literalPositionals ? raw.indexOf('--') : -1;
 
@@ -170,8 +131,9 @@ function validateCommandArguments(
 	args: string[],
 	literalPositionals: number,
 	environment: EnvRecord,
+	contracts?: CommandContracts,
 ): void {
-	const contract = commandSyntax(command);
+	const contract = commandSyntax(command, contracts);
 
 	if (!contract) {
 		// Application-defined commands retain their existing argument contract.

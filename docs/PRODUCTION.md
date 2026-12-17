@@ -5,10 +5,11 @@ Use Bun >=1.4.5 for generated apps. They pin the tested Bun 1.4.5 runtime. Quali
 ## Build and release
 
 1. Commit application source and root/frontend lockfiles. Install from the lockfile and run application checks.
-2. Build frontend assets when selected (`bun run frontend:install` and `bun run frontend:build`), or use the generated Docker build.
-3. Back up data and confirm the release's schema changes are compatible with running HTTP processes and workers.
-4. Run `bun run db:migrate` once as an explicit deployment step with migration credentials.
-5. Start HTTP and required workers with runtime credentials; admit traffic after `/health` succeeds.
+2. Back up data and confirm the release's schema changes are compatible with running HTTP processes and workers.
+3. Run `bun run db:migrate` once as an explicit deployment step with migration credentials.
+4. Start HTTP and required workers with runtime credentials; admit traffic after `/health` succeeds.
+
+Generated React applications render their pages on the server, so there is no separate frontend build step. The generated Dockerfile builds the whole application.
 
 When changing the PostgreSQL major version, use a supported data migration
 procedure such as backup and restore, and verify the new instance before
@@ -56,11 +57,13 @@ default, then the framework default. Explicit settings for disabled features
 also undergo validation. Supply a complete `postgres://` or `postgresql://` URL
 for the database. Validation reports its variable name and keeps credentials private.
 
-Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
+Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`. Check configuration before promotion from inside the app, with the environment the deployment uses:
 
 ```bash
 APP_ENV=production bun strata secrets:check
 ```
+
+`secrets:check` validates the framework settings and applies the production secret rules to the environment it runs with (Bun also loads `.env` from the current directory). It does not boot the application, open connections or print values, and it refuses to run unless that environment counts as production. Settings that the application supplies through `defineApp` defaults are not part of the check.
 
 The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `TOKEN_HASH_PEPPER`, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
 

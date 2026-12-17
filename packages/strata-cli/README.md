@@ -22,6 +22,8 @@ bun strata make:migration create_tasks
 
 Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate`. The binary is installed locally; use these scripts or `bun strata` inside the app.
 
+Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment without booting the application. Generated files are formatted with the application's `bun fmt` settings.
+
 Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
 Use `bun strata make:model Product -mfsc` for a model with a migration, factory, seeder and controller. Add `--resource` for resource actions. Run `bun strata make:test ProductTest --unit` for a unit test. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) lists all commands, registration steps and output paths.

@@ -211,7 +211,7 @@ with Secure in production. `SESSION_COOKIE_NAME` overrides the default
 
 Apply generated migration `0008_auth_credential_indexes` before running the updated schedule. It adds indexes for user lookup and expiry on each stored credential table the app installs. Existing generated apps can adopt the additive migration and schedule entry without changing their previous migrations.
 
-Run `strata schedule:run` once per minute through your scheduler, or install the cron entry with `strata schedule:install`. The `auth-credential-prune` task is due every 15 minutes. Each run deletes at most 1,000 expired rows from each installed table of browser sessions, opaque API tokens and one-time auth tokens. Locked rows are left for a later run. A failed transaction leaves its rows eligible for retry, and tokens with no expiration are retained.
+Run `bun strata schedule:run` once per minute through your platform's scheduler (for example a cron entry or a scheduled container). The `auth-credential-prune` task is due every 15 minutes. Each run deletes at most 1,000 expired rows from each installed table of browser sessions, opaque API tokens and one-time auth tokens. Locked rows are left for a later run. A failed transaction leaves its rows eligible for retry, and tokens with no expiration are retained.
 
 Generated RLS apps run this task through the command application's separately validated `OPERATIONS_DATABASE_URL`. Configure that connection on the scheduler host. HTTP processes and queue workers do not need access to it for this task.
 

@@ -11,6 +11,7 @@ import { devCommand } from './commands/dev.ts';
 import { printHelp } from './commands/help.ts';
 import { migrateCommand, migrateFreshCommand } from './commands/migrate.ts';
 import { runCommand } from './commands/run.ts';
+import { secretsCheckCommand } from './commands/secretsCheck.ts';
 import { startCommand } from './commands/start.ts';
 import { loadAppCommands, resolveApp } from './resolveApp.ts';
 import { scaffoldCommands } from './scaffold/index.ts';
@@ -35,6 +36,9 @@ function builtinCommands(app: StrataAppConfig): StrataCommandMap {
 			async (...args: string[]) => {
 				await runCommand(app, args);
 			},
+		'secrets:check': async () => async () => {
+			await secretsCheckCommand(Object.freeze({ ...process.env }));
+		},
 	};
 
 	if (app.migrate) {
@@ -116,8 +120,10 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const commandNames = [...new Set(['help', ...Object.keys(registry)])];
 
+	const contracts = options.contracts;
+
 	registry.help = async () => async () => {
-		printHelp(commandNames);
+		printHelp(commandNames, contracts);
 	};
 
 	const commandIndex = argv.findIndex((arg) => arg !== '--verbose');
@@ -129,6 +135,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	const { args, literalArgs, scriptArgs, help, verbose } = parseCommandArguments(
 		command,
 		commandIndex < 0 ? [] : argv.slice(commandIndex + 1),
+		contracts,
 	);
 
 	const loadHandler = Object.hasOwn(registry, command) ? registry[command] : undefined;
@@ -143,7 +150,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	if (!loadHandler) {
 		console.error(`Unknown command: ${command}`);
-		printHelp(commandNames);
+		printHelp(commandNames, contracts);
 
 		return fail(1);
 	}
@@ -151,15 +158,15 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	try {
 		if (help) {
 			if (command === 'help') {
-				printHelp(commandNames);
+				printHelp(commandNames, contracts);
 			} else {
-				printCommandHelp(command);
+				printCommandHelp(command, contracts);
 			}
 
 			return 0;
 		}
 
-		validateCommandArguments(command, args, literalArgs.length, process.env);
+		validateCommandArguments(command, args, literalArgs.length, process.env, contracts);
 
 		if (command !== 'help' && !options.skipBoot && app.preload) {
 			await import(pathToFileURL(app.preload).href);

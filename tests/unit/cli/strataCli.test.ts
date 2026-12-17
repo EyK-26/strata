@@ -115,7 +115,7 @@ describe('published strata CLI', () => {
 
 		expect(logs.join('\n')).toContain('dev');
 		expect(logs.join('\n')).toContain('migrate');
-		expect(logs.join('\n')).not.toContain('secrets:check');
+		expect(logs.join('\n')).toContain('- secrets:check — ');
 		expect(logs.join('\n')).not.toContain('openapi:validate');
 	});
 
