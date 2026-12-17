@@ -167,7 +167,7 @@ describe('native registered-route preflights', () => {
 		try {
 			const url = `http://127.0.0.1:${server.port}`;
 
-			for (const path of ['/read', '/things/123']) {
+			for (const path of ['/read', '/things/123', '/fallback/anything']) {
 				expect((await fetch(`${url}${path}`, preflight())).status).toBe(204);
 			}
 

@@ -290,12 +290,16 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 				'/items': handler,
 				'/download': Bun.file(new URL('../../index.html', import.meta.url)),
 			},
-			metadata: { '/items': { GET: { operationId: 'readItems', summary: 'Read items' } } },
+			metadata: {
+				'/items': { GET: { operationId: 'readItems', summary: 'Read items' } },
+				'/download': { GET: { operationId: 'download' } },
+			},
 		},
 	]);
 
 	expect(plan.inventory.map(({ method, path }) => `${method} ${path}`)).toEqual([
 		'* /download',
+		'GET /download',
 		'GET /items',
 		'HEAD /items',
 	]);
