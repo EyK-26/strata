@@ -320,52 +320,90 @@ const POSTGRES_PRIVILEGE_LOCK_SQL =
 
 type PostgresAppRoleGrants = { database: string; role?: string; rls?: boolean };
 
+const RUNTIME_DML = 'SELECT, INSERT, UPDATE, DELETE';
+
+/**
+ * Framework tables in an RLS database, with the runtime privileges each one receives.
+ * `forced` grants only while the table forces RLS; `null` keeps the table behind the
+ * operations or migration connection. Every other table is application-owned unless it
+ * forces RLS, and keeps the grants its own migrations write.
+ */
+const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
+	Record<string, { privileges: string; forced?: true } | null>
+> = Object.freeze({
+	api_tokens: { privileges: RUNTIME_DML, forced: true },
+	audit_log: { privileges: 'SELECT, INSERT', forced: true },
+	auth_one_time_tokens: { privileges: RUNTIME_DML, forced: true },
+	auth_passkey_challenges: { privileges: RUNTIME_DML, forced: true },
+	auth_passkeys: { privileges: RUNTIME_DML, forced: true },
+	auth_saml_assertions: { privileges: 'SELECT, INSERT, DELETE' },
+	failed_job: null,
+	framework_migrations: { privileges: 'SELECT' },
+	initial_admin_provisioning: null,
+	sessions: { privileges: RUNTIME_DML, forced: true },
+	strata_outbox_delivery: { privileges: 'SELECT, INSERT', forced: true },
+	strata_outbox_event: { privileges: 'SELECT, INSERT', forced: true },
+	stripe_webhook_event: null,
+	subscription: { privileges: 'SELECT', forced: true },
+	tenant: null,
+	users: { privileges: RUNTIME_DML, forced: true },
+	webhook_deliveries: { privileges: 'INSERT' },
+	webhooks: { privileges: 'SELECT' },
+	workspace_memberships: { privileges: RUNTIME_DML, forced: true },
+});
+
+const FORCED_RLS = 'c.relrowsecurity AND c.relforcerowsecurity';
+
 function postgresRlsAppTableGrants(role: string): string {
 	// Shared tables with explicit runtime callers. Tenant resolution, failed-job recovery,
 	// migration tracking writes and initial-admin provisioning have separate owners.
+	// Only framework tables and forced-RLS tables are managed: revoked, then granted again.
+	const cases = Object.entries(POSTGRES_RLS_FRAMEWORK_TABLES).map(([table, grant]) => {
+		const privileges = grant
+			? grant.forced
+				? `CASE WHEN ${FORCED_RLS} THEN '${grant.privileges}' END`
+				: `'${grant.privileges}'`
+			: 'NULL';
+
+		return `        WHEN '${table}' THEN ${privileges}`;
+	});
+
+	const names = Object.keys(POSTGRES_RLS_FRAMEWORK_TABLES)
+		.map((table) => `'${table}'`)
+		.join(', ');
+
 	return `DO $strata_runtime_grants$
 DECLARE
   target record;
+  sequence record;
 BEGIN
   FOR target IN
     SELECT c.oid, c.relname,
       CASE c.relname
-        WHEN 'framework_migrations' THEN 'SELECT'
-        WHEN 'auth_saml_assertions' THEN 'SELECT, INSERT, DELETE'
-        WHEN 'webhooks' THEN 'SELECT'
-        WHEN 'webhook_deliveries' THEN 'INSERT'
-        WHEN 'subscription' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT' END
-        WHEN 'strata_outbox_event' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT' END
-        WHEN 'strata_outbox_delivery' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT' END
-        WHEN 'audit_log' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT' END
-        WHEN 'failed_job' THEN NULL
-        WHEN 'tenant' THEN NULL
-        WHEN 'initial_admin_provisioning' THEN NULL
-        WHEN 'stripe_webhook_event' THEN NULL
-        ELSE CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT, INSERT, UPDATE, DELETE' END
+${cases.join('\n')}
+        ELSE CASE WHEN ${FORCED_RLS} THEN '${RUNTIME_DML}' END
       END AS privileges
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+      AND (c.relname IN (${names}) OR (${FORCED_RLS}))
   LOOP
+    EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE public.%I FROM %I', target.relname, '${role}');
     IF target.privileges IS NOT NULL THEN
       EXECUTE format('GRANT %s ON TABLE public.%I TO %I', target.privileges, target.relname, '${role}');
-      IF target.privileges LIKE '%INSERT%' THEN
-        DECLARE
-          sequence record;
-        BEGIN
-          FOR sequence IN
-            SELECT n.nspname, s.relname
-            FROM pg_depend d
-            JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
-            JOIN pg_namespace n ON n.oid = s.relnamespace
-            WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
-              AND d.refobjid = target.oid AND d.deptype IN ('a', 'i') AND n.nspname = 'public'
-          LOOP
-            EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I.%I TO %I', sequence.nspname, sequence.relname, '${role}');
-          END LOOP;
-        END;
-      END IF;
     END IF;
+    FOR sequence IN
+      SELECT n.nspname, s.relname
+      FROM pg_depend d
+      JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
+      JOIN pg_namespace n ON n.oid = s.relnamespace
+      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
+        AND d.refobjid = target.oid AND d.deptype IN ('a', 'i') AND n.nspname = 'public'
+    LOOP
+      EXECUTE format('REVOKE ALL PRIVILEGES ON SEQUENCE %I.%I FROM %I', sequence.nspname, sequence.relname, '${role}');
+      IF target.privileges LIKE '%INSERT%' THEN
+        EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE %I.%I TO %I', sequence.nspname, sequence.relname, '${role}');
+      END IF;
+    END LOOP;
   END LOOP;
 END
 $strata_runtime_grants$;`;
@@ -376,17 +414,19 @@ function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 
 	const role = assertSafeSqlIdentifier(options.role ?? POSTGRES_APP_ROLE, 'role name');
 
+	// RLS: application-owned tables keep their own grants. Without RLS the runtime role
+	// owns DML on every table, so every table is reset to exactly that.
 	const grants = options.rls
 		? postgresRlsAppTableGrants(role)
-		: `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role};
+		: `REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
+GRANT ${RUNTIME_DML} ON ALL TABLES IN SCHEMA public TO ${role};
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ${RUNTIME_DML} ON TABLES TO ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};`;
 
 	return `GRANT CONNECT ON DATABASE ${database} TO ${role};
 GRANT USAGE ON SCHEMA public TO ${role};
-REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
-REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${role};
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${role};
 ${grants}
@@ -549,6 +589,7 @@ export {
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
+	POSTGRES_RLS_FRAMEWORK_TABLES,
 	POSTGRES_SUPERUSER_PASSWORD,
 	postgresAdminUrls,
 	postgresAppRoleCreateSql,

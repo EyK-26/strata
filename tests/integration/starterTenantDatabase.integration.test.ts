@@ -106,15 +106,18 @@ postgresAdminTest(
 			await f.admin.unsafe(`
 			CREATE TABLE framework_migrations(name TEXT PRIMARY KEY);
 			CREATE TABLE initial_admin_provisioning(id INT PRIMARY KEY,email TEXT);
-			CREATE TABLE unprotected_tenant_data(tenant_id INT NOT NULL,payload TEXT NOT NULL);
 			INSERT INTO framework_migrations VALUES ('0001_starter_schema');
 			INSERT INTO initial_admin_provisioning VALUES (1,'other@example.test');
-			INSERT INTO unprotected_tenant_data VALUES (2,'private data');
 			GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
 			GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
 			ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${f.runtimeRole};
 		`);
 			await grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+			// An application table created by a later migration receives no runtime grant.
+			await f.admin.unsafe(`
+			CREATE TABLE unprotected_tenant_data(tenant_id INT NOT NULL,payload TEXT NOT NULL);
+			INSERT INTO unprotected_tenant_data VALUES (2,'private data');
+		`);
 
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');

@@ -1,0 +1,218 @@
+import { expect } from 'bun:test';
+import { join } from 'node:path';
+
+import type { SQL } from 'bun';
+
+import { runWithSqlDialect } from '../../src/core/database/dialect';
+import {
+	loadMigrationsFromDirectory,
+	migrateDatabase,
+} from '../../src/core/database/migrations/runner';
+import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
+import {
+	grantPostgresAppRolePrivileges,
+	POSTGRES_RLS_FRAMEWORK_TABLES,
+} from '../../src/core/tenant/postgresAppRole';
+import { withGeneratedStarterMigrations } from '../helpers/generatedStarterMigrations';
+import { postgresAdminTest } from '../helpers/infrastructure';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+
+const TABLE_PRIVILEGES = [
+	'SELECT',
+	'INSERT',
+	'UPDATE',
+	'DELETE',
+	'TRUNCATE',
+	'REFERENCES',
+	'TRIGGER',
+] as const;
+
+function migrationDatabase(sql: SQL): MigrationDatabase {
+	return {
+		begin: (work) =>
+			sql.begin(async (transaction) =>
+				work({
+					unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
+						transaction.unsafe<T[]>(query, [...params]),
+				}),
+			),
+		async unsafe<T>(query: string, params: readonly unknown[] = []) {
+			return sql.unsafe<T[]>(query, [...params]);
+		},
+	};
+}
+
+async function migrate(sql: SQL, migrations: readonly Migration[]) {
+	await runWithSqlDialect('pgsql', () => migrateDatabase(migrationDatabase(sql), [...migrations]));
+}
+
+type TableRow = { relname: string; forced: boolean };
+
+async function publicTables(sql: SQL): Promise<TableRow[]> {
+	return sql.unsafe<
+		TableRow[]
+	>(`SELECT c.relname, (c.relrowsecurity AND c.relforcerowsecurity) AS forced
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname`);
+}
+
+/** Tables the RLS grant renderer leaves to the application's own migrations. */
+function unmanaged(tables: readonly TableRow[]): string[] {
+	return tables
+		.filter(
+			(table) => !table.forced && !Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname),
+		)
+		.map((table) => table.relname);
+}
+
+/** The exact runtime ACL a framework or forced-RLS table must carry after a grant. */
+function expectedPrivileges(table: TableRow): string[] {
+	const grant = Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname)
+		? POSTGRES_RLS_FRAMEWORK_TABLES[table.relname]
+		: { privileges: 'SELECT, INSERT, UPDATE, DELETE', forced: true as const };
+
+	if (!grant || (grant.forced && !table.forced)) {
+		return [];
+	}
+
+	return grant.privileges.split(', ');
+}
+
+async function tablePrivileges(sql: SQL, role: string, table: string): Promise<string[]> {
+	const held: string[] = [];
+
+	for (const privilege of TABLE_PRIVILEGES) {
+		const [row] = await sql.unsafe<{ held: boolean }[]>(
+			'SELECT has_table_privilege($1, $2, $3) AS held',
+			[role, `public.${table}`, privilege],
+		);
+
+		if (row?.held) {
+			held.push(privilege);
+		}
+	}
+
+	return held;
+}
+
+async function ownedSequencePrivileges(sql: SQL, role: string, table: string) {
+	return sql.unsafe<{ sequence: string; usage: boolean; select: boolean; update: boolean }[]>(
+		`SELECT s.relname AS sequence,
+			has_sequence_privilege($1, s.oid, 'USAGE') AS usage,
+			has_sequence_privilege($1, s.oid, 'SELECT') AS select,
+			has_sequence_privilege($1, s.oid, 'UPDATE') AS update
+		FROM pg_depend d JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
+		WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
+			AND d.refobjid = $2::regclass AND d.deptype IN ('a', 'i')`,
+		[role, `public.${table}`],
+	);
+}
+
+postgresAdminTest(
+	'RLS grants reset framework and forced-RLS tables and keep application grants across migrations',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			const database = f.databases[0];
+
+			const reapply = () =>
+				grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+
+			await withGeneratedStarterMigrations('rls', (migrations) => migrate(f.admin, migrations));
+			// A database provisioned by the previous release: every table and every future table.
+			await f.admin.unsafe(`
+				GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
+				GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
+				ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${f.runtimeRole};
+				ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ${f.runtimeRole};
+			`);
+			await reapply();
+
+			const generated = await publicTables(f.admin);
+
+			expect(unmanaged(generated)).toEqual([]);
+
+			for (const table of generated) {
+				expect({
+					table: table.relname,
+					privileges: await tablePrivileges(f.admin, f.runtimeRole, table.relname),
+				}).toEqual({ table: table.relname, privileges: expectedPrivileges(table) });
+
+				const insert = expectedPrivileges(table).includes('INSERT');
+
+				for (const sequence of await ownedSequencePrivileges(
+					f.admin,
+					f.runtimeRole,
+					table.relname,
+				)) {
+					expect(sequence).toEqual({
+						sequence: sequence.sequence,
+						usage: insert,
+						select: insert,
+						update: false,
+					});
+				}
+			}
+
+			// The application's own migration: one shared lookup table with an explicit grant,
+			// one without. Both are created after the previous release's default privileges.
+			await f.admin.unsafe(`
+				CREATE TABLE countries (id SERIAL PRIMARY KEY, code TEXT NOT NULL);
+				INSERT INTO countries (code) VALUES ('NL');
+				CREATE TABLE ledger_notes (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
+				INSERT INTO ledger_notes (body) VALUES ('private');
+				GRANT SELECT ON countries TO ${f.runtimeRole};
+			`);
+			await reapply();
+			await reapply(); // Every migrate applies the grants again.
+
+			expect(await tablePrivileges(f.admin, f.runtimeRole, 'countries')).toEqual(['SELECT']);
+			expect(await tablePrivileges(f.admin, f.runtimeRole, 'ledger_notes')).toEqual([]);
+			expect(await ownedSequencePrivileges(f.admin, f.runtimeRole, 'ledger_notes')).toEqual([
+				{ sequence: 'ledger_notes_id_seq', usage: false, select: false, update: false },
+			]);
+			expect(await f.runtime.unsafe('SELECT code FROM countries')).toEqual([{ code: 'NL' }]);
+			await expect(f.runtime.unsafe('SELECT body FROM ledger_notes')).rejects.toMatchObject({
+				errno: '42501',
+			});
+			await expect(
+				f.runtime.unsafe("INSERT INTO countries (code) VALUES ('BE')"),
+			).rejects.toMatchObject({ errno: '42501' });
+			expect(unmanaged(await publicTables(f.admin))).toEqual(['countries', 'ledger_notes']);
+		});
+	},
+	60_000,
+);
+
+postgresAdminTest(
+	'every table of a generated none app and of the repository fixture has a known grant owner',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
+
+			const [none, fixture] = f.databases.map((database) => f.connection(administrator, database));
+
+			if (!none || !fixture) {
+				throw new Error('Two fixture databases are required.');
+			}
+
+			await withGeneratedStarterMigrations('none', (migrations) => migrate(none, migrations));
+			// Without RLS no table forces RLS, so each framework table must be named.
+			expect(unmanaged(await publicTables(none))).toEqual([]);
+
+			await migrate(
+				fixture,
+				await loadMigrationsFromDirectory(join(import.meta.dir, '../../src/db/migrations')),
+			);
+			// The repository fixture's own (non-framework) tables without forced RLS.
+			expect(unmanaged(await publicTables(fixture))).toEqual([
+				'api_token',
+				'oauth_identity',
+				'organization_invitation',
+				'organization_member',
+				'password_reset_token',
+				'webhook_delivery',
+			]);
+		});
+	},
+	60_000,
+);
