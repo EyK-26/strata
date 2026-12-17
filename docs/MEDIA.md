@@ -73,17 +73,19 @@ classification, and intentionally buffers it.
 Both upload paths check supported JPEG, PNG, GIF, WebP, PDF and ZIP signatures
 against the declared MIME type. Plain text, CSV and JSON must be valid UTF-8 text
 without binary control characters. UTF-8 sequences can cross stream chunks.
-Unknown binary content requires the existing explicit `allowUnknownMime` opt-in.
+Unknown binary content, declared as `application/octet-stream` or with no MIME type,
+is refused unless the upload policy sets `allowUnknownMime`. Generated applications
+set it from `UPLOAD_ALLOW_UNKNOWN_MIME`, which is off unless it is exactly `true`.
+Production startup refuses `UPLOAD_ALLOW_UNKNOWN_MIME=true`.
 
 These checks classify bytes; they do not establish document safety, validate an
 entire PDF/archive, parse JSON/CSV semantics, detect polyglots or scan malware.
 Apply domain validation after upload. Images passed through the transform API
 also undergo native image decoding and input-format verification.
 
-Compared with the older helpers, mislabeled binary content and invalid text now
-reject. Use correct MIME declarations and real file bytes in tests. Existing
-multipart callers that sent multiple files must select the single-file contract
-or keep their own explicit multi-file handling.
+Mislabeled binary content and invalid text are refused, so tests need correct MIME
+declarations and real file bytes. The multipart helpers accept one uploaded file and
+refuse a second with 400; a route that takes several files parses them itself.
 
 ## Transform an image with Bun
 

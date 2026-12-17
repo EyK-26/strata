@@ -1,4 +1,4 @@
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toPascalCase } from './utils';
 
 async function makeRequestCommand(...args: string[]): Promise<void> {
@@ -47,7 +47,7 @@ export type { ${className}Data };
 		'Request',
 	);
 
-	console.log(`Created request: ${path}`);
+	console.log(`Created request: ${appRelativePath(path)}`);
 	console.log(`Validate in a controller with await new ${className}().validate(request).`);
 }
 

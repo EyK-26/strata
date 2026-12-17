@@ -3,8 +3,9 @@ import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { generateTotp } from '@getstrata/core/security/totp';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 
+import { launchChromium } from '../../scripts/playwright-chromium';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 // Browser-only declarations avoid adding DOM globals to the server test program.
@@ -100,7 +101,7 @@ for (const api of [false, true]) {
 						await Bun.sleep(100);
 					}
 
-					const browser = await chromium.launch();
+					const browser = await launchChromium();
 
 					try {
 						await exercisePasskeys(await browser.newPage(), origin, api);

@@ -50,10 +50,32 @@ Kernel route handlers return a `Response` or `Promise<Response>`. If a
 handler returns any other value, the framework logs the route template and
 produces a 500. Unhandled route errors also produce a plain 500.
 
+`composeMiddleware` skips a hole in a sparse middleware list (for example
+`[auth, , audit]`) and continues with the next entry; a hole never ends the chain
+before the handler runs.
+
+## Conditional requests
+
+`FEATURE_ETAG` is on unless it is set to exactly `false`. While it is on:
+
+- `cachedJson` responses for a request carry a weak `ETag`,
+  `Cache-Control: private, must-revalidate` and `Vary: Authorization, X-Tenant-Id`.
+  A request whose `If-None-Match` matches gets `304 Not Modified`.
+- Secured route model binding gives `view` responses an `ETag` derived from the
+  model's `id` and `updated_at` (or `created_at`), with the same 304 handling.
+  Mutating actions compare `If-Match` with that value and answer a mismatch
+  with status 412. They also require the header, with status 412, unless the
+  route sets `requireIfMatch: false`.
+
+`FEATURE_ETAG=false` turns off all of these: no `ETag` headers, no 304 responses
+and no `If-Match` checks.
+
 ## Request throttling
 
 `kernel.wrapApi()`, the API route map wrappers and generated module routes
-apply the API limit once per request. A route receives its throttle after
+apply the API limit once per request. The limit is `RATE_LIMIT_PER_MINUTE`
+requests per API identity in each 60-second window: a positive integer, 120 when
+unset. An invalid value stops the application at boot. A route receives its throttle after
 authentication and tenant resolution, before business work starts. Use the
 API wrappers for routes that need this policy. `kernel.group('api')` supplies
 CSRF middleware for a manually composed chain.
@@ -63,6 +85,19 @@ store, new API identities can share an overflow bucket after the ordinary
 buckets fill. The default overflow allocation is 100 identities. Login,
 registration and SCIM limits refuse requests when their stores have no
 capacity. Set the generated memory store bound with `THROTTLE_MAX_BUCKETS`.
+
+## Signed URLs
+
+`@getstrata/core/http/signedUrl` signs same-origin absolute paths with an expiry in
+whole seconds. `temporarySignedUrl`, `absoluteTemporarySignedUrl`,
+`hasValidSignature`, `assertValidSignature` and
+`createValidateSignatureMiddleware({ secret })` take the signing key explicitly. A
+missing, non-string or blank (whitespace-only) key throws a `TypeError`
+(`Explicit signed URL secret is required.`) instead of signing or verifying with it;
+the middleware factory throws when it is created. The signature covers the path and
+the sorted query, uses a key derived for this purpose, and is checked in constant
+time. An expired, altered or unsigned URL fails verification, and
+`assertValidSignature` and the middleware answer it with 403.
 
 ## Static file URL paths
 

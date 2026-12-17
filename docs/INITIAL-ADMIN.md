@@ -1,6 +1,6 @@
 # Initial-admin provisioning
 
-All public starters generate `auth:provision-admin`. The operator must verify their email and enroll in MFA before receiving administrator privileges. Custom profiles that lack either capability, including JWT-only and header-only profiles, omit the command and its claim migration. Existing applications must explicitly adopt the command, registration and migration. Upgrading packages alone leaves application files unchanged.
+All public starters generate `auth:provision-admin`. The operator must verify their email and enroll in MFA before receiving administrator privileges. Custom profiles that lack either capability, including JWT-only and header-only profiles, omit the command and its claim migration. The command, its registration and its migration are generated application files; package updates do not add them to an application that lacks them.
 
 ## Operator procedure
 

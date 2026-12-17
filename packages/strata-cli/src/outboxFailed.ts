@@ -64,7 +64,9 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 				(limit !== undefined &&
 					(!/^[1-9]\d*$/.test(args[0] ?? '') || limit > MAX_FAILED_OUTBOX_DELIVERIES))
 			) {
-				throw new Error(`Usage: outbox:failed [limit] (1–${MAX_FAILED_OUTBOX_DELIVERIES})`);
+				throw new Error(
+					`Usage: bun strata outbox:failed [limit] (1–${MAX_FAILED_OUTBOX_DELIVERIES})`,
+				);
 			}
 
 			await withOutboxApplication(boot, async (operations) => {
@@ -92,7 +94,7 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 				!/^[-\w.:]{1,64}$/.test(eventId) ||
 				!/^[-\w.:]{1,128}$/.test(listenerName)
 			) {
-				throw new Error('Usage: outbox:replay <event-id> <listener>');
+				throw new Error('Usage: bun strata outbox:replay [--] <event-id> <listener>');
 			}
 
 			await withOutboxApplication(boot, async (operations) => {
@@ -106,7 +108,7 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 
 		async outboxPruneCommand(...args) {
 			if (args.length > 2 || args.some((arg) => !/^[1-9]\d*$/.test(arg))) {
-				throw new Error('Usage: outbox:prune [retention-days] [limit]');
+				throw new Error('Usage: bun strata outbox:prune [retention-days] [limit]');
 			}
 
 			const [retentionDays, limit] = args.map(Number);

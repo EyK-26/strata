@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
+import packageJson from '../package.json' with { type: 'json' };
+
 import {
 	parseCommandArguments,
 	printCommandHelp,
@@ -59,8 +61,10 @@ function builtinCommands(app: StrataAppConfig): StrataCommandMap {
 			commands[name] =
 				async () =>
 				async (...args: string[]) => {
-					if (args.length) {
-						throw new Error(`${name} takes no arguments.`);
+					if (args.some((arg) => name !== 'migrate:rollback' || arg !== '--force')) {
+						throw new Error(
+							`${name} takes no arguments${name === 'migrate:rollback' ? ' other than --force' : ''}.`,
+						);
 					}
 
 					const entry = await import(pathToFileURL(path).href);
@@ -86,6 +90,14 @@ function builtinCommands(app: StrataAppConfig): StrataCommandMap {
 async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	const exitProcess = options.exitProcess ?? true;
 
+	const argv = options.argv ?? process.argv.slice(2);
+
+	if (argv.length === 1 && argv[0] === '--version') {
+		console.log(`${packageJson.name} ${packageJson.version}`);
+
+		return 0;
+	}
+
 	const app = await resolveApp(options.cwd ?? process.cwd());
 
 	const appCommands = options.commands ?? (await loadAppCommands(app));
@@ -102,8 +114,6 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	registry.help = async () => async () => {
 		printHelp(commandNames);
 	};
-
-	const argv = options.argv ?? process.argv.slice(2);
 
 	const commandIndex = argv.findIndex((arg) => arg !== '--verbose');
 
@@ -144,7 +154,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 			return 0;
 		}
 
-		validateCommandArguments(command, args, literalArgs.length);
+		validateCommandArguments(command, args, literalArgs.length, process.env);
 
 		if (command !== 'help' && !options.skipBoot && app.preload) {
 			await import(pathToFileURL(app.preload).href);

@@ -127,6 +127,11 @@ bunx playwright install chromium
 bun run validate:host
 ```
 
+The Compose PostgreSQL service creates the `strata_fixture_test` (framework fixture)
+and `strata_test` (application and RLS) databases from `scripts/postgres-init` when its
+volume is first created. Those scripts do not run on an existing volume, so recreate it
+with `docker compose down -v` after they change.
+
 With those services running, `bun run validate:focused` builds the packages, runs
 static checks, runs the unit and integration suites affected since `origin/main`,
 and checks a generated Docker app through a Redis restart. Fetch `origin/main`

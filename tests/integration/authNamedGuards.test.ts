@@ -374,14 +374,14 @@ describe('named auth guards', () => {
 					return { id, role: 'admin' };
 				},
 				async verifyCredentials(email, password) {
-					return email === 'basic@hiroapp.test' && password === 'ok'
+					return email === 'basic@strata.test' && password === 'ok'
 						? { id: 8, role: 'admin' }
 						: null;
 				},
 			};
 
 			auth.registerGuard('basic', basic(basicDirectory));
-			const basicHeader = Buffer.from('basic@hiroapp.test:ok').toString('base64');
+			const basicHeader = Buffer.from('basic@strata.test:ok').toString('base64');
 
 			expect(
 				await auth.resolve(
@@ -408,7 +408,7 @@ describe('HTTP Basic guard', () => {
 				return { id, role: 'admin', password };
 			},
 			async findByEmail(email) {
-				if (email !== 'admin@hiroapp.test') {
+				if (email !== 'admin@strata.test') {
 					return null;
 				}
 
@@ -423,7 +423,7 @@ describe('HTTP Basic guard', () => {
 
 		const guard = basic(directory);
 
-		const encoded = Buffer.from('admin@hiroapp.test:secret-pass').toString('base64');
+		const encoded = Buffer.from('admin@strata.test:secret-pass').toString('base64');
 
 		expect(await guard.resolve(new Request('http://example.test'))).toBeNull();
 		expect(
@@ -478,7 +478,7 @@ describe('HTTP Basic guard', () => {
 				return { id, role: 'admin', password };
 			},
 			async findByEmail(email) {
-				if (email !== 'admin@hiroapp.test') {
+				if (email !== 'admin@strata.test') {
 					return null;
 				}
 
@@ -505,7 +505,7 @@ describe('HTTP Basic guard', () => {
 
 		try {
 			await withRecoverySql(sql, directory, async (guard) => {
-				const encoded = Buffer.from('admin@hiroapp.test:secret-pass').toString('base64');
+				const encoded = Buffer.from('admin@strata.test:secret-pass').toString('base64');
 
 				expect(
 					await guard.resolve(
@@ -589,7 +589,7 @@ describe('HTTP Basic guard', () => {
 				return { id, role: 'recruiter' };
 			},
 			async verifyCredentials(email, password) {
-				if (email === 'recruiter@hiroapp.test' && password === 'ok') {
+				if (email === 'recruiter@strata.test' && password === 'ok') {
 					return { id: 4, role: 'recruiter' };
 				}
 
@@ -599,7 +599,7 @@ describe('HTTP Basic guard', () => {
 
 		const guard = basic(directory);
 
-		const encoded = Buffer.from('recruiter@hiroapp.test:ok').toString('base64');
+		const encoded = Buffer.from('recruiter@strata.test:ok').toString('base64');
 
 		expect(
 			await guard.resolve(
@@ -649,11 +649,11 @@ describe('HTTP Basic guard', () => {
 				return { id, role: 'admin', password };
 			},
 			async findByEmail(email) {
-				if (email === 'nopass@hiroapp.test') {
+				if (email === 'nopass@strata.test') {
 					return { id: 2, role: 'admin' };
 				}
 
-				if (email === 'admin@hiroapp.test') {
+				if (email === 'admin@strata.test') {
 					return { id: 1, role: 'admin', password };
 				}
 
@@ -679,7 +679,7 @@ describe('HTTP Basic guard', () => {
 			await guard.resolve(
 				new Request('http://example.test', {
 					headers: {
-						authorization: `Basic ${Buffer.from('missing@hiroapp.test:x').toString('base64')}`,
+						authorization: `Basic ${Buffer.from('missing@strata.test:x').toString('base64')}`,
 					},
 				}),
 			),
@@ -688,7 +688,7 @@ describe('HTTP Basic guard', () => {
 			await guard.resolve(
 				new Request('http://example.test', {
 					headers: {
-						authorization: `Basic ${Buffer.from('nopass@hiroapp.test:x').toString('base64')}`,
+						authorization: `Basic ${Buffer.from('nopass@strata.test:x').toString('base64')}`,
 					},
 				}),
 			),
@@ -697,7 +697,7 @@ describe('HTTP Basic guard', () => {
 			await guard.resolve(
 				new Request('http://example.test', {
 					headers: {
-						authorization: `Basic ${Buffer.from('admin@hiroapp.test:wrong').toString('base64')}`,
+						authorization: `Basic ${Buffer.from('admin@strata.test:wrong').toString('base64')}`,
 					},
 				}),
 			),

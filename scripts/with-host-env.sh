@@ -3,13 +3,13 @@ set -eu
 
 # Superuser MIGRATION_DATABASE_URL is for CREATE ROLE / CREATE DATABASE / GRANT / migrate / migrate:fresh DROP.
 # Generated HTTP fixtures use restricted APP_DATABASE_URL credentials (strata_app, NOSUPERUSER NOBYPASSRLS).
-# hiroapp_test remains a local credential-source name; acceptance creates owned databases.
-# Fixture DATABASE_URL is fixture admin for bun_testing_test (migrate:fresh DROP). It is not an HTTP runtime credential.
+# strata_test remains a local credential-source name; acceptance creates owned databases.
+# Fixture DATABASE_URL is fixture admin for strata_fixture_test (migrate:fresh DROP). It is not an HTTP runtime credential.
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-dev-postgres-change-me}"
 export STRATA_APP_PASSWORD="${STRATA_APP_PASSWORD:-dev-strata-app-change-me}"
-export DATABASE_URL="${DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@localhost:54329/bun_testing_test}"
-export MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@localhost:54329/hiroapp_test}"
-export APP_DATABASE_URL="${APP_DATABASE_URL:-postgresql://strata_app:${STRATA_APP_PASSWORD}@localhost:54329/hiroapp_test}"
+export DATABASE_URL="${DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@localhost:54329/strata_fixture_test}"
+export MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@localhost:54329/strata_test}"
+export APP_DATABASE_URL="${APP_DATABASE_URL:-postgresql://strata_app:${STRATA_APP_PASSWORD}@localhost:54329/strata_test}"
 export REDIS_URL="${REDIS_URL:-redis://:dev-redis-change-me@localhost:6379}"
 export PORT="${PORT:-3000}"
 # An unset APP_ENV means production; host checks and fixture commands run as tests.

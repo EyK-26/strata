@@ -282,7 +282,7 @@ Shared request-cookie parsing treats malformed percent encoding as an absent cre
 
 Generated auth routes use `privateJsonResponse` from `@getstrata/core/http/response` for identity, credentials, CSRF and handled auth JSON responses. It preserves payloads, status and supplied headers/cookies, and sets `Cache-Control: private, no-store` even if a conflicting cache header was supplied. Ordinary `jsonResponse` retains its existing defaults.
 
-Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })`. Namespace defaults are copied when the namespace is created; rendering remains explicit. Per-render headers override defaults with the same name, including replacing the complete Set-Cookie list. Other defaults survive and multiple cookies remain separate. Applications own their public/private page policy; no controller-name inference or global successful-response policy is introduced. Explicit redirects and arbitrary native responses retain their existing contracts. Existing apps must adopt this generated shape after upgrading; installing packages alone does not rewrite auth modules.
+Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })`. Namespace defaults are copied when the namespace is created; rendering remains explicit. Per-render headers override defaults with the same name, including replacing the complete Set-Cookie list. Other defaults survive and multiple cookies remain separate. Applications own their public/private page policy; no controller-name inference or global successful-response policy is introduced. Explicit redirects and arbitrary native responses keep the headers they set. The auth modules are generated application code, so package updates do not change them.
 
 ## JSON cookie account lifecycle
 
@@ -294,7 +294,7 @@ After admission, password recovery gives the same response for an unknown accoun
 
 With MFA selected, a verified session can request a proposed `{ secret, otpauth }` through `GET /api/v1/auth/mfa`. Confirm the current password with `POST /api/v1/auth/confirm-password`, retaining the official epoch-bound confirmation cookie, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Missing confirmation returns JSON 423; invalid proofs return 422. Enrollment shares the HTML path's conditional ORM write and transactional credential revocation, and returns `{ recoveryCodes }` once. Sign in again with `{ email, password, mfa_code }`; a missing code returns 401 `mfa_required`, and recovery codes cannot be reused. Old session/confirmation proofs cannot authorize a new enrollment after the epoch changes. Verification/registration feature flags retain their existing semantics.
 
-React apps with cookie authentication also include forms and redirects for browser users. Upgrading packages leaves application code unchanged. Compare the new starter routes and controllers with your own when upgrading.
+React apps with cookie authentication also include forms and redirects for browser users. These routes and controllers are generated application code: package updates do not change them, and a newer starter's versions are a reference to compare with your own.
 
 ### Explicit development header identities
 

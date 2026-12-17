@@ -25,7 +25,7 @@ const POSTGRES_NAME_BYTES = 63;
 
 const POSTGRES_DEFAULT_PORT = 5432;
 
-/** `test` or `testing`, alone or after an underscore: `bun_testing_test`, `app_test`. */
+/** `test` or `testing`, alone or after an underscore: `strata_fixture_test`, `app_test`. */
 const TEST_DATABASE_NAME = /^(?:.+_)?(?:test|testing)$/i;
 
 function invalidUrl(): Error {

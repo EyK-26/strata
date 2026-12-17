@@ -59,7 +59,8 @@ function readEnvironment(directory: string): Record<string, string> {
 
 				const value = line.slice(separator + 1);
 
-				return [line.slice(0, separator), value.startsWith("'") ? value.slice(1, -1) : value];
+				// Docker --env-file semantics: the value is everything after the first =, verbatim.
+				return [line.slice(0, separator), value];
 			}),
 	);
 }
@@ -322,6 +323,19 @@ describe('starter tenancy and private environment contract', () => {
 
 			expect(parsedByBun.exitCode).toBe(0);
 			expect(parsedByBun.stdout.byteLength).toBe(0);
+			// dotenv (Bun) and Docker --env-file read every generated value identically.
+			const readByBun = Bun.spawnSync(
+				[
+					process.execPath,
+					'--env-file',
+					join(first, '.env'),
+					'-e',
+					`console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(Object.keys(env))}.map((key) => [key, process.env[key]]))))`,
+				],
+				{ env: { PATH: process.env.PATH ?? '' }, stdout: 'pipe', stderr: 'pipe' },
+			);
+
+			expect(JSON.parse(readByBun.stdout.toString())).toEqual(env);
 			createProjectEnvironment(first, 'app', plan);
 			expect(readEnvironment(first).KMS_ENCRYPTION_KEYRING).toBe(env.KMS_ENCRYPTION_KEYRING);
 		} finally {

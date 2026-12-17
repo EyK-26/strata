@@ -22,9 +22,13 @@ async function devCommand(
 		await migrateCommand(app, []);
 	}
 
-	const args = app.preload
-		? ['--preload', app.preload, '--watch', app.server]
-		: ['--watch', app.server];
+	// The server exits when this wrapper dies, even by SIGKILL, instead of serving orphaned.
+	const args = [
+		'--no-orphans',
+		...(app.preload ? ['--preload', app.preload] : []),
+		'--watch',
+		app.server,
+	];
 
 	const code = await launch(app, args);
 

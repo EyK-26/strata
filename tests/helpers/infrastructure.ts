@@ -1,5 +1,6 @@
 import { test } from 'bun:test';
-import { existsSync } from 'node:fs';
+
+import { chromiumLaunchable } from '../../scripts/playwright-chromium';
 
 const IN_CI = process.env.CI === 'true';
 
@@ -93,19 +94,9 @@ const redisTest = testWithInfrastructure(
 	'Redis at REDIS_URL is not set or not reachable',
 );
 
-/** A Chromium the installed Playwright can launch. */
+/** Whether the Chromium that launchChromium starts (the same binary and options) launches here. */
 async function chromiumAvailable(): Promise<boolean> {
-	if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
-		return existsSync(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH);
-	}
-
-	try {
-		const { chromium } = await import('playwright');
-
-		return existsSync(chromium.executablePath());
-	} catch {
-		return false;
-	}
+	return await chromiumLaunchable(process.env);
 }
 
 export {

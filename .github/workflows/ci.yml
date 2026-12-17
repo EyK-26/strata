@@ -17,9 +17,9 @@ env:
   SCIM_BEARER_TOKEN: strata-scim-test-token
   ADMIN_API_TOKEN: strata-admin-test-token
   MEMBER_API_TOKEN: strata-member-test-token
-  DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/bun_testing_test
-  MIGRATION_DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/hiroapp_test
-  APP_DATABASE_URL: postgresql://strata_app:dev-strata-app-change-me@localhost:54329/hiroapp_test
+  DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test
+  MIGRATION_DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test
+  APP_DATABASE_URL: postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test
   REDIS_URL: redis://:dev-redis-change-me@localhost:6379
 
 jobs:

@@ -237,7 +237,7 @@ test('fixture owner returns successful work after observing clean stop', async (
 
 test('fixture owner refuses a connection that reached another database before any work', async () => {
 	reset();
-	state.currentDatabase = 'hiroapp_test';
+	state.currentDatabase = 'strata_test';
 	let work = 0;
 
 	await expect(
@@ -247,7 +247,7 @@ test('fixture owner refuses a connection that reached another database before an
 			},
 			{ databaseUrl: 'postgres://u:p@fixture/db_test' },
 		),
-	).rejects.toThrow('Fixture connection reached database "hiroapp_test", expected "db_test".');
+	).rejects.toThrow('Fixture connection reached database "strata_test", expected "db_test".');
 	expect(work).toBe(0);
 	assertOwnedWork();
 });
@@ -372,7 +372,7 @@ describe('the fixture target is judged by its own database name', () => {
 	const env = { APP_ENV: 'test' };
 
 	test.each([
-		'postgresql://postgres:postgres@localhost:54329/bun_testing_test',
+		'postgresql://postgres:postgres@localhost:54329/strata_fixture_test',
 		'postgres://u:p@fixture:5432/app_test',
 		'postgres://u:p@fixture:6543/test',
 		'postgres://u:p@fixture:5432/TESTING',

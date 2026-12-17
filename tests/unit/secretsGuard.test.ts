@@ -492,8 +492,9 @@ describe('assertProductionSecrets', () => {
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
 				FEATURE_PUBLIC_READS: 'false',
-				DATABASE_URL: 'postgresql://postgres:rotated-superuser-secret@localhost/bun_testing_test',
-				APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/hiroapp_test',
+				DATABASE_URL:
+					'postgresql://postgres:rotated-superuser-secret@localhost/strata_fixture_test',
+				APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
 			}),
 		).not.toThrow();
 	});
@@ -644,7 +645,7 @@ describe('assertProductionSecrets', () => {
 				{
 					APP_ENV: 'local',
 					TENANCY_DRIVER: 'rls',
-					DATABASE_URL: 'postgresql://postgres:postgres@localhost/hiroapp',
+					DATABASE_URL: 'postgresql://postgres:postgres@localhost/strata_db',
 				},
 				async () => {
 					throw new Error('should not inspect');
@@ -656,8 +657,8 @@ describe('assertProductionSecrets', () => {
 				{
 					APP_ENV: 'local',
 					TENANCY_DRIVER: 'rls',
-					DATABASE_URL: 'postgresql://postgres:postgres@localhost/bun_testing_test',
-					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/hiroapp_test',
+					DATABASE_URL: 'postgresql://postgres:postgres@localhost/strata_fixture_test',
+					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/strata_test',
 				},
 				async () => ({
 					rolname: 'strata_app',

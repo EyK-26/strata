@@ -1,4 +1,4 @@
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { scaffoldChoices, toPascalCase } from './utils';
 
 function controllerScaffold(input: string, resource: boolean, views: boolean) {
@@ -63,7 +63,7 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 
 	const path = await writeScaffoldFile(segments, content, label);
 
-	console.log(`Created controller: ${path}`);
+	console.log(`Created controller: ${appRelativePath(path)}`);
 	console.log('Register its methods in src/routes/web.ts or src/routes/api.ts.');
 	console.log(
 		'Inject dependencies through the constructor; keep request-scoped instances inside the route callback.',

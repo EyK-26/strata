@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 
 import { singularize } from '@getstrata/core/database/inflection';
 
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
 
 async function makeListenerCommand(...args: string[]): Promise<void> {
@@ -89,7 +89,7 @@ export default defineEventListener(${JSON.stringify(resolvedEventName)}, async p
 
 	await writeScaffoldFile(relative(process.cwd(), listenerPath).split(sep), content, 'Listener');
 
-	console.log(`Created listener in: ${listenerPath}`);
+	console.log(`Created listener in: ${appRelativePath(listenerPath)}`);
 	console.log(`Listening for event: ${resolvedEventName}`);
 	console.log('It will be auto-discovered from src/listeners/ on the next app boot.');
 }

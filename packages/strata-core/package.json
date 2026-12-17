@@ -3,6 +3,7 @@
 	"version": "7.0.0",
 	"description": "Laravel-inspired framework for Bun and TypeScript: models, authentication, queues, mail, and storage.",
 	"license": "MIT",
+	"author": "EyK-26",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/EyK-26/strata.git",
@@ -1102,6 +1103,6 @@
 		}
 	},
 	"engines": {
-		"bun": ">=1.4.4"
+		"bun": ">=1.4.5"
 	}
 }

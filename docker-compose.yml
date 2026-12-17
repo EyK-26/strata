@@ -1,9 +1,9 @@
 services:
   postgres:
     image: postgres:19.0
-    container_name: bun-testing-postgres-test
+    container_name: strata-postgres-test
     environment:
-      POSTGRES_DB: bun_testing_test
+      POSTGRES_DB: strata_fixture_test
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: dev-postgres-change-me
     ports:
@@ -11,7 +11,7 @@ services:
     volumes:
       - ./scripts/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U postgres -d bun_testing_test']
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d strata_fixture_test']
       interval: 2s
       timeout: 5s
       retries: 20
@@ -19,7 +19,7 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    container_name: bun-testing-redis
+    container_name: strata-redis
     environment:
       REDIS_PASSWORD: dev-redis-change-me
     command: ['redis-server', '--requirepass', 'dev-redis-change-me']
@@ -36,7 +36,7 @@ services:
     image: adminer:5.4.2
     profiles:
       - debug
-    container_name: bun-testing-adminer
+    container_name: strata-adminer
     depends_on:
       postgres:
         condition: service_healthy

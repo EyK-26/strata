@@ -1,6 +1,6 @@
 import { relative, sep } from 'node:path';
 
-import { scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { scaffoldChoices, toKebabCase, toPascalCase, webViewsDirectory } from './utils';
 
 async function makeViewCommand(...args: string[]): Promise<void> {
@@ -56,7 +56,7 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 		'View',
 	);
 
-	console.log(`Created view: ${path}`);
+	console.log(`Created view: ${appRelativePath(path)}`);
 	console.log(
 		`Render as "${parts.map(toKebabCase).join('/')}" using the app's page renderer; no routes were added.`,
 	);

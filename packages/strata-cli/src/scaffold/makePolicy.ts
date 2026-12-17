@@ -1,4 +1,4 @@
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
 async function makePolicyCommand(...args: string[]): Promise<void> {
@@ -52,7 +52,7 @@ export default ${className};
 		'Policy',
 	);
 
-	console.log(`Created policy: ${path}`);
+	console.log(`Created policy: ${appRelativePath(path)}`);
 	console.log(
 		`Import ${className} in src/policies/register.ts and add to policies: "${resource}": new ${className}().`,
 	);
