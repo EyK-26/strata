@@ -916,3 +916,107 @@ test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false d
 			await database.close();
 		}
 	}, 'rotation_boolean'));
+
+test('plaintext values are encrypted only for a field that opts in, and audits still refuse plaintext', async () => {
+	await fixture(async (repo, _db, options) => {
+		// Rows written before email encryption was turned on: no lookup, the normalized address,
+		// or an address in another case that the codec normalizes.
+		await repo.updateWhere({ email: 'user1@example.test', lookup: null }, { where: { id: 1 } });
+		await repo.updateWhere(
+			{ email: 'User2@Example.test', lookup: 'user2@example.test' },
+			{ where: { id: 2 } },
+		);
+		const strict = options.fields.map((field) => ({ ...field }));
+
+		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(
+			`${failure} Reason: Unencrypted field.`,
+		);
+		const encrypt = {
+			...options,
+			runId: 'encrypt_plaintext',
+			fields: strict.map((field) =>
+				field.column === 'email' ? { ...field, plaintext: 'encrypt' as const } : field,
+			),
+		};
+
+		await expect(
+			runFieldEncryptionRotationBatch({
+				...encrypt,
+				runId: 'plaintext_audit',
+				mode: 'audit',
+				source: target,
+			}),
+		).rejects.toThrow(`${failure} Reason: Unencrypted field.`);
+		while (!(await runFieldEncryptionRotationBatch(encrypt)).completed) {
+			// Each committed batch advances the checkpoint.
+		}
+
+		for (const row of await repo.query().withTrashed().get()) {
+			expect(row.email?.startsWith('enc:v2:next:')).toBe(true);
+			expect(target.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
+			expect(row.lookup).toBe(target.lookup(`user${row.id}@example.test`));
+		}
+
+		expect(
+			(
+				await runFieldEncryptionRotationBatch({
+					...encrypt,
+					runId: 'encrypted_audit',
+					mode: 'audit',
+					source: target,
+					batchSize: 10,
+				})
+			).completed,
+		).toBe(true);
+	});
+});
+
+test('a plaintext row with a foreign lookup or an unknown plaintext policy is refused', async () => {
+	await fixture(async (repo, db, options) => {
+		await repo.updateWhere({ email: 'user1@example.test', lookup: 'other' }, { where: { id: 1 } });
+		const fields = options.fields.map((field) =>
+			field.column === 'email' ? { ...field, plaintext: 'encrypt' as const } : field,
+		);
+
+		await expect(runFieldEncryptionRotationBatch({ ...options, fields })).rejects.toThrow(
+			`${failure} Reason: Incompatible lookup.`,
+		);
+		expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
+		expect((await repo.firstOrNull({ id: 1 }))?.email).toBe('user1@example.test');
+		await expect(
+			runFieldEncryptionRotationBatch({
+				...options,
+				fields: [{ column: 'email', purpose: 'email', plaintext: 'keep' as 'encrypt' }],
+			}),
+		).rejects.toThrow('Invalid encryption rotation fields.');
+		// Opting in to plaintext covers text values only, never another column type.
+		await expect(
+			runFieldEncryptionRotationBatch({
+				...options,
+				runId: 'non_text',
+				batchSize: 4,
+				fields: [{ column: 'deleted_at', purpose: 'mfa', plaintext: 'encrypt' }],
+			}),
+		).rejects.toThrow(`${failure} Reason: Unencrypted field.`);
+	});
+});
+
+test('a failed batch keeps the underlying error as its cause', async () => {
+	await fixture(async (_repo, _db, options) => {
+		const unregistered = defineRepository({
+			name: 'rotation.unregistered',
+			table,
+			dependencies: [] as const,
+			create: (binding) => new BaseRepository(binding),
+		});
+
+		const failed = await runFieldEncryptionRotationBatch({
+			...options,
+			repository: unregistered,
+		}).catch((error: unknown) => error);
+
+		expect(failed).toBeInstanceOf(Error);
+		expect((failed as Error).message).toBe(failure);
+		expect(String((failed as Error).cause)).toContain('not registered');
+	});
+});

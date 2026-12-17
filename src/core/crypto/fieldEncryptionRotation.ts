@@ -85,6 +85,9 @@ function createFieldEncryptionRotationMigration(
 	};
 }
 
+/** A fixed, value-free reason raised by the batch itself. */
+class RotationFailure extends Error {}
+
 interface FieldEncryptionRotationOptions<
 	TEntity extends object,
 	PK extends keyof TEntity & string,
@@ -105,6 +108,11 @@ interface FieldEncryptionRotationOptions<
 		column: Exclude<keyof TEntity & string, PK>;
 		purpose: string;
 		lookupColumn?: Exclude<keyof TEntity & string, PK>;
+		/**
+		 * `'encrypt'`: a rotation also encrypts plaintext values of this field under the target
+		 * key (and sets their lookup). Without it, and in an audit, plaintext fails the batch.
+		 */
+		plaintext?: 'encrypt';
 	}[];
 	mode?: 'rotate' | 'audit';
 	batchSize?: number;
@@ -162,6 +170,7 @@ async function runFieldEncryptionRotationBatch<
 		fields.some(
 			(field) =>
 				!/^[A-Za-z0-9_-]{1,64}$/.test(field.purpose) ||
+				(field.plaintext !== undefined && field.plaintext !== 'encrypt') ||
 				(field.lookupColumn !== undefined &&
 					(typeof field.lookupColumn !== 'string' ||
 						field.purpose !== 'email' ||
@@ -215,7 +224,7 @@ async function runFieldEncryptionRotationBatch<
 				options.target.decrypt(checkpoint.probe, 'rotation') !== marker ||
 				checkpoint.lookup_probe !== options.target.lookup(marker)
 			) {
-				throw new Error('Incompatible checkpoint');
+				throw new RotationFailure('Incompatible checkpoint');
 			}
 
 			const savedCursor = checkpoint.cursor_id === null ? null : Number(checkpoint.cursor_id);
@@ -226,7 +235,7 @@ async function runFieldEncryptionRotationBatch<
 					!/^(0|[1-9][0-9]*)$/.test(checkpoint.cursor_id) ||
 					!Number.isSafeInteger(savedCursor))
 			) {
-				throw new Error('Invalid cursor');
+				throw new RotationFailure('Invalid cursor');
 			}
 
 			if (checkpoint.completed) {
@@ -241,7 +250,7 @@ async function runFieldEncryptionRotationBatch<
 					{ where: { run_id: options.runId, claim_token: checkpoint.claim_token } },
 				)) !== 1
 			) {
-				throw new Error('Checkpoint ownership changed');
+				throw new RotationFailure('Checkpoint ownership changed');
 			}
 
 			const repository = transaction.repository(options.repository);
@@ -274,7 +283,7 @@ async function runFieldEncryptionRotationBatch<
 					id < 0 ||
 					(cursor !== null && id <= cursor)
 				) {
-					throw new Error('Unsupported identity');
+					throw new RotationFailure('Unsupported identity');
 				}
 
 				const predicates: QueryWhere<TEntity> = {};
@@ -289,7 +298,7 @@ async function runFieldEncryptionRotationBatch<
 
 					if (value === null) {
 						if (field.lookupColumn && row[field.lookupColumn] !== null) {
-							throw new Error('Invalid null lookup');
+							throw new RotationFailure('Invalid null lookup');
 						}
 
 						if (field.lookupColumn) {
@@ -299,21 +308,26 @@ async function runFieldEncryptionRotationBatch<
 						continue;
 					}
 
-					if (typeof value !== 'string' || !value.startsWith('enc:')) {
-						throw new Error('Unencrypted field');
+					if (typeof value !== 'string') {
+						throw new RotationFailure('Unencrypted field');
+					}
+
+					const encrypted = value.startsWith('enc:');
+
+					if (!encrypted && (mode === 'audit' || field.plaintext !== 'encrypt')) {
+						throw new RotationFailure('Unencrypted field');
 					}
 
 					const current = value.startsWith(`enc:v2:${options.target.activeKeyId}:`);
 
-					const plaintext = (current ? options.target : options.source).decrypt(
-						value,
-						field.purpose,
-					);
+					const plaintext = encrypted
+						? (current ? options.target : options.source).decrypt(value, field.purpose)
+						: value;
 
 					const normalized = field.purpose === 'email' ? normalizeEmail(plaintext) : plaintext;
 
 					if (mode === 'audit' && !current) {
-						throw new Error('Historical ciphertext remains');
+						throw new RotationFailure('Historical ciphertext remains');
 					}
 
 					if (!current && mode === 'rotate') {
@@ -321,22 +335,26 @@ async function runFieldEncryptionRotationBatch<
 					}
 
 					if (field.lookupColumn) {
-						const lookup = row[field.lookupColumn];
+						const stored: unknown = row[field.lookupColumn];
+
+						const lookup = typeof stored === 'string' || stored === null ? stored : undefined;
 
 						const targetLookup = options.target.lookup(normalized);
 
-						if (
-							typeof lookup !== 'string' ||
-							(lookup !== options.source.lookup(normalized) && lookup !== targetLookup)
-						) {
-							throw new Error('Incompatible lookup');
+						// A plaintext row may carry no lookup yet, or the normalized address itself.
+						const accepted = encrypted
+							? [options.source.lookup(normalized), targetLookup]
+							: [null, normalized, targetLookup];
+
+						if (lookup === undefined || !accepted.includes(lookup)) {
+							throw new RotationFailure('Incompatible lookup');
 						}
 
 						Object.assign(predicates, { [field.lookupColumn]: lookup });
 
 						if (lookup !== targetLookup) {
 							if (mode === 'audit') {
-								throw new Error('Historical lookup remains');
+								throw new RotationFailure('Historical lookup remains');
 							}
 
 							changes.set(field.lookupColumn, targetLookup);
@@ -355,7 +373,7 @@ async function runFieldEncryptionRotationBatch<
 					);
 
 					if (count !== 1) {
-						throw new Error('Record changed concurrently');
+						throw new RotationFailure('Record changed concurrently');
 					}
 
 					const identity: QueryWhere<TEntity> = {};
@@ -370,7 +388,7 @@ async function runFieldEncryptionRotationBatch<
 						persisted.length !== 1 ||
 						[...changes].some(([column, value]) => persisted[0]?.[column] !== value)
 					) {
-						throw new Error('Stored value changed');
+						throw new RotationFailure('Stored value changed');
 					}
 
 					changed++;
@@ -388,14 +406,20 @@ async function runFieldEncryptionRotationBatch<
 					{ where: { run_id: options.runId, claim_token: claim } },
 				)) !== 1
 			) {
-				throw new Error('Checkpoint ownership lost');
+				throw new RotationFailure('Checkpoint ownership lost');
 			}
 
 			return { processed: Math.min(rows.length, batchSize), changed, completed };
 		});
-	} catch {
-		// Do not surface row IDs, values, SQL, constraint names, key IDs or driver errors.
-		throw new Error('Encryption rotation batch failed; resume using its persisted checkpoint.');
+	} catch (error) {
+		// The message names only this module's own fixed reasons, never row IDs, values, SQL,
+		// constraint names or key IDs. The cause keeps the original error for operator logs.
+		const reason = error instanceof RotationFailure ? ` Reason: ${error.message}.` : '';
+
+		throw new Error(
+			`Encryption rotation batch failed; resume using its persisted checkpoint.${reason}`,
+			{ cause: error },
+		);
 	}
 }
 
