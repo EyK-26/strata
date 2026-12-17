@@ -37,6 +37,13 @@ opaque objects, circular graphs, long strings and deep/large contexts are bounde
 serialized entry is at most 16 KiB. Choose constant messages and explicitly safe context;
 key-based redaction cannot recognize every application-specific secret.
 
+An unhandled request error that answers 500 is logged as the original error with its cause
+chain. A database failure therefore shows the framework code (`DATABASE_OPERATION_FAILED`,
+`DATABASE_UNIQUE_CONSTRAINT`, ...) and, on its PostgreSQL cause, the driver code and
+`sqlState` in every environment. Development adds the server message, stacks and the
+`constraint`, `table` and `column` names. The row detail (`Key (email)=(...)`) is never
+logged. The response body stays generic.
+
 ## Buffer ownership and backpressure
 
 Boot owns one bounded buffer, drains admitted work before flushing it, and closes it with the

@@ -1,4 +1,4 @@
-import { isPostgresError, PersistenceError } from '@getstrata/core/database/errors';
+import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	type HttpError,
 	InvalidCredentialsError,
@@ -75,8 +75,6 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		return;
 	}
 
-	const databaseFailure = error instanceof PersistenceError || isPostgresError(error);
-
 	const failures =
 		error instanceof PersistenceError && error.code === 'DATABASE_POST_COMMIT_FAILED'
 			? error.failedObservers
@@ -92,7 +90,10 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 				}
 			: {}),
 		status: mappedError.status,
-		error: databaseFailure ? new Error(mappedError.message) : error,
+		// Observer failures are summarised above by code only: their errors carry observer data.
+		// Any other failure is logged as itself, so the logger keeps its code, SQLSTATE and cause
+		// chain, and adds messages, stacks and constraint names where error details are enabled.
+		error: failures ? new Error(mappedError.message) : error,
 	});
 }
 

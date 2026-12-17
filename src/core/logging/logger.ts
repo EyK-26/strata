@@ -128,6 +128,29 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 				result.code = code;
 			}
 
+			// A database driver's SQLSTATE (`errno`) names the failure class without data.
+			const sqlState = own(value, 'errno');
+
+			if (
+				typeof code === 'string' &&
+				code.startsWith('ERR_POSTGRES_') &&
+				typeof sqlState === 'string' &&
+				/^[0-9A-Z]{5}$/.test(sqlState)
+			) {
+				result.sqlState = sqlState;
+			}
+
+			// Schema object names, not values: still only where error details are enabled.
+			if (details) {
+				for (const key of ['constraint', 'table', 'column'] as const) {
+					const name = own(value, key);
+
+					if (typeof name === 'string' && name) {
+						result[key] = text(name, 128);
+					}
+				}
+			}
+
 			if (details && typeof own(value, 'stack') === 'string') {
 				result.stack = text(String(own(value, 'stack')), 4096);
 			}
