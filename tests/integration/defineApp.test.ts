@@ -2439,6 +2439,8 @@ test('worker composition owns its configured Redis transport', async () => {
 	});
 
 	expect(boot.worker).toBeDefined();
+	// queue:work boots this mode: its transport reports the owned worker's outage metrics.
+	expect(boot.worker?.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 });
 

@@ -493,6 +493,49 @@ test('reports how many failed jobs were removed', async () => {
 	}
 });
 
+test('the worker transport reports its owned worker connection metrics as detached snapshots', async () => {
+	let observed = { outages: 2, unavailable: true };
+
+	const adapter = (metrics: boolean) => () => ({
+		requestStop() {},
+		async run() {},
+		close() {},
+		...(metrics ? { connectionMetrics: () => observed } : {}),
+	});
+
+	for (const metrics of [true, false]) {
+		const worker = createQueueWorkerTransport({
+			registry: jobRegistry,
+			redisUrl: 'redis://unused',
+			queueServices: {} as never,
+			createWorker: adapter(metrics),
+		});
+
+		// Nothing to report before the application acquires the worker.
+		expect(worker.connectionMetrics()).toBeUndefined();
+		const application = createApplication({ providers: [], transports: [worker.transport] });
+
+		await application.start();
+		try {
+			if (!metrics) {
+				expect(worker.connectionMetrics()).toBeUndefined();
+				continue;
+			}
+
+			const snapshot = worker.connectionMetrics();
+
+			expect(snapshot).toEqual({ outages: 2, unavailable: true });
+			expect(snapshot).not.toBe(observed);
+			expect(Object.isFrozen(snapshot)).toBe(true);
+			observed = { outages: 3, unavailable: false };
+			expect(snapshot).toEqual({ outages: 2, unavailable: true });
+			expect(worker.connectionMetrics()).toEqual({ outages: 3, unavailable: false });
+		} finally {
+			await application.stop();
+		}
+	}
+});
+
 test('application-owned bounded polling retains its actual work through shutdown', async () => {
 	const trace: string[] = [];
 

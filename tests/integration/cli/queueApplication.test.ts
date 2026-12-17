@@ -5,11 +5,12 @@ import { join } from 'node:path';
 
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import { runWithLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { RedisClient, SQL } from 'bun';
+import { listen, RedisClient, SQL } from 'bun';
 
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -285,6 +286,65 @@ test('the queue entrypoint gives post-commit observers its configured budget', a
 			clock.mockRestore();
 		}
 	}, 'unopened');
+});
+
+test('the queue:work transport exposes its worker Redis outage metrics', async () => {
+	await liveWorkspace(async ({ boot }) => {
+		// A Redis peer that closes every connection: the worker sees a real native outage.
+		const peer = listen({
+			hostname: '127.0.0.1',
+			port: 0,
+			socket: {
+				open(socket) {
+					socket.end();
+				},
+				data() {},
+			},
+		});
+
+		process.env.REDIS_URL = `redis://127.0.0.1:${peer.port}`;
+
+		try {
+			const application = await boot(true);
+
+			await schema(application);
+			const transport = application.worker;
+
+			if (!transport) {
+				throw new Error('queue:work boot did not configure its worker transport');
+			}
+
+			expect(transport.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
+			const lost = Promise.withResolvers<unknown>();
+
+			const ignore = () => {};
+
+			const running = runWithLogger(
+				{
+					debug: ignore,
+					info: ignore,
+					error: ignore,
+					warn(message) {
+						if (message === 'Queue Redis connection lost') {
+							lost.resolve(transport.connectionMetrics());
+						}
+					},
+				},
+				() => transport.start(),
+			);
+
+			expect(await bounded(lost.promise, 'worker reports the Redis outage')).toEqual({
+				outages: 1,
+				unavailable: true,
+			});
+			expect(Object.isFrozen(transport.connectionMetrics())).toBe(true);
+			expect((await application.application.stop()).successful).toBe(true);
+			await running;
+			expect(transport.connectionMetrics()).toEqual({ outages: 1, unavailable: true });
+		} finally {
+			peer.stop(true);
+		}
+	});
 });
 
 test('live PostgreSQL queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
