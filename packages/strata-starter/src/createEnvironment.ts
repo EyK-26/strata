@@ -26,12 +26,14 @@ function createProjectEnvironment(
 		/^([A-Z_]+)=.*$/gm,
 		(line, key: string) => {
 			if (key === 'KMS_ENCRYPTION_KEYRING') {
-				return `${key}='${JSON.stringify({
+				// Unquoted: Docker --env-file keeps quotes literally, and compact JSON holds no
+				// whitespace, # or $ that dotenv would treat differently.
+				return `${key}=${JSON.stringify({
 					version: 2,
 					activeKeyId: 'local',
 					encryptionKeys: { local: randomBytes(32).toString('hex') },
 					lookupKey: randomBytes(32).toString('hex'),
-				})}'`;
+				})}`;
 			}
 
 			return PRIVATE_KEYS.has(key) ? `${key}=${randomBytes(32).toString('hex')}` : line;
