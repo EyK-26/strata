@@ -442,7 +442,8 @@ describe('generated API docs', () => {
 			const sql = "INSERT INTO tenant (slug) VALUES ('default') RETURNING id;";
 
 			expect(run.includes('docker compose up')).toBe(docker === '--docker');
-			expect(run).toContain('Bun.env.APP_DATABASE_URL || Bun.env.DATABASE_URL');
+			expect(run).toContain('const url = Bun.env.OPERATIONS_DATABASE_URL;');
+			expect(run).not.toContain('Bun.env.DATABASE_URL');
 			expect(run).toContain('bun run db:migrate');
 			expect(run.indexOf(sql)).toBeGreaterThan(run.indexOf('bun run db:migrate'));
 			expect(run.indexOf('bun run dev')).toBeGreaterThan(run.indexOf(sql));
@@ -459,7 +460,7 @@ describe('generated API docs', () => {
 			expect(http).toContain(
 				`export OPERATIONS_DATABASE_URL="\${TEST_OPERATIONS_DATABASE_URL:?required}"`,
 			);
-			expect(http).toContain('const url = Bun.env.TEST_DATABASE_URL;');
+			expect(http).toContain('const url = Bun.env.TEST_OPERATIONS_DATABASE_URL;');
 			expect(http).toContain('bun run db:migrate');
 			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate'));
 			expect(http.indexOf('bun test tests/http.test.ts')).toBeGreaterThan(http.indexOf(sql));

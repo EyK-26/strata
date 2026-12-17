@@ -86,7 +86,8 @@ Omit the operations line for apps without RLS.
 `TEST_MIGRATION_DATABASE_URL` is only a shell variable for this example. The HTTP
 test needs no migration credentials. Guest requests in RLS apps require the default workspace. On a
 freshly migrated empty test database run
-`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;` once and confirm ID 1.
+`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;` once through
+`TEST_OPERATIONS_DATABASE_URL` (the runtime role cannot write `tenant`) and confirm ID 1.
 Run `bun test tests/http.test.ts`. Missing test runtime or required operations URLs skip the example. Keep the application
 secrets from your private test environment; the helper does not supply production
 credentials or provision roles. The example uses the array cache, synchronous queue and
