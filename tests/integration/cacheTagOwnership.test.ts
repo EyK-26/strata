@@ -127,11 +127,120 @@ for (const driver of ['array', 'redis'] as const) {
 
 				await cache.set('wide', 1, null, tags('t', 32));
 				await expect(cache.set('wide', 1, null, tags('t', 33))).rejects.toThrow(entryLimit);
-				await expect(cache.set('long', 1, null, ['t'.repeat(1025)])).rejects.toThrow(entryLimit);
 				await expect(
 					inTenant(() => cache.getOrSetTagged('wide', async () => 1, tags('t', 16))),
 				).rejects.toThrow('Tenant-scoped cache entries support at most 15 tags');
 			});
+
+			await usingStore(async (cache) => {
+				const entryLimit = 'Cache entries support at most 32 tags of 1024 bytes each.';
+
+				await cache.set('long', 1, null, ['t'.repeat(1024)]);
+				await expect(cache.set('long', 1, null, ['t'.repeat(1025)])).rejects.toThrow(entryLimit);
+				await expect(cache.flushTags(['t'.repeat(1025)])).rejects.toThrow(
+					'Cache tags support at most 1024 bytes each.',
+				);
+			}, false);
+		});
+
+		const keyLimit = 'Cache keys support at most 4064 UTF-8 bytes in a tenant-scoped cache.';
+		const tagLimit = 'Cache tags support at most 992 UTF-8 bytes in a tenant-scoped cache.';
+		const malformed = 'Cache keys and tags must be well-formed Unicode (no lone surrogates).';
+		const loneSurrogate = '\u{1F600}'.slice(0, 1);
+
+		for (const [where, within] of [
+			['outside a tenant', outside],
+			['inside a tenant', inTenant],
+		] as const) {
+			test(`keys up to the documented limit are stored and flushed, longer ones refused (${where})`, async () => {
+				await usingStore((cache) =>
+					within(async () => {
+						for (const bytes of [4063, 4064]) {
+							const key = 'k'.repeat(bytes);
+
+							await cache.set(key, bytes);
+							expect(await cache.get(key)).toBe(bytes);
+							expect(await cache.getOrSet(key, async () => -1)).toBe(bytes);
+							expect(await cache.invalidate(key)).toBe(true);
+							expect(await cache.get(key)).toBeUndefined();
+							await cache.set(key, bytes);
+							await cache.invalidateByPrefix(key);
+							expect(await cache.get(key)).toBeUndefined();
+						}
+
+						const over = 'k'.repeat(4065);
+
+						await expect(cache.set(over, 1)).rejects.toThrow(keyLimit);
+						await expect(cache.get(over)).rejects.toThrow(keyLimit);
+						await expect(cache.getOrSet(over, async () => 1)).rejects.toThrow(keyLimit);
+						await expect(cache.getOrSetTagged(over, async () => 1, ['t'])).rejects.toThrow(
+							keyLimit,
+						);
+						await expect(cache.invalidate(over)).rejects.toThrow(keyLimit);
+						await expect(cache.invalidateByPrefix(over)).rejects.toThrow(keyLimit);
+						// A multi-byte character counts by its UTF-8 length.
+						await expect(cache.set(`${'k'.repeat(4062)}é`, 1)).resolves.toBeUndefined();
+						await expect(cache.set(`${'k'.repeat(4063)}é`, 1)).rejects.toThrow(keyLimit);
+					}),
+				);
+			});
+
+			test(`tags up to the documented limit are stored and flushed, longer ones refused (${where})`, async () => {
+				await usingStore((cache) =>
+					within(async () => {
+						for (const bytes of [991, 992]) {
+							const tag = 't'.repeat(bytes);
+
+							await cache.set('tagged', bytes, null, [tag]);
+							expect(await cache.getOrSetTagged('tagged', async () => -1, [tag])).toBe(bytes);
+							expect(await cache.flushTags([tag])).toBeUndefined();
+							expect(await cache.get('tagged')).toBeUndefined();
+						}
+
+						const over = 't'.repeat(993);
+
+						await expect(cache.set('tagged', 1, null, [over])).rejects.toThrow(tagLimit);
+						await expect(cache.getOrSetTagged('tagged', async () => 1, [over])).rejects.toThrow(
+							tagLimit,
+						);
+						await expect(cache.flushTags([over])).rejects.toThrow(tagLimit);
+					}),
+				);
+			});
+
+			test(`a key or tag with a lone surrogate is refused before the store sees it (${where})`, async () => {
+				await usingStore((cache) =>
+					within(async () => {
+						const key = `report:${loneSurrogate}`;
+
+						await expect(cache.set(key, 1)).rejects.toThrow(malformed);
+						await expect(cache.get(key)).rejects.toThrow(malformed);
+						await expect(cache.getOrSet(key, async () => 1)).rejects.toThrow(malformed);
+						await expect(cache.invalidate(key)).rejects.toThrow(malformed);
+						await expect(cache.invalidateByPrefix(key)).rejects.toThrow(malformed);
+						await expect(cache.set('report', 1, null, [`tag:${loneSurrogate}`])).rejects.toThrow(
+							malformed,
+						);
+						await expect(cache.flushTags([`tag:${loneSurrogate}`])).rejects.toThrow(malformed);
+						// A well-formed pair of surrogates is an ordinary character.
+						await cache.set('report:\u{1F600}', 1, null, ['tag:\u{1F600}']);
+						expect(await cache.get('report:\u{1F600}')).toBe(1);
+						await cache.flushTags(['tag:\u{1F600}']);
+						expect(await cache.get('report:\u{1F600}')).toBeUndefined();
+					}),
+				);
+			});
+		}
+
+		test('an unscoped store refuses lone surrogates and keeps the full limits', async () => {
+			await usingStore(async (cache) => {
+				await expect(cache.set(`k${loneSurrogate}`, 1)).rejects.toThrow(malformed);
+				await expect(cache.set('k', 1, null, [`t${loneSurrogate}`])).rejects.toThrow(malformed);
+				await expect(cache.flushTags([`t${loneSurrogate}`])).rejects.toThrow(malformed);
+				await cache.set('k', 1, null, ['t'.repeat(1024)]);
+				await cache.flushTags(['t'.repeat(1024)]);
+				expect(await cache.get('k')).toBeUndefined();
+			}, false);
 		});
 
 		test('a value loaded for concurrent callers carries every caller tag', async () => {
