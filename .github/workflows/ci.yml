@@ -163,6 +163,8 @@ jobs:
         run: scripts/with-host-env.sh bun run smoke:extras
 
   coverage:
+    # Keep the required test-parallel context on the existing parallel coverage job.
+    name: test-parallel
     needs: [build]
     runs-on: ubuntu-latest
     steps:

@@ -14,6 +14,16 @@ export REDIS_URL="${REDIS_URL:-redis://:dev-redis-change-me@localhost:6379}"
 export PORT="${PORT:-3000}"
 # An unset APP_ENV means production; host checks and fixture commands run as tests.
 export APP_ENV="${APP_ENV:-test}"
+# Use the CI SCIM fixture in host test environments. Leave credentials to the caller
+# for tenant-only SCIM and when either environment selects a deployment.
+case "${APP_ENV}:${NODE_ENV:-}" in
+  test:|test:test|test:development|testing:|testing:test|testing:development|ci:|ci:test|ci:development)
+    export FEATURE_SCIM="${FEATURE_SCIM-true}"
+    if [ "$FEATURE_SCIM" = true ] && [ -z "${SCIM_TENANT_TOKENS:-}" ]; then
+      export SCIM_BEARER_TOKEN="${SCIM_BEARER_TOKEN-strata-scim-test-token}"
+    fi
+    ;;
+esac
 export CACHE_DRIVER="${CACHE_DRIVER:-redis}"
 export QUEUE_DRIVER="${QUEUE_DRIVER:-sync}"
 # Host tests have no SMTP server; log unless the caller configured another transport.
