@@ -1,9 +1,10 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -248,6 +249,43 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 		}, 'unopened');
 	});
 }
+
+test('the queue entrypoint gives post-commit observers its configured budget', async () => {
+	await liveWorkspace(async ({ boot }) => {
+		const previous = process.env.POST_COMMIT_TIMEOUT_MS;
+
+		process.env.POST_COMMIT_TIMEOUT_MS = '1137';
+		let application: LiveApplication;
+
+		try {
+			application = await boot();
+		} finally {
+			if (previous === undefined) {
+				delete process.env.POST_COMMIT_TIMEOUT_MS;
+			} else {
+				process.env.POST_COMMIT_TIMEOUT_MS = previous;
+			}
+		}
+
+		const clock = spyOn(Date, 'now').mockReturnValue(50_000);
+
+		try {
+			const remaining = await application.application.run(async (scope) => {
+				let observed: number | undefined;
+
+				await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(async () => {
+					observed = (scope.context.deadlineAtMs ?? Number.NaN) - Date.now();
+				});
+
+				return observed;
+			});
+
+			expect(remaining).toBe(1137);
+		} finally {
+			clock.mockRestore();
+		}
+	}, 'unopened');
+});
 
 test('live PostgreSQL queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
 	await liveWorkspace(async ({ boot, hooks, database, prefix }) => {
