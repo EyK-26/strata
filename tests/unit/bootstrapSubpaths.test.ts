@@ -13,6 +13,27 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(typeof routing.wrapSecuredRouteModelByKey).toBe('function');
 	});
 
+	test('the root re-exports scheduler error classes at runtime with core identity', async () => {
+		const bootstrap = await import(join(BOOTSTRAP_DIST, 'index.js'));
+
+		const scheduler = await import('@getstrata/core/scheduler/schedule');
+
+		for (const name of ['SchedulerRunError', 'SchedulerLeaseLostError'] as const) {
+			expect(typeof bootstrap[name]).toBe('function');
+			expect(bootstrap[name]).toBe(scheduler[name]);
+		}
+
+		const due = new scheduler.Schedule().command('* * * * *', 'failing task', () => {
+			throw new Error('task failure');
+		});
+
+		const failure = await scheduler
+			.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner' })
+			.catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(bootstrap.SchedulerRunError);
+	});
+
 	test('web/forms exports parseFormBody', async () => {
 		const forms = await import(join(BOOTSTRAP_DIST, 'entries/web/forms.js'));
 

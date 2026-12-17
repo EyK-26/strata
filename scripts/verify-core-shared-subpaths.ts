@@ -41,6 +41,7 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 		'runDueScheduledTasks',
 		'RedisSchedulerLeaseStore',
 		'SchedulerLeaseLostError',
+		'SchedulerRunError',
 	],
 	'events/outbox': [
 		'SqlOutbox',
