@@ -344,7 +344,16 @@ explicitly declares a supplied, independent column in the fourth argument.
 For example, `repository.upsert(values, ['id'], ['name'], { insertOnlyColumns: ['email'] })`
 allows a hook to normalize the supplied email for insertion while updating only
 the name on conflict. Declare a column insert-only only if its stored value can
-remain valid when any listed update column changes.
+remain valid when any listed update column changes. Strata does not check this:
+it sees what the hook returns, not which inputs it read.
+
+Every insert-only column must be supplied by the caller. A column that only the hook
+adds cannot be declared insert-only, because Strata cannot tell a digest of the
+insert-only `email` from a value derived from the updated `name`, which would go
+stale on conflict. To keep a hook-derived companion of an insert-only column, compute
+it before the call, supply it and declare both:
+`repository.upsert({ ...values, email_digest }, ['id'], ['name'], { insertOnlyColumns: ['email', 'email_digest'] })`.
+The hook may still rewrite both on insert.
 
 For example, if the hook derives `email_digest` from `email`, leave the digest
 out of the input and pass `['email', 'email_digest']` as the update list. Strata

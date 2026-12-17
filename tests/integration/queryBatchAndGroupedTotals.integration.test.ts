@@ -66,6 +66,13 @@ const transformedRows = defineRepository({
 					return { ...values, bucket: values.bucket?.toLowerCase() };
 				}
 
+				if (values.label?.startsWith('derived:')) {
+					const bucket = values.bucket?.toLowerCase();
+
+					// metadata is a companion derived only from the insert-only bucket.
+					return { ...values, bucket, metadata: { tags: [`digest:${bucket}`] } };
+				}
+
 				if (values.label?.startsWith('raw:')) {
 					return { ...values, bucket: `index:${values.label}` };
 				}
@@ -526,6 +533,59 @@ test('upsert permits an explicitly insert-only normalization while keeping compa
 			repo.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['misspelled' as never] }),
 		).rejects.toThrow('insertOnlyColumns includes undeclared column misspelled');
 		expect(statements).toEqual([]);
+	}));
+
+test('an insert-only companion that the hook derives must be supplied by the caller', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		const input = { id: 12, label: 'derived:first', bucket: 'UPPER' };
+
+		statements.length = 0;
+		// Strata sees the hook's output, not its inputs: the companion is not inferred.
+		await expect(
+			repo.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['bucket'] }),
+		).rejects.toThrow('transformWrite added or changed metadata');
+		// A hook-added column cannot be declared insert-only. The counterexample: the hook
+		// derives bucket from label for raw: rows, so an insert-only bucket would stay
+		// stale while label changes on conflict. Strata cannot tell the two hooks apart.
+		await expect(
+			repo.upsert(input, ['id'], ['label'], { insertOnlyColumns: ['bucket', 'metadata'] }),
+		).rejects.toThrow('requires a supplied value excluded from explicit updateColumns: metadata.');
+		await expect(
+			repo.upsert({ id: 12, label: 'raw:first' }, ['id'], ['label'], {
+				insertOnlyColumns: ['bucket'],
+			}),
+		).rejects.toThrow('requires a supplied value excluded from explicit updateColumns: bucket.');
+		expect(statements).toEqual([]);
+
+		// The caller declares the companion by supplying it, computed from insert-only input.
+		const options = { insertOnlyColumns: ['bucket', 'metadata'] } as const;
+
+		expect(
+			await repo.upsert(
+				{ ...input, metadata: { tags: ['digest:upper'] } },
+				['id'],
+				['label'],
+				options,
+			),
+		).toMatchObject({
+			label: 'derived:first',
+			bucket: 'upper',
+			metadata: { tags: ['digest:upper'] },
+		});
+		expect(
+			await repo.upsert(
+				{ ...input, label: 'derived:second', bucket: 'NEW', metadata: { tags: ['digest:new'] } },
+				['id'],
+				['label'],
+				options,
+			),
+		).toMatchObject({
+			label: 'derived:second',
+			bucket: 'upper',
+			metadata: { tags: ['digest:upper'] },
+		});
 	}));
 
 test('upsert rejects undeclared input, conflict, update and transformed columns before SQL', () =>
