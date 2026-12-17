@@ -64,7 +64,7 @@ describe('createWebRoutes', () => {
 
 		const routes = createWebRoutes(createTestDependencies(), { modules: [] });
 
-		const handler = routes['/assets/*'];
+		const handler = routes['/assets/*']?.GET;
 
 		expect(handler).toBeDefined();
 
@@ -77,7 +77,11 @@ describe('createWebRoutes', () => {
 		const response = await handler(new Request('http://localhost/assets/coverage-test.css'));
 
 		expect(getRouteInventory(routes)).toEqual(before);
-		expect(before).toEqual([{ method: '*', path: '/assets/*', middleware: [] }]);
+		// Assets are read-only: GET and HEAD, never writes or TRACE.
+		expect(before).toEqual([
+			{ method: 'GET', path: '/assets/*', middleware: [] },
+			{ method: 'HEAD', path: '/assets/*', middleware: [] },
+		]);
 		expect(response.status).toBe(200);
 		expect(await response.text()).toBe('body { color: black; }');
 	});
@@ -85,7 +89,7 @@ describe('createWebRoutes', () => {
 	test('returns 404 HTML for missing assets', async () => {
 		const routes = createWebRoutes(createTestDependencies(), { modules: [] });
 
-		const handler = routes['/assets/*'];
+		const handler = routes['/assets/*']?.GET;
 
 		expect(handler).toBeDefined();
 

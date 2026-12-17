@@ -50,8 +50,8 @@ test('route plans preserve plain handlers and normalize executable method maps',
 		{ method: 'GET', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
 		{ method: 'POST', path: '/methods', middleware, openApi: { summary: 'Write contract' } },
 		{ method: 'HEAD', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
-		{ method: '*', path: '/plain', middleware },
 		{ method: 'GET', path: '/plain', middleware, openApi: { summary: 'Plain contract' } },
+		{ method: 'HEAD', path: '/plain', middleware, openApi: { summary: 'Plain contract' } },
 	]);
 });
 

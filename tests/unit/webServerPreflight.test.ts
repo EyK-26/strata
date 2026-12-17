@@ -130,7 +130,7 @@ describe('native registered-route preflights', () => {
 		}
 	});
 
-	test('callable routes dispatch each method and retain native HEAD and parameters', async () => {
+	test('callable routes serve GET and HEAD, refuse every other method and retain parameters', async () => {
 		let calls = 0;
 
 		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
@@ -156,6 +156,11 @@ describe('native registered-route preflights', () => {
 						return new Response(currentRequestMeta().routeTemplate);
 					},
 				},
+				'/fallback/*': (request: Request) =>
+					new Response('fallback', {
+						status: 404,
+						headers: { 'x-dispatched': request.method },
+					}),
 			},
 		});
 
@@ -184,24 +189,37 @@ describe('native registered-route preflights', () => {
 				origin: url,
 			};
 
-			for (const method of ['POST', 'PATCH', 'OPTIONS', 'TRACE']) {
+			// TRACE, writes and extension methods never reach a bare handler.
+			for (const method of ['POST', 'PATCH', 'TRACE', 'PROPFIND']) {
 				const response = await fetch(`${url}/read`, {
 					method,
 					headers: method === 'TRACE' ? {} : headers,
 				});
 
-				expect(response.status).toBe(200);
-				expect(response.headers.get('x-dispatched')).toBe(method);
-
-				// Bun can suppress the TRACE body. Check dispatch independently of the body.
-				if (method !== 'TRACE') {
-					expect(await response.text()).toBe(method);
-				} else {
-					expect(['', 'TRACE']).toContain(await response.text());
-				}
+				expect(`${method} ${response.status}`).toBe(`${method} 405`);
+				expect(response.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+				expect(response.headers.get('x-dispatched')).toBeNull();
+				await response.body?.cancel();
 			}
 
-			expect(calls).toBe(6);
+			// OPTIONS belongs to CORS, as on a method map, and never runs the handler.
+			const options = await fetch(`${url}/read`, { method: 'OPTIONS', headers });
+
+			expect(options.status).toBe(204);
+			expect(options.headers.get('x-dispatched')).toBeNull();
+			expect(calls).toBe(2);
+			// A wildcard fallback answers every method, so unknown paths stay 404 for writes.
+			for (const method of ['GET', 'POST', 'TRACE']) {
+				const response = await fetch(`${url}/fallback/anything`, {
+					method,
+					headers: method === 'TRACE' ? {} : headers,
+				});
+
+				expect(`${method} ${response.status}`).toBe(`${method} 404`);
+				expect(response.headers.get('x-dispatched')).toBe(method);
+				await response.body?.cancel();
+			}
+
 			expect(await (await fetch(`${url}/things/123`, { method: 'PATCH', headers })).text()).toBe(
 				'/things/:id',
 			);

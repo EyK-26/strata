@@ -77,7 +77,9 @@ describe('buildWebModuleRoutes', () => {
 		expect(Object.keys(routes['/shared'])).toEqual(['DELETE', 'GET', 'POST']);
 		expect(typeof routes['/kept']).toBe('function');
 		expect(getRouteInventory(routes)).toEqual([
-			{ method: '*', path: '/kept', middleware: ['global', 'web'] },
+			// A bare handler serves GET and its implicit HEAD only.
+			{ method: 'GET', path: '/kept', middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/kept', middleware: ['global', 'web'] },
 			{ method: 'DELETE', path: '/shared', middleware: ['global', 'web'] },
 			{ method: 'GET', path: '/shared', middleware: ['global', 'web'] },
 			{ method: 'POST', path: '/shared', middleware: ['global', 'web'] },
@@ -103,6 +105,9 @@ describe('buildWebModuleRoutes', () => {
 
 		expect(apiRoutesBuilt).toBe(false);
 		expect(routes['/api/only']).toBeUndefined();
-		expect(getRouteInventory(routes).map((route) => route.path)).toEqual(['/home']);
+		expect(getRouteInventory(routes).map((route) => `${route.method} ${route.path}`)).toEqual([
+			'GET /home',
+			'HEAD /home',
+		]);
 	});
 });

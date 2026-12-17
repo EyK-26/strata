@@ -5,6 +5,7 @@ import { ServiceContainer } from '../../src/bootstrap/contracts';
 import { compileRoutePlan, getRouteInventory } from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
 import { compileRouteMap, composeRouteMaps } from '../../src/bootstrap/routePlan';
+import { convertAppRoutesToBunRoutes } from '../../src/bootstrap/web/server';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
 
@@ -281,19 +282,31 @@ test('composing compiled maps preserves per-operation middleware, contracts and 
 	expect(getRouteInventory(combined.routes)).toBe(combined.inventory);
 });
 
-test('wildcard inventory generates standard OpenAPI operations and attaches contracts only to their declared methods', () => {
+test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAPI operations', () => {
 	const plan = compileRoutePlan([
 		{
-			name: 'wildcard',
-			routes: { '/items': handler },
+			name: 'bare',
+			routes: {
+				'/items': handler,
+				'/download': Bun.file(new URL('../../index.html', import.meta.url)),
+			},
 			metadata: { '/items': { GET: { operationId: 'readItems', summary: 'Read items' } } },
 		},
 	]);
 
-	expect(plan.inventory.map(({ method }) => method)).toEqual(['*', 'GET']);
+	expect(plan.inventory.map(({ method, path }) => `${method} ${path}`)).toEqual([
+		'* /download',
+		'GET /items',
+		'HEAD /items',
+	]);
 	const spec = generateOpenApiSpec([...plan.inventory]);
 
-	expect(Object.keys(spec.paths['/items'] ?? {})).toEqual([
+	expect(Object.keys(spec.paths['/items'] ?? {})).toEqual(['get', 'head']);
+	expect(spec.paths['/items']?.get).toMatchObject({
+		operationId: 'readItems',
+		summary: 'Read items',
+	});
+	expect(Object.keys(spec.paths['/download'] ?? {})).toEqual([
 		'get',
 		'head',
 		'post',
@@ -303,20 +316,26 @@ test('wildcard inventory generates standard OpenAPI operations and attaches cont
 		'options',
 		'trace',
 	]);
-	expect(spec.paths['/items']?.get).toMatchObject({
-		operationId: 'readItems',
-		summary: 'Read items',
-	});
-	expect(spec.paths['/items']?.post).not.toHaveProperty('operationId');
 	expect(validateOpenApiSpec(spec)).toEqual([]);
+	// A contract for a method the bare handler does not serve has no handler.
+	expect(() =>
+		compileRoutePlan([
+			{
+				name: 'bare',
+				routes: { '/items': handler },
+				metadata: { '/items': { POST: { operationId: 'createItem' } } },
+			},
+		]),
+	).toThrow('OpenAPI metadata has no API handler: POST /items');
 });
 
-test('compiled inventory matches real Bun wildcard, GET/HEAD and static-response method dispatch', async () => {
+test('compiled inventory matches the served method dispatch of bare, fallback, GET and static routes', async () => {
 	const plan = compileRoutePlan([
 		{
 			name: 'actual',
 			routes: {
-				'/wildcard': handler,
+				'/bare': handler,
+				'/fallback/*': handler,
 				'/read': { GET: handler },
 				'/static': new Response('static'),
 			},
@@ -325,32 +344,71 @@ test('compiled inventory matches real Bun wildcard, GET/HEAD and static-response
 
 	const server = Bun.serve({
 		port: 0,
-		routes: plan.routes as never,
+		routes: convertAppRoutesToBunRoutes(plan.routes) as never,
 		fetch: () => new Response('missing', { status: 404 }),
 	});
 
 	try {
 		for (const [path, method, status] of [
-			['/wildcard', 'TRACE', 200],
-			['/wildcard', 'POST', 200],
+			['/bare', 'GET', 200],
+			['/bare', 'HEAD', 200],
+			['/bare', 'TRACE', 405],
+			['/bare', 'POST', 405],
+			['/bare', 'PROPFIND', 405],
+			['/fallback/any', 'TRACE', 200],
+			['/fallback/any', 'POST', 200],
 			['/read', 'GET', 200],
 			['/read', 'HEAD', 200],
-			['/read', 'OPTIONS', 404],
-			['/read', 'POST', 404],
+			['/read', 'POST', 405],
 			['/static', 'GET', 200],
 			['/static', 'POST', 200],
-			['/static', 'TRACE', 404],
+			['/static', 'TRACE', 405],
 		] as const) {
-			expect((await fetch(new URL(path, server.url), { method })).status).toBe(status);
+			const response = await fetch(new URL(path, server.url), { method });
+
+			expect(`${method} ${path} ${response.status}`).toBe(`${method} ${path} ${status}`);
+			const template = path.startsWith('/fallback/') ? '/fallback/*' : path;
+
 			const represented = plan.inventory.some(
-				(entry) => entry.path === path && (entry.method === method || entry.method === '*'),
+				(entry) => entry.path === template && (entry.method === method || entry.method === '*'),
 			);
 
 			expect(represented).toBe(status === 200);
+
+			if (status === 405) {
+				expect(response.headers.get('allow')).not.toContain(method);
+			}
+
+			await response.body?.cancel();
 		}
 	} finally {
 		server.stop(true);
 	}
+});
+
+test('a bare handler owns its path and cannot be merged with a method map', () => {
+	for (const sources of [
+		[
+			{ name: 'bare', routes: { '/items': handler } },
+			{ name: 'map', routes: { '/items': { POST: handler } } },
+		],
+		[
+			{ name: 'map', routes: { '/items': { POST: handler } } },
+			{ name: 'bare', routes: { '/items': handler } },
+		],
+	]) {
+		expect(() => compileRoutePlan(sources)).toThrow('Duplicate route');
+	}
+
+	// Recompiling a compiled plan keeps the ownership.
+	const compiled = compileRoutePlan([{ name: 'bare', routes: { '/items': handler } }]);
+
+	expect(() =>
+		compileRoutePlan([
+			{ name: 'compiled', routes: compiled.routes },
+			{ name: 'map', routes: { '/items': { POST: handler } } },
+		]),
+	).toThrow('Duplicate route');
 });
 
 test('native directory options are copied and frozen, disabled routes have no inventory', () => {
