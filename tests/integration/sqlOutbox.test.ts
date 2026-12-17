@@ -11,7 +11,10 @@ import {
 	type DurableListener,
 	SqlOutbox,
 } from '@getstrata/core/events/outbox';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
+import { listen, SQL } from 'bun';
 
+import { databaseUnavailable } from '../../src/core/events/outbox/support';
 import { ownerBrand } from '../../src/core/events/outbox/types';
 import { workerApplicationShutdown } from '../../src/core/events/outbox/workerTransport';
 import { currentTenant } from '../../src/core/tenant/tenantContext';
@@ -77,6 +80,37 @@ async function loosenDeliveryCounters(db: OutboxFixture['db'], type: 'BIGINT' | 
 			ALTER COLUMN attempts TYPE ${type},
 			ALTER COLUMN max_attempts TYPE ${type}`,
 	);
+}
+
+/** A real Bun SQL connection-refused failure, from a loopback port that no longer listens. */
+async function refusedSqlError(): Promise<unknown> {
+	const peer = listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const port = peer.port;
+
+	peer.stop(true);
+	const sql = new SQL({
+		url: `postgres://synthetic:synthetic-db-password@127.0.0.1:${port}/db`,
+		connectionTimeout: 2,
+	});
+
+	try {
+		return await sql`SELECT 1`.then(
+			() => {
+				throw new Error('Expected a refused connection');
+			},
+			(error: unknown) => error,
+		);
+	} finally {
+		await sql.close({ timeout: 0 });
+	}
+}
+
+/** The outbox worker's own pause timers (not leases or transport timers), by their delay. */
+function pauseDelays(timers: ReturnType<typeof spyOn<typeof globalThis, 'setTimeout'>>) {
+	return timers.mock.calls
+		.filter(([callback]) => typeof callback === 'function' && callback.name === 'done')
+		.map(([, delay]) => delay);
 }
 
 describe('durable SQL outbox', () => {
@@ -1142,6 +1176,273 @@ describe('durable SQL outbox', () => {
 				await running;
 			},
 		);
+	});
+	test('the worker survives a lost database with bounded backoff and rate-limited warnings', async () => {
+		const refused = await refusedSqlError();
+
+		const handled: string[] = [];
+
+		let next = Promise.withResolvers<void>();
+
+		await withOutboxes(
+			[
+				{
+					listeners: [
+						listener(async (event) => {
+							handled.push(event.id);
+							next.resolve();
+						}),
+					],
+				},
+			],
+			async (fixture) => {
+				const [outbox] = fixture.outboxes;
+
+				if (!outbox) {
+					throw Error('Missing fixture coordinator');
+				}
+
+				const lines: string[] = [];
+
+				const waiters: Array<{ count: number; resolve: () => void }> = [];
+
+				const logger = new Logger('outbox', {
+					level: 'info',
+					sink: {
+						write: (line: string) => {
+							lines.push(line);
+							for (const waiter of waiters.filter(({ count }) => lines.length >= count)) {
+								waiter.resolve();
+							}
+						},
+					},
+				});
+
+				const logged = (count: number) => {
+					const { promise, resolve } = Promise.withResolvers<void>();
+
+					waiters.push({ count, resolve });
+
+					if (lines.length >= count) {
+						resolve();
+					}
+
+					return bounded(promise, `${count} worker log lines`);
+				};
+
+				const records = () =>
+					lines.map((line) => {
+						const { level, message, errorName, codes, ...rest } = JSON.parse(line);
+
+						return {
+							level,
+							message,
+							errorName,
+							codes,
+							total: rest.strata_outbox_worker_database_outages_total,
+						};
+					});
+
+				let failing = 0;
+
+				let reached = Promise.withResolvers<void>();
+
+				// Polls fail before any SQL, as when the database is down; then one reaches it again.
+				fixture.faults.beforeInvoke = (envelope) => {
+					if (envelope.actor?.kind !== 'system' || envelope.actor.policy !== 'outbox.process') {
+						return;
+					}
+
+					if (failing > 0) {
+						failing--;
+						throw refused;
+					}
+
+					reached.resolve();
+				};
+
+				const clock = spyOn(performance, 'now');
+
+				const timers = spyOn(globalThis, 'setTimeout');
+
+				const controller = new AbortController();
+
+				failing = 4;
+				await fixture.publish(outbox, 'order:1');
+				const running = runWithLogger(logger, () =>
+					outbox.work({ signal: controller.signal, pollMs: 7 }),
+				);
+
+				// A worker loop that ends early fails here with its own error, not a timeout.
+				const ended = running.then(() => {
+					throw new Error('The worker loop ended during the outage.');
+				});
+
+				const until = (promise: Promise<void>, label: string) =>
+					bounded(Promise.race([promise, ended]), label);
+
+				try {
+					await until(next.promise, 'worker delivers once the database returns');
+					expect(handled).toEqual(['order:1']);
+					// Each failed poll doubles the wait; the first successful poll ends the outage.
+					expect(pauseDelays(timers).slice(0, 4)).toEqual([7, 14, 28, 56]);
+					await logged(2);
+					expect(records()).toEqual([
+						{
+							level: 'warn',
+							message: 'Outbox database connection lost',
+							errorName: 'PostgresError',
+							codes: ['ERR_POSTGRES_CONNECTION_REFUSED'],
+							total: 1,
+						},
+						{
+							level: 'warn',
+							message: 'Outbox database connection recovered',
+							errorName: undefined,
+							codes: undefined,
+							total: 1,
+						},
+					]);
+
+					// A second outage inside the warning interval is counted but not logged.
+					reached = Promise.withResolvers<void>();
+					failing = 2;
+					await until(reached.promise, 'worker reaches the database after a short flap');
+					expect(lines).toHaveLength(2);
+
+					// After the interval, the next outage is reported with the running total.
+					const now = performance.now();
+
+					clock.mockImplementation(() => now + 30_000);
+					reached = Promise.withResolvers<void>();
+					next = Promise.withResolvers<void>();
+					failing = 1;
+					await until(reached.promise, 'worker reaches the database after a third outage');
+					await fixture.publish(outbox, 'order:2');
+					await until(next.promise, 'worker keeps delivering after recovery');
+					expect(handled).toEqual(['order:1', 'order:2']);
+					await logged(4);
+					expect(records().slice(2)).toEqual([
+						{
+							level: 'warn',
+							message: 'Outbox database connection lost',
+							errorName: 'PostgresError',
+							codes: ['ERR_POSTGRES_CONNECTION_REFUSED'],
+							total: 3,
+						},
+						{
+							level: 'warn',
+							message: 'Outbox database connection recovered',
+							errorName: undefined,
+							codes: undefined,
+							total: 3,
+						},
+					]);
+					expect(lines.join('\n')).not.toContain('synthetic-db-password');
+				} finally {
+					controller.abort();
+					await running.catch(() => {});
+					clock.mockRestore();
+					timers.mockRestore();
+				}
+			},
+		);
+	});
+
+	test('a lost database at claim is an outage, and backoff never delays shutdown', async () => {
+		const refused = await refusedSqlError();
+
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
+
+			const warned = Promise.withResolvers<string>();
+
+			const ignore = () => {};
+
+			// The claim transaction cannot begin: the retried claim is deferred as a lost database.
+			fixture.faults.beforeBegin = (policy) => (policy === 'outbox.claim' ? refused : undefined);
+			const controller = new AbortController();
+
+			const running = runWithLogger(
+				{ debug: ignore, info: ignore, error: ignore, warn: (message) => warned.resolve(message) },
+				() => outbox.work({ signal: controller.signal, pollMs: 60_000 }),
+			);
+
+			const ended = running.then(() => 'The worker loop ended during the outage.');
+
+			expect(
+				await bounded(Promise.race([warned.promise, ended]), 'worker reports the lost database'),
+			).toBe('Outbox database connection lost');
+			// The loop is now waiting a 60 s backoff; cancellation ends it at once.
+			controller.abort();
+			await bounded(running, 'worker stops during its outage backoff');
+		});
+	});
+
+	test('a failure that is not a lost database still ends the worker loop', async () => {
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
+
+			const failure = new Error('not a connection failure');
+
+			fixture.faults.beforeInvoke = (envelope) => {
+				if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.process') {
+					throw failure;
+				}
+			};
+			await expect(outbox.work({ signal: new AbortController().signal, pollMs: 1 })).rejects.toBe(
+				failure,
+			);
+		});
+	});
+
+	test('only a tree made entirely of lost connections counts as a lost database', async () => {
+		const refused = await refusedSqlError();
+
+		const shutdown = Object.assign(new Error('the database system is shutting down'), {
+			errno: '57P01',
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+		});
+
+		const wrapped = new PersistenceError('DATABASE_TRANSACTION_FAILED', { cause: shutdown });
+
+		const nest = (depth: number): unknown =>
+			depth === 0 ? refused : new AggregateError([nest(depth - 1)]);
+
+		const hostile = new AggregateError([]);
+
+		Object.defineProperty(hostile, 'errors', {
+			value: new Proxy([], {
+				getOwnPropertyDescriptor() {
+					throw new Error('redacted');
+				},
+			}),
+		});
+
+		expect(databaseUnavailable(refused)).toBe(true);
+		expect(databaseUnavailable(new AggregateError([wrapped, shutdown]))).toBe(true);
+		expect(databaseUnavailable(nest(4))).toBe(true);
+		expect(databaseUnavailable(nest(5))).toBe(false);
+		expect(databaseUnavailable(new AggregateError(Array.from({ length: 33 }, () => refused)))).toBe(
+			false,
+		);
+		expect(databaseUnavailable(new AggregateError([refused, new Error('other')]))).toBe(false);
+		expect(databaseUnavailable(new AggregateError([]))).toBe(false);
+		expect(databaseUnavailable(hostile)).toBe(false);
+		expect(
+			databaseUnavailable(
+				Object.assign(new Error('deadlock'), { errno: '40P01', code: 'ERR_POSTGRES_SERVER_ERROR' }),
+			),
+		).toBe(false);
+		expect(databaseUnavailable(undefined)).toBe(false);
 	});
 	test('a caught publication failure cannot leave a partial listener snapshot', async () => {
 		await withOutboxes(

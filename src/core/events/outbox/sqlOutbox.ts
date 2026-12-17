@@ -9,6 +9,8 @@ import {
 import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
+import { appLogger } from '../../logging/logger';
+import { failureDiagnostics } from '../../logging/transportErrorCodes';
 import { resolveTenant } from '../../tenant/resolveTenant';
 import {
 	runWithTenant,
@@ -25,6 +27,7 @@ import {
 } from './diagnostics';
 import {
 	clock,
+	databaseUnavailable,
 	identifier,
 	ownField,
 	placeholders,
@@ -64,6 +67,61 @@ function deliveryAttempts(row: { attempts: number | string; max_attempts: number
 	}
 
 	return { attempts, maxAttempts };
+}
+
+const OUTAGE_WARNING_INTERVAL_MS = 30_000;
+
+const OUTAGE_BACKOFF_CAP_MS = 5_000;
+
+/**
+ * One worker loop's view of database outages: a bounded backoff between polls while the
+ * database is unreachable, and one rate-limited warning pair per outage.
+ */
+class DatabaseOutages {
+	private outages = 0;
+	private failures = 0;
+	private reported = false;
+	private lastWarning: number | undefined;
+
+	constructor(private readonly pollMs: number) {}
+
+	/** Record a failed poll and return how long to wait before the next one. */
+	lost(error: unknown): number {
+		if (this.failures++ === 0) {
+			this.outages++;
+			const now = performance.now();
+
+			if (this.lastWarning === undefined || now - this.lastWarning >= OUTAGE_WARNING_INTERVAL_MS) {
+				this.reported = true;
+				this.lastWarning = now;
+				appLogger.warn('Outbox database connection lost', {
+					...failureDiagnostics(error),
+					strata_outbox_worker_database_outages_total: this.outages,
+				});
+			}
+		}
+
+		return Math.min(
+			this.pollMs * 2 ** Math.min(this.failures - 1, 16),
+			Math.max(this.pollMs, OUTAGE_BACKOFF_CAP_MS),
+		);
+	}
+
+	/** A poll reached the database again. */
+	recovered(): void {
+		if (this.failures === 0) {
+			return;
+		}
+
+		this.failures = 0;
+
+		if (this.reported) {
+			this.reported = false;
+			appLogger.warn('Outbox database connection recovered', {
+				strata_outbox_worker_database_outages_total: this.outages,
+			});
+		}
+	}
 }
 
 class SqlOutbox {
@@ -582,7 +640,7 @@ class SqlOutbox {
 	}
 
 	private processOwned(
-		options: { signal?: AbortSignal; poll?: boolean },
+		options: { signal?: AbortSignal; poll?: boolean; deferred?: (error: unknown) => void },
 		applicationShutdown?: AbortSignal,
 	): Promise<boolean> {
 		try {
@@ -603,7 +661,7 @@ class SqlOutbox {
 				const scope = assertOwnedSession(this.coordinator, ports.database);
 
 				return this.processSelected(
-					{ signal: scope.signal, poll: options.poll === true },
+					{ signal: scope.signal, poll: options.poll === true, deferred: options.deferred },
 					applicationShutdown,
 				);
 			},
@@ -611,7 +669,7 @@ class SqlOutbox {
 	}
 
 	private async processSelected(
-		options: { signal: AbortSignal; poll: boolean },
+		options: { signal: AbortSignal; poll: boolean; deferred?: (error: unknown) => void },
 		applicationShutdown?: AbortSignal,
 	): Promise<boolean> {
 		options.signal?.throwIfAborted();
@@ -627,6 +685,8 @@ class SqlOutbox {
 				!applicationShutdown?.aborted &&
 				retryable(error)
 			) {
+				options.deferred?.(error);
+
 				return false;
 			}
 
@@ -880,19 +940,15 @@ class SqlOutbox {
 				async (ports) => {
 					const { signal } = assertOwnedSession(this.coordinator, ports.database);
 
-					while (!signal.aborted) {
-						if (await this.processOwned({ signal, poll: true }, applicationShutdown)) {
-							continue;
-						}
-
-						await new Promise<void>((resolve) => {
+					const pause = (delayMs: number) =>
+						new Promise<void>((resolve) => {
 							const done = () => {
 								clearTimeout(timer);
 								signal.removeEventListener('abort', done);
 								resolve();
 							};
 
-							const timer = setTimeout(done, pollMs);
+							const timer = setTimeout(done, delayMs);
 
 							signal.addEventListener('abort', done, { once: true });
 
@@ -900,6 +956,46 @@ class SqlOutbox {
 								done();
 							}
 						});
+
+					const outages = new DatabaseOutages(pollMs);
+
+					while (!signal.aborted) {
+						let unavailable: { error: unknown } | undefined;
+
+						let processed = false;
+
+						try {
+							processed = await this.processOwned(
+								{
+									signal,
+									poll: true,
+									deferred: (error) => {
+										if (databaseUnavailable(error)) {
+											unavailable = { error };
+										}
+									},
+								},
+								applicationShutdown,
+							);
+						} catch (error) {
+							// Only a lost database is survivable; shutdown and other failures still end the loop.
+							if (signal.aborted || applicationShutdown?.aborted || !databaseUnavailable(error)) {
+								throw error;
+							}
+
+							unavailable = { error };
+						}
+
+						if (unavailable) {
+							await pause(outages.lost(unavailable.error));
+							continue;
+						}
+
+						outages.recovered();
+
+						if (!processed) {
+							await pause(pollMs);
+						}
 					}
 				},
 			);

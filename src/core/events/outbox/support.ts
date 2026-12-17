@@ -1,4 +1,7 @@
-import { canRetryPostgresFailure as retryable } from '@getstrata/core/database/errors';
+import {
+	canRetryPostgresFailure as retryable,
+	classifyPostgresFailure,
+} from '@getstrata/core/database/errors';
 
 import type { SelectedSession } from '../../contracts/persistence';
 
@@ -131,8 +134,53 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 	);
 }
 
+/**
+ * Whether a failure means the database is unreachable: every failure in its tree (aggregate
+ * members, framework wrappers and their causes) is a lost, refused or shutting-down
+ * connection. Anything else, including an unreadable or oversized tree, is not.
+ */
+function databaseUnavailable(error: unknown): boolean {
+	const leaves: unknown[] = [];
+
+	let bounded = true;
+
+	const visit = (value: unknown, depth: number) => {
+		if (depth > 4 || leaves.length >= 32) {
+			bounded = false;
+
+			return;
+		}
+
+		const errors: unknown =
+			value instanceof AggregateError
+				? Object.getOwnPropertyDescriptor(value, 'errors')?.value
+				: undefined;
+
+		if (Array.isArray(errors) && errors.length > 0) {
+			for (let index = 0; index < errors.length; index++) {
+				visit(Object.getOwnPropertyDescriptor(errors, index)?.value, depth + 1);
+			}
+		} else {
+			leaves.push(value);
+		}
+	};
+
+	try {
+		visit(error, 0);
+	} catch {
+		return false;
+	}
+
+	return (
+		bounded &&
+		leaves.length > 0 &&
+		leaves.every((leaf) => classifyPostgresFailure(leaf)?.kind === 'connection')
+	);
+}
+
 export {
 	clock,
+	databaseUnavailable,
 	identifier,
 	listenerSnapshot,
 	ownField,
