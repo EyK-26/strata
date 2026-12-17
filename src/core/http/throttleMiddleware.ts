@@ -127,29 +127,40 @@ end
 return count
 `;
 
+// A credential window is a hash of its count and a token chosen by the client that opened it.
+// A refund names the token it reserved under, so it can never reach a later window, even one
+// opened in the same millisecond. Every command here exists in Redis 6.2.
 const RESERVE_THROTTLE = `
-local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+local count = tonumber(redis.call('HGET', KEYS[1], 'count') or '0')
 if count >= tonumber(ARGV[2]) then
   return 0
 end
-redis.call('INCR', KEYS[1])
+local window = redis.call('HGET', KEYS[1], 'window')
+if not window then
+  window = ARGV[3]
+  redis.call('HSET', KEYS[1], 'window', window)
+end
+redis.call('HINCRBY', KEYS[1], 'count', 1)
 if redis.call('PTTL', KEYS[1]) < 0 then
   redis.call('PEXPIRE', KEYS[1], ARGV[1])
 end
-return redis.call('PEXPIRETIME', KEYS[1])
+return window
 `;
 
 const REFUND_THROTTLE = `
-if redis.call('PEXPIRETIME', KEYS[1]) == tonumber(ARGV[2]) then
-  local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+if redis.call('HGET', KEYS[1], 'window') == ARGV[2] then
+  local count = tonumber(redis.call('HGET', KEYS[1], 'count') or '0')
   if count > 0 then
-    redis.call('DECR', KEYS[1])
+    redis.call('HINCRBY', KEYS[1], 'count', -1)
   end
 end
 return 0
 `;
 
-type RedisReservation = { kind: 'reserve'; limit: number } | { kind: 'refund'; expiresAt: number };
+const THROTTLE_WINDOW = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+type RedisReservation =
+	{ kind: 'reserve'; limit: number; window: string } | { kind: 'refund'; window: string };
 
 function redisThrottleKey(
 	request: Request,
@@ -175,7 +186,7 @@ async function consumeRedisThrottle(
 	timeoutMs = 1000,
 	signal?: AbortSignal,
 	reservation?: RedisReservation,
-): Promise<number> {
+): Promise<number | string> {
 	const expiryMs = Math.max(1, Math.ceil(decaySeconds * 1000));
 
 	if (
@@ -211,10 +222,10 @@ async function consumeRedisThrottle(
 
 			if (reservation?.kind === 'reserve') {
 				args[0] = RESERVE_THROTTLE;
-				args.push(String(reservation.limit));
+				args.push(String(reservation.limit), reservation.window);
 			} else if (reservation?.kind === 'refund') {
 				args[0] = REFUND_THROTTLE;
-				args.push(String(reservation.expiresAt));
+				args.push(reservation.window);
 			}
 
 			return client.send('EVAL', args);
@@ -227,6 +238,17 @@ async function consumeRedisThrottle(
 				timer = setTimeout(() => reject(new Error('Throttle store deadline exceeded.')), timeoutMs);
 			}),
 		]);
+
+		if (reservation?.kind === 'reserve') {
+			// 0 refuses the attempt; anything else names the window it was counted in.
+			const window = String(result);
+
+			if (window !== '0' && !THROTTLE_WINDOW.test(window)) {
+				throw new Error('Invalid throttle store response.');
+			}
+
+			return window === '0' ? 0 : window;
+		}
 
 		const count = Number(result);
 
@@ -299,7 +321,7 @@ function createRedisThrottleConsumer(
 		key: string,
 		decaySeconds: number,
 		reservation?: RedisReservation,
-	): Promise<number> => {
+	): Promise<number | string> => {
 		if (controller.signal.aborted) {
 			throw new Error('Throttle consumer is disposed.');
 		}
@@ -403,13 +425,17 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 	return Object.freeze({
 		async reserve(key: string, { maxAttempts, decaySeconds }: ThrottleAttempt) {
 			try {
-				const expiresAt = await consume(key, decaySeconds, { kind: 'reserve', limit: maxAttempts });
+				const window = await consume(key, decaySeconds, {
+					kind: 'reserve',
+					limit: maxAttempts,
+					window: crypto.randomUUID(),
+				});
 
 				if (consume.isDisposed()) {
 					return 'unavailable' as const;
 				}
 
-				if (expiresAt === 0) {
+				if (typeof window !== 'string') {
 					return 'limited' as const;
 				}
 
@@ -418,7 +444,7 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 				return async () => {
 					if (!refunded) {
 						refunded = true;
-						await consume(key, decaySeconds, { kind: 'refund', expiresAt });
+						await consume(key, decaySeconds, { kind: 'refund', window });
 					}
 				};
 			} catch {
@@ -429,7 +455,8 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 			let attempts: number;
 
 			try {
-				attempts = await consume(key, decaySeconds);
+				// Without a reservation the consumer returns the validated counter.
+				attempts = Number(await consume(key, decaySeconds));
 			} catch {
 				return 'unavailable' as const;
 			}
@@ -530,7 +557,8 @@ function createCredentialAdmission(
 
 		const normalized = account?.trim().toLowerCase();
 
-		const prefix = purpose ? `credential-v2-${purpose}` : 'credential-v2';
+		// v3 stores each window as a hash; v2 strings are never read with the wrong type.
+		const prefix = purpose ? `credential-v3-${purpose}` : 'credential-v3';
 
 		const refunds: ThrottleRefund[] = [];
 

@@ -41,9 +41,36 @@ export async function assertCredentialReservations(
 		.update(JSON.stringify([email, address]))
 		.digest('hex');
 
-	await replaceWindow(`${namespace}:credential-v2-pair:${hash}`);
+	await replaceWindow(`${namespace}:credential-v3-pair:${hash}`);
 	expect(await from(address)).toBeUndefined();
 	await refund();
 	expect((await from(address))?.status).toBe(429);
 	expect(await from('192.0.2.2')).toBeUndefined();
+}
+
+const purposes = ['login', 'recovery-request', 'recovery-complete'] as const;
+
+/** Exhausting one credential purpose never spends another purpose's budget, in either direction. */
+export async function assertSeparateCredentialPurposes(store: ThrottleStore, namespace: string) {
+	const admit = createCredentialAdmission(store, { namespace, maxAttempts: 1, decaySeconds: 30 });
+
+	const request = new Request('https://api.test/login', { method: 'POST' });
+
+	for (const [index, exhausted] of purposes.entries()) {
+		const email = `${exhausted}@example.test`;
+
+		const ipAddress = `192.0.2.${index + 10}`;
+
+		const attempt = (purpose: (typeof purposes)[number]) =>
+			runWithRequestMeta({ ipAddress, userAgent: null }, () =>
+				admit(request, email, undefined, purpose === 'login' ? undefined : purpose),
+			);
+
+		expect(await attempt(exhausted), exhausted).toBeUndefined();
+		expect((await attempt(exhausted))?.status, exhausted).toBe(429);
+
+		for (const other of purposes.filter((purpose) => purpose !== exhausted)) {
+			expect(await attempt(other), `${other} after ${exhausted} is exhausted`).toBeUndefined();
+		}
+	}
 }

@@ -15,7 +15,10 @@ import {
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
-import { assertCredentialReservations } from '../helpers/credentialReservationContract';
+import {
+	assertCredentialReservations,
+	assertSeparateCredentialPurposes,
+} from '../helpers/credentialReservationContract';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
@@ -38,6 +41,27 @@ describeRedis('atomic distributed throttles', () => {
 				},
 				namespace,
 			);
+		} finally {
+			const keys: string[] = await client.send('KEYS', [`${namespace}:*`]);
+
+			if (keys.length > 0) {
+				await client.send('DEL', keys);
+			}
+
+			store.dispose();
+			client.close();
+		}
+	});
+
+	test('Redis login and recovery purposes keep separate budgets', async () => {
+		const client = new RedisClient(redisUrl);
+
+		const namespace = `credential-purposes-${crypto.randomUUID()}`;
+
+		const store = createRedisThrottleStore({ redisUrl });
+
+		try {
+			await assertSeparateCredentialPurposes(store, namespace);
 		} finally {
 			const keys: string[] = await client.send('KEYS', [`${namespace}:*`]);
 

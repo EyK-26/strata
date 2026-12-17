@@ -10,7 +10,10 @@ import {
 } from '@getstrata/core/http/throttleMiddleware';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
-import { assertCredentialReservations } from '../helpers/credentialReservationContract';
+import {
+	assertCredentialReservations,
+	assertSeparateCredentialPurposes,
+} from '../helpers/credentialReservationContract';
 
 const policy = { maxAttempts: 1, decaySeconds: 60, namespace: 'credential-tests' };
 
@@ -27,6 +30,16 @@ test('memory reservations refund only an admitted attempt in the original window
 			},
 			'memory-reservations',
 		);
+	} finally {
+		store.dispose();
+	}
+});
+
+test('memory login and recovery purposes keep separate budgets', async () => {
+	const store = createMemoryThrottleStore();
+
+	try {
+		await assertSeparateCredentialPurposes(store, 'memory-purposes');
 	} finally {
 		store.dispose();
 	}
@@ -110,7 +123,7 @@ test('missing account identifiers debit only the transport address', async () =>
 
 	expect(await admit(new Request('https://api.test/login'), ' ')).toBeUndefined();
 	expect(attempt).toHaveBeenCalledTimes(1);
-	expect(attempt.mock.calls[0]?.[0]).toMatch(/:credential-v2-ip:/);
+	expect(attempt.mock.calls[0]?.[0]).toMatch(/:credential-v3-ip:/);
 });
 
 test('a failed store refuses before credential verification', async () => {

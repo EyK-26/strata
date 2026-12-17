@@ -45,12 +45,11 @@ describe('resolveThrottleIdentity', () => {
 });
 
 describe('distributed throttle failure boundaries', () => {
-	test('a Redis refund uses the original window and sends once when repeated', async () => {
-		const expiresAt = 1_800_000_000_000;
+	test('a Redis refund names the window Redis counted it in and sends once when repeated', async () => {
+		// Another client opened the window, so Redis answers with its token, not this one's.
+		const window = '0f1e2d3c-4b5a-4678-9a0b-1c2d3e4f5a6b';
 
-		const send = mock(async (_command: string, args: string[]) =>
-			args.at(-1) === '1' ? expiresAt : 0,
-		);
+		const send = mock(async (_command: string, args: string[]) => (args.length === 6 ? window : 0));
 
 		const store = createRedisThrottleStore({ redisUrl: 'redis://unused', redisClient: { send } });
 
@@ -69,11 +68,40 @@ describe('distributed throttle failure boundaries', () => {
 
 			await Promise.all([refund(), refund()]);
 			expect(send.mock.calls).toEqual([
-				['EVAL', [expect.any(String), '1', 'account', '60000', '1']],
-				['EVAL', [expect.any(String), '1', 'account', '60000', String(expiresAt)]],
+				['EVAL', [expect.any(String), '1', 'account', '60000', '1', expect.any(String)]],
+				['EVAL', [expect.any(String), '1', 'account', '60000', window]],
 			]);
+			expect(send.mock.calls[0]?.[1][5]).toMatch(/^[0-9a-f-]{36}$/);
+			expect(send.mock.calls[0]?.[1][5]).not.toBe(window);
 		} finally {
 			store.dispose();
+		}
+	});
+
+	test('a Redis reservation refuses a limited window and rejects a malformed window', async () => {
+		for (const [reply, expected] of [
+			[0, 'limited'],
+			['0', 'limited'],
+			['not-a-window', 'unavailable'],
+			[null, 'unavailable'],
+			['0F1E2D3C-4B5A-4678-9A0B-1C2D3E4F5A6B', 'unavailable'],
+		] as const) {
+			const store = createRedisThrottleStore({
+				redisUrl: 'redis://unused',
+				redisClient: { send: async () => reply },
+			});
+
+			try {
+				expect(
+					await store.reserve?.('account', {
+						scope: 'credential',
+						maxAttempts: 1,
+						decaySeconds: 60,
+					}),
+				).toBe(expected);
+			} finally {
+				store.dispose();
+			}
 		}
 	});
 
@@ -98,7 +126,7 @@ describe('distributed throttle failure boundaries', () => {
 		const refund = mock(async () => {});
 
 		const reserve = mock(async (_key: string, { scope }: { scope: string }) => {
-			if (scope === 'credential-v2-ip') {
+			if (scope === 'credential-v3-ip') {
 				return refund;
 			}
 
@@ -117,8 +145,8 @@ describe('distributed throttle failure boundaries', () => {
 		expect(refused?.status).toBe(503);
 		expect(await refused?.text()).not.toContain('private');
 		expect(reserve.mock.calls.map(([, { scope }]) => scope)).toEqual([
-			'credential-v2-ip',
-			'credential-v2-pair',
+			'credential-v3-ip',
+			'credential-v3-pair',
 		]);
 		expect(refund).toHaveBeenCalledTimes(1);
 		expect(attempt).not.toHaveBeenCalled();
@@ -375,12 +403,19 @@ describe('Redis throttle ownership', () => {
 				redisUrl: 'redis://unused',
 				redisClient: {
 					async send() {
+						// Queue disposal between the consumer validating the reply and the store publishing it.
+						const late = () => queueMicrotask(() => queueMicrotask(() => store.dispose()));
+
 						return {
 							valueOf() {
-								// Queue disposal between the consumer validating the reply and the store publishing it.
-								queueMicrotask(() => queueMicrotask(() => store.dispose()));
+								late();
 
 								return 1;
+							},
+							toString() {
+								late();
+
+								return '0f1e2d3c-4b5a-4678-9a0b-1c2d3e4f5a6b';
 							},
 						};
 					},
