@@ -143,10 +143,11 @@ function assertDeclaredColumns(
 	record: object,
 	subject: string,
 ): void {
-	const declared = table.columns;
+	// A set keeps the check linear for wide tables; the column list is read once per call.
+	const declared = new Set(table.columns);
 
 	for (const key of Reflect.ownKeys(record)) {
-		if (typeof key !== 'string' || !declared.includes(key)) {
+		if (typeof key !== 'string' || !declared.has(key)) {
 			throw new TypeError(`${subject} include undeclared column ${String(key)} on ${table.name}.`);
 		}
 	}

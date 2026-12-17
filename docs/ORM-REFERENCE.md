@@ -116,6 +116,11 @@ writes. Explicit projections are not filtered by `$hidden`.
 | Repository `insertMany`, `updateWhere`, `updateWhereReturning`, `upsert` | None                                                        | Once per input row or shared update payload | No          |
 | Conditional delete, pivot membership changes and raw SQL                 | None                                                        | None                                        | No          |
 
+Every write path rejects a key that is not a declared column of the table with a
+`TypeError` before SQL: create, `insertMany` rows, upsert, update and increment
+values, and the keys a `transformWrite` hook returns. Misspelled and symbol keys are
+never dropped silently, so a hook receives only declared columns.
+
 A custom hook receives `(action, values, binding, operation)`. Inserts and upserts
 use `created`, updates use `updated`. The operation names the repository method.
 Keep the transformation local to the supplied values. If an update needs the
