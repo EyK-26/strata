@@ -1,5 +1,6 @@
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
+import { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
 import type { PasswordConfirmWriteOptions } from '@getstrata/core/auth/passwordConfirmCookie';
 import {
 	createSamlServiceProvider,
@@ -192,6 +193,21 @@ export function createAccountServices(
 	const credentialAdmission =
 		snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());
 
+	// One provider per application: it owns the discovery and JWKS caches across requests.
+	const { issuer, clientId, clientSecret, redirectUri, networkPolicy } = config.oidc;
+
+	const oidc =
+		issuer && clientId && clientSecret
+			? new OidcProvider({
+					name: 'oidc',
+					issuer,
+					clientId,
+					clientSecret,
+					redirectUri,
+					networkPolicy,
+				})
+			: null;
+
 	const metadata: MetadataFactory = (ports: ExecutionPersistence) => {
 		const directory = createAccountDirectory(ports, config.tokenPepper);
 
@@ -240,6 +256,7 @@ export function createAccountServices(
 		mfaSecrets,
 		credentialAdmission,
 		mail: new Mailer(createMailDriver(env)),
+		oidc,
 		saml: (ports: AccountPersistence) => {
 			if (!config.saml) {
 				throw new Error('SAML is not configured.');

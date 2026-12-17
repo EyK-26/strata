@@ -2,12 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import { createCipheriv, createHmac, randomBytes } from 'node:crypto';
 
 import {
+	clearOAuthPkceCookie,
 	clearOAuthStateCookie,
 	clearOidcPkceCookie,
 	clearSamlStateCookie,
 	createOAuthStateCookie,
 	createSamlStateCookie,
+	readOAuthPkceCookie,
 	readOidcPkceCookie,
+	sealOAuthPkceCookie,
 	sealOidcPkceCookie,
 	verifyOAuthState,
 	verifySamlState,
@@ -46,8 +49,9 @@ function at<T>(now: number, run: () => T): T {
 /** Seal arbitrary plaintext so malformed-payload tests reach validation after GCM authentication. */
 function sealedPlaintext(
 	plaintext: string,
-	purpose: 'oauth-state' | 'saml-state' | 'oidc-pkce' = 'oidc-pkce',
+	purpose: 'oauth-state' | 'saml-state' | 'oidc-pkce' | 'oauth-pkce' = 'oidc-pkce',
 	aad = 'strata:oidc-pkce:v1',
+	cookieName = 'oidc_pkce',
 ): string {
 	const iv = randomBytes(12);
 
@@ -58,7 +62,7 @@ function sealedPlaintext(
 	cipher.setAAD(Buffer.from(aad));
 	const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
 
-	return `oidc_pkce=v1.${Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString('base64url')}`;
+	return `${cookieName}=v1.${Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString('base64url')}`;
 }
 
 function sealedPayload(payload: unknown): string {
@@ -413,6 +417,64 @@ describe('oauth browser state', () => {
 			{ ...handshake, codeVerifier: 'short' },
 		]) {
 			expect(() => sealOidcPkceCookie(payload, options)).toThrow('Invalid OIDC PKCE payload.');
+		}
+	});
+
+	test('OAuth PKCE seals only state and verifier, under its own cookie, key and AAD', () => {
+		const github = { state: handshake.state, codeVerifier: verifier };
+
+		const cookie = sealOAuthPkceCookie(github, options);
+
+		expect(pair(cookie).startsWith('oauth_pkce=v1.')).toBe(true);
+		expect(cookie).toContain('HttpOnly');
+		expect(cookie).toContain('Max-Age=600');
+		expect(cookie).not.toContain(verifier);
+		expect(readOAuthPkceCookie(request(pair(cookie)), handshake.state, options)).toEqual({
+			codeVerifier: verifier,
+		});
+		expect(readOAuthPkceCookie(request(pair(cookie)), 'other-state', options)).toBeNull();
+		expect(readOAuthPkceCookie(request(pair(cookie)), null, options)).toBeNull();
+		expect(readOAuthPkceCookie(request(''), handshake.state, options)).toBeNull();
+		expect(clearOAuthPkceCookie(options)).toContain('oauth_pkce=;');
+		expect(clearOAuthPkceCookie(options)).toContain('Max-Age=0');
+
+		// An OIDC cookie value cannot stand in for the OAuth one, nor the reverse.
+		const oidcValue = pair(sealOidcPkceCookie(handshake, options)).split('=')[1] ?? '';
+
+		const oauthValue = pair(cookie).split('=')[1] ?? '';
+
+		expect(
+			readOAuthPkceCookie(request(`oauth_pkce=${oidcValue}`), handshake.state, options),
+		).toBeNull();
+		expect(
+			readOidcPkceCookie(request(`oidc_pkce=${oauthValue}`), handshake.state, options),
+		).toBeNull();
+
+		const now = 1_800_000_000_000;
+
+		at(now, () => {
+			const payload = { ...github, iat: now, exp: now + lifetime };
+
+			const sealed = (value: unknown, aad = 'strata:oauth-pkce:v1') =>
+				sealedPlaintext(JSON.stringify(value), 'oauth-pkce', aad, 'oauth_pkce');
+
+			expect(readOAuthPkceCookie(request(sealed(payload)), handshake.state, options)).toEqual({
+				codeVerifier: verifier,
+			});
+			for (const invalid of [
+				sealed(payload, 'strata:oidc-pkce:v1'),
+				sealed({ ...payload, nonce: handshake.nonce }),
+				sealed({ ...payload, codeVerifier: 'short' }),
+				sealed({ ...payload, exp: now }),
+			]) {
+				expect(readOAuthPkceCookie(request(invalid), handshake.state, options)).toBeNull();
+			}
+		});
+		for (const payload of [
+			{ ...github, state: '' },
+			{ ...github, codeVerifier: 'short' },
+		]) {
+			expect(() => sealOAuthPkceCookie(payload, options)).toThrow('Invalid OAuth PKCE payload.');
 		}
 	});
 

@@ -60,14 +60,28 @@ function requestPath(input: string | URL | Request): string {
 	return new URL(String(input)).pathname;
 }
 
+/** The URL a request was made for: safeFetch pins it to the resolved address and sends Host. */
+function requestedUrl(input: string | URL | Request, init?: RequestInit): URL {
+	const url = new URL(String(input));
+
+	const host = new Headers(init?.headers).get('host');
+
+	if (host) {
+		url.host = host;
+	}
+
+	return url;
+}
+
 function mockOidcDocuments(jwks: unknown, discovery: Record<string, unknown> = {}) {
-	globalThis.fetch = mock((input: string | URL | Request) => {
+	globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
 		const path = requestPath(input);
 
 		if (path.includes('openid-configuration')) {
 			return Promise.resolve(
 				Response.json({
-					issuer: 'https://issuer.example.com',
+					// The issuer the document was fetched for, as a conforming IdP reports it.
+					issuer: requestedUrl(input, init).href.replace('/.well-known/openid-configuration', ''),
 					authorization_endpoint: 'https://issuer.example.com/oauth/v2/authorize',
 					token_endpoint: 'https://issuer.example.com/token',
 					jwks_uri: 'https://issuer.example.com/jwks',
@@ -223,7 +237,12 @@ describe('oidcIdToken', () => {
 		mockPublicDns();
 		mockOidcDocuments(
 			{ keys: [] },
-			{ jwks_uri: '', token_endpoint: '', authorization_endpoint: '' },
+			{
+				issuer: 'https://issuer.example.com',
+				jwks_uri: '',
+				token_endpoint: '',
+				authorization_endpoint: '',
+			},
 		);
 		await expect(loadOidcDiscovery('https://issuer.example.com')).rejects.toThrow(
 			'authorization_endpoint, jwks_uri, and token_endpoint',
@@ -427,7 +446,7 @@ describe('oidcIdToken', () => {
 			iss: 'https://issuer.example.com',
 			aud: 'client-id',
 			nonce: 'nonce-1',
-			exp: Math.floor(Date.now() / 1000) - 30,
+			exp: Math.floor(Date.now() / 1000) - 120,
 		});
 
 		await expect(verifyOidcIdToken(expired, options)).rejects.toThrow('is expired');
@@ -441,6 +460,84 @@ describe('oidcIdToken', () => {
 		});
 
 		await expect(verifyOidcIdToken(notYet, options)).rejects.toThrow('not yet valid');
+	});
+
+	describe('clock skew', () => {
+		const now = () => Math.floor(Date.now() / 1000);
+
+		const claims = {
+			sub: 'user-1',
+			iss: 'https://issuer.example.com',
+			aud: 'client-id',
+			nonce: 'nonce-1',
+		};
+
+		// Offsets keep 30 seconds or more from each boundary, so test runtime cannot cross one.
+		test.each([
+			['exp 30 s ago (inside the 60 s default)', () => ({ exp: now() - 30 }), null],
+			['exp 90 s ago', () => ({ exp: now() - 90 }), 'is expired'],
+			['nbf 30 s ahead (inside the 60 s default)', () => ({ nbf: now() + 30 }), null],
+			['nbf 90 s ahead', () => ({ nbf: now() + 90 }), 'not yet valid'],
+			['iat 30 s ahead (inside the 60 s default)', () => ({ iat: now() + 30 }), null],
+			['iat 90 s ahead', () => ({ iat: now() + 90 }), 'issue time is invalid'],
+			['no iat', () => ({ iat: undefined }), 'issue time is invalid'],
+			['string iat', () => ({ iat: String(now()) }), 'issue time is invalid'],
+			['string nbf', () => ({ nbf: String(now()) }), 'not yet valid'],
+		] as const)('%s', async (_name, override, error) => {
+			mockPublicDns();
+			mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key' }] });
+			const token = signRs256IdToken({ ...claims, ...override() });
+
+			if (error) {
+				await expect(verifyOidcIdToken(token, options)).rejects.toThrow(error);
+			} else {
+				await expect(verifyOidcIdToken(token, options)).resolves.toMatchObject({ sub: 'user-1' });
+			}
+		});
+
+		test('a configured tolerance replaces the default', async () => {
+			mockPublicDns();
+			mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key' }] });
+			const skewed = signRs256IdToken({ ...claims, nbf: now() + 30 });
+
+			await expect(
+				verifyOidcIdToken(skewed, { ...options, clockToleranceSeconds: 0 }),
+			).rejects.toThrow('not yet valid');
+			await expect(
+				verifyOidcIdToken(signRs256IdToken({ ...claims, exp: now() - 90 }), {
+					...options,
+					clockToleranceSeconds: 120,
+				}),
+			).resolves.toMatchObject({ sub: 'user-1' });
+			for (const clockToleranceSeconds of [-1, Number.NaN, Infinity]) {
+				await expect(
+					verifyOidcIdToken(skewed, { ...options, clockToleranceSeconds }),
+				).rejects.toThrow('clock tolerance must be a non-negative number');
+			}
+		});
+	});
+
+	test('rejects a discovery document whose issuer differs from the configured issuer', async () => {
+		mockPublicDns();
+		for (const issuer of [
+			'https://evil.example.com',
+			'https://issuer.example.com/',
+			'HTTPS://ISSUER.EXAMPLE.COM',
+			undefined,
+			42,
+		]) {
+			client = undefined;
+			mockOidcDocuments({ keys: [] }, { issuer });
+			await expect(loadOidcDiscovery('https://issuer.example.com')).rejects.toThrow(
+				'OIDC discovery issuer does not match the configured issuer.',
+			);
+		}
+
+		client = undefined;
+		mockOidcDocuments({ keys: [] });
+		await expect(loadOidcDiscovery('https://issuer.example.com')).resolves.toMatchObject({
+			issuer: 'https://issuer.example.com',
+		});
 	});
 
 	test('rejects a signed token without a subject', async () => {

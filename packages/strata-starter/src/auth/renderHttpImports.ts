@@ -114,15 +114,16 @@ export function renderAuthHttpImports(
 			if (github) {
 				add(
 					'GitHubOAuthProvider',
-					'createOAuthStateCookie',
-					'clearOAuthStateCookie',
-					'verifyOAuthState',
+					'createOAuthState',
+					'verifySignedOAuthStateValue',
+					'clearOAuthPkceCookie',
+					'readOAuthPkceCookie',
+					'sealOAuthPkceCookie',
 				);
 			}
 
 			if (oidc) {
 				add(
-					'OidcProvider',
 					'createOAuthState',
 					'verifySignedOAuthStateValue',
 					'clearOidcPkceCookie',

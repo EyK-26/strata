@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from 'node:crypto';
+
 import { safeFetch } from '../../security/safeFetch';
 import type { DnsLookup } from '../../security/safeUrl';
 
@@ -79,18 +81,42 @@ class GitHubOAuthProvider implements OAuthProvider {
 		this.options = Object.freeze({ ...options });
 	}
 
-	getAuthorizationUrl(state: string, redirectUri = this.options.redirectUri): string {
+	getAuthorizationUrl(_state: string, _redirectUri = this.options.redirectUri): string {
+		throw new Error(
+			'GitHubOAuthProvider.getAuthorizationUrl cannot complete PKCE. Use createAuthorization() and pass its codeVerifier to exchangeCode().',
+		);
+	}
+
+	/** Starts an authorization code flow with PKCE (RFC 7636, S256). Keep the verifier server-side. */
+	createAuthorization(
+		state: string,
+		redirectUri = this.options.redirectUri,
+	): { url: string; codeVerifier: string } {
+		const codeVerifier = randomBytes(32).toString('base64url');
+
 		const params = new URLSearchParams({
 			client_id: this.options.clientId,
 			redirect_uri: redirectUri,
 			scope: 'read:user user:email',
 			state,
+			code_challenge: createHash('sha256').update(codeVerifier).digest('base64url'),
+			code_challenge_method: 'S256',
 		});
 
-		return `https://github.com/login/oauth/authorize?${params.toString()}`;
+		return { url: `https://github.com/login/oauth/authorize?${params.toString()}`, codeVerifier };
 	}
 
-	async exchangeCode(code: string, redirectUri = this.options.redirectUri): Promise<OAuthProfile> {
+	async exchangeCode(
+		code: string,
+		redirectUri = this.options.redirectUri,
+		pkce?: { readonly codeVerifier: string },
+	): Promise<OAuthProfile> {
+		if (!pkce?.codeVerifier?.trim()) {
+			throw new Error(
+				'GitHub OAuth token exchange requires the PKCE code verifier from createAuthorization().',
+			);
+		}
+
 		const tokenResponse = await safeFetch(
 			'https://github.com/login/oauth/access_token',
 			{
@@ -104,6 +130,7 @@ class GitHubOAuthProvider implements OAuthProvider {
 					client_secret: this.options.clientSecret,
 					code,
 					redirect_uri: redirectUri,
+					code_verifier: pkce.codeVerifier,
 				}),
 			},
 			{

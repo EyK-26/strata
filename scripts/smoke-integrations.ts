@@ -250,12 +250,19 @@ async function main(): Promise<void> {
 			(github.headers.get('location') ?? '').includes('github.com/login/oauth/authorize'),
 			'github location missing authorize URL',
 		);
-		const githubState = new URL(github.headers.get('location') ?? '').searchParams.get('state');
+		const githubLocation = new URL(github.headers.get('location') ?? '');
+
+		const githubState = githubLocation.searchParams.get('state');
 
 		assert(githubState, 'GitHub redirect missing state');
 		assert(
-			github.headers.getSetCookie().some((cookie) => cookie.startsWith('oauth_state=')),
-			'GitHub redirect missing browser state cookie',
+			githubLocation.searchParams.get('code_challenge_method') === 'S256' &&
+				/^[A-Za-z0-9_-]{43}$/.test(githubLocation.searchParams.get('code_challenge') ?? ''),
+			'GitHub redirect must carry an S256 PKCE challenge',
+		);
+		assert(
+			github.headers.getSetCookie().some((cookie) => cookie.startsWith('oauth_pkce=v1.')),
+			'GitHub redirect missing encrypted PKCE cookie',
 		);
 		const unboundGithub = await fetch(
 			`${origin}/auth/github/callback?${new URLSearchParams({ code: 'attacker-code', state: githubState })}`,

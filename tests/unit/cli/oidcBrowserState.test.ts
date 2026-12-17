@@ -40,13 +40,30 @@ function oidcRoutes(succeeds = true) {
 
 	let exchanges = 0;
 
+	const provider = new (class {
+		async createAuthorization(state: string) {
+			return { url: `https://idp.example.test/authorize?state=${state}`, handshake };
+		}
+		async exchangeCode(code: string, redirectUri: string, pkce: unknown) {
+			exchanges++;
+			expect(code).toBe('synthetic-code');
+			expect(redirectUri).toBe('https://app.example.test/auth/oidc/callback');
+			expect(pkce).toEqual(handshake);
+
+			if (!succeeds) {
+				throw new Error('Synthetic IdP rejection');
+			}
+
+			return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
+		}
+	})();
+
 	const routes: {
 		'/auth/oidc': { GET(request: Request, ports: object): Promise<Response> };
 		'/auth/oidc/callback': { GET(request: Request, ports: object): Promise<Response> };
 	} = new Function(
 		'kernel',
 		'authServices',
-		'OidcProvider',
 		'createOAuthState',
 		'sealOidcPkceCookie',
 		'readOidcPkceCookie',
@@ -64,6 +81,8 @@ function oidcRoutes(succeeds = true) {
 			},
 		},
 		{
+			// The application's single provider, built once at boot.
+			oidc: provider,
 			config: {
 				oauthEnabled: true,
 				oauth,
@@ -75,23 +94,6 @@ function oidcRoutes(succeeds = true) {
 					networkPolicy: { production: true, allowPrivate: false },
 				},
 			},
-		},
-		class {
-			async createAuthorization(state: string) {
-				return { url: `https://idp.example.test/authorize?state=${state}`, handshake };
-			}
-			async exchangeCode(code: string, redirectUri: string, pkce: unknown) {
-				exchanges++;
-				expect(code).toBe('synthetic-code');
-				expect(redirectUri).toBe('https://app.example.test/auth/oidc/callback');
-				expect(pkce).toEqual(handshake);
-
-				if (!succeeds) {
-					throw new Error('Synthetic IdP rejection');
-				}
-
-				return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
-			}
 		},
 		stateHelpers.createOAuthState,
 		stateHelpers.sealOidcPkceCookie,

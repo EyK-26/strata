@@ -6,6 +6,7 @@ import {
 	createGuestServices,
 	defineAccountDirectory,
 } from '@getstrata/bootstrap/auth/accounts';
+import { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
@@ -343,4 +344,34 @@ test('account metadata uses the injected tenant directory when tenancy is enable
 
 	expect(await lookup.tenant(7)).toEqual({ id: 7, slug: 'operations' });
 	expect(await lookup.tenant(8)).toBeNull();
+});
+
+test('a configured OIDC provider is built once per application and shared by every request', () => {
+	const { accounts } = fixture(false);
+
+	const cookie = { ...config, cookie: true, guards: ['session', 'api'], oidc: true } as const;
+
+	const environment = {
+		...options.environment,
+		OIDC_ISSUER: 'https://idp.example.test',
+		OIDC_CLIENT_ID: 'client',
+		OIDC_CLIENT_SECRET: 'client-secret',
+	};
+
+	const services = createAccountServices({ ...options, environment }, cookie, accounts);
+
+	expect(services.oidc).toBeInstanceOf(OidcProvider);
+	// The same instance (and so the same discovery and JWKS caches) on every read.
+	expect(services.oidc).toBe(services.oidc);
+	for (const missing of ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET']) {
+		expect(
+			createAccountServices(
+				{ ...options, environment: { ...environment, [missing]: ' ' } },
+				cookie,
+				accounts,
+			).oidc,
+		).toBeNull();
+	}
+
+	expect(createAccountServices(options, config, accounts).oidc).toBeNull();
 });

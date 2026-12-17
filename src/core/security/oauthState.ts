@@ -10,7 +10,7 @@ import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
 import { requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
 
-import { browserCookieName, purposeKey } from './purposeKey';
+import { browserCookieName, type Purpose, purposeKey } from './purposeKey';
 
 const OAUTH_STATE_COOKIE = 'oauth_state';
 
@@ -18,11 +18,36 @@ const SAML_STATE_COOKIE = 'saml_state';
 
 const OIDC_PKCE_COOKIE = 'oidc_pkce';
 
+const OAUTH_PKCE_COOKIE = 'oauth_pkce';
+
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
 const MAX_CLOCK_SKEW_MS = 60 * 1000;
 
-const PKCE_AAD = Buffer.from('strata:oidc-pkce:v1');
+/** A sealed PKCE cookie: OIDC also binds a nonce, plain OAuth 2.0 (GitHub) only the verifier. */
+interface PkceCookieKind {
+	readonly cookie: string;
+	readonly purpose: Purpose;
+	readonly aad: Buffer;
+	readonly nonce: boolean;
+	readonly label: string;
+}
+
+const OIDC_PKCE: PkceCookieKind = Object.freeze({
+	cookie: OIDC_PKCE_COOKIE,
+	purpose: 'oidc-pkce',
+	aad: Buffer.from('strata:oidc-pkce:v1'),
+	nonce: true,
+	label: 'OIDC',
+});
+
+const OAUTH_PKCE: PkceCookieKind = Object.freeze({
+	cookie: OAUTH_PKCE_COOKIE,
+	purpose: 'oauth-pkce',
+	aad: Buffer.from('strata:oauth-pkce:v1'),
+	nonce: false,
+	label: 'OAuth',
+});
 
 const IV_LENGTH = 12;
 
@@ -39,6 +64,8 @@ interface OidcPkceSeal {
 	/** RFC 7636: 43–128 unreserved ASCII characters. */
 	codeVerifier: string;
 }
+
+type OAuthPkceSeal = Omit<OidcPkceSeal, 'nonce'>;
 
 type StatePurpose = 'oauth-state' | 'saml-state';
 
@@ -242,19 +269,27 @@ function validState(value: unknown): value is string {
 	return typeof value === 'string' && /^[A-Za-z0-9._~-]{1,512}$/.test(value);
 }
 
-function validPkceValues(state: unknown, nonce: unknown, codeVerifier: unknown): boolean {
+function validPkceValues(
+	kind: PkceCookieKind,
+	state: unknown,
+	nonce: unknown,
+	codeVerifier: unknown,
+): boolean {
 	return (
 		validState(state) &&
-		typeof nonce === 'string' &&
-		/^[A-Za-z0-9_-]{1,256}$/.test(nonce) &&
+		(!kind.nonce || (typeof nonce === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(nonce))) &&
 		typeof codeVerifier === 'string' &&
 		/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)
 	);
 }
 
-function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions): string {
-	if (!validPkceValues(payload.state, payload.nonce, payload.codeVerifier)) {
-		throw new TypeError('Invalid OIDC PKCE payload.');
+function sealPkceCookie(
+	kind: PkceCookieKind,
+	payload: { state: string; nonce?: string; codeVerifier: string },
+	options?: OAuthStateOptions,
+): string {
+	if (!validPkceValues(kind, payload.state, payload.nonce, payload.codeVerifier)) {
+		throw new TypeError(`Invalid ${kind.label} PKCE payload.`);
 	}
 
 	const iat = Date.now();
@@ -263,19 +298,19 @@ function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions):
 
 	const cipher = createCipheriv(
 		'aes-256-gcm',
-		purposeKey(oauthStateKey(options), 'oidc-pkce'),
+		purposeKey(oauthStateKey(options), kind.purpose),
 		iv,
 		{
 			authTagLength: TAG_LENGTH,
 		},
 	);
 
-	cipher.setAAD(PKCE_AAD);
+	cipher.setAAD(kind.aad);
 	const ciphertext = Buffer.concat([
 		cipher.update(
 			JSON.stringify({
 				state: payload.state,
-				nonce: payload.nonce,
+				...(kind.nonce ? { nonce: payload.nonce } : {}),
 				codeVerifier: payload.codeVerifier,
 				iat,
 				exp: iat + OAUTH_STATE_TTL_MS,
@@ -287,14 +322,15 @@ function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions):
 
 	const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString('base64url');
 
-	return `${cookieName(OIDC_PKCE_COOKIE, options)}=v1.${body}; ${oauthCookieSuffix(options)}; Max-Age=600`;
+	return `${cookieName(kind.cookie, options)}=v1.${body}; ${oauthCookieSuffix(options)}; Max-Age=600`;
 }
 
-function clearOidcPkceCookie(options?: OAuthStateOptions): string {
-	return `${cookieName(OIDC_PKCE_COOKIE, options)}=; ${oauthCookieSuffix(options)}; Max-Age=0`;
+function clearPkceCookie(kind: PkceCookieKind, options?: OAuthStateOptions): string {
+	return `${cookieName(kind.cookie, options)}=; ${oauthCookieSuffix(options)}; Max-Age=0`;
 }
 
-function readOidcPkceCookie(
+function readPkceCookie(
+	kind: PkceCookieKind,
 	request: Request,
 	returnedState: string | null,
 	options?: OAuthStateOptions,
@@ -303,12 +339,13 @@ function readOidcPkceCookie(
 		return null;
 	}
 
-	const value = readStateCookie(request, cookieName(OIDC_PKCE_COOKIE, options));
+	const value = readStateCookie(request, cookieName(kind.cookie, options));
 
-	return value ? unsealOidcPkceValue(value, returnedState, options) : null;
+	return value ? unsealPkceValue(kind, value, returnedState, options) : null;
 }
 
-function unsealOidcPkceValue(
+function unsealPkceValue(
+	kind: PkceCookieKind,
 	value: string,
 	returnedState: string,
 	options?: OAuthStateOptions,
@@ -326,7 +363,7 @@ function unsealOidcPkceValue(
 	}
 
 	// Resolve configuration outside the catch: a missing application key is a boot error.
-	const key = purposeKey(oauthStateKey(options), 'oidc-pkce');
+	const key = purposeKey(oauthStateKey(options), kind.purpose);
 
 	let parsed: unknown;
 
@@ -335,7 +372,7 @@ function unsealOidcPkceValue(
 			authTagLength: TAG_LENGTH,
 		});
 
-		decipher.setAAD(PKCE_AAD);
+		decipher.setAAD(kind.aad);
 		decipher.setAuthTag(body.subarray(body.length - TAG_LENGTH));
 		const plaintext = Buffer.concat([
 			decipher.update(body.subarray(IV_LENGTH, body.length - TAG_LENGTH)),
@@ -353,12 +390,14 @@ function unsealOidcPkceValue(
 
 	const payload: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
 
+	const fields = kind.nonce
+		? ['state', 'nonce', 'codeVerifier', 'iat', 'exp']
+		: ['state', 'codeVerifier', 'iat', 'exp'];
+
 	if (
-		Object.keys(payload).length !== 5 ||
-		Object.keys(payload).some(
-			(key) => !['state', 'nonce', 'codeVerifier', 'iat', 'exp'].includes(key),
-		) ||
-		!validPkceValues(payload.state, payload.nonce, payload.codeVerifier) ||
+		Object.keys(payload).length !== fields.length ||
+		Object.keys(payload).some((key) => !fields.includes(key)) ||
+		!validPkceValues(kind, payload.state, payload.nonce, payload.codeVerifier) ||
 		!validLifetime(payload.iat, payload.exp)
 	) {
 		return null;
@@ -379,18 +418,61 @@ function unsealOidcPkceValue(
 		: null;
 }
 
-export type { OAuthStateOptions, OidcPkceSeal };
+function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions): string {
+	return sealPkceCookie(OIDC_PKCE, payload, options);
+}
+
+function clearOidcPkceCookie(options?: OAuthStateOptions): string {
+	return clearPkceCookie(OIDC_PKCE, options);
+}
+
+function readOidcPkceCookie(
+	request: Request,
+	returnedState: string | null,
+	options?: OAuthStateOptions,
+): { nonce: string; codeVerifier: string } | null {
+	return readPkceCookie(OIDC_PKCE, request, returnedState, options);
+}
+
+/**
+ * OAuth 2.0 PKCE (RFC 7636) for providers without OIDC, such as GitHub: an encrypted HttpOnly
+ * `oauth_pkce` cookie holds the signed state and the code verifier for ten minutes. Reading it
+ * also binds the returned state to the browser that started the flow.
+ */
+function sealOAuthPkceCookie(payload: OAuthPkceSeal, options?: OAuthStateOptions): string {
+	return sealPkceCookie(OAUTH_PKCE, payload, options);
+}
+
+function clearOAuthPkceCookie(options?: OAuthStateOptions): string {
+	return clearPkceCookie(OAUTH_PKCE, options);
+}
+
+function readOAuthPkceCookie(
+	request: Request,
+	returnedState: string | null,
+	options?: OAuthStateOptions,
+): { codeVerifier: string } | null {
+	const sealed = readPkceCookie(OAUTH_PKCE, request, returnedState, options);
+
+	return sealed ? { codeVerifier: sealed.codeVerifier } : null;
+}
+
+export type { OAuthPkceSeal, OAuthStateOptions, OidcPkceSeal };
 export {
+	clearOAuthPkceCookie,
 	clearOAuthStateCookie,
 	clearOidcPkceCookie,
 	clearSamlStateCookie,
 	createOAuthState,
 	createOAuthStateCookie,
 	createSamlStateCookie,
+	OAUTH_PKCE_COOKIE,
 	OAUTH_STATE_COOKIE,
 	OIDC_PKCE_COOKIE,
+	readOAuthPkceCookie,
 	readOidcPkceCookie,
 	SAML_STATE_COOKIE,
+	sealOAuthPkceCookie,
 	sealOidcPkceCookie,
 	verifyOAuthState,
 	verifySamlState,

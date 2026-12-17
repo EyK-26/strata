@@ -219,7 +219,7 @@
 		],
 		"hashes": {
 			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "ac94c36c75a82f28138ae6da226a7f33997059c2fdb1cb30aa79a8b30368c190",
+			"module": "1d2422bdfe8cab68fa04472c60efb66f04ad7363fcab1368461d9c130bd0bfcc",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -252,7 +252,7 @@
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oauth-github"],
 		"hashes": {
 			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "d076b1e60028458c790a94258e2eb214131e8f4c2bafcba86a0364ec9145f6e8",
+			"module": "52df5ee1a4ec22409249bb11e9cb94d8655a32eabc6b254b0d3a359b459b52da",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -263,7 +263,7 @@
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oidc"],
 		"hashes": {
 			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "34da4fbc120b8c356bb3995e081172b2ab32fd8d3fa2cacb929fc65ec641f1ff",
+			"module": "23a416af65be5cd4f6b494f6d970ab8ca64f9b1b2bb0bde38a3cc04727dc1d99",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -353,7 +353,7 @@
 		],
 		"hashes": {
 			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "acc7ff62dfd5efb9dce365d3f2bedbf5fba676f4c794492edb2a846a0b740d44",
+			"module": "b2e6c286d97faef52a3bb0069b229f72db208a2759a9ec5ef02260d1e53485e4",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -383,7 +383,7 @@
 		],
 		"hashes": {
 			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "10ea4b9e13942e361909e8d2da0de44d2097e79abfef1d9525120d07526b737f",
+			"module": "8853c6bbd0dcb52dcc896490092c5aad5b96a7b0ffc6276a68b8ee321407e7b2",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
