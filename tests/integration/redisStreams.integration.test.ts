@@ -24,6 +24,7 @@ import { listen, RedisClient, SQL } from 'bun';
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import {
 	cancelStreamJob,
+	ensureStreamGroup,
 	promoteStreamRetries,
 	readStreamTime,
 	reserveStreamJob,
@@ -1765,6 +1766,92 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				queue.close?.();
 				worker.close();
 			}
+		});
+	});
+
+	test('a storage quarantine needs the minimum delivery count Redis holds for the entry', async () => {
+		await fixture(async (client, keys) => {
+			const key = keys[1];
+
+			const action = (minDeliveries: number) => ({
+				quarantine: 'QUEUE_FAILURE_STORAGE_UNAVAILABLE' as const,
+				minDeliveries,
+			});
+
+			const deliveries = async () => {
+				const [entry] = (await client.send('XPENDING', [
+					streamQueueKey(key),
+					STREAM_GROUP,
+					'-',
+					'+',
+					'1',
+				])) as Array<[string, string, number, number]>;
+
+				return entry?.[3];
+			};
+
+			await ensureStreamGroup(client, key);
+			const id = String(await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'raw']));
+
+			const reserve = async () => {
+				const { reservation } = await reserveStreamJob(
+					client,
+					key,
+					'owner',
+					'0-0',
+					FIXTURE_VISIBILITY_MS,
+				);
+
+				expect(reservation?.id).toBe(id);
+
+				return required(reservation ?? undefined);
+			};
+
+			const first = await reserve();
+
+			expect(await deliveries()).toBe(1);
+			// Redis checks its own delivery count, so a premature quarantine is refused atomically.
+			expect(
+				await updateStreamReservation(
+					client,
+					key,
+					first,
+					action(2),
+					undefined,
+					FIXTURE_VISIBILITY_MS,
+				),
+			).toBe(false);
+			expect(await deliveries()).toBe(1);
+			expect(await client.send('XLEN', [streamDeadLetterKey(key)])).toBe(0);
+			expect((await entries(client, key)).map(([entry]) => entry)).toEqual([id]);
+
+			await agePending(client, key);
+			const second = await reserve();
+
+			expect(await deliveries()).toBe(2);
+			expect(
+				await updateStreamReservation(
+					client,
+					key,
+					second,
+					action(3),
+					undefined,
+					FIXTURE_VISIBILITY_MS,
+				),
+			).toBe(false);
+			expect(await client.send('XLEN', [streamDeadLetterKey(key)])).toBe(0);
+			expect(
+				await updateStreamReservation(
+					client,
+					key,
+					second,
+					action(2),
+					undefined,
+					FIXTURE_VISIBILITY_MS,
+				),
+			).toBe(true);
+			expect(await entries(client, key)).toEqual([]);
+			expect(await client.send('XLEN', [streamDeadLetterKey(key)])).toBe(1);
 		});
 	});
 
