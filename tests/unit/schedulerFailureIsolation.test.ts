@@ -59,12 +59,26 @@ test('a tick runs every due task in order and reports all original handler failu
 	expect((failure as AggregateError).errors[1]).toBe(second);
 
 	order.length = 0;
-	const retry = await runDueScheduledTasks(schedule, now, options).catch((error: unknown) => error);
+	// A failed occurrence was attempted: running the same minute again starts nothing.
+	expect(await runDueScheduledTasks(schedule, now, options)).toBe(0);
+	expect(order).toEqual([]);
 
-	// Failed leases were released; completed later tasks keep their completion marker.
+	// A deliberate retry runs only the failed tasks; the completed one keeps its record.
+	const retry = await runDueScheduledTasks(schedule, now, { ...options, retryFailed: true }).catch(
+		(error: unknown) => error,
+	);
+
 	expect(order).toEqual(['first', 'second']);
 	expect(retry).toBeInstanceOf(AggregateError);
 	expect((retry as AggregateError).errors).toEqual([second]);
+	order.length = 0;
+	// The retried success is complete; the failure stays retryable.
+	expect(
+		await runDueScheduledTasks(schedule, now, { ...options, retryFailed: true }).catch(
+			(error: unknown) => (error as SchedulerRunError).failedTasks,
+		),
+	).toEqual(['second']);
+	expect(order).toEqual(['second']);
 });
 
 test('claim and cleanup errors do not starve later due tasks', async () => {
@@ -72,7 +86,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 
 	const handlerFailure = new AggregateError([new Error('inner')], 'application aggregate');
 
-	const releaseFailure = new Error('release failed');
+	const recordFailure = new Error('failure record failed');
 
 	const completionFailure = new Error('completion failed');
 
@@ -80,7 +94,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 
 	const completed: string[] = [];
 
-	const released: string[] = [];
+	const failed: string[] = [];
 
 	const store: SchedulerLeaseStore = {
 		async acquire(lease) {
@@ -104,12 +118,17 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 
 			return true;
 		},
-		async release(lease) {
-			released.push(lease.taskId);
+		async fail(lease) {
+			failed.push(lease.taskId);
 
 			if (lease.taskId === 'handler') {
-				throw releaseFailure;
+				throw recordFailure;
 			}
+
+			return true;
+		},
+		release: async () => {
+			throw new Error('A started occurrence is recorded, not released.');
 		},
 	};
 
@@ -132,7 +151,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 
 	expect(order).toEqual(['handler', 'completion', 'later']);
 	expect(completed).toEqual(['later']);
-	expect(released).toEqual(['handler', 'completion']);
+	expect(failed).toEqual(['handler', 'completion']);
 	expect(failure).toBeInstanceOf(AggregateError);
 	const causes = (failure as AggregateError).errors;
 
@@ -150,7 +169,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 	});
 	expect(causes[0]).toBe(claimFailure);
 	expect(causes[1]).toBe(handlerFailure);
-	expect(causes[2]).toBe(releaseFailure);
+	expect(causes[2]).toBe(recordFailure);
 	expect(causes[3]).toBe(completionFailure);
 });
 
@@ -169,9 +188,12 @@ test('lease loss preserves its cause and lets later tasks run', async () => {
 			return true;
 		},
 		complete: async () => true,
-		async release(lease) {
-			order.push(`release:${lease.taskId}`);
+		async fail(lease) {
+			order.push(`fail:${lease.taskId}`);
+
+			return false;
 		},
+		release: async () => {},
 	};
 
 	let signal: AbortSignal | undefined;
@@ -191,7 +213,7 @@ test('lease loss preserves its cause and lets later tasks run', async () => {
 		leaseStore: store,
 	}).catch((error: unknown) => error);
 
-	expect(order).toEqual(['release:lost', 'later']);
+	expect(order).toEqual(['fail:lost', 'later']);
 	expect(signal?.aborted).toBe(true);
 	expect(failure).toBeInstanceOf(AggregateError);
 	expect((failure as AggregateError).errors).toHaveLength(1);
@@ -216,11 +238,14 @@ test('cancellation awaits cleanup and stops further admission', async () => {
 		acquire: async () => true,
 		renew: async () => true,
 		complete: async () => true,
-		async release() {
+		async fail() {
 			releasing.resolve();
 			await release.promise;
 			order.push('released');
+
+			return true;
 		},
+		release: async () => {},
 	};
 
 	const schedule = new Schedule()

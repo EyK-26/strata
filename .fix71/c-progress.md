@@ -10,9 +10,8 @@ Branch `fix71/c`. Status per item; red control = the failure seen with the fix r
 | L22 service graph errors name services and tokens | done | 6daade6b |
 | M18 one queue payload validator; M19 bounded dispatch command timeout; M20 app queue deadline/cancel | done | 84d1f880 |
 | L26 cache keys/tags: lone surrogates refused, one documented limit in every scope | done | e9ff8dc9 |
-| L25 (DST part) defined daylight-saving behaviour | done, in WIP commit | WIP |
-| M21 failed scheduled occurrence not re-run by peers | in progress (WIP) | WIP |
-| L25 (CLI part) schedule:run prints only claimed tasks, names failed ones | in progress (WIP) | WIP |
+| L25 defined daylight-saving behaviour; schedule:run prints only claimed tasks, names failed ones | done | 84a9aa32 + next |
+| M21 failed scheduled occurrence not re-run by peers; explicit retryFailed | done | 84a9aa32 + next |
 | L27b clean boot-failure message for start / outbox:work | not started | |
 
 ## Red controls recorded
@@ -24,6 +23,8 @@ Branch `fix71/c`. Status per item; red control = the failure seen with the fix r
 - M18: "Expected promise that rejects / Received promise that resolved"; sync "Expected message: Queue job payload must be a plain object, not an array. Received: Queue envelope requires a job name and payload record."
 - M19: test timed out after 5000ms with the deadline disabled.
 - L26: scoped limit checks disabled: "Expected promise that rejects / Received promise that resolved"; well-formed check disabled on Redis: raw "ERR user_script:2: ... invalid unicode escape" instead of the validation message.
+- M21: runner releasing instead of recording: the peer runner re-ran the failed task and rejected with "business failed".
+- L25 CLI: old pre-claim logging printed "Running scheduled task: heartbeat/export" where "No scheduled task started here..." was expected.
 - L25 DST: Bun-only due check: '30 2 * * *' on the spring-forward day "Expected ['2027-03-14T07:00'] Received []".
 
 ## Work in the WIP commit
@@ -32,9 +33,6 @@ Branch `fix71/c`. Status per item; red control = the failure seen with the fix r
 - L25 CLI: `SchedulerRunOptions.onTaskStart` hook; `SchedulerRunError` message names the failed tasks.
 
 ## Remaining
-- Update test stores in `tests/unit/schedule.test.ts` and `tests/unit/schedulerFailureIsolation.test.ts` for `fail`; add a two-runner Redis test proving a failed occurrence is not re-run, plus `retryFailed`; red control.
-- CLI `packages/strata-cli/src/schedule.ts`: use one `now`, log through `onTaskStart`, update `tests/unit/cli/scheduleRun*.test.ts`.
-- Docs: SCHEDULER.md (failure semantics, retryFailed, DST policy, matching syntax).
 - L27b.
 - Full unit + integration rerun, validate:static, test:tooling, related tests, coverage gate, report.
 
