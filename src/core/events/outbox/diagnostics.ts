@@ -47,5 +47,17 @@ class PermanentOutboxFailure extends Error {
 	}
 }
 
+/**
+ * The framework's own permanent failure carried by what a delivery threw, or undefined. Never
+ * throws: a listener can throw a revoked proxy, which rejects even an `instanceof` check.
+ */
+function permanentOutboxFailure(error: unknown): DeliveryFailure | undefined {
+	try {
+		return error instanceof PermanentOutboxFailure ? error.failure : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 export type { DeliveryFailure, DeliveryFailureCode };
-export { deliveryFailure, isDeliveryFailureCode, PermanentOutboxFailure };
+export { deliveryFailure, isDeliveryFailureCode, PermanentOutboxFailure, permanentOutboxFailure };

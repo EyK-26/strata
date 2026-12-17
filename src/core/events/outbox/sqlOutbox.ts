@@ -24,6 +24,7 @@ import {
 	deliveryFailure,
 	isDeliveryFailureCode,
 	PermanentOutboxFailure,
+	permanentOutboxFailure,
 } from './diagnostics';
 import {
 	clock,
@@ -858,9 +859,7 @@ class SqlOutbox {
 			listenerFailure = { error };
 			// Classify only framework-owned failures; listener exception text remains private.
 			diagnostic =
-				error instanceof PermanentOutboxFailure
-					? error.failure
-					: (diagnostic ?? deliveryFailure('listener_failed'));
+				permanentOutboxFailure(error) ?? diagnostic ?? deliveryFailure('listener_failed');
 			success = false;
 		} finally {
 			clearInterval(heartbeat);

@@ -5,7 +5,7 @@ import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { appLogger } from '../logging/logger';
-import { failureDiagnostics } from '../logging/transportErrorCodes';
+import { describeThrownValue, failureDiagnostics } from '../logging/transportErrorCodes';
 import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
@@ -428,7 +428,7 @@ async function runQueueJob(
 			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
 			jobId: context.jobId,
 			payload: envelope.payload,
-			exception: error instanceof Error ? (error.stack ?? error.message) : String(error),
+			exception: describeThrownValue(error),
 		});
 
 		options.onFailureRecorded?.();

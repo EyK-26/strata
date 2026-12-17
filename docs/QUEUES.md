@@ -139,7 +139,7 @@ The Streams worker can quarantine an entry or record a failed job, depending on 
 | Not a queue envelope: malformed JSON, unknown fields, wrong field types                               | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
 | Handoff missing where required, tampered, from another key or audience, or present without a verifier | Quarantined, `QUEUE_HANDOFF_INVALID`                         |
 | Cancellable Streams job whose id cannot address its cancellation state                                | Quarantined, `QUEUE_CONTROL_INVALID`                         |
-| Terminal failure storage still unavailable on the fifth Streams delivery                              | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
+| Job ran, but its failure or retry still could not be stored on the fifth Streams delivery             | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
 | Verified job this worker does not know                                                                | Failed job under its own name, `Unknown job "<name>".`       |
 | Tenant that cannot be resolved                                                                        | Failed job, after retries when the lookup failed temporarily |
 
@@ -160,10 +160,14 @@ contains `sourceId`, `payload` and `reason`. Monitor the `quarantined` state in
 
 ### Recovering after a failure-storage outage
 
-While SQL cannot store a terminal failure, the worker leaves the entry pending, so the
-handler can run again on each delivery, up to five deliveries, before the entry is
-quarantined with `QUEUE_FAILURE_STORAGE_UNAVAILABLE`. Handlers must tolerate those extra
-runs. Once failure storage is back, run `bun strata queue:recover-quarantined --force`.
+While SQL cannot store a terminal failure, or Redis cannot store a retry (for example a job whose
+`backoffMs` gives a delay Redis refuses), the worker leaves the entry pending, so the handler can run
+again on each delivery, up to five deliveries, before the entry is quarantined with
+`QUEUE_FAILURE_STORAGE_UNAVAILABLE`. The limit counts only deliveries on which the job's own code ran:
+an execution that cannot start, such as during a database outage, is redelivered until it can. Handlers
+must tolerate those extra runs. Whatever a handler throws is recorded: a value with no string form
+(a null-prototype object, a throwing `toString`, a revoked proxy) is stored as
+`Unprintable thrown value (NonError).` Once failure storage is back, run `bun strata queue:recover-quarantined --force`.
 It boots the application and, for each of those messages, checks that the payload is still a
 queue envelope and that the application admits its identity handoff, records a failed job
 with the exception `Failure storage was unavailable through the Streams delivery limit;
