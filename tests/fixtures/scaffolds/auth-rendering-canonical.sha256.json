@@ -25,8 +25,8 @@
 		"name": "api-cookie-bare",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"],
 		"hashes": {
-			"directory": "4fd6390e2e5e1a6999ca8c08a83709038d8c0a62545f967a81120d4872584f49",
-			"module": "27a6d7ac5770dc50df917ea2a7a0f57bf578196f895aa1076fa82e2e7dc4b764",
+			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
+			"module": "b5653c58677ee03ba0dcc3ed10fd2f5d019320bdf38db4112780cbfbf59d86fa",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -36,8 +36,8 @@
 		"name": "api-cookie-all",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"directory": "4fd6390e2e5e1a6999ca8c08a83709038d8c0a62545f967a81120d4872584f49",
-			"module": "7552feda05c8ebdbb236a743ce044c4c64ddc3de0cc00413e1c9b78a3e625701",
+			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
+			"module": "fe56e5b66ad02c0c15ab7b32a77e05af782073ce85faf9a59468f9fdb70035ff",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -47,8 +47,8 @@
 		"name": "api-cookie-mfa",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"],
 		"hashes": {
-			"directory": "4fd6390e2e5e1a6999ca8c08a83709038d8c0a62545f967a81120d4872584f49",
-			"module": "e83979daba728005173435b1fefd00899298a5426669cfae05601e00bce4d6ba",
+			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
+			"module": "5c3597722f28a5cdf3cdb48e7b50dcd5dc77a30bdd3213e05cebc10064e43fce",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -58,8 +58,8 @@
 		"name": "api-cookie-verification",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"],
 		"hashes": {
-			"directory": "4fd6390e2e5e1a6999ca8c08a83709038d8c0a62545f967a81120d4872584f49",
-			"module": "365a882a4ade0fd0fd9209ca2d69dc00e90648394e3f0a44d38f3422eaaa87a5",
+			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
+			"module": "6eea7fe2dc7154ccc9e6dcf62b0a19f2c667023006ce668426331d4b4afcb2e3",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -69,8 +69,8 @@
 		"name": "api-token-bare",
 		"args": ["--frontend=api", "--auth=token", "--tenancy=none"],
 		"hashes": {
-			"directory": "76e488b6289bc2f0aa362d08817e0068786f4554f347085077bae2cb2b60a99f",
-			"module": "c7ffb860c102d26920c509498143857a99bc62aa3cb330a5566166dd62bbaf10",
+			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
+			"module": "e571484973312c8f7f4ceac4acdaa2cdaabcf1954cfb268cd6eab9f34e0ffe89",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -80,8 +80,8 @@
 		"name": "api-token-all",
 		"args": ["--frontend=api", "--auth=token", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"directory": "76e488b6289bc2f0aa362d08817e0068786f4554f347085077bae2cb2b60a99f",
-			"module": "7c62ca66ee2652bf64c1b037d327790aca0b8fea76a0a80ab47dbd9eb1e36d9e",
+			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
+			"module": "4f553e071a11d6f7dfe294656a50099e64f4a1b47ed278575c048603ce63af27",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -91,8 +91,8 @@
 		"name": "api-jwt-bare",
 		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none"],
 		"hashes": {
-			"directory": "4fd6390e2e5e1a6999ca8c08a83709038d8c0a62545f967a81120d4872584f49",
-			"module": "941e77f1f988872b065a994891c5a50cd3cdaa061d6c26c8b7da89824ab02a32",
+			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
+			"module": "2b50f5e31d668bf1320abc43c0c60008494471b93db9d574d1c1567aeee5919b",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -102,8 +102,8 @@
 		"name": "api-jwt-all",
 		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"directory": "4fd6390e2e5e1a6999ca8c08a83709038d8c0a62545f967a81120d4872584f49",
-			"module": "c0e6a143b5341fc9255784d57344b844418cf32faf4b1c2454bba52dc7924444",
+			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
+			"module": "d38d54981c286cc1e309e61eb4b517a5bc486d2a7c3ba0545e00f281e496d79f",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -113,8 +113,8 @@
 		"name": "api-cookie-token-bare",
 		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"],
 		"hashes": {
-			"directory": "76e488b6289bc2f0aa362d08817e0068786f4554f347085077bae2cb2b60a99f",
-			"module": "0576b61dfef2340d48704c04d4680c8ac27d57ebd5e2ad4de7b4715c753f6d70",
+			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
+			"module": "f67c2ff87ad3fd004abe3de3c1564c59ba97315322bed745ec188cd6d9a3a194",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -130,8 +130,8 @@
 			"--email-verification"
 		],
 		"hashes": {
-			"directory": "76e488b6289bc2f0aa362d08817e0068786f4554f347085077bae2cb2b60a99f",
-			"module": "8667f14452d2519469561b94f262949aa8added89088bd29fe59ed02ad8b7ea7",
+			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
+			"module": "8bb5b4235b1eefaa161686aede6cde618fe2f6a8e00968c39a71af4dc134562b",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -141,8 +141,8 @@
 		"name": "api-cookie-token-jwt-bare",
 		"args": ["--frontend=api", "--auth=cookie-token-jwt", "--tenancy=none"],
 		"hashes": {
-			"directory": "76e488b6289bc2f0aa362d08817e0068786f4554f347085077bae2cb2b60a99f",
-			"module": "5d80292c4dba20ba76d3aabc677335692dffe677b788a41f94f7c6f0110fe9f6",
+			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
+			"module": "7c82a15ceb1f6e25541e8dfa694f5774ea6d107fe8b705da9feb65633a36fa81",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -158,8 +158,8 @@
 			"--email-verification"
 		],
 		"hashes": {
-			"directory": "76e488b6289bc2f0aa362d08817e0068786f4554f347085077bae2cb2b60a99f",
-			"module": "320a16de47ca42960692cf62df0cf5fd9d89745019b232540e52b63f4b05550c",
+			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
+			"module": "0f09289d49db391c34a4795c57e07c8ffeb2a25beaf124446250fedf94490663",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -199,8 +199,8 @@
 		"name": "react-cookie-bare",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls"],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "252df69bd207c14833ff00c5ee8d6d4679e7111f30e178e17b4328eea8eaeb10",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "8ac6035182028c356d144cce2f84216f9cf1de7b45c85a35e91c0a0fdc6f0fb5",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -218,8 +218,8 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "ac94c36c75a82f28138ae6da226a7f33997059c2fdb1cb30aa79a8b30368c190",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "184355bb36160f50a9c3fef2e6d309550a45f3a811f2182b7eff430d4146590b",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -229,8 +229,8 @@
 		"name": "react-cookie-mfa",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--mfa"],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "cb457801bdfb898b03c142e158c3bca209336a57dd6bef7c40ebfe874f660b57",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "b337995674fbfcb836ba2d33f0c6a90ad6767e0906ac9cc0237ebf3c917a2584",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -240,8 +240,8 @@
 		"name": "react-cookie-verification",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--email-verification"],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "505285ae463eeca3a2d29fd0ababde7fd115a24156a711ae580d93fa5e1cfcb8",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "932d1ff1ccf8a7655cd94de9dfbebf42b5dada1dd94785fbf264faee30937557",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -251,8 +251,8 @@
 		"name": "react-cookie-github",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oauth-github"],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "d076b1e60028458c790a94258e2eb214131e8f4c2bafcba86a0364ec9145f6e8",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "2a97151ec6792e8e63e2a97e1545751aaba9468611f9a6ee7d084f49c2cc0c06",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -262,8 +262,8 @@
 		"name": "react-cookie-oidc",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oidc"],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "34da4fbc120b8c356bb3995e081172b2ab32fd8d3fa2cacb929fc65ec641f1ff",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "4bb0688fe862c306149fa822107dce42f4b113c13883ce5f4daeb7e7a1130dc2",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -273,8 +273,8 @@
 		"name": "react-token-bare",
 		"args": ["--frontend=react", "--auth=token", "--tenancy=rls"],
 		"hashes": {
-			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "a145b59f7ace5442c54d5d1473acd246b6ae0fd7f6deed0a8bd4b592dad7f2f2",
+			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
+			"module": "b76d8d6bc33538ea320d7cf5c8396999409030646508b33779273f64eab73ec5",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -292,8 +292,8 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "339132eea1bb8cdcb0c6f63821a84910d9757c21e6f1ed9890e9a21f53934096",
+			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
+			"module": "22be3010227b3608141b5e159bf9387e0f3efe1b0812d57adfd3f3fe461bea1e",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -303,8 +303,8 @@
 		"name": "react-jwt-bare",
 		"args": ["--frontend=react", "--auth=jwt", "--tenancy=rls"],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "1cf59809547e1e2b02b662e200223d09344bf58a934e0151b3cea5773d5f6773",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "1e8d4adbf826a2db1c47eb17059771058a2b22f99135b3a32ad09451f6df3208",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -322,8 +322,8 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "f93c5dc1601a7f75d8a5a3084603d08c21a2b1f968d302eb7a9083f0cf25903e",
-			"module": "6f83969ab1650fc87128e307aafabfea93b715343fa0252388749082d5a47dfe",
+			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
+			"module": "03c0de9ba383091fd4e608f94d0a4c864b60a18a45cdbc146fd66c1f30679280",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -333,8 +333,8 @@
 		"name": "react-cookie-token-bare",
 		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=rls"],
 		"hashes": {
-			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "1d7f1aee09eb7172b433366614abf37852ac7d298cc775166efb0c84dee4f824",
+			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
+			"module": "e13c3afa4ef7442f38e7ccb8dfa760cd66f47a725d0d830b293f8becf323a2d6",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -352,8 +352,8 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "acc7ff62dfd5efb9dce365d3f2bedbf5fba676f4c794492edb2a846a0b740d44",
+			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
+			"module": "b85b35bbf4c370323eeff9eb9cdf913869ad128bfbe233a947e2322dd0afe425",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -363,8 +363,8 @@
 		"name": "react-cookie-token-jwt-bare",
 		"args": ["--frontend=react", "--auth=cookie-token-jwt", "--tenancy=rls"],
 		"hashes": {
-			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "6363cd87c94e75391fdbd8aa3db5d72888787bdac3a2ec3e251472d66b694eb2",
+			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
+			"module": "b81beb0513fc0e103712a32e9fc2539b629488b96e6e4509373afe1e042c6535",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
@@ -382,8 +382,8 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
-			"module": "10ea4b9e13942e361909e8d2da0de44d2097e79abfef1d9525120d07526b737f",
+			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
+			"module": "2d15390febe84ccffd59375b7f390ed4aae65ffc7266578c123c4cd5bb631a23",
 			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
 			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
 			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"

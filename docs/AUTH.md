@@ -217,7 +217,7 @@ Generated RLS apps run this task through the command application's separately va
 
 ## Authentication events
 
-Generated apps emit structured outcomes for password and MFA login, Basic proofs, browser SSO completion, logout, signed account actions and MFA enrollment. Denied global-admin checks use the same event path. Ordinary bearer and session reads use the normal request logs. Successful credential changes inside a transaction are recorded after commit.
+Generated apps emit structured outcomes for password and MFA login, Basic proofs, browser SSO completion and account claims, logout, signed account actions, MFA enrollment, and SCIM provisioning, email changes, suspension, reactivation, deletion and refused SCIM credentials. Denied global-admin checks use the same event path. Ordinary bearer and session reads use the normal request logs. Successful credential changes inside a transaction are recorded after commit.
 
 `AuthEvents` sends a stable event name, outcome and optional mechanism to its injected logger. Framework events omit account IDs, emails, addresses, user agents, URLs, credentials and error details. A logging failure does not alter the auth result. To use a separate sink, pass a logger with `info` and `warn` as `authEventLogger` when booting the app. The compatibility adapter `logSecurityEvent` emits the event name alone.
 
@@ -278,9 +278,23 @@ Generated `runWithLockedAuthUser` reloads the account under identified-user bypa
 
 `revokeUserSessions(sql, id, { incrementAuthVersion: true })` updates the timestamp watermark and increments the epoch in one UPDATE, then deletes stored sessions and (by default) API tokens. It does not open a transaction: call inside the **same transaction/account lock** as status/password changes. Real deletion errors propagate and roll everything back. Optional missing Postgres credential tables are checked without aborting the transaction; concurrent DDL failures still propagate. Legacy callers need no epoch column by default. Password reset and MFA replacement in the generator opt into epoch advancement. Custom issuers and custom revocation flows must adopt the same protocol; raw `signJwt` does not acquire database locks.
 
+### SSO sign-in to an unverified account
+
+Every generated browser SSO provider hands over an address its identity provider verified:
+OIDC requires `email_verified: true`, GitHub uses the verified primary address and the
+configured SAML IdP's assertion is trusted. When that address belongs to an account whose
+email was never verified, whoever registered it has not proved they own it, so the SSO user
+takes the account over under the account lock: the password becomes an unknown random hash,
+MFA enrollment and passkeys are removed, one-time tokens are deleted, the epoch advances and
+sessions and API tokens are revoked, and `email_verified_at` is set. The claim is logged as
+`auth.account-claim` with the provider's mechanism. A pre-registered password, session, token
+or MFA factor of the earlier party therefore stops working, and an owner who registered the
+address themselves signs in with SSO afterwards or resets the password. Accounts that SSO
+creates just in time start verified.
+
 ### SCIM suspension and reactivation
 
-The generated SCIM adapter accepts boolean `active` on create, PUT and PATCH. Creation defaults active; inactive creation issues no credentials. Missing status on an update retains the stored value. Each actual status transition (in either direction) persists status, increments the epoch and deletes old credentials atomically; repeating the same status leaves the epoch unchanged. Reactivation never resets the epoch or revives old credentials. Basic authentication may succeed with a fresh password/MFA proof after reactivation; old stored cookie/token/JWT and pending MFA proofs remain invalid. Suspension retains the account; deletion remains a separate generated CRUD operation. App-specific retention, orders and business policy stay in the application.
+The generated SCIM adapter accepts boolean `active` on create, PUT and PATCH. Creation defaults active; inactive creation issues no credentials. Missing status on an update retains the stored value. Each actual status transition (in either direction) persists status, increments the epoch and deletes old credentials atomically; repeating the same status leaves the epoch unchanged. Reactivation never resets the epoch or revives old credentials. Basic authentication may succeed with a fresh password/MFA proof after reactivation; old stored cookie/token/JWT and pending MFA proofs remain invalid. Changing the address through `userName` or `emails` clears `email_verified_at` and fences credentials the same way. Suspension retains the account; deletion remains a separate generated CRUD operation. App-specific retention, orders and business policy stay in the application.
 
 `@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The generated helper delegates to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. Password confirmations optionally carry an epoch via `createPasswordConfirmCookie(id, authVersion, options)`; the official confirmation middleware checks it against the admitted principal. An old confirmation cannot authorize a fresh post-reactivation session. Legacy confirmation callers without account metadata retain their payload format. Both confirmation formats bind their HMAC to the password-confirmation purpose, so a signed session cannot substitute for a confirmation; a confirmation cookie signed without that purpose is ignored and the user confirms the password again. In production the web session store writes, reads and clears the session cookie only as `__Host-<name>`. A session cookie stored under the bare name is ignored, so its holder signs in again. The pending MFA proof is the ten-minute cookie `<APP_KEY_PREFIX>_mfa_pending` (`__Host-<APP_KEY_PREFIX>_mfa_pending` in production). A proof stored under any other name is ignored, so the user repeats the password step.
 

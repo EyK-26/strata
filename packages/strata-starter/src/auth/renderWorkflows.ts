@@ -339,6 +339,8 @@ async function completeBrowserSsoLogin(
 ): Promise<Response> {
   const mechanism = ({ SAML: "saml", GitHub: "github", OIDC: "oidc" } as const)[label];
 
+  // Every provider hands over an address its IdP verified (OIDC email_verified, GitHub's
+  // verified primary address, the configured SAML IdP's assertion).
   const email = profile.email.trim().toLowerCase();
 
   let record = await services.accounts.createAccountDirectory(ports).findByEmail(email);
@@ -358,7 +360,8 @@ async function completeBrowserSsoLogin(
           name: profile.name,
           ...services.accounts.emailColumns(email),
           password: hashed,
-          is_admin: false,${samlTenantCreateField}
+          is_admin: false,
+          email_verified_at: authTimestamp(ports),${samlTenantCreateField}
         });
       });
     } catch (error) {
@@ -383,6 +386,14 @@ async function completeBrowserSsoLogin(
       return privateJsonResponse({ error: "Account unavailable." }, { status: 403 });
     }
 
+    if (!record.email_verified_at) {
+      // Nobody proved this address before: whoever registered it may not own it. The IdP
+      // now has, so the IdP user takes the account over and every credential the earlier
+      // party could hold stops working.
+      record = await claimUnverifiedAccount(ports, services, record);
+      recordAuthEventAfterCommit(ports.database, services.events, "account-claim", "success", mechanism);
+    }
+
   ${
 		mfa
 			? `  if (record.mfa_enabled) {
@@ -402,6 +413,20 @@ async function completeBrowserSsoLogin(
 
     return signed;
   });
+}
+
+/** Under the account lock: replace every credential of an unverified account, then verify it. */
+async function claimUnverifiedAccount(ports: BusinessRequestPorts, services: StarterAuthServices, record: StarterAuthUserRecord): Promise<StarterAuthUserRecord> {
+  const unusable = await hashPassword(randomBytes(18).toString("hex"));
+
+${plan.layers.passkeys ? '  await forgetPasskeys(ports.database, record.id);\n' : ''}  await ports.database.model(User).repository().updateWhere({
+    password: unusable,
+    email_verified_at: authTimestamp(ports),${mfa ? '\n    mfa_enabled: false,\n    mfa_secret: null,\n    mfa_recovery_codes: null,\n    mfa_last_totp_step: null,' : ''}
+  }, { where: { id: record.id } });
+  await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { user_id: record.id } });
+  await revokeStoredUserSessions(ports.database, record.id, { incrementAuthVersion: true });
+
+  return services.accounts.createAccountDirectory(ports).findByIdOrThrow(record.id);
 }
 `
 		: ''
