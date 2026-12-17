@@ -122,6 +122,21 @@ test('running() probes again when a process is reaped before its stat is read', 
 	await expect(running(7, probe([denied], undefined).probe)).rejects.toBe(denied);
 });
 
+/** SIGKILLs a process still running; one reaped between the probe and the kill is gone. */
+async function killIfRunning(pid: number): Promise<void> {
+	if (!(await running(pid))) {
+		return;
+	}
+
+	try {
+		process.kill(pid, 'SIGKILL');
+	} catch (error) {
+		if (errorCode(error) !== 'ESRCH') {
+			throw error;
+		}
+	}
+}
+
 async function serves(port: number): Promise<boolean> {
 	try {
 		return (await fetch(`http://127.0.0.1:${port}/`)).ok;
@@ -207,15 +222,8 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 		} finally {
 			wrapper.kill('SIGKILL');
 
-			if (child !== undefined && !exited && (await running(child))) {
-				try {
-					process.kill(child, 'SIGKILL');
-				} catch (error) {
-					// Reaped between the probe and the kill.
-					if (errorCode(error) !== 'ESRCH') {
-						throw error;
-					}
-				}
+			if (child !== undefined && !exited) {
+				await killIfRunning(child);
 			}
 
 			await rm(root, { recursive: true, force: true });
