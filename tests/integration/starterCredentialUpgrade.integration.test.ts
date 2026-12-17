@@ -250,7 +250,7 @@ postgresAdminTest(
 				`SELECT name FROM framework_migrations WHERE name = '${UPGRADE}'`,
 			);
 
-			expect(pending).toEqual([]);
+			expect([...pending]).toEqual([]);
 			expect(await admin.unsafe('SELECT id, tenant_id FROM users ORDER BY id')).toEqual([
 				{ id: 1, tenant_id: 1 },
 				{ id: 2, tenant_id: 77 },

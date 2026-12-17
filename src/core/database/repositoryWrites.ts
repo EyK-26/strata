@@ -13,6 +13,7 @@ import {
 	buildUpsertQuery,
 	resolveSoftDeleteColumn,
 } from './query.ts';
+import { assertDeclaredColumns } from './queryClauses.ts';
 import type { ErrorFactory, RepositoryPorts } from './repositoryPorts.ts';
 import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 
@@ -32,13 +33,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 ): Promise<TEntity | null> {
 	const declared = new Set<string>(ports.table.columns);
 
-	for (const column of Reflect.ownKeys(values)) {
-		if (typeof column !== 'string' || !declared.has(column)) {
-			throw new TypeError(
-				`Upsert values include undeclared column ${String(column)} on ${ports.table.name}.`,
-			);
-		}
-	}
+	assertDeclaredColumns(ports.table, values, 'Upsert values');
 
 	for (const column of insertOnlyColumns) {
 		if (!declared.has(column)) {
@@ -116,6 +111,8 @@ export async function incrementRowById<
 ): Promise<TEntity | null> {
 	const dialect = ports.dialect;
 
+	assertDeclaredColumns(ports.table, extra, 'Increment values');
+
 	return await withDatabaseErrorHandling(async () => {
 		const { text, params } = buildIncrementQuery(
 			dialect,
@@ -140,6 +137,7 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 	const dialect = ports.dialect;
 
 	ports.assertMutation('created');
+	assertDeclaredColumns(ports.table, values, 'Create values');
 	values = await ports.transformWrite('create', values);
 
 	return await ports.mutation('created', (repository) =>
@@ -190,6 +188,7 @@ function transformChanges<TEntity extends object, PrimaryKey extends keyof TEnti
 	operation: 'updateWhere' | 'updateWhereReturning' | 'updateById',
 	changes: UpdateValues<TEntity, PrimaryKey>,
 ) {
+	assertDeclaredColumns(ports.table, changes, `${operation} values`);
 	// Every key of UpdateValues belongs to TEntity, but TypeScript cannot relate
 	// generic Partial<Omit<TEntity, PrimaryKey>> to Partial<TEntity>.
 	return ports.transformWrite(operation, changes as Partial<TEntity>);

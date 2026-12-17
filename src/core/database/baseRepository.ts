@@ -15,6 +15,7 @@ import type {
 	PaginatedResult,
 } from '../pagination/index.ts';
 
+import { assertDeclaredColumns } from './queryClauses.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
 import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
 import type {
@@ -442,6 +443,10 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			}
 
 			const { dialect, table, session } = this.#binding;
+
+			for (const row of rows) {
+				assertDeclaredColumns(table, row, 'insertMany values');
+			}
 
 			if (getBindingPorts(this.#binding).hooks?.transformWrite) {
 				const transformed: MutationValues<TEntity>[] = [];

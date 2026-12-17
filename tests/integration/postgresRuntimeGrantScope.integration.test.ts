@@ -167,7 +167,7 @@ postgresAdminTest(
 
 			expect(await tablePrivileges(f.admin, f.runtimeRole, 'countries')).toEqual(['SELECT']);
 			expect(await tablePrivileges(f.admin, f.runtimeRole, 'ledger_notes')).toEqual([]);
-			expect(await ownedSequencePrivileges(f.admin, f.runtimeRole, 'ledger_notes')).toEqual([
+			expect([...(await ownedSequencePrivileges(f.admin, f.runtimeRole, 'ledger_notes'))]).toEqual([
 				{ sequence: 'ledger_notes_id_seq', usage: false, select: false, update: false },
 			]);
 			expect(await f.runtime.unsafe('SELECT code FROM countries')).toEqual([{ code: 'NL' }]);
