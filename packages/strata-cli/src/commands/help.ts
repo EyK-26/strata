@@ -8,8 +8,9 @@ const descriptions: Record<string, string> = {
 	shell: 'Interactive application console',
 	migrate: 'Apply pending migrations; --seed also runs the seed entry',
 	'migrate:status': 'List applied, pending and missing migration definitions',
-	'migrate:rollback': 'Roll back the most recent migration batch',
-	rollback: 'Roll back the most recent migration batch',
+	'migrate:rollback':
+		'Roll back the most recent migration batch; requires --force outside local and test',
+	rollback: 'Roll back the most recent migration batch; requires --force outside local and test',
 	'migrate:fresh': 'Development/test only: reset and migrate the database; supports --seed',
 	seed: 'Run the application seed entry',
 	'make:model': 'Model class in src/models with optional -mfsc and --resource',
