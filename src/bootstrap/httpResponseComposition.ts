@@ -21,6 +21,35 @@ import type { AppDependencies } from './contracts';
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 
+/**
+ * Production forms behind TLS offload see an http request URL. Without an explicit
+ * CSRF_TARGET_ORIGIN, APP_URL's origin is accepted as their source too; boot fails when
+ * neither gives an HTTP(S) origin.
+ */
+function productionAppOrigin(appUrl: string | undefined): string | undefined {
+	if (appUrl === undefined) {
+		return undefined;
+	}
+
+	let origin: string | undefined;
+
+	try {
+		const url = new URL(appUrl);
+
+		origin = /^https?:$/.test(url.protocol) ? url.origin : undefined;
+	} catch {
+		origin = undefined;
+	}
+
+	if (!origin) {
+		throw new TypeError(
+			'Production CSRF needs CSRF_TARGET_ORIGIN or an HTTP(S) APP_URL to know the public origin.',
+		);
+	}
+
+	return origin;
+}
+
 /** Snapshot response configuration once, independently of route wrapping and persistence. */
 function resolveHttpResponseSettings(
 	dependencies: AppDependencies,
@@ -70,11 +99,18 @@ function resolveHttpResponseSettings(
 		}),
 	});
 
-	const targetOrigin = dependencies.container.has(CORE_CONFIG_TOKEN)
-		? dependencies.container.resolve(CORE_CONFIG_TOKEN).get<string>(CSRF_TARGET_ORIGIN_CONFIG_KEY)
-		: undefined;
+	const targetOrigin = config?.get<string>(CSRF_TARGET_ORIGIN_CONFIG_KEY);
 
-	const csrf = { targetOrigin, ...http?.csrf, exempt: false };
+	const production = http?.production ?? true;
+
+	const csrf = {
+		targetOrigin,
+		...(production && targetOrigin === undefined
+			? { appOrigin: productionAppOrigin(config?.get<string>('app.url')) }
+			: {}),
+		...http?.csrf,
+		exempt: false,
+	};
 
 	const configuredCsrfMiddleware = createCsrfMiddleware(csrf);
 

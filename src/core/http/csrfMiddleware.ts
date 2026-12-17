@@ -18,6 +18,11 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 interface CsrfOptions {
 	/** Explicit public origin for TLS offload; requires matching URL authority and Host. */
 	targetOrigin?: string;
+	/**
+	 * Without `targetOrigin`: the application's public origin, accepted as a source as well as
+	 * the request's own origin, so forms work behind TLS offload. It adds no host admission.
+	 */
+	readonly appOrigin?: string;
 	readonly token?: CsrfTokenOptions;
 	readonly allowDevelopmentHeaders?: boolean;
 	/** Supplied only by an explicit route policy, never inferred from its URL. */
@@ -150,6 +155,11 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 
 	const policy = targetOrigin === undefined ? undefined : createCsrfOriginPolicy(targetOrigin);
 
+	const appPolicy =
+		policy || options.appOrigin === undefined
+			? undefined
+			: createCsrfOriginPolicy(options.appOrigin);
+
 	return async (request, next) => {
 		policy?.assertHost(request);
 
@@ -179,7 +189,8 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 			if (
 				policy
 					? !policy.acceptsSourceOrigin(originHeader)
-					: !headerOrigin || headerOrigin !== new URL(request.url).origin
+					: (!headerOrigin || headerOrigin !== new URL(request.url).origin) &&
+						!appPolicy?.acceptsSourceOrigin(originHeader)
 			) {
 				throw new ForbiddenError('Cross-site cookie requests are not allowed.');
 			}

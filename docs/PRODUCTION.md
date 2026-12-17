@@ -97,9 +97,9 @@ Managed PostgreSQL services may allow schema migrations while restricting cluste
 
 ## HTTPS, proxy trust, and CSRF
 
-`APP_URL` selects public links and redirects; it does not change the request URL or establish proxy trust. Serve cookie authentication over HTTPS. Without an explicit CSRF target, cookie-form origin checks compare the browser's `Origin` with the request URL's origin; HTTPS termination with an HTTP upstream can therefore reject valid submissions.
+`APP_URL` selects public links and redirects; it does not change the request URL or establish proxy trust. Serve cookie authentication over HTTPS. Without an explicit CSRF target, cookie-form origin checks accept the browser's `Origin` when it equals the request URL's origin or, in production, the origin of `APP_URL`. HTTPS termination with an HTTP upstream therefore works without further settings. Production boot fails when `APP_URL` is not an HTTP(S) URL. This default adds no host check: other hostnames keep their own same-origin forms.
 
-For one public origin whose authority is preserved by ingress, explicitly configure:
+To also refuse every request whose `Host` is not the one public origin preserved by ingress, explicitly configure:
 
 ```dotenv
 APP_URL=https://app.example.com
