@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { packageRuntime, runtimeGuardBanner } from './runtime-guard';
 import { renderSubpathEntry } from './subpath-entry';
 
 interface CoreManifest {
@@ -82,6 +83,8 @@ export async function buildCorePackage(
 	);
 
 	const destination = join(packageDirectory, 'dist');
+
+	const runtime = await packageRuntime(packageDirectory);
 
 	const staging = await mkdtemp(join(tmpdir(), 'strata-core-build-'));
 
@@ -163,6 +166,7 @@ export async function buildCorePackage(
 			format: 'esm',
 			splitting: true,
 			packages: 'external',
+			banner: runtimeGuardBanner(runtime.name, runtime.bun),
 			naming: { entry: '[dir]/[name].[ext]', chunk: 'chunks/[name]-[hash].[ext]' },
 			plugins: [
 				{

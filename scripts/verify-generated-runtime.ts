@@ -549,6 +549,12 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 		(await run([cli, 'help'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } })).output,
 		/Available commands/,
 	);
+	// A discovered application event listener resolves the event bus registered by the packed
+	// root bundle: every boot below fails with SERVICE_GRAPH_MISSING_DEPENDENCY if the
+	// bootstrap subpath and root carry different `bootstrap.events` tokens.
+	await run([cli, 'make:listener', 'SendReceipt', 'order-placed']);
+	assert.ok(await Bun.file(join(fixture.app, 'src/listeners/send-receipt.ts')).exists());
+
 	const probe = join(fixture.app, 'acceptance-routes.ts');
 
 	await Bun.write(

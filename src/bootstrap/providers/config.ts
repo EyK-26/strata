@@ -12,9 +12,9 @@ import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
+import { type QueueConfig, resolveQueueConfig } from '@getstrata/core/queue/queueConfig';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
-import { type QueueConfig, resolveQueueConfig } from '../../config/queue';
 import { loadApplicationConfig } from '../application/config';
 import { createApplicationLogging } from '../application/logging';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';

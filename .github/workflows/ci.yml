@@ -61,7 +61,7 @@ jobs:
       - name: Archive package builds
         run: >-
           tar -czf packages.tgz
-          packages/strata-core/dist packages/strata-bootstrap/dist
+          packages/strata-core/dist packages/strata-bootstrap/dist packages/strata-cli/dist
           packages/strata-starter/dist packages/create-strata/dist
 
       - name: Share this run's package builds

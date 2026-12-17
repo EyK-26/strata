@@ -1081,7 +1081,7 @@
 	"scripts": {
 		"build": "bun run build:bundle && bun run build:types",
 		"build:bundle": "bun ../../scripts/build-core.ts",
-		"build:types": "tsc -p tsconfig.types.json",
+		"build:types": "tsc -p tsconfig.types.json && bun ../../scripts/rewrite-declaration-specifiers.ts dist",
 		"prepublishOnly": "bun run build && bun ../../scripts/prepare-core-package-publish.ts",
 		"build:verify-standalone": "bun ../../scripts/verify-core-standalone-subpaths.ts"
 	},

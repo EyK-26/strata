@@ -84,6 +84,28 @@ export function duplicatedClasses(
 	return duplicated;
 }
 
+const MODULE_MARKER = /^\/\/ (?:\.\.\/)*(src\/\S+\.tsx?)$/gm;
+
+/**
+ * Source modules that more than one built file defines. Bun marks each inlined module with a
+ * `// <path>` comment; a module that two files carry has two copies of every token, symbol,
+ * class, WeakMap and registry it creates, whether or not any of them is exported. Bun may split
+ * one module across several places of the same file, which is still one copy.
+ */
+export function duplicatedModules(files: readonly BuiltFile[]): Map<string, string[]> {
+	const owners = new Map<string, string[]>();
+
+	for (const file of files) {
+		for (const module of new Set(
+			[...file.source.matchAll(MODULE_MARKER)].map((match) => match[1] ?? ''),
+		)) {
+			owners.set(module, [...(owners.get(module) ?? []), file.path]);
+		}
+	}
+
+	return new Map([...owners].filter(([, paths]) => paths.length > 1));
+}
+
 async function readTree(pattern: string, root: string): Promise<BuiltFile[]> {
 	const files: BuiltFile[] = [];
 
@@ -118,6 +140,21 @@ if (import.meta.main) {
 		built.push(...(await readTree('**/*.js', directory)));
 	}
 
+	const modules = duplicatedModules(built);
+
+	if (modules.size > 0) {
+		console.error('Source modules are bundled into more than one built file:');
+
+		for (const [module, paths] of modules) {
+			console.error(`- ${module}: ${paths.map((path) => relative(repository, path)).join(', ')}`);
+		}
+
+		console.error(
+			'Each copy owns its own service tokens, symbols, classes and registries. Build every entry of a package in one splitting graph (scripts/build-core.ts, scripts/build-bootstrap.ts) and import another package only through its public subpaths.',
+		);
+		process.exit(1);
+	}
+
 	const duplicated = duplicatedClasses(names, built);
 
 	if (duplicated.size > 0) {
@@ -138,6 +175,6 @@ if (import.meta.main) {
 	}
 
 	console.log(
-		`Instanceof class identities OK (${names.size} classes checked across ${built.length} built files).`,
+		`Instanceof class identities OK (${names.size} classes checked across ${built.length} built files; every source module has one owner).`,
 	);
 }
