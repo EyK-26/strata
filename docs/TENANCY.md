@@ -137,7 +137,7 @@ token and membership through the write. Use an ordinary job context so the helpe
 
 Unauthenticated requests such as login, registration and CSRF use the approved host mapping. The default tenant is `1`.
 
-Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. See the trusted public tenancy contract below.
+Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. A selecting `x-tenant-id` header must be a canonical positive integer (`7`, not `07`, `7abc`, `0`, `-1` or `1e1`); any other value answers 400 instead of falling back to the default tenant. The same rule applies to the header an authenticated request sends, which must also name the account's own tenant (403 otherwise). See the trusted public tenancy contract below.
 
 ## Background jobs
 

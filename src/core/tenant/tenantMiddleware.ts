@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { resolveUserId } from '@getstrata/core/auth/accessControl';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
 
 import type { AuthUser, CredentialSource } from '../auth/authContext';
 
@@ -40,16 +40,30 @@ async function resolveTenantForRequest(
 
 	const headerValue = request.headers.get('x-tenant-id')?.trim();
 
+	const headerPresent = headerValue !== undefined && headerValue.length > 0;
+
+	// Canonical tenant IDs only: `2abc`, `0`, `-1`, `1e1` and `02` are refused, never read as
+	// another tenant or ignored in favour of the default tenant.
 	const parsedHeader =
-		headerValue !== undefined && headerValue.length > 0 ? Number(headerValue) : Number.NaN;
+		headerPresent && /^[1-9]\d*$/.test(headerValue) ? Number(headerValue) : Number.NaN;
+
+	const assertCanonicalHeader = () => {
+		if (headerPresent && !Number.isSafeInteger(parsedHeader)) {
+			throw new BadRequestError(
+				'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+			);
+		}
+	};
 
 	// GuestGuard identities are development principals, not persisted account rows.
 	if (user && options.auth.credentialSource !== 'guest') {
+		assertCanonicalHeader();
+
 		const userId = resolveUserId(user);
 
 		const userTenantId = await options.userTenantId(userId);
 
-		if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0 && parsedHeader !== userTenantId) {
+		if (headerPresent && parsedHeader !== userTenantId) {
 			throw new ForbiddenError('Tenant header does not match your account.');
 		}
 
@@ -62,14 +76,18 @@ async function resolveTenantForRequest(
 		throw new ForbiddenError('Tenant not found.');
 	}
 
-	const headerTenantId =
-		Number.isSafeInteger(parsedHeader) && parsedHeader > 0 ? parsedHeader : null;
+	const devHeaders =
+		hostTenantId === null && !options.config.production && options.config.allowDevHeaders;
+
+	if (devHeaders) {
+		assertCanonicalHeader();
+	}
 
 	const tenantId =
 		hostTenantId !== null
 			? hostTenantId
-			: !options.config.production && options.config.allowDevHeaders && headerTenantId !== null
-				? headerTenantId
+			: devHeaders && headerPresent
+				? parsedHeader
 				: DEFAULT_TENANT.id;
 
 	if (options.config.production && !selectPublicTenant) {
