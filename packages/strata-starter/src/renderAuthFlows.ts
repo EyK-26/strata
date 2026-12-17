@@ -8,15 +8,15 @@ import { ControllerActions, type RenderedHttpFeature } from './controllerActions
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 function renderPendingMfaTs(): string {
-	return `import { createPendingMfaCookie, clearPendingMfaCookie, readPendingMfaCookie } from "@getstrata/core/auth/pendingMfaCookie";
+	return `import { createPendingMfaCookie, clearPendingMfaCookie, pendingMfaCookieOptionsFromEnvironment, readPendingMfaCookie } from "@getstrata/core/auth/pendingMfaCookie";
 
-export function createPendingMfaHelpers(options: Readonly<{secret:string;production:boolean}>) {
-  const snapshot = Object.freeze({...options});
+export function createPendingMfaHelpers(options: Readonly<{secret:string;production:boolean;environment:Readonly<Record<string,string|undefined>>}>) {
+  const snapshot = Object.freeze({...pendingMfaCookieOptionsFromEnvironment(options.environment, options.secret), production: options.production});
 
   return Object.freeze({
-    setCookie: (userId: number, authVersion: number) => createPendingMfaCookie(userId, authVersion, snapshot.secret, snapshot.production),
-    clearCookie: () => clearPendingMfaCookie(snapshot.production),
-    read: (request: Request) => readPendingMfaCookie(request, snapshot.secret, snapshot.production),
+    setCookie: (userId: number, authVersion: number) => createPendingMfaCookie(userId, authVersion, snapshot),
+    clearCookie: () => clearPendingMfaCookie(snapshot),
+    read: (request: Request) => readPendingMfaCookie(request, snapshot),
   });
 }
 `;

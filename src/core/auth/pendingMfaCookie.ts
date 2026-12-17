@@ -2,15 +2,33 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
+import { appKeyPrefix } from '../runtime/appKeyPrefix';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
-
-const COOKIE = 'strata_mfa_pending';
 
 const TTL = 600;
 
 interface PendingMfaChallenge {
 	userId: number;
 	authVersion: number;
+}
+
+/** One snapshot for every write, read and clear: `__Host-<cookieName>` in production. */
+interface PendingMfaCookieOptions {
+	readonly secret: string;
+	/** Name before the production `__Host-` prefix, `<APP_KEY_PREFIX>_mfa_pending` by default. */
+	readonly cookieName: string;
+	readonly production: boolean;
+}
+
+function pendingMfaCookieOptionsFromEnvironment(
+	env: Readonly<Record<string, string | undefined>>,
+	secret: string,
+): PendingMfaCookieOptions {
+	return Object.freeze({
+		secret,
+		cookieName: `${appKeyPrefix(env)}_mfa_pending`,
+		production: isProductionEnv(env),
+	});
 }
 
 function signature(payload: string, secret: string): string {
@@ -23,15 +41,29 @@ function signature(payload: string, secret: string): string {
 		.digest('hex');
 }
 
-function header(value: string, ttl: number, production: boolean): string {
-	return `${browserCookieName(COOKIE, production)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${production ? '; Secure' : ''}`;
+function browserName({
+	cookieName,
+	production,
+}: Pick<PendingMfaCookieOptions, 'cookieName' | 'production'>): string {
+	if (!cookieName.trim()) {
+		throw new Error('A pending MFA cookie name is required.');
+	}
+
+	return browserCookieName(cookieName, production);
+}
+
+function header(
+	value: string,
+	ttl: number,
+	options: Pick<PendingMfaCookieOptions, 'cookieName' | 'production'>,
+): string {
+	return `${browserName(options)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${options.production ? '; Secure' : ''}`;
 }
 
 function createPendingMfaCookie(
 	userId: number,
 	authVersion: number,
-	secret: string,
-	production = isProductionEnv(),
+	options: PendingMfaCookieOptions,
 ): string {
 	if (
 		!Number.isSafeInteger(userId) ||
@@ -44,15 +76,14 @@ function createPendingMfaCookie(
 
 	const payload = `v1.${userId}.${authVersion}.${Date.now()}`;
 
-	return header(`${payload}.${signature(payload, secret)}`, TTL, production);
+	return header(`${payload}.${signature(payload, options.secret)}`, TTL, options);
 }
 
 function readPendingMfaCookie(
 	request: Request,
-	secret: string,
-	production = isProductionEnv(),
+	options: PendingMfaCookieOptions,
 ): PendingMfaChallenge | null {
-	const value = readRequestCookie(request, browserCookieName(COOKIE, production));
+	const value = readRequestCookie(request, browserName(options));
 
 	if (!value) {
 		return null;
@@ -80,7 +111,7 @@ function readPendingMfaCookie(
 		return null;
 	}
 
-	const expected = Buffer.from(signature(parts.slice(0, 4).join('.'), secret));
+	const expected = Buffer.from(signature(parts.slice(0, 4).join('.'), options.secret));
 
 	const actual = Buffer.from(parts[4] ?? '');
 
@@ -91,9 +122,16 @@ function readPendingMfaCookie(
 	return { userId, authVersion };
 }
 
-function clearPendingMfaCookie(production = isProductionEnv()): string {
-	return header('', 0, production);
+function clearPendingMfaCookie(
+	options: Pick<PendingMfaCookieOptions, 'cookieName' | 'production'>,
+): string {
+	return header('', 0, options);
 }
 
-export type { PendingMfaChallenge };
-export { clearPendingMfaCookie, createPendingMfaCookie, readPendingMfaCookie };
+export type { PendingMfaChallenge, PendingMfaCookieOptions };
+export {
+	clearPendingMfaCookie,
+	createPendingMfaCookie,
+	pendingMfaCookieOptionsFromEnvironment,
+	readPendingMfaCookie,
+};

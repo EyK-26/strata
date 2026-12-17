@@ -63,13 +63,17 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 
 	const confirmTwo = Object.freeze({ ...two, cookieName: 'confirm_two', ttlSeconds: 120 });
 
+	const pendingOne = Object.freeze({ ...one, cookieName: 'one_mfa_pending' });
+
+	const pendingTwo = Object.freeze({ ...two, cookieName: 'two_mfa_pending' });
+
 	try {
 		process.env.SESSION_SECRET = 'unrelated-ambient-before';
 		const oauth = createOAuthStateCookie(one);
 
 		const confirm = createPasswordConfirmCookie(1, 3, confirmOne);
 
-		const pending = createPendingMfaCookie(1, 3, one.secret, one.production);
+		const pending = createPendingMfaCookie(1, 3, pendingOne);
 
 		const signed = absoluteTemporarySignedUrl(
 			'/verify',
@@ -98,11 +102,21 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			false,
 		);
 		assert.equal(hasFreshPasswordConfirmation(cookieRequest(confirm), 1, 3, confirmTwo), false);
-		assert.deepEqual(readPendingMfaCookie(cookieRequest(pending), one.secret, one.production), {
+		assert.deepEqual(readPendingMfaCookie(cookieRequest(pending), pendingOne), {
 			userId: 1,
 			authVersion: 3,
 		});
-		assert.equal(readPendingMfaCookie(cookieRequest(pending), two.secret, one.production), null);
+		assert.equal(
+			readPendingMfaCookie(cookieRequest(pending), { ...pendingOne, secret: two.secret }),
+			null,
+		);
+		assert.equal(
+			readPendingMfaCookie(cookieRequest(pending), {
+				...pendingOne,
+				cookieName: 'two_mfa_pending',
+			}),
+			null,
+		);
 		const csrfOne = csrfTokenOptionsFromEnvironment({
 			SESSION_SECRET: one.secret,
 			CSRF_COOKIE_NAME: 'csrf_one',
@@ -255,7 +269,7 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			confirm,
 			pending,
 			clearOAuthStateCookie(one),
-			clearPendingMfaCookie(true),
+			clearPendingMfaCookie(pendingOne),
 		]) {
 			assert.match(header, /^__Host-/);
 			assert.match(header, /; Secure/);
@@ -266,9 +280,9 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 		for (const header of [
 			createOAuthStateCookie(two).cookie,
 			createPasswordConfirmCookie(2, 4, confirmTwo),
-			createPendingMfaCookie(2, 4, two.secret, false),
+			createPendingMfaCookie(2, 4, pendingTwo),
 			clearOAuthStateCookie(two),
-			clearPendingMfaCookie(false),
+			clearPendingMfaCookie(pendingTwo),
 		]) {
 			assert.doesNotMatch(header, /; Secure/);
 		}
