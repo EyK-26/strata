@@ -17,6 +17,11 @@ interface OutboxWorkerOptions {
 	readonly boot: OutboxWorkerBoot;
 	readonly lifecycle?: LifecycleCoordinator;
 	readonly timeoutMs?: number;
+	/**
+	 * The process whose loss, even by SIGKILL, stops the command gracefully, as on SIGTERM:
+	 * normally the package runner that started it (`resolveSupervisorPid`).
+	 */
+	readonly supervisorPid?: number;
 }
 
 async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<void> {
@@ -87,7 +92,9 @@ async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<voi
 		},
 		'drain',
 	);
-	const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
+	const uninstall = installGracefulShutdownSignals(undefined, lifecycle, {
+		supervisorPid: options.supervisorPid,
+	});
 
 	let failure: { error: unknown } | undefined;
 

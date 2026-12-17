@@ -175,8 +175,10 @@ test('private supervisor construction is effect-free and captures cwd, argv, env
 	}
 });
 
-test('the first signal drains and a repeat force-terminates the owned child once', async () => {
+test('the first signal drains, its repeated delivery is ignored, and a later signal force-terminates the owned child once', async () => {
 	const signals = new Signals();
+
+	let now = 0;
 
 	const child = new Child();
 
@@ -200,6 +202,7 @@ test('the first signal drains and a repeat force-terminates the owned child once
 		exit: (code) => {
 			exits.push(code);
 		},
+		now: () => now,
 	});
 
 	const result = supervisor.run();
@@ -212,6 +215,14 @@ test('the first signal drains and a repeat force-terminates the owned child once
 	await pending(result);
 	assert.deepEqual(child.kills, ['SIGINT']);
 	assert.deepEqual(exits, []);
+	// A process-group signal, forwarded again by `bun run`, arrives twice: one request.
+	now = 999;
+	signals.emit('SIGINT');
+	signals.emit('SIGTERM');
+	await pending(result);
+	assert.deepEqual(child.kills, ['SIGINT']);
+	assert.deepEqual(exits, []);
+	now = 1_000;
 	signals.emit('SIGTERM');
 	assert.deepEqual(child.kills, ['SIGINT', 'SIGKILL']);
 	assert.deepEqual(exits, [1]);
@@ -253,6 +264,82 @@ test('signal during relay setup waits for its already-owned child despite cancel
 	assert.equal(supervisor.application.state.boot, 'cancelled');
 	assert.equal((await supervisor.application.completion).snapshot.cleanup, 'clean');
 	assert.equal(signals.count, 0);
+});
+
+test('a supervisor whose package runner is gone stops its child gracefully, once', async () => {
+	const signals = new Signals();
+
+	const child = new Child();
+
+	let parent = 40;
+
+	const polls: (() => void)[] = [];
+
+	let stopped = 0;
+
+	child.onKill = (signal) => {
+		if (signal === 'SIGTERM') {
+			child.exit(0);
+		}
+	};
+	const supervisor = createBunChildSupervisor({ root: process.cwd() }, [], {
+		signals,
+		spawn: () => child,
+		supervision: {
+			supervisorPid: 40,
+			parentPid: () => parent,
+			every: (poll) => {
+				polls.push(poll);
+
+				return () => {
+					stopped++;
+				};
+			},
+		},
+	});
+
+	const result = supervisor.run();
+
+	await bounded(signals.ready.promise);
+	await pending(result);
+	assert.equal(polls.length, 1);
+	polls[0]?.();
+	assert.deepEqual(child.kills, []);
+	parent = 1;
+	polls[0]?.();
+	assert.equal(await bounded(result), 0);
+	assert.deepEqual(child.kills, ['SIGTERM']);
+	assert.ok(stopped >= 1);
+	assert.equal(signals.count, 0);
+});
+
+test('a supervisor started outside a package runner watches no parent', async () => {
+	const signals = new Signals();
+
+	const child = new Child();
+
+	let polled = false;
+
+	const supervisor = createBunChildSupervisor({ root: process.cwd() }, [], {
+		signals,
+		spawn: () => child,
+		supervision: {
+			supervisorPid: undefined,
+			parentPid: () => 1,
+			every: () => {
+				polled = true;
+
+				return () => {};
+			},
+		},
+	});
+
+	const result = supervisor.run();
+
+	await bounded(signals.ready.promise);
+	child.exit(3);
+	assert.equal(await bounded(result), 3);
+	assert.equal(polled, false);
 });
 
 test('stop before run opens no child and no signal callbacks', async () => {
@@ -758,11 +845,18 @@ test('dev handles a repeat signal before discovery has acquired a child', async 
 
 	const app = { root: process.cwd() };
 
+	let now = 0;
+
 	const result = runDevServer(app, [], {
 		signals,
 		exit: (code) => exits.push(code),
+		now: () => now,
 		watch: async () => {
 			signals.emit('SIGTERM');
+			// The same request delivered again changes nothing; a later one forces the exit.
+			signals.emit('SIGTERM');
+			assert.deepEqual(exits, []);
+			now = 1_000;
 			signals.emit('SIGINT');
 
 			return { completion: Promise.resolve(), close: async () => {} };
@@ -786,6 +880,8 @@ test('dev delegates repeated signals to the active child supervisor exactly once
 
 	const installed = deferred();
 
+	let now = 0;
+
 	signals.onHook = () => {
 		if (signals.count === 4) {
 			installed.resolve();
@@ -798,6 +894,7 @@ test('dev delegates repeated signals to the active child supervisor exactly once
 		spawn: () => child,
 		exit: (code) => exits.push(code),
 		watch: async () => ({ completion: Promise.resolve(), close: async () => {} }),
+		now: () => now,
 	});
 
 	try {
@@ -806,6 +903,12 @@ test('dev delegates repeated signals to the active child supervisor exactly once
 		signals.emit('SIGINT');
 		await pending(result);
 		assert.deepEqual(child.kills, ['SIGINT']);
+		now = 999;
+		signals.emit('SIGINT');
+		await pending(result);
+		assert.deepEqual(child.kills, ['SIGINT']);
+		assert.deepEqual(exits, []);
+		now = 1_000;
 		signals.emit('SIGTERM');
 		assert.deepEqual(child.kills, ['SIGINT', 'SIGKILL']);
 		assert.deepEqual(exits, [1]);

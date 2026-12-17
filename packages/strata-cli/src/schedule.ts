@@ -22,6 +22,11 @@ function createScheduleRunCommand(
 		scheduler?: SchedulerRunOptions;
 		flush?: CloseScheduledApp;
 		drain?: CloseScheduledApp;
+		/**
+		 * The process whose loss, even by SIGKILL, stops the command gracefully, as on SIGTERM:
+		 * normally the package runner that started it (`resolveSupervisorPid`).
+		 */
+		supervisorPid?: number;
 	} = {},
 ) {
 	return async function scheduleRunCommand(): Promise<void> {
@@ -74,7 +79,9 @@ function createScheduleRunCommand(
 			},
 			'close',
 		);
-		const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
+		const uninstall = installGracefulShutdownSignals(undefined, lifecycle, {
+			supervisorPid: options.supervisorPid,
+		});
 
 		let failed = false;
 

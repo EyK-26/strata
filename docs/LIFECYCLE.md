@@ -45,7 +45,15 @@ Outbox shutdown stops claiming new deliveries. A successful listener's completio
 
 `queue:work`, `outbox:work` and `schedule:run` validate `SHUTDOWN_TIMEOUT_MS` at command entry. If a signal arrives during boot, the coordinator uses this budget. Once the application publishes its own budget, that value takes precedence at shutdown. The parent coordinator adds 250 ms to either budget so the child can report its result.
 
+### Repeated and forced signals
+
+The first SIGINT or SIGTERM starts the graceful shutdown. A signal that arrives within one second of it (`REPEATED_SIGNAL_WINDOW_MS`) is the same request delivered again and changes nothing: one Ctrl-C reaches every process in the terminal's process group, `bun run` and `strata start` forward it to their child as well, and systemd's control-group stop and GNU `timeout` signal the whole group in the same way, so a process routinely receives one request two or three times within milliseconds. A signal at least one second after the first is a deliberate second request: the process exits with code 1 at once, and `strata start` or `strata dev` first kills its server with SIGKILL. To force a stuck shutdown from a terminal, press Ctrl-C again after a second. Pass `now` to `installGracefulShutdownSignals(signals, lifecycle, { now })` to time signals with another clock.
+
+### Supervision
+
 `strata start` and `strata dev` set `STRATA_SUPERVISOR_PID` to their own process id in the server's environment. `serveApplication` reads it from the boot environment and passes it to `installGracefulShutdownSignals(signals, lifecycle, { supervisorPid })`, which checks every 250 ms that the server's parent is still that process. When the wrapper dies, even by SIGKILL, the server runs the same shutdown as on SIGTERM with the reason `SUPERVISOR_EXIT`: it stops admission, drains, flushes and closes, then exits. The coordinator deadline bounds it, so the server exits with code 1 when shutdown does not finish within `SHUTDOWN_TIMEOUT_MS`. A server already shutting down for a signal keeps draining when its parent dies.
+
+A package runner supervises the command it starts in the same way. `bun run start`, `bun run queue:work` and `bun strata <command>` set `npm_command` and stay the command's parent, so `strata start`, `strata dev`, `queue:work`, `outbox:work` and `schedule:run` started by one watch that parent (`resolveSupervisorPid(environment, process.ppid)`). When the runner is killed outright, `queue:work`, `outbox:work` and `schedule:run` shut down as on SIGTERM, and `strata start` or `strata dev` stops its server through SIGTERM and exits once the server has drained. A command started from a shell, by init or as a container entrypoint (`bun ./node_modules/.bin/strata start`, as the generated Dockerfile does) watches no parent and runs until it is signalled, so `nohup` keeps working.
 
 For custom workers with a late `ownerTimeoutMs` callback, pass `timeoutMs` explicitly for boot. While the owner is unavailable, an omitted `timeoutMs` selects 30000 ms without reading the process environment. An injected lifecycle retains its own configuration.
 

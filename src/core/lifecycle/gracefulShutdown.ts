@@ -19,6 +19,40 @@ const SHUTDOWN_MARGIN_MS = 250;
 /** How often a supervised process checks that its supervisor is still its parent. */
 const SUPERVISOR_POLL_MS = 250;
 
+/**
+ * How long after the signal that started shutdown a repeated signal still counts as the same
+ * request. One Ctrl-C reaches every process in the terminal's process group, and `bun run` also
+ * forwards it to its child, so the child receives one request two or three times within
+ * milliseconds. systemd's control-group stop and GNU `timeout` signal the group in the same way.
+ */
+const REPEATED_SIGNAL_WINDOW_MS = 1_000;
+
+/** What a shutdown signal asks for: start the graceful shutdown, nothing more, or a forced exit. */
+type ShutdownSignalDecision = 'shutdown' | 'repeat' | 'force';
+
+/**
+ * Classifies each shutdown signal a process receives. The first starts a graceful shutdown. A
+ * signal within {@link REPEATED_SIGNAL_WINDOW_MS} of it is the same request delivered again and
+ * changes nothing. A later signal is a deliberate second request and forces the exit.
+ */
+function createShutdownSignalPolicy(
+	now: () => number = () => performance.now(),
+): () => ShutdownSignalDecision {
+	let firstAt: number | undefined;
+
+	return () => {
+		const at = now();
+
+		if (firstAt === undefined) {
+			firstAt = at;
+
+			return 'shutdown';
+		}
+
+		return at - firstAt < REPEATED_SIGNAL_WINDOW_MS ? 'repeat' : 'force';
+	};
+}
+
 /** The typed lifecycle variables the framework reads, with the defaults it applies. */
 const lifecycleEnvSchema = defineEnvSchema({
 	SHUTDOWN_TIMEOUT_MS: { integer: true, minimum: 1, maximum: MAX_TIMER_MS, default: '30000' },
@@ -35,6 +69,32 @@ function resolveShutdownTimeoutMs(
 ): number {
 	return resolveEnv({ SHUTDOWN_TIMEOUT_MS: lifecycleEnvSchema.SHUTDOWN_TIMEOUT_MS }, environment)
 		.SHUTDOWN_TIMEOUT_MS;
+}
+
+/**
+ * The process whose loss stops a long-running command gracefully: `STRATA_SUPERVISOR_PID` when
+ * it is set, otherwise the parent that started the command when that parent is a package runner.
+ * `bun run <script>` and `bun <bin>` set `npm_command` and stay the command's parent; killed
+ * outright, even by SIGKILL, a runner cannot forward a signal, so the command watches for its
+ * parent to change instead. Anything else (a shell, init, a container entrypoint) gives
+ * undefined: such a command runs until it is signalled, as with `nohup`.
+ */
+function resolveSupervisorPid(
+	environment: Readonly<Record<string, string | undefined>>,
+	parentPid: number,
+): number | undefined {
+	const { STRATA_SUPERVISOR_PID } = resolveEnv(
+		{ STRATA_SUPERVISOR_PID: lifecycleEnvSchema.STRATA_SUPERVISOR_PID },
+		environment,
+	);
+
+	if (STRATA_SUPERVISOR_PID !== undefined) {
+		return STRATA_SUPERVISOR_PID;
+	}
+
+	return environment.npm_command && Number.isSafeInteger(parentPid) && parentPid > 1
+		? parentPid
+		: undefined;
 }
 
 function validatedTimeout(timeoutMs: number): number {
@@ -224,6 +284,11 @@ interface GracefulShutdownOptions {
 	 * `SUPERVISOR_EXIT`. The coordinator's deadline bounds it; the process then exits.
 	 */
 	readonly supervisorPid?: number;
+	/**
+	 * The clock, in milliseconds, that tells a repeated delivery of the first signal from a
+	 * deliberate second one. Defaults to `performance.now`; tests pass their own.
+	 */
+	readonly now?: () => number;
 }
 
 function installGracefulShutdownSignals(
@@ -251,8 +316,16 @@ function installGracefulShutdownSignals(
 
 	let forced = false;
 
+	const classify = createShutdownSignalPolicy(options.now);
+
 	const handler = (signal: string) => {
-		if (exiting) {
+		const decision = classify();
+
+		if (decision === 'repeat') {
+			return;
+		}
+
+		if (decision === 'force') {
 			forced = true;
 			uninstall();
 			process.exit(1);
@@ -324,6 +397,7 @@ function installGracefulShutdownSignals(
 
 export type {
 	GracefulShutdownOptions,
+	ShutdownSignalDecision,
 	ShutdownContext,
 	ShutdownFailure,
 	ShutdownHandler,
@@ -331,9 +405,12 @@ export type {
 	ShutdownResult,
 };
 export {
+	createShutdownSignalPolicy,
 	installGracefulShutdownSignals,
+	REPEATED_SIGNAL_WINDOW_MS,
 	LifecycleCoordinator,
 	lifecycleEnvSchema,
 	resolveShutdownTimeoutMs,
+	resolveSupervisorPid,
 	shutdownTimeoutWithMargin,
 };
