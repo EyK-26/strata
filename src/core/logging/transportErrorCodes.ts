@@ -1,18 +1,19 @@
 import { postgresTransportCodes } from '../database/postgresCodes';
 import { smtpFailure } from '../mail/smtpCodes';
-import { redisConnectionClosed } from '../queue/redisCodes';
+import { redisTransportCodes } from '../queue/redisCodes';
 
 const safeCodes = new Set([
 	...Object.values(smtpFailure),
 	...postgresTransportCodes,
-	redisConnectionClosed,
-	// Common socket and resolver errors shared by the native transports.
+	...redisTransportCodes,
+	// Common socket, TLS and resolver errors shared by the native transports.
 	'ECONNREFUSED',
 	'ECONNRESET',
 	'EPIPE',
 	'ETIMEDOUT',
 	'ENOTFOUND',
 	'EAI_AGAIN',
+	'EPROTO',
 ]);
 
 /** Extract diagnostic codes without reading messages, invoking getters or iterating untrusted input. */

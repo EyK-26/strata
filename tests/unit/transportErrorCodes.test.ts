@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
+import { postgresTransportCodes } from '@getstrata/core/database/postgresCodes';
 import { transportErrorCodes } from '@getstrata/core/mail/mailer';
+import { redisTransportCodes } from '@getstrata/core/queue/redisCodes';
 
 describe('redacted transport diagnostics', () => {
 	test('recognizes SMTP, native drivers and network errors through aggregate and cause chains', () => {
@@ -26,6 +28,15 @@ describe('redacted transport diagnostics', () => {
 				}),
 			),
 		).toEqual(codes);
+	});
+	test('recognizes every listed native connection, authentication and TLS code', () => {
+		for (const code of [...postgresTransportCodes, ...redisTransportCodes, 'EPROTO']) {
+			expect(transportErrorCodes(Object.assign(new Error('secret'), { code }))).toEqual([code]);
+		}
+		expect(postgresTransportCodes).toContain('ERR_POSTGRES_TLS_UPGRADE_FAILED');
+		expect(postgresTransportCodes).toContain('ERR_POSTGRES_AUTHENTICATION_FAILED_PBKDF2');
+		expect(redisTransportCodes).toContain('ERR_REDIS_TLS_UPGRADE_FAILED');
+		expect(redisTransportCodes).toContain('ERR_REDIS_TLS_NOT_AVAILABLE');
 	});
 	test('skips getters and hostile nodes without dropping safe siblings', () => {
 		let reads = 0;
