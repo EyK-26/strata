@@ -21,6 +21,26 @@ Audit row, actor and subject columns use 64-bit PostgreSQL identifiers. The writ
 and JSON exporter represent actor and subject identifiers as safe integers. The
 exported event ID is a string.
 
+## Identifier width upgrade
+
+The starter migration `0010_widen_audit_identifiers` (and the repository fixture's
+`0043_widen_audit_identifiers`) changes `audit_log.id`, `user_id` and `subject_id` from
+`INTEGER` to `BIGINT`. PostgreSQL rewrites the table and rebuilds its indexes for this,
+holding an `ACCESS EXCLUSIVE` lock on `audit_log` until the migration commits. While it
+runs, every transaction that writes or reads an audit event waits, including the domain
+writes that record audit events and the exporter. The time grows with the table size.
+
+- Run it in a maintenance window or a period of low write traffic, with the workers
+  that export audit events stopped.
+- Export and prune old audit rows first if the table is large, and time the migration
+  on a copy of production data.
+- Set a `lock_timeout` for the migration role (for example
+  `ALTER ROLE <migration role> SET lock_timeout = '5s'`) so the migration fails
+  instead of queueing all writes behind a long-running transaction; then retry.
+
+A new application applies it to an empty table, which takes no noticeable time.
+Rolling it back narrows the columns again and fails once a value exceeds `INTEGER`.
+
 ## Write an event
 
 The writer accepts a selected database or transaction, an event, and optional

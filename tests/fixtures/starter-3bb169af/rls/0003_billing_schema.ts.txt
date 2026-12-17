@@ -1,0 +1,24 @@
+import { Schema } from "@getstrata/core/database/schema";
+import type { Migration } from "@getstrata/core/database/migrations/types";
+
+const migration: Migration = {
+  name: "0003_billing_schema",
+
+  async up(db) {
+    await db.unsafe("ALTER TABLE tenant ADD COLUMN stripe_customer_id TEXT");
+    await db.unsafe("CREATE TABLE IF NOT EXISTS subscription (\n    id SERIAL PRIMARY KEY,\n    tenant_id INTEGER NOT NULL,\n    stripe_subscription_id TEXT UNIQUE,\n    plan TEXT NOT NULL DEFAULT 'free',\n    status TEXT NOT NULL DEFAULT 'active',\n    current_period_end TIMESTAMPTZ,\n    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n  )");
+    await db.unsafe("CREATE TABLE IF NOT EXISTS stripe_webhook_event (\n    id TEXT PRIMARY KEY,\n    event_type TEXT NOT NULL,\n    tenant_id INTEGER,\n    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\n  )");
+  },
+
+  async down(db) {
+    await db.unsafe("DROP TABLE IF EXISTS stripe_webhook_event CASCADE");
+    await db.unsafe("DROP TABLE IF EXISTS subscription CASCADE");
+    await Schema.run(db, "pgsql", schema => {
+      schema.table("tenant", table => {
+        table.dropColumn("stripe_customer_id");
+      });
+    });
+  },
+};
+
+export default migration;
