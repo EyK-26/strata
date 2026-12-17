@@ -1,3 +1,5 @@
+import { isPostgresAuthenticationSqlState } from './postgresCodes';
+
 /** A requested record does not exist, independent of its transport. */
 class RecordNotFoundError extends Error {
 	constructor(message = 'Record not found.') {
@@ -128,6 +130,8 @@ type PostgresFailureKind =
 	| 'lock-not-available'
 	| 'cancelled'
 	| 'connection'
+	/** SQLSTATE class 28: the server rejected the credentials or the role's login. */
+	| 'authentication'
 	| 'other';
 
 interface PostgresFailure {
@@ -217,14 +221,18 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 			kind = 'cancelled';
 			break;
 		default:
-			kind =
-				sqlState?.startsWith('08') ||
-				['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
-				/^ERR_POSTGRES_CONNECTION_/.test(current.code)
-					? 'connection'
-					: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
-						? 'cancelled'
-						: 'other';
+			if (isPostgresAuthenticationSqlState(sqlState)) {
+				kind = 'authentication';
+			} else {
+				kind =
+					sqlState?.startsWith('08') ||
+					['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
+					/^ERR_POSTGRES_CONNECTION_/.test(current.code)
+						? 'connection'
+						: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
+							? 'cancelled'
+							: 'other';
+			}
 	}
 
 	return Object.freeze({

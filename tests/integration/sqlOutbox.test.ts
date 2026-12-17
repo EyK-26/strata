@@ -107,6 +107,25 @@ async function refusedSqlError(): Promise<unknown> {
 }
 
 /** The outbox worker's own pause timers (not leases or transport timers), by their delay. */
+/** The server's reply to a wrong password (SQLSTATE 28P01), from the fixture's own server. */
+async function rejectedLoginError(): Promise<unknown> {
+	const url = new URL(process.env.DATABASE_URL ?? '');
+
+	url.password = 'synthetic-db-password';
+	const sql = new SQL({ url: url.toString(), connectionTimeout: 2 });
+
+	try {
+		return await sql`SELECT 1`.then(
+			() => {
+				throw new Error('Expected a rejected login');
+			},
+			(error: unknown) => error,
+		);
+	} finally {
+		await sql.close({ timeout: 0 });
+	}
+}
+
 function pauseDelays(timers: ReturnType<typeof spyOn<typeof globalThis, 'setTimeout'>>) {
 	return timers.mock.calls
 		.filter(([callback]) => typeof callback === 'function' && callback.name === 'done')
@@ -1347,6 +1366,89 @@ describe('durable SQL outbox', () => {
 				}
 			},
 		);
+	});
+
+	test('a login the server rejects is waited out like a lost database', async () => {
+		// Credentials can be rotated, or a role re-enabled, while the worker runs.
+		const rejected = await rejectedLoginError();
+
+		expect(rejected).toMatchObject({ errno: '28P01' });
+
+		let next = Promise.withResolvers<void>();
+
+		await withOutboxes([{ listeners: [listener(async () => next.resolve())] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
+
+			const lines: string[] = [];
+
+			const recovered = Promise.withResolvers<void>();
+
+			const logger = new Logger('outbox', {
+				level: 'info',
+				sink: {
+					write: (line: string) => {
+						lines.push(line);
+
+						if (line.includes('Outbox database connection recovered')) {
+							recovered.resolve();
+						}
+					},
+				},
+			});
+
+			let failing = 3;
+
+			fixture.faults.beforeInvoke = (envelope) => {
+				if (
+					failing > 0 &&
+					envelope.actor?.kind === 'system' &&
+					envelope.actor.policy === 'outbox.process'
+				) {
+					failing--;
+					throw rejected;
+				}
+			};
+
+			const controller = new AbortController();
+
+			await fixture.publish(outbox, 'order:1');
+			const running = runWithLogger(logger, () =>
+				outbox.work({ signal: controller.signal, pollMs: 1 }),
+			);
+
+			const ended = running.then(() => {
+				throw new Error('The worker loop ended on a rejected login.');
+			});
+
+			try {
+				await bounded(
+					Promise.race([next.promise, ended]),
+					'worker delivers once the login is accepted again',
+				);
+				expect(failing).toBe(0);
+				await bounded(
+					Promise.race([recovered.promise, ended]),
+					'worker reports the recovered login',
+				);
+				expect(lines.map((line) => JSON.parse(line))).toMatchObject([
+					{
+						message: 'Outbox database connection lost',
+						errorName: 'PostgresError',
+						codes: ['ERR_POSTGRES_AUTHENTICATION_FAILED'],
+					},
+					{ message: 'Outbox database connection recovered' },
+				]);
+				expect(lines.join('\n')).not.toContain('synthetic-db-password');
+			} finally {
+				controller.abort();
+				await running.catch(() => {});
+				next = Promise.withResolvers<void>();
+			}
+		});
 	});
 
 	test('a lost database at claim is an outage, and backoff never delays shutdown', async () => {

@@ -137,7 +137,10 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 /**
  * Whether a failure means the database is unreachable: every failure in its tree (aggregate
  * members, framework wrappers and their causes) is a lost, refused or shutting-down
- * connection. Anything else, including an unreadable or oversized tree, is not.
+ * connection, or a login the server rejected (SQLSTATE class 28). Credentials can be rotated or
+ * a role re-enabled while the worker runs, and a restart would read the same configuration, so
+ * a rejected login is an outage to wait out, not a reason to stop. Anything else, including an
+ * unreadable or oversized tree, is not.
  */
 function databaseUnavailable(error: unknown): boolean {
 	const leaves: unknown[] = [];
@@ -174,7 +177,11 @@ function databaseUnavailable(error: unknown): boolean {
 	return (
 		bounded &&
 		leaves.length > 0 &&
-		leaves.every((leaf) => classifyPostgresFailure(leaf)?.kind === 'connection')
+		leaves.every((leaf) => {
+			const kind = classifyPostgresFailure(leaf)?.kind;
+
+			return kind === 'connection' || kind === 'authentication';
+		})
 	);
 }
 
