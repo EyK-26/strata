@@ -90,7 +90,7 @@ function fakeSql(
 			calls.push(`${query} ${JSON.stringify(params ?? [])}`);
 
 			if (!options.failPing && query === 'SELECT current_database() AS name') {
-				return [{ name: 'hiroapp' }] as T[];
+				return [{ name: 'strata_db' }] as T[];
 			}
 
 			if (options.failPing && query === 'SELECT current_database() AS name') {
@@ -100,7 +100,7 @@ function fakeSql(
 			if (query.includes('FROM pg_database')) {
 				const name = String(params?.[0] ?? '');
 
-				if ((options.databases ?? ['hiroapp']).includes(name)) {
+				if ((options.databases ?? ['strata_db']).includes(name)) {
 					return [{ ok: 1 }] as T[];
 				}
 
@@ -152,15 +152,15 @@ describe('postgresAppRole', () => {
 		expect(() => postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/bad-name')).toThrow(
 			'unsafe Postgres database name',
 		);
-		expect(postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/hiroapp')).toBe(
-			'hiroapp',
+		expect(postgresDatabaseNameFromUrl('postgresql://strata_app@localhost/strata_db')).toBe(
+			'strata_db',
 		);
 	});
 
 	test('lists migration URL then compose and legacy superuser URLs', () => {
 		const urls = postgresAdminUrls({
-			runtimeUrl: 'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/hiroapp_test',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost:54329/hiroapp_test',
+			runtimeUrl: 'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
+			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
 		});
 
 		expect(urls[0]).toContain('postgres:dev-postgres-change-me');
@@ -177,8 +177,8 @@ describe('postgresAppRole', () => {
 		process.env.APP_ENV = 'production';
 		try {
 			const urls = postgresAdminUrls({
-				runtimeUrl: 'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/hiroapp_test',
-				migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost:54329/hiroapp_test',
+				runtimeUrl: 'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
+				migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
 			});
 
 			expect(urls.some((url) => /:\/\/postgres:postgres@/.test(url))).toBe(false);
@@ -227,7 +227,7 @@ describe('postgresAppRole', () => {
 	});
 
 	test('SQL creates the role idempotently and grants existing tables', () => {
-		const sql = postgresAppRoleSql({ database: 'hiroapp' });
+		const sql = postgresAppRoleSql({ database: 'strata_db' });
 
 		expect(sql).toContain('NOBYPASSRLS');
 		expect(sql).toContain('already-existing volume');
@@ -237,7 +237,7 @@ describe('postgresAppRole', () => {
 	});
 
 	test('SQL reconciles existing and future runtime object ACLs before explicit DML grants', () => {
-		const sql = postgresAppRoleSql({ database: 'hiroapp', role: 'runtime_custom' });
+		const sql = postgresAppRoleSql({ database: 'strata_db', role: 'runtime_custom' });
 
 		for (const [revoke, grant] of [
 			[
@@ -267,16 +267,16 @@ describe('postgresAppRole', () => {
 	});
 
 	test('opens an admin connection to the runtime database, not postgres/template1', async () => {
-		const cluster = createFakeCluster(['hiroapp']);
+		const cluster = createFakeCluster(['strata_db']);
 
 		const sql = await openPostgresAdminConnection({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 			connect: cluster.connect,
 		});
 
 		await sql.close?.();
-		expect(cluster.tried[0]).toMatch(/\/hiroapp$/);
+		expect(cluster.tried[0]).toMatch(/\/strata_db$/);
 		expect(cluster.tried.some((url) => /\/postgres$/.test(new URL(url).pathname))).toBe(false);
 		expect(cluster.tried.some((url) => /\/template1$/.test(new URL(url).pathname))).toBe(false);
 	});
@@ -284,7 +284,7 @@ describe('postgresAppRole', () => {
 	test('fails closed when every admin candidate fails', async () => {
 		await expect(
 			openPostgresAdminConnection({
-				runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 				connect: () => ({
 					async unsafe() {
 						throw 'not-an-error';
@@ -326,10 +326,10 @@ describe('postgresAppRole', () => {
 	});
 
 	test('skips CREATE DATABASE when the name already exists', async () => {
-		const cluster = createFakeCluster(['hiroapp']);
+		const cluster = createFakeCluster(['strata_db']);
 
 		await ensurePostgresDatabaseAndAppRole({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: cluster.connect,
 		});
 		expect(cluster.calls.some((line) => line.startsWith('CREATE DATABASE '))).toBe(false);
@@ -382,25 +382,25 @@ describe('postgresAppRole', () => {
 	test('grantPostgresAppRolePrivileges is a separate repeatable GRANT path', async () => {
 		const calls: string[] = [];
 
-		await grantPostgresAppRolePrivileges(fakeSql(calls), { database: 'hiroapp' });
-		expect(calls.some((line) => line.includes('GRANT CONNECT ON DATABASE hiroapp'))).toBe(true);
+		await grantPostgresAppRolePrivileges(fakeSql(calls), { database: 'strata_db' });
+		expect(calls.some((line) => line.includes('GRANT CONNECT ON DATABASE strata_db'))).toBe(true);
 		expect(calls).toHaveLength(1);
 		expect(calls[0]).toContain('pg_advisory_xact_lock');
 		expect(calls[0]).not.toContain('pg_authid');
 		expect(calls[0]).not.toContain('ALTER ROLE');
-		const full = postgresAppRoleSql({ database: 'hiroapp' });
+		const full = postgresAppRoleSql({ database: 'strata_db' });
 
 		expect(full.indexOf('pg_advisory_xact_lock')).toBeLessThan(
 			full.indexOf('LOCK TABLE pg_catalog.pg_authid'),
 		);
-		await ensurePostgresAppRole(fakeSql(calls), { database: 'hiroapp' });
+		await ensurePostgresAppRole(fakeSql(calls), { database: 'strata_db' });
 	});
 
 	test('reruns GRANT on an already-existing database without CREATE DATABASE', async () => {
-		const cluster = createFakeCluster(['hiroapp']);
+		const cluster = createFakeCluster(['strata_db']);
 
 		await ensurePostgresDatabaseAndAppRole({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: cluster.connect,
 		});
 		expect(cluster.calls.some((line) => line.startsWith('CREATE DATABASE '))).toBe(false);
@@ -415,10 +415,10 @@ describe('postgresAppRole', () => {
 	test('lists only the migration URL when the runtime URL is not Postgres', () => {
 		const urls = postgresAdminUrls({
 			runtimeUrl: 'mysql://app:secret@localhost/app',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/hiroapp',
+			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 		});
 
-		expect(urls).toEqual(['postgresql://postgres:dev-postgres-change-me@localhost/hiroapp']);
+		expect(urls).toEqual(['postgresql://postgres:dev-postgres-change-me@localhost/strata_db']);
 	});
 
 	test('refuses administrative SQL on a misdirected connection', async () => {
@@ -436,7 +436,7 @@ describe('postgresAppRole', () => {
 	test('uses Bun.SQL when no connect override is provided', async () => {
 		await expect(
 			openPostgresAdminConnection({
-				runtimeUrl: 'postgresql://strata_app:secret@127.0.0.1:1/hiroapp',
+				runtimeUrl: 'postgresql://strata_app:secret@127.0.0.1:1/strata_db',
 			}),
 		).rejects.toThrow();
 	});
@@ -473,14 +473,14 @@ describe('postgresAppRole', () => {
 	});
 
 	test('dropPostgresTablesAsAdmin drops as the superuser on the app database', async () => {
-		const cluster = createFakeCluster(['hiroapp']);
+		const cluster = createFakeCluster(['strata_db']);
 
 		await dropPostgresTablesAsAdmin(['notes', 'users'], {
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 			connect: cluster.connect,
 		});
-		expect(cluster.tried[0]).toMatch(/\/hiroapp$/);
+		expect(cluster.tried[0]).toMatch(/\/strata_db$/);
 		expect(cluster.calls.some((line) => line.includes('DROP TABLE IF EXISTS notes CASCADE'))).toBe(
 			true,
 		);
@@ -494,7 +494,7 @@ describe('postgresAppRole', () => {
 
 		await expect(
 			dropPostgresTablesAsAdmin(['notes;drop'], {
-				runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 				connect: (url) => {
 					tried.push(url);
 
@@ -509,7 +509,7 @@ describe('postgresAppRole', () => {
 		const sql: PostgresSql = {
 			async unsafe<T>(query: string) {
 				if (query === 'SELECT current_database() AS name') {
-					return [{ name: 'hiroapp' }] as T[];
+					return [{ name: 'strata_db' }] as T[];
 				}
 
 				throw new Error('cannot drop');
@@ -518,7 +518,7 @@ describe('postgresAppRole', () => {
 
 		await expect(
 			dropPostgresTablesAsAdmin(['notes'], {
-				runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 				connect: () => sql,
 			}),
 		).rejects.toThrow('cannot drop');
@@ -526,11 +526,11 @@ describe('postgresAppRole', () => {
 
 	test('ignores close failures after a successful DROP', async () => {
 		await dropPostgresTablesAsAdmin(['notes'], {
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
 					if (query === 'SELECT current_database() AS name') {
-						return [{ name: 'hiroapp' }] as T[];
+						return [{ name: 'strata_db' }] as T[];
 					}
 
 					return [];
@@ -546,7 +546,7 @@ describe('postgresAppRole', () => {
 		let pings = 0;
 
 		const sql = await openPostgresAdminConnection({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
 					if (query === 'SELECT current_database() AS name') {
@@ -556,7 +556,7 @@ describe('postgresAppRole', () => {
 							throw new Error('first ping failed');
 						}
 
-						return [{ name: 'hiroapp' }] as T[];
+						return [{ name: 'strata_db' }] as T[];
 					}
 
 					return [];
@@ -574,23 +574,23 @@ describe('postgresAppRole', () => {
 	});
 
 	test('rewrites a postgres migration URL when the runtime URL is not Postgres', async () => {
-		const cluster = createFakeCluster(['hiroapp']);
+		const cluster = createFakeCluster(['strata_db']);
 
 		const sql = await openPostgresAdminConnection({
 			runtimeUrl: 'mysql://app:secret@localhost/app',
-			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/hiroapp',
+			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/strata_db',
 			connect: cluster.connect,
 		});
 
 		await sql.close?.();
-		expect(cluster.tried[0]).toMatch(/\/hiroapp$/);
+		expect(cluster.tried[0]).toMatch(/\/strata_db$/);
 	});
 
 	test('skips non-postgres and unparseable admin URLs when rewriting the target database', async () => {
 		const tried: string[] = [];
 
 		const sql = await openPostgresAdminConnection({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			migrationUrl: 'http://localhost/not-pg',
 			connect: (url) => {
 				tried.push(url);
@@ -601,12 +601,12 @@ describe('postgresAppRole', () => {
 
 		await sql.close?.();
 		expect(tried).toContain('http://localhost/not-pg');
-		expect(tried.some((url) => url.includes('/hiroapp'))).toBe(true);
+		expect(tried.some((url) => url.includes('/strata_db'))).toBe(true);
 
 		const unparseable: string[] = [];
 
 		const recovered = await openPostgresAdminConnection({
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
+			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			migrationUrl: '::::',
 			connect: (url) => {
 				unparseable.push(url);

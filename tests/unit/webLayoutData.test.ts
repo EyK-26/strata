@@ -25,7 +25,7 @@ describe('resolveWebLayoutData', () => {
 			resolve: () => ({
 				findByIdOrThrow: async (id: number) => ({
 					id,
-					email: 'admin@hiroapp.com',
+					email: 'admin@strata.test',
 					role: 'admin',
 				}),
 			}),
@@ -37,7 +37,7 @@ describe('resolveWebLayoutData', () => {
 
 		expect(data.authUser).toEqual({
 			id: 7,
-			email: 'admin@hiroapp.com',
+			email: 'admin@strata.test',
 			role: 'admin',
 		});
 	});

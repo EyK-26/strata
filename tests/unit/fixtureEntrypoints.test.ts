@@ -48,7 +48,7 @@ describe('resetFixtureDatabase', () => {
 	});
 
 	test.each([
-		['production', { APP_ENV: 'production', DATABASE_URL: `${UNREACHABLE}/bun_testing_test` }],
+		['production', { APP_ENV: 'production', DATABASE_URL: `${UNREACHABLE}/strata_fixture_test` }],
 		['a non-test database', { APP_ENV: 'test', DATABASE_URL: `${UNREACHABLE}/prod` }],
 	])('%s is refused before the probe connects', async (_label, env) => {
 		const { calls, reachable } = probe();
@@ -63,7 +63,7 @@ describe('resetFixtureDatabase', () => {
 		expect(
 			await resetFixtureDatabase(reachable, {
 				APP_ENV: 'test',
-				DATABASE_URL: `${UNREACHABLE}/bun_testing_test`,
+				DATABASE_URL: `${UNREACHABLE}/strata_fixture_test`,
 			}),
 		).toBe('unreachable');
 		expect(calls.count).toBe(1);
@@ -191,7 +191,7 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		async (script) => {
 			const { exitCode, output } = await run([process.execPath, 'run', script], {
 				APP_ENV: 'production',
-				DATABASE_URL: `${UNREACHABLE}/bun_testing_test`,
+				DATABASE_URL: `${UNREACHABLE}/strata_fixture_test`,
 			});
 
 			expect(output).toContain('Framework fixture commands are disabled');

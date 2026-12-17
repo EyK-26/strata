@@ -494,7 +494,7 @@ describe('CookieSessionGuard', () => {
 				);
 
 				const sessionId = await store.create(user, {
-					userAgent: 'HiroAppTest/1.0',
+					userAgent: 'StrataTest/1.0',
 					ipAddress: '203.0.113.10',
 				});
 
@@ -502,7 +502,7 @@ describe('CookieSessionGuard', () => {
 
 				expect(listed).toHaveLength(1);
 				expect(listed[0]?.id).toBe(sessionId);
-				expect(listed[0]?.user_agent).toBe('HiroAppTest/1.0');
+				expect(listed[0]?.user_agent).toBe('StrataTest/1.0');
 				expect(listed[0]?.ip_address).toBe('203.0.113.10');
 				expect(typeof sql.lastInsertExpires()).toBe('string');
 				expect(String(sql.lastInsertExpires())).toMatch(/^\d{4}-\d{2}-\d{2}T/);

@@ -223,7 +223,7 @@ async function withGraph(
 	);
 }
 
-describe('HiroApp-shaped Eloquent parity', () => {
+describe('Application-shaped Eloquent parity', () => {
 	test('relation queries are thenable and delegate to get()', async () => {
 		const connection = new FakeConnection();
 

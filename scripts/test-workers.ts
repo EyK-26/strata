@@ -245,16 +245,16 @@ async function withTestWorkers<T>(
 				await sql.unsafe(
 					`CREATE ROLE strata_app LOGIN PASSWORD '${APP_PASSWORD}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
 				);
-				await sql.unsafe('CREATE DATABASE bun_testing_test');
-				await sql.unsafe('CREATE DATABASE hiroapp_test');
+				await sql.unsafe('CREATE DATABASE strata_fixture_test');
+				await sql.unsafe('CREATE DATABASE strata_test');
 			} finally {
 				await sql.close();
 			}
 			workers[String(worker)] = {
-				DATABASE_URL: `postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/bun_testing_test`,
-				MIGRATION_DATABASE_URL: `postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
-				APP_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
-				RLS_TEST_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
+				DATABASE_URL: `postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/strata_fixture_test`,
+				MIGRATION_DATABASE_URL: `postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/strata_test`,
+				APP_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/strata_test`,
+				RLS_TEST_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/strata_test`,
 				REDIS_URL: `redis://:dev-redis-change-me@127.0.0.1:${redis}`,
 				POSTGRES_PASSWORD: PASSWORD,
 				STRATA_APP_PASSWORD: APP_PASSWORD,
