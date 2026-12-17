@@ -173,7 +173,17 @@ test('post-commit expiry warns once and keeps waiting for an admitted callback',
 		() => createApplication({ providers: [], postCommitTimeoutMs: 0 }),
 		/Post-commit observer timeout/,
 	);
-	const app = createApplication({ providers: [], postCommitTimeoutMs: 1137 });
+	assert.throws(
+		() => createApplication({ providers: [], logger: {} as never }),
+		/Application logger must provide a warn function/,
+	);
+	const warnings: [string, Readonly<Record<string, string>>][] = [];
+
+	const app = createApplication({
+		providers: [],
+		postCommitTimeoutMs: 1137,
+		logger: { warn: (message, context) => warnings.push([message, context]) },
+	});
 
 	const start = 10_000;
 
@@ -181,7 +191,7 @@ test('post-commit expiry warns once and keeps waiting for an admitted callback',
 
 	const timers = spyOn(globalThis, 'setTimeout');
 
-	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
+	const consoleWarnings = spyOn(console, 'warn').mockImplementation(() => {});
 
 	const entered = deferred();
 
@@ -214,7 +224,7 @@ test('post-commit expiry warns once and keeps waiting for an admitted callback',
 		await Promise.race([entered.promise, run]);
 		assert.ok(observerSignal);
 		assert.equal(observerSignal.aborted, false);
-		assert.equal(warnings.mock.calls.length, 0);
+		assert.equal(warnings.length, 0);
 		const expiry = timers.mock.calls.find((call) => call[1] === 1137)?.[0];
 
 		assert.equal(typeof expiry, 'function', 'observer used its configured budget');
@@ -226,22 +236,46 @@ test('post-commit expiry warns once and keeps waiting for an admitted callback',
 
 		assert.equal(observerSignal.aborted, true);
 		code(observerSignal.reason, 'EXECUTION_DEADLINE');
-		assert.deepEqual(warnings.mock.calls, [
-			[
-				'[application] Post-commit observers exceeded their deadline.',
-				{ applicationId: app.id, executionId },
-			],
+		assert.deepEqual(warnings, [
+			['Post-commit observers exceeded their deadline.', { applicationId: app.id, executionId }],
 		]);
 		await pending(run);
 		finish.resolve();
 		await run;
-		assert.equal(warnings.mock.calls.length, 1);
+		assert.equal(warnings.length, 1);
+		assert.equal(consoleWarnings.mock.calls.length, 0);
 	} finally {
 		finish.resolve();
 		await Promise.allSettled([run]);
-		warnings.mockRestore();
+		consoleWarnings.mockRestore();
 		timers.mockRestore();
 		clock.mockRestore();
+		await app.stop();
+	}
+});
+
+test('without an injected logger the post-commit expiry warning goes to the console', async () => {
+	const warned = deferred();
+
+	const consoleWarnings = spyOn(console, 'warn').mockImplementation(() => warned.resolve());
+
+	const app = createApplication({ providers: [], postCommitTimeoutMs: 1 });
+
+	let executionId: string | undefined;
+
+	await app.start();
+
+	try {
+		await app.run(async (scope) => {
+			executionId = scope.context.executionId;
+			await scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN).afterCommit(() => warned.promise);
+		});
+		assert.equal(typeof executionId, 'string');
+		assert.deepEqual(consoleWarnings.mock.calls, [
+			['Post-commit observers exceeded their deadline.', { applicationId: app.id, executionId }],
+		]);
+	} finally {
+		consoleWarnings.mockRestore();
 		await app.stop();
 	}
 });

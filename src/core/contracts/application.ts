@@ -107,6 +107,11 @@ interface ProviderDefinition {
 /** Uses the same owner as providers and starts after all providers have finished setup. */
 type TransportDefinition = ProviderDefinition;
 
+/** Where the application owner reports warnings; a framework `LogWriter` satisfies it. */
+interface ApplicationLogger {
+	warn(message: string, context: Readonly<Record<string, string>>): void;
+}
+
 interface ApplicationDefinition {
 	readonly config?: ApplicationConfig;
 	readonly providers: readonly ProviderDefinition[];
@@ -117,6 +122,8 @@ interface ApplicationDefinition {
 	readonly startupCleanupTimeoutMs?: number;
 	/** Cooperative post-commit observer budget, in milliseconds (default 30000). */
 	readonly postCommitTimeoutMs?: number;
+	/** Receives owner warnings such as an expired post-commit budget (default: `console.warn`). */
+	readonly logger?: ApplicationLogger;
 }
 
 type ExecutionActor =
@@ -203,6 +210,7 @@ export type {
 	ApplicationConfigValue,
 	ApplicationDefinition,
 	ApplicationDiagnostic,
+	ApplicationLogger,
 	ApplicationPhase,
 	ApplicationSnapshot,
 	BootDisposition,

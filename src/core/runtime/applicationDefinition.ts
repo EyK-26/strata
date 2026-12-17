@@ -3,6 +3,7 @@ import type {
 	ApplicationConfig,
 	ApplicationConfigValue,
 	ApplicationDefinition,
+	ApplicationLogger,
 	ProviderDefinition,
 } from '../contracts/application';
 
@@ -15,8 +16,26 @@ type Definition = {
 	shutdownTimeoutMs: number;
 	startupCleanupTimeoutMs: number;
 	postCommitTimeoutMs: number;
+	logger: ApplicationLogger;
 	services: ServiceGraph;
 };
+
+const consoleLogger: ApplicationLogger = Object.freeze({
+	warn: (message: string, context: Readonly<Record<string, string>>) =>
+		console.warn(message, context),
+});
+
+function logger(value: ApplicationLogger | undefined): ApplicationLogger {
+	if (value === undefined) {
+		return consoleLogger;
+	}
+
+	if (typeof value?.warn !== 'function') {
+		throw new TypeError('Application logger must provide a warn function.');
+	}
+
+	return value;
+}
 
 function timeout(value: number | undefined, purpose = 'Application cleanup'): number {
 	const result = value === undefined ? 30_000 : value;
@@ -151,6 +170,7 @@ function normalize(input: ApplicationDefinition): Definition {
 		shutdownTimeoutMs: timeout(input.shutdownTimeoutMs),
 		startupCleanupTimeoutMs: timeout(input.startupCleanupTimeoutMs),
 		postCommitTimeoutMs: timeout(input.postCommitTimeoutMs, 'Post-commit observer'),
+		logger: logger(input.logger),
 		services: compileServiceGraph(
 			[
 				...(input.services ?? []),

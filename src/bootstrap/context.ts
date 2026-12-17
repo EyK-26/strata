@@ -6,7 +6,7 @@ import {
 	type SharedThrottleStore,
 } from '@getstrata/core/contracts/serviceTokens';
 import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
-import { type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
+import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
@@ -159,10 +159,12 @@ export function createApplicationContext(
 	// These closures are used only after application is assigned, during start/run.
 	let application: Application;
 
+	const configuredLogger = (): LogWriter | undefined =>
+		options.logger ??
+		(container.has(CORE_LOGGER_TOKEN) ? container.resolve(CORE_LOGGER_TOKEN) : undefined);
+
 	const withLogger = <T>(work: () => T): T => {
-		const logger =
-			options.logger ??
-			(container.has(CORE_LOGGER_TOKEN) ? container.resolve(CORE_LOGGER_TOKEN) : undefined);
+		const logger = configuredLogger();
 
 		return logger ? runWithLogger(logger, work) : work();
 	};
@@ -205,6 +207,10 @@ export function createApplicationContext(
 
 	application = createApplication({
 		...options.definition,
+		// Owner warnings use the application's logger, resolved when they are written.
+		logger: options.definition.logger ?? {
+			warn: (message, context) => (configuredLogger() ?? appLogger).warn(message, context),
+		},
 		providers: [
 			...options.definition.providers,
 			{
