@@ -3,6 +3,7 @@
 	"version": "7.0.0",
 	"description": "Application startup, routing, middleware, and service configuration for Strata.",
 	"license": "MIT",
+	"author": "EyK-26",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/EyK-26/strata.git",
@@ -265,6 +266,6 @@
 		"@getstrata/core": "^7.0.0"
 	},
 	"engines": {
-		"bun": ">=1.4.4"
+		"bun": ">=1.4.5"
 	}
 }
