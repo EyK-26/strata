@@ -415,7 +415,7 @@ ${firstWorkspace('development')}
 bun run dev
 \`\`\`
 
-Open http://localhost:3000. Health check: \`GET /health\`. Discover registered commands with \`bun strata help\`. \`dev\` and \`start\` run HTTP only; workers are explicit, separate processes.
+Open http://localhost:3000. Health check: \`GET /health\`. Discover registered commands with \`bun strata help\`; add \`--verbose\` to a failing command to print the full error and its causes. \`dev\` and \`start\` run HTTP only; workers are explicit, separate processes.
 
 ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`).\n\n' : 'The synchronous queue handles jobs inline; no Redis queue worker is needed for it.\n\n'}For durable events, add listeners in \`src/outbox/registry.ts\`, apply \`bun run db:migrate\`, then run \`bun run outbox:work\` in another terminal. Apps that do not publish durable events do not need this worker. Durable cache invalidation also needs the outbox worker when explicitly configured. Use the same application environment, database, Redis URL and \`APP_KEY_PREFIX\` for HTTP and its workers. An idle worker is normal; startup output confirms entry into polling, not dependency health. Stop HTTP and workers before resetting the development database.
 

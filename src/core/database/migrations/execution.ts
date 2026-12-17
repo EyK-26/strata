@@ -1,4 +1,8 @@
-import { MigrationRollbackError } from '@getstrata/core/database/errors';
+import {
+	classifyPostgresFailure,
+	isPostgresError,
+	MigrationRollbackError,
+} from '@getstrata/core/database/errors';
 
 import { runWithSqlDialect } from '../dialect';
 
@@ -24,6 +28,36 @@ async function withMigrationTransaction<T>(
 	});
 
 	return result;
+}
+
+/**
+ * The PostgreSQL server's own report of why a migration failed: its SQLSTATE and message,
+ * never the SQL text, parameters or row detail. Searched along the cause chain.
+ */
+function postgresFailureReason(error: unknown): string {
+	let current = error;
+
+	for (let depth = 0; depth < 8 && current instanceof Error; depth++) {
+		if (isPostgresError(current)) {
+			const sqlState = classifyPostgresFailure(current)?.sqlState;
+
+			const message = Object.getOwnPropertyDescriptor(current, 'message')?.value;
+
+			const text =
+				typeof message === 'string' ? message.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+
+			return sqlState || text
+				? ` PostgreSQL${sqlState ? ` ${sqlState}` : ''}${text ? `: ${text}` : ''}`
+				: '';
+		}
+
+		current =
+			current instanceof AggregateError
+				? Object.getOwnPropertyDescriptor(current, 'errors')?.value?.[0]
+				: Object.getOwnPropertyDescriptor(current, 'cause')?.value;
+	}
+
+	return '';
 }
 
 async function executeMigration<T>(
@@ -74,8 +108,9 @@ async function executeMigration<T>(
 
 		return result;
 	} catch (cause) {
-		// SQL text and native error details stay in the original cause, outside the safe message.
-		const advice = cause instanceof MigrationRollbackError ? ` ${cause.message}` : '';
+		// SQL text, parameters and row details stay in the original cause, outside the message.
+		const advice =
+			cause instanceof MigrationRollbackError ? ` ${cause.message}` : postgresFailureReason(cause);
 
 		throw new Error(`Migration ${name} failed during ${direction}.${advice}`, { cause });
 	}

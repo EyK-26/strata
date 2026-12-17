@@ -266,7 +266,8 @@ test('concurrent index DDL without the opt-out is rejected and leaves history pe
 		await expect(
 			runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration])),
 		).rejects.toMatchObject({
-			message: 'Migration needs_opt_out failed during up.',
+			message:
+				'Migration needs_opt_out failed during up. PostgreSQL 25001: CREATE INDEX CONCURRENTLY cannot run inside a transaction block',
 			cause: { errno: '25001' },
 		});
 		expect(await getMigrationStatus(db, [migration])).toEqual([

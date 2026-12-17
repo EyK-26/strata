@@ -288,6 +288,12 @@ migration history. Files live in `src/db/migrations`, tracked in
 add a new migration for later changes. `migrate:fresh` is a destructive development
 reset, not a production upgrade. Restore missing historical files before rollback.
 
+A failed migration prints its name, direction and, for a PostgreSQL error, the SQLSTATE
+and server message: `Migration 0007_tags failed during up. PostgreSQL 42701: column "..."
+specified more than once`. The SQL text, parameters and row detail are left out. Add
+`--verbose` (`bun strata migrate --verbose`) to print the full error with its cause chain
+and stack.
+
 `defineMigration` executes the accumulated schema plan after its callback resolves.
 Raw `db.unsafe(...)` calls run immediately: use a later migration or explicit
 `Schema.run` before data changes that depend on newly created tables. The migration

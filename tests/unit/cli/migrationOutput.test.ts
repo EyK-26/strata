@@ -325,3 +325,44 @@ test('migrate:rollback hands its validated environment and --force to the rollba
 		await rm(root, { force: true, recursive: true });
 	}
 });
+
+test('a failing command points at --verbose when its error has a cause', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-verbose-hint-'));
+
+	const output = captureConsole();
+
+	try {
+		const cause = new Error('PostgresError: private server detail');
+
+		const run = (...argv: string[]) =>
+			runCli({
+				cwd: root,
+				exitProcess: false,
+				argv,
+				commands: {
+					caused: async () => async () => {
+						throw new Error('Migration 0001_x failed during up.', { cause });
+					},
+					plain: async () => async () => {
+						throw new Error('Plain failure.');
+					},
+				},
+			});
+
+		expect(await run('caused')).toBe(1);
+		expect(output.errors.at(-1)).toBe(
+			'Migration 0001_x failed during up.\nRun the command again with --verbose to print the underlying error.',
+		);
+		expect(await run('plain')).toBe(1);
+		expect(output.errors.at(-1)).toBe('Plain failure.');
+		expect(await run('caused', '--verbose')).toBe(1);
+		expect(output.errors.at(-1)).not.toContain('Run the command again');
+		expect(await run('help')).toBe(0);
+		expect(output.logs.at(-1)).toContain('Add --verbose to any command');
+		expect(await run('caused', '--help')).toBe(0);
+		expect(output.logs.at(-1)).toContain('Add --verbose to any command');
+	} finally {
+		output.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});

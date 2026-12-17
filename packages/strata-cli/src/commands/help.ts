@@ -61,6 +61,10 @@ const descriptions: Record<string, string> = {
 	'auth:provision-admin': 'Provision an initial administrator through explicit application policy',
 };
 
+/** Every command accepts it; a failure otherwise prints only the error's message. */
+const VERBOSE_HELP =
+	'Add --verbose to any command to print the full error, with its causes and stack, when it fails.';
+
 function commandDescription(command: string): string | undefined {
 	return Object.hasOwn(descriptions, command) ? descriptions[command] : undefined;
 }
@@ -84,7 +88,7 @@ function printHelp(commandNames: string[]): void {
 		? `\n\nBackground workers are explicit. Run ${workers.map((name) => `bun strata ${name}`).join(' and ')} in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.`
 		: '';
 
-	console.log(`Available commands:\n${list}${guidance}`);
+	console.log(`Available commands:\n${list}${guidance}\n\n${VERBOSE_HELP}`);
 }
 
-export { commandDescription, printHelp };
+export { commandDescription, printHelp, VERBOSE_HELP };
