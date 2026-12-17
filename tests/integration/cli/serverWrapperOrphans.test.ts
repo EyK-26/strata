@@ -26,18 +26,101 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 	throw new Error(`Timed out waiting for ${what}.`);
 }
 
-/** A process that is gone or a zombie no longer runs code or holds its listening socket. */
-async function running(pid: number): Promise<boolean> {
-	try {
+function errorCode(error: unknown): unknown {
+	return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+}
+
+interface ProcessProbe {
+	/** `kill(pid, 0)`: throws ESRCH once no process has the id. */
+	readonly signal: (pid: number) => void;
+	/** `/proc/<pid>/stat`, or undefined when it cannot be read. */
+	readonly stat: (pid: number) => Promise<string | undefined>;
+}
+
+const liveProcesses: ProcessProbe = {
+	signal: (pid) => {
 		process.kill(pid, 0);
-	} catch {
+	},
+	stat: (pid) => readFile(`/proc/${pid}/stat`, 'utf8').catch(() => undefined),
+};
+
+/**
+ * A process that is gone or a zombie no longer runs code or holds its listening socket. A stat
+ * that cannot be read may belong to a process reaped after the first probe, so the process is
+ * probed again rather than assumed to be running.
+ */
+async function running(pid: number, probe: ProcessProbe = liveProcesses): Promise<boolean> {
+	const exists = () => {
+		try {
+			probe.signal(pid);
+
+			return true;
+		} catch (error) {
+			if (errorCode(error) === 'ESRCH') {
+				return false;
+			}
+
+			throw error;
+		}
+	};
+
+	if (!exists()) {
 		return false;
 	}
 
-	const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => undefined);
+	const stat = await probe.stat(pid);
 
-	return stat === undefined || stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
+	if (stat === undefined) {
+		return exists();
+	}
+
+	return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
 }
+
+test('running() probes again when a process is reaped before its stat is read', async () => {
+	const gone = Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+
+	const probe = (signals: readonly (Error | undefined)[], stat: string | undefined) => {
+		const outcomes = [...signals];
+
+		const calls: string[] = [];
+
+		return {
+			calls,
+			probe: {
+				signal: () => {
+					calls.push('signal');
+					const outcome = outcomes.shift();
+
+					if (outcome) {
+						throw outcome;
+					}
+				},
+				stat: async () => {
+					calls.push('stat');
+
+					return stat;
+				},
+			} satisfies ProcessProbe,
+		};
+	};
+
+	const reaped = probe([undefined, gone], undefined);
+
+	expect(await running(7, reaped.probe)).toBe(false);
+	expect(reaped.calls).toEqual(['signal', 'stat', 'signal']);
+
+	const unreadable = probe([undefined, undefined], undefined);
+
+	expect(await running(7, unreadable.probe)).toBe(true);
+	expect(await running(7, probe([gone], undefined).probe)).toBe(false);
+	expect(await running(7, probe([undefined], '7 (bun) Z 1').probe)).toBe(false);
+	expect(await running(7, probe([undefined], '7 (a) b) S 1').probe)).toBe(true);
+
+	const denied = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+
+	await expect(running(7, probe([denied], undefined).probe)).rejects.toBe(denied);
+});
 
 async function serves(port: number): Promise<boolean> {
 	try {
@@ -56,6 +139,8 @@ for (const command of ['start', 'dev']) {
 		const journal = join(root, 'shutdown.log');
 
 		let child: number | undefined;
+
+		let exited = false;
 
 		await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
 		// The generated entrypoint's path: serveApplication over the boot environment's config.
@@ -110,6 +195,8 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 				async () => ((await running(server.pid)) ? undefined : true),
 				`orphaned ${command} server ${server.pid} to exit`,
 			);
+			// Its id may be reused from here on, so cleanup must not signal it.
+			exited = true;
 			expect(await serves(server.port)).toBe(false);
 			// The owner stopped before the process exited, with the signal path's exit code.
 			expect((await readFile(journal, 'utf8')).split('\n')).toEqual([
@@ -120,8 +207,15 @@ await Bun.write(${JSON.stringify(ready)}, JSON.stringify({ pid: process.pid, por
 		} finally {
 			wrapper.kill('SIGKILL');
 
-			if (child !== undefined && (await running(child))) {
-				process.kill(child, 'SIGKILL');
+			if (child !== undefined && !exited && (await running(child))) {
+				try {
+					process.kill(child, 'SIGKILL');
+				} catch (error) {
+					// Reaped between the probe and the kill.
+					if (errorCode(error) !== 'ESRCH') {
+						throw error;
+					}
+				}
 			}
 
 			await rm(root, { recursive: true, force: true });
