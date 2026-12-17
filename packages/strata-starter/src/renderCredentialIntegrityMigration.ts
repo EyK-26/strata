@@ -67,7 +67,10 @@ function upgradeSteps(plan: StarterFeaturePlan): Step[] {
 				statements: [
 					...(rls
 						? []
-						: ["INSERT INTO tenant (slug) VALUES ('default') ON CONFLICT (slug) DO NOTHING"]),
+						: [
+								// ON CONFLICT would still draw a tenant id; leave the sequence alone when present.
+								"INSERT INTO tenant (slug) SELECT 'default' WHERE NOT EXISTS (SELECT 1 FROM tenant WHERE slug = 'default')",
+							]),
 					MISSING_TENANT_GUARD,
 				],
 			},

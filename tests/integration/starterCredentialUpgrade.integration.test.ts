@@ -67,6 +67,21 @@ async function schemaSnapshot(sql: SQL) {
 	return snapshot;
 }
 
+/** Rows and sequence positions, which a no-op migration must leave alone too. */
+async function dataState(sql: SQL) {
+	return {
+		sequences: (
+			await sql.unsafe<{ fact: string }[]>(
+				`SELECT sequencename || ' ' || COALESCE(last_value::text, 'unused') AS fact
+					FROM pg_sequences WHERE schemaname = 'public'`,
+			)
+		)
+			.map((row) => row.fact)
+			.sort(),
+		tenants: [...(await sql.unsafe('SELECT id, slug FROM tenant ORDER BY id'))],
+	};
+}
+
 async function sqlState(work: Promise<unknown>): Promise<string> {
 	try {
 		await work;
@@ -136,8 +151,11 @@ for (const tenancy of ['rls', 'none'] as const) {
 					);
 					const before = await schemaSnapshot(fresh);
 
+					const data = await dataState(fresh);
+
 					await migrate(fresh, current);
 					expect(await schemaSnapshot(fresh)).toEqual(before);
+					expect(await dataState(fresh)).toEqual(data);
 					// The upgraded database now has the schema a new app gets.
 					expect(await schemaSnapshot(upgraded)).toEqual(before);
 				});
