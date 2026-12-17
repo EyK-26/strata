@@ -57,6 +57,7 @@ function createProductionQueue(
 			options.registry,
 			runtime.queueKeys,
 			deferUntilCommit,
+			runtime.commandTimeoutMs,
 		);
 	}
 

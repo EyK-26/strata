@@ -74,7 +74,7 @@ import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken'
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithLogger } from '@getstrata/core/logging/logger';
-import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
+import type { Queue, QueueController, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
@@ -165,6 +165,11 @@ export interface BootstrappedApp {
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
 	queue: QueueDispatcher;
+	/**
+	 * Job IDs, deadlines and cancellation on the application's own queue keys, the ones
+	 * `queue:work` consumes. Needs QUEUE_DRIVER=redis; with the sync driver both reject.
+	 */
+	queueControl: QueueController;
 	/** Bound replay operation for the configured queue in command boots. */
 	readonly queueReplay?: NonNullable<Queue['replay']>;
 	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
@@ -687,6 +692,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
 
+		let queueControl!: QueueController;
+
 		let readyQueueServices!: QueueServices;
 
 		let readyRegistry!: JobRegistry;
@@ -801,8 +808,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
 				const dispatcher = scope.resolve(CORE_QUEUE_TOKEN);
 
+				const frameworkQueue = scope.resolve(APPLICATION_QUEUE);
+
+				queueControl = queueController(frameworkQueue);
+
 				if (mode === 'command') {
-					commandQueue = { dispatcher, owner: scope.resolve(APPLICATION_QUEUE) };
+					commandQueue = { dispatcher, owner: frameworkQueue };
 				}
 
 				const coordinator = scope.resolve(outbox.token);
@@ -1011,6 +1022,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				routes: http.routes,
 				config,
 				queue,
+				queueControl,
 				...(queueReplay ? { queueReplay } : {}),
 				...(queueRetryFailedJob ? { queueRetryFailedJob } : {}),
 				queueServices: readyQueueServices,
@@ -1035,6 +1047,19 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	}
 
 	return Object.freeze({ bootstrapApp, createApp, createAppServer });
+}
+
+/** The framework queue's controls, or a refusal that names the driver they need. */
+function queueController(queue: Queue): QueueController {
+	const enqueue = queue.enqueue?.bind(queue);
+
+	const cancel = queue.cancel?.bind(queue);
+
+	const unsupported = async (): Promise<never> => {
+		throw new Error('Job deadlines and cancellation need QUEUE_DRIVER=redis.');
+	};
+
+	return Object.freeze({ enqueue: enqueue ?? unsupported, cancel: cancel ?? unsupported });
 }
 
 /** The executable entrypoint owns signal wiring; applications declare only their server. */

@@ -7,6 +7,7 @@ import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 import type { Job, QueueDispatcher, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import type { QueueJobEnvelope } from './jobRunner';
+import { snapshotQueuePayload } from './queuePayload';
 
 interface QueueIdentity {
 	readonly actor: ExecutionActor;
@@ -32,7 +33,7 @@ const MAX_HANDOFF_BYTES = 32768;
 function payloadHash(payload: object): string {
 	return createHash('sha256')
 		.update(
-			JSON.stringify(copyApplicationConfig(payload), (_key, value) =>
+			JSON.stringify(snapshotQueuePayload(payload), (_key, value) =>
 				value && typeof value === 'object' && !Array.isArray(value)
 					? Object.fromEntries(
 							Object.keys(value)
@@ -187,7 +188,7 @@ function createIdentityQueue(
 		): Promise<void> {
 			const name = registry.requireName(job);
 
-			const snapshot = copyApplicationConfig(payload) as TPayload;
+			const snapshot = snapshotQueuePayload(payload) as TPayload;
 
 			await queue.dispatch(job, snapshot, {
 				immediate: options?.immediate,

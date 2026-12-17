@@ -332,6 +332,10 @@ test('application captures configuration before asynchronous provisioning and ho
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
+	// The sync driver has no job IDs, deadlines or cancellation, and says which driver does.
+	await expect(boot.queueControl.cancel('any')).rejects.toThrow(
+		'Job deadlines and cancellation need QUEUE_DRIVER=redis.',
+	);
 	expect(
 		(
 			await boot.invoke(
@@ -2710,6 +2714,35 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 				job_id: expiredId,
 				exception: 'Streams job deadline exceeded',
 				payload: { id: 2 },
+			}),
+		);
+		expect(await client.send('XLEN', [stream])).toBe(0);
+
+		// Deadlines and cancellation through the application's own keys, which this worker reads.
+		const cancelledId = await boot.queueControl.enqueue(
+			new WorkerJob(),
+			{ id: 3 },
+			{ cancellable: true },
+		);
+
+		expect(cancelledId.startsWith(`${stream}/`)).toBe(true);
+		expect(await boot.queueControl.cancel(cancelledId)).toBe(true);
+		expect(await bounded(worker.processNext(), 'cancelled owned worker job')).toBe(true);
+
+		const deadlineId = await boot.queueControl.enqueue(
+			new WorkerJob(),
+			{ id: 4 },
+			{ timeoutMs: 60_000 },
+		);
+
+		expect(deadlineId.startsWith(`${stream}/`)).toBe(true);
+		expect(await bounded(worker.processNext(), 'deadline-bearing owned worker job')).toBe(true);
+		expect(handled).toEqual([{ id: 1 }, { id: 4 }]);
+		expect(await boot.queueServices.listRecent()).toContainEqual(
+			expect.objectContaining({
+				job_id: cancelledId,
+				exception: 'Streams job cancelled',
+				payload: { id: 3 },
 			}),
 		);
 		expect(await client.send('XLEN', [stream])).toBe(0);

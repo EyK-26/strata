@@ -4,6 +4,9 @@ import { currentTraceparent } from '../tracing/traceContext';
 
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
+import { DEFAULT_QUEUE_COMMAND_TIMEOUT_MS, readQueueCommandTimeoutMs } from './queueConfig';
+import { snapshotQueuePayload } from './queuePayload';
+import { queueRedisDeadline } from './redisCodes';
 import { createQueueJobId, defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
 import {
 	cancelStreamJob,
@@ -16,18 +19,66 @@ import type { StreamsEnqueueOptions } from './redisStreamsProtocol';
 import { ENQUEUE_CONTROLLED } from './redisStreamsScripts.ts';
 
 class RedisStreamsQueue implements Queue {
-	private readonly client: RedisClient;
+	private client?: RedisClient;
+	private closed = false;
+	private readonly commandTimeoutMs: number;
 	constructor(
-		redisUrl: string,
+		private readonly redisUrl: string,
 		private readonly registry: JobRegistry,
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
 		private readonly defer?: (work: () => Promise<void>) => boolean,
+		commandTimeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	) {
 		this.queueKeys = Object.freeze([...queueKeys]);
-		this.client = new RedisClient(redisUrl);
+		this.commandTimeoutMs = readQueueCommandTimeoutMs({
+			QUEUE_COMMAND_TIMEOUT_MS: String(commandTimeoutMs),
+		});
 	}
 	close(): void {
-		this.client.close();
+		this.closed = true;
+		this.client?.close();
+		this.client = undefined;
+	}
+	/**
+	 * Runs one operation's Redis calls within the command timeout. A connection that missed the
+	 * deadline is closed and replaced, so a late reply can never be read as another call's.
+	 */
+	private async command<T>(work: (client: RedisClient) => Promise<T>): Promise<T> {
+		if (this.closed) {
+			throw new Error('Redis Streams queue is closed.');
+		}
+
+		// The deadline below bounds connecting too; one reconnect attempt keeps a refused
+		// connection failing fast.
+		const client = (this.client ??= new RedisClient(this.redisUrl, { maxRetries: 1 }));
+
+		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		const deadline = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => {
+				// Reject first: closing the client also rejects the pending call, with a vaguer error.
+				reject(
+					Object.assign(
+						new Error(
+							`Queue Redis call did not finish within ${this.commandTimeoutMs} ms (QUEUE_COMMAND_TIMEOUT_MS). The job may still have been enqueued.`,
+						),
+						{ code: queueRedisDeadline },
+					),
+				);
+
+				if (this.client === client) {
+					this.client = undefined;
+				}
+
+				client.close();
+			}, this.commandTimeoutMs);
+		});
+
+		try {
+			return await Promise.race([work(client), deadline]);
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 	async dispatch<TPayload extends object>(
 		job: Job<TPayload>,
@@ -85,6 +136,9 @@ class RedisStreamsQueue implements Queue {
 
 		const name = this.registry.requireName(job);
 
+		// The worker admits exactly this form; anything JSON would drop or change is refused here.
+		const snapshot = snapshotQueuePayload(payload);
+
 		const key = queueKeyForPriority(job.priority, this.queueKeys);
 
 		const jobId = replayId ?? createQueueJobId(key);
@@ -94,11 +148,11 @@ class RedisStreamsQueue implements Queue {
 		const deadlineAtMs =
 			options.timeoutMs === undefined
 				? undefined
-				: (await readStreamTime(this.client)) + options.timeoutMs;
+				: (await this.command(readStreamTime)) + options.timeoutMs;
 
 		const envelope = JSON.stringify({
 			name,
-			payload,
+			payload: snapshot,
 			attempts: 0,
 			...(traceparent === undefined ? {} : { traceparent }),
 			...(handoff === undefined ? {} : { handoff }),
@@ -108,16 +162,20 @@ class RedisStreamsQueue implements Queue {
 		});
 
 		if (options.cancellable) {
-			await this.client.send('EVAL', [
-				ENQUEUE_CONTROLLED,
-				'2',
-				streamQueueKey(key),
-				streamControlKey(key, jobId),
-				envelope,
-			]);
+			await this.command((client) =>
+				client.send('EVAL', [
+					ENQUEUE_CONTROLLED,
+					'2',
+					streamQueueKey(key),
+					streamControlKey(key, jobId),
+					envelope,
+				]),
+			);
 		} else {
 			const publish = async () => {
-				await this.client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]);
+				await this.command((client) =>
+					client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]),
+				);
 			};
 
 			if (!allowDeferral || !this.defer?.(publish)) {
@@ -134,7 +192,7 @@ class RedisStreamsQueue implements Queue {
 			throw new Error('Invalid cancellable Streams job ID');
 		}
 
-		return cancelStreamJob(this.client, key, jobId);
+		return this.command((client) => cancelStreamJob(client, key, jobId));
 	}
 }
 
