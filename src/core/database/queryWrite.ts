@@ -1,4 +1,8 @@
-import { buildReturningColumns, getDefinedColumnEntries } from './queryClauses.ts';
+import {
+	assertDeclaredColumns,
+	buildReturningColumns,
+	getDefinedColumnEntries,
+} from './queryClauses.ts';
 import { POSTGRES_MAX_PARAMETERS } from './queryMembership.ts';
 import { pushParam, qualifyColumn, quoteIdentifier, returningSuffix } from './querySql.ts';
 import {
@@ -433,15 +437,14 @@ function buildConditionalWriteQuery<
 	let prefix: string;
 
 	if (operation === 'update' || deletedAt) {
+		assertDeclaredColumns(table, values, 'Write values');
 		const entries = Object.entries(values).filter(([, value]) => value !== undefined);
 
 		if (!entries.length) {
 			throw new Error('Conditional updates require at least one value.');
 		}
 
-		const declared: readonly string[] = table.columns;
-
-		if (entries.some(([column]) => column === table.primaryKey || !declared.includes(column))) {
+		if (entries.some(([column]) => column === table.primaryKey)) {
 			throw new Error('Conditional updates require declared non-primary-key columns.');
 		}
 

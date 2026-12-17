@@ -71,6 +71,18 @@ function tokenPolicies(): string[] {
 	];
 }
 
+/** Copies the user's home workspace onto each credential row. Prefixed with CREATE. */
+const CREDENTIAL_HOME_TENANT_FUNCTION = `FUNCTION strata_credential_home_tenant() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+    BEGIN
+      SELECT tenant_id INTO NEW.owner_tenant_id FROM public.users WHERE id = NEW.user_id;
+      IF NOT FOUND THEN
+        RAISE foreign_key_violation USING MESSAGE = 'Credential user is missing or out of scope';
+      END IF;
+      RETURN NEW;
+    END;
+    $$`;
+
 function credentialHomeTenantSql(table: string): string[] {
 	return [
 		`ALTER TABLE ${table} ADD COLUMN owner_tenant_id INTEGER NOT NULL`,
@@ -184,16 +196,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 			statements.push(
 				'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id,id)',
 				'CREATE INDEX IF NOT EXISTS idx_users_identifier ON users((id::text))',
-				`CREATE FUNCTION strata_credential_home_tenant() RETURNS trigger
-    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
-    BEGIN
-      SELECT tenant_id INTO NEW.owner_tenant_id FROM public.users WHERE id = NEW.user_id;
-      IF NOT FOUND THEN
-        RAISE foreign_key_violation USING MESSAGE = 'Credential user is missing or out of scope';
-      END IF;
-      RETURN NEW;
-    END;
-    $$`,
+				`CREATE ${CREDENTIAL_HOME_TENANT_FUNCTION}`,
 			);
 			userOwnedTables.push('auth_one_time_tokens');
 		}
@@ -702,6 +705,8 @@ export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
 }
 
 export {
+	CREDENTIAL_HOME_TENANT_FUNCTION,
+	credentialHomeTenantSql,
 	SQL_COLUMNS,
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,

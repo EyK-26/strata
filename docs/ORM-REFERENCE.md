@@ -64,6 +64,11 @@ Filter operators are `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`,
 `lte`, `isNull`, PostgreSQL `ilike` and `tsMatch` (English
 `plainto_tsquery`). A scalar `null` or `{ eq: null }` means IS NULL;
 `{ ne: null }` means IS NOT NULL. A scalar array is an IN filter.
+Values, `eq`/`ne` operands and `in`/`notIn` members must be strings, numbers,
+bigints, booleans, Dates or `null`; `gt`, `gte`, `lt` and `lte` take a string,
+number, bigint or Date, and `ilike` a string. Any other operand (an object, a
+nested array, a function or a symbol) throws `TypeError` before SQL execution,
+on repositories, model queries and relation filters alike.
 
 **Undefined is an error, never an omitted predicate.** This includes object values,
 operator operands, array members, sparse arrays and row-comparison values.
@@ -110,6 +115,11 @@ writes. Explicit projections are not filtered by `$hidden`.
 | Repository `create` and `updateById`                                     | None                                                        | Once per payload                            | Yes         |
 | Repository `insertMany`, `updateWhere`, `updateWhereReturning`, `upsert` | None                                                        | Once per input row or shared update payload | No          |
 | Conditional delete, pivot membership changes and raw SQL                 | None                                                        | None                                        | No          |
+
+Every write path rejects a key that is not a declared column of the table with a
+`TypeError` before SQL: create, `insertMany` rows, upsert, update and increment
+values, and the keys a `transformWrite` hook returns. Misspelled and symbol keys are
+never dropped silently, so a hook receives only declared columns.
 
 A custom hook receives `(action, values, binding, operation)`. Inserts and upserts
 use `created`, updates use `updated`. The operation names the repository method.

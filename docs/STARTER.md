@@ -163,6 +163,10 @@ no repository declaration or forwarding service. Larger features can use
   of production demo seeding. See [initial admin](INITIAL-ADMIN.md).
 - File migrations live in `src/db/migrations/`; migration history is separate from
   application data. Do not modify already applied migrations.
+- Framework schema changes ship as new versioned starter migrations. To upgrade an
+  existing app, generate an app with the same options, copy the migrations your app
+  lacks into `src/db/migrations/` and run `bun strata migrate`. See
+  [schema upgrades](#schema-upgrades).
 - Run Redis jobs with `queue:work` and SQL durable listeners with `outbox:work` in
   separate processes using the same application configuration. HTTP startup does not
   start these workers. See [queues](QUEUES.md) and [scheduling](SCHEDULER.md).
@@ -171,6 +175,30 @@ no repository declaration or forwarding service. Larger features can use
 
 Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
+
+## Schema upgrades
+
+A newly generated app includes every versioned starter migration and applies it to its
+new, empty tables. On an existing database each one upgrades what the app's earlier
+migrations created.
+
+- `0009_failed_job_storage`: the failed-job delivery key and `failed_at` index. See
+  [queues](QUEUES.md#failed-job-identity-and-replay).
+- `0010_widen_audit_identifiers`: 64-bit audit identifiers. See
+  [audit](AUDIT.md#identifier-width-upgrade) for the table lock it takes.
+- `0011_index_outbox_retention`: the outbox retention index.
+- `0012_upgrade_credential_integrity` (apps with user accounts): the credential schema
+  of the current `0001`. It deletes sessions, one-time tokens and API tokens whose user
+  no longer exists, then adds foreign keys from those credentials to `users`. With a
+  workspace table it adds the `users.tenant_id` foreign key and removes its `DEFAULT 1`;
+  without RLS it first creates the `default` workspace, as a new app does. With RLS it
+  adds `owner_tenant_id` to sessions and one-time tokens, fills it from each user's home
+  workspace and adds its foreign key, trigger, index and the indexed tenant policy; with
+  billing it forces RLS on `subscription`. It stops with an error, changing nothing,
+  when a user's `tenant_id` names a workspace that no longer exists: create that
+  workspace or move the user, then migrate again. The upgrade rewrites and locks the
+  credential tables while it runs; schedule it like other blocking schema changes.
+  Rolling it back keeps the new constraints.
 
 ## React pages and JSON APIs
 

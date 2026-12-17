@@ -86,7 +86,7 @@ function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string
 	}
 
 	for (const indexName of blueprint.droppedIndexes) {
-		statements.push(`DROP INDEX IF EXISTS ${quoteIdentifier(indexName)}`);
+		statements.push(compileDropIndex(driver, blueprint.table, indexName));
 	}
 
 	for (const index of blueprint.indexes) {
@@ -157,9 +157,10 @@ function compileColumn(
 function compileIndex(driver: DatabaseDriver, tableName: string, index: IndexDefinition): string {
 	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
 
-	const indexName =
+	const indexName = indexIdentifier(
 		index.name ??
-		defaultIndexName(tableName, index.columns, index.kind === 'unique' ? 'unique' : 'index');
+			defaultIndexBaseName(tableName, index.columns, index.kind === 'unique' ? 'unique' : 'index'),
+	);
 
 	const columns = index.columns
 		.map((column) => {
@@ -188,7 +189,9 @@ function compileSpecialIndex(
 ): string[] {
 	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
 
-	const indexName = index.name ?? defaultIndexName(tableName, index.columns, index.kind);
+	const indexName = indexIdentifier(
+		index.name ?? defaultIndexBaseName(tableName, index.columns, index.kind),
+	);
 
 	const columns = index.columns.map((column) => quoteIdentifier(column)).join(', ');
 
@@ -219,27 +222,108 @@ function compileSpecialIndex(
 	}
 }
 
-function defaultIndexName(tableName: string, columns: string[], kind: string): string {
-	const name = `idx_${tableName}_${columns.join('_')}_${kind}`;
+const MAX_IDENTIFIER_BYTES = 63;
 
-	const encoder = new TextEncoder();
+function defaultIndexBaseName(tableName: string, columns: string[], kind: string): string {
+	return `idx_${tableName}_${columns.join('_')}_${kind}`;
+}
 
-	const bytes = encoder.encode(name);
+/**
+ * Index names over PostgreSQL's 63-byte limit keep a prefix and a stable hash of the
+ * whole name, so names that share a long prefix stay distinct. Creating and dropping an
+ * index by the same name resolve to the same identifier.
+ */
+function indexIdentifier(name: string): string {
+	const bytes = new TextEncoder().encode(name);
 
-	const maxBytes = 63;
-
-	if (bytes.length <= maxBytes) {
+	if (bytes.length <= MAX_IDENTIFIER_BYTES) {
 		return name;
 	}
 
 	const suffix = `_${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 16)}`;
 
-	// Stream decoding omits a partial UTF-8 code point at the byte boundary.
-	const prefix = new TextDecoder().decode(bytes.subarray(0, maxBytes - suffix.length), {
-		stream: true,
-	});
+	return `${clipIdentifier(bytes, MAX_IDENTIFIER_BYTES - suffix.length)}${suffix}`;
+}
 
-	return `${prefix}${suffix}`;
+/** The identifier PostgreSQL stores for a longer name: whole UTF-8 characters up to the byte limit. */
+function clipIdentifier(bytes: Uint8Array, limit: number): string {
+	// Stream decoding omits a partial UTF-8 code point at the byte boundary.
+	return new TextDecoder().decode(bytes.subarray(0, limit), { stream: true });
+}
+
+function defaultIndexName(tableName: string, columns: string[], kind: string): string {
+	return indexIdentifier(defaultIndexBaseName(tableName, columns, kind));
+}
+
+function sqlLiteral(value: string): string {
+	return `'${value.replaceAll("'", "''")}'`;
+}
+
+/**
+ * Drops the index created under `name`. A name over 63 bytes resolves to its hashed
+ * identifier. A database migrated before index names were hashed holds the name
+ * PostgreSQL truncated instead: that index is dropped only when its own columns and kind
+ * produce `name`. A truncated index produced by a different default name is left alone,
+ * and one that cannot be verified is reported rather than dropped.
+ */
+function compileDropIndex(driver: DatabaseDriver, tableName: string, name: string): string {
+	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+
+	// Validates both identifiers: only ASCII letters, digits and underscores reach the SQL below.
+	const quoted = quoteIdentifier(name);
+
+	quoteIdentifier(tableName);
+	const bytes = new TextEncoder().encode(name);
+
+	if (bytes.length <= MAX_IDENTIFIER_BYTES) {
+		return `DROP INDEX IF EXISTS ${quoted}`;
+	}
+
+	const truncated = clipIdentifier(bytes, MAX_IDENTIFIER_BYTES);
+
+	const body = `DECLARE
+  target_table regclass := to_regclass(quote_ident(${sqlLiteral(tableName)}));
+  stored regclass;
+  derived text;
+  derivable boolean;
+BEGIN
+  SELECT i.indexrelid::regclass INTO stored FROM pg_index i
+  WHERE i.indexrelid = to_regclass(quote_ident(${sqlLiteral(indexIdentifier(name))})) AND i.indrelid = target_table;
+  IF stored IS NOT NULL THEN
+    EXECUTE format('DROP INDEX %s', stored);
+    RETURN;
+  END IF;
+  SELECT i.indexrelid::regclass INTO stored FROM pg_index i
+  WHERE i.indexrelid = to_regclass(quote_ident(${sqlLiteral(truncated)})) AND i.indrelid = target_table;
+  IF stored IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT bool_and(k.attnum > 0),
+    'idx_' || ${sqlLiteral(tableName)} || '_' || string_agg(a.attname, '_' ORDER BY k.ord) || '_' ||
+    CASE
+      WHEN am.amname = 'gin' THEN 'gin'
+      WHEN i.indpred IS NOT NULL AND i.indisunique THEN 'uniquePartial'
+      WHEN i.indpred IS NOT NULL THEN 'partial'
+      WHEN i.indisunique THEN 'unique'
+      ELSE 'index'
+    END
+  INTO derivable, derived
+  FROM pg_index i
+  JOIN pg_class c ON c.oid = i.indexrelid
+  JOIN pg_am am ON am.oid = c.relam
+  CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+  LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+  WHERE i.indexrelid = stored
+  GROUP BY am.amname, i.indpred IS NOT NULL, i.indisunique;
+  IF derivable AND derived = ${sqlLiteral(name)} THEN
+    EXECUTE format('DROP INDEX %s', stored);
+  ELSIF NOT derivable OR octet_length(derived) <= ${MAX_IDENTIFIER_BYTES} OR derived::name::text <> ${sqlLiteral(truncated)} THEN
+    RAISE EXCEPTION 'dropIndex(%) found index % on %, created before long index names were hashed, and cannot verify it is the same index. Drop it by its stored name.',
+      ${sqlLiteral(name)}, stored, target_table;
+  END IF;
+END`;
+
+	return `DO $strata_drop_index$\n${body}\n$strata_drop_index$`;
 }
 
 function compileBlueprint(driver: DatabaseDriver, blueprint: Blueprint): string[] {
@@ -255,4 +339,4 @@ function compileBlueprint(driver: DatabaseDriver, blueprint: Blueprint): string[
 	}
 }
 
-export { compileBlueprint, defaultIndexName };
+export { compileBlueprint, defaultIndexName, indexIdentifier };
