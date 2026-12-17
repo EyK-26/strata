@@ -19,8 +19,9 @@ export APP_ENV="${APP_ENV:-test}"
 case "${APP_ENV}:${NODE_ENV:-}" in
   test:|test:test|test:development|testing:|testing:test|testing:development|ci:|ci:test|ci:development)
     export FEATURE_SCIM="${FEATURE_SCIM-true}"
-    if [ "$FEATURE_SCIM" = true ] && [ -z "${SCIM_TENANT_TOKENS:-}" ]; then
-      export SCIM_BEARER_TOKEN="${SCIM_BEARER_TOKEN-strata-scim-test-token}"
+    if [ "$FEATURE_SCIM" = true ] && [ -z "${SCIM_TENANT_TOKENS:-}" ] && [ -z "${SCIM_BEARER_TOKEN+x}" ]; then
+      SCIM_BEARER_TOKEN="$(sed -n 's/^SCIM_BEARER_TOKEN=//p' "$(dirname "$0")/../.env.example")"
+      export SCIM_BEARER_TOKEN
     fi
     ;;
 esac

@@ -39,7 +39,12 @@ function hostScimEnvironment(env: Record<string, string | undefined>) {
 			'-c',
 			`printf "%s\\n%s" "\${FEATURE_SCIM-unset}" "\${SCIM_BEARER_TOKEN-unset}"`,
 		],
-		{ env: { PATH: process.env.PATH, ...env }, stdout: 'pipe', stderr: 'pipe' },
+		{
+			cwd: import.meta.dir,
+			env: { PATH: process.env.PATH, ...env },
+			stdout: 'pipe',
+			stderr: 'pipe',
+		},
 	);
 
 	expect(result.exitCode, result.stderr.toString()).toBe(0);
