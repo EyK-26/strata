@@ -80,7 +80,7 @@ The checks reject generated `change-me` placeholders, the example encryption key
 | `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data.                                                                      |
 | `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                                |
 | `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                 |
-| `METRICS_TOKEN`                 | Production access to `/metrics`.                                                                                                          |
+| `METRICS_TOKEN`                 | Bearer token for `/metrics`. Required in production; once set, every environment requires it.                                             |
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.               |
 | `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 7.0 or newer; boot refuses an older server.                                       |
 

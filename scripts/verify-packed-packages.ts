@@ -15,6 +15,8 @@
  * 3. Dependencies: every bare import in published `.js` and `.d.ts` files is the package itself,
  *    a declared dependency or peer, a Bun or Node builtin, or a public subpath of a peer.
  * 4. Runtime: under Node.js every entry fails with the package's "requires Bun" message.
+ * 5. Docs samples: the TypeScript blocks of the guides in DOCS_SAMPLE_FILES compile against the
+ *    installed packages, with the application names they assume declared in DOCS_SAMPLE_PRELUDE.
  *
  * Run after `bun run build:packages`: bun scripts/verify-packed-packages.ts
  */
@@ -140,6 +142,26 @@ export function undeclaredImports(
  * Export names that two packages define on purpose with different values. Each entry names the
  * specifiers that own a distinct value; any other duplicate is a module bundled twice.
  */
+/** Guides whose TypeScript samples are complete enough to compile against the packages. */
+export const DOCS_SAMPLE_FILES = ['docs/RUNTIME-METRICS.md'] as const;
+
+/** Application values that the samples assume, typed as a generated application provides them. */
+export const DOCS_SAMPLE_PRELUDE = `import type { BootstrapOptions, BootstrappedApp } from '@getstrata/bootstrap/application';
+import type { DatabaseSession } from '@getstrata/core/database/session';
+
+declare const environment: Readonly<Record<string, string | undefined>>;
+declare const database: DatabaseSession;
+declare const appContext: BootstrappedApp['context'];
+declare function bootstrapApp(options?: BootstrapOptions): Promise<BootstrappedApp>;
+`;
+
+/** The `ts` and `typescript` fenced blocks of a Markdown document. */
+export function typeScriptSamples(markdown: string): string[] {
+	return [
+		...markdown.matchAll(/^([ \t]*)(`{3,})(?:ts|typescript)[ \t]*\n([\s\S]*?)^\1\2[ \t]*$/gm),
+	].map(([, , , body]) => body ?? '');
+}
+
 export const DISTINCT_EXPORTS: Readonly<Record<string, readonly string[]>> = {
 	// bootstrap/web/forms wraps the core parser and returns its compatibility shape.
 	parseFormBody: ['@getstrata/core/http/parseFormBody', '@getstrata/bootstrap/web/forms'],
@@ -335,6 +357,40 @@ async function main(): Promise<void> {
 			} else {
 				console.log(`Declarations compile under ${profile} for ${specifiers.length} subpaths.`);
 			}
+		}
+
+		const samples: string[] = [];
+
+		await mkdir(join(consumer, 'src/docs'), { recursive: true });
+
+		for (const document of DOCS_SAMPLE_FILES) {
+			const blocks = typeScriptSamples(await readFile(join(ROOT, document), 'utf8'));
+
+			for (const [index, block] of blocks.entries()) {
+				const file = `src/docs/${document.replace(/\W+/g, '_')}_${index + 1}.ts`;
+
+				await writeFile(join(consumer, file), `${DOCS_SAMPLE_PRELUDE}\nexport {};\n${block}`);
+				samples.push(file);
+			}
+		}
+
+		const samplesConfig = join(consumer, 'tsconfig.docs.json');
+
+		await writeFile(
+			samplesConfig,
+			JSON.stringify({ compilerOptions: profiles.bundler, files: samples }),
+		);
+		const samplesCompiled = await run(
+			[join(consumer, 'node_modules/.bin/tsc'), '-p', samplesConfig],
+			consumer,
+		);
+
+		if (samples.length === 0 || samplesCompiled.exitCode !== 0) {
+			failures.push(
+				`Docs samples (${DOCS_SAMPLE_FILES.join(', ')}) do not compile against the packages:\n${samplesCompiled.output}`,
+			);
+		} else {
+			console.log(`${samples.length} docs samples compile against the packages.`);
 		}
 
 		const identity = await run(

@@ -14,6 +14,7 @@ import {
 	DISTINCT_EXPORTS,
 	exportSpecifiers,
 	packageOf,
+	typeScriptSamples,
 	undeclaredImports,
 } from '../../scripts/verify-packed-packages.ts';
 
@@ -223,5 +224,27 @@ describe('packed package dependency check', () => {
 			exportSpecifiers({ name: '@getstrata/cli', exports: { '.': {}, './initialAdmin': {} } }),
 		).toEqual(['@getstrata/cli', '@getstrata/cli/initialAdmin']);
 		expect(Object.keys(DISTINCT_EXPORTS)).toEqual(['parseFormBody']);
+	});
+});
+
+describe('docs sample extraction', () => {
+	test('compiles only TypeScript blocks, whole and in order', () => {
+		const markdown = [
+			'# Guide',
+			'```ts',
+			'const first = 1;',
+			'```',
+			'```sh',
+			'bun strata dev',
+			'```',
+			'````typescript',
+			'const second = "```";',
+			'````',
+			'```tsx',
+			'const view = <div />;',
+			'```',
+		].join('\n');
+
+		expect(typeScriptSamples(markdown)).toEqual(['const first = 1;\n', 'const second = "```";\n']);
 	});
 });
