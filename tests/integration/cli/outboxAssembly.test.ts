@@ -20,7 +20,8 @@ import {
 } from '../../../src/bootstrap/application';
 import { withMigrationDatabase } from '../../../src/bootstrap/databaseCommands';
 import {
-	createIsolatedPostgres,
+	cleanupIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	type IsolatedPostgres,
 } from '../../helpers/isolatedPostgres';
@@ -53,12 +54,10 @@ test('packaged outbox keeps its original application transaction and worker shut
 	let bootCommand: (() => Promise<BootstrappedApp>) | undefined;
 
 	// One database per application, created before the test clears the ambient database settings.
-	const databases: IsolatedPostgres[] = [];
+	let databases: readonly IsolatedPostgres[] = [];
 
 	try {
-		for (let index = 0; index < 2; index++) {
-			databases.push(await createIsolatedPostgres('b2_outbox_asm'));
-		}
+		databases = await createIsolatedPostgresDatabases(['b2_outbox_asm', 'b2_outbox_asm']);
 
 		for (const key of [
 			'DATABASE_URL',
@@ -274,8 +273,6 @@ test('packaged outbox keeps its original application transaction and worker shut
 		Object.assign(process.env, previous);
 		await rm(directory, { recursive: true, force: true });
 
-		for (const database of databases) {
-			await database.drop();
-		}
+		await cleanupIsolatedPostgres(databases);
 	}
 });

@@ -570,75 +570,97 @@ describe('durable SQL outbox', () => {
 			await fixture.migration('up');
 		});
 	});
-	test('owner guards reject foreign and expired selections while lineage distinguishes apps, pools and terminal contexts', async () => {
+	test('a foreign application selection cannot access the outbox or block its worker', async () => {
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (first) => {
+			const [outbox] = first.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing first coordinator');
+			}
+
+			await withOutboxes([{ listeners: [listener(async () => {})] }], async (second) => {
+				const [foreign] = second.outboxes;
+
+				if (!foreign) {
+					throw Error('Missing second coordinator');
+				}
+
+				await second.transaction(async (selected) => {
+					await expect(
+						outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
+					).rejects.toThrow('scope');
+					await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow('scope');
+				});
+				await first.transaction(async () => {
+					expect(await foreign.processNext()).toBe(false);
+				});
+				expect(await first.delivery()).toEqual([]);
+				expect(await second.delivery()).toEqual([]);
+			});
+		});
+	});
+
+	test('a selection from another database pool cannot access the outbox or block its worker', async () => {
 		await withIsolatedPostgres(async (otherDatabase) => {
 			await withOutboxes(
 				[{ listeners: [listener(async () => {})] }],
-				async (first) => {
-					const [outbox] = first.outboxes;
+				async (fixture) => {
+					const [outbox] = fixture.outboxes;
 
 					if (!outbox) {
-						throw Error('Missing first coordinator');
+						throw Error('Missing fixture coordinator');
 					}
 
-					await withOutboxes([{ listeners: [listener(async () => {})] }], async (second) => {
-						const [foreign] = second.outboxes;
+					const other = createPersistenceInvocation(fixture.application, 'other');
 
-						if (!foreign) {
-							throw Error('Missing second coordinator');
-						}
-
-						const other = createPersistenceInvocation(first.application, 'other');
-
-						await second.transaction(async (selected) => {
+					await other({ kind: 'command' }, ({ database }) =>
+						database.transaction(async (selected) => {
 							await expect(
 								outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
 							).rejects.toThrow('scope');
 							await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
 								'scope',
 							);
-						});
-						await first.transaction(async () => {
-							expect(await foreign.processNext()).toBe(false);
-						});
-						await other({ kind: 'command' }, ({ database }) =>
-							database.transaction(async (selected) => {
-								await expect(
-									outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
-								).rejects.toThrow('scope');
-								await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
-									'scope',
-								);
-								expect(await outbox.processNext()).toBe(false);
-							}),
-						);
-						const gate = deferred();
-
-						let stale!: Promise<boolean>;
-
-						let expired!: TransactionSession;
-
-						await first.transaction(async (selected) => {
-							expired = selected;
-							stale = gate.promise.then(() => outbox.processNext());
-							await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
-							await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
-								'outside business transactions',
-							);
-						});
-						gate.resolve();
-						expect(await bounded(stale)).toBe(false);
-						await expect(
-							outbox.publish(expired, 'orders.created', {}, { tenantId: null }),
-						).rejects.toThrow();
-						await expect(outbox.getDelivery(expired, 'order:1', 'receipt')).rejects.toThrow();
-						expect(await first.delivery()).toEqual([]);
-						expect(await second.delivery()).toEqual([]);
-					});
+							expect(await outbox.processNext()).toBe(false);
+						}),
+					);
+					expect(await fixture.delivery()).toEqual([]);
 				},
 				{ additionalConnections: { other: isolatedConnection(otherDatabase) } },
 			);
 		}, 'b2_outbox_other');
+	});
+
+	test('the outbox rejects expired selections and allows worker calls after the transaction ends', async () => {
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
+
+			const gate = deferred();
+
+			let stale!: Promise<boolean>;
+
+			let expired!: TransactionSession;
+
+			await fixture.transaction(async (selected) => {
+				expired = selected;
+				stale = gate.promise.then(() => outbox.processNext());
+				await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
+				await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
+					'outside business transactions',
+				);
+			});
+			gate.resolve();
+			expect(await bounded(stale)).toBe(false);
+			await expect(
+				outbox.publish(expired, 'orders.created', {}, { tenantId: null }),
+			).rejects.toThrow();
+			await expect(outbox.getDelivery(expired, 'order:1', 'receipt')).rejects.toThrow();
+			expect(await fixture.delivery()).toEqual([]);
+		});
 	});
 
 	for (const { renewalFails, expires } of [
