@@ -139,7 +139,7 @@ async function entries(client: RedisClient, key: string): Promise<Array<[string,
 	>;
 }
 
-async function agePending(client: RedisClient, key: string) {
+async function agePending(client: RedisClient, key: string, idleMs = 10_000) {
 	const pending = (await client.send('XPENDING', [
 		streamQueueKey(key),
 		STREAM_GROUP,
@@ -161,9 +161,144 @@ async function agePending(client: RedisClient, key: string) {
 		'0',
 		entry[0],
 		'IDLE',
-		'10000',
+		String(idleMs),
 		'JUSTID',
 	]);
+}
+
+async function pendingIdleMs(client: RedisClient, key: string): Promise<number> {
+	const [entry] = (await client.send('XPENDING', [
+		streamQueueKey(key),
+		STREAM_GROUP,
+		'IDLE',
+		'0',
+		'-',
+		'+',
+		'1',
+	])) as Array<[string, string, number, number]>;
+
+	return required(entry)[2];
+}
+
+/**
+ * Take over the Streams heartbeat timers, so the test fires each heartbeat itself instead of
+ * racing a real interval. Each tick fires every live heartbeat twice in one turn: a renewal
+ * already in flight must absorb the second call.
+ */
+function manualHeartbeats() {
+	const callbacks = new Map<unknown, () => void>();
+
+	const nativeSetInterval = globalThis.setInterval;
+
+	const cleared = spyOn(globalThis, 'clearInterval');
+
+	globalThis.setInterval = (...input: Parameters<typeof nativeSetInterval>) => {
+		const [callback, delay, ...args] = input;
+
+		if (delay !== Math.floor(FIXTURE_VISIBILITY_MS / 3)) {
+			return nativeSetInterval(callback, delay, ...args);
+		}
+
+		const handle = nativeSetInterval(() => {}, 2_147_483_647);
+
+		callbacks.set(handle, () => callback(...args));
+
+		return handle;
+	};
+
+	return {
+		tick() {
+			for (const [id] of cleared.mock.calls) {
+				callbacks.delete(id);
+			}
+
+			for (const callback of [...callbacks.values()]) {
+				callback();
+				callback();
+			}
+		},
+		restore() {
+			globalThis.setInterval = nativeSetInterval;
+			cleared.mockRestore();
+		},
+	};
+}
+
+/** Count a worker's renewal requests and replies on its own native connection. */
+function observeRenewals(worker: RedisStreamsWorker) {
+	const connection = Object.getOwnPropertyDescriptor(worker, 'client')?.value;
+
+	if (!(connection instanceof RedisClient)) {
+		throw new Error('Missing native Redis worker client');
+	}
+
+	const send = connection.send.bind(connection);
+
+	const inflight = new Set<Promise<unknown>>();
+
+	const replies: unknown[] = [];
+
+	let requests = 0;
+
+	const spy = spyOn(connection, 'send').mockImplementation((command, args) => {
+		const reply = send(command, args);
+
+		const settled = reply.then(
+			(value) => value,
+			(error: unknown) => error,
+		);
+
+		inflight.add(settled);
+		void settled.then(() => inflight.delete(settled));
+
+		if (command === 'EVAL' && args[9] === 'renew') {
+			requests++;
+			void settled.then((value) => replies.push(value));
+		}
+
+		return reply;
+	});
+
+	return {
+		get requests() {
+			return requests;
+		},
+		replies,
+		/** Wait until the worker's commands have settled and their continuations have run. */
+		async quiet() {
+			while (inflight.size) {
+				await Promise.all(inflight);
+			}
+
+			await new Promise<void>((resolve) => setImmediate(resolve));
+		},
+		restore() {
+			spy.mockRestore();
+		},
+	};
+}
+
+/**
+ * Age the held entry, fire one heartbeat and require exactly one renewal that Redis accepts
+ * and that resets the aged lease. A worker that stopped renewing fails at the request count.
+ */
+async function renewAgedLease(
+	client: RedisClient,
+	key: string,
+	heartbeats: ReturnType<typeof manualHeartbeats>,
+	renewals: ReturnType<typeof observeRenewals>,
+) {
+	await renewals.quiet();
+	const aged = Math.floor(FIXTURE_VISIBILITY_MS / 2);
+
+	await agePending(client, key, aged);
+	const before = renewals.requests;
+
+	heartbeats.tick();
+	expect(renewals.requests).toBe(before + 1);
+	await renewals.quiet();
+	expect(renewals.replies.at(-1)).toBe(1);
+	expect(await pendingIdleMs(client, key)).toBeLessThan(aged);
 }
 
 /** A real Bun SQL connection-refused failure, from a loopback port that no longer listens. */
@@ -941,6 +1076,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				tracked(job);
 				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
+				const heartbeats = manualHeartbeats();
+
 				const worker = createFixtureWorker(
 					redisUrl,
 					overrideQueueRecorder(persistence, {
@@ -954,6 +1091,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					keys,
 				);
 
+				const renewals = observeRenewals(worker);
+
 				const competitor = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
 				try {
@@ -963,6 +1102,9 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 					await entered;
 					expect(await queue.cancel(id)).toBe(true);
+					// The next heartbeat's renewal reads the cancellation and aborts the handler.
+					await renewals.quiet();
+					heartbeats.tick();
 
 					if (!cooperative) {
 						await bounded(
@@ -970,7 +1112,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 							'worker observes cancellation during renewal',
 						);
 						expect(returned).toBe(false);
-						expect(await competitor.processNext()).toBe(false);
+
+						// The handler ignores the cancellation: every later heartbeat still renews.
+						for (let heartbeat = 0; heartbeat < 2; heartbeat++) {
+							await renewAgedLease(client, keys[1], heartbeats, renewals);
+							expect(await competitor.processNext()).toBe(false);
+						}
+
 						expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(1);
 						releaseIgnoredJob.resolve();
 					}
@@ -980,6 +1128,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(0);
 				} finally {
 					releaseIgnoredJob.resolve();
+					heartbeats.restore();
+					renewals.restore();
 					worker.close();
 					competitor.close();
 					queue.close();
@@ -2046,46 +2196,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			tracked(job);
 			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
+			const heartbeats = manualHeartbeats();
+
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
 
+			const renewals = observeRenewals(worker);
+
 			const peer = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
-
-			const heartbeat = Promise.withResolvers<unknown>();
-
-			const connection = Object.getOwnPropertyDescriptor(worker, 'client')?.value;
-
-			expect(connection).toBeInstanceOf(RedisClient);
-
-			if (!(connection instanceof RedisClient)) {
-				throw new Error('Missing native Redis worker client');
-			}
-
-			const send = connection.send.bind(connection);
-
-			const nativeSend = spyOn(connection, 'send').mockImplementation((command, args) => {
-				const reply = send(command, args);
-
-				if (command === 'EVAL' && args[9] === 'renew') {
-					void reply.then(heartbeat.resolve, heartbeat.reject);
-				}
-
-				return reply;
-			});
-
-			const setIntervalNative = globalThis.setInterval;
-
-			globalThis.setInterval = (...input: Parameters<typeof setIntervalNative>) => {
-				const [callback, delay, ...args] = input;
-
-				if (delay !== Math.floor(FIXTURE_VISIBILITY_MS / 3)) {
-					return setIntervalNative(callback, delay, ...args);
-				}
-
-				return setIntervalNative(() => {
-					callback(...args);
-					callback(...args);
-				}, delay);
-			};
 
 			try {
 				await queue.dispatch(job, {});
@@ -2093,8 +2210,14 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 				await bounded(started, 'first Streams job');
 				await expect(worker.processNext()).rejects.toThrow('already processing');
-				expect(await bounded(heartbeat.promise, 'Redis renews the held lease')).toBe(1);
-				expect(await peer.processNext()).toBe(false);
+
+				// A slow job keeps renewing: each heartbeat refreshes the aged lease, not only the first.
+				for (let heartbeat = 0; heartbeat < 2; heartbeat++) {
+					await renewAgedLease(client, key, heartbeats, renewals);
+					expect(await peer.processNext()).toBe(false);
+				}
+
+				expect(renewals.replies).toEqual([1, 1]);
 				await queue.dispatch(job, {});
 				worker.requestStop();
 				release();
@@ -2103,8 +2226,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(await entries(client, key)).toHaveLength(1);
 				expect(await worker.processNext()).toBe(false);
 			} finally {
-				globalThis.setInterval = setIntervalNative;
-				nativeSend.mockRestore();
+				heartbeats.restore();
+				renewals.restore();
 				release();
 				worker.close();
 				peer.close();
