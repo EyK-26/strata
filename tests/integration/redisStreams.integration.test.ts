@@ -8,6 +8,7 @@ import { createRedisQueueQuarantine } from '@getstrata/core/queue/queueQuarantin
 
 const jobRegistry = new JobRegistry();
 
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import {
@@ -18,7 +19,7 @@ import {
 	streamQueueKey,
 	updateStreamReservation,
 } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
+import { listen, RedisClient, SQL } from 'bun';
 
 import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import {
@@ -164,6 +165,46 @@ async function agePending(client: RedisClient, key: string) {
 	]);
 }
 
+/** A real Bun SQL connection-refused failure, from a loopback port that no longer listens. */
+async function refusedSqlError(): Promise<unknown> {
+	const peer = listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+	const port = peer.port;
+
+	peer.stop(true);
+	const sql = new SQL({
+		url: `postgres://synthetic:synthetic-db-password@127.0.0.1:${port}/db`,
+		connectionTimeout: 2,
+	});
+
+	try {
+		return await sql`SELECT 1`.then(
+			() => {
+				throw new Error('Expected a refused connection');
+			},
+			(error: unknown) => error,
+		);
+	} finally {
+		await sql.close({ timeout: 0 });
+	}
+}
+
+/** Collect the JSON lines a worker writes at the default `info` level. */
+function captureLogs() {
+	const lines: string[] = [];
+
+	const logger = new Logger('queue', {
+		level: 'info',
+		sink: { write: (line: string) => void lines.push(line) },
+	});
+
+	return {
+		logger,
+		lines,
+		records: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>),
+	};
+}
+
 describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 	for (const terminal of ['handler', 'cancelled', 'expired'] as const) {
 		test(`bounds redelivery when SQL cannot store a terminal ${terminal} failure`, async () => {
@@ -272,6 +313,103 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			});
 		});
 	}
+
+	test('failure logs classify storage and settlement failures with safe transport codes', async () => {
+		await fixture(async (client, keys, services) => {
+			const refused = await refusedSqlError();
+
+			expect(refused).toMatchObject({ code: 'ERR_POSTGRES_CONNECTION_REFUSED' });
+
+			const job = new (class extends Job {
+				override readonly maxAttempts = 1;
+				async handle() {
+					throw new Error('PAYLOAD-MARKER handler message');
+				}
+			})();
+
+			tracked(job);
+
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+			const key = keys[1];
+
+			const capture = captureLogs();
+
+			const run = async (overrides: Partial<QueueServices>) => {
+				const worker = createFixtureWorker(
+					redisUrl,
+					{ ...services, ...overrides },
+					jobRegistry,
+					0,
+					[key],
+				);
+
+				try {
+					return await runWithLogger(capture.logger, () =>
+						worker.processNext().catch((error: unknown) => error),
+					);
+				} finally {
+					worker.close();
+				}
+			};
+
+			try {
+				await queue.enqueue(job, { secret: 'PAYLOAD-MARKER payload' });
+				// The terminal failure cannot be stored: SQL refuses the connection.
+				expect(
+					await run({
+						recordFailure: async () => {
+							throw refused;
+						},
+					}),
+				).toBe(true);
+				await agePending(client, key);
+				// The attempt cannot even open: SQL refuses before the handler runs.
+				expect(
+					await run({
+						runAttempt: async () => {
+							throw refused;
+						},
+					}),
+				).toBe(true);
+
+				const postgres = { errorName: 'PostgresError', codes: ['ERR_POSTGRES_CONNECTION_REFUSED'] };
+
+				expect(
+					capture.records().map(({ level, message, attempt, errorName, codes }) => ({
+						level,
+						message,
+						attempt,
+						errorName,
+						codes,
+					})),
+				).toEqual([
+					{
+						level: 'error',
+						message: 'Queue job failed',
+						attempt: 1,
+						errorName: 'Error',
+						codes: [],
+					},
+					{
+						level: 'warn',
+						message: 'Queue failure storage unavailable',
+						attempt: 1,
+						...postgres,
+					},
+					{
+						level: 'error',
+						message: 'Queue reservation could not settle',
+						attempt: 1,
+						...postgres,
+					},
+				]);
+				expect(capture.lines.join('\n')).not.toMatch(/PAYLOAD-MARKER|synthetic-db-password/);
+			} finally {
+				queue.close();
+			}
+		});
+	});
 
 	test('inline failure replays on Streams only in its original namespace with the same logical ID', async () => {
 		await fixture(async (client, keys, service) => {

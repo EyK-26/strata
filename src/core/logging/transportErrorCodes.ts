@@ -62,3 +62,41 @@ export function transportErrorCodes(error: unknown): string[] {
 
 	return codes;
 }
+
+const SAFE_ERROR_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * The class name of what was thrown, read without getters: an own or inherited `name` data
+ * property of an Error. Anything else, or a name that is not a plain identifier, gives `Error`
+ * (or `NonError` for a thrown value that is not an Error).
+ */
+export function safeErrorName(error: unknown): string {
+	if (!Error.isError(error)) {
+		return 'NonError';
+	}
+
+	try {
+		for (
+			let target: object | null = error;
+			target !== null;
+			target = Object.getPrototypeOf(target)
+		) {
+			const descriptor = Object.getOwnPropertyDescriptor(target, 'name');
+
+			if (descriptor) {
+				const name: unknown = descriptor.value;
+
+				return typeof name === 'string' && SAFE_ERROR_NAME.test(name) ? name : 'Error';
+			}
+		}
+	} catch {
+		// A proxy can reject reflection.
+	}
+
+	return 'Error';
+}
+
+/** Log fields that classify a failure without its message, stack or data. */
+export function failureDiagnostics(error: unknown): { errorName: string; codes: string[] } {
+	return { errorName: safeErrorName(error), codes: transportErrorCodes(error) };
+}

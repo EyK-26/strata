@@ -176,7 +176,7 @@ Direct callers of `FailedJobService.retry(id, callback)` receive `record.job_id`
 
 ## Operational observations
 
-Retry failures log at debug level and terminal failures log at error level. Both include `jobName`, `jobId`, the one-based `attempt` and `nextDelayMs`. Terminal attempts have a null delay. Queue failure logs omit payloads and handler exceptions.
+Each retried failure logs `Queue job attempt failed` at info level, so the default `LOG_LEVEL=info` shows it, and a terminal failure logs `Queue job failed` at error level. A job therefore writes at most one line per attempt. Both include `jobName`, `jobId`, the one-based `attempt` and `nextDelayMs`; terminal attempts have a null delay. These lines, `Queue failure storage unavailable` and `Queue reservation could not settle` also carry `errorName`, the class name of what was thrown (`NonError` for a thrown non-Error, `QueueJobCancelledError` or `QueueJobDeadlineError` for a Streams cancellation or expiry), and `codes`, the recognised transport codes found on the error and its causes (for example `ERR_POSTGRES_CONNECTION_REFUSED` during a database outage). Queue failure logs omit payloads, messages and stacks.
 
 Workers warn when a Redis connection is lost and when polling resumes. Warnings are limited to one outage and recovery pair per 30 seconds. `connectionMetrics()` reports the worker-local outage count and current availability. The warning records include the cumulative `strata_queue_worker_redis_outages_total` counter for log-based monitoring. The HTTP metrics endpoint separately measures Redis availability through `strata_queue_collector_success`.
 
