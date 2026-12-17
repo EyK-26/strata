@@ -75,7 +75,10 @@ for (const [name, command] of [
 			await command({ ...app, preload: 'setup.ts' }, ['--migrate'], launch);
 			const args = [...(name === 'dev' ? ['--watch'] : []), app.server];
 
-			expect(calls).toEqual([args, ['--preload', 'setup.ts', ...args]]);
+			expect(calls).toEqual([
+				['--no-orphans', ...args],
+				['--no-orphans', '--preload', 'setup.ts', ...args],
+			]);
 			expect(process.exitCode).toBe(23);
 		} finally {
 			process.exitCode = previous ?? 0;
