@@ -245,7 +245,7 @@ The memory throttle store uses a fixed window for each scope and window length. 
 
 A full store rejects new identities with the framework's 503/Retry-After response, except for the kernel's API limit: there, later identities share one overflow bucket per limit, sized for `overflowIdentities` identities (default 100), and past 1,024 distinct limits per window it answers 503. Login, registration and SCIM never overflow, so a flood of identities cannot raise the attempts allowed against one account. Existing identities keep their counters, including lockouts: eviction of live buckets would allow identity flooding to reset those limits. Bounds apply per scope (API, login, registration, or a custom `keyPrefix`) and window length within a store, at most 64 such pairs per store; a middleware with its own store has its own bounds. Expose `stats()` for retained bucket count, last bounded pruning batch and disposal state; call `dispose()` to clear owned state and reject subsequent use. These stores remain local to one process and do not provide cross-replica rate limits.
 
-Local and Redis throttles group attempts by application namespace, tenant, method, registered route and trusted identity. Unknown paths share `__unmatched__`. Login attempts also use normalized email. SCIM uses a hash of the presented bearer token, falling back to the client address when the token is absent.
+Local and Redis throttles group attempts by application namespace, tenant, method, registered route and trusted identity. Unknown paths share `__unmatched__`. Login attempts also use normalized email. SCIM counts a bearer token that resolves to a tenant under that tenant and a hash of the token. A missing token, or one that resolves to no tenant, is counted under the client address, so guessed tokens share one bucket per address instead of creating a bucket per guess.
 
 ### One throttle store per application
 
@@ -259,7 +259,7 @@ Distributed throttles do not fall back to memory during a Redis outage.
 
 ### Distributed throttle ownership
 
-Redis throttles use one atomic increment and expiry operation. The SCIM limiter looks up a valid token’s tenant before authentication enters its RLS scope. Unrecognized credentials use the surrounding or anonymous scope. SCIM has a separate quota and returns JSON with status 429 at the limit. Malformed counters, connection failures and command timeouts return 503 with `Retry-After`.
+Redis throttles use one atomic increment and expiry operation. The SCIM limiter looks up a valid token’s tenant before authentication enters its RLS scope. Unrecognized credentials are counted per client address outside any tenant. SCIM has a separate quota and returns JSON with status 429 at the limit. Malformed counters, connection failures and command timeouts return 503 with `Retry-After`.
 
 For standalone SCIM middleware, `createScimThrottleMiddleware()` accepts `commandTimeoutMs`, `redisClient` and `keyPrefix`. You can also supply an existing `store`. Disposing the middleware leaves an injected store or client open for its owner to close. When the application shuts down, it drains admitted HTTP requests before closing its resources.
 

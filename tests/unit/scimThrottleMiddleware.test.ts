@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
@@ -12,6 +13,7 @@ describe('createScimThrottleMiddleware', () => {
 			maxAttempts: 1,
 			decaySeconds: 60,
 			maxBuckets: 1,
+			resolveTenant: () => 1,
 		});
 
 		const request = (secret: string) =>
@@ -54,10 +56,11 @@ describe('createScimThrottleMiddleware', () => {
 		expect(blocked.headers.get('retry-after')).toBe('60');
 	});
 
-	test('keeps separate memory buckets per authorization prefix', async () => {
+	test('keeps separate memory buckets per issued credential', async () => {
 		const middleware = createScimThrottleMiddleware({
 			maxAttempts: 1,
 			decaySeconds: 60,
+			resolveTenant: (token) => (token.startsWith('scim-bucket-') ? 1 : null),
 		});
 
 		const next = async () => Response.json({ ok: true });
@@ -74,6 +77,46 @@ describe('createScimThrottleMiddleware', () => {
 		expect((await middleware(second, next)).status).toBe(200);
 		expect((await middleware(first, next)).status).toBe(429);
 		expect((await middleware(second, next)).status).toBe(429);
+	});
+	test('counts unissued credentials under the client address, never per guess', async () => {
+		const middleware = createScimThrottleMiddleware({
+			maxAttempts: 3,
+			decaySeconds: 60,
+			maxBuckets: 3,
+			resolveTenant: (token) => (token === 'issued-scim-token' ? 7 : null),
+		});
+
+		const next = async () => new Response('ok');
+
+		const from = (ipAddress: string, authorization?: string) =>
+			runWithRequestMeta({ requestId: 'scim-guess', ipAddress, userAgent: null }, () =>
+				middleware(
+					new Request('http://example.test/scim/v2/Users', {
+						headers: authorization ? { authorization } : {},
+					}),
+					next,
+				),
+			);
+
+		try {
+			// Three guesses from one address use one bucket; the fourth is limited.
+			const guesses = [];
+
+			for (let attempt = 0; attempt < 4; attempt++) {
+				guesses.push((await from('203.0.113.9', `Bearer guess-${attempt}`)).status);
+			}
+
+			expect(guesses).toEqual([200, 200, 200, 429]);
+			// A missing token is the same unauthenticated class as a guessed one.
+			expect((await from('203.0.113.9')).status).toBe(429);
+			expect(middleware.stats()?.retainedBuckets).toBe(1);
+			// Another address and the issued credential each keep their own bucket.
+			expect((await from('198.51.100.4', 'Bearer guess-99')).status).toBe(200);
+			expect((await from('203.0.113.9', 'Bearer issued-scim-token')).status).toBe(200);
+			expect(middleware.stats()?.retainedBuckets).toBe(3);
+		} finally {
+			middleware.dispose();
+		}
 	});
 });
 
