@@ -178,10 +178,10 @@ ${plan.decisions.users ? `\n${accountSetup}\n` : ''}
 Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and declare readonly arrow-field actions. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
 
 \`\`\`sh
-bun run strata make:model Product
-bun run strata make:controller ProductController
-bun run strata make:request StoreProductRequest
-bun run strata make:migration create_products
+bun strata make:model Product
+bun strata make:controller ProductController
+bun strata make:request StoreProductRequest
+bun strata make:migration create_products
 \`\`\`
 
 Add model fields and fillable attributes, register the model in \`src/models/register.ts\`, and define its table in the migration. Register controller actions through \`context.kernel.route(handler, { auth: "required" })\` in the API route map. This preserves authentication and the selected tenant policy. Use the handler's \`database\` port to bind your model to the current request. Account credential validation and workflows are provided by the framework.

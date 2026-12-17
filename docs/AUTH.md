@@ -155,8 +155,8 @@ The framework service `requestAccountMail` checks the current account under a
 row lock. Only the newest link for each account and purpose works, even when
 requests overlap. Delivery runs after commit. A mail failure can require a
 new request. Verification checks a keyed digest of the current email address
-in the signed URL. When adopting these handlers, request a new link for any
-outstanding verification email issued without the digest.
+in the signed URL, so a link stops working once the account's email address
+changes; the user then requests a new one.
 
 Declare these requirements through `kernel.route(handler, options)`. Cookie apps with email verification enabled ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
 
