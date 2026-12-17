@@ -295,7 +295,7 @@ export async function verifyGeneratedAuthHttp(
 }
 
 export async function verifyGeneratedScimHttp(origin: string, requestHost?: string) {
-	const token = (tenant: number) => `q01-scim-tenant-${tenant}`;
+	const token = (tenant: number) => `q01-scim-tenant-${tenant}-directory-credential`;
 
 	const request = (tenant: number, path: string, init: RequestInit = {}) =>
 		fetch(`${origin}/scim/v2${path}`, {

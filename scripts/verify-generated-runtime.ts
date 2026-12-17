@@ -95,7 +95,8 @@ try {
 		FEATURE_EMAIL_VERIFICATION: 'true',
 		FEATURE_SCIM: 'true',
 		SCIM_BEARER_TOKEN: '',
-		SCIM_TENANT_TOKENS: '1:q01-scim-tenant-1,2:q01-scim-tenant-2',
+		SCIM_TENANT_TOKENS:
+			'1:q01-scim-tenant-1-directory-credential,2:q01-scim-tenant-2-directory-credential',
 		FEATURE_SAML: 'false',
 		FEATURE_OAUTH: 'false',
 		FEATURE_REGISTRATION: 'true',
