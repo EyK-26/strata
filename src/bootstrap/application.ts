@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import {
 	createPasswordResetDispatcher,
 	type PasswordResetDispatcher,
+	passwordResetMaxPending,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
@@ -122,8 +123,8 @@ import { assertOperationsDatabase, resolveOperationsDatabase } from './operation
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
-import { createPrivilegedTenantResolver } from './tenantResolution';
 import { assertRedisServerVersion } from './redisServerVersion';
+import { createPrivilegedTenantResolver } from './tenantResolution';
 
 export interface BootstrapOptions {
 	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
@@ -592,6 +593,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
 
+		const passwordResets = createPasswordResetDispatcher(run, logger, {
+			maxPending: passwordResetMaxPending(env),
+		});
+
 		const http = createHttpAssembly({
 			env,
 			config,
@@ -617,6 +622,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						return createMetricsRuntime({
 							...runtime,
 							databasePools,
+							passwordResets,
 							...(failedJobs ? { failedJobs: { ...failedJobs, observeReadOnly: observe() } } : {}),
 							...(outbox ? { outbox: { ...outbox, observeReadOnly: observe() } } : {}),
 						});
@@ -630,15 +636,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
 			resolveTenant: requestTenantResolver,
-			dispatchPasswordReset: createPasswordResetDispatcher(run, logger),
+			dispatchPasswordReset: passwordResets,
 		});
 
-		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
-
-		// Schema commands finish and close their own separate resources before runtime starts.
-		if (runMigrate) {
-			await migrate(env);
-		}
 		const redisUrl = env.REDIS_URL?.trim();
 
 		// An unsupported Redis refuses the boot before any schema side effect.
@@ -646,6 +646,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
 		}
 
+		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
+
+		// Schema commands finish and close their own separate resources before runtime starts.
+		if (runMigrate) {
+			await migrate(env);
+		}
 
 		if (privileged) {
 			await assertOperationsDatabase(privileged, undefined, dbOptions);

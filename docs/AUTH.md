@@ -127,11 +127,15 @@ require a current authenticated account. A verified account receives the normal
 success response without another email. An exhausted budget returns HTTP 429.
 Password reset requests and signed-link submissions have separate limits. The
 reset request response is the same for known, unknown and inactive accounts,
-including when account lookup, token preparation or delivery fails. The starter
-accepts up to 32 concurrent recovery tasks per running app. It performs lookup
-and token writes in a fresh application-owned execution, then sends mail after
-commit. Accepted tasks may drain during normal shutdown. When this capacity is
-full or the process exits abruptly, a user can submit a new request.
+including when account lookup, token preparation or delivery fails. Each running
+app accepts up to `PASSWORD_RESET_MAX_PENDING` concurrent recovery tasks (32 by
+default, 1 to 1024). It performs lookup and token writes in a fresh
+application-owned execution, after the response, then sends mail after commit.
+Accepted tasks drain during normal shutdown. When this capacity is full the
+request is dropped: the client still gets the neutral response, the
+`strata_password_reset_dropped_total` metric counts it, and a warning without
+account data is logged at most once every 30 seconds. After a drop or an abrupt
+exit, a user can submit a new request.
 
 Password and MFA checks reserve attempts before verification. A successful
 credential check releases its own reservations. The per-address-and-account

@@ -2269,6 +2269,7 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		const environment = {
 			...process.env,
 			SHUTDOWN_TIMEOUT_MS: '4321',
+			PASSWORD_RESET_MAX_PENDING: '7',
 			METRICS_TOKEN: 'captured-metrics-token-000000000000000000000000000000000000000000000000000',
 		};
 
@@ -2296,7 +2297,14 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 			(await fetch(metrics, { headers: { authorization: 'Bearer ' + environment.METRICS_TOKEN } }))
 				.status,
 		).toBe(404);
-		expect((await fetch(metrics, { headers: { authorization } })).status).toBe(200);
+		const scrape = await fetch(metrics, { headers: { authorization } });
+
+		expect(scrape.status).toBe(200);
+		// The reset dispatcher takes its bound from the boot environment and reports drops.
+		const scraped = await scrape.text();
+
+		expect(scraped).toContain('strata_password_reset_max_pending 7\n');
+		expect(scraped).toContain('strata_password_reset_dropped_total 0\n');
 
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 

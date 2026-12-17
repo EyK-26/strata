@@ -19,6 +19,8 @@ interface MetricsRuntimeOptions {
 	transactionAcquisition?: MetricsRoutesOptions['transactionAcquisition'];
 	/** Borrowed: owned database pools retain their existing resource lifecycle. */
 	databasePools?: MetricsRoutesOptions['databasePools'];
+	/** Borrowed: the application's password-reset dispatcher. */
+	passwordResets?: MetricsRoutesOptions['passwordResets'];
 }
 
 interface MetricsRuntime {
@@ -45,6 +47,7 @@ function createMetricsRuntime(options: MetricsRuntimeOptions = {}): MetricsRunti
 			tracing: options.tracing,
 			transactionAcquisition: options.transactionAcquisition,
 			databasePools: options.databasePools,
+			passwordResets: options.passwordResets,
 		}),
 		close() {
 			closing ??= Promise.all([outbox?.close(), failedJobs?.close()]).then(() => undefined);

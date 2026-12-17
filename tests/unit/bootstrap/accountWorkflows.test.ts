@@ -11,11 +11,13 @@ import {
 	parseLoginCredentials,
 	parseRegisterCredentials,
 	parseTokenCredentials,
+	passwordResetMaxPending,
 	prepareAccountMail,
 	registerAccount,
 	requestAccountMail,
 	withLoginAccount,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
+import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
@@ -670,6 +672,10 @@ test('password reset work is bounded and application shutdown drains accepted ta
 			logs.push(args);
 			throw new Error('Logger unavailable');
 		},
+		warn(...args) {
+			logs.push(args);
+			throw new Error('Logger unavailable');
+		},
 	});
 
 	const release = Promise.withResolvers<void>();
@@ -699,19 +705,38 @@ test('password reset work is bounded and application shutdown drains accepted ta
 		}
 
 		expect(entered).toBe(0);
-		expect(logs).toEqual([['Password reset work unavailable', { codes: [] }]]);
+		expect(dispatch.snapshot()).toEqual({ pending: 32, maxPending: 32, dropped: 1 });
+		expect(logs).toEqual([
+			[
+				'Password reset dispatcher full; requests dropped',
+				{ maxPending: 32, strata_password_reset_dropped_total: 1 },
+			],
+		]);
 		await allEntered.promise;
-		const stopping = application.stop();
 
+		let stopped = false;
+
+		const stopping = application.stop().then((result) => {
+			stopped = true;
+
+			return result;
+		});
+
+		// Let shutdown run every step it can before the gated work is released.
+		for (let turn = 0; turn < 1000; turn++) {
+			await Promise.resolve();
+		}
+
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		expect(stopped).toBe(false);
 		expect(finished).toBe(0);
 		release.resolve();
 		await stopping;
 		await application.completion;
 		expect(entered).toBe(32);
 		expect(finished).toBe(32);
-		expect(logs).toEqual(
-			Array.from({ length: 2 }, () => ['Password reset work unavailable', { codes: [] }]),
-		);
+		expect(dispatch.snapshot()).toEqual({ pending: 0, maxPending: 32, dropped: 1 });
+		expect(logs.slice(1)).toEqual([['Password reset work unavailable', { codes: [] }]]);
 
 		const refused = Promise.withResolvers<void>();
 
@@ -724,5 +749,176 @@ test('password reset work is bounded and application shutdown drains accepted ta
 	} finally {
 		release.resolve();
 		await application.stop();
+	}
+});
+
+test('password reset work runs as a draining system command for its tenant', async () => {
+	const calls: unknown[] = [];
+
+	const done = Promise.withResolvers<void>();
+
+	const dispatch = createPasswordResetDispatcher(
+		async (envelope, work, options) => {
+			calls.push([envelope, options]);
+			const result = await work({} as never);
+
+			done.resolve();
+
+			return result;
+		},
+		{ error() {}, warn() {} },
+	);
+
+	dispatch(7, async () => {});
+	await done.promise;
+	// Without drainOnStop, application shutdown would cancel the accepted reset's database work.
+	expect(calls).toEqual([
+		[
+			{
+				kind: 'command',
+				tenant: { id: 7 },
+				actor: { kind: 'system', policy: 'auth.password-reset' },
+			},
+			{ drainOnStop: true },
+		],
+	]);
+});
+
+test("account-specific reset work never starts in the caller's microtask continuation", async () => {
+	const application = createApplication({
+		providers: [],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: UNOPENED_POSTGRES },
+		}),
+	});
+
+	await application.start();
+
+	try {
+		const dispatch = createPasswordResetDispatcher(
+			createPersistenceInvocation(application, 'main'),
+			{ error() {}, warn() {} },
+		);
+
+		const entered = Promise.withResolvers<void>();
+
+		let started = false;
+
+		dispatch(1, async () => {
+			started = true;
+			entered.resolve();
+		});
+
+		// The handler finishes its neutral response in microtasks; the reset waits for the event loop.
+		for (let turn = 0; turn < 1000; turn++) {
+			await Promise.resolve();
+		}
+
+		expect(started).toBe(false);
+		await entered.promise;
+		expect(started).toBe(true);
+	} finally {
+		await application.stop();
+	}
+});
+
+test('the reset bound is configurable, and drops are counted with a rate-limited warning', async () => {
+	const warnings: unknown[] = [];
+
+	let now = 0;
+
+	const release = Promise.withResolvers<void>();
+
+	const dispatch = createPasswordResetDispatcher(
+		async (_envelope, work) => await work({} as never),
+		{
+			error() {
+				throw new Error('No accepted reset fails here.');
+			},
+			warn: (...args) => warnings.push(args),
+		},
+		{ maxPending: 2, now: () => now },
+	);
+
+	const gated = async () => {
+		await release.promise;
+	};
+
+	dispatch(1, gated);
+	dispatch(1, gated);
+	expect(dispatch.snapshot()).toEqual({ pending: 2, maxPending: 2, dropped: 0 });
+
+	for (const at of [0, 1, 29_999, 30_000, 30_001, 60_000]) {
+		now = at;
+		dispatch(1, async () => {
+			throw new Error('A dropped reset never runs.');
+		});
+	}
+
+	expect(dispatch.snapshot()).toEqual({ pending: 2, maxPending: 2, dropped: 6 });
+	// One warning per 30 seconds, carrying the running total and no account data.
+	expect(warnings).toEqual([
+		[
+			'Password reset dispatcher full; requests dropped',
+			{ maxPending: 2, strata_password_reset_dropped_total: 1 },
+		],
+		[
+			'Password reset dispatcher full; requests dropped',
+			{ maxPending: 2, strata_password_reset_dropped_total: 4 },
+		],
+		[
+			'Password reset dispatcher full; requests dropped',
+			{ maxPending: 2, strata_password_reset_dropped_total: 6 },
+		],
+	]);
+
+	const metrics = createMetricsRoutes({
+		authorization: { production: false },
+		passwordResets: dispatch,
+	});
+
+	const body = await (await metrics['/metrics'](new Request('http://localhost/metrics'))).text();
+
+	expect(body).toContain('# TYPE strata_password_reset_dropped_total counter');
+	expect(body).toContain('strata_password_reset_dropped_total 6\n');
+	expect(body).toContain('strata_password_reset_pending 2\n');
+	expect(body).toContain('strata_password_reset_max_pending 2\n');
+	release.resolve();
+
+	for (const maxPending of [0, -1, 1.5, Number.NaN]) {
+		expect(() =>
+			createPasswordResetDispatcher(
+				async () => undefined as never,
+				{ error() {}, warn() {} },
+				{
+					maxPending,
+				},
+			),
+		).toThrow('Password reset maxPending must be a positive integer.');
+	}
+
+	const failing = createMetricsRoutes({
+		authorization: { production: false },
+		passwordResets: {
+			snapshot() {
+				throw new Error('private');
+			},
+		},
+	});
+
+	expect(
+		await (await failing['/metrics'](new Request('http://localhost/metrics'))).text(),
+	).toContain('strata_password_reset_collector_success 0');
+});
+
+test('PASSWORD_RESET_MAX_PENDING defaults to 32 and accepts 1 to 1024', () => {
+	expect(passwordResetMaxPending({})).toBe(32);
+	expect(passwordResetMaxPending({ PASSWORD_RESET_MAX_PENDING: '1' })).toBe(1);
+	expect(passwordResetMaxPending({ PASSWORD_RESET_MAX_PENDING: '1024' })).toBe(1024);
+	for (const value of ['0', '1025', '-1', '12O', '1.5']) {
+		expect(() => passwordResetMaxPending({ PASSWORD_RESET_MAX_PENDING: value }), value).toThrow(
+			'PASSWORD_RESET_MAX_PENDING',
+		);
 	}
 });
