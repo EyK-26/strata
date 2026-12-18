@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import type { Application } from '@getstrata/core/contracts/application';
 import { createServiceToken, type ServiceContainerLike } from '@getstrata/core/contracts/container';
+import { CORE_MAIL_TOKEN, CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
@@ -71,9 +72,14 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 		}
 	}
 
-	/** Registered through a factory; resolves its service from the attempt's context. */
+	/**
+	 * Registered through a factory; resolves its services from the attempt's context, including
+	 * the application's own mail and storage drivers. An unbound token fails the attempt.
+	 */
 	class DigestJob extends Job<{ to: string }> {
 		override async handle(payload: { to: string }, context?: JobContext) {
+			context?.services.resolve(CORE_MAIL_TOKEN);
+			context?.services.resolve(CORE_STORAGE_TOKEN);
 			context?.services.resolve(MAILER).sent.push(`digest:${payload.to}`);
 		}
 	}
@@ -95,6 +101,7 @@ function definition(root: string, database: IsolatedPostgres, sent: string[]) {
 					name: 'fixture.signup-mail',
 					event: 'fixture.signed-up',
 					async handle(event, { services }) {
+						services.resolve(CORE_MAIL_TOKEN);
 						services.resolve(MAILER).sent.push(`listener:${JSON.stringify(event.payload)}`);
 					},
 				},
