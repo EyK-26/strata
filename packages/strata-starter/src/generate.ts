@@ -17,12 +17,7 @@ import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import {
-	renderAuthConfig,
-	renderAuthDirectory,
-	renderAuthProvider,
-	renderPendingMfaTs,
-} from './renderAuth.ts';
+import { renderAuthConfig, renderAuthDirectory, renderAuthProvider } from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,
@@ -328,11 +323,9 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'webhooks/dispatchWebhook.ts'));
 	}
 
-	if (decisions.pendingMfa) {
-		writeText(join(src, 'bootstrap/pendingMfa.ts'), renderPendingMfaTs());
-	} else {
-		removeIfExists(join(src, 'bootstrap/pendingMfa.ts'));
-	}
+	// The account services build the pending-MFA proof and the account workflows.
+	removeIfExists(join(src, 'bootstrap/pendingMfa.ts'));
+	removeIfExists(join(src, 'http/auth/account.ts'));
 
 	if (decisions.serverViews) {
 		writeText(join(targetDir, 'public/assets/site.css'), renderSiteCss());

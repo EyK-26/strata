@@ -562,9 +562,7 @@ describe('generated API docs', () => {
 			expect(source).toContain(
 				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true })',
 			);
-			expect(source).toContain(
-				'const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step)',
-			);
+			expect(source).toContain('await authServices.workflows.enrollMfa(_ports, request, user, {');
 			expect(readme).toContain('opening the URL with GET does not consume a token');
 		});
 	}
@@ -878,7 +876,6 @@ test('every auth stack registers the published AuthManager without a guest-only 
 
 async function readAuthSources(app: string): Promise<string> {
 	const paths = [
-		'src/http/auth/account.ts',
 		'src/http/controllers/AuthController.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',

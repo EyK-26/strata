@@ -518,7 +518,6 @@ describe('starter security flows', () => {
 
 async function readAuthSources(app: string): Promise<string> {
 	const paths = [
-		'src/http/auth/account.ts',
 		'src/http/controllers/AuthController.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',

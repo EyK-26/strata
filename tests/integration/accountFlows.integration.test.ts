@@ -1,0 +1,1345 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+
+import { prepareAccountMail } from '@getstrata/bootstrap/auth/accountWorkflows';
+import {
+	type AccountRequestPorts,
+	type AccountServicesOptions,
+	createAccountServices,
+	defineAccountDirectory,
+} from '@getstrata/bootstrap/auth/accounts';
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
+import {
+	AUTH_ONE_TIME_PURPOSES,
+	generateOneTimeToken,
+	hashOneTimeToken,
+} from '@getstrata/core/auth/oneTimeToken';
+import { hashPassword } from '@getstrata/core/auth/password';
+import {
+	createPendingMfaCookie,
+	pendingMfaCookieOptionsFromEnvironment,
+} from '@getstrata/core/auth/pendingMfaCookie';
+import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import { defineModel, field } from '@getstrata/core/database/model';
+import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
+import type { MailMessage } from '@getstrata/core/mail/mailer';
+import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
+import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import { SQL } from 'bun';
+
+import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
+import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { createOperationsRole } from '../helpers/operationsRole';
+import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
+
+class User extends defineModel({
+	table: 'users',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		email: field.string(),
+		email_lookup: field.string(),
+		password: field.string(),
+		is_admin: field.boolean(),
+		is_active: field.boolean(),
+		auth_version: field.number(),
+		tenant_id: field.number(),
+		mfa_secret: field.nullable(field.string()),
+		mfa_enabled: field.boolean(),
+		mfa_recovery_codes: field.nullable(field.string()),
+		mfa_last_totp_step: field.nullable(field.string()),
+		session_valid_after: field.nullable(field.timestamp()),
+		email_verified_at: field.nullable(field.timestamp()),
+	},
+}) {
+	static $fillable = [
+		'name',
+		'email',
+		'email_lookup',
+		'password',
+		'is_admin',
+		'is_active',
+		'tenant_id',
+		'mfa_secret',
+		'mfa_enabled',
+		'mfa_recovery_codes',
+		'session_valid_after',
+		'email_verified_at',
+	] as const;
+	static $timestamps = false;
+}
+
+class ApiToken extends defineModel({
+	table: 'api_tokens',
+	fields: {
+		id: field.number(),
+		user_id: field.number(),
+		tenant_id: field.number(),
+		name: field.string(),
+		token_hash: field.string(),
+		abilities: field.string(),
+		expires_at: field.nullable(field.timestamp()),
+		last_used_at: field.nullable(field.timestamp()),
+	},
+}) {
+	static $fillable = [
+		'user_id',
+		'tenant_id',
+		'name',
+		'token_hash',
+		'abilities',
+		'expires_at',
+		'last_used_at',
+	] as const;
+	static $timestamps = false;
+}
+
+class AuthOneTimeToken extends defineModel({
+	table: 'auth_one_time_tokens',
+	fields: {
+		id: field.number(),
+		purpose: field.string(),
+		user_id: field.number(),
+		token_hash: field.string(),
+		expires_at: field.timestamp(),
+		consumed_at: field.nullable(field.timestamp()),
+	},
+}) {
+	static $fillable = ['purpose', 'user_id', 'token_hash', 'expires_at', 'consumed_at'] as const;
+	static $timestamps = false;
+}
+
+const secret = 'account-flows-integration-secret-0123456789';
+
+const password = 'Flows!Password123';
+
+const mails: MailMessage[] = [];
+
+const events: unknown[] = [];
+
+const dispatched: Promise<unknown>[] = [];
+
+const admission = { refuse: false, reserve: true, refunds: 0 };
+
+let isolated: IsolatedPostgres;
+
+let admin: SQL;
+
+let operations: Awaited<ReturnType<typeof createOperationsRole>>;
+
+let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
+
+let invoke: ReturnType<typeof createPersistenceInvocation>;
+
+function established(tenant = 1) {
+	return { tenant: { id: tenant, slug: 'one' }, memberships: [] } as never;
+}
+
+function run<T>(work: (ports: AccountRequestPorts) => Promise<T>, tenant = 1): Promise<T> {
+	return invoke(
+		{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-flows' } },
+		(ports: ExecutionPersistence) => work({ ...ports, established: established(tenant) }),
+	);
+}
+
+const refused = new Response('slow down', { status: 429 });
+
+const options: AccountServicesOptions = {
+	environment: {
+		APP_ENV: 'test',
+		APP_URL: 'http://app.test',
+		TOKEN_HASH_PEPPER: secret,
+		FEATURE_REGISTRATION: 'true',
+		FEATURE_MFA: 'true',
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+	},
+	production: false,
+	allowDevHeaders: false,
+	jwtSecret: secret,
+	sessionSecret: secret,
+	signatureSecret: secret,
+	readSession: () => null,
+	abilities: { admin: ['*'], member: ['read'] },
+	roleAbilities: (role) => (role === 'admin' ? ['*'] : ['read']),
+	authEvents: new AuthEvents({
+		info: (_message: string, context?: Record<string, unknown>) => void events.push(context),
+		warn: (_message: string, context?: Record<string, unknown>) => void events.push(context),
+	}),
+	credentialAdmission: async (_request, _account, reservation) => {
+		if (admission.refuse) {
+			return refused;
+		}
+
+		if (admission.reserve) {
+			reservation?.(async () => {
+				admission.refunds++;
+			});
+		}
+
+		return undefined;
+	},
+	mail: { send: async (message) => void mails.push(message) },
+	dispatchPasswordReset: (tenantId, work) => {
+		dispatched.push(
+			invoke(
+				{
+					kind: 'command',
+					tenant: { id: tenantId },
+					actor: { kind: 'system', policy: 'fixture.password-reset' },
+				},
+				work,
+			),
+		);
+	},
+};
+
+const directory = defineAccountDirectory({
+	model: User,
+	tokenModel: ApiToken,
+	oneTimeTokenModel: AuthOneTimeToken,
+	rls: false,
+	emailLookup: true,
+	mfa: true,
+	tenantColumn: true,
+	passkeys: true,
+});
+
+const browserConfig = {
+	users: true,
+	cookie: true,
+	token: true,
+	jwt: false,
+	signedUrls: true,
+	guards: ['session', 'api'],
+	tenantTable: true,
+	serverViews: true,
+	workspaceGrants: { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
+	oidc: true,
+} as const;
+
+const services = createAccountServices(options, browserConfig, directory);
+
+const flows = services.workflows;
+
+// Token-only composition: no cookie session, no pending MFA proof, no workspace grants.
+const tokenServices = createAccountServices(
+	options,
+	{
+		users: true,
+		cookie: false,
+		token: true,
+		jwt: false,
+		signedUrls: true,
+		guards: ['api'],
+		tenantTable: true,
+		serverViews: false,
+	},
+	directory,
+);
+
+// Session-only composition over a directory without tokens, MFA, tenants or passkeys.
+const sessionServices = createAccountServices(
+	{ ...options, environment: { ...options.environment, FEATURE_REGISTRATION: 'false' } },
+	{
+		users: true,
+		cookie: true,
+		token: false,
+		jwt: false,
+		signedUrls: true,
+		guards: ['session'],
+		tenantTable: false,
+		serverViews: true,
+	},
+	defineAccountDirectory({
+		model: User,
+		oneTimeTokenModel: AuthOneTimeToken,
+		rls: false,
+		emailLookup: true,
+	}),
+);
+
+let sequence = 0;
+
+async function createUser(
+	values: Partial<{
+		is_active: boolean;
+		email_verified_at: Date | null;
+		mfa: string;
+		is_admin: boolean;
+		membership: 'owner' | 'member' | null;
+	}> = {},
+) {
+	const email = `flows-${++sequence}@example.test`;
+
+	const hash = await hashPassword(password);
+
+	const [row] = await admin.unsafe<{ id: number }[]>(
+		`INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, tenant_id, mfa_enabled, mfa_secret, email_verified_at)
+		VALUES ('Flow', $1, $2, $3, $4, $5, 1, $6, $7, $8) RETURNING id`,
+		[
+			services.accounts.emailColumns(email).email,
+			lookup(email),
+			hash,
+			values.is_admin ?? false,
+			values.is_active ?? true,
+			values.mfa !== undefined,
+			values.mfa === undefined ? null : services.mfaSecrets.protectMfaSecret(values.mfa),
+			values.email_verified_at === undefined ? new Date() : values.email_verified_at,
+		],
+	);
+
+	const id = Number(row?.id);
+
+	await admin.unsafe('DELETE FROM workspace_memberships WHERE user_id=$1', [id]);
+
+	if (values.membership !== null) {
+		await admin.unsafe(
+			"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1, $1, $2, 'active')",
+			[id, values.membership ?? 'member'],
+		);
+	}
+
+	return { id, email };
+}
+
+async function userRow(id: number) {
+	const [row] = await admin.unsafe<Record<string, unknown>[]>('SELECT * FROM users WHERE id=$1', [
+		id,
+	]);
+
+	return row ?? {};
+}
+
+/** The stored lookup value of an address, as the account store writes it. */
+function lookup(email: string) {
+	return String(services.accounts.emailColumns(email).email_lookup);
+}
+
+function request(path = '/', init: RequestInit = {}) {
+	return new Request(`http://app.test${path}`, init);
+}
+
+function cookieOf(setCookie: string) {
+	return setCookie.split(';')[0] ?? '';
+}
+
+function lastLink() {
+	const link = mails.at(-1)?.body.trim().split('\n').at(-1);
+
+	if (!link) {
+		throw new Error('Missing mail link');
+	}
+
+	return link;
+}
+
+beforeAll(async () => {
+	isolated = await createIsolatedPostgres('account_flows');
+	admin = new SQL(postgresUrlOptions(isolated.url));
+	const plan = compileStarterFeatures(
+		fixtureLayers(
+			parseFixtureArgs([
+				'--frontend=react',
+				'--auth=cookie-token',
+				'--passkeys',
+				'--tenancy=rls',
+				'--mfa',
+				'--email-verification',
+			]),
+		),
+	);
+
+	const [up = ''] = renderStarterSchemaMigration(plan).split('async down(db)');
+
+	for (const match of up.matchAll(/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g)) {
+		await admin.unsafe(JSON.parse(match[1] ?? '""'));
+	}
+
+	await createAccountStateMigration('0006_account_state', { sessions: true }).up(admin as never);
+	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
+	operations = await createOperationsRole(isolated.url);
+	owner = await createNativePersistenceApplication({
+		default: 'maintenance',
+		connections: { maintenance: { driver: 'pgsql', url: operations.url } },
+		models: [User, ApiToken, AuthOneTimeToken],
+	});
+	invoke = createPersistenceInvocation(owner.application, 'maintenance');
+}, 30_000);
+
+afterAll(async () => {
+	try {
+		await owner?.close();
+	} finally {
+		try {
+			await admin?.close();
+		} finally {
+			await isolated?.drop();
+			await operations?.drop();
+		}
+	}
+});
+
+test('JSON sign-in maps every password outcome and refunds only challenges and successes', async () => {
+	const { email } = await createUser();
+
+	const mfa = generateTotpSecret();
+
+	const enrolled = await createUser({ mfa });
+
+	const inactive = await createUser({ is_active: false });
+
+	admission.refuse = true;
+	expect(await run((ports) => flows.signIn(ports, request(), { email, password }))).toEqual({
+		status: 'refused',
+		response: refused,
+	});
+	admission.refuse = false;
+	admission.refunds = 0;
+	expect(
+		await run((ports) => flows.signIn(ports, request(), { email, password: 'wrong-password' })),
+	).toEqual({ status: 'denied', error: 'invalid_credentials' });
+	expect(
+		await run((ports) => flows.signIn(ports, request(), { email: inactive.email, password })),
+	).toEqual({ status: 'denied', error: 'account_inactive' });
+	expect(admission.refunds).toBe(0);
+	expect(
+		await run((ports) => flows.signIn(ports, request(), { email: enrolled.email, password })),
+	).toEqual({ status: 'denied', error: 'mfa_required' });
+	expect(admission.refunds).toBe(1);
+	expect(
+		await run((ports) =>
+			flows.signIn(ports, request(), { email: enrolled.email, password, mfa_code: '000000' }),
+		),
+	).toEqual({ status: 'denied', error: 'mfa_invalid' });
+
+	// A recovery code stands in for the TOTP once, and is spent by the login it completes.
+	const [recovery = ''] = generateRecoveryCodes();
+
+	await admin.unsafe('UPDATE users SET mfa_recovery_codes=$1 WHERE id=$2', [
+		JSON.stringify([hashRecoveryCode(recovery, secret)]),
+		enrolled.id,
+	]);
+	for (const expected of ['signed-in', 'denied'] as const) {
+		expect(
+			(
+				await run((ports) =>
+					flows.signIn(ports, request(), { email: enrolled.email, password, mfa_code: recovery }),
+				)
+			).status,
+		).toBe(expected);
+	}
+
+	admission.refunds = 1;
+
+	const code = generateTotp(mfa);
+
+	const signedIn = await run((ports) =>
+		flows.signIn(ports, request(), { email: enrolled.email, password, mfa_code: code }),
+	);
+
+	expect(signedIn.status).toBe('signed-in');
+	expect(admission.refunds).toBe(2);
+	expect(String((await userRow(enrolled.id)).mfa_last_totp_step)).toMatch(/^\d+$/);
+	// The accepted step is consumed: the same code cannot sign in again.
+	await expect(
+		run((ports) =>
+			flows.signIn(ports, request(), { email: enrolled.email, password, mfa_code: code }),
+		),
+	).rejects.toMatchObject({ status: 422, message: 'mfa_invalid' });
+	expect(admission.refunds).toBe(2);
+
+	if (signedIn.status !== 'signed-in') {
+		throw new Error('Expected a session');
+	}
+
+	const sessionCookie = cookieOf(signedIn.setCookie);
+
+	expect(sessionCookie).toContain('=');
+	// An admission that reserves nothing leaves nothing to refund.
+	admission.reserve = false;
+	expect((await run((ports) => flows.signIn(ports, request(), { email, password }))).status).toBe(
+		'signed-in',
+	);
+	admission.reserve = true;
+	expect(admission.refunds).toBe(2);
+	const cleared = await run((ports) =>
+		flows.signOut(ports, request('/', { headers: { cookie: sessionCookie } })),
+	);
+
+	expect(cleared).toContain('Max-Age=0');
+	const redirect = await run((ports) =>
+		flows.signOutBrowser(ports, request('/', { headers: { cookie: sessionCookie } }), '/bye'),
+	);
+
+	expect(redirect.headers.get('location')).toBe('/bye');
+});
+
+test('token issuance requires workspace membership and grants only held abilities', async () => {
+	const member = await createUser();
+
+	const outsider = await createUser({ membership: null });
+
+	const credentials = { password, tokenName: 'cli', abilities: [] as string[] };
+
+	admission.refuse = true;
+	expect(
+		(
+			await run((ports) =>
+				flows.issueToken(ports, request(), { ...credentials, email: member.email }),
+			)
+		).status,
+	).toBe('refused');
+	admission.refuse = false;
+	expect(
+		await run((ports) =>
+			flows.issueToken(ports, request(), { ...credentials, email: member.email, password: 'no' }),
+		),
+	).toEqual({ status: 'denied', error: 'invalid_credentials' });
+	expect(
+		await run((ports) =>
+			flows.issueToken(ports, request(), { ...credentials, email: outsider.email }),
+		),
+	).toEqual({ status: 'membership-required' });
+	await expect(
+		run((ports) =>
+			flows.issueToken(ports, request(), {
+				...credentials,
+				email: member.email,
+				abilities: ['workspace:manage'],
+			}),
+		),
+	).rejects.toThrow('Requested token abilities are unavailable.');
+
+	const issued = await run((ports) =>
+		flows.issueToken(ports, request(), { ...credentials, email: member.email }),
+	);
+
+	if (issued.status !== 'issued') {
+		throw new Error('Expected a token');
+	}
+
+	expect(issued.token).toStartWith('strp_');
+	expect(issued.expiresAt.getTime()).toBeGreaterThan(Date.now());
+	const [token] = await admin.unsafe<{ id: number; tenant_id: number; abilities: string }[]>(
+		'SELECT id, tenant_id, abilities FROM api_tokens WHERE user_id=$1',
+		[member.id],
+	);
+
+	expect(token).toMatchObject({ tenant_id: 1, abilities: '[]' });
+
+	// Without workspace grants the role abilities bound the token.
+	const plain = await createUser();
+
+	const ungoverned = await run((ports) =>
+		tokenServices.workflows.issueToken(ports, request(), {
+			...credentials,
+			email: plain.email,
+			abilities: ['read'],
+		}),
+	);
+
+	expect(ungoverned.status).toBe('issued');
+
+	// Bearer logout revokes only the presented token.
+	await run((ports) => flows.revokeBearerToken(ports, null));
+	await run((ports) => flows.revokeBearerToken(ports, { id: member.id, authVersion: 0 }));
+	expect(
+		await admin.unsafe('SELECT id FROM api_tokens WHERE user_id=$1', [member.id]),
+	).toHaveLength(1);
+	await run((ports) =>
+		flows.revokeBearerToken(ports, { id: member.id, authVersion: 0, tokenId: token?.id }),
+	);
+	expect(
+		await admin.unsafe('SELECT id FROM api_tokens WHERE user_id=$1', [member.id]),
+	).toHaveLength(0);
+	await run((ports) =>
+		sessionServices.workflows.revokeBearerToken(ports, { id: 1, authVersion: 0, tokenId: 1 }),
+	);
+});
+
+test('browser sign-in redirects to the intended page or to the MFA challenge', async () => {
+	const { email } = await createUser();
+
+	const mfa = generateTotpSecret();
+
+	const enrolled = await createUser({ mfa });
+
+	admission.refuse = true;
+	expect(
+		(await run((ports) => flows.signInBrowser(ports, request(), { email, password }))).status,
+	).toBe('refused');
+	admission.refuse = false;
+	expect(
+		await run((ports) => flows.signInBrowser(ports, request(), { email, password: 'wrong' })),
+	).toEqual({ status: 'denied' });
+
+	const signed = await run((ports) => flows.signInBrowser(ports, request(), { email, password }));
+
+	expect(signed.status).toBe('signed-in');
+
+	if (signed.status !== 'signed-in') {
+		throw new Error('Expected a session');
+	}
+
+	expect(signed.response.headers.get('location')).toBe('/');
+	expect(signed.response.headers.getSetCookie().join('\n')).toContain('Max-Age=0');
+
+	const challenge = await run((ports) =>
+		flows.signInBrowser(ports, request(), { email: enrolled.email, password }),
+	);
+
+	if (challenge.status !== 'challenge') {
+		throw new Error('Expected an MFA challenge');
+	}
+
+	expect(challenge.response.headers.get('location')).toBe('/login/mfa');
+	const pending = cookieOf(challenge.response.headers.get('set-cookie') ?? '');
+
+	const pendingRequest = (body = '') =>
+		request('/login/mfa', { method: 'POST', headers: { cookie: pending }, body });
+
+	expect(await run((ports) => flows.hasPendingMfa(ports, pendingRequest()))).toBe(true);
+	expect(await run((ports) => flows.hasPendingMfa(ports, request()))).toBe(false);
+
+	// A proof for an account that no longer exists is not pending.
+	const removed = await createUser({ mfa });
+
+	const orphan = await run((ports) =>
+		flows.signInBrowser(ports, request(), { email: removed.email, password }),
+	);
+
+	await admin.unsafe('DELETE FROM users WHERE id=$1', [removed.id]);
+	expect(
+		await run((ports) =>
+			flows.hasPendingMfa(
+				ports,
+				request('/', {
+					headers: {
+						cookie: cookieOf(
+							orphan.status === 'challenge'
+								? (orphan.response.headers.get('set-cookie') ?? '')
+								: '',
+						),
+					},
+				}),
+			),
+		),
+	).toBe(false);
+
+	expect(
+		(await run((ports) => flows.completeMfaChallenge(ports, request(), '123456'))).status,
+	).toBe('restart');
+	admission.refuse = true;
+	expect(
+		(await run((ports) => flows.completeMfaChallenge(ports, pendingRequest(), '123456'))).status,
+	).toBe('refused');
+	admission.refuse = false;
+	expect(
+		await run((ports) => flows.completeMfaChallenge(ports, pendingRequest(), '000000')),
+	).toEqual({ status: 'invalid-code' });
+
+	const completed = await run((ports) =>
+		flows.completeMfaChallenge(ports, pendingRequest(), ` ${generateTotp(mfa)} `),
+	);
+
+	if (completed.status !== 'signed-in') {
+		throw new Error('Expected a completed challenge');
+	}
+
+	expect(completed.response.headers.getSetCookie().length).toBeGreaterThanOrEqual(3);
+
+	// The proof is bound to the account epoch: a changed account restarts the login.
+	await admin.unsafe('UPDATE users SET auth_version = auth_version + 1 WHERE id=$1', [enrolled.id]);
+	expect(await run((ports) => flows.hasPendingMfa(ports, pendingRequest()))).toBe(false);
+
+	const restarted = await run((ports) =>
+		flows.completeMfaChallenge(ports, pendingRequest(), generateTotp(mfa)),
+	);
+
+	expect(restarted.status).toBe('restart');
+});
+
+test('SSO login provisions, claims unverified accounts and honours MFA', async () => {
+	const profile = (email: string) => ({ email: ` ${email.toUpperCase()} `, name: 'Federated' });
+
+	const fresh = `sso-${++sequence}@example.test`;
+
+	expect(
+		await run((ports) =>
+			sessionServices.workflows.completeSsoLogin(ports, request(), profile(fresh), 'oidc'),
+		),
+	).toEqual({ status: 'not-provisioned' });
+
+	const provisioned = await run((ports) =>
+		flows.completeSsoLogin(ports, request(), profile(fresh), 'github'),
+	);
+
+	expect(provisioned.status).toBe('signed-in');
+	const [created] = await admin.unsafe<{ tenant_id: number; email_verified_at: Date | null }[]>(
+		'SELECT tenant_id, email_verified_at FROM users WHERE email_lookup=$1',
+		[lookup(fresh)],
+	);
+
+	expect(created?.tenant_id).toBe(1);
+	expect(created?.email_verified_at).not.toBeNull();
+
+	// A provisioning write that fails for any reason but uniqueness propagates.
+	await expect(
+		run(
+			(ports) =>
+				flows.completeSsoLogin(
+					{ ...ports, established: { tenant: { id: 0 } } as never },
+					request(),
+					profile(`sso-${++sequence}@example.test`),
+					'saml',
+				),
+			1,
+		),
+	).rejects.toThrow('Established tenant identity is required.');
+
+	const inactive = await createUser({ is_active: false });
+
+	expect(
+		await run((ports) => flows.completeSsoLogin(ports, request(), profile(inactive.email), 'oidc')),
+	).toEqual({ status: 'denied' });
+
+	const unverified = await createUser({ email_verified_at: null, mfa: generateTotpSecret() });
+
+	await admin.unsafe(
+		"INSERT INTO auth_passkeys (id, user_id, name, public_key, counter, device_type, backed_up) VALUES ('pk-claim', $1, 'Laptop', 'key', 0, 'singleDevice', false)",
+		[unverified.id],
+	);
+	const before = await userRow(unverified.id);
+
+	const claimed = await run((ports) =>
+		flows.completeSsoLogin(ports, request(), profile(unverified.email), 'saml'),
+	);
+
+	expect(claimed.status).toBe('signed-in');
+	const after = await userRow(unverified.id);
+
+	expect(after.password).not.toBe(before.password);
+	expect(after.mfa_enabled).toBe(false);
+	expect(after.mfa_secret).toBeNull();
+	expect(Number(after.auth_version)).toBe(Number(before.auth_version) + 1);
+	expect(after.email_verified_at).not.toBeNull();
+	expect(
+		await admin.unsafe('SELECT id FROM auth_passkeys WHERE user_id=$1', [unverified.id]),
+	).toHaveLength(0);
+
+	// Without MFA columns, a claim replaces the password, proofs and sessions only.
+	const plainClaim = await createUser({ email_verified_at: null });
+
+	expect(
+		(
+			await run((ports) =>
+				sessionServices.workflows.completeSsoLogin(
+					ports,
+					request(),
+					profile(plainClaim.email),
+					'oidc',
+				),
+			)
+		).status,
+	).toBe('signed-in');
+	expect((await userRow(plainClaim.id)).email_verified_at).not.toBeNull();
+
+	const enrolled = await createUser({ mfa: generateTotpSecret() });
+
+	const challenge = await run((ports) =>
+		flows.completeSsoLogin(ports, request(), profile(enrolled.email), 'oidc'),
+	);
+
+	expect(challenge.status).toBe('challenge');
+
+	// The address vanished between provisioning and its read: report it, never guess.
+	const vanishing = createAccountServices(options, browserConfig, {
+		...directory,
+		bindAccounts: (...args: Parameters<typeof directory.bindAccounts>) => {
+			const store = directory.bindAccounts(...args);
+
+			return Object.freeze({
+				...store,
+				directory: (ports: Parameters<typeof store.directory>[0]) => ({
+					...store.directory(ports),
+					findByEmail: async () => null,
+				}),
+			});
+		},
+	});
+
+	expect(
+		await run((ports) =>
+			vanishing.workflows.completeSsoLogin(
+				ports,
+				request(),
+				profile(`sso-${++sequence}@example.test`),
+				'oidc',
+			),
+		),
+	).toEqual({ status: 'unavailable' });
+});
+
+test('registration stays neutral and sends the verification link after commit', async () => {
+	expect(
+		await run((ports) =>
+			sessionServices.workflows.register(ports, { name: 'N', email: 'x@example.test', password }),
+		),
+	).toEqual({ status: 'disabled' });
+
+	const existing = await createUser();
+
+	mails.length = 0;
+	expect(
+		await run((ports) =>
+			flows.register(
+				ports,
+				{ name: 'Again', email: existing.email, password },
+				{ verificationLink: '/v' },
+			),
+		),
+	).toEqual({ status: 'accepted' });
+	expect(mails).toHaveLength(0);
+
+	const email = `register-${++sequence}@example.test`;
+
+	expect(
+		await run((ports) =>
+			flows.register(
+				ports,
+				{ name: 'New', email, password },
+				{ verificationLink: '/email/verify' },
+			),
+		),
+	).toEqual({ status: 'accepted' });
+	expect(mails.map(({ to, subject }) => ({ to, subject }))).toEqual([
+		{ to: email, subject: 'Verify your email' },
+	]);
+	const [row] = await admin.unsafe<{ id: number; tenant_id: number; password: string }[]>(
+		'SELECT id, tenant_id, password FROM users WHERE email_lookup=$1',
+		[lookup(email)],
+	);
+
+	expect(row?.tenant_id).toBe(1);
+	expect(row?.password).not.toBe(password);
+
+	const link = request(new URL(lastLink()).pathname + new URL(lastLink()).search);
+
+	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'verified' });
+	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'invalid' });
+	expect(await run((ports) => flows.verifyEmail(ports, request('/email/verify')))).toEqual({
+		status: 'invalid',
+	});
+
+	// A uniqueness failure is neutral only when the account reads back afterwards.
+	const racing = (misses: number) =>
+		createAccountServices(options, browserConfig, {
+			...directory,
+			bindAccounts: (...args: Parameters<typeof directory.bindAccounts>) => {
+				const store = directory.bindAccounts(...args);
+
+				let remaining = misses;
+
+				return Object.freeze({
+					...store,
+					directory: (ports: Parameters<typeof store.directory>[0]) => {
+						const accounts = store.directory(ports);
+
+						return {
+							...accounts,
+							findByEmail: async (address: string) =>
+								remaining-- > 0 ? null : accounts.findByEmail(address),
+						};
+					},
+				});
+			},
+		}).workflows;
+
+	mails.length = 0;
+	expect(
+		await run((ports) =>
+			racing(1).register(
+				ports,
+				{ name: 'Race', email: existing.email, password },
+				{ verificationLink: '/email/verify' },
+			),
+		),
+	).toEqual({ status: 'accepted' });
+	expect(mails).toHaveLength(0);
+	await expect(
+		run((ports) => racing(2).register(ports, { name: 'Race', email: existing.email, password })),
+	).rejects.toMatchObject({ code: 'DATABASE_UNIQUE_CONSTRAINT' });
+
+	const silent = `register-${++sequence}@example.test`;
+
+	await run((ports) => flows.register(ports, { name: 'Quiet', email: silent, password }));
+	expect(mails).toHaveLength(0);
+});
+
+test('password reset requests are neutral and a signed link sets one password', async () => {
+	const target = await createUser();
+
+	const inactive = await createUser({ is_active: false });
+
+	await admin.unsafe(
+		"INSERT INTO auth_passkeys (id, user_id, name, public_key, counter, device_type, backed_up) VALUES ('pk-reset', $1, 'Phone', 'key', 0, 'singleDevice', false)",
+		[target.id],
+	);
+	admission.refuse = true;
+	expect(
+		(
+			await run((ports) =>
+				flows.requestPasswordReset(ports, request(), target.email, { link: '/r' }),
+			)
+		).status,
+	).toBe('refused');
+	expect(
+		(
+			await run((ports) =>
+				flows.resetPassword(ports, request(), { email: target.email, password: 'long-enough' }),
+			)
+		).status,
+	).toBe('refused');
+	admission.refuse = false;
+	mails.length = 0;
+	for (const email of ['nobody@example.test', inactive.email, target.email]) {
+		expect(
+			await run((ports) =>
+				flows.requestPasswordReset(ports, request(), email, { link: '/reset-password' }),
+			),
+		).toEqual({ status: 'accepted' });
+	}
+
+	await Promise.all(dispatched.splice(0));
+	expect(mails.map(({ to }) => to)).toEqual([target.email]);
+	const link = new URL(lastLink());
+
+	const signed = request(link.pathname + link.search);
+
+	for (const input of [
+		{ email: null, password: 'Replacement!Password123' },
+		{ email: target.email, password: 'short' },
+		{ email: target.email, password: 42 },
+	]) {
+		expect(await run((ports) => flows.resetPassword(ports, signed, input))).toEqual({
+			status: 'invalid',
+		});
+	}
+
+	const before = await userRow(target.id);
+
+	expect(
+		await run((ports) =>
+			flows.resetPassword(ports, signed, {
+				email: target.email,
+				password: 'Replacement!Password123',
+			}),
+		),
+	).toEqual({ status: 'reset' });
+	expect(Number((await userRow(target.id)).auth_version)).toBe(Number(before.auth_version) + 1);
+	expect(
+		await admin.unsafe('SELECT id FROM auth_passkeys WHERE user_id=$1', [target.id]),
+	).toHaveLength(0);
+	expect(
+		await run((ports) =>
+			flows.resetPassword(ports, signed, {
+				email: target.email,
+				password: 'Replacement!Password123',
+			}),
+		),
+	).toEqual({ status: 'invalid' });
+	expect(
+		await run((ports) =>
+			flows.resetPassword(ports, request(`/reset-password?token=forged&email=${target.email}`), {
+				email: target.email,
+				password: 'Replacement!Password123',
+			}),
+		),
+	).toEqual({ status: 'invalid' });
+});
+
+test('verification resend and MFA enrollment act for the signed-in account only', async () => {
+	const unverified = await createUser({ email_verified_at: null });
+
+	const principal = { id: unverified.id, authVersion: 0 };
+
+	admission.refuse = true;
+	expect(
+		(await run((ports) => flows.sendVerification(ports, request(), principal, { link: '/v' })))
+			.status,
+	).toBe('refused');
+	admission.refuse = false;
+	mails.length = 0;
+	expect(
+		await run((ports) => flows.sendVerification(ports, request(), principal, { link: '/v' })),
+	).toEqual({ status: 'accepted' });
+	expect(mails).toHaveLength(1);
+
+	const proposal = await run((ports) => flows.beginMfaEnrollment(ports, principal));
+
+	expect(proposal.otpauth).toContain(encodeURIComponent(unverified.email));
+	expect((await run((ports) => flows.beginMfaEnrollment(ports, null))).otpauth).toContain('user');
+
+	admission.refuse = true;
+	expect(
+		(
+			await run((ports) =>
+				flows.enrollMfa(ports, request(), principal, { secret: proposal.secret, code: '1' }),
+			)
+		).status,
+	).toBe('refused');
+	admission.refuse = false;
+	expect(
+		await run((ports) =>
+			flows.enrollMfa(ports, request(), principal, { secret: ' ', code: '123456' }),
+		),
+	).toEqual({ status: 'invalid-code', otpauth: expect.any(String) });
+
+	// Without the session guard, the password and a bearer token prove the request.
+	for (const proof of [
+		{ principal, password },
+		{ principal: { ...principal, tokenId: 1 }, password: 'wrong' },
+	]) {
+		expect(
+			await run((ports) =>
+				tokenServices.workflows.enrollMfa(ports, request(), proof.principal, {
+					secret: proposal.secret,
+					code: generateTotp(proposal.secret),
+					password: proof.password,
+				}),
+			),
+		).toEqual({ status: 'unconfirmed' });
+	}
+
+	await expect(
+		run((ports) =>
+			flows.enrollMfa(
+				ports,
+				request(),
+				{ ...principal, authVersion: 5 },
+				{ secret: proposal.secret, code: generateTotp(proposal.secret) },
+			),
+		),
+	).rejects.toThrow('MFA configuration changed');
+
+	// A concurrent change between the read and the guarded write is a conflict too.
+	await admin.unsafe(
+		'CREATE FUNCTION skip_mfa_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
+	);
+	await admin.unsafe(
+		`CREATE TRIGGER skip_mfa_write BEFORE UPDATE OF mfa_secret ON users FOR EACH ROW WHEN (OLD.id=${unverified.id}) EXECUTE FUNCTION skip_mfa_write()`,
+	);
+	try {
+		await expect(
+			run((ports) =>
+				flows.enrollMfa(ports, request(), principal, {
+					secret: proposal.secret,
+					code: generateTotp(proposal.secret),
+				}),
+			),
+		).rejects.toThrow('MFA configuration changed');
+	} finally {
+		await admin.unsafe('DROP TRIGGER skip_mfa_write ON users');
+		await admin.unsafe('DROP FUNCTION skip_mfa_write()');
+	}
+
+	const bearer = await run((ports) =>
+		tokenServices.workflows.enrollMfa(
+			ports,
+			request(),
+			{ ...principal, tokenId: 1 },
+			{
+				secret: proposal.secret,
+				code: generateTotp(proposal.secret),
+				password,
+			},
+		),
+	);
+
+	if (bearer.status !== 'enrolled') {
+		throw new Error('Expected enrollment');
+	}
+
+	expect(bearer.recoveryCodes).toHaveLength(generateRecoveryCodes().length);
+	const row = await userRow(unverified.id);
+
+	expect(row.mfa_enabled).toBe(true);
+	expect(row.mfa_recovery_codes).toContain(hashRecoveryCode(bearer.recoveryCodes[0] ?? '', secret));
+	expect(Number(row.auth_version)).toBe(1);
+});
+
+test('password confirmation and credential management prove the current password', async () => {
+	const account = await createUser();
+
+	const principal = { id: account.id, authVersion: 0 };
+
+	expect(
+		await run((ports) =>
+			flows.confirmPassword(ports, request(), { ...principal, authVersion: 9 }, password),
+		),
+	).toEqual({ status: 'changed' });
+	admission.refuse = true;
+	expect(
+		(await run((ports) => flows.confirmPassword(ports, request(), principal, password))).status,
+	).toBe('refused');
+	expect(
+		(await run((ports) => flows.manageCredentials(ports, request(), principal, { password })))
+			.status,
+	).toBe('refused');
+	admission.refuse = false;
+	expect(await run((ports) => flows.confirmPassword(ports, request(), principal, 'wrong'))).toEqual(
+		{ status: 'incorrect' },
+	);
+
+	// The confirmation cookie binds to the browser session that presented the request.
+	const browser = await run((ports) =>
+		flows.signIn(ports, request(), { email: account.email, password }),
+	);
+
+	const sessionCookie = browser.status === 'signed-in' ? cookieOf(browser.setCookie) : '';
+
+	const confirmed = await run((ports) =>
+		flows.confirmPassword(
+			ports,
+			request('/', { headers: { cookie: sessionCookie } }),
+			principal,
+			password,
+		),
+	);
+
+	expect(confirmed.status === 'confirmed' && confirmed.setCookie).toContain('=');
+
+	const login = await run((ports) =>
+		flows.signIn(ports, request(), { email: account.email, password }),
+	);
+
+	const issued = await run((ports) =>
+		flows.issueToken(ports, request(), {
+			email: account.email,
+			password,
+			tokenName: 'cli',
+			abilities: [],
+		}),
+	);
+
+	expect(login.status).toBe('signed-in');
+	expect(issued.status).toBe('issued');
+	expect(
+		await run((ports) =>
+			flows.manageCredentials(ports, request(), principal, { password: 'wrong' }),
+		),
+	).toEqual({ status: 'unconfirmed' });
+
+	const listed = await run((ports) =>
+		flows.manageCredentials(ports, request(), principal, { password }),
+	);
+
+	if (listed.status !== 'managed') {
+		throw new Error('Expected credentials');
+	}
+
+	expect(listed.devices?.[0]?.device).toStartWith('device:');
+	expect(listed.tokens?.[0]?.token).toStartWith('token:');
+	const device = String(listed.devices?.[0]?.device).slice('device:'.length);
+
+	const tokenId = Number(String(listed.tokens?.[0]?.token).slice('token:'.length));
+
+	const revoked = await run((ports) =>
+		flows.manageCredentials(ports, request(), principal, { password, device, tokenId }),
+	);
+
+	expect(revoked).toMatchObject({ status: 'managed', tokens: [] });
+	expect(revoked.status === 'managed' && revoked.devices).toHaveLength(
+		(listed.devices?.length ?? 0) - 1,
+	);
+
+	// Without the session guard only tokens are listed; without tokens only devices.
+	expect(
+		await run((ports) =>
+			tokenServices.workflows.manageCredentials(ports, request(), principal, { password }),
+		),
+	).toEqual({ status: 'managed', devices: undefined, tokens: [] });
+	expect(
+		await run((ports) =>
+			sessionServices.workflows.manageCredentials(ports, request(), principal, { password }),
+		),
+	).toMatchObject({ status: 'managed', devices: expect.any(Array) });
+});
+
+test('credential building blocks refuse what their composition did not select', async () => {
+	const account = await createUser();
+
+	const record = await run((ports) =>
+		services.accounts.directory(ports).findByIdOrThrow(account.id),
+	);
+
+	await expect(
+		run((ports) =>
+			sessionServices.workflows.createApiToken(ports, record, { name: 'x', abilities: [] }),
+		),
+	).rejects.toThrow('API tokens require the token guard');
+	await expect(
+		run((ports) => tokenServices.workflows.startSession(ports, request(), record)),
+	).rejects.toThrow('Session workflows require the session guard.');
+	await expect(
+		run((ports) => tokenServices.workflows.hasPendingMfa(ports, request())),
+	).rejects.toThrow('The MFA challenge requires MFA and the session guard.');
+	expect(await run((ports) => tokenServices.workflows.tokenGrants(ports, record))).toEqual([
+		'read',
+	]);
+	expect(flows.checkSecondFactor(record, undefined)).toMatchObject({ ok: true });
+	await run((ports) => flows.persistSecondFactor(ports, record, {}));
+	await run(async (ports) => flows.recordSuccess(ports, 'login', 'passkey'));
+	expect(events.at(-1)).toMatchObject({ event: 'auth.login', outcome: 'success' });
+	expect(Object.isFrozen(flows)).toBe(true);
+});
+
+test('password logins admit the credential before any account lookup', async () => {
+	const member = await createUser();
+
+	const order: string[] = [];
+
+	const admit = options.credentialAdmission;
+
+	if (!admit) {
+		throw new Error('The fixture options admit credentials');
+	}
+
+	const observed = createAccountServices(
+		{
+			...options,
+			credentialAdmission: async (request, account, reservation) => {
+				order.push(`admission:${account}`);
+
+				return admit(request, account, reservation);
+			},
+		},
+		browserConfig,
+		{
+			...directory,
+			bindAccounts: (...args: Parameters<typeof directory.bindAccounts>) => {
+				const store = directory.bindAccounts(...args);
+
+				return Object.freeze({
+					...store,
+					directory: (ports: Parameters<typeof store.directory>[0]) => {
+						const accounts = store.directory(ports);
+
+						return {
+							...accounts,
+							findByEmail: async (address: string) => {
+								order.push('lookup');
+
+								return accounts.findByEmail(address);
+							},
+						};
+					},
+				});
+			},
+		},
+	).workflows;
+
+	const credentials = { email: member.email, password };
+
+	const logins: ((ports: AccountRequestPorts) => Promise<{ readonly status: string }>)[] = [
+		(ports: AccountRequestPorts) => observed.signIn(ports, request(), credentials),
+		(ports: AccountRequestPorts) =>
+			observed.issueToken(ports, request(), { ...credentials, tokenName: 'api', abilities: [] }),
+		(ports: AccountRequestPorts) => observed.signInBrowser(ports, request(), credentials),
+	];
+
+	for (const login of logins) {
+		order.length = 0;
+		admission.refuse = true;
+		expect((await run(login)).status).toBe('refused');
+		admission.refuse = false;
+		expect(order).toEqual([`admission:${member.email}`]);
+
+		order.length = 0;
+		await run(login);
+		expect(order.slice(0, 2)).toEqual([`admission:${member.email}`, 'lookup']);
+	}
+});
+
+test('proofs written by the previous generated account module still complete', async () => {
+	// Mint each proof exactly as the generated http/auth/account.ts of the previous release did:
+	// a one-time token row, a signed absolute link and the pending MFA cookie.
+	const legacyLink = async (
+		user: { id: number; email: string },
+		path: string,
+		purpose: string,
+		extra: Record<string, string>,
+	) => {
+		const message = await prepareAccountMail(
+			undefined,
+			{ to: user.email, subject: 'Legacy', path, purpose, userId: user.id, extra },
+			{
+				issue: () => generateOneTimeToken(secret),
+				store: async (_ports, token) => {
+					await admin.unsafe('DELETE FROM auth_one_time_tokens WHERE user_id=$1 AND purpose=$2', [
+						token.userId,
+						token.purpose,
+					]);
+					await admin.unsafe(
+						'INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
+						[token.purpose, token.userId, token.hash, token.expiresAt],
+					);
+				},
+				sign: (signed, ttl, parameters) =>
+					absoluteTemporarySignedUrl(signed, ttl, parameters, 'http://app.test', secret),
+			},
+		);
+
+		const link = new URL(message.body.trim().split('\n').at(-1) ?? '');
+
+		return request(link.pathname + link.search, { method: 'POST' });
+	};
+
+	const target = await createUser();
+
+	const reset = await legacyLink(target, '/reset-password', AUTH_ONE_TIME_PURPOSES.passwordReset, {
+		email: target.email,
+	});
+
+	expect(
+		await run((ports) =>
+			flows.resetPassword(ports, reset, {
+				email: new URL(reset.url).searchParams.get('email'),
+				password: 'Legacy!Replacement123',
+			}),
+		),
+	).toEqual({ status: 'reset' });
+
+	const unverified = await createUser({ email_verified_at: null });
+
+	const verify = await legacyLink(unverified, '/email/verify', AUTH_ONE_TIME_PURPOSES.emailVerify, {
+		id: String(unverified.id),
+		address: hashOneTimeToken(unverified.email, secret),
+	});
+
+	expect(await run((ports) => flows.verifyEmail(ports, verify))).toEqual({ status: 'verified' });
+	expect((await userRow(unverified.id)).email_verified_at).not.toBeNull();
+
+	const mfa = generateTotpSecret();
+
+	const enrolled = await createUser({ mfa });
+
+	const pending = cookieOf(
+		createPendingMfaCookie(enrolled.id, Number((await userRow(enrolled.id)).auth_version), {
+			...pendingMfaCookieOptionsFromEnvironment(options.environment, secret),
+			production: false,
+		}),
+	);
+
+	const challenge = request('/login/mfa', { method: 'POST', headers: { cookie: pending } });
+
+	expect(await run((ports) => flows.hasPendingMfa(ports, challenge))).toBe(true);
+	expect(
+		(await run((ports) => flows.completeMfaChallenge(ports, challenge, generateTotp(mfa)))).status,
+	).toBe('signed-in');
+});

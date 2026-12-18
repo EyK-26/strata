@@ -20,7 +20,6 @@ import {
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import {
 	renderAuthConfig,
-	renderAuthModule,
 	renderAuthProvider,
 } from '../../../packages/strata-starter/src/renderAuth.ts';
 import {
@@ -31,6 +30,7 @@ import {
 	renderEnvExample,
 	renderPackageJson,
 } from '../../../packages/strata-starter/src/renderEnv.ts';
+import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
 import {
 	renderAuthCredentialIndexesMigration,
 	renderStarterSchemaMigration,
@@ -93,7 +93,8 @@ describe('starter feature compilation', () => {
 		});
 		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:users' });
 		expect(plan.conflicts).toEqual([]);
-		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
+		// Pending MFA proofs are package-provided; the starter no longer emits a module for them.
+		expect(plan.artifacts).not.toContain('src/bootstrap/pendingMfa.ts');
 		input.extras.mfa = false;
 		input.docker.services.postgres = false;
 		expect(plan.layers.extras.mfa).toBe(true);
@@ -148,7 +149,8 @@ describe('starter feature compilation', () => {
 			htmlAuth: false,
 			serverViews: false,
 		});
-		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
+		// Pending MFA proofs are package-provided; the starter no longer emits a module for them.
+		expect(plan.artifacts).not.toContain('src/bootstrap/pendingMfa.ts');
 		expect(plan.artifacts).not.toContain('src/http/controllers/AuthWebController.ts');
 		for (const extra of ['oauthGithub', 'oidc', 'saml'] as const) {
 			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
@@ -261,7 +263,7 @@ describe('compiled decision consumption', () => {
 
 			const migration = renderStarterSchemaMigration(plan);
 
-			const auth = renderAuthModule(plan);
+			const auth = Object.values(renderHttpFiles(plan)).join('\n');
 
 			const provider = renderAuthProvider(plan);
 

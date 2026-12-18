@@ -3,77 +3,145 @@
 		"name": "api-cookie-bare",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"],
 		"hashes": {
-			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
-			"module": "b5653c58677ee03ba0dcc3ed10fd2f5d019320bdf38db4112780cbfbf59d86fa",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "08a5fa5635c6278007aa5a1968d6b42dd6e17186242d63c39a73aa6569bbb2a9",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "cec00c2f1f3cbd8e5b9ca4a37122c3b0a1571b037716396c79dcb7b935120432",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "6b82159800ac8d491deca27d951278d8a2a1f7efaa64d9a7fe133a685a40ce3f",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 2,
+			"identity:true": 7,
+			"kernel.route(": 8,
+			"signed:true": 1,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "api-cookie-all",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
-			"module": "e096c5a52efb950900409a54ab1356a025a4e4c6645c154d67ee391f06105156",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "bcfcaea56c6d73a6696d9ba05166abad192b7a4282ebac07a7b5bf23486ca0ad",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "1f15485445562845c98e85d2b1998081effcdd7f0b43a59d2439bb1f8d63c421",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "8d18beb64a31f8791a5a22d5131e73168ae183ed7426ba0023bd3aef1f46ae1e",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 3,
+			"auth:\"verified\"": 3,
+			"identity:true": 12,
+			"kernel.route(": 13,
+			"passwordConfirm:true": 1,
+			"signed:true": 2,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "api-cookie-mfa",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"],
 		"hashes": {
-			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
-			"module": "51603afa24247961025e4129e965d563932a087d1d746c45e9ca0eb2715c1831",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "bcfcaea56c6d73a6696d9ba05166abad192b7a4282ebac07a7b5bf23486ca0ad",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "8014bdb4e88ffb937dafc328b777e8e2bb4dc68ae64529431c90256b5840011e",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "3a3303b2c302d170f33465e617bdd5a3e04c3ae1052105fc02fc8b93950524d8",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 2,
+			"auth:\"verified\"": 3,
+			"identity:true": 10,
+			"kernel.route(": 11,
+			"passwordConfirm:true": 1,
+			"signed:true": 1,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "api-cookie-verification",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"],
 		"hashes": {
-			"directory": "a2d6fcba8f213909fd52e08eb43a2659d71501574d8adc42f265f1cd0f9cb2df",
-			"module": "6eea7fe2dc7154ccc9e6dcf62b0a19f2c667023006ce668426331d4b4afcb2e3",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "08a5fa5635c6278007aa5a1968d6b42dd6e17186242d63c39a73aa6569bbb2a9",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "68e2666d0a4b9fba319b4d5d3ac8439b8b88c837c54ee3a7c6c59d20bc51937e",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "a6a9d6f52b2657ff6172998152bb8b33b66fa8f56194b3420ebcbf51d02f7cca",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 3,
+			"identity:true": 9,
+			"kernel.route(": 10,
+			"signed:true": 2,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "api-token-bare",
 		"args": ["--frontend=api", "--auth=token", "--tenancy=none"],
 		"hashes": {
-			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
-			"module": "e571484973312c8f7f4ceac4acdaa2cdaabcf1954cfb268cd6eab9f34e0ffe89",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "d79b63eeab394c4848d82e2fe15ed3b7abe385a4cc48a1b6ebbf23c7fa1a9c52",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "9786fe3f0f425e0a10b6e2c83cbd4e0eb9e36864e33085e9429e43619a2d1479",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "8c1238859158d93f621c7e886f3cae72a81020a8f343cca8f18b36fc49ba130c",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 3,
+			"identity:true": 6,
+			"kernel.route(": 9,
+			"signed:true": 1,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "api-token-all",
 		"args": ["--frontend=api", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
-			"module": "395cd8ea54f078c84b438e464cf745d39bca2e7f5b2760c3a5dae8028cb744a3",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "604495de031371b30c2811077f7d0bb3da3c997c57f8c9880a75b537c9daad56",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "c1f7ac79cb790bde691a19f5cf5f50103df567531d5b3145e49eaf2604111349",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "1a4a85fc8e43ff85e8281d2ad4582f4de7977c3a22855128260440fdef789ecb",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 4,
+			"auth:\"verified\"": 2,
+			"identity:true": 10,
+			"kernel.route(": 13,
+			"signed:true": 2,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "api-cookie-token-bare",
 		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"],
 		"hashes": {
-			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
-			"module": "f67c2ff87ad3fd004abe3de3c1564c59ba97315322bed745ec188cd6d9a3a194",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "925764f36dc3081e5517210be036353ec0ddc2239286af4b28ea64e1ecfbc55c",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "d79b63eeab394c4848d82e2fe15ed3b7abe385a4cc48a1b6ebbf23c7fa1a9c52",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "814caf812447517efd248172e3d3dd7d79037968e61040e9fa67759aec41dea3",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "008fbc3d4909da9f278b770c668931b98a9c76ef45f4a67254e29699fc13fe16",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 3,
+			"identity:true": 8,
+			"kernel.route(": 10,
+			"signed:true": 1,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
@@ -86,22 +154,44 @@
 			"--email-verification"
 		],
 		"hashes": {
-			"directory": "0ad3f2dd6a4250b886d66464adfe79a98807a8bf231b1a3f7c20b546ae36034d",
-			"module": "e74919e7e8fba25bb998f3b6f99680c0f763980c74d204e423ba52a382c83ca1",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "ffef3b6c9c20abf243c59ba5db9112a4c60d58af1b85a49e781c944067294b63",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "604495de031371b30c2811077f7d0bb3da3c997c57f8c9880a75b537c9daad56",
+			"provider": "67303298d7e1ae03380a2b760011cc90830a5ea5e34c496ea7a58094c3e4f7ed",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "d35b8f1ddece3b9f5a2b117b6c6614f2dad163d391ff739998c65a1234301430",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "9b64bcecb179a79cfe1436833afa8129e74222bdcf6a2723a4aa8a2c2cb2bde2",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 4,
+			"auth:\"verified\"": 3,
+			"identity:true": 13,
+			"kernel.route(": 15,
+			"passwordConfirm:true": 1,
+			"signed:true": 2,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "react-cookie-bare",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls"],
 		"hashes": {
-			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
-			"module": "8ac6035182028c356d144cce2f84216f9cf1de7b45c85a35e91c0a0fdc6f0fb5",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "d48b49d4495463a554bc9c025923f03277917eb1e2b219864ecda63cee0ba090",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "7e5e19932f97dab527123dfc0618595432ee664f5343528ae653892fbcd1f1e2",
+			"webController": "2b515bc5a462c3875948c1877a163df9b768e9923f7c74b052aa4323fae1223d",
+			"apiRoutes": "6b82159800ac8d491deca27d951278d8a2a1f7efaa64d9a7fe133a685a40ce3f",
+			"webRoutes": "f40fcac1d545d90bb05be33b80bc7c1174cb6d3a55a87f67dcb4c42c00f8b17e"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 3,
+			"auth:\"required\"": 3,
+			"identity:true": 12,
+			"kernel.route(": 18,
+			"signed:true": 3,
+			"surface:\"web\"": 10,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
@@ -115,66 +205,135 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
-			"module": "6d6b9fa13008c35bd5dbdb43c2bb9f5a40424a1bd1c81bdacbb9f179eeb15d20",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "0bea23a161ed8838efb62bfecbc4560800d1c69c64ff3c6ea3b125c0d15b2a7f",
+			"provider": "b38591a36e97b76a28f93c35fd8a4b66de74ae19b5e8dc6aa581d3f2e79621cb",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "0262136a3ee0adddbea7a2da74659dcb652fe03a2d0572d78acf86884dd96117",
+			"webController": "b09399e9b2efc46ff1efcde9e38e6bc684fd710155b00f3c289f4d3e8e9247e1",
+			"apiRoutes": "3e6dc2f200e7cab83b50b72362bc12ddf85dc60b8eb20e8d0d6a2a6cbd9053e2",
+			"webRoutes": "cdabda34723482943537338862d3a846a779f63a0b5fb6bc8d06cfc1e30d60f9"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 4,
+			"auth:\"required\"": 5,
+			"auth:\"verified\"": 7,
+			"identity:true": 26,
+			"kernel.route(": 35,
+			"passwordConfirm:true": 2,
+			"signed:true": 4,
+			"surface:\"web\"": 18,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
 		"name": "react-cookie-mfa",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--mfa"],
 		"hashes": {
-			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
-			"module": "ccbce5e43f4707aafab9d9b408d946f5d84eb7c6de6e6bc1310358ef284663ed",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "0bea23a161ed8838efb62bfecbc4560800d1c69c64ff3c6ea3b125c0d15b2a7f",
+			"provider": "b38591a36e97b76a28f93c35fd8a4b66de74ae19b5e8dc6aa581d3f2e79621cb",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "019dc2409f6f717b60bafb46360995733cc8d63323cfa138b3997948be9b04d5",
+			"webController": "53dba2cefd3d950ee87cf631b1e7b17246d6938499567a7f396b5c83b925e9d1",
+			"apiRoutes": "3a3303b2c302d170f33465e617bdd5a3e04c3ae1052105fc02fc8b93950524d8",
+			"webRoutes": "54bb9d9c175617a61e246a76125bb3dfabff24de0183d1eed175a40d96efa47d"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 4,
+			"auth:\"required\"": 3,
+			"auth:\"verified\"": 7,
+			"identity:true": 20,
+			"kernel.route(": 27,
+			"passwordConfirm:true": 2,
+			"signed:true": 3,
+			"surface:\"web\"": 16,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
 		"name": "react-cookie-verification",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--email-verification"],
 		"hashes": {
-			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
-			"module": "932d1ff1ccf8a7655cd94de9dfbebf42b5dada1dd94785fbf264faee30937557",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "d48b49d4495463a554bc9c025923f03277917eb1e2b219864ecda63cee0ba090",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "9845f1a038c183ad0f92a232f2bdba2018c938e63386c1b91ef00bf80e994d39",
+			"webController": "263e70bdd1bc50f84d5950031a43ba0dc96f3fff26284e954809a74559e2c542",
+			"apiRoutes": "a6a9d6f52b2657ff6172998152bb8b33b66fa8f56194b3420ebcbf51d02f7cca",
+			"webRoutes": "879689f48802089c6d0d1292728a6d826a2ceb0f2e0f081fae99d02fe2d3db9f"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 3,
+			"auth:\"required\"": 5,
+			"identity:true": 16,
+			"kernel.route(": 22,
+			"signed:true": 4,
+			"surface:\"web\"": 12,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
 		"name": "react-cookie-github",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oauth-github"],
 		"hashes": {
-			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
-			"module": "fb9727bb37ccb08243387ddedba766085663db709359edd8bc6191a1fb3369db",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "d48b49d4495463a554bc9c025923f03277917eb1e2b219864ecda63cee0ba090",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "3270de3055042cf71bfd042f5d6e5676e83abf560e3b49892693c05cc84aadd2",
+			"webController": "2b515bc5a462c3875948c1877a163df9b768e9923f7c74b052aa4323fae1223d",
+			"apiRoutes": "2689aa40a3e897a2fcfdf00d46d61db5821cf2c062ed3564b4c32e1b6eb126ab",
+			"webRoutes": "f40fcac1d545d90bb05be33b80bc7c1174cb6d3a55a87f67dcb4c42c00f8b17e"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 3,
+			"auth:\"required\"": 3,
+			"identity:true": 13,
+			"kernel.route(": 20,
+			"signed:true": 3,
+			"surface:\"web\"": 10,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
 		"name": "react-cookie-oidc",
 		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oidc"],
 		"hashes": {
-			"directory": "425e5cf40adced23d380ffd96f6434213b185c3155ef3235eec1c8a118139fd8",
-			"module": "3f1478ef59adb5424327677cc58b0d35cc206cb140cd472c25325b2039a2e120",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "d48b49d4495463a554bc9c025923f03277917eb1e2b219864ecda63cee0ba090",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "3f055b35de271a45a1d74b5f3018f7c69edf5845e8cb839394ec5ef7e3f19e54",
+			"webController": "2b515bc5a462c3875948c1877a163df9b768e9923f7c74b052aa4323fae1223d",
+			"apiRoutes": "05059d46492dcc78d135476599da07257f916c5d9d03461d2eb55ce61b31f382",
+			"webRoutes": "f40fcac1d545d90bb05be33b80bc7c1174cb6d3a55a87f67dcb4c42c00f8b17e"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 3,
+			"auth:\"required\"": 3,
+			"identity:true": 13,
+			"kernel.route(": 20,
+			"signed:true": 3,
+			"surface:\"web\"": 10,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
 		"name": "react-token-bare",
 		"args": ["--frontend=react", "--auth=token", "--tenancy=rls"],
 		"hashes": {
-			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
-			"module": "b76d8d6bc33538ea320d7cf5c8396999409030646508b33779273f64eab73ec5",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "0fdd1fb3891702b5bc3284754e2aa95402bb13efac169bfda6a387e431831108",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "9786fe3f0f425e0a10b6e2c83cbd4e0eb9e36864e33085e9429e43619a2d1479",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "8c1238859158d93f621c7e886f3cae72a81020a8f343cca8f18b36fc49ba130c",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 3,
+			"identity:true": 6,
+			"kernel.route(": 10,
+			"signed:true": 1,
+			"surface:\"web\"": 1,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
@@ -189,22 +348,44 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
-			"module": "573b72fc57965780e51ac90885d72ff0b0ce07c135b04f4894c914708c3b43a4",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "f3ff472018844af04121094e88bc387f0da919c71b57a4b00c1a3b2036f16077",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "c1f7ac79cb790bde691a19f5cf5f50103df567531d5b3145e49eaf2604111349",
+			"webController": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+			"apiRoutes": "1a4a85fc8e43ff85e8281d2ad4582f4de7977c3a22855128260440fdef789ecb",
+			"webRoutes": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+		},
+		"boundaries": {
+			"auth:\"required\"": 4,
+			"auth:\"verified\"": 2,
+			"identity:true": 10,
+			"kernel.route(": 14,
+			"signed:true": 2,
+			"surface:\"web\"": 1,
+			"throttle:\"register\"": 1
 		}
 	},
 	{
 		"name": "react-cookie-token-bare",
 		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=rls"],
 		"hashes": {
-			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
-			"module": "e13c3afa4ef7442f38e7ccb8dfa760cd66f47a725d0d830b293f8becf323a2d6",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "10da0a340d6225d8fad13379264acb3187b02199c09d35c9a2a7e9a3424701df",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "0fdd1fb3891702b5bc3284754e2aa95402bb13efac169bfda6a387e431831108",
+			"provider": "1b56c7740ca8ba6547c813fc2d3ad0f41296eefa71f99242bccae7777069071c",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "e4f5b2f7770c92943a8a7318ee939d198c5decf4ee25dc40b982ef63ec9b8f2a",
+			"webController": "2b515bc5a462c3875948c1877a163df9b768e9923f7c74b052aa4323fae1223d",
+			"apiRoutes": "008fbc3d4909da9f278b770c668931b98a9c76ef45f4a67254e29699fc13fe16",
+			"webRoutes": "f40fcac1d545d90bb05be33b80bc7c1174cb6d3a55a87f67dcb4c42c00f8b17e"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 3,
+			"auth:\"required\"": 4,
+			"identity:true": 13,
+			"kernel.route(": 20,
+			"signed:true": 3,
+			"surface:\"web\"": 10,
+			"throttle:\"register\"": 2
 		}
 	},
 	{
@@ -219,11 +400,24 @@
 			"--oidc"
 		],
 		"hashes": {
-			"directory": "73c4ad9b04eba6a102063708afe020005adc88c69477b1fba7e3da03711974ed",
-			"module": "8226d01cbf12c074a440643be5963e30e1fab2b45952ded043b33577661dee71",
-			"pendingMfa": "62350f2bbe2adbd062ba01bf248fd7d7f481036e4375cf68eff8bbde31d171e7",
-			"provider": "0ae31e8b9db978b58427be9a788f6f5342b6df0ce4b1bc3362b2164894514655",
-			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d"
+			"directory": "f3ff472018844af04121094e88bc387f0da919c71b57a4b00c1a3b2036f16077",
+			"provider": "b38591a36e97b76a28f93c35fd8a4b66de74ae19b5e8dc6aa581d3f2e79621cb",
+			"site": "8dc3d9cc9e39ad8a358d44565401cfe43c9fdc7e1fca004472a2e6560565248d",
+			"apiController": "fc7762af4c559c2ea246e1305662392269ed712d84959627fd4fe021b5cdfada",
+			"webController": "b09399e9b2efc46ff1efcde9e38e6bc684fd710155b00f3c289f4d3e8e9247e1",
+			"apiRoutes": "5f944b43397c4a45a1d0741969ee9dbc8f330148b9a905a5f44fb864afb4c8ab",
+			"webRoutes": "cdabda34723482943537338862d3a846a779f63a0b5fb6bc8d06cfc1e30d60f9"
+		},
+		"boundaries": {
+			"auth:\"guest\"": 4,
+			"auth:\"required\"": 6,
+			"auth:\"verified\"": 7,
+			"identity:true": 27,
+			"kernel.route(": 37,
+			"passwordConfirm:true": 2,
+			"signed:true": 4,
+			"surface:\"web\"": 18,
+			"throttle:\"register\"": 2
 		}
 	}
 ]

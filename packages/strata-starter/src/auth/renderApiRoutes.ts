@@ -2,6 +2,50 @@ import { type ControllerActions, renderAction } from '../controllerActions.ts';
 
 import type { AuthRenderingContext } from './renderingContext.ts';
 
+/** Module-level response mappers the API controller shares between its actions. */
+export function renderApiResponseMappers({
+	plan,
+	cookie,
+	github,
+	oidc,
+	saml,
+}: Pick<AuthRenderingContext, 'plan' | 'cookie' | 'github' | 'oidc' | 'saml'>): string {
+	const login = cookie || plan.decisions.token;
+
+	const sso = saml || github || oidc;
+
+	return `${
+		login
+			? `
+function loginDenied(error: PasswordLoginDenial["error"]): Response {
+  if (error === "invalid_credentials") {
+    return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
+  }
+
+  return privateJsonResponse({ error }, { status: error === "mfa_required" ? 401 : 422 });
+}
+`
+			: ''
+	}${
+		sso
+			? `
+function ssoLoginResponse(outcome: SsoLoginOutcome, label: string): Response {
+  switch (outcome.status) {
+    case "not-provisioned":
+      return privateJsonResponse({ error: \`\${label} user is not provisioned.\` }, { status: 403 });
+    case "unavailable":
+      return privateJsonResponse({ error: \`Could not complete \${label} login.\` }, { status: 500 });
+    case "denied":
+      return privateJsonResponse({ error: "Account unavailable." }, { status: 403 });
+    default:
+      return outcome.response;
+  }
+}
+`
+			: ''
+	}`;
+}
+
 export function renderApiAuthRoutes(
 	{
 		plan,
@@ -29,93 +73,14 @@ export function renderApiAuthRoutes(
 	>,
 	actions?: ControllerActions,
 ) {
-	const tokenLogin = plan.decisions.token
-		? `
-        "${plan.decisions.tokenLoginPath}": {
-          POST: kernel.route(${renderAction(
-						actions,
-						'loginWithToken',
-						`async (request, _ports) => {
-            const { email, password, mfa_code, tokenName, abilities } = await parseJsonBody(request, parseTokenCredentials);
-
-            const { refused, refund } = await reserveCredential(authServices, request, email);
-
-            if (refused) {
-              recordAuthRefusal(authServices, refused, "password");
-
-              return refused;
-            }
-
-            return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
-            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
-
-            if (!mfaResult.ok) {
-              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
-
-              if (mfaResult.error === "invalid_credentials") {
-                return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
-              }
-
-              if (mfaResult.error === "mfa_required") {
-                await deferAuthEffect(_ports, refund);
-              }
-
-              return privateJsonResponse({ error: mfaResult.error }, { status: mfaResult.error === "mfa_required" ? 401 : 422 });
-            }
-
-            const record = mfaResult.user;
-
-            const user = { id: record.id, role: record.role };
-
-${
-	plan.decisions.tenantTable
-		? `            const grants = await authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record);
-
-            if (!grants) {
-              authServices.events.record("login", "denied", "password");
-
-              return privateJsonResponse({ error: "Active workspace membership required." }, { status: 403 });
-            }
-
-`
-		: ''
-}            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
-
-            const expiryDays = authServices.config.tokenExpiryDays;
-
-            if (expiryDays === null) {
-              throw new Error("Missing API token expiry policy.");
-            }
-
-            const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
-
-            await runAuthWrite(_ports, user.id, async (_ports) => {
-              await _ports.database.model(ApiToken).create({
-                user_id: user.id,${plan.decisions.tenantTable ? '\n                tenant_id: _ports.established.tenant.id,' : ''}
-                name: tokenName,
-                token_hash: hashApiToken(plain, authServices.config.tokenPepper),
-                abilities: JSON.stringify(grantTokenAbilities(abilities, ${plan.decisions.tenantTable ? 'grants' : 'authServices.roleAbilities(user.role)'})),
-                expires_at: authTimestamp(_ports, expiresAt),
-              });
-            });
-            const payload = privateJsonResponse({ token: plain, expires_at: expiresAt.toISOString() });
-
-            await deferAuthEffect(_ports, refund);
-            recordAuthSuccess(_ports, authServices, "login", "password");
-
-            return payload;
-            });
-          }`,
-					)}, { identity: true }),
-        },
-        "/api/v1/auth/me": {
-          GET: kernel.route(${renderAction(
-						actions,
-						'showTokenUser',
-						`async (request, _ports) => {
+	const showUser = (name: string) =>
+		renderAction(
+			actions,
+			name,
+			`async (request, _ports) => {
             const user = await _ports.auth.requireUser(request);
 
-            const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
+            const record = await authServices.accounts.directory(_ports).findByIdOrThrow(Number(user.id));
 
             return privateJsonResponse({
               id: record.id,
@@ -124,9 +89,41 @@ ${
               role: user.role,
             });
           }`,
-					)}, { auth: "required", identity: true }),
+		);
+
+	const tokenLogin = plan.decisions.token
+		? `
+        "${plan.decisions.tokenLoginPath}": {
+          POST: kernel.route(${renderAction(
+						actions,
+						'loginWithToken',
+						`async (request, _ports) => {
+            const credentials = await parseJsonBody(request, parseTokenCredentials);
+
+            const outcome = await authServices.workflows.issueToken(_ports, request, credentials);
+
+            if (outcome.status === "refused") {
+              return outcome.response;
+            }
+
+            if (outcome.status === "denied") {
+              return loginDenied(outcome.error);
+            }
+
+            if (outcome.status === "membership-required") {
+              return privateJsonResponse({ error: "Active workspace membership required." }, { status: 403 });
+            }
+
+            return privateJsonResponse({ token: outcome.token, expires_at: outcome.expiresAt.toISOString() });
+          }`,
+					)}, { identity: true }),
+        },
+        "/api/v1/auth/me": {
+          GET: kernel.route(${showUser('showTokenUser')}, { auth: "required", identity: true }),
         },`
 		: '';
+
+	const verificationLink = htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email';
 
 	const jsonRegister = `
         "/api/v1/auth/register": {
@@ -140,24 +137,8 @@ ${
 
             const { name, email, password } = await parseJsonBody(request, parseRegisterCredentials);
 
-            const existing = await authServices.directory(_ports).findByEmail?.(email);
-
-            const hashed = await hashPassword(password);
-
-            if (existing) {
-              return privateJsonResponse({ ok: true }, { status: 201 });
-            }
-
-            ${verify ? 'const verificationMail = ' : ''}await createRegistration(_ports, authServices, { name, email, password: hashed }${verify ? (htmlAuth ? ', "/email/verify"' : ', "/api/v1/auth/verify-email"') : ''});
-
-            ${
-							verify
-								? `// SMTP follows the outermost commit, including request RLS.
-            if (verificationMail) {
-              await deferAuthEffect(_ports, () => authServices.mail.send(verificationMail));
-            }`
-								: ''
-						}
+            // The response is the same whether or not the email was taken.
+            await authServices.workflows.register(_ports, { name, email, password }${verify ? `, { verificationLink: "${verificationLink}" }` : ''});
 
             return privateJsonResponse({ ok: true }, { status: 201 });
           }`,
@@ -184,30 +165,20 @@ ${
 						`async (request, _ports) => {
             const { user, credentialSource } = await _ports.auth.resolveWithSource(request);
 
-            if (credentialSource === "bearer" && user?.tokenId !== undefined) {
-              const tokenId = user.tokenId;
-
-              const userId = Number(user.id);
-
-              await runAuthWrite(_ports, userId, async (_ports) => {
-                await _ports.database.model(ApiToken).repository().deleteWhere({ where: { id: tokenId, user_id: userId } });
-              });
+            if (credentialSource === "bearer") {
+              await authServices.workflows.revokeBearerToken(_ports, user);
             }
 
             const payload = privateJsonResponse({ ok: true });
-
-            ${
-							cookie
-								? `if (credentialSource === "session") {
-              const sessionAuth = authServices.session(_ports);
-
-              const { setCookie } = await sessionAuth.signOut(request);
-
-              payload.headers.append("set-cookie", setCookie);
+${
+	cookie
+		? `
+            if (credentialSource === "session") {
+              payload.headers.append("set-cookie", await authServices.workflows.signOut(_ports, request));
             }
-            `
-								: ''
-						}
+`
+		: ''
+}
             return payload;
           }`,
 					)}, { identity: ${cookie} }),
@@ -222,13 +193,9 @@ ${
 						`async (request, _ports) => {
             const email = await parseJsonBody(request, parseForgotPasswordEmail);
 
-            const refused = await requestPasswordReset(_ports, authServices, request, email, "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}");
+            const outcome = await authServices.workflows.requestPasswordReset(_ports, request, email, { link: "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}" });
 
-            if (refused) {
-              return refused;
-            }
-
-            return privateJsonResponse({ ok: true });
+            return outcome.status === "refused" ? outcome.response : privateJsonResponse({ ok: true });
           }`,
 					)}, { identity: true }),
         },
@@ -241,13 +208,13 @@ ${
 
             const password = typeof body === "object" && body !== null && "password" in body ? body.password : undefined;
 
-            const refused = await authServices.credentialAdmission(request, new URL(request.url).searchParams.get("email"), undefined, "recovery-complete");
+            const outcome = await authServices.workflows.resetPassword(_ports, request, { email: new URL(request.url).searchParams.get("email"), password });
 
-            if (refused) {
-              return refused;
+            if (outcome.status === "refused") {
+              return outcome.response;
             }
 
-            if (!(await completeSignedPasswordReset(_ports, authServices, request, password))) {
+            if (outcome.status === "invalid") {
               return privateJsonResponse({ error: "Invalid or expired reset link." }, { status: 403 });
             }
 
@@ -263,7 +230,9 @@ ${
 						actions,
 						'verifyEmail',
 						`async (request, _ports) => {
-            if (!(await completeSignedEmailVerification(_ports, authServices, request))) {
+            const outcome = await authServices.workflows.verifyEmail(_ports, request);
+
+            if (outcome.status === "invalid") {
               return privateJsonResponse({ error: "Invalid or expired verification link." }, { status: 403 });
             }
 
@@ -273,33 +242,27 @@ ${
         },`
 		: '';
 
-	const jsonAccountManagement =
-		jsonCookieAccounts || (plan.decisions.token && (mfa || verify))
-			? `
-        ${
-					verify
-						? `"/api/v1/auth/verification-notification": {
+	const sendVerification = verify
+		? `
+        "/api/v1/auth/verification-notification": {
           POST: kernel.route(${renderAction(
 						actions,
 						'sendVerification',
 						`async (request, _ports) => {
-            const refused = await issueSignedAuthMail(_ports, authServices, request, await _ports.auth.requireUser(request), "${htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'}");
+            const user = await _ports.auth.requireUser(request);
 
-            if (refused) {
-              return refused;
-            }
+            const outcome = await authServices.workflows.sendVerification(_ports, request, user, { link: "${verificationLink}" });
 
-            return privateJsonResponse({ ok: true });
+            return outcome.status === "refused" ? outcome.response : privateJsonResponse({ ok: true });
           }`,
 					)}, { auth: "required", identity: true }),
         },`
-						: ''
-				}
-        ${
-					mfa
-						? `${
-								cookie
-									? `"/api/v1/auth/confirm-password": {
+		: '';
+
+	const confirmPassword =
+		mfa && cookie
+			? `
+        "/api/v1/auth/confirm-password": {
           POST: kernel.route(${renderAction(
 						actions,
 						'confirmPassword',
@@ -308,46 +271,37 @@ ${
 
             const { password } = await parseJsonBody(request, (payload) => validateObject(payload, { password: [required(), stringRule()] }));
 
-            return runWithLockedAccount(_ports, authServices, Number(user.id), async (record, _ports) => {
-              if (!record?.is_active || record.auth_version !== user.authVersion) {
+            const outcome = await authServices.workflows.confirmPassword(_ports, request, user, String(password));
+
+            switch (outcome.status) {
+              case "refused":
+                return outcome.response;
+              case "changed":
                 throw new ConflictError("Account changed. Sign in again.");
-              }
-
-              const { refused, refund } = await reserveCredential(authServices, request, record.email);
-
-              if (refused) {
-                return refused;
-              }
-
-              if (!record.password || !(await verifyPassword(String(password), record.password))) {
+              case "incorrect":
                 return privateJsonResponse({ error: "That password is not correct." }, { status: 422 });
-              }
+            }
 
-              await deferAuthEffect(_ports, refund);
+            const response = privateJsonResponse({ ok: true });
 
-              const response = privateJsonResponse({ ok: true });
+            response.headers.append("set-cookie", outcome.setCookie);
 
-              response.headers.append("set-cookie", createPasswordConfirmCookie(Number(user.id), record.auth_version, authServices.config.passwordConfirmation, request));
-
-              return response;
-            });
+            return response;
           }`,
 					)}, { auth: "verified", identity: true }),
-        },
-`
-									: ''
-							}        "/api/v1/auth/mfa": {
+        },`
+			: '';
+
+	const mfaRoutes = mfa
+		? `
+        "/api/v1/auth/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
 						`async (request, _ports) => {
             const user = await _ports.auth.requireUser(request);
 
-            const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
-
-            const secret = generateTotpSecret();
-
-            return privateJsonResponse({ secret, otpauth: buildOtpauthUrl({ secret, account: record.email ?? "user", issuer: authServices.config.appName }) });
+            return privateJsonResponse(await authServices.workflows.beginMfaEnrollment(_ports, user));
           }`,
 					)}, { auth: "verified", identity: true }),
           POST: kernel.route(${renderAction(
@@ -358,40 +312,26 @@ ${
 
             const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], code: [required(), stringRule()]${cookie ? '' : ', password: [required(), stringRule()]'} }));
 
-            const secret = String(fields.secret).trim();
+            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret: String(fields.secret), code: String(fields.code)${cookie ? '' : ', password: String(fields.password)'} });
 
-            const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
-
-            const { refused, refund } = await reserveCredential(authServices, request, record.email);
-
-            if (refused) {
-              return refused;
+            switch (outcome.status) {
+              case "refused":
+                return outcome.response;
+              case "unconfirmed":
+                return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+              case "invalid-code":
+                return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
             }
 
-${
-	cookie
-		? ''
-		: `            if (user.tokenId === undefined || !record.password || !(await verifyPassword(fields.password, record.password))) {
-              return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
-            }
-
-`
-}            const step = isValidTotpEnrollmentSecret(secret) ? findTotpStep(secret, String(fields.code).trim()) : null;
-
-            if (step === null) {
-              return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
-            }
-
-            const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step);
-
-            await deferAuthEffect(_ports, refund);
-
-            return privateJsonResponse({ recoveryCodes });
+            return privateJsonResponse({ recoveryCodes: outcome.recoveryCodes });
           }`,
 					)}, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true }),
         },`
-						: ''
-				}`
+		: '';
+
+	const jsonAccountManagement =
+		jsonCookieAccounts || (plan.decisions.token && (mfa || verify))
+			? `${sendVerification}${confirmPassword}${mfaRoutes}`
 			: '';
 
 	const credentials = `
@@ -408,61 +348,17 @@ ${
 
             const command = await parseJsonBody(request, parseCredentialManagement);
 
-            const userId = Number(user.id);
+            const outcome = await authServices.workflows.manageCredentials(_ports, request, user, command);
 
-            const { email } = await authServices.directory(_ports).findByIdOrThrow(userId);
-
-            const { refused, refund } = await reserveCredential(authServices, request, email ?? null);
-
-            if (refused) {
-              return refused;
+            if (outcome.status === "refused") {
+              return outcome.response;
             }
 
-            return runWithLoginUser(_ports, authServices, email ?? "", command.password, async (account, ports, verified) => {
-              if (!account?.is_active || account.id !== userId || account.auth_version !== user.authVersion || !verified(account.password)) {
-                return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
-              }
+            if (outcome.status === "unconfirmed") {
+              return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+            }
 
-              await deferAuthEffect(ports, refund);
-${
-	cookie
-		? `
-              const store = authServices.session(ports).store;
-
-              if (command.device) {
-                await store.revokeDevice(userId, command.device);
-              }
-
-              const devices = await store.devices(userId, request);
-`
-		: ''
-}
-${
-	plan.decisions.token
-		? `
-              const tokens = ports.database.model(ApiToken);
-
-              const scope = { user_id: userId${plan.decisions.tenantTable ? ', tenant_id: ports.established.tenant.id' : ''} };
-
-              if (command.tokenId) {
-                await tokens.repository().deleteWhere({ where: { ...scope, id: command.tokenId } });
-              }
-
-              const personalTokens = await tokens.where(scope).get();
-`
-		: ''
-}
-              return privateJsonResponse({${cookie ? '\n                devices: devices.map(item => ({ ...item, device: "device:" + item.device })),' : ''}${
-								plan.decisions.token
-									? `
-                tokens: personalTokens.map(item => ({
-                  token: "token:" + item.get("id"), name: item.get("name"),
-                  lastUsedAt: item.get("last_used_at"), expiresAt: item.get("expires_at"),
-                })),`
-									: ''
-							}
-              });
-            });
+            return privateJsonResponse({ devices: outcome.devices, tokens: outcome.tokens });
           }`,
 					)}, { auth: "required", identity: true }),
         },`;
@@ -485,93 +381,48 @@ ${
 						actions,
 						'loginWithCookie',
 						`async (request, _ports) => {
-            const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
+            const credentials = await parseJsonBody(request, parseLoginCredentials);
 
-            const { refused, refund } = await reserveCredential(authServices, request, email);
+            const outcome = await authServices.workflows.signIn(_ports, request, credentials);
 
-            if (refused) {
-              recordAuthRefusal(authServices, refused, "password");
-
-              return refused;
+            if (outcome.status === "refused") {
+              return outcome.response;
             }
 
-            return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
-            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
-
-            if (!mfaResult.ok) {
-              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
-
-              if (mfaResult.error === "invalid_credentials") {
-                return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
-              }
-
-              if (mfaResult.error === "mfa_required") {
-                await deferAuthEffect(_ports, refund);
-              }
-
-              return privateJsonResponse({ error: mfaResult.error }, { status: mfaResult.error === "mfa_required" ? 401 : 422 });
+            if (outcome.status === "denied") {
+              return loginDenied(outcome.error);
             }
-
-            const record = mfaResult.user;
-
-            const sessionAuth = authServices.session(_ports);
-
-            const { setCookie } = await sessionAuth.signIn(sessionUser(record), { request });
 
             const payload = privateJsonResponse({ ok: true });
 
-            payload.headers.append("set-cookie", setCookie);
-
-            await deferAuthEffect(_ports, refund);
-            recordAuthSuccess(_ports, authServices, "login", "password");
+            payload.headers.append("set-cookie", outcome.setCookie);
 
             return payload;
-            });
           }`,
 					)}, { identity: true }),
         },`
 		: '';
 
-	const sessionOnly = cookie && !bearerApi;
-
-	const sessionAccount = sessionOnly
-		? `
+	const sessionAccount =
+		cookie && !bearerApi
+			? `
         "/api/v1/auth/me": {
-          GET: kernel.route(${renderAction(
-						actions,
-						'showCookieUser',
-						`async (request, _ports) => {
-            const user = await _ports.auth.requireUser(request);
-
-            const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
-
-            return privateJsonResponse({
-              id: record.id,
-              name: record.name ?? record.email,
-              email: record.email,
-              role: user.role,
-            });
-          }`,
-					)}, { auth: "required", identity: true }),
+          GET: kernel.route(${showUser('showCookieUser')}, { auth: "required", identity: true }),
         },
         "/api/v1/auth/logout": {
           POST: kernel.route(${renderAction(
 						actions,
 						'logoutCookie',
 						`async (request, _ports) => {
-            const sessionAuth = authServices.session(_ports);
-
-            const { setCookie } = await sessionAuth.signOut(request);
-
             const payload = privateJsonResponse({ ok: true });
 
-            payload.headers.append("set-cookie", setCookie);
+            payload.headers.append("set-cookie", await authServices.workflows.signOut(_ports, request));
 
             return payload;
           }`,
 					)}, { identity: true }),
         },`
-		: '';
+			: '';
 
 	const samlRoutes = saml
 		? `
@@ -627,7 +478,7 @@ ${
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML", request);
+            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "saml"), "SAML");
 
             login.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
@@ -637,15 +488,9 @@ ${
         },`
 		: '';
 
-	const githubRoutes =
-		htmlAuth && github
-			? `
-        "/auth/github": {
-          GET: kernel.route(${renderAction(
-						actions,
-						'startGitHub',
-						`async (_request, _ports) => {
-            if (!authServices.config.oauthEnabled) {
+	const githubProvider = `new GitHubOAuthProvider({ clientId, clientSecret, redirectUri, production: authServices.config.github.production, userAgent: authServices.config.github.userAgent })`;
+
+	const githubCredentials = `if (!authServices.config.oauthEnabled) {
               return new Response("Not found", { status: 404 });
             }
 
@@ -655,13 +500,23 @@ ${
 
             if (!clientId || !clientSecret) {
               return new Response("Not found", { status: 404 });
-            }
+            }`;
+
+	const githubRoutes =
+		htmlAuth && github
+			? `
+        "/auth/github": {
+          GET: kernel.route(${renderAction(
+						actions,
+						'startGitHub',
+						`async (_request, _ports) => {
+            ${githubCredentials}
 
             const redirectUri = authServices.config.github.redirectUri;
 
             const issued = createOAuthState(authServices.config.oauth);
 
-            const { url, codeVerifier } = new GitHubOAuthProvider({ clientId, clientSecret, redirectUri, production: authServices.config.github.production, userAgent: authServices.config.github.userAgent }).createAuthorization(issued.state);
+            const { url, codeVerifier } = ${githubProvider}.createAuthorization(issued.state);
 
             return new Response(null, {
               status: 302,
@@ -675,17 +530,7 @@ ${
 						actions,
 						'completeGitHub',
 						`async (request, _ports) => {
-            if (!authServices.config.oauthEnabled) {
-              return new Response("Not found", { status: 404 });
-            }
-
-            const clientId = authServices.config.github.clientId;
-
-            const clientSecret = authServices.config.github.clientSecret;
-
-            if (!clientId || !clientSecret) {
-              return new Response("Not found", { status: 404 });
-            }
+            ${githubCredentials}
 
             const url = new URL(request.url);
 
@@ -705,7 +550,7 @@ ${
 
             const redirectUri = authServices.config.github.redirectUri;
 
-            const profile = await new GitHubOAuthProvider({ clientId, clientSecret, redirectUri, production: authServices.config.github.production, userAgent: authServices.config.github.userAgent })
+            const profile = await ${githubProvider}
               .exchangeCode(code, redirectUri, pkce)
               .catch(() => null);
 
@@ -717,7 +562,7 @@ ${
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "GitHub", request);
+            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "github"), "GitHub");
 
             login.headers.append("set-cookie", clearOAuthPkceCookie(authServices.config.oauth));
 
@@ -806,7 +651,7 @@ ${
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "OIDC", request);
+            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "oidc"), "OIDC");
 
             login.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
 
@@ -816,22 +661,18 @@ ${
         },`
 			: '';
 
-	const apiRoutes = `
-${
-	actions
-		? `export function authApiRoutes(context: ModuleRouteContext): AppRouteMap {
-      const { kernel, dependencies } = context;
+	const routes = `
+export function authApiRoutes(context: ModuleRouteContext): AppRouteMap {
+  const { kernel, dependencies } = context;
 
-      const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);
+  const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);
 
-      const controller = new AuthController(authServices);`
-		: `    routes({ kernel, dependencies }) {
-      const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);`
-}
+  const controller = new AuthController(authServices);
 
-      return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
-      };
-    }${actions ? '' : ','}`;
+  return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+  };
+}`;
 
-	return actions ? apiRoutes.replace(/^ {4}/gm, '') : apiRoutes;
+	// Inline handlers (characterization tests) keep the route map's original indentation.
+	return actions ? routes.replace(/^ {4}/gm, '') : routes;
 }

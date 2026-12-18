@@ -1,238 +1,69 @@
-import { renderAuthImports } from './renderImports.ts';
-import type { AuthRenderingContext } from './renderingContext.ts';
+/** Modules of every binding an auth controller can use; each controller imports what it uses. */
+const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly string[]])[] = [
+	[
+		'@getstrata/bootstrap/auth/accountWorkflows',
+		[
+			'parseLoginCredentials',
+			'parseCredentialManagement',
+			'parseTokenCredentials',
+			'parseRegisterCredentials',
+			'parseForgotPasswordEmail',
+		],
+	],
+	['@getstrata/bootstrap/auth/accounts', ['type PasswordLoginDenial', 'type SsoLoginOutcome']],
+	['../../bootstrap/auth.ts', ['type StarterAuthServices']],
+	['@getstrata/bootstrap/web/forms', ['parseFormBody']],
+	['@getstrata/core/auth/oauth/providers', ['GitHubOAuthProvider']],
+	['@getstrata/core/errors/http', ['ConflictError', 'UnauthorizedError']],
+	['@getstrata/core/validation/rules', ['required', 'stringRule', 'validateObject']],
+	['@getstrata/core/http/validation', ['parseJsonBody']],
+	['@getstrata/core/http/flashSession', ['flashResponse']],
+	['@getstrata/core/http/safeInternalPath', ['sanitizeInternalPath']],
+	[
+		'@getstrata/core/security/oauthState',
+		[
+			'createSamlStateCookie',
+			'verifySamlState',
+			'clearSamlStateCookie',
+			'createOAuthState',
+			'verifySignedOAuthStateValue',
+			'clearOAuthPkceCookie',
+			'readOAuthPkceCookie',
+			'sealOAuthPkceCookie',
+			'clearOidcPkceCookie',
+			'readOidcPkceCookie',
+			'sealOidcPkceCookie',
+		],
+	],
+	['@getstrata/core/http/response', ['privateJsonResponse']],
+	['@getstrata/core/http/csrfToken', ['resolveCsrfTokenForRequest']],
+	['@getstrata/core/http/signedUrl', ['assertValidSignature']],
+	['@getstrata/bootstrap/persistenceContracts', ['type BusinessRouteHandler']],
+	['@getstrata/core/view', ['type NamespacedViewRenderer']],
+];
 
-/** Dependencies belong to the emitted module, not to the old aggregate auth module. */
-export function renderAuthHttpImports(
-	context: AuthRenderingContext,
-	target: 'account' | 'api' | 'web',
-): string {
-	const { plan, cookie, mfa, verify, github, oidc, saml } = context;
+/** The import declarations of a controller: one line per module, bindings in catalogue order. */
+export function renderAuthHttpImports(source: string): string {
+	// Words inside string literals (messages, route options) are not bindings.
+	const code = source.replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
 
-	const names = new Set<string>(['StarterAuthServices']);
-
-	const add = (...values: string[]) => {
-		for (const value of values) {
-			names.add(value);
-		}
-	};
-
-	if (target === 'account') {
-		add(
-			'prepareAccountMail',
-			'deliverPasswordResetMail',
-			'requestAccountMail',
-			'recordAuthEventAfterCommit',
-			'registerAccount',
-			'completeAccountToken',
-			'authenticatePasswordAccount',
-			'withLoginAccount',
-			'BusinessRequestPorts',
-			'AccountPersistence',
-			'SelectedSession',
-			'isUniqueConstraintError',
-			'hashPassword',
-			'AUTH_ONE_TIME_PURPOSES',
-			'consumeOneTimeToken',
-			'generateOneTimeToken',
-			'hashOneTimeToken',
-			'revokeStoredUserSessions',
-			'persistConsumedRecoveryHash',
-			'persistAcceptedTotpStep',
-			'absoluteTemporarySignedUrl',
-			'withAuthIdentifier',
-			'StarterAuthUserRecord',
-			'User',
-			'AuthOneTimeToken',
+	const lines = AUTH_IMPORT_CATALOGUE.flatMap(([module, names]) => {
+		const used = names.filter((name) =>
+			new RegExp(`\\b${name.replace(/^type /, '')}\\b`).test(code),
 		);
 
-		if (saml || github || oidc) {
-			add('randomBytes', 'privateJsonResponse');
+		if (!used.length) {
+			return [];
 		}
 
-		if (context.htmlAuth) {
-			add('readIntendedUrl', 'clearIntendedUrlCookie');
-		}
+		const typeOnly = used.every((name) => name.startsWith('type '));
 
-		if (mfa) {
-			add('ConflictError', 'generateRecoveryCodes', 'hashRecoveryCode');
-		}
-	} else {
-		if (target === 'web' || cookie) {
-			add('parseLoginCredentials');
-		}
-
-		add('parseRegisterCredentials', 'parseForgotPasswordEmail', 'hashPassword');
-
-		if (target === 'web') {
-			add('parseFormBody', 'flashResponse', 'UnauthorizedError');
-
-			if (mfa) {
-				add(
-					'verifyPassword',
-					'completePasswordLogin',
-					'createPasswordConfirmCookie',
-					'sanitizeInternalPath',
-					'buildOtpauthUrl',
-					'generateTotpSecret',
-					'findTotpStep',
-					'isValidTotpEnrollmentSecret',
-				);
-			}
-
-			if (verify) {
-				add('assertValidSignature');
-			}
-		} else {
-			add(
-				'parseJsonBody',
-				'privateJsonResponse',
-				'resolveCsrfTokenForRequest',
-				'parseCredentialManagement',
-			);
-
-			if (plan.decisions.token) {
-				add('randomBytes', 'hashApiToken', 'ApiToken');
-				add('parseTokenCredentials', 'grantTokenAbilities');
-			}
-
-			if (saml) {
-				add('createSamlStateCookie', 'verifySamlState', 'clearSamlStateCookie');
-			}
-
-			if (github) {
-				add(
-					'GitHubOAuthProvider',
-					'createOAuthState',
-					'verifySignedOAuthStateValue',
-					'clearOAuthPkceCookie',
-					'readOAuthPkceCookie',
-					'sealOAuthPkceCookie',
-				);
-			}
-
-			if (oidc) {
-				add(
-					'createOAuthState',
-					'verifySignedOAuthStateValue',
-					'clearOidcPkceCookie',
-					'readOidcPkceCookie',
-					'sealOidcPkceCookie',
-				);
-			}
-
-			if (cookie && mfa) {
-				add('ConflictError');
-			}
-
-			if (mfa) {
-				if (cookie) {
-					add('createPasswordConfirmCookie');
-				}
-
-				add(
-					'verifyPassword',
-					'required',
-					'stringRule',
-					'validateObject',
-					'buildOtpauthUrl',
-					'generateTotpSecret',
-					'findTotpStep',
-					'isValidTotpEnrollmentSecret',
-				);
-			}
-		}
-	}
-
-	const imports = selectAuthImports(renderAuthImports(context), names);
-
-	if (target !== 'account') {
-		imports.push(
-			'import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";',
-		);
-
-		if (target === 'web') {
-			imports.push('import type { NamespacedViewRenderer } from "@getstrata/core/view";');
-		}
-
-		const helpers = [
-			'recordAuthRefusal',
-			'reserveCredential',
-			'deferAuthEffect',
-			'authenticatePasswordUser',
-			'recordAuthSuccess',
-			'runWithLoginUser',
+		return [
+			typeOnly
+				? `import type { ${used.map((name) => name.replace(/^type /, '')).join(', ')} } from "${module}";`
+				: `import { ${used.join(', ')} } from "${module}";`,
 		];
-
-		if (verify) {
-			helpers.push('issueSignedAuthMail');
-		}
-
-		helpers.push('createRegistration', 'completeSignedPasswordReset', 'requestPasswordReset');
-
-		if (target === 'web') {
-			helpers.push('redirectTo', 'signInBrowser');
-
-			if (mfa) {
-				helpers.push('runWithLockedAccount', 'persistAuthRecovery', 'persistAuthTotp', 'enrollMfa');
-			}
-
-			if (verify) {
-				helpers.push('completeSignedEmailVerification');
-			}
-		} else {
-			if (plan.decisions.token) {
-				helpers.push('authTimestamp', 'runAuthWrite');
-			}
-
-			if (cookie) {
-				helpers.push('sessionUser');
-			}
-
-			if (saml || github || oidc) {
-				helpers.push('completeBrowserSsoLogin');
-			}
-
-			if (verify) {
-				helpers.push('completeSignedEmailVerification');
-			}
-
-			if (cookie && mfa) {
-				helpers.push('runWithLockedAccount');
-			}
-
-			if (mfa) {
-				helpers.push('enrollMfa');
-			}
-		}
-
-		imports.push(`import { ${helpers.join(', ')} } from "../auth/account.ts";`);
-	}
-
-	return `${imports.join('\n')}\n`;
-}
-
-export function selectAuthImports(
-	declarations: readonly string[],
-	names: ReadonlySet<string>,
-): string[] {
-	// The catalogue contains named imports only. Select declared dependencies while
-	// retaining aliases and type-only imports; never inspect or rewrite handler code.
-	return declarations.flatMap((line) => {
-		const match = /^(import (?:type )?\{ )(.+)( \} from .+;)$/.exec(line);
-
-		if (!match) {
-			throw new Error(`Unsupported auth import declaration: ${line}`);
-		}
-
-		const bindings = (match[2] ?? '').split(', ').filter((binding) =>
-			names.has(
-				binding
-					.split(' as ')
-					.at(-1)
-					?.replace(/^type /, '') ?? '',
-			),
-		);
-
-		return bindings.length ? [`${match[1]}${bindings.join(', ')}${match[3]}`] : [];
 	});
+
+	return `${lines.join('\n')}\n`;
 }

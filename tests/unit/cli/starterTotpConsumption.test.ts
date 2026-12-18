@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { renderAuthProvider } from '../../../packages/strata-starter/src/renderAuth.ts';
+import {
+	renderAuthDirectory,
+	renderAuthProvider,
+} from '../../../packages/strata-starter/src/renderAuth.ts';
 import { renderAuthHttp } from '../../../packages/strata-starter/src/renderAuthFlows.ts';
 import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
 import {
@@ -38,22 +41,20 @@ for (const tenancy of ['none', 'rls']) {
 			expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
 			expect(renderAuthProvider(plan)).not.toContain('createPersistentAuthManager');
 
-			const account = http.files['http/auth/account.ts'];
+			// The workflows consume TOTP steps; the directory selects the step column.
+			expect(renderAuthDirectory(plan).includes('  mfa: true,')).toBe(enabled);
 
-			expect(account).toContain('(account, step) => persistAuthTotp(');
-			expect(account).toContain(
-				'persistAcceptedTotpStep(ports.database, userId, currentSecret, consumedStep)',
-			);
+			for (const controller of ['AuthController', 'AuthWebController']) {
+				const source = http.files[`http/controllers/${controller}.ts`] ?? '';
+
+				expect(source.includes('authServices.workflows.enrollMfa(')).toBe(enabled);
+				expect(source).not.toMatch(/findTotpStep|persistAcceptedTotpStep|mfa_last_totp_step/);
+			}
 
 			if (enabled) {
-				expect(account).toContain('mfa_last_totp_step: String(step)');
 				expect(model.split('static $hidden = ')[1]).toContain('mfa_last_totp_step');
-				for (const controller of ['AuthController', 'AuthWebController']) {
-					expect(http.files[`http/controllers/${controller}.ts`]).toContain('findTotpStep(');
-				}
-
 				expect(http.files['http/controllers/AuthWebController.ts']).toContain(
-					'await persistAuthTotp(_ports, pending.userId, record.mfa_secret, mfaResult.consumedTotpStep)',
+					'authServices.workflows.completeMfaChallenge(',
 				);
 			}
 		});

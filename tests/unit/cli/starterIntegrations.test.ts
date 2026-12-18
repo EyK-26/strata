@@ -94,7 +94,9 @@ describe('create-strata integration extras', () => {
 		expect(auth).toContain('"/auth/github"');
 		expect(auth).toContain('"/auth/github/callback"');
 		expect(auth).toContain('GitHubOAuthProvider');
-		expect(auth).toContain('completeBrowserSsoLogin');
+		expect(auth).toContain(
+			'authServices.workflows.completeSsoLogin(_ports, request, profile, "github")',
+		);
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('/auth/github');
@@ -173,7 +175,10 @@ describe('create-strata integration extras', () => {
 		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
 
 		expect(config).toContain('"frontend": "react"');
-		expect(auth).toContain('profile.email.trim().toLowerCase()');
+		// The workflow normalizes the provider's address (tests/integration/accountFlows).
+		expect(auth).toContain(
+			'authServices.workflows.completeSsoLogin(_ports, request, profile, "oidc")',
+		);
 	});
 
 	test('token API drops --oidc', () => {
@@ -348,7 +353,6 @@ test('packaged webhook options retain production private-network restriction and
 
 async function readAuthSources(app: string): Promise<string> {
 	const paths = [
-		'src/http/auth/account.ts',
 		'src/http/controllers/AuthController.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',

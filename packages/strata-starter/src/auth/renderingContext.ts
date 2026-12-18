@@ -1,24 +1,8 @@
 import type { StarterFeaturePlan } from '../featurePlan.ts';
 
-// The compiler owns capability policy; this context adds only rendered SQL fragments.
+// The compiler owns capability policy; the renderers read its decisions through this view.
 export function createAuthRenderingContext(plan: StarterFeaturePlan) {
 	const { cookie, htmlAuth, github, oidc, saml, mfa, bearerApi } = plan.decisions;
-
-	const jsonCookieAccounts = cookie;
-
-	const verify = plan.decisions.emailVerification;
-
-	const tenantInsert = plan.decisions.schemaTenants;
-
-	const tenantCreateField = tenantInsert
-		? `
-                tenant_id: establishedTenantId(ports),`
-		: '';
-
-	const samlTenantCreateField = tenantInsert
-		? `
-                  tenant_id: establishedTenantId(ports),`
-		: '';
 
 	return {
 		plan,
@@ -28,12 +12,9 @@ export function createAuthRenderingContext(plan: StarterFeaturePlan) {
 		oidc,
 		saml,
 		mfa,
-		verify,
+		verify: plan.decisions.emailVerification,
 		bearerApi,
-		jsonCookieAccounts,
-		tenantInsert,
-		tenantCreateField,
-		samlTenantCreateField,
+		jsonCookieAccounts: cookie,
 	};
 }
 

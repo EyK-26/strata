@@ -42,6 +42,7 @@ const options: AccountServicesOptions = {
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: () => ['read'],
 	mail,
+	dispatchPasswordReset: () => {},
 };
 
 const config = {
@@ -63,6 +64,7 @@ function fixture(rls = true, emailLookup = false) {
 	const accounts = defineAccountDirectory({
 		model: model as never,
 		tokenModel: tokenModel as never,
+		oneTimeTokenModel: class AuthOneTimeToken {} as never,
 		rls,
 		emailLookup,
 	});
@@ -154,9 +156,9 @@ function fixture(rls = true, emailLookup = false) {
 test('administrators require both assurance factors, and password checks cannot bypass enrollment', async () => {
 	const { ports, accounts, account, child, writes } = fixture(false);
 
-	const plaintext = accounts.bindEmails(createFieldEncryptionCodec({}));
+	const plaintext = accounts.bindAccounts(createFieldEncryptionCodec({}), secret);
 
-	const directory = plaintext.createAccountDirectory(ports);
+	const directory = plaintext.directory(ports);
 
 	account.password = await hashPassword('test-password');
 	for (const mfa of [false, true]) {
@@ -206,7 +208,7 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 
 	const { ports, accounts, account, scopes } = fixture(true, true);
 
-	const emails = accounts.bindEmails(codec);
+	const emails = accounts.bindAccounts(codec, secret);
 
 	const stored = emails.emailColumns(' P@Example.test ');
 
@@ -219,7 +221,7 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 	expect(emails.revealEmail(stored.email)).toBe('p@example.test');
 	Object.assign(account, stored);
 
-	const found = await emails.createAccountDirectory(ports).findByEmail(' P@EXAMPLE.test');
+	const found = await emails.directory(ports).findByEmail(' P@EXAMPLE.test');
 
 	expect(found?.email).toBe('p@example.test');
 	expect(scopes).toContainEqual({ kind: 'identifier', identifier: lookup });
@@ -229,8 +231,8 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 	// Bound without the keyring, the directory refuses ciphertext instead of returning it as an address.
 	await expect(
 		accounts
-			.bindEmails(createFieldEncryptionCodec({}))
-			.createAccountDirectory(ports)
+			.bindAccounts(createFieldEncryptionCodec({}), secret)
+			.directory(ports)
 			.findByIdOrThrow(7),
 	).rejects.toThrow('Encrypted fields require KMS_ENCRYPTION_KEYRING.');
 });
@@ -256,9 +258,7 @@ test('plaintext account emails are stored normalized, with or without a lookup c
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
 	const { ports, accounts, account, token, writes, scopes } = fixture();
 
-	const directory = accounts
-		.bindEmails(createFieldEncryptionCodec({}))
-		.createAccountDirectory(ports, secret);
+	const directory = accounts.bindAccounts(createFieldEncryptionCodec({}), secret).directory(ports);
 
 	expect(await directory.resolveUserFromToken('a.b.c')).toBeNull();
 	expect(scopes).toEqual([]);
@@ -313,11 +313,33 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 	);
 	const closed = createAccountServices(options, config, accounts);
 
-	expect('flash' in closed).toBe(false);
+	// Capabilities the guards did not select are absent, not members that throw when used.
+	for (const capability of ['flash', 'session', 'saml', 'oidc', 'workspace']) {
+		expect(capability in closed).toBe(false);
+	}
+
 	expect((await closed.credentialAdmission(request))?.status).toBe(503);
-	expect(() => closed.session(ports)).toThrow('SESSION_SECRET');
-	expect(() => closed.saml(ports)).toThrow('SAML');
-	expect(await closed.directory(ports).findByEmail('missing')).toBeNull();
+	expect(await closed.accounts.directory(ports).findByEmail('missing')).toBeNull();
+	// A selected cookie guard still requires its secret at composition.
+	expect(() =>
+		createAccountServices(
+			{ ...options, sessionSecret: ' ' },
+			{ ...config, cookie: true, guards: ['session', 'api'] },
+			accounts,
+		),
+	).toThrow('SESSION_SECRET');
+	// A selected SAML feature that FEATURE_SAML leaves off refuses to build a provider.
+	const saml = () => ({
+		idpIssuer: 'i',
+		idpCert: 'c',
+		idpSsoUrl: 'u',
+		spEntityId: 'a',
+		acsUrl: 'u',
+	});
+
+	expect(() => createAccountServices(options, { ...config, saml }, accounts).saml(ports)).toThrow(
+		'SAML is not configured.',
+	);
 	expect(() => createAccountServices(options, { ...config, token: false }, accounts)).toThrow(
 		'models',
 	);
@@ -461,7 +483,8 @@ test('a configured OIDC provider is built once per application and shared by eve
 		).toBeNull();
 	}
 
-	expect(createAccountServices(options, config, accounts).oidc).toBeNull();
+	// Without the OIDC feature the services carry no provider member at all.
+	expect('oidc' in createAccountServices(options, config, accounts)).toBe(false);
 });
 
 test('account mail goes through the application sender, never a driver built from the environment', async () => {
@@ -477,9 +500,79 @@ test('account mail goes through the application sender, never a driver built fro
 	await services.mail.send({ to: 'p@example.test', subject: 'Verify', body: 'link' });
 	expect(sent).toEqual([{ to: 'p@example.test', subject: 'Verify', body: 'link' }]);
 
+	// Password reset dispatch is required where the generated bootstrap used to check it.
+	for (const dispatch of [undefined, 'later']) {
+		expect(() =>
+			createAccountServices(
+				{ ...options, dispatchPasswordReset: dispatch as never },
+				config,
+				accounts,
+			),
+		).toThrow('Account services require password reset dispatch.');
+	}
+
 	for (const missing of [undefined, null, {}, { send: 'not a function' }]) {
 		expect(() =>
 			createAccountServices({ ...options, mail: missing as never }, config, accounts),
 		).toThrow('application mail sender');
 	}
+});
+
+test('an account directory requires its one-time token model at definition', () => {
+	// A directory from before the account workflows (no one-time token model) fails at boot.
+	for (const oneTimeTokenModel of [undefined, null, {}]) {
+		expect(() =>
+			defineAccountDirectory({
+				model: class User {} as never,
+				tokenModel: class ApiToken {} as never,
+				oneTimeTokenModel: oneTimeTokenModel as never,
+				rls: false,
+			}),
+		).toThrow('defineAccountDirectory requires oneTimeTokenModel.');
+	}
+});
+
+test('the account store requires the token pepper for every directory it builds', () => {
+	const { accounts } = fixture(false);
+
+	const codec = createFieldEncryptionCodec({});
+
+	// Each input class the former `tokenPepper ?? ''` default accepted is now refused at composition.
+	for (const pepper of [undefined, null, '', '   ', 42]) {
+		expect(() => accounts.bindAccounts(codec, pepper as never)).toThrow('TOKEN_HASH_PEPPER');
+	}
+
+	expect(typeof accounts.bindAccounts(codec, secret).directory).toBe('function');
+});
+
+test('selected guards shape the account services type: present members need no assertion', () => {
+	const { accounts } = fixture(false);
+
+	const browser = createAccountServices(
+		options,
+		{
+			...config,
+			cookie: true,
+			serverViews: true,
+			guards: ['session', 'api'],
+			workspaceGrants: { owner: [], admin: [], member: [] },
+		},
+		accounts,
+	);
+
+	// Compile-time contract: these members are typed as present for this configuration.
+	const present: [unknown, unknown, unknown] = [
+		browser.session,
+		browser.flash.cookieName,
+		browser.workspace.credentialCeiling,
+	];
+
+	expect(present.every((member) => member !== undefined)).toBe(true);
+
+	const api = createAccountServices(options, config, accounts);
+
+	// @ts-expect-error A token-only application has no session capability to call.
+	expect(() => api.session()).toThrow();
+	expect(api.workflows).toBe(api.workflows);
+	expect(Object.isFrozen(api.workflows)).toBe(true);
 });

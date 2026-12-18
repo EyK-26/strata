@@ -30,26 +30,47 @@ interface AccountColumns {
 	mfa_enabled?: boolean;
 	mfa_secret?: string | null;
 	mfa_recovery_codes?: string | null;
+	mfa_last_totp_step?: string | null;
+	tenant_id?: number;
 }
 
 interface TokenColumns {
 	id: number;
 	user_id: number;
+	tenant_id?: number;
+	name?: string;
 	token_hash: string;
 	last_used_at: Stamp;
 	expires_at: Stamp;
 	abilities: string;
 }
 
+interface OneTimeTokenColumns {
+	id: number;
+	purpose: string;
+	user_id: number;
+	token_hash: string;
+	expires_at: Stamp;
+	consumed_at: Stamp;
+}
+
 export interface AccountModels {
 	readonly model: AccountModel<AccountColumns>;
 	readonly tokenModel?: AccountModel<TokenColumns>;
+	/** Signed-link proofs for email verification and password reset (`auth_one_time_tokens`). */
+	readonly oneTimeTokenModel: AccountModel<OneTimeTokenColumns>;
 	readonly rls: boolean;
 	/**
 	 * The users table has an `email_lookup` column: account lookups, uniqueness and the RLS
 	 * identifier use it, and field encryption can store `email` as ciphertext.
 	 */
 	readonly emailLookup?: boolean;
+	/** The users table has the MFA columns (`mfa_secret`, `mfa_enabled`, ...). */
+	readonly mfa?: boolean;
+	/** The users table has a `tenant_id` column that new accounts take from the request. */
+	readonly tenantColumn?: boolean;
+	/** The passkey tables exist; a password reset or account claim removes the passkeys. */
+	readonly passkeys?: boolean;
 }
 
 /** The stored form of an email: ciphertext and its lookup, or the normalized plaintext alone. */
@@ -142,9 +163,21 @@ export interface AccountPersistence {
 export function defineAccountDirectory({
 	model: User,
 	tokenModel: ApiToken,
+	oneTimeTokenModel: OneTimeToken,
 	rls,
 	emailLookup = false,
+	mfa = false,
+	tenantColumn = false,
+	passkeys = false,
 }: AccountModels) {
+	// Account workflows store reset, verification and other one-time proofs through this model;
+	// a directory without it would fail on the first account action instead of at boot.
+	const oneTimeTokenModel: unknown = OneTimeToken;
+
+	if (typeof oneTimeTokenModel !== 'function') {
+		throw new TypeError('defineAccountDirectory requires oneTimeTokenModel.');
+	}
+
 	function withAuthIdentifier<T>(
 		ports: AccountPersistence,
 		identifier: string | number,
@@ -186,7 +219,7 @@ export function defineAccountDirectory({
 
 	function createAccountDirectory(
 		ports: AccountPersistence,
-		tokenPepper: string | undefined,
+		tokenPepper: string,
 		emails: AccountEmailCodec,
 	) {
 		async function findUserById(id: number) {
@@ -215,7 +248,7 @@ export function defineAccountDirectory({
 					return null;
 				}
 
-				const hashed = hashApiToken(token, tokenPepper ?? '');
+				const hashed = hashApiToken(token, tokenPepper);
 
 				const tokenRow = await withAuthIdentifier(ports, hashed, async (database) => {
 					return await database.model(ApiToken).where({ token_hash: hashed }).first();
@@ -334,13 +367,6 @@ export function defineAccountDirectory({
 		}
 
 		return Object.freeze({
-			createAccountDirectory: (ports: AccountPersistence, tokenPepper?: string) =>
-				createAccountDirectory(ports, tokenPepper, emails),
-			runWithLockedAuthUser: <T>(
-				ports: AccountPersistence,
-				id: number,
-				operation: (record: AccountRecord | null, child: AccountPersistence) => Promise<T>,
-			) => runWithLockedAuthUser(ports, id, operation, emails),
 			/** Values for the email columns of a users insert or update. */
 			emailColumns: (email: string) => emailColumns(email, emails),
 			/** A `where` predicate that finds an account by email. */
@@ -352,13 +378,45 @@ export function defineAccountDirectory({
 		});
 	}
 
+	/**
+	 * The account store of the account services: the email codec and the token pepper bound once,
+	 * so there is one directory and no reader can hash a credential with a missing pepper.
+	 */
+	function bindAccounts(emails: AccountEmailCodec, tokenPepper: string) {
+		if (typeof tokenPepper !== 'string' || !tokenPepper.trim()) {
+			throw new TypeError('Account services require the token pepper (TOKEN_HASH_PEPPER).');
+		}
+
+		const columns = bindEmails(emails);
+
+		return Object.freeze({
+			...columns,
+			/** The account directory of these ports: lookups, token resolution and credentials. */
+			directory: (ports: AccountPersistence) => createAccountDirectory(ports, tokenPepper, emails),
+			withAuthIdentifier,
+			runWithLockedAuthUser: <T>(
+				ports: AccountPersistence,
+				id: number,
+				operation: (record: AccountRecord | null, child: AccountPersistence) => Promise<T>,
+			) => runWithLockedAuthUser(ports, id, operation, emails),
+		});
+	}
+
 	// Account reads and writes exist only bound to an email codec, so no reader can mistake
 	// stored ciphertext for an address.
 	return Object.freeze({
 		withAuthIdentifier,
 		bindEmails,
+		bindAccounts,
 		rls,
 		emailLookup,
 		hasTokens: !!ApiToken,
+		schema: Object.freeze({ mfa, tenantColumn, passkeys }),
+		models: Object.freeze({ user: User, apiToken: ApiToken, oneTimeToken: OneTimeToken }),
 	});
 }
+
+export type AccountDirectoryDefinition = ReturnType<typeof defineAccountDirectory>;
+
+/** The account store the account services bind: one directory, its locks and its email columns. */
+export type AccountStore = ReturnType<AccountDirectoryDefinition['bindAccounts']>;

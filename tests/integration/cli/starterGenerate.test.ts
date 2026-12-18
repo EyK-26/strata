@@ -273,7 +273,6 @@ async function installPackedGeneratedApp(app: string): Promise<void> {
 /** Security workflows and explicit route wrappers are emitted into their app-owned files. */
 async function generatedAuthSource(app: string): Promise<string> {
 	const files = [
-		'src/http/auth/account.ts',
 		'src/http/controllers/AuthController.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',
@@ -1038,18 +1037,17 @@ describe('create-strata generate', () => {
 		);
 		const authModule = await generatedAuthSource(app);
 
-		expect(authModule).toContain('authenticatePasswordAccount(user, password, mfaCode');
+		// Password checks, admission, locks, token grants and account writes are workflows.
 		expect(authModule).toMatch(
-			/loginWithToken[\s\S]*?reserveCredential\(authServices, request, email\)/,
+			/loginWithToken[\s\S]*?authServices\.workflows\.issueToken\(_ports, request, credentials\)/,
 		);
-		expect(authModule).toContain('withAuthIdentifier');
-		expect(authModule).toContain('runAuthWrite');
+		expect(authModule).toContain('authServices.workflows.signIn(_ports, request, credentials)');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('grantTokenAbilities(abilities, grants)');
+		expect(authModule).not.toMatch(
+			/authenticatePasswordAccount|reserveCredential|runAuthWrite|grantTokenAbilities|\.model\(/,
+		);
 		expect(authModule).not.toContain('signJwt');
-		expect(authModule).toContain('ports.database.model(User).create({');
-		expect(authModule).toContain('database.model(ApiToken).create({');
 		expect(authModule).not.toContain('FROM users');
 		expect(authModule).not.toContain('INTO users');
 		expect(authModule).not.toContain('INTO api_tokens');
@@ -1187,7 +1185,8 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('mfa_enabled');
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/MfaChallenge.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/VerifyEmail.tsx'))).toBe(true);
-		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(true);
+		// The account workflows own the pending MFA proof; the app no longer carries a helper.
+		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(false);
 		const scim = await generatedScimSource(app);
 
 		expect(scim).toContain('/scim/v2/Users');
@@ -1199,12 +1198,11 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/register');
 		expect(auth).toContain('/forgot-password');
 		expect(auth).toContain('/email/verify');
-		expect(auth).toContain('if (mfaResult.error === "mfa_required")');
-		expect(auth).toContain(
-			'authServices.pendingMfa.setCookie(mfaResult.user.id, mfaResult.user.auth_version)',
-		);
-		expect(auth).toContain('authServices.events.record("login", "challenge", "password")');
-		expect(auth).toContain('await revokeUserSessions(ports, Number(user.id))');
+		// The browser workflow answers an MFA account with the challenge redirect and its proof.
+		expect(auth).toContain('authServices.workflows.signInBrowser(_ports, request, {');
+		expect(auth).toContain('authServices.workflows.completeMfaChallenge(_ports, request, ');
+		expect(auth).toContain('authServices.workflows.enrollMfa(_ports, request, user, {');
+		expect(auth).not.toMatch(/pendingMfa|revokeUserSessions|events\.record\(/);
 		expect(auth).toContain(
 			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
 		);
@@ -1263,13 +1261,13 @@ describe('create-strata generate', () => {
 
 		const auth = await generatedAuthSource(app);
 
-		expect(auth).toContain('ports.database.model(User).create({');
-		expect(auth).toContain('database.model(ApiToken).create({');
-		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain(
-			'authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record)',
+		// Account, token and one-time token rows are written by the package workflows.
+		expect(auth).not.toMatch(/\.model\((?:User|ApiToken|AuthOneTimeToken)\)/);
+		expect(auth).toMatch(
+			/loginWithToken[\s\S]*?authServices\.workflows\.issueToken\(_ports, request, credentials\)/,
 		);
-		expect(auth).toContain('grantTokenAbilities(abilities, grants)');
+		expect(auth).toContain('outcome.status === "membership-required"');
+		expect(auth).toContain('authServices.workflows.register(_ports, { name, email, password }');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');

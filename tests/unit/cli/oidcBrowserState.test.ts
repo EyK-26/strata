@@ -70,7 +70,7 @@ function oidcRoutes(succeeds = true) {
 		'verifySignedOAuthStateValue',
 		'clearOidcPkceCookie',
 		'privateJsonResponse',
-		'completeBrowserSsoLogin',
+		'ssoLoginResponse',
 		`${javascript}\nreturn getRoutes();`,
 	)(
 		{
@@ -83,6 +83,12 @@ function oidcRoutes(succeeds = true) {
 		{
 			// The application's single provider, built once at boot.
 			oidc: provider,
+			workflows: {
+				completeSsoLogin: async () => ({
+					status: 'signed-in',
+					response: new Response('signed in'),
+				}),
+			},
 			config: {
 				oauthEnabled: true,
 				oauth,
@@ -101,7 +107,7 @@ function oidcRoutes(succeeds = true) {
 		stateHelpers.verifySignedOAuthStateValue,
 		stateHelpers.clearOidcPkceCookie,
 		privateJsonResponse,
-		async () => new Response('signed in'),
+		(outcome: { response: Response }) => outcome.response,
 	);
 
 	expect(declarations).toEqual([{}, { identity: true }]);

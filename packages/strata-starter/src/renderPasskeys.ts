@@ -6,18 +6,9 @@ export function renderPasskeys({ decisions: d }: StarterFeaturePlan): RenderedHt
 import { passkeyAccount } from "@getstrata/bootstrap/auth/passkeys";
 import type { AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
-import { completePasswordLogin } from "@getstrata/core/auth/passwordLogin";
 import { privateJsonResponse } from "@getstrata/core/http/response";
 import { STARTER_AUTH_SERVICES } from "../../bootstrap/auth.ts";
 import type { StarterAuthUserRecord } from "../../bootstrap/authDirectory.ts";
-import { authenticatePasswordUser, runWithLockedAccount, runWithLoginUser, persistAuthRecovery, persistAuthTotp, recordAuthSuccess${d.cookie ? ', sessionUser' : ''}${d.token ? ', authTimestamp' : ''} } from "../auth/account.ts";
-${
-	d.token
-		? `import { randomBytes } from "node:crypto";
-import { hashApiToken } from "@getstrata/core/auth/tokenHash";
-import { ApiToken } from "../../models/ApiToken.ts";`
-		: ''
-}
 
 type Input = {
   action?:string;
@@ -59,7 +50,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
         const {user,credentialSource} = await ports.auth.resolveWithSource(request);
         if(!user || ${d.cookie ? 'credentialSource !== "session"' : 'credentialSource !== "bearer" || user.tokenId === undefined'}) return deny();
         const {id,authVersion}=user;
-        return runWithLockedAccount(ports, services, Number(id), async(record,child)=>{
+        return services.workflows.withAccount(ports, Number(id), async(record,child)=>{
           const keys = record && record.auth_version === authVersion && account(child,record);
           if(!keys) return deny();
           return privateJsonResponse({devices:await keys.devices()});
@@ -72,22 +63,22 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
         const body = await input(request);
         if(!body) return deny();
         if(body.action === "options"){
-          return runWithLockedAccount(ports, services, Number(id),async(record,child)=>{
+          return services.workflows.withAccount(ports, Number(id),async(record,child)=>{
             const keys = record && record.auth_version === authVersion && account(child,record);
             return keys ? privateJsonResponse(await keys.begin("register")) : deny();
           });
         }
         const {password} = body;
         if(typeof password !== "string" || !password) return deny();
-        const {email} = await services.directory(ports).findByIdOrThrow(Number(id));
+        const {email} = await services.accounts.directory(ports).findByIdOrThrow(Number(id));
         if(!email) return deny();
         const refused = await services.credentialAdmission(request,email);
         if(refused) return refused;
-        return runWithLoginUser(ports, services, email,password,async(record,child,verification)=>{
+        return services.workflows.withPasswordAccount(ports, email,password,async(record,child,verification)=>{
           if(!record || record.id !== Number(id) || record.auth_version !== authVersion) return deny();
           const keys = account(child,record);
           if(!keys) return deny();
-          const result = await authenticatePasswordUser(child,services,record,password,body.mfa_code,verification);
+          const result = await services.workflows.authenticatePassword(child,record,password,body.mfa_code,verification);
           if(!result.ok) return deny();
           const name = typeof body.name === "string" ? body.name.trim() : "";
           if(body.action !== "remove" && (!name || name.length>80 || /[\\p{Cc}]/u.test(name))) return deny();
@@ -112,47 +103,38 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
         if(${[...(d.cookie ? ['mode !== "session"'] : []), ...(d.token ? ['mode !== "token"'] : [])].join(' && ')}) return deny();
         const refused = await services.credentialAdmission(request,email);
         if(refused) return refused;
-        const candidate = await services.directory(ports).findByEmail(email);
+        const candidate = await services.accounts.directory(ports).findByEmail(email);
         async function unknownAccount(){
           if(assertion) return deny();
           return privateJsonResponse(await protocol.generateAuthenticationOptions({rpID:new URL(origin).hostname,userVerification:"required"}));
         }
         if(!candidate) return unknownAccount();
-        return runWithLockedAccount(ports, services, candidate.id,async(record,child)=>{
+        return services.workflows.withAccount(ports, candidate.id,async(record,child)=>{
           if(!record || record.email !== email) return unknownAccount();
           const keys = account(child,record);
           if(!keys) return unknownAccount();
           if(!assertion) return privateJsonResponse(await keys.begin(mode));
           if(!await keys.authenticate(mode,assertion)) return deny();
-          const mfa = completePasswordLogin(record,{mfaCode:body.mfa_code},services.mfaSecrets,services.config.tokenPepper);
+          const mfa = services.workflows.checkSecondFactor(record,body.mfa_code);
           if(!mfa.ok) return deny();
           ${d.tenantTable ? `if(!await services.workspace.forIssuance(child.database,child.established.tenant.id,record)) return deny();` : ''}
-          await persistAuthRecovery(child,record.id,record.mfa_recovery_codes,mfa.consumedRecoveryHash);
-          await persistAuthTotp(child,record.id,record.mfa_secret,mfa.consumedTotpStep);
+          await services.workflows.persistSecondFactor(child,record,mfa);
           ${
 						d.cookie
 							? `if(mode==="session"){
-            const {setCookie} = await services.session(child).signIn(sessionUser(record),{request});
+            const setCookie = await services.workflows.startSession(child,request,record);
             const response = privateJsonResponse({ok:true});
             response.headers.append("set-cookie",setCookie);
-            recordAuthSuccess(child,services,"login","passkey");
+            services.workflows.recordSuccess(child,"login","passkey");
             return response;
           }`
 							: ''
 					}
           ${
 						d.token
-							? `const days = services.config.tokenExpiryDays;
-          if(days === null) throw new Error("Missing API token expiry policy.");
-          const plain = "strp_" + randomBytes(24).toString("hex");
-          const expiresAt = new Date(Date.now()+days*86400000);
-          await child.database.model(ApiToken).create({
-            user_id:record.id,${d.tenantTable ? 'tenant_id:child.established.tenant.id,' : ''}
-            name:"Passkey",token_hash:hashApiToken(plain,services.config.tokenPepper),
-            abilities:"[]",expires_at:authTimestamp(child,expiresAt)
-          });
-          recordAuthSuccess(child,services,"login","passkey");
-          return privateJsonResponse({token:plain,expires_at:expiresAt.toISOString()});`
+							? `const issued = await services.workflows.createApiToken(child,record,{name:"Passkey",abilities:[]});
+          services.workflows.recordSuccess(child,"login","passkey");
+          return privateJsonResponse({token:issued.token,expires_at:issued.expiresAt.toISOString()});`
 							: 'return deny();'
 					}
         });

@@ -1,26 +1,9 @@
-import { renderApiAuthRoutes } from './auth/renderApiRoutes.ts';
-import { renderBrowserAuthRoutes } from './auth/renderBrowserRoutes.ts';
+import { renderApiAuthRoutes, renderApiResponseMappers } from './auth/renderApiRoutes.ts';
+import { renderBrowserAuthRoutes, renderBrowserHelpers } from './auth/renderBrowserRoutes.ts';
 import { renderAuthHttpImports } from './auth/renderHttpImports.ts';
-import { renderAuthImports } from './auth/renderImports.ts';
-import { renderAuthHelpers, renderMfaEnrollment } from './auth/renderWorkflows.ts';
 import { createAuthRenderingContext } from './auth/renderingContext.ts';
 import { ControllerActions, type RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
-
-function renderPendingMfaTs(): string {
-	return `import { createPendingMfaCookie, clearPendingMfaCookie, pendingMfaCookieOptionsFromEnvironment, readPendingMfaCookie } from "@getstrata/core/auth/pendingMfaCookie";
-
-export function createPendingMfaHelpers(options: Readonly<{secret:string;production:boolean;environment:Readonly<Record<string,string|undefined>>}>) {
-  const snapshot = Object.freeze({...pendingMfaCookieOptionsFromEnvironment(options.environment, options.secret), production: options.production});
-
-  return Object.freeze({
-    setCookie: (userId: number, authVersion: number) => createPendingMfaCookie(userId, authVersion, snapshot),
-    clearCookie: () => clearPendingMfaCookie(snapshot),
-    read: (request: Request) => readPendingMfaCookie(request, snapshot),
-  });
-}
-`;
-}
 
 function renderSiteModule(_plan: StarterFeaturePlan): string {
 	return `import type { AppModule } from "@getstrata/bootstrap/contracts";
@@ -42,82 +25,31 @@ export default siteModule;
 `;
 }
 
-function renderAuthModule(plan: StarterFeaturePlan): string {
-	const context = createAuthRenderingContext(plan);
+export { renderSiteModule };
 
-	const imports = renderAuthImports(context);
-
-	const helpers = renderAuthHelpers(context);
-
-	const apiRoutes = renderApiAuthRoutes(context);
-
-	const cookieRoutes = renderBrowserAuthRoutes(context);
-
-	return `${imports.join('\n')}
-${helpers}
-
-${renderMfaEnrollment(context.mfa)}
-
-const authModule: AppModule = {
-  name: "auth",
-  order: 2,${apiRoutes}${cookieRoutes}
-};
-
-export default authModule;
-`;
-}
-
-export { renderAuthModule, renderPendingMfaTs, renderSiteModule };
-
-/** App-owned HTTP actions; account transactions and security workflows stay package-provided. */
+/**
+ * App-owned HTTP actions. The account workflows (transactions, locks, throttle refunds and
+ * security events) are package-provided; controllers map input to a workflow and its outcome
+ * to a JSON or browser response.
+ */
 export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature {
 	const context = createAuthRenderingContext(plan);
 
-	const imports = renderAuthHttpImports(context, 'account');
+	const construction = (views: boolean) =>
+		`  constructor(private readonly authServices: StarterAuthServices${views ? ', private readonly views: NamespacedViewRenderer' : ''}) {}`;
 
-	const helperNames = [
-		'runWithLockedAccount',
-		'authTimestamp',
-		'deferAuthEffect',
-		'recordAuthRefusal',
-		'reserveCredential',
-		'authenticatePasswordUser',
-		'recordAuthSuccess',
-		'runWithLoginUser',
-		'runAuthWrite',
-		'issueSignedAuthMail',
-		'requestPasswordReset',
-		'createRegistration',
-		'completeSignedPasswordReset',
-		'persistAuthRecovery',
-		'persistAuthTotp',
-		...(context.verify ? ['completeSignedEmailVerification'] : []),
-		...(context.cookie ? ['sessionUser'] : []),
-		...(context.htmlAuth ? ['redirectTo', 'signInBrowser'] : []),
-		...(context.saml || context.github || context.oidc ? ['completeBrowserSsoLogin'] : []),
-		...(context.mfa ? ['enrollMfa'] : []),
-	];
-
-	const helpers = `${plan.layers.passkeys ? 'import { forgetPasskeys } from "@getstrata/bootstrap/auth/passkeys";\n' : ''}${imports}
-${renderAuthHelpers(context)}
-${renderMfaEnrollment(context.mfa)}
-export { ${helperNames.join(', ')} };
-`;
+	const controller = (helpers: string, body: string) =>
+		`${renderAuthHttpImports(`${helpers}\n${body}`)}${helpers}\n${body}`;
 
 	const apiActions = new ControllerActions('AuthController');
 
 	const api = renderApiAuthRoutes(context, apiActions);
 
-	const apiScope = ['authServices'];
-
-	const construction = (views: boolean) =>
-		`  constructor(private readonly authServices: StarterAuthServices${views ? ', private readonly views: NamespacedViewRenderer' : ''}) {}`;
-
 	const files: Record<string, string> = {
-		'http/auth/account.ts': helpers,
-		'http/controllers/AuthController.ts':
-			`${renderAuthHttpImports(context, 'api')}\n` +
-			apiActions.render(construction(false), apiScope),
+		'http/controllers/AuthController.ts': controller(
+			renderApiResponseMappers(context),
+			apiActions.render(construction(false), ['authServices']),
+		),
 	};
 
 	const webActions = new ControllerActions('AuthWebController');
@@ -125,9 +57,10 @@ export { ${helperNames.join(', ')} };
 	const web = renderBrowserAuthRoutes(context, webActions);
 
 	if (web) {
-		files['http/controllers/AuthWebController.ts'] =
-			`${renderAuthHttpImports(context, 'web')}\n` +
-			webActions.render(construction(true), ['authServices', 'views']);
+		files['http/controllers/AuthWebController.ts'] = controller(
+			renderBrowserHelpers(),
+			webActions.render(construction(true), ['authServices', 'views']),
+		);
 	}
 
 	return {

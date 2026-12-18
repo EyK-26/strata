@@ -198,7 +198,10 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 async function accountEmails(app: string) {
 	const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
 
-	return accounts.bindEmails(createFieldEncryptionCodec(process.env)) as {
+	return accounts.bindAccounts(
+		createFieldEncryptionCodec(process.env),
+		resolveTokenPepper(process.env),
+	) as {
 		emailColumns(email: string): { email: string; email_lookup?: string };
 		emailWhere(email: string): Record<string, string>;
 		revealEmail(stored: string): string;
@@ -891,9 +894,16 @@ for (const tenancy of ['rls'] as const) {
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-				const workflows = await import(join(app, 'src/http/auth/account.ts'));
-
 				const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+
+				const { default: authConfig, workspaceGrants } = await import(
+					join(app, 'src/config/auth.ts')
+				);
+
+				// The framework account services of the installed package, as the app composes them.
+				const { createAccountServices } = await import(
+					Bun.resolveSync('@getstrata/bootstrap/auth/accounts', app)
+				);
 
 				const emails = await accountEmails(app);
 
@@ -928,18 +938,44 @@ for (const tenancy of ['rls'] as const) {
 					}
 				};
 
-				const services = {
-					credentialAdmission: async () => undefined,
-					events: new AuthEvents({ info: capture, warn: capture }),
-					mfaSecrets: createMfaSecretCodec(process.env),
-					config: {
-						tokenPepper: resolveTokenPepper(process.env),
-						appUrl: 'http://app.test',
-						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
-					},
-					mail: { send: async (message: { body: string }) => void mails.push(message) },
-					accounts: accounts.bindEmails(createFieldEncryptionCodec(process.env)),
+				// Reset deliveries not yet awaited; concurrent requests each add their own.
+				const deliveries: Promise<void>[] = [];
+
+				let dispatches = 0;
+
+				let dispatch: (
+					tenantId: number,
+					work: (ports: ExecutionPersistence) => Promise<void>,
+				) => void = () => {
+					throw new Error('Unexpected password reset dispatch');
 				};
+
+				const mail = { send: async (message: { body: string }) => void mails.push(message) };
+
+				const services = createAccountServices(
+					{
+						environment: { ...process.env, APP_URL: 'http://app.test' },
+						production: false,
+						allowDevHeaders: false,
+						jwtSecret: 'workflow-jwt-secret-at-least-32-characters',
+						sessionSecret: process.env.SESSION_SECRET,
+						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
+						readSession: () => null,
+						abilities: { admin: ['*'], member: [] },
+						roleAbilities: () => [],
+						credentialAdmission: async () => undefined,
+						authEvents: new AuthEvents({ info: capture, warn: capture }),
+						mail,
+						dispatchPasswordReset: (
+							tenantId: number,
+							work: (ports: ExecutionPersistence) => Promise<void>,
+						) => dispatch(tenantId, work),
+					},
+					{ ...authConfig, serverViews: true, tenantTable: true, workspaceGrants },
+					accounts,
+				);
+
+				const workflows = services.workflows;
 
 				try {
 					const [target, neighbor] = await setup(async (database) => {
@@ -975,20 +1011,12 @@ for (const tenancy of ['rls'] as const) {
 
 					const login = () =>
 						invoke((ports) =>
-							workflows.runWithLoginUser(
+							workflows.withPasswordAccount(
 								ports,
-								services,
 								email,
 								password,
 								(record: unknown, child: unknown, verification: unknown) =>
-									workflows.authenticatePasswordUser(
-										child,
-										services,
-										record,
-										password,
-										undefined,
-										verification,
-									),
+									workflows.authenticatePassword(child, record, password, undefined, verification),
 							),
 						);
 
@@ -1067,15 +1095,13 @@ for (const tenancy of ['rls'] as const) {
 									}),
 							};
 
-							return workflows.runWithLoginUser(
+							return workflows.withPasswordAccount(
 								{ ...ports, policy },
-								services,
 								address,
 								'Wrong!Password123',
 								(record: unknown, child: unknown, verification: unknown) =>
-									workflows.authenticatePasswordUser(
+									workflows.authenticatePassword(
 										child,
-										services,
 										record,
 										'Wrong!Password123',
 										undefined,
@@ -1096,47 +1122,45 @@ for (const tenancy of ['rls'] as const) {
 					expect(registered.trace).toEqual(['identifier:string:model', 'identifier:number:model']);
 					expect(unknown.trace).toEqual(registered.trace);
 
+					dispatch = (tenantId, work) => {
+						dispatches++;
+						deliveries.push(
+							boot.invoke(
+								{
+									kind: 'command',
+									tenant: { id: tenantId },
+									actor: { kind: 'system', policy: 'fixture.password-delivery' },
+								},
+								work,
+								{ drainOnStop: true },
+							),
+						);
+					};
+
 					const issue = async (userId: number) => {
-						let delivery: Promise<void> | undefined;
+						const dispatched = dispatches;
 
 						await invoke((ports) =>
 							workflows.requestPasswordReset(
 								{ ...ports, established: { tenant: { id: userId === id ? 1 : 2 } } },
-								{
-									...services,
-									dispatchPasswordReset(
-										tenantId: number,
-										work: (ports: ExecutionPersistence) => Promise<void>,
-									) {
-										delivery = boot.invoke(
-											{
-												kind: 'command',
-												tenant: { id: tenantId },
-												actor: { kind: 'system', policy: 'fixture.password-delivery' },
-											},
-											work,
-											{ drainOnStop: true },
-										);
-									},
-								},
 								new Request('http://app.test/forgot-password'),
 								userId === id ? email : emails.revealEmail(String(neighbor.get('email'))),
-								'/reset-password',
+								{ link: '/reset-password' },
 							),
 						);
-						expect(delivery).toBeDefined();
-						await delivery;
+						expect(dispatches).toBeGreaterThan(dispatched);
+						await Promise.all(deliveries.splice(0));
 					};
 
 					const reset = (request: Request) =>
-						invoke((ports) =>
-							workflows.completeSignedPasswordReset(
-								ports,
-								services,
-								request,
-								'Replacement!Password123',
-							),
-						);
+						invoke(async (ports) => {
+							const outcome = await workflows.resetPassword(ports, request, {
+								email: new URL(request.url).searchParams.get('email'),
+								password: 'Replacement!Password123',
+							});
+
+							return outcome.status === 'reset';
+						});
 
 					const request = () => {
 						const link = mails.at(-1)?.body.trim().split('\n').at(-1);
@@ -1150,17 +1174,18 @@ for (const tenancy of ['rls'] as const) {
 
 					const resend = () =>
 						invoke((ports) =>
-							workflows.issueSignedAuthMail(
+							workflows.sendVerification(
 								ports,
-								services,
 								new Request('http://app.test/email/verification-notification'),
 								{ id, authVersion: 0 },
-								'/email/verify',
+								{ link: '/email/verify' },
 							),
 						);
 
 					const verifyLink = (link: Request) =>
-						invoke((ports) => workflows.completeSignedEmailVerification(ports, services, link));
+						invoke(
+							async (ports) => (await workflows.verifyEmail(ports, link)).status === 'verified',
+						);
 
 					// The insert must succeed and the deferred trigger must fail at COMMIT.
 					// Sending before the outer commit would leak both invalid links.
@@ -1188,9 +1213,7 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					// Authenticated verification must still surface post-commit delivery failures.
-					const delivery = spyOn(services.mail, 'send').mockRejectedValueOnce(
-						new Error('SMTP outage'),
-					);
+					const delivery = spyOn(mail, 'send').mockRejectedValueOnce(new Error('SMTP outage'));
 
 					try {
 						await expect(resend()).rejects.toMatchObject({

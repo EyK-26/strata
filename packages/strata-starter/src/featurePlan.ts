@@ -321,7 +321,6 @@ export function compileStarterFeatures(
 		'src/db/migrations/0010_widen_audit_identifiers.ts',
 		'src/db/migrations/0011_index_outbox_retention.ts',
 		'src/http/controllers/AuthController.ts',
-		'src/http/auth/account.ts',
 		'src/models/User.ts',
 		'src/db/factories/UserFactory.ts',
 		'src/models/AuthOneTimeToken.ts',
@@ -358,10 +357,6 @@ export function compileStarterFeatures(
 			'resources/js/Pages/Auth/ForgotPassword.tsx',
 			'resources/js/Pages/Auth/ResetPassword.tsx',
 		);
-	}
-
-	if (decisions.pendingMfa) {
-		artifacts.push('src/bootstrap/pendingMfa.ts');
 	}
 
 	if (decisions.pendingMfa && decisions.htmlAuth) {

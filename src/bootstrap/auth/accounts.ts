@@ -3,6 +3,12 @@ import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/in
 import { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
 import type { PasswordConfirmWriteOptions } from '@getstrata/core/auth/passwordConfirmCookie';
 import {
+	clearPendingMfaCookie,
+	createPendingMfaCookie,
+	pendingMfaCookieOptionsFromEnvironment,
+	readPendingMfaCookie,
+} from '@getstrata/core/auth/pendingMfaCookie';
+import {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
@@ -10,7 +16,10 @@ import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
+import {
+	type FlashSessionOptions,
+	flashSessionOptionsFromEnvironment,
+} from '@getstrata/core/http/flashSession';
 import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
 import type { MailSender } from '@getstrata/core/mail/mailer';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
@@ -23,13 +32,16 @@ import {
 } from '../membershipService';
 import type { MetadataFactory, MetadataPorts } from '../persistenceContracts';
 import { createPersistentAuthManager, type MetadataAuthOptions } from '../providers/auth';
-import { createCookieSessionAuthManager } from '../web/session';
+import { type CookieSessionAuthManager, createCookieSessionAuthManager } from '../web/session';
 
 import {
+	type AccountDirectoryDefinition,
 	type AccountPersistence,
 	accountRole,
-	type defineAccountDirectory,
+	type AccountStore,
 } from './accountDirectory';
+import { type AccountFlows, createAccountFlows, type PendingMfaProof } from './accountFlows';
+import type { PasswordResetDispatcher } from './accountWorkflows';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
 
 export type AccountServicesOptions = Omit<
@@ -44,15 +56,43 @@ export type AccountServicesOptions = Omit<
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
 	/** The application's mail sender: account mail goes through the application's driver. */
 	readonly mail: MailSender;
+	/** Runs the account work of a password reset request after the response. */
+	readonly dispatchPasswordReset: PasswordResetDispatcher;
 };
 
 type AccountGuard = 'api' | 'jwt' | 'session';
 
+type AuthFeatureSelection = Pick<AuthRuntimeFeatures, 'github' | 'oidc' | 'scim' | 'saml'>;
+
+type Selects<G extends readonly AccountGuard[], K extends AccountGuard> = [K] extends [G[number]]
+	? true
+	: AccountGuard[] extends G
+		? boolean
+		: false;
+
+/** The selection `defineAuth` returns: each flag is a literal when the guards are. */
+export type AuthSelection<
+	G extends readonly AccountGuard[],
+	F extends AuthFeatureSelection,
+> = Readonly<
+	F & {
+		readonly guards: Readonly<G>;
+		readonly users: G extends readonly [] ? false : AccountGuard[] extends G ? boolean : true;
+		readonly signedUrls: G extends readonly [] ? false : AccountGuard[] extends G ? boolean : true;
+		readonly cookie: Selects<G, 'session'>;
+		readonly token: Selects<G, 'api'>;
+		readonly jwt: Selects<G, 'jwt'>;
+	}
+>;
+
 /** Select credentials once. An empty list creates a guest application. */
+export function defineAuth<
+	const G extends readonly AccountGuard[],
+	const F extends AuthFeatureSelection = AuthFeatureSelection,
+>(config: F & { readonly guards: G }): AuthSelection<G, F>;
+
 export function defineAuth(
-	config: Pick<AuthRuntimeFeatures, 'github' | 'oidc' | 'scim' | 'saml'> & {
-		readonly guards: readonly AccountGuard[];
-	},
+	config: AuthFeatureSelection & { readonly guards: readonly AccountGuard[] },
 ) {
 	const guards = Object.freeze([...config.guards]);
 
@@ -144,11 +184,87 @@ export function createGuestServices(
 	});
 }
 
+/** `true` when a configuration value selects a capability, `false` when it cannot, else `boolean`. */
+type Selected<V> = [V] extends [undefined | false]
+	? false
+	: undefined extends V
+		? boolean
+		: false extends V
+			? boolean
+			: true;
+
+/** Present when selected, absent when not, optional when the configuration is not literal. */
+type Capability<V, T> = [Selected<V>] extends [true]
+	? T
+	: [Selected<V>] extends [false]
+		? { readonly [K in keyof T]?: never }
+		: Partial<T>;
+
+type SessionCapability = {
+	/** The cookie session manager of these ports. */
+	readonly session: (ports: AccountPersistence) => CookieSessionAuthManager;
+};
+
+type SamlCapability = {
+	/** The SAML service provider of these ports, with its assertion replay store. */
+	readonly saml: (ports: AccountPersistence) => ReturnType<typeof createSamlServiceProvider>;
+};
+
+type BaseAccountServices = {
+	readonly config: AccountRuntime;
+	readonly events: AuthEvents;
+	readonly roleAbilities: (role: string) => string[];
+	readonly metadata: MetadataFactory;
+	readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
+	readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;
+	readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;
+	readonly credentialAdmission: NonNullable<AccountServicesOptions['credentialAdmission']>;
+	readonly mail: MailSender;
+	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** Account email storage, the account directory and locked reads, bound to this application. */
+	readonly accounts: AccountStore;
+	/** The account workflows the generated controllers map to responses. */
+	readonly workflows: AccountFlows;
+};
+
+/** The account services of an auth configuration: one member per selected capability. */
+export type AccountServices<C extends AccountConfig> = Readonly<
+	BaseAccountServices &
+		Capability<C['cookie'], SessionCapability> &
+		Capability<C['serverViews'], { readonly flash: FlashSessionOptions }> &
+		Capability<
+			C['workspaceGrants'],
+			{ readonly workspace: ReturnType<typeof createWorkspacePolicy> }
+		> &
+		Capability<C['oidc'], { readonly oidc: OidcProvider | null }> &
+		Capability<C['saml'], SamlCapability>
+>;
+
+function createPendingMfaProof(options: AccountServicesOptions, secret: string): PendingMfaProof {
+	const snapshot = Object.freeze({
+		...pendingMfaCookieOptionsFromEnvironment(options.environment, secret),
+		production: options.production,
+	});
+
+	return Object.freeze({
+		setCookie: (userId: number, authVersion: number) =>
+			createPendingMfaCookie(userId, authVersion, snapshot),
+		clearCookie: () => clearPendingMfaCookie(snapshot),
+		read: (request: Request) => readPendingMfaCookie(request, snapshot),
+	});
+}
+
+export function createAccountServices<const C extends AccountConfig>(
+	options: AccountServicesOptions,
+	authConfig: C,
+	accounts: AccountDirectoryDefinition,
+): AccountServices<C>;
+
 export function createAccountServices(
 	options: AccountServicesOptions,
 	authConfig: AccountConfig,
-	accounts: ReturnType<typeof defineAccountDirectory>,
-) {
+	accounts: AccountDirectoryDefinition,
+): AccountServices<AccountConfig> {
 	const { withAuthIdentifier, rls } = accounts;
 
 	const { workspaceGrants } = authConfig;
@@ -157,10 +273,14 @@ export function createAccountServices(
 		throw new TypeError('Account models must match the configured guards.');
 	}
 
-	const { mail } = options;
+	const { mail, dispatchPasswordReset } = options;
 
 	if (typeof mail?.send !== 'function') {
 		throw new TypeError('Account services require the application mail sender.');
+	}
+
+	if (typeof dispatchPasswordReset !== 'function') {
+		throw new TypeError('Account services require password reset dispatch.');
 	}
 
 	const { env, events, snapshot, config } = runtime(options, authConfig);
@@ -169,33 +289,30 @@ export function createAccountServices(
 		? createWorkspacePolicy(snapshot.roleAbilities('member'), workspaceGrants)
 		: undefined;
 
-	const fieldEncryption = createFieldEncryptionCodec(env),
-		mfaSecrets = createMfaSecretCodec(env);
+	const mfaSecrets = createMfaSecretCodec(env);
 
-	// One codec for every account email read and write; refuses encryption without a lookup column.
-	const emails = accounts.bindEmails(fieldEncryption);
+	// One codec and one token pepper for every account read and write; refuses encryption
+	// without a lookup column and a store without a pepper.
+	const store = accounts.bindAccounts(createFieldEncryptionCodec(env), config.tokenPepper);
 
-	const { createAccountDirectory } = emails;
+	// Checked at composition by the runtime configuration when cookie sessions are selected.
+	const sessionSecret = authConfig.cookie ? (snapshot.sessionSecret ?? '') : '';
 
-	const session = (ports: AccountPersistence) => {
-		if (!authConfig.cookie || !snapshot.sessionSecret?.trim()) {
-			throw new TypeError('SESSION_SECRET is required for cookie authentication.');
-		}
-
-		return createCookieSessionAuthManager({
+	const session = (ports: AccountPersistence) =>
+		createCookieSessionAuthManager({
 			authEvents: events,
 			roleAbilities: snapshot.roleAbilities,
 			selected: ports.database,
 			policy: ports.policy,
-			secret: snapshot.sessionSecret,
+			secret: sessionSecret,
 			production: snapshot.production,
 			rls,
 			cookieName: config.sessionCookie.cookieName,
 			mapUser: (user) => ({
 				id: user.id,
 				// A row without a name falls back to its stored email, which may be ciphertext.
-				name: user.name === user.email ? emails.revealEmail(user.email) : user.name,
-				email: emails.revealEmail(user.email),
+				name: user.name === user.email ? store.revealEmail(user.email) : user.name,
+				email: store.revealEmail(user.email),
 				authVersion: user.auth_version,
 				isActive: user.is_active,
 				mfaEnabled: user.mfa_enabled === true,
@@ -205,31 +322,13 @@ export function createAccountServices(
 					: {}),
 			}),
 		});
-	};
 
 	const credentialAdmission =
 		snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());
 
-	// One provider per application: it owns the discovery and JWKS caches across requests.
-	const { issuer, clientId, clientSecret, redirectUri, networkPolicy } = config.oidc;
-
-	const oidc =
-		issuer && clientId && clientSecret
-			? new OidcProvider({
-					name: 'oidc',
-					issuer,
-					clientId,
-					clientSecret,
-					redirectUri,
-					networkPolicy,
-				})
-			: null;
-
 	const metadata: MetadataFactory = (ports: ExecutionPersistence) => {
-		const directory = createAccountDirectory(ports, config.tokenPepper);
-
 		const auth = createPersistentAuthManager(
-			directory,
+			store.directory(ports),
 			{
 				...snapshot,
 				...(workspace && authConfig.token
@@ -260,36 +359,92 @@ export function createAccountServices(
 		};
 	};
 
+	const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
+
+	const workflows = createAccountFlows({
+		config,
+		events,
+		mail,
+		dispatchPasswordReset,
+		credentialAdmission,
+		mfaSecrets,
+		accounts: store,
+		definition: accounts,
+		roleAbilities: snapshot.roleAbilities,
+		intendedUrl,
+		tokenTenant: authConfig.token && authConfig.tenantTable,
+		...(workspace ? { workspace } : {}),
+		...(authConfig.cookie ? { session } : {}),
+		...(authConfig.cookie && accounts.schema.mfa
+			? { pendingMfa: createPendingMfaProof(options, sessionSecret) }
+			: {}),
+	});
+
+	const capabilities = {
+		...(authConfig.cookie ? { session } : {}),
+		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
+		...(workspace ? { workspace } : {}),
+		...(authConfig.oidc ? { oidc: oidcProvider(config.oidc) } : {}),
+		...(authConfig.saml
+			? {
+					saml: (ports: AccountPersistence) => {
+						if (!config.saml) {
+							throw new Error('SAML is not configured.');
+						}
+
+						return createSamlServiceProvider({
+							...config.saml,
+							replayStore: createSqlSamlAssertionReplayStore(ports.database),
+						});
+					},
+				}
+			: {}),
+	};
+
 	return Object.freeze({
 		config,
 		events,
-		workspace,
 		roleAbilities: snapshot.roleAbilities,
 		metadata,
 		csrf: csrfTokenOptionsFromEnvironment(env),
-		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
-		fieldEncryption,
+		intendedUrl,
 		mfaSecrets,
 		credentialAdmission,
 		mail,
-		oidc,
-		saml: (ports: AccountPersistence) => {
-			if (!config.saml) {
-				throw new Error('SAML is not configured.');
-			}
-
-			return createSamlServiceProvider({
-				...config.saml,
-				replayStore: createSqlSamlAssertionReplayStore(ports.database),
-			});
-		},
-		directory: (ports: AccountPersistence) => createAccountDirectory(ports, config.tokenPepper),
-		/** Account email storage, lookup and locked reads bound to this application's keyring. */
-		accounts: emails,
-		session,
+		dispatchPasswordReset,
+		accounts: store,
+		workflows,
+		...capabilities,
 	});
 }
+
+/** One provider per application: it owns the discovery and JWKS caches across requests. */
+function oidcProvider({
+	issuer,
+	clientId,
+	clientSecret,
+	redirectUri,
+	networkPolicy,
+}: AccountRuntime['oidc']) {
+	return issuer && clientId && clientSecret
+		? new OidcProvider({
+				name: 'oidc',
+				issuer,
+				clientId,
+				clientSecret,
+				redirectUri,
+				networkPolicy,
+			})
+		: null;
+}
+
+export type {
+	AccountFlows,
+	AccountPrincipal,
+	AccountRequestPorts,
+	PasswordLoginDenial,
+	SsoLoginOutcome,
+} from './accountFlows';
 
 export {
 	defineAccountDirectory,
