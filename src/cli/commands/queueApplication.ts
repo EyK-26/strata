@@ -1,4 +1,5 @@
 import {
+	type AppDefinition,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
 	type CommandBootstrappedApp,
@@ -53,6 +54,29 @@ function referenceDatabase(
 	return { driver: 'pgsql', url };
 }
 
+/**
+ * The reference application's definition. It boots with `migrate: false` because the fixture
+ * schema is migrated by `bun run cli migrate:fresh`, so its migrate step does nothing.
+ */
+function referenceQueueDefinition(
+	environment: Readonly<Record<string, string | undefined>>,
+	root: string,
+	modules: readonly AppModule[],
+): AppDefinition<ApplicationAuthServices> {
+	return {
+		root,
+		tenancy: environment.TENANCY_DRIVER === 'rls' ? 'rls' : 'none',
+		frontend: 'api',
+		database: referenceDatabase,
+		models: [],
+		migrate: async () => {},
+		outbox: { listeners: [] },
+		auth: { token: REFERENCE_AUTH_TOKEN, create: () => REFERENCE_AUTH },
+		// Modules are passed in; jobs are discovered from src/jobs as before; no durable listeners.
+		discovery: { modules, listeners: [] },
+	};
+}
+
 interface QueueBootOptions {
 	readonly modules?: readonly AppModule[];
 	readonly environment?: Readonly<Record<string, string | undefined>>;
@@ -86,18 +110,9 @@ async function bootQueueApplication(
 	// Explicit keyring settings are validated in every environment, as before this boot.
 	assertProductionSecrets(environment);
 
-	const { bootstrapApp } = defineApp({
-		root: process.cwd(),
-		tenancy: environment.TENANCY_DRIVER === 'rls' ? 'rls' : 'none',
-		frontend: 'api',
-		database: referenceDatabase,
-		models: [],
-		migrate: async () => {},
-		outbox: { listeners: [] },
-		auth: { token: REFERENCE_AUTH_TOKEN, create: () => REFERENCE_AUTH },
-		// Modules are passed in; jobs are discovered from src/jobs as before; no durable listeners.
-		discovery: { modules: bootOptions.modules ?? [], listeners: [] },
-	});
+	const { bootstrapApp } = defineApp(
+		referenceQueueDefinition(environment, process.cwd(), bootOptions.modules ?? []),
+	);
 
 	return bootstrapApp({
 		environment,
@@ -107,4 +122,4 @@ async function bootQueueApplication(
 	});
 }
 
-export { bootQueueApplication };
+export { bootQueueApplication, referenceQueueDefinition };
