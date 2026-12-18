@@ -150,9 +150,11 @@ resources/js/Layouts/     Shared React layouts
 Use optional domain modules when a larger application benefits from grouping.
 A module (`AppModule`) carries what its domain needs, so adding one edits no central
 file: `models` registers its models after the application's, `abilities` grants its
-abilities to the `admin` and `member` roles, `policies` registers its policies, and
-`providers`, `routes` and `webRoutes` add its services and endpoints. Boot refuses a model
-or ability that two modules, or a module and the application, both declare.
+abilities to the `admin` and `member` roles and, in an RLS app with workspaces, to
+workspace roles under `workspace`, `policies` registers its policies, and `providers`,
+`routes` and `webRoutes` add its services and endpoints. Boot refuses a model or ability
+that two modules, or a module and the application, both declare. `make:module` generates
+a module that declares its model and abilities this way.
 They are not required for ordinary CRUD features. Add a service for business work
 that coordinates several operations; a forwarding service or custom repository is
 unnecessary for a simple model query.
@@ -177,16 +179,17 @@ For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
 an API module and a migration for a new `module_task` table. The singular `module_`
 prefix is reserved for module RLS tables: the other generators refuse a table name
 that starts with it, so ordinary and starter tables, which use plural snake case,
-cannot collide with a module table. Review the migration,
-add the generated model to `src/models/register.ts` or to the module's `models`, and
-run your normal migration command. Use your migration credentials for schema changes
-and the restricted runtime role for HTTP. The migration creates the table and its RLS policy together
+cannot collide with a module table. The module registers its model in its own
+`models`. Review the migration and run your normal migration command. Use your
+migration credentials for schema changes and the restricted runtime role for HTTP.
+The migration creates the table and its RLS policy together
 and fails if the table already exists. An ordinary rollback refuses to drop the
 table while it contains data.
 
-The API starts with a deny-by-default resource policy. Define the app's policy
-and explicitly grant the `tasks:list`, `tasks:view`, `tasks:create`,
-`tasks:update` and `tasks:delete` abilities as appropriate. The policy's
+The API starts with a deny-by-default resource policy. The module grants the
+`tasks:list`, `tasks:view`, `tasks:create`, `tasks:update` and `tasks:delete`
+abilities to workspace administrators and owners in its `abilities.workspace`;
+change them there as appropriate, and define the app's policy. The policy's
 `viewAny(user)` decision authorizes the entire tenant-scoped list, while
 `view(user, record)` governs the detail route. Add an explicit query constraint
 if your app needs per-user filtering within a tenant. The handlers use the

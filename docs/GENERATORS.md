@@ -80,19 +80,43 @@ starts with `module_`, so no other generator can produce a colliding table.
 
 ## Enable module access
 
-`bun strata make:module Product` registers a deny-by-default policy. After registering
-the model (in `src/models/register.ts`, or in the module's own `models` list) and migrating
-the table, enable each action in **both** places below.
+`bun strata make:module Product` generates a module that registers its own model and
+grants its own abilities, so creating it edits no central file. Its `index.ts` declares:
+
+```ts
+const productModule: AppModule = {
+	name: 'product',
+	models: [Product],
+	abilities: {
+		admin: [
+			'products:list',
+			'products:view',
+			'products:create',
+			'products:update',
+			'products:delete',
+		],
+	},
+	policies: { product: new ProductPolicy() },
+	// routes, ...
+};
+```
+
+The module's policy denies every action by default, so after migrating the table,
+enable each action in **both** places below.
 Standalone `make:policy` files also deny by default and need explicit registration.
 
-1. For a non-tenanted app, declare the grants on the module itself, so the module needs
-   no edit to a central file:
+1. Choose who holds each ability in the module's `abilities`. `admin` abilities go to
+   administrators; `member` abilities go to every member and to administrators. Each
+   ability has one owner: boot refuses an ability that two modules declare, that one
+   module lists twice, or that the application's `roleAbilities` already grants, and a
+   model that two modules, or a module and the application, register.
+
+   With `make:module Product --rls`, the module grants those abilities to workspace
+   administrators and owners instead:
 
    ```ts
-   export default {
-   	name: 'product',
-   	models: [Product],
-   	abilities: {
+   abilities: {
+   	workspace: {
    		admin: [
    			'products:list',
    			'products:view',
@@ -101,38 +125,19 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    			'products:delete',
    		],
    	},
-   	// policies, routes, ...
-   } satisfies AppModule;
-   ```
-
-   `admin` abilities go to administrators; `member` abilities go to every member and to
-   administrators. Each ability has one owner: boot refuses an ability that two modules
-   declare or that the application's `roleAbilities` already grants, and a model that two
-   modules, or a module and the application, register.
-
-   Alternatively, add `roleAbilities` to the existing `auth` object in
-   `src/bootstrap/createApp.ts`. Import `resolveAbilitiesForRole` from
-   `@getstrata/core/auth/abilityCatalog`. This example grants product management
-   only to administrators and retains the standard grants for known roles.
-
-   ```ts
-   roleAbilities: (role: string) => {
-     const grants = resolveAbilitiesForRole(role);
-     if (role === 'admin') {
-       grants.push('products:list', 'products:view', 'products:create', 'products:update', 'products:delete');
-     }
-     return grants;
    },
    ```
 
-   With `make:module Product --rls`, grant those abilities to a workspace role with
-   `abilities.workspace`: `workspace.admin` reaches workspace administrators and owners,
-   `workspace.owner` owners only. A module's `member` abilities reach every workspace
-   role, since workspace grants extend the member abilities. A request in a workspace
-   carries the selected workspace role's grants, so a module's `admin` abilities do not
-   reach it: a platform administrator still needs workspace access. API tokens must also
-   include the required scopes. Boot refuses workspace grants in an application whose
-   tenancy is `none` or whose auth defines no `workspaceGrants`.
+   A workspace grant names the least role that receives it: `workspace.admin` reaches
+   workspace administrators and owners, `workspace.owner` owners only. A module's
+   `member` abilities reach every workspace role, since workspace grants extend the
+   member abilities. A request in a workspace carries the selected workspace role's
+   grants, so a module's `admin` abilities do not reach it: a platform administrator
+   still needs workspace access. API tokens must also include the required scopes.
+   Boot adds the module's workspace grants to `workspaceGrants` in `src/config/auth.ts`
+   and refuses an ability both declare. It refuses workspace grants in an application
+   whose tenancy is `none` or whose auth defines no `workspaceGrants`, and a custom
+   `auth.create` must merge or refuse the `moduleWorkspaceGrants` it receives.
 
 2. Implement the corresponding methods in `src/modules/product/policies/ProductPolicy.ts`.
    For example, in the non-tenanted app above, `create(user: AuthUser | null)`

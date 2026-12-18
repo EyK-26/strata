@@ -87,17 +87,21 @@ postgresAdminTest(
 			const migrateEnv = { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl };
 
 			await pass([cli, 'migrate'], migrateEnv);
-			const registry = join(fixture.app, 'src/models/register.ts');
+			// The module registers its model and grants its abilities to workspace administrators
+			// and owners itself: the model registry, the workspace grants in the auth configuration
+			// and the auth composition stay as generated through the whole run.
+			const centralFiles = [
+				'src/models/register.ts',
+				'src/config/auth.ts',
+				'src/bootstrap/createApp.ts',
+			].map((path) => join(fixture.app, path));
 
-			const registration = await readFile(registry, 'utf8');
+			const central = () => Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
+
+			const centralBefore = await central();
 
 			await pass([cli, 'make:module', 'Ticket', '--rls']);
-			expect(await readFile(registry, 'utf8')).toBe(registration);
-			await writeFile(
-				registry,
-				'import { Ticket } from "../modules/ticket/models/Ticket.ts";\n' +
-					registration.replace('Object.freeze([', 'Object.freeze([Ticket, '),
-			);
+			expect(await central()).toEqual(centralBefore);
 
 			await admin`CREATE TABLE module_ticket (marker TEXT NOT NULL)`;
 			await admin`INSERT INTO module_ticket VALUES ('existing table')`;
@@ -166,7 +170,7 @@ postgresAdminTest(
 			async function issue(
 				tenant: number,
 				permitted: string[],
-				role: 'member' | 'admin',
+				role: 'member' | 'admin' | 'owner',
 				platformAdmin = false,
 			) {
 				const token = crypto.randomUUID();
@@ -198,22 +202,15 @@ postgresAdminTest(
 
 			const ungrantedToken = await issue(1, [], 'admin');
 
+			// A platform administrator whose token overclaims ticket scopes is
+			// still an ordinary workspace member. The generated module grants its
+			// abilities to assured workspace administrators and owners only,
+			// independent of the platform flag.
 			const excessiveToken = await issue(1, abilities, 'member', true);
 
-			// A platform administrator whose token overclaims ticket scopes is
-			// still an ordinary workspace member. Give only assured workspace
-			// administrators these grants, independent of the platform flag.
-			const config = join(fixture.app, 'src/config/auth.ts');
+			const memberToken = await issue(1, abilities, 'member');
 
-			const source = await readFile(config, 'utf8');
-
-			const defaults = 'admin: ["workspace:manage"]';
-
-			expect(source.split(defaults)).toHaveLength(2);
-			await writeFile(
-				config,
-				source.replace(defaults, `admin: ${JSON.stringify(['workspace:manage', ...abilities])}`),
-			);
+			const ownerToken = await issue(1, abilities, 'owner');
 
 			const probe = join(fixture.app, 'src/rlsModuleProbe.ts');
 
@@ -238,6 +235,8 @@ postgresAdminTest(
 				ungrantedToken,
 				String(blocked.id),
 				excessiveToken,
+				memberToken,
+				ownerToken,
 			]);
 			expect(await admin`SELECT name FROM module_ticket WHERE id = ${blocked.id}`).toEqual([
 				{ name: 'Protected' },
@@ -263,6 +262,8 @@ export class TicketPolicy extends Policy {
 				ungrantedToken,
 				'',
 				excessiveToken,
+				memberToken,
+				ownerToken,
 			]);
 			expect(await admin`SELECT tenant_id, name FROM module_ticket ORDER BY tenant_id`).toEqual([
 				{ tenant_id: 2, name: 'Second' },
@@ -296,6 +297,7 @@ export class TicketPolicy extends Policy {
 			await pass([cli, 'make:module', 'Form', '--rls']);
 			await pass([cli, 'make:module', 'Not Found Error', '--rls']);
 			await pass(['run', 'check']);
+			expect(await central()).toEqual(centralBefore);
 		} finally {
 			try {
 				await Promise.all([admin.close(), runtime.close()]);

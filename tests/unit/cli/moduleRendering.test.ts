@@ -152,9 +152,12 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			await writeFile(join(directory, 'rls', name), source);
 		}
 
-		const consumer = `import module from "./index";
+		const consumer = `import module, { Invoice } from "./index";
 import rlsModule from "./rls/index";
+import { Ticket } from "./rls/models/Ticket";
 if (rlsModule.name !== "ticket") throw new Error("Generated RLS module lost its name.");
+if (module.models?.[0] !== Invoice || rlsModule.models?.[0] !== Ticket) throw new Error("Generated module lost its model.");
+if (module.abilities?.admin?.length !== 5 || rlsModule.abilities?.workspace?.admin?.length !== 5) throw new Error("Generated module lost its abilities.");
 import InvoicePolicy from "./policies/InvoicePolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
@@ -239,11 +242,24 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		expect(ordinary.files.get(`models/${moduleName}.ts`)).toContain(`table: "${table}"`);
 		expect(ordinary.files.get('index.ts')).toContain(`tableName: "${table}"`);
 		expect(ordinary.files.get('index.ts')).toContain(`cacheTags: ["${collection}"]`);
+		const granted = (indent: string) =>
+			['list', 'view', 'create', 'update', 'delete']
+				.map((action) => `\n${indent}"${collection}:${action}",`)
+				.join('');
+
+		// The module registers its model and grants its route abilities itself.
+		expect(ordinary.files.get('index.ts')).toContain(`models: [${moduleName}],`);
+		expect(ordinary.files.get('index.ts')).toContain(`admin: [${granted('      ')}\n    ],`);
+		expect(ordinary.files.get('index.ts')).not.toContain('workspace');
 
 		const rls = renderRlsModuleScaffold(options, '0001_fixture');
 
 		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
 		expect(rls.files.get('routes.ts')).toContain('} satisfies AppRouteDeclarations;');
+		expect(rls.files.get('index.ts')).toContain(`models: [${moduleName}],`);
+		expect(rls.files.get('index.ts')).toContain(
+			`workspace: {\n      admin: [${granted('        ')}\n      ],\n    },`,
+		);
 		expect(rls.files.get(`models/${moduleName}.ts`)).toContain(
 			`table: "module_${moduleSlug.replaceAll('-', '_')}"`,
 		);

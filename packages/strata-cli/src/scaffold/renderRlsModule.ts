@@ -1,5 +1,6 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
+import { moduleAbilities } from './renderModule';
 import { renderTableMigration } from './renderTableMigration';
 import { RLS_MODULE_TABLE_PREFIX } from './utils';
 
@@ -80,12 +81,22 @@ export class Update${moduleName}Request extends FormRequest<{ name?: string }> {
 		[
 			'index.ts',
 			`import type { AppModule } from "@getstrata/bootstrap/contracts";
+import { ${moduleName} } from "./models/${moduleName}";
 import { ${moduleName}Policy } from "./policies/${moduleName}Policy";
 import { create${moduleName}Routes } from "./routes";
 
 const ${moduleIdentifier}Module: AppModule = {
   name: "${moduleSlug}",
   order: 100,
+  models: [${moduleName}],
+  // Workspace administrators and owners hold these abilities; ${moduleName}Policy still denies
+  // each action until you implement it.
+  abilities: {
+    workspace: {
+      admin: [${moduleAbilities(collection, '        ')}
+      ],
+    },
+  },
   policies: { "${moduleSlug}": new ${moduleName}Policy() },
   routes({ kernel }) {
     return create${moduleName}Routes(kernel);

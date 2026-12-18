@@ -12,8 +12,8 @@ import {
 	throwFailures,
 } from '../tests/helpers/childSupervisor';
 import {
-	allowMemberPolicy,
-	configureGeneratedModuleAbilities,
+	allowRolePolicy,
+	grantModuleAbilitiesToMembers,
 } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
@@ -252,25 +252,15 @@ try {
 			'MIGRATION_DATABASE_URL=',
 		),
 	);
-	const registerPath = join(fixture.app, 'src/models/register.ts');
+	// The module registers its own model and grants its own abilities: the application's model
+	// registry and auth composition stay as generated through the whole run.
+	const centralFiles = ['src/models/register.ts', 'src/bootstrap/createApp.ts'].map((path) =>
+		join(fixture.app, path),
+	);
 
-	const registerBefore = await readFile(registerPath, 'utf8');
+	const centralBefore = await Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
 
 	await command(['make:module', 'target', ...(withWeb ? ['--with-web'] : [])]);
-	assert.equal(
-		await readFile(registerPath, 'utf8'),
-		registerBefore,
-		'Scaffolding must leave application repository registration unchanged.',
-	);
-	// Class registration derives its repository for the same invocation-scoped database.
-	const models = 'export const modelDefinitions = Object.freeze([';
-
-	assert.equal(registerBefore.split(models).length, 2);
-	await writeFile(
-		registerPath,
-		"import { Target } from '../modules/target/models/Target.ts';\n" +
-			registerBefore.replace(models, `${models}Target, `),
-	);
 
 	if (process.argv.includes('--typed-handlers')) {
 		await writeFile(
@@ -319,16 +309,22 @@ export default migration;
 
 	if (listGrantOnly) {
 		// This identity has the list ability. Collection routes must still consult the untouched policy.
-		await configureGeneratedModuleAbilities(fixture.app, ['targets:list']);
+		await grantModuleAbilitiesToMembers(fixture.app, 'target', ['targets:list']);
 	}
 
 	if (configured) {
-		await allowMemberPolicy(fixture.app, 'Target');
-		await configureGeneratedModuleAbilities(fixture.app, [
+		await allowRolePolicy(fixture.app, 'Target', 'member');
+		await grantModuleAbilitiesToMembers(fixture.app, 'target', [
 			'targets:list',
 			...(crud ? ['targets:view', 'targets:create', 'targets:update', 'targets:delete'] : []),
 		]);
 	}
+
+	assert.deepEqual(
+		await Promise.all(centralFiles.map((path) => readFile(path, 'utf8'))),
+		centralBefore,
+		'A generated module needs no edit to the model registry or the auth composition.',
+	);
 
 	await command(['migrate', '--seed'], true);
 	await run(['run', 'check']);
@@ -596,12 +592,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	if (tokenCrud) {
 		assert.ok(issuedToken);
-		// The same claims must fail while the current account role lacks module grants.
-		await run([grantFile], {
-			MODULE_QUALIFICATION_TOKEN: issuedToken,
-			MODULE_QUALIFICATION_ROLE: 'admin',
-		});
-		await mutate(identity, 403);
+		// Restore the narrowed token's claims for the account's member role.
 		await run([grantFile], {
 			MODULE_QUALIFICATION_TOKEN: issuedToken,
 			MODULE_QUALIFICATION_ROLE: 'member',
@@ -632,6 +623,42 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 		assert.equal(read.status, 200, await read.clone().text());
 		assert.deepEqual(await read.json(), record);
+
+		if (tokenCrud) {
+			assert.ok(issuedToken);
+			// The same claims must fail, on an existing record too, while the current account role is
+			// one the module policy denies. The module's member grants also reach administrators, so
+			// the route abilities admit them and the policy refuses each write.
+			await run([grantFile], {
+				MODULE_QUALIFICATION_TOKEN: issuedToken,
+				MODULE_QUALIFICATION_ROLE: 'admin',
+			});
+			for (const [method, path] of [
+				['POST', apiBase],
+				['PATCH', detail],
+				['DELETE', detail],
+			] as const) {
+				const denied = await call(
+					path,
+					method,
+					method === 'DELETE' ? undefined : { name: 'Not admitted' },
+					method !== 'POST',
+				);
+
+				assert.equal(
+					denied.status,
+					403,
+					`${auth} administrator ${method} ${path}: ${await denied.text()}`,
+				);
+			}
+
+			await run([grantFile], {
+				MODULE_QUALIFICATION_TOKEN: issuedToken,
+				MODULE_QUALIFICATION_ROLE: 'member',
+			});
+			assert.deepEqual(await (await call(detail)).json(), record);
+		}
+
 		async function visible(name: string | null) {
 			let matched = false;
 
@@ -769,5 +796,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, application grants and shutdown`,
+	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: module-declared model and grants, CLI module discovery, API-only OpenAPI, guest 401, module grants and shutdown`,
 );

@@ -148,9 +148,19 @@ export const repositoryDefinitions = [NoteRepository];
 			expect(repository).toContain('class Invoice extends defineModel({');
 			expect(repository).not.toContain('Repository');
 			expect(repository).not.toContain('registerModelClass');
-			expect(output.logs).toContain(
-				'Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).',
+			// The module registers its own model and grants its own abilities: no central edit.
+			const index = await Bun.file(join(workspace, 'src/modules/invoice/index.ts')).text();
+
+			expect(index).toContain('import { Invoice } from "./models/Invoice";');
+			expect(index).toContain('models: [Invoice],');
+			expect(index).toContain(
+				'  abilities: {\n    admin: [\n      "invoices:list",\n      "invoices:view",\n      "invoices:create",\n      "invoices:update",\n      "invoices:delete",\n    ],\n  },\n',
 			);
+			expect(output.logs).toContain(
+				'The module registers Invoice and grants administrators invoices:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement InvoicePolicy.',
+			);
+			expect(output.logs.join('\n')).not.toContain('register.ts');
+			expect(output.logs.join('\n')).not.toContain('roleAbilities');
 		});
 	});
 
@@ -177,8 +187,25 @@ export const repositoryDefinitions = [NoteRepository];
 			await writeFile(join(workspace, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
 			await expect(makeModuleCommand('Ticket')).rejects.toThrow('does not implement rls tenancy');
 			await expect(makeModuleCommand('Ticket', '--rls', '--with-web')).rejects.toThrow('API-only');
-			await makeModuleCommand('Ticket', '--rls');
+			const output = captureConsole();
+
+			try {
+				await makeModuleCommand('Ticket', '--rls');
+			} finally {
+				output.restore();
+			}
+
 			const module = join(workspace, 'src/modules/ticket');
+
+			const index = await Bun.file(join(module, 'index.ts')).text();
+
+			expect(index).toContain('models: [Ticket],');
+			expect(index).toContain(
+				'    workspace: {\n      admin: [\n        "tickets:list",\n        "tickets:view",\n        "tickets:create",\n        "tickets:update",\n        "tickets:delete",\n      ],\n    },\n',
+			);
+			expect(output.logs).toContain(
+				'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
+			);
 
 			expect(await Bun.file(join(module, 'models/Ticket.ts')).text()).toContain('tenant_id');
 			expect(await Bun.file(join(module, 'http/controllers/TicketController.ts')).exists()).toBe(

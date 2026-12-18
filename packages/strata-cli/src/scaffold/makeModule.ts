@@ -116,7 +116,10 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		console.log(`Created RLS module scaffold in: ${appRelativePath(directory)}/`);
 		console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 		console.log(
-			'Review the migration, register the model, and configure abilities and the resource policy.',
+			'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
+		);
+		console.log(
+			'Review the migration and implement the resource policy; it denies every action until you do.',
 		);
 
 		return;
@@ -154,15 +157,11 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);
 	console.log(
-		`Access is denied until you configure auth.roleAbilities for ${pluralSlug}:list, :view, :create, :update and :delete as needed and implement ${moduleName}Policy.`,
+		`The module registers ${moduleName} and grants administrators ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
 	);
 	console.log(`Next: bun strata make:migration create_${tableName}`);
 	console.log(
 		`Edit the migration to create ${tableName} with an id primary key and a name column. Define rollback before running bun strata migrate.`,
-	);
-
-	console.log(
-		'Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).',
 	);
 }
 

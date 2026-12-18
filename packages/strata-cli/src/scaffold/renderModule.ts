@@ -7,6 +7,13 @@ type ModuleRenderOptions = {
 	withWeb: boolean;
 };
 
+/** The abilities a module's routes require, one per action, as list items at `indent`. */
+function moduleAbilities(collection: string, indent: string): string {
+	return ['list', 'view', 'create', 'update', 'delete']
+		.map((action) => `\n${indent}"${collection}:${action}",`)
+		.join('');
+}
+
 /** Render module sources without consulting or changing the application filesystem. */
 function renderModuleScaffold({
 	moduleSlug,
@@ -278,6 +285,7 @@ export { create${moduleName}Routes };
 			'index.ts',
 			`import { type AppModule } from "@getstrata/bootstrap/contracts";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller";
+import { ${moduleName} } from "./models/${moduleName}";
 import ${moduleName}Policy from "./policies/${moduleName}Policy";
 import { create${moduleName}Routes } from "./routes";${
 				withWeb
@@ -291,6 +299,13 @@ const ${moduleVariable}: AppModule = {
   order: 100,
   tableName: "${tableName}",
   cacheTags: ["${pluralSlug}"],
+  models: [${moduleName}],
+  // Administrators hold these abilities; ${moduleName}Policy still denies each action until
+  // you implement it.
+  abilities: {
+    admin: [${moduleAbilities(pluralSlug, '      ')}
+    ],
+  },
   policies: { "${moduleSlug}": new ${moduleName}Policy() },
   routes({ cachedJson, kernel${withWeb ? ', apiPrefix' : ''} }) {
     return create${moduleName}Routes(cachedJson, kernel${withWeb ? ', apiPrefix' : ''});
@@ -406,4 +421,4 @@ export { create${moduleName}WebRoutes };
 	return { files, webFiles, viewFiles, pluralSlug, tableName };
 }
 
-export { renderModuleScaffold };
+export { moduleAbilities, renderModuleScaffold };

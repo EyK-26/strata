@@ -43,9 +43,9 @@ ${decisions.serverViews ? '- resources/js/Pages/ contains the React pages render
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
-Generated policies deny access by default. For grouped CRUD with make:module, register the model,
-review the migration and implement the module policy. Grant the plural resource's list, view,
-create, update and delete abilities individually in ${plan.decisions.tenantTable ? 'src/config/auth.ts for the intended workspace role' : 'auth.roleAbilities in src/bootstrap/createApp.ts'}.
+Generated policies deny access by default. For grouped CRUD with make:module, review the
+migration and implement the module policy. The module registers its own model and grants the
+plural resource's list, view, create, update and delete abilities in its index.ts, to ${plan.decisions.tenantTable ? 'workspace administrators and owners under abilities.workspace' : 'administrators under abilities.admin'}; change them there.
 The view policy without a record controls the whole list. Test allowed and denied requests
 with each supported credential and keep token scopes narrow.
 
