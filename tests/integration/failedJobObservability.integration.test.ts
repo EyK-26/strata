@@ -618,7 +618,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 				admin.unsafe<R[]>(text, [...params]),
 		};
 
-		await createOutboxMigration('observation-policy', 'pgsql', { rls: true }).up(owner);
+		await createOutboxMigration('observation-policy', { rls: true }).up(owner);
 		const [role] = await pool.unsafe<{ role: string }[]>('SELECT current_user AS role');
 
 		if (!role || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(role.role)) {

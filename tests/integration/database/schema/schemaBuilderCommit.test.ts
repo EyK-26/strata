@@ -1,11 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import {
-	createSchemaBuilder,
-	resolveDatabaseDriver,
-	Schema,
-} from '@getstrata/core/database/schema';
+import { createSchemaBuilder } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../../../src/core/database/postgresNative';
@@ -22,10 +18,7 @@ test('a bound schema builder commits its queued statements to its own database',
 		};
 
 		try {
-			const builder = createSchemaBuilder(
-				db,
-				resolveDatabaseDriver({ connection: ' PostgreSQL ' }),
-			);
+			const builder = createSchemaBuilder(db);
 
 			builder.create('notes', (table) => {
 				table.id();
@@ -43,14 +36,4 @@ test('a bound schema builder commits its queued statements to its own database',
 			await sql.close();
 		}
 	}, 'schema_commit');
-});
-
-test('an untyped caller selecting an unknown driver is refused before anything compiles', () => {
-	for (const driver of ['oracle', 'sqlite', null]) {
-		expect(() => Schema.builder(driver as never)).toThrow(
-			'Strata supports PostgreSQL ("pgsql") only.',
-		);
-	}
-
-	expect(() => Schema.builder('oracle' as never)).toThrow('Unsupported database driver "oracle"');
 });

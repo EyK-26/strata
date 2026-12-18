@@ -316,7 +316,6 @@ async function fixture<T>(
 					unsafe: <Row>(text: string, params: readonly unknown[] = []) =>
 						database.execute<Row>({ text, params }).then((rows) => [...rows]),
 				},
-				database.dialect.driver,
 				(schema) => {
 					for (const name of [articleOwners.name, videoOwners.name]) {
 						schema.create(name, (table) => {

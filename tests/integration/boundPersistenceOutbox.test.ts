@@ -143,7 +143,7 @@ test(
 					outbox = scope.resolve(bindings.token);
 				});
 				await invoke({ kind: 'command' }, async ({ database }) => {
-					await createOutboxMigration('qa_outbox', 'pgsql').up({
+					await createOutboxMigration('qa_outbox').up({
 						unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
 							Array.from(await database.execute<T>({ text: query, params })),
 					});
@@ -305,7 +305,7 @@ test('outbox transport preserves an independent listener failure concurrent with
 			const outbox = await app.run((scope) => scope.resolve(bindings.token));
 
 			await invoke({ kind: 'command' }, async ({ database }) => {
-				await createOutboxMigration('stop_failure', 'pgsql').up({
+				await createOutboxMigration('stop_failure').up({
 					unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 						Array.from(await database.execute<T>({ text, params })),
 				});
@@ -434,7 +434,7 @@ for (const fault of ['none', 'listener', 'renewal'] as const) {
 				const outbox = await app.run((scope) => scope.resolve(bindings.token));
 
 				await invoke({ kind: 'command' }, async ({ database }) => {
-					await createOutboxMigration('app_stop', 'pgsql').up({
+					await createOutboxMigration('app_stop').up({
 						unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 							Array.from(await database.execute<T>({ text, params })),
 					});

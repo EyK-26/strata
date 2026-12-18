@@ -120,7 +120,7 @@ async function ownedWorker(
 			await createPersistenceInvocation(application, 'main')(
 				{ kind: 'command' },
 				async ({ database }) => {
-					await createOutboxMigration('cli', 'pgsql').up({
+					await createOutboxMigration('cli').up({
 						unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 							Array.from(await database.execute<T>({ text, params })),
 					});

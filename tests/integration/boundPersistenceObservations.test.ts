@@ -345,7 +345,6 @@ test('read-only observation validates public admission and expires its real isol
 		await read(1000, async (database) => {
 			callbacks++;
 			captured = database;
-			assert.equal(database.dialect.driver, 'pgsql');
 			assert.deepEqual(
 				await rowsOf(
 					database.execute({

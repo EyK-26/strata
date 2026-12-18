@@ -621,7 +621,6 @@ for (const alias of ['postgresql', 'postgres', 'pgsql']) {
 
 			expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
 			const result = await app.invoke({ kind: 'command' }, async ({ database }) => ({
-				driver: database.dialect.driver,
 				rows: await database.execute<{ value: number }>({
 					text: 'SELECT 1 AS value',
 					params: [],
@@ -629,7 +628,6 @@ for (const alias of ['postgresql', 'postgres', 'pgsql']) {
 			}));
 
 			expect(result).toEqual({
-				driver: 'pgsql',
 				rows: [{ value: 1 }],
 			});
 			const stopped = await app.application.stop();

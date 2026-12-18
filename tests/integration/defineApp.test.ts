@@ -296,7 +296,7 @@ async function createOutboxTables(database: IsolatedPostgres, rls = false) {
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
-		(db) => createOutboxMigration('test', 'pgsql', { rls }).up(db),
+		(db) => createOutboxMigration('test', { rls }).up(db),
 		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
 	);
 }

@@ -265,12 +265,12 @@ console.log('installed inflection contract passed');
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
   name: "${migrationName.slice(0, -3)}",
-  up: (db) => Schema.run(db, "pgsql", (schema) => {
+  up: (db) => Schema.run(db, (schema) => {
     schema.create("native_records", (table) => { table.uuid("id").primary(); });
     schema.create("counters", (table) => { table.id(); });
     schema.create("workflow_contacts", (table) => { table.uuid("id").primary(); table.string("name"); });
   }),
-  down: (db) => Schema.run(db, "pgsql", (schema) => {
+  down: (db) => Schema.run(db, (schema) => {
     schema.drop("workflow_contacts"); schema.drop("counters"); schema.drop("native_records");
   }),
 };

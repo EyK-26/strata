@@ -282,12 +282,11 @@ try {
 		await writeFile(
 			join(directory, file),
 			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { currentSqlDialect } from "@getstrata/core/database/dialect";
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
  name: ${JSON.stringify(file.slice(0, -3))},
- async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.create("targets", table => { table.id(); table.string("name"); }); }); },
- async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.drop("targets"); }); },
+ async up(db) { await Schema.run(db, schema => { schema.create("targets", table => { table.id(); table.string("name"); }); }); },
+ async down(db) { await Schema.run(db, schema => { schema.drop("targets"); }); },
 };
 export default migration;
 `,

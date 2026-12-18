@@ -153,7 +153,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '@getstrata/core/database/schema';import {withMigrationDatabase} from './src/db/migrationRuntime.ts';await withMigrationDatabase(db=>Schema.run(db,"pgsql",schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import {Schema} from '@getstrata/core/database/schema';import {withMigrationDatabase} from './src/db/migrationRuntime.ts';await withMigrationDatabase(db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);

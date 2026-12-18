@@ -182,7 +182,7 @@ postgresAdminTest(
 							await db.unsafe('DROP TABLE failed_job; DROP TABLE scoped_entries');
 						},
 					},
-					createOutboxMigration('outbox', 'pgsql', { rls: true }),
+					createOutboxMigration('outbox', { rls: true }),
 				]);
 				await grantPostgresAppRolePrivileges(f.owner, {
 					database: f.databases[0],

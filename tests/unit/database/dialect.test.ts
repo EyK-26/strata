@@ -21,7 +21,6 @@ describe('SQL dialect', () => {
 
 		expect(dialect).toBe(postgresDialect);
 		expect(Object.isFrozen(dialect)).toBe(true);
-		expect(dialect.driver).toBe('pgsql');
 		expect(dialect.placeholder(1)).toBe('$1');
 		expect(dialect.quoteIdentifier('users')).toBe('"users"');
 		expect(dialect.ilikeOperator()).toBe('ILIKE');

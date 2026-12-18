@@ -4,7 +4,6 @@ import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMi
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
-import type { PostgresDriver } from '@getstrata/core/database/sqlDialects';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -13,7 +12,6 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 
 async function qualify(
 	db: MigrationDatabase,
-	driver: PostgresDriver,
 	owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>,
 ) {
 	await Schema.run(db, (schema) => {
@@ -30,7 +28,7 @@ async function qualify(
 		}
 	});
 	await db.unsafe("INSERT INTO users (id,name) VALUES (1,'existing')");
-	const migration = createAccountStateMigration('account_state', driver, { sessions: true });
+	const migration = createAccountStateMigration('account_state', { sessions: true });
 
 	expect(migration.name).toBe('account_state');
 	await migration.up(db);
@@ -149,7 +147,7 @@ test('account-state additive migration and transactional revocation on Postgres'
 		});
 
 		close = owner.close;
-		await qualify(connection, 'pgsql', owner);
+		await qualify(connection, owner);
 	} finally {
 		await close();
 		await connection?.close();
@@ -164,7 +162,7 @@ test('account-state migration defaults do not require cookie storage', () =>
 
 		try {
 			await connection.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-			const migration = createAccountStateMigration('users_only', 'pgsql');
+			const migration = createAccountStateMigration('users_only');
 
 			await migration.up(connection);
 			await connection.unsafe('INSERT INTO users (id) VALUES (1)');

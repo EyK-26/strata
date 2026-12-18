@@ -720,7 +720,7 @@ function renderOutboxMigration(plan: StarterFeaturePlan): string {
 
 	return `import { createOutboxMigration } from "@getstrata/core/events/outbox";
 
-export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
+export default createOutboxMigration("0005_outbox", { rls: ${rls} });
 `;
 }
 

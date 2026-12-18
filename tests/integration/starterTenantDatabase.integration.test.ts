@@ -81,7 +81,7 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 			}
 		}
 
-		await createOutboxMigration('outbox', 'pgsql', { rls: plan.decisions.rls }).up(sql);
+		await createOutboxMigration('outbox', { rls: plan.decisions.rls }).up(sql);
 
 		return starterRuntimeGrants(plan);
 	} finally {

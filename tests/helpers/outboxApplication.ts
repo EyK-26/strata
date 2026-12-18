@@ -325,7 +325,7 @@ async function withOutboxes<T>(
 				inspect((selected) => selected.execute<R>({ text, params })).then((rows) => [...rows]),
 		};
 
-		const migration = createOutboxMigration('outbox-fixture', connection.driver);
+		const migration = createOutboxMigration('outbox-fixture');
 
 		const migrate = (operation: 'up' | 'down') =>
 			run((selected) => migration[operation](sessionSql(selected)));

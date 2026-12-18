@@ -153,7 +153,7 @@ async function boot<M extends BootMode>(mode: M, environment: Record<string, str
 	await withMigrationDatabase(
 		isolatedConnection(database),
 		async (db) => {
-			await createOutboxMigration('test', 'pgsql', { rls: false }).up(db);
+			await createOutboxMigration('test', { rls: false }).up(db);
 			// The shape of the failed_job migrations; the Redis worker checks it before polling.
 			await db.unsafe(
 				'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',

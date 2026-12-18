@@ -2186,7 +2186,7 @@ test('public selected publication rejects malformed immutable origin and option 
 		try {
 			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 
-			await owner.run((db) => createOutboxMigration('boundary', 'pgsql').up(sessionSql(db)));
+			await owner.run((db) => createOutboxMigration('boundary').up(sessionSql(db)));
 			const origins: readonly ApplicationConfig[] = [
 				{},
 				{ id: '42' },
@@ -2406,7 +2406,7 @@ test('outbox binding captures each public option once and uses only the validate
 		try {
 			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 
-			await owner.run((db) => createOutboxMigration('captured', 'pgsql').up(sessionSql(db)));
+			await owner.run((db) => createOutboxMigration('captured').up(sessionSql(db)));
 			await canonical({ kind: 'command' }, (ports) =>
 				ports.database.transaction((selected) =>
 					outbox.publish(selected, 'orders.created', {}, { tenantId: null, id: 'captured' }),
@@ -2503,7 +2503,7 @@ test('delegated original invocation protocol faults bound retries and preserve u
 		try {
 			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 
-			await owner.run((db) => createOutboxMigration('retry-protocol', 'pgsql').up(sessionSql(db)));
+			await owner.run((db) => createOutboxMigration('retry-protocol').up(sessionSql(db)));
 			const retryable = Object.assign(new Error('fixed protocol retry sentinel'), {
 				code: 'ERR_POSTGRES_SERVER_ERROR',
 				errno: '40001',

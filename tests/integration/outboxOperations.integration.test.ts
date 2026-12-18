@@ -61,7 +61,7 @@ async function operationsFixture(url: string) {
 	try {
 		await admin.unsafe(`CREATE ROLE ${appRole} LOGIN PASSWORD '${password}' NOBYPASSRLS`);
 		await admin.unsafe(`CREATE ROLE ${operationsRole} LOGIN PASSWORD '${password}' BYPASSRLS`);
-		await createOutboxMigration('operations', 'pgsql', { rls: true }).up(admin);
+		await createOutboxMigration('operations', { rls: true }).up(admin);
 		await admin.unsafe(`CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT NOT NULL);
 			INSERT INTO tenants VALUES (1, 'first'), (2, 'second');
 			CREATE TABLE effects (event_id TEXT PRIMARY KEY, tenant_id INTEGER);

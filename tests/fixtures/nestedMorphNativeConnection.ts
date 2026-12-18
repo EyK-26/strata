@@ -58,7 +58,7 @@ export async function withIsolatedBoundDatabase<T>(
 			}) => Promise<T>,
 		): Promise<T>;
 	} = await import(new URL('./src/db/migrationRuntime.ts', import.meta.url).href);
-	const runSchema = (schema: Parameters<typeof Schema.run>[2]) =>
+	const runSchema = (schema: Parameters<typeof Schema.run>[1]) =>
 		migration.withMigrationDatabase((connection) => Schema.run(connection, schema));
 	const declarations = createDatabaseBindings({
 		...fixture.definition,

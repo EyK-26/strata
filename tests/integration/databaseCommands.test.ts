@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { SQL } from 'bun';
 
 import {
@@ -110,7 +109,6 @@ test('PostgreSQL migration execution selects the dialect and closes its own conn
 				options,
 				async (db) => {
 					retained = db;
-					expect(currentSqlDialect().driver).toBe('pgsql');
 					await db.unsafe('CREATE TABLE command_test (id INTEGER)');
 
 					return 42;
@@ -240,7 +238,6 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 					{ driver: 'pgsql', url: runtime.href },
 					async (db) => {
 						retained = db;
-						expect(currentSqlDialect().driver).toBe('pgsql');
 						await db.unsafe('CREATE TABLE owned_command (id INTEGER)');
 						await db.unsafe('INSERT INTO owned_command VALUES (7)');
 

@@ -101,7 +101,7 @@ async function bootsEveryToken(mode: BootMode, extra: Record<string, string> = {
 		if (mode === 'outbox-worker') {
 			await withMigrationDatabase(
 				isolatedConnection(database),
-				(db) => createOutboxMigration('test', 'pgsql', { rls: false }).up(db),
+				(db) => createOutboxMigration('test', { rls: false }).up(db),
 				{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
 			);
 		}

@@ -52,7 +52,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 
 		try {
 			await owner.run(async (selected) => {
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.create('documents', (columns) => {
 						columns.id();
 						columns.text('title').nullable();
@@ -73,7 +73,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					await selected.repository(documents).create({ title, body });
 				}
 
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.table('documents', (columns) =>
 						columns.fullText(['title', 'body'], {
 							name: 'documents_simple',
@@ -82,7 +82,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 						}),
 					);
 				});
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.table('documents', (columns) =>
 						columns.fullText(['title', 'body'], 'documents_english'),
 					);
@@ -160,7 +160,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 
 					expect(JSON.stringify(plan)).toContain('documents_english');
 				});
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.table('documents', (columns) => columns.dropIndex('documents_simple'));
 				});
 				const indexes = await selected.execute<{ name: string }>({

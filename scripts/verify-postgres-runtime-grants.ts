@@ -263,9 +263,9 @@ try {
 import { Schema } from "@getstrata/core/database/schema";
 import { enableTenantRlsSql } from "@getstrata/core/tenant/enableTenantRls";
 const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async up(db) {
-  await Schema.run(db,"pgsql",schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});
+  await Schema.run(db,schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});
   await db.unsafe(enableTenantRlsSql("acl_future_notes"));
-}, async down(db) { await Schema.run(db,"pgsql",schema=>{schema.drop("acl_future_notes");}); } }; export default migration;
+}, async down(db) { await Schema.run(db,schema=>{schema.drop("acl_future_notes");}); } }; export default migration;
 `,
 	);
 	await run([cli, 'migrate']);

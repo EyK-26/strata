@@ -100,7 +100,7 @@ async function fixture(
 			async (database) => {
 				const db = sessionSql(database);
 
-				await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
+				await createFieldEncryptionRotationMigration('rotation').up(db);
 				await Schema.run(db, (schema) => {
 					schema.create(table.name, (t) => {
 						t.id();
@@ -499,9 +499,9 @@ test('option, schema, plaintext and identity validation fails closed', async () 
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, repository: unbound }),
 		).rejects.toThrow(failure);
-		await expect(
-			createFieldEncryptionRotationMigration('fixture', 'pgsql').down(db),
-		).rejects.toThrow('administrative archival');
+		await expect(createFieldEncryptionRotationMigration('fixture').down(db)).rejects.toThrow(
+			'administrative archival',
+		);
 		for (const mutation of [{ email: 'plaintext' }, { email: 12 }, { email: null }]) {
 			await repo.updateWhere(mutation as Partial<Row>, { where: { id: 1 } });
 			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
@@ -556,7 +556,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 			const { RLS_HELPER_SQL } = await import('@getstrata/core/tenant/enableTenantRls');
 
 			await tx.unsafe(RLS_HELPER_SQL);
-			await createFieldEncryptionRotationMigration('rotation', 'pgsql', { rls: true }).up(
+			await createFieldEncryptionRotationMigration('rotation', { rls: true }).up(
 				tx as unknown as import('../../src/core/database/connectionContracts').DatabaseConnection,
 			);
 			await tx.unsafe(
@@ -692,7 +692,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 	try {
 		await root.unsafe(`CREATE DATABASE ${database}`);
 		db = new SQL(postgresUrlOptions(url.toString()));
-		await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
+		await createFieldEncryptionRotationMigration('rotation').up(db);
 		await Schema.run(db, (schema) => {
 			schema.create(table.name, (t) => {
 				t.id();
@@ -805,7 +805,7 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 
 		const db = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
-		const migration = createFieldEncryptionRotationMigration('rotation', 'pgsql');
+		const migration = createFieldEncryptionRotationMigration('rotation');
 
 		const count = async () =>
 			(
@@ -880,7 +880,7 @@ test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false d
 		const database = new SQL(postgresUrlOptions(fixture.url));
 
 		try {
-			await createFieldEncryptionRotationMigration('boolean-contract', 'pgsql').up(database);
+			await createFieldEncryptionRotationMigration('boolean-contract').up(database);
 			const [column] = await database.unsafe(
 				"SELECT a.atttypid::regtype::text AS type,a.attnotnull AS required FROM pg_attribute a WHERE a.attrelid='strata_encryption_rotation'::regclass AND a.attname='completed'",
 			);

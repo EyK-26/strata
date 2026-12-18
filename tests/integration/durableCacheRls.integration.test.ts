@@ -87,7 +87,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				throw new Error('Invalid fixture role');
 			}
 
-			await createOutboxMigration('fixture', 'pgsql', { rls: true }).up(admin);
+			await createOutboxMigration('fixture', { rls: true }).up(admin);
 			await admin.unsafe(
 				'CREATE TABLE organization (id INTEGER PRIMARY KEY, name TEXT NOT NULL, tenant_id INTEGER NOT NULL)',
 			);

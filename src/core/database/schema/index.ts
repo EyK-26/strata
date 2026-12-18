@@ -13,8 +13,6 @@ export {
 	ForeignIdColumnDefinition,
 	inferReferencedTable,
 } from './columnDefinition.ts';
-export type { ResolveDatabaseDriverOptions } from './driver.ts';
-export { resolveDatabaseDriver } from './driver.ts';
 export { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
 export { compileBlueprint } from './grammars/compileStatements.ts';
 export type { Grammar } from './grammars/grammar.ts';

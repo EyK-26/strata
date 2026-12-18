@@ -6,8 +6,8 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import { createSchemaBuilder, Schema, type SchemaBuilder } from '@getstrata/core/database/schema';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 
-// PostgreSQL is the only database. Migration files and generated app code written by earlier
-// releases still pass the literal 'pgsql'; they must keep loading and produce the same SQL.
+// PostgreSQL is the only database: the schema builder and the core migration factories take no
+// driver argument, and a value in the wrong position fails before any SQL runs.
 
 function recordingDatabase() {
 	const statements: string[] = [];
@@ -56,73 +56,6 @@ const ROTATION_SQL = [
 	'CREATE TABLE "strata_encryption_rotation" (\n  "run_id" VARCHAR(64) PRIMARY KEY,\n  "tenant_id" BIGINT NULL,\n  "definition_hash" VARCHAR(64) NOT NULL,\n  "probe" TEXT NOT NULL,\n  "lookup_probe" VARCHAR(64) NOT NULL,\n  "cursor_id" TEXT NULL,\n  "claim_token" VARCHAR(36) NOT NULL,\n  "completed" BOOLEAN NOT NULL DEFAULT FALSE\n)',
 ];
 
-describe("the legacy 'pgsql' driver literal", () => {
-	test('Schema.run, Schema.builder and createSchemaBuilder accept it', async () => {
-		const { db, statements } = recordingDatabase();
-
-		await Schema.run(db, 'pgsql', plan);
-		expect(statements).toEqual(PLAN_SQL);
-
-		const builder = Schema.builder('pgsql');
-
-		plan(builder);
-		expect(builder.toSql()).toEqual(PLAN_SQL);
-
-		const committed = recordingDatabase();
-
-		const schema = createSchemaBuilder(committed.db, 'pgsql');
-
-		plan(schema);
-		await schema.commit();
-		expect(committed.statements).toEqual(PLAN_SQL);
-	});
-
-	test('the account-state, encryption-rotation and outbox migration factories accept it', async () => {
-		const account = recordingDatabase();
-
-		await createAccountStateMigration('0006_account_state', 'pgsql', { sessions: true }).up(
-			account.db,
-		);
-		expect(account.statements).toEqual(ACCOUNT_STATE_SQL);
-
-		const rotation = recordingDatabase();
-
-		await createFieldEncryptionRotationMigration('0014_encryption_rotation', 'pgsql').up(
-			rotation.db,
-		);
-		expect(rotation.statements).toEqual(ROTATION_SQL);
-
-		expect(createOutboxMigration('0005_outbox', 'pgsql', { rls: false }).name).toBe('0005_outbox');
-	});
-
-	test('any other driver is rejected before SQL runs', async () => {
-		for (const driver of ['sqlite', 'mysql', 'PGSQL', '', undefined, null, 1]) {
-			const { db, statements } = recordingDatabase();
-
-			await expect(Schema.run(db, driver as never, plan)).rejects.toThrow(
-				'Unsupported database driver',
-			);
-			expect(() => createAccountStateMigration('0006_account_state', driver as never, {})).toThrow(
-				'Unsupported database driver',
-			);
-			expect(() =>
-				createFieldEncryptionRotationMigration('0014_encryption_rotation', driver as never, {}),
-			).toThrow('Unsupported database driver');
-			expect(() => createOutboxMigration('0005_outbox', driver as never)).toThrow(
-				'Unsupported database driver',
-			);
-			expect(statements).toEqual([]);
-		}
-
-		for (const driver of ['sqlite', 'PGSQL', null]) {
-			expect(() => Schema.builder(driver as never)).toThrow('Unsupported database driver');
-			expect(() => createSchemaBuilder(recordingDatabase().db, driver as never)).toThrow(
-				'Unsupported database driver',
-			);
-		}
-	});
-});
-
 describe('PostgreSQL without a driver argument', () => {
 	test('Schema.run, Schema.builder and createSchemaBuilder compile the same SQL', async () => {
 		const { db, statements } = recordingDatabase();
@@ -169,16 +102,65 @@ describe('PostgreSQL without a driver argument', () => {
 		expect(scoped.statements).toHaveLength(2);
 	});
 
-	test('options given both second and third are refused', () => {
-		expect(() =>
-			createAccountStateMigration('0006_account_state', { sessions: true } as never, {}),
-		).toThrow('Pass migration options once, as the second argument.');
+	test('the outbox factory enables row-level security only when asked', async () => {
+		const plain = recordingDatabase();
+
+		await createOutboxMigration('0005_outbox').up(plain.db);
+
+		const scoped = recordingDatabase();
+
+		await createOutboxMigration('0005_outbox', { rls: true }).up(scoped.db);
+		expect(plain.statements.some((statement) => statement.includes('ROW LEVEL SECURITY'))).toBe(
+			false,
+		);
+		expect(scoped.statements.slice(0, plain.statements.length)).toEqual(plain.statements);
+		expect(
+			scoped.statements.filter((statement) => statement.includes('FORCE ROW LEVEL SECURITY')),
+		).toHaveLength(2);
+	});
+
+	test('options that are not an object of known booleans are refused when declared', () => {
+		// A driver literal where the options go, the form of earlier releases, must not turn
+		// into "no options" and silently drop `rls` or `sessions`.
+		const invalid: readonly unknown[] = [
+			'pgsql',
+			'sqlite',
+			null,
+			1,
+			true,
+			[],
+			{ rls: 'true' },
+			{ sessions: 1 },
+			{ unknown: true },
+		];
+
+		for (const options of invalid) {
+			expect(() => createAccountStateMigration('0006_account_state', options as never)).toThrow(
+				'createAccountStateMigration(name, options) takes an options object with boolean "sessions".',
+			);
+			expect(() =>
+				createFieldEncryptionRotationMigration('0014_encryption_rotation', options as never),
+			).toThrow(
+				'createFieldEncryptionRotationMigration(name, options) takes an options object with boolean "rls".',
+			);
+			expect(() => createOutboxMigration('0005_outbox', options as never)).toThrow(
+				'createOutboxMigration(name, options) takes an options object with boolean "rls".',
+			);
+		}
+	});
+
+	test('an explicit undefined setting means the default', async () => {
+		const account = recordingDatabase();
+
+		await createAccountStateMigration('0006_account_state', { sessions: undefined }).up(account.db);
+		expect(account.statements).toEqual(ACCOUNT_STATE_SQL.slice(0, 2));
 	});
 
 	test('Schema.run without a callback is refused before SQL runs', async () => {
 		const { db, statements } = recordingDatabase();
 
-		for (const args of [[], ['pgsql'], ['pgsql', undefined]] as const) {
+		// `['pgsql', plan]` is the call form of earlier releases.
+		for (const args of [[], ['pgsql'], ['pgsql', undefined], ['pgsql', plan]] as const) {
 			await expect(Schema.run(db, ...(args as unknown as [never]))).rejects.toThrow(
 				'Schema.run() needs a callback',
 			);

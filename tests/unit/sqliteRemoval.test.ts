@@ -3,8 +3,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { resolveDatabaseOptions } from '@getstrata/bootstrap/databaseCommands';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { PersistenceError } from '@getstrata/core/database/errors';
-import { Schema } from '@getstrata/core/database/schema';
-import { resolveDatabaseDriver } from '@getstrata/core/database/schema/driver';
 
 import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 
@@ -31,22 +29,6 @@ describe('SQLite configuration is refused', () => {
 		expect((failure as PersistenceError).code).toBe('DATABASE_CONFIG_INVALID');
 		expect(((failure as PersistenceError).cause as Error).message).toBe(
 			'SQLite is no longer supported; Strata requires PostgreSQL.',
-		);
-	});
-
-	test('DB_CONNECTION=sqlite and a sqlite: URL in the legacy driver resolution', () => {
-		expect(() => resolveDatabaseDriver({ connection: 'SQLite' })).toThrow(
-			'Unsupported DB_CONNECTION: SQLite. Strata supports PostgreSQL only.',
-		);
-		expect(() => resolveDatabaseDriver({ url: 'sqlite://./app.sqlite' })).toThrow(
-			'An explicit database connection or supported database URL is required. Strata supports PostgreSQL only.',
-		);
-		expect(resolveDatabaseDriver({ url: 'postgresql://localhost/app' })).toBe('pgsql');
-	});
-
-	test("a 'sqlite' driver literal in a migration", () => {
-		expect(() => Schema.builder('sqlite' as never)).toThrow(
-			'Unsupported database driver "sqlite"; Strata supports PostgreSQL ("pgsql") only.',
 		);
 	});
 

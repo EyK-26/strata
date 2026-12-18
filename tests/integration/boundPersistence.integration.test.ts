@@ -683,7 +683,6 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 				console.log(
 					'[context-policy-native-proof]',
 					JSON.stringify({
-						driver: database.dialect.driver,
 						role,
 						before,
 						child: childSettings,

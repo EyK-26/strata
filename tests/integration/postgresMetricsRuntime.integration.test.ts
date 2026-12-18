@@ -44,7 +44,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 					table.timestamp('failed_at').defaultRaw('CURRENT_TIMESTAMP');
 				});
 			});
-			await createOutboxMigration('fixture', 'pgsql').up(admin);
+			await createOutboxMigration('fixture').up(admin);
 			runtime = createMetricsRuntime({
 				failedJobs: { observeReadOnly },
 				outbox: { observeReadOnly },

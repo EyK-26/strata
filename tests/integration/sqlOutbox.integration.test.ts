@@ -185,7 +185,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	let workerUrl: string;
 
-	const migration = createOutboxMigration('outbox', 'pgsql', { rls: true });
+	const migration = createOutboxMigration('outbox', { rls: true });
 
 	beforeAll(async () => {
 		if (!adminUrl || !restrictedUrl) {
@@ -1576,7 +1576,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 				expect(role.rolsuper).toBe(false);
 				expect(role.rolbypassrls).toBe(false);
-				await createOutboxMigration('finish-proof', 'pgsql', { rls: true }).up(admin);
+				await createOutboxMigration('finish-proof', { rls: true }).up(admin);
 				await admin.unsafe(
 					`GRANT SELECT,INSERT,UPDATE ON strata_outbox_event,strata_outbox_delivery TO "${role.role}"`,
 				);
