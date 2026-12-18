@@ -102,7 +102,8 @@ test('owned Docker cleanup removes anonymous mounts after partial setup and is r
 	const owned = fixture();
 
 	try {
-		const mounts = await owned.create(owned.first);
+		// An explicit anonymous volume: Redis 8 images no longer declare VOLUME /data.
+		const mounts = await owned.create(owned.first, ['--volume', '/data']);
 
 		expect(mounts.some((mount) => mount.Type === 'volume')).toBe(true);
 		await removeOwnedDockerContainers(docker, [owned.first, owned.second]);

@@ -78,4 +78,15 @@ describe('docker-compose.prod.yml', () => {
 			],
 		});
 	});
+
+	test('Redis keeps /data in a volume, which Redis 8 images no longer declare', async () => {
+		for (const file of ['docker-compose.prod.yml', 'docker-compose.yml']) {
+			const compose = Bun.YAML.parse(
+				await readFile(join(import.meta.dir, '../..', file), 'utf8'),
+			) as { services: { redis: { image: string; volumes?: string[] } } };
+
+			expect(compose.services.redis.image, file).toBe('redis:8.12-alpine');
+			expect(compose.services.redis.volumes, file).toEqual(['/data']);
+		}
+	});
 });

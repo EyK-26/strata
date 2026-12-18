@@ -23,6 +23,9 @@ services:
     environment:
       REDIS_PASSWORD: dev-redis-change-me
     command: ['redis-server', '--requirepass', 'dev-redis-change-me']
+    # Redis 8 images no longer declare VOLUME /data; keep its snapshots across container recreation.
+    volumes:
+      - /data
     ports:
       - '127.0.0.1:6379:6379'
     healthcheck:
