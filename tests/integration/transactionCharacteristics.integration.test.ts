@@ -83,7 +83,7 @@ test('RLS policy SQL and its internal savepoint inherit root characteristics', a
 
 	assert.ok(url, 'A restricted PostgreSQL fixture URL is required.');
 	await withBoundDatabase(
-		{ definition: { default: 'main', connections: { main: { driver: 'pgsql', url, max: 1 } } } },
+		{ definition: { default: 'main', connections: { main: { url, max: 1 } } } },
 		async (_database, invoke) => {
 			await invoke(
 				(database, policy) =>

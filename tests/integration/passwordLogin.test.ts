@@ -20,7 +20,6 @@ const mfaSecrets = createMfaSecretCodec({
 
 async function withSql<T>(
 	connection: { unsafe: <R>(query: string, params?: readonly unknown[]) => Promise<R[]> },
-	driver: 'pgsql',
 	work: (database: DatabaseSession) => Promise<T>,
 ): Promise<T> {
 	return withBoundDatabase(
@@ -30,7 +29,6 @@ async function withSql<T>(
 				connections: { main: UNOPENED_POSTGRES },
 			},
 			connection,
-			driver,
 		},
 		(database) => work(database),
 	);
@@ -176,9 +174,7 @@ describe('completePasswordLogin', () => {
 			},
 		};
 
-		await withSql(sql, 'pgsql', (database) =>
-			persistConsumedRecoveryHash(database, 1, '[]', undefined),
-		);
+		await withSql(sql, (database) => persistConsumedRecoveryHash(database, 1, '[]', undefined));
 	});
 
 	test('persistConsumedRecoveryHash removes the consumed hash', async () => {
@@ -196,7 +192,7 @@ describe('completePasswordLogin', () => {
 			},
 		};
 
-		await withSql(sql, 'pgsql', (database) =>
+		await withSql(sql, (database) =>
 			persistConsumedRecoveryHash(database, 4, JSON.stringify([keep, used]), used),
 		);
 		expect(JSON.parse(stored)).toEqual([keep]);
@@ -210,7 +206,7 @@ describe('completePasswordLogin', () => {
 
 		for (const raw of [null, undefined, '[]', 'invalid', '[1]']) {
 			await expect(
-				withSql(sql, 'pgsql', (database) => persistConsumedRecoveryHash(database, 1, raw, 'used')),
+				withSql(sql, (database) => persistConsumedRecoveryHash(database, 1, raw, 'used')),
 			).rejects.toMatchObject({
 				status: 422,
 				message: 'mfa_invalid',
@@ -220,14 +216,14 @@ describe('completePasswordLogin', () => {
 		for (const rows of [[], [{ id: 1 }, { id: 1 }]]) {
 			const unexpected = { unsafe: async <T>() => rows as T[] };
 
-			await withSql(unexpected, 'pgsql', async (database) => {
+			await withSql(unexpected, async (database) => {
 				await expect(
 					persistConsumedRecoveryHash(database, 1, '["used"]', 'used'),
 				).rejects.toMatchObject({ status: 422 });
 			});
 		}
 
-		await withSql({ unsafe: async <T>() => [{ id: 1 }] as T[] }, 'pgsql', (database) =>
+		await withSql({ unsafe: async <T>() => [{ id: 1 }] as T[] }, (database) =>
 			persistConsumedRecoveryHash(database, 1, '["used"]', 'used'),
 		);
 		await expect(
@@ -237,7 +233,6 @@ describe('completePasswordLogin', () => {
 						throw new Error('database unavailable');
 					},
 				},
-				'pgsql',
 				(database) => persistConsumedRecoveryHash(database, 1, '["used"]', 'used'),
 			),
 		).rejects.toMatchObject({

@@ -27,7 +27,6 @@ test('generated entrypoint retains native startup cause when provider close also
 			DATABASE_URL: fixture.runtimeUrl,
 			APP_DATABASE_URL: fixture.runtimeUrl,
 			MIGRATION_DATABASE_URL: fixture.migrationUrl,
-			DB_CONNECTION: 'pgsql',
 			TENANCY_DRIVER: 'none',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',

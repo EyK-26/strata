@@ -365,7 +365,7 @@ describe('request-path RLS bypass fence', () => {
 		expect(providers).toMatch(/runSql:\s*\(work, signal\)\s*=>\s*operations\(/);
 		expect(providers).toMatch(/policy:\s*(['"])audit\.export\1\s*\},\s*signal\s*\}/);
 		expect(bootstrap).toMatch(
-			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*privileged \?\? dbOptions,\s*isolated \? \{ session: isolated\.token \} : undefined,?\s*\)/,
+			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*isolated \? \{ session: isolated\.token \} : undefined,?\s*\)/,
 		);
 		const job = await readFile(
 			join(integrations, 'src/jobs/dispatchOutboundWebhookJob.ts'),

@@ -232,7 +232,6 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 					DATABASE_URL: url,
 					APP_DATABASE_URL: url,
 					...(operationsUrl ? { OPERATIONS_DATABASE_URL: operationsUrl } : {}),
-					DB_CONNECTION: 'pgsql',
 					TENANCY_DRIVER: tenancy,
 					APP_ENV: 'production',
 				},

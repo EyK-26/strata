@@ -77,7 +77,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		operations = await createOperationsRole(isolated.url);
 		owner = await createNativePersistenceApplication({
 			default: 'maintenance',
-			connections: { maintenance: { driver: 'pgsql', url: operations.url } },
+			connections: { maintenance: { url: operations.url } },
 		});
 
 		const invoke = createPersistenceInvocation(owner.application, 'maintenance');

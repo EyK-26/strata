@@ -161,7 +161,7 @@ try {
 							default: 'main',
 							repositories: [notes, failedJobRepository],
 							models: [note],
-							connections: { main: { driver: 'pgsql', url, max: 2 } },
+							connections: { main: { url, max: 2 } },
 						}),
 					],
 				},

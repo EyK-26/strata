@@ -101,7 +101,6 @@ async function fixture(
 	const pool: RawPool = {
 		dialect: postgresDialect,
 		capabilities: {
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: options.savepoints !== false,
 			rowLocks: true,

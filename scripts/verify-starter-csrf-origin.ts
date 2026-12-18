@@ -266,7 +266,6 @@ if(signalled){
 		APP_DEBUG: 'false',
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
-		DB_CONNECTION: 'pgsql',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',

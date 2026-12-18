@@ -22,11 +22,10 @@ function child(url: string, code: string, selectedEnv: Record<string, string> = 
 			...Bun.env,
 			APP_ENV: 'testing',
 			DATABASE_URL: url,
-			// Deliberately contradictory ambient driver/runtime/admin targets must not redirect ownership.
+			// Deliberately contradictory ambient runtime/admin targets must not redirect ownership.
 			// The decoy PostgreSQL servers are unreachable, so any redirected acquisition fails loudly.
 			APP_DATABASE_URL: 'postgres://decoy_runtime@127.0.0.1:1/decoy_runtime',
 			MIGRATION_DATABASE_URL: 'postgres://decoy_admin@127.0.0.1:1/decoy_admin',
-			DB_CONNECTION: 'sqlite',
 			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',

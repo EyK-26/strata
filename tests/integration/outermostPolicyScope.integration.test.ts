@@ -53,7 +53,7 @@ async function native(
 		const app = await createNativePersistenceApplication(
 			{
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url: database.url, max: 1 } },
+				connections: { main: { url: database.url, max: 1 } },
 			},
 			(statement) => {
 				statements.push(statement);

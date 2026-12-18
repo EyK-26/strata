@@ -673,7 +673,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 
 			ok(/^postgres(ql)?:\/\//.test(databaseUrl));
 
-			return { driver: 'pgsql', url: databaseUrl, max: 2 };
+			return { url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
 			'/owner': createHttpKernel(dependencies).route(

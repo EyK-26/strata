@@ -230,8 +230,8 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 					).toBe(4);
 				},
 				{
-					connection: { driver: 'pgsql', url: r.href, max: 8 },
-					operations: { driver: 'pgsql', url: operations.url, max: 2 },
+					connection: { url: r.href, max: 8 },
+					operations: { url: operations.url, max: 2 },
 					tenancy: 'rls',
 					migrate: false,
 					prepare: (bindings) => {

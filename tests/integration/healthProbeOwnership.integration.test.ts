@@ -25,7 +25,7 @@ test('health deadlines cancel native root acquisition while a max-one pool is oc
 			services: [
 				...createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'pgsql', url: database.url, max: 1, poolTimeout: 10 } },
+					connections: { main: { url: database.url, max: 1, poolTimeout: 10 } },
 				}),
 				...createHealthProbeBindings({
 					invoke: (...args) => createPersistenceInvocation(app, 'main')(...args),
@@ -84,7 +84,7 @@ test('readiness turns unhealthy before native HTTP stop and closes the shared Re
 			services: [
 				...createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'pgsql', url: database.url, max: 1 } },
+					connections: { main: { url: database.url, max: 1 } },
 				}),
 				...createHealthProbeBindings({
 					invoke: (...args) => {

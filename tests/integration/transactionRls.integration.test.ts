@@ -52,7 +52,7 @@ async function withRls(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url: rlsUrl, max } },
+				connections: { main: { url: rlsUrl, max } },
 				...registry,
 			},
 		},

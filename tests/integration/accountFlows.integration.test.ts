@@ -365,7 +365,7 @@ beforeAll(async () => {
 	operations = await createOperationsRole(isolated.url);
 	owner = await createNativePersistenceApplication({
 		default: 'maintenance',
-		connections: { maintenance: { driver: 'pgsql', url: operations.url } },
+		connections: { maintenance: { url: operations.url } },
 		models: [User, ApiToken, AuthOneTimeToken],
 	});
 	invoke = createPersistenceInvocation(owner.application, 'maintenance');

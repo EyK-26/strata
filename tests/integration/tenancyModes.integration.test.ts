@@ -43,11 +43,7 @@ test('obsolete tenancy is rejected at environment and programmatic entry points'
 		'tenancy must be none or rls',
 	);
 	expect(() =>
-		resolveOperationsDatabase(
-			{},
-			{ driver: 'pgsql', url: 'postgres://app@localhost/test' },
-			'column' as never,
-		),
+		resolveOperationsDatabase({}, { url: 'postgres://app@localhost/test' }, 'column' as never),
 	).toThrow('tenancy must be none or rls');
 	expect(() =>
 		createSqlOutboxBindings({
@@ -79,7 +75,7 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 		expect(cacheStoreOptionsFromEnvironment(environment).tenantScoped).toBe(tenancy === 'rls');
 		const app = defineApp({
 			root: '.',
-			database: () => ({ driver: 'pgsql', url: 'postgres://app@localhost/test' }),
+			database: () => ({ url: 'postgres://app@localhost/test' }),
 			models: [],
 			migrate: async () => {},
 			outbox: { listeners: [] },
@@ -107,7 +103,7 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 		).toHaveLength(1);
 	}
 
-	const main = { driver: 'pgsql' as const, url: 'postgres://app@localhost/test' };
+	const main = { url: 'postgres://app@localhost/test' };
 
 	expect(resolveOperationsDatabase({}, main, 'none')).toBeUndefined();
 	expect(() => resolveOperationsDatabase({}, main, 'rls')).toThrow(
@@ -143,7 +139,7 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 			url.password = POSTGRES_APP_ROLE_PASSWORD;
 			const fixture = await createNativePersistenceApplication({
 				default: 'test',
-				connections: { test: { driver: 'pgsql', url: url.href } },
+				connections: { test: { url: url.href } },
 			});
 
 			try {

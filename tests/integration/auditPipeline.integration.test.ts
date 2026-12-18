@@ -75,7 +75,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				runtime.username = credentials.username;
 				runtime.password = credentials.password;
-				const connection = { driver: 'pgsql' as const, url: runtime.href, max: 1 };
+				const connection = { url: runtime.href, max: 1 };
 
 				const controls = {
 					environment: { APP_ENV: 'test', MIGRATION_DATABASE_URL: database.url },
@@ -135,7 +135,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 						default: 'main',
 						connections: {
 							main: connection,
-							operations: { driver: 'pgsql', url: operations.url, max: 1 },
+							operations: { url: operations.url, max: 1 },
 						},
 					},
 					(statement) => {

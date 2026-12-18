@@ -78,13 +78,12 @@ export function databaseSessionContracts(
 	db.transaction(() => 1, { readOnly: 'false' });
 	// @ts-expect-error Named binding definitions require explicit default selection.
 	createDatabaseBindings({
-		connections: { main: { driver: 'pgsql', url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
+		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
 	});
 	createDatabaseBindings({
 		default: 'main',
 		connections: {
 			main: {
-				driver: 'pgsql',
 				url: 'postgres://strata@127.0.0.1:1/unopened_test',
 				// @ts-expect-error PostgreSQL does not accept SQLite file fields.
 				filename: ':memory:',

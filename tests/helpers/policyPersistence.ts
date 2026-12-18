@@ -16,7 +16,6 @@ export async function withPolicyPersistence<T>(
 	connection: SqlFixture,
 	work: (ports: ExecutionPersistence) => T | Promise<T>,
 	options: {
-		driver?: 'pgsql';
 		envelope?: ExecutionEnvelope;
 	} = {},
 ): Promise<T> {
@@ -42,7 +41,7 @@ export async function withPolicyPersistence<T>(
 					name: 'policy-sql-fixture',
 					open: () => ({
 						ok: true,
-						value: syntheticRepositoryPool(connection, options.driver ?? 'pgsql'),
+						value: syntheticRepositoryPool(connection),
 					}),
 					close: () => {},
 				}),

@@ -146,7 +146,6 @@ test('operations role errors name logins and retain redaction and cleanup', asyn
 
 	const failure = await assertOperationsDatabase(
 		{
-			driver: 'pgsql',
 			url: 'postgres://configured_ops:private-password@private-host/private-db',
 		},
 		() => ({

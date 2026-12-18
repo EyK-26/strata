@@ -63,7 +63,7 @@ describe('createTestApp', () => {
 					providers: [],
 					services: createDatabaseBindings({
 						default: 'own',
-						connections: { own: { driver: 'pgsql', url: database.url } },
+						connections: { own: { url: database.url } },
 					}),
 				},
 			},

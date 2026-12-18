@@ -56,7 +56,7 @@ async function fixture(
 			root,
 			frontend: 'react',
 			tenancy: 'none',
-			database: () => ({ driver: 'pgsql', url: database.url, max: 2 }),
+			database: () => ({ url: database.url, max: 2 }),
 			auth: {
 				token: createServiceToken<ApplicationAuthServices>('replacement.auth'),
 				create: (): ApplicationAuthServices => ({

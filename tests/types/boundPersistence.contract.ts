@@ -80,7 +80,7 @@ export function boundPersistenceContracts(
 		default: 'main',
 		repositories: [notes],
 		models: [note],
-		connections: { main: { driver: 'pgsql', url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
+		connections: { main: { url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
 	});
 
 	const repository: Notes = db.repository(notes);

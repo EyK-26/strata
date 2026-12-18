@@ -152,7 +152,6 @@ test('database resolution never provisions implicitly and explicit production pr
 	for (const production of [false, true]) {
 		expect(
 			await ensureDatabase({
-				driver: 'pgsql',
 				runtimeUrl: UNOPENED_POSTGRES.url,
 				production,
 			}),
@@ -161,7 +160,6 @@ test('database resolution never provisions implicitly and explicit production pr
 
 	await expect(
 		ensureDatabase({
-			driver: 'pgsql',
 			runtimeUrl: UNOPENED_POSTGRES.url,
 			production: true,
 			provision: true,

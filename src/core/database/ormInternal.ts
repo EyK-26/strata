@@ -21,7 +21,7 @@ import type {
 	RepositoryDefinition,
 	RepositoryHooks,
 } from './definitions';
-import type { DatabaseConnectionOptions, DatabaseDriver } from './driverPorts';
+import type { DatabaseConnectionOptions } from './driverPorts';
 import type { Model } from './model';
 import type { AnyModelClass, AuthoredModelClass } from './modelAuthoring';
 import type { DatabaseSession } from './session';
@@ -283,7 +283,6 @@ export type { SessionOwnerIdentity };
 export { assertOwnedSession };
 
 interface ConfiguredPoolIdentity {
-	readonly driver: DatabaseDriver;
 	readonly max: number | undefined;
 }
 
@@ -301,7 +300,6 @@ function createDatabaseOwnership(
 
 	for (const [name, options] of Object.entries(config)) {
 		connections[name] = Object.freeze({
-			driver: options.driver,
 			max: options.max,
 		});
 	}

@@ -15,7 +15,7 @@ const app = createApplication({
 	services: createDatabaseBindings({
 		default: 'primary',
 		connections: {
-			primary: { driver: 'pgsql', url: 'postgresql://app@localhost:5432/app' },
+			primary: { url: 'postgresql://app@localhost:5432/app' },
 		},
 	}),
 });
@@ -40,8 +40,8 @@ try {
 }
 ```
 
-PostgreSQL uses `{ driver: "pgsql", url }` and accepts a positive integer `max`
-pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
+A connection is `{ url }` with a `postgres://` or `postgresql://` URL (there is no
+`driver` key) and accepts a positive integer `max` pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
 `connectionTimeout` durations in seconds. Defaults follow the native adapters.
 Select another configured connection with `db.connection(name)` before entering a
 transaction. A transaction cannot switch pools.

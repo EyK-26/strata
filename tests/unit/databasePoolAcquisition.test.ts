@@ -350,11 +350,10 @@ test('pool settings are validated and copied from the application environment', 
 		DATABASE_POOL_TIMEOUT: '4',
 	};
 
-	const settings = resolveDatabaseOptions(env, { driver: 'pgsql' });
+	const settings = resolveDatabaseOptions(env);
 
 	env.DB_POOL_MAX = '9';
 	expect(settings).toEqual({
-		driver: 'pgsql',
 		url: env.DATABASE_URL,
 		max: 2,
 		idleTimeout: 0,
@@ -371,9 +370,7 @@ test('pool settings are validated and copied from the application environment', 
 		DATABASE_POOL_TIMEOUT: ['0', '-1', '1.5', '2147484'],
 	})) {
 		for (const value of values) {
-			expect(() => resolveDatabaseOptions({ ...env, [name]: value }, { driver: 'pgsql' })).toThrow(
-				name,
-			);
+			expect(() => resolveDatabaseOptions({ ...env, [name]: value })).toThrow(name);
 		}
 	}
 
@@ -389,7 +386,7 @@ test('pool settings are validated and copied from the application environment', 
 		expect(() =>
 			createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url: env.DATABASE_URL, poolTimeout } },
+				connections: { main: { url: env.DATABASE_URL, poolTimeout } },
 			}),
 		).toThrow();
 	}

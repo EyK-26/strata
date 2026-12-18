@@ -39,7 +39,7 @@ function defaultApplication(databaseUrl: string | undefined): AppContextOptions 
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'test',
-				connections: { test: { driver: 'pgsql', url: databaseUrl } },
+				connections: { test: { url: databaseUrl } },
 			}),
 		},
 		http: {

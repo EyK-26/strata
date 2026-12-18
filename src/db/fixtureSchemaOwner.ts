@@ -204,7 +204,7 @@ export async function withFixtureSchema<T>(
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: target.url } },
+			connections: { main: { url: target.url } },
 		}),
 	});
 

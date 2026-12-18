@@ -11,7 +11,6 @@ function rejectingSession(onExecute: (statement: SqlStatement) => never): Databa
 	return {
 		dialect: postgresDialect,
 		capabilities: {
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: true,

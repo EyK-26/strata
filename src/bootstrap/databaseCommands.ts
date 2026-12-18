@@ -19,8 +19,6 @@ export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-type Driver = DatabaseConnectionOptions['driver'];
-
 const POSTGRES_SCHEMES: readonly string[] = Object.freeze(['postgres', 'postgresql']);
 
 /** Recognised so that a SQLite URL left over from an older release is named in the error. */
@@ -71,10 +69,10 @@ function assertCompleteServerUrl(url: string, scheme: string, source: string): v
 }
 
 /**
- * An assembly that declares no driver takes it from the URL, so the URL must name one and
- * be complete. As above, only a recognised scheme is reported.
+ * The configured database URL must be a complete PostgreSQL URL. As above, only a recognised
+ * scheme is reported.
  */
-export function assertDatabaseUrlNamesDriver(url: string, variable: string): void {
+export function assertPostgresDatabaseUrl(url: string, variable: string): void {
 	const scheme = urlScheme(url);
 
 	assertNotSqlite(scheme, variable);
@@ -100,14 +98,8 @@ const databasePoolEnvSchema = defineEnvSchema({
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */
 export function resolveDatabaseOptions(
 	environment: Environment,
-	defaults: { driver: Driver; defaultUrl?: string },
+	defaults: { defaultUrl?: string } = {},
 ): DatabaseConnectionOptions {
-	if (defaults.driver !== 'pgsql') {
-		throw new TypeError(
-			`Unsupported database driver "${String(defaults.driver)}". ${SQLITE_REMOVED}.`,
-		);
-	}
-
 	const production = isProductionEnv(environment);
 
 	const variable = (['APP_DATABASE_URL', 'DATABASE_URL'] as const).find((name) =>
@@ -134,7 +126,7 @@ export function resolveDatabaseOptions(
 	// reported, so credentials in the URL never reach the message.
 	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
 		throw new TypeError(
-			`This application uses the pgsql driver, but ${source} ${describeScheme(scheme)}. Expected a postgres:// or postgresql:// URL.`,
+			`${source} ${describeScheme(scheme)}. Expected a postgres:// or postgresql:// URL.`,
 		);
 	}
 
@@ -143,7 +135,6 @@ export function resolveDatabaseOptions(
 	const pool = resolveEnv(databasePoolEnvSchema, environment);
 
 	return Object.freeze({
-		driver: 'pgsql',
 		url,
 		max: pool.DB_POOL_MAX,
 		idleTimeout: pool.DB_POOL_IDLE_TIMEOUT,
@@ -154,7 +145,6 @@ export function resolveDatabaseOptions(
 }
 
 interface ProvisionDatabaseOptions {
-	readonly driver: 'pgsql';
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
 	readonly password?: string;

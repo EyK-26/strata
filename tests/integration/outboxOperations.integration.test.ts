@@ -92,9 +92,9 @@ async function operationsFixture(url: string) {
 		operationsUrl.username = operationsRole;
 		operationsUrl.password = password;
 		const connections = {
-			main: { driver: 'pgsql' as const, url: appUrl.href, max: 1 },
-			operations: { driver: 'pgsql' as const, url: operationsUrl.href, max: 2 },
-			other: { driver: 'pgsql' as const, url: operationsUrl.href, max: 2 },
+			main: { url: appUrl.href, max: 1 },
+			operations: { url: operationsUrl.href, max: 2 },
+			other: { url: operationsUrl.href, max: 2 },
 		};
 
 		const route: {

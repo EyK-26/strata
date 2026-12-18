@@ -137,7 +137,7 @@ test('Postgres executes nullable ordering on a transaction-owned connection', as
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'pgsql', url } },
+				connections: { test: { url } },
 				repositories: [repositoryDefinition],
 				models: [receiptDefinition],
 			},

@@ -101,7 +101,7 @@ describe('database portability', () => {
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
-		expect(ensure).toContain('ensureDatabase({ driver: connection.driver');
+		expect(ensure).toContain('ensureDatabase({ runtimeUrl: connection.url');
 		expect(ensure).toContain('from "@getstrata/bootstrap/databaseCommands"');
 		expect(ensure).not.toContain('CREATE DATABASE');
 	});

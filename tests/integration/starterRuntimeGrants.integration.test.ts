@@ -203,7 +203,6 @@ postgresAdminTest(
 
 			const provision = () =>
 				ensureDatabase({
-					driver: 'pgsql',
 					runtimeUrl: runtime.href,
 					migrationUrl: migration.href,
 					operationsUrl: operations.href,
@@ -216,7 +215,7 @@ postgresAdminTest(
 
 			await provision();
 			await withMigrationDatabase(
-				{ driver: 'pgsql', url: runtime.href },
+				{ url: runtime.href },
 				(db) =>
 					db.unsafe(`CREATE TABLE ledger (id SERIAL PRIMARY KEY, body TEXT NOT NULL);
 						ALTER TABLE ledger ENABLE ROW LEVEL SECURITY;
@@ -232,7 +231,7 @@ postgresAdminTest(
 			expect((await runtimePrivileges(f.admin, role)).ledger).toBe('SELECT | ledger_id_seq:');
 
 			// Undeclared, the table is tenant-owned and receives the default.
-			await withMigrationDatabase({ driver: 'pgsql', url: runtime.href }, async () => {}, {
+			await withMigrationDatabase({ url: runtime.href }, async () => {}, {
 				environment,
 			});
 			expect((await runtimePrivileges(f.admin, role)).ledger).toBe(

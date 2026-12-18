@@ -691,7 +691,8 @@ describe('create-strata generate', () => {
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
 
-		expect(database).toContain('driver: "pgsql"');
+		expect(database).toContain('resolveDatabaseOptions(databaseEnvironment(environment))');
+		expect(database).not.toContain('driver');
 		expect(database).not.toContain('from "@getstrata/core"');
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
@@ -1085,7 +1086,6 @@ describe('create-strata generate', () => {
 		const selectedUrl = 'postgresql://runtime:fixture@127.0.0.1:1/explicit_runtime';
 
 		expect(databaseOptions({ APP_ENV: 'production', DATABASE_URL: selectedUrl })).toMatchObject({
-			driver: 'pgsql',
 			url: selectedUrl,
 		});
 		expect(
@@ -1094,7 +1094,7 @@ describe('create-strata generate', () => {
 				DATABASE_URL: 'postgresql://runtime:fixture@127.0.0.1:1/other_database',
 				APP_DATABASE_URL: selectedUrl,
 			}),
-		).toMatchObject({ driver: 'pgsql', url: selectedUrl });
+		).toMatchObject({ url: selectedUrl });
 		expect(ensure).not.toContain('acme_test');
 		expect(ensure).not.toMatch(/url\.pathname\s*=/);
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');

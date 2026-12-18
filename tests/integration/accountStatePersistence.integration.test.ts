@@ -143,7 +143,7 @@ test('account-state additive migration and transactional revocation on Postgres'
 		connection = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 		const owner = await createNativePersistenceApplication({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: target.href, max: 1 } },
+			connections: { main: { url: target.href, max: 1 } },
 		});
 
 		close = owner.close;

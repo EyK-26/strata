@@ -20,8 +20,8 @@ test('native max-one saturation is visible without scrape checkout and stays app
 				services: createDatabaseBindings({
 					default: 'main',
 					connections: {
-						main: { driver: 'pgsql', url: database.url, max: 1, poolTimeout: 2 },
-						read: { driver: 'pgsql', url: database.url, max: 1, poolTimeout: 2 },
+						main: { url: database.url, max: 1, poolTimeout: 2 },
+						read: { url: database.url, max: 1, poolTimeout: 2 },
 					},
 				}),
 			});

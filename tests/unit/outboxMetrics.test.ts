@@ -1,12 +1,8 @@
 import { beforeEach, expect, test } from 'bun:test';
 
-import {
-	createOwnedReadOnlyObservation,
-	type ReadOnlyObservation,
-} from '@getstrata/core/database/ownedReadOnlyObservation';
+import type { ReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { createOutboxMetricsCollector, renderOutboxMetrics } from '@getstrata/core/events/outbox';
-import { createApplication } from '@getstrata/core/runtime/application';
 
 const states = [
 	'pending_due',
@@ -146,31 +142,6 @@ test('outbox metrics reject invalid timeouts and sample limits before collection
 			'Outbox metrics sample limit',
 		);
 	}
-});
-
-test('an unsupported immutable observation driver is rejected before application effects', () => {
-	const dialect = postgresDialect;
-
-	expect(Object.isFrozen(dialect)).toBe(true);
-	expect(Reflect.set(dialect, 'driver', 'unsupported')).toBe(false);
-	let effects = 0;
-
-	const app = createApplication({
-		providers: [
-			{
-				name: 'fixture',
-				setup() {
-					effects++;
-				},
-			},
-		],
-	});
-
-	expect(() =>
-		createOwnedReadOnlyObservation(app, 'main', { driver: 'unsupported' } as never),
-	).toThrow('Unsupported database driver "unsupported"');
-	expect(effects).toBe(0);
-	expect(postgresDialect).toBe(dialect);
 });
 
 test('metrics construction requires its explicit observation runner without an ambient fallback', () => {

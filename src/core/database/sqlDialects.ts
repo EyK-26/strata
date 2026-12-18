@@ -1,6 +1,3 @@
-/** PostgreSQL is the only database; connection options name it with this literal. */
-type PostgresDriver = 'pgsql';
-
 interface SqlDialect {
 	placeholder(index: number): string;
 	quoteIdentifier(identifier: string): string;
@@ -84,16 +81,5 @@ const postgresDialect: SqlDialect = Object.freeze({
 	},
 });
 
-/** Rejects a connection that names any driver but PostgreSQL. */
-function assertPostgresDriver(driver: unknown): asserts driver is PostgresDriver {
-	if (driver !== 'pgsql') {
-		const named = typeof driver === 'string' ? `"${driver}"` : typeof driver;
-
-		throw new TypeError(
-			`Unsupported database driver ${named}; Strata supports PostgreSQL ("pgsql") only.`,
-		);
-	}
-}
-
-export type { PostgresDriver, SqlDialect };
-export { assertPostgresDriver, postgresDialect };
+export type { SqlDialect };
+export { postgresDialect };

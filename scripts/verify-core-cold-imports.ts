@@ -260,7 +260,7 @@ assert.strictEqual(definitions.defineModel,root.defineModel);
 // Exercise construction too: identical class exports alone cannot detect duplicated definition brands.
 const bindings = await import('@getstrata/core/database/bindings');
 class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.field.number(),body:model.field.string()}}) {}
-assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{driver:'pgsql',url:'postgres://strata@127.0.0.1:1/unopened'}},models:[ColdModel]}));
+assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened'}},models:[ColdModel]}));
 assert.strictEqual(model.defineRepository,definitions.defineRepository);
 assert.ok(jobs.FailedJobRepository.prototype instanceof base.BaseRepository);
 // Queue services and job runners ship in separate bundles; the runner classifies the services'

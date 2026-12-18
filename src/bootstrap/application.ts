@@ -726,7 +726,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							createOwnedReadOnlyObservation(
 								handle.application,
 								isolated?.connection ?? 'main',
-								privileged ?? dbOptions,
 								isolated ? { session: isolated.token } : undefined,
 							);
 

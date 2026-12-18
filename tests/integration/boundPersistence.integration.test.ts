@@ -48,8 +48,8 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		services: createDatabaseBindings({
 			default: 'main',
 			connections: {
-				main: { driver: 'pgsql', url, max: 2 },
-				other: { driver: 'pgsql', url, max: 1 },
+				main: { url, max: 2 },
+				other: { url, max: 1 },
 			},
 		}),
 	});
@@ -305,7 +305,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url, max: 1 } },
+				connections: { main: { url, max: 1 } },
 			}),
 		});
 
@@ -390,7 +390,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 		const bindings = createDatabaseBindings({
 			default: 'main',
 			connections: {
-				main: { driver: 'pgsql', url: mode === 'privileged' ? adminUrl : runtimeUrl, max: 1 },
+				main: { url: mode === 'privileged' ? adminUrl : runtimeUrl, max: 1 },
 			},
 		});
 
@@ -565,7 +565,7 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 		{
 			default: 'main',
 			connections: {
-				main: { driver: 'pgsql', url, max: 2 },
+				main: { url, max: 2 },
 			},
 		},
 		(statement) => calls.push(statement.text),
@@ -714,7 +714,7 @@ test('native PostgreSQL policy rejects malformed tenant ID types before selected
 	let callbacks = 0;
 
 	const owner = await createNativePersistenceApplication(
-		{ default: 'main', connections: { main: { driver: 'pgsql', url, max: 1 } } },
+		{ default: 'main', connections: { main: { url, max: 1 } } },
 		() => {
 			statements++;
 		},

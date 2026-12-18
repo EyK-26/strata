@@ -164,49 +164,45 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				const auth = new CookieSessionAuthManager(store, (sessionUser) => ({
-					id: sessionUser.id,
-					role: sessionUser.is_admin
-						? 'admin'
-						: sessionUser.learn_subscriber
-							? 'subscriber'
-							: 'member',
-				}));
+			const auth = new CookieSessionAuthManager(store, (sessionUser) => ({
+				id: sessionUser.id,
+				role: sessionUser.is_admin
+					? 'admin'
+					: sessionUser.learn_subscriber
+						? 'subscriber'
+						: 'member',
+			}));
 
-				const sessionId = await store.create(user);
+			const sessionId = await store.create(user);
 
-				const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
+			const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
 
-				expect(
-					await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
-				).toEqual({ id: 9, role: 'admin' });
-				expect(cookie.startsWith('strata_session=')).toBe(true);
+			expect(
+				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
+			).toEqual({ id: 9, role: 'admin' });
+			expect(cookie.startsWith('strata_session=')).toBe(true);
 
-				const hmacCookie =
-					createSessionCookie(9, {}, sessionCookieOptionsFromEnvironment(process.env)).split(
-						';',
-					)[0] ?? '';
+			const hmacCookie =
+				createSessionCookie(9, {}, sessionCookieOptionsFromEnvironment(process.env)).split(
+					';',
+				)[0] ?? '';
 
-				expect(hmacCookie.startsWith(`${sessionCookieName(process.env)}=`)).toBe(true);
-				expect(
-					await auth.resolve(
-						new Request('http://example.test/', { headers: { cookie: hmacCookie } }),
-					),
-				).toBeNull();
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(hmacCookie.startsWith(`${sessionCookieName(process.env)}=`)).toBe(true);
+			expect(
+				await auth.resolve(
+					new Request('http://example.test/', { headers: { cookie: hmacCookie } }),
+				),
+			).toBeNull();
+		});
 	});
 
 	test('uses the explicitly selected live SQL session without ambient resolution', async () => {
@@ -221,39 +217,35 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					production: false,
-					rls: false,
-					secret: 'session-secret',
-					cookieName: 'strata_session',
-				});
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				production: false,
+				rls: false,
+				secret: 'session-secret',
+				cookieName: 'strata_session',
+			});
 
-				const sessionId = await store.create(user);
+			const sessionId = await store.create(user);
 
-				const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
+			const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
 
-				expect(
-					await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
-				).toEqual({ id: 4, authVersion: 0, role: 'admin' });
-				expect(
-					await new CookieSessionGuard(store).resolve(new Request('http://example.test/')),
-				).toBeNull();
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(
+				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
+			).toEqual({ id: 4, authVersion: 0, role: 'admin' });
+			expect(
+				await new CookieSessionGuard(store).resolve(new Request('http://example.test/')),
+			).toBeNull();
+		});
 	});
 
 	test('loadSessionUser replaces the default users-table query', async () => {
@@ -279,32 +271,28 @@ describe('CookieSessionGuard', () => {
 			},
 		};
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					production: false,
-					rls: false,
-					secret: 'session-secret',
-					cookieName: 'strata_session',
-					loadSessionUser: async (_client, _policy, _rls, sessionId) =>
-						sessions.get(sessionId) ?? null,
-					mapUser: (sessionUser) => ({ id: sessionUser.id, role: 'member' }),
-				});
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				production: false,
+				rls: false,
+				secret: 'session-secret',
+				cookieName: 'strata_session',
+				loadSessionUser: async (_client, _policy, _rls, sessionId) =>
+					sessions.get(sessionId) ?? null,
+				mapUser: (sessionUser) => ({ id: sessionUser.id, role: 'member' }),
+			});
 
-				const signedIn = await auth.signIn(user);
+			const signedIn = await auth.signIn(user);
 
-				const request = new Request('http://example.test/', {
-					headers: { cookie: signedIn.setCookie.split(';')[0] ?? '' },
-				});
+			const request = new Request('http://example.test/', {
+				headers: { cookie: signedIn.setCookie.split(';')[0] ?? '' },
+			});
 
-				expect(await auth.resolve(request)).toEqual({ id: 12, role: 'member' });
-				expect(sessions.size).toBe(1);
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(await auth.resolve(request)).toEqual({ id: 12, role: 'member' });
+			expect(sessions.size).toBe(1);
+		});
 	});
 
 	test('signIn and signOut set cookies and destroy the session row', async () => {
@@ -319,40 +307,36 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					production: false,
-					rls: false,
-					secret: 'session-secret',
-					cookieName: 'strata_session',
-				});
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				production: false,
+				rls: false,
+				secret: 'session-secret',
+				cookieName: 'strata_session',
+			});
 
-				expect(auth).toBeInstanceOf(CookieSessionAuthManager);
+			expect(auth).toBeInstanceOf(CookieSessionAuthManager);
 
-				const signedIn = await auth.signIn(user);
+			const signedIn = await auth.signIn(user);
 
-				expect(signedIn.sessionId.length).toBeGreaterThan(8);
-				expect(signedIn.setCookie.startsWith('strata_session=')).toBe(true);
-				expect(sql.sessions.has(signedIn.sessionId)).toBe(true);
+			expect(signedIn.sessionId.length).toBeGreaterThan(8);
+			expect(signedIn.setCookie.startsWith('strata_session=')).toBe(true);
+			expect(sql.sessions.has(signedIn.sessionId)).toBe(true);
 
-				const cookie = signedIn.setCookie.split(';')[0] ?? '';
+			const cookie = signedIn.setCookie.split(';')[0] ?? '';
 
-				const request = new Request('http://example.test/', { headers: { cookie } });
+			const request = new Request('http://example.test/', { headers: { cookie } });
 
-				expect(await auth.resolve(request)).toEqual({ id: 8, authVersion: 0, role: 'member' });
+			expect(await auth.resolve(request)).toEqual({ id: 8, authVersion: 0, role: 'member' });
 
-				const signedOut = await auth.signOut(request);
+			const signedOut = await auth.signOut(request);
 
-				expect(signedOut.setCookie).toContain('Max-Age=0');
-				expect(sql.sessions.has(signedIn.sessionId)).toBe(false);
-				expect(await auth.resolve(request)).toBeNull();
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(signedOut.setCookie).toContain('Max-Age=0');
+			expect(sql.sessions.has(signedIn.sessionId)).toBe(false);
+			expect(await auth.resolve(request)).toBeNull();
+		});
 	});
 
 	test('signIn records the client address and user agent from the request context', async () => {
@@ -367,47 +351,43 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					production: false,
-					rls: false,
-					secret: 'session-secret',
-					cookieName: 'strata_session',
-				});
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				production: false,
+				rls: false,
+				secret: 'session-secret',
+				cookieName: 'strata_session',
+			});
 
-				const fromContext = await runWithRequestMeta(
-					{ ipAddress: '203.0.113.9', userAgent: 'probe/1.0' },
-					() => auth.signIn(user),
-				);
+			const fromContext = await runWithRequestMeta(
+				{ ipAddress: '203.0.113.9', userAgent: 'probe/1.0' },
+				() => auth.signIn(user),
+			);
 
-				expect(sql.sessions.get(fromContext.sessionId)).toMatchObject({
-					ipAddress: '203.0.113.9',
-					userAgent: 'probe/1.0',
-				});
+			expect(sql.sessions.get(fromContext.sessionId)).toMatchObject({
+				ipAddress: '203.0.113.9',
+				userAgent: 'probe/1.0',
+			});
 
-				const explicit = await runWithRequestMeta(
-					{ ipAddress: '203.0.113.9', userAgent: 'probe/1.0' },
-					() => auth.signIn(user, { ipAddress: '198.51.100.1' }),
-				);
+			const explicit = await runWithRequestMeta(
+				{ ipAddress: '203.0.113.9', userAgent: 'probe/1.0' },
+				() => auth.signIn(user, { ipAddress: '198.51.100.1' }),
+			);
 
-				expect(sql.sessions.get(explicit.sessionId)).toMatchObject({
-					ipAddress: '198.51.100.1',
-					userAgent: 'probe/1.0',
-				});
+			expect(sql.sessions.get(explicit.sessionId)).toMatchObject({
+				ipAddress: '198.51.100.1',
+				userAgent: 'probe/1.0',
+			});
 
-				const outside = await auth.signIn(user);
+			const outside = await auth.signIn(user);
 
-				expect(sql.sessions.get(outside.sessionId)).toMatchObject({
-					ipAddress: null,
-					userAgent: null,
-				});
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(sql.sessions.get(outside.sessionId)).toMatchObject({
+				ipAddress: null,
+				userAgent: null,
+			});
+		});
 	});
 
 	test('signInRedirect and signOutRedirect attach Set-Cookie', async () => {
@@ -422,44 +402,40 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					production: false,
-					rls: false,
-					secret: 'session-secret',
-					cookieName: 'strata_session',
-					mapUser: (sessionUser) => ({
-						id: sessionUser.id,
-						role: sessionUser.is_admin ? 'admin' : 'member',
-					}),
-				});
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				production: false,
+				rls: false,
+				secret: 'session-secret',
+				cookieName: 'strata_session',
+				mapUser: (sessionUser) => ({
+					id: sessionUser.id,
+					role: sessionUser.is_admin ? 'admin' : 'member',
+				}),
+			});
 
-				const login = await auth.signInRedirect(user, '/dashboard', 303);
+			const login = await auth.signInRedirect(user, '/dashboard', 303);
 
-				expect(login.status).toBe(303);
-				expect(login.headers.get('location')).toBe('/dashboard');
-				const setCookie = login.headers.get('set-cookie') ?? '';
+			expect(login.status).toBe(303);
+			expect(login.headers.get('location')).toBe('/dashboard');
+			const setCookie = login.headers.get('set-cookie') ?? '';
 
-				expect(setCookie.startsWith('strata_session=')).toBe(true);
+			expect(setCookie.startsWith('strata_session=')).toBe(true);
 
-				const cookie = setCookie.split(';')[0] ?? '';
+			const cookie = setCookie.split(';')[0] ?? '';
 
-				const request = new Request('http://example.test/', { headers: { cookie } });
+			const request = new Request('http://example.test/', { headers: { cookie } });
 
-				expect(await auth.resolve(request)).toEqual({ id: 3, role: 'admin' });
+			expect(await auth.resolve(request)).toEqual({ id: 3, role: 'admin' });
 
-				const logout = await auth.signOutRedirect(request, '/login');
+			const logout = await auth.signOutRedirect(request, '/login');
 
-				expect(logout.status).toBe(302);
-				expect(logout.headers.get('location')).toBe('/login');
-				expect(logout.headers.get('set-cookie') ?? '').toContain('Max-Age=0');
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(logout.status).toBe(302);
+			expect(logout.headers.get('location')).toBe('/login');
+			expect(logout.headers.get('set-cookie') ?? '').toContain('Max-Age=0');
+		});
 	});
 
 	test('signOut without a session cookie still clears the cookie header', async () => {
@@ -471,24 +447,20 @@ describe('CookieSessionGuard', () => {
 			email: 'guest@example.test',
 		});
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					production: false,
-					rls: false,
-					secret: 'session-secret',
-				});
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				production: false,
+				rls: false,
+				secret: 'session-secret',
+			});
 
-				const result = await auth.signOut(new Request('http://example.test/'));
+			const result = await auth.signOut(new Request('http://example.test/'));
 
-				expect(result.setCookie).toContain('Max-Age=0');
-				expect(sql.sessions.size).toBe(0);
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(result.setCookie).toContain('Max-Age=0');
+			expect(sql.sessions.size).toBe(0);
+		});
 	});
 
 	test('create stores browser metadata and listForUser returns live sessions', async () => {
@@ -502,35 +474,31 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				const sessionId = await store.create(user, {
-					userAgent: 'StrataTest/1.0',
-					ipAddress: '203.0.113.10',
-				});
+			const sessionId = await store.create(user, {
+				userAgent: 'StrataTest/1.0',
+				ipAddress: '203.0.113.10',
+			});
 
-				const listed = await store.listForUser(11);
+			const listed = await store.listForUser(11);
 
-				expect(listed).toHaveLength(1);
-				expect(listed[0]?.id).toBe(sessionId);
-				expect(listed[0]?.user_agent).toBe('StrataTest/1.0');
-				expect(listed[0]?.ip_address).toBe('203.0.113.10');
-				expect(typeof sql.lastInsertExpires()).toBe('string');
-				expect(String(sql.lastInsertExpires())).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-				await store.touch(sessionId);
-				expect(sql.sessions.get(sessionId)?.lastActiveAt).toBeInstanceOf(Date);
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(listed).toHaveLength(1);
+			expect(listed[0]?.id).toBe(sessionId);
+			expect(listed[0]?.user_agent).toBe('StrataTest/1.0');
+			expect(listed[0]?.ip_address).toBe('203.0.113.10');
+			expect(typeof sql.lastInsertExpires()).toBe('string');
+			expect(String(sql.lastInsertExpires())).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+			await store.touch(sessionId);
+			expect(sql.sessions.get(sessionId)?.lastActiveAt).toBeInstanceOf(Date);
+		});
 	});
 
 	test('destroyOtherSessions keeps the current cookie row', async () => {
@@ -544,28 +512,24 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				const keep = await store.create(user, { userAgent: 'ThisDevice/1.0' });
+			const keep = await store.create(user, { userAgent: 'ThisDevice/1.0' });
 
-				const other = await store.create(user, { userAgent: 'OtherDevice/1.0' });
+			const other = await store.create(user, { userAgent: 'OtherDevice/1.0' });
 
-				await store.destroyOtherSessions(14, keep);
-				expect(sql.sessions.has(keep)).toBe(true);
-				expect(sql.sessions.has(other)).toBe(false);
-				expect(await store.listForUser(14)).toHaveLength(1);
-			},
-			{ driver: 'pgsql' },
-		);
+			await store.destroyOtherSessions(14, keep);
+			expect(sql.sessions.has(keep)).toBe(true);
+			expect(sql.sessions.has(other)).toBe(false);
+			expect(await store.listForUser(14)).toHaveLength(1);
+		});
 	});
 
 	test('composes a display name from first_name and last_name', async () => {
@@ -582,39 +546,35 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				let loadedName = '';
+			let loadedName = '';
 
-				const auth = new CookieSessionAuthManager(store, (sessionUser) => {
-					loadedName = sessionUser.name;
+			const auth = new CookieSessionAuthManager(store, (sessionUser) => {
+				loadedName = sessionUser.name;
 
-					return {
-						id: sessionUser.id,
-						role: sessionUser.is_admin ? 'admin' : 'member',
-					};
-				});
+				return {
+					id: sessionUser.id,
+					role: sessionUser.is_admin ? 'admin' : 'member',
+				};
+			});
 
-				const sessionId = await store.create(user);
+			const sessionId = await store.create(user);
 
-				const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
+			const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
 
-				expect(
-					await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
-				).toEqual({ id: 21, role: 'admin' });
-				expect(loadedName).toBe('Ada Lovelace');
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(
+				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
+			).toEqual({ id: 21, role: 'admin' });
+			expect(loadedName).toBe('Ada Lovelace');
+		});
 	});
 
 	test('refuses a session whose users row has no valid account state', async () => {
@@ -642,29 +602,25 @@ describe('CookieSessionGuard', () => {
 
 			const sql = createFakeSql(user);
 
-			await withPolicyPersistence(
-				sql,
-				async ({ database, policy }) => {
-					const store = new CookieSessionStore(
-						database,
-						policy,
-						'session-secret',
-						{ production: false, rls: false },
-						'strata_session',
-					);
+			await withPolicyPersistence(sql, async ({ database, policy }) => {
+				const store = new CookieSessionStore(
+					database,
+					policy,
+					'session-secret',
+					{ production: false, rls: false },
+					'strata_session',
+				);
 
-					const auth = new CookieSessionAuthManager(store);
+				const auth = new CookieSessionAuthManager(store);
 
-					const cookie = store.cookieHeader(user, await store.create(user)).split(';')[0] ?? '';
+				const cookie = store.cookieHeader(user, await store.create(user)).split(';')[0] ?? '';
 
-					const request = () => new Request('http://example.test/', { headers: { cookie } });
+				const request = () => new Request('http://example.test/', { headers: { cookie } });
 
-					expect(await auth.resolve(request())).toEqual({ id: 22, authVersion: 0, role: 'member' });
-					user.users = state;
-					expect(await auth.resolve(request())).toBeNull();
-				},
-				{ driver: 'pgsql' },
-			);
+				expect(await auth.resolve(request())).toEqual({ id: 22, authVersion: 0, role: 'member' });
+				user.users = state;
+				expect(await auth.resolve(request())).toBeNull();
+			});
 		}
 	});
 
@@ -679,31 +635,27 @@ describe('CookieSessionGuard', () => {
 
 		const sql = createFakeSql(user);
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				const auth = new CookieSessionAuthManager(store);
+			const auth = new CookieSessionAuthManager(store);
 
-				const sessionId = await store.create(user);
+			const sessionId = await store.create(user);
 
-				const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
+			const cookie = store.cookieHeader(user, sessionId).split(';')[0] ?? '';
 
-				const request = () => new Request('http://example.test/', { headers: { cookie } });
+			const request = () => new Request('http://example.test/', { headers: { cookie } });
 
-				expect(await auth.resolve(request())).toEqual({ id: 23, authVersion: 0, role: 'member' });
-				user.auth_version = 1;
-				expect(await auth.resolve(request())).toBeNull();
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(await auth.resolve(request())).toEqual({ id: 23, authVersion: 0, role: 'member' });
+			user.auth_version = 1;
+			expect(await auth.resolve(request())).toBeNull();
+		});
 	});
 
 	test('refuses to create a session for an account without valid state', async () => {
@@ -724,34 +676,30 @@ describe('CookieSessionGuard', () => {
 			auth_version: 0,
 		});
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: false, rls: false },
-					'strata_session',
-				);
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: false, rls: false },
+				'strata_session',
+			);
 
-				for (const state of states) {
-					const user: SessionUser = {
-						id: 24,
-						name: 'Create',
-						email: 'c@example.test',
-						is_active: true,
-						auth_version: 0,
-					};
+			for (const state of states) {
+				const user: SessionUser = {
+					id: 24,
+					name: 'Create',
+					email: 'c@example.test',
+					is_active: true,
+					auth_version: 0,
+				};
 
-					Object.assign(user, state);
-					await expect(store.create(user)).rejects.toThrow(UnauthorizedError);
-				}
+				Object.assign(user, state);
+				await expect(store.create(user)).rejects.toThrow(UnauthorizedError);
+			}
 
-				expect(sql.sessions.size).toBe(0);
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(sql.sessions.size).toBe(0);
+		});
 	});
 
 	test('a custom session loader without valid account state is refused', async () => {
@@ -770,47 +718,43 @@ describe('CookieSessionGuard', () => {
 			auth_version: 0,
 		});
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				for (const state of states) {
-					const store = new CookieSessionStore(
-						database,
-						policy,
-						'session-secret',
-						{ production: false, rls: false },
-						'strata_session',
-						undefined,
-						async () => {
-							const loaded: SessionUser = {
-								id: 25,
-								name: 'Loader',
-								email: 'l@example.test',
-								is_active: true,
-								auth_version: 0,
-							};
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			for (const state of states) {
+				const store = new CookieSessionStore(
+					database,
+					policy,
+					'session-secret',
+					{ production: false, rls: false },
+					'strata_session',
+					undefined,
+					async () => {
+						const loaded: SessionUser = {
+							id: 25,
+							name: 'Loader',
+							email: 'l@example.test',
+							is_active: true,
+							auth_version: 0,
+						};
 
-							return Object.assign(loaded, state);
-						},
-					);
+						return Object.assign(loaded, state);
+					},
+				);
 
-					const cookie =
-						store
-							.cookieHeader(
-								{ id: 25, name: 'Loader', email: '', is_active: true, auth_version: 0 },
-								'sid',
-							)
-							.split(';')[0] ?? '';
+				const cookie =
+					store
+						.cookieHeader(
+							{ id: 25, name: 'Loader', email: '', is_active: true, auth_version: 0 },
+							'sid',
+						)
+						.split(';')[0] ?? '';
 
-					expect(
-						await new CookieSessionAuthManager(store).resolve(
-							new Request('http://example.test/', { headers: { cookie } }),
-						),
-					).toBeNull();
-				}
-			},
-			{ driver: 'pgsql' },
-		);
+				expect(
+					await new CookieSessionAuthManager(store).resolve(
+						new Request('http://example.test/', { headers: { cookie } }),
+					),
+				).toBeNull();
+			}
+		});
 	});
 
 	test('session create applies an identifier scope on the exact child when RLS is on', async () => {
@@ -839,40 +783,34 @@ describe('CookieSessionGuard', () => {
 			},
 		};
 
-		await withPolicyPersistence(
-			pool,
-			async ({ database, policy }) => {
-				const user: SessionUser = {
-					is_active: true,
-					auth_version: 0,
-					id: 31,
-					name: 'Rls',
-					email: 'rls@example.test',
-				};
+		await withPolicyPersistence(pool, async ({ database, policy }) => {
+			const user: SessionUser = {
+				is_active: true,
+				auth_version: 0,
+				id: 31,
+				name: 'Rls',
+				email: 'rls@example.test',
+			};
 
-				const auth = createCookieSessionAuthManager({
-					selected: database,
-					policy,
-					secret: 'session-secret',
-					cookieName: 'strata_session',
-					production: false,
-					rls: true,
-				});
+			const auth = createCookieSessionAuthManager({
+				selected: database,
+				policy,
+				secret: 'session-secret',
+				cookieName: 'strata_session',
+				production: false,
+				rls: true,
+			});
 
-				await auth.signIn(user);
-				expect(calls).toContain('begin');
-				expect(calls.some((line) => line.includes("set_config('app.bypass_identifier'"))).toBe(
-					true,
-				);
-				expect(
-					calls.some((line) => line.startsWith('tx:') && line.includes('INSERT INTO sessions')),
-				).toBe(true);
-				expect(
-					calls.some((line) => line.startsWith('pool:') && line.includes('INSERT INTO sessions')),
-				).toBe(false);
-			},
-			{ driver: 'pgsql' },
-		);
+			await auth.signIn(user);
+			expect(calls).toContain('begin');
+			expect(calls.some((line) => line.includes("set_config('app.bypass_identifier'"))).toBe(true);
+			expect(
+				calls.some((line) => line.startsWith('tx:') && line.includes('INSERT INTO sessions')),
+			).toBe(true);
+			expect(
+				calls.some((line) => line.startsWith('pool:') && line.includes('INSERT INTO sessions')),
+			).toBe(false);
+		});
 	});
 });
 
@@ -905,24 +843,20 @@ describe('CookieSessionStore boundaries', () => {
 	}
 
 	async function resolveWith(sessionRow: Record<string, unknown>) {
-		return await withPolicyPersistence(
-			rowsSql(sessionRow),
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(database, policy, 'session-secret', {
-					production: false,
-					rls: false,
-				});
+		return await withPolicyPersistence(rowsSql(sessionRow), async ({ database, policy }) => {
+			const store = new CookieSessionStore(database, policy, 'session-secret', {
+				production: false,
+				rls: false,
+			});
 
-				const cookie = store
-					.cookieHeader({ is_active: true, auth_version: 0, id: 41, name: 'Row', email: '' }, 'sid')
-					.split(';')[0];
+			const cookie = store
+				.cookieHeader({ is_active: true, auth_version: 0, id: 41, name: 'Row', email: '' }, 'sid')
+				.split(';')[0];
 
-				return await new CookieSessionAuthManager(store).resolve(
-					new Request('http://example.test/', { headers: { cookie: cookie ?? '' } }),
-				);
-			},
-			{ driver: 'pgsql' },
-		);
+			return await new CookieSessionAuthManager(store).resolve(
+				new Request('http://example.test/', { headers: { cookie: cookie ?? '' } }),
+			);
+		});
 	}
 
 	test('rejects session rows whose user_id is not a positive integer', async () => {
@@ -948,26 +882,22 @@ describe('CookieSessionStore boundaries', () => {
 			},
 		};
 
-		await withPolicyPersistence(
-			sql,
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(database, policy, 'session-secret', {
-					production: false,
-					rls: false,
-				});
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(database, policy, 'session-secret', {
+				production: false,
+				rls: false,
+			});
 
-				const cookie = store
-					.cookieHeader({ id: 41, name: 'Row', email: '', is_active: true, auth_version: 0 }, 'sid')
-					.split(';')[0];
+			const cookie = store
+				.cookieHeader({ id: 41, name: 'Row', email: '', is_active: true, auth_version: 0 }, 'sid')
+				.split(';')[0];
 
-				expect(
-					await new CookieSessionAuthManager(store).resolve(
-						new Request('http://example.test/', { headers: { cookie: cookie ?? '' } }),
-					),
-				).toBeNull();
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(
+				await new CookieSessionAuthManager(store).resolve(
+					new Request('http://example.test/', { headers: { cookie: cookie ?? '' } }),
+				),
+			).toBeNull();
+		});
 	});
 
 	test('a session row without the account epoch it was issued under fails closed', async () => {
@@ -983,81 +913,73 @@ describe('CookieSessionStore boundaries', () => {
 	});
 
 	test('production cookies always carry Secure', async () => {
-		await withPolicyPersistence(
-			rowsSql({}),
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(database, policy, 'session-secret', {
-					production: true,
-					rls: false,
-				});
+		await withPolicyPersistence(rowsSql({}), async ({ database, policy }) => {
+			const store = new CookieSessionStore(database, policy, 'session-secret', {
+				production: true,
+				rls: false,
+			});
 
-				const set = store.cookieHeader(
-					{ is_active: true, auth_version: 0, id: 1, name: 'A', email: 'a@example.test' },
-					'sid',
-				);
+			const set = store.cookieHeader(
+				{ is_active: true, auth_version: 0, id: 1, name: 'A', email: 'a@example.test' },
+				'sid',
+			);
 
-				expect(set.endsWith('; Secure')).toBe(true);
-				expect(set.match(/Secure/g)).toHaveLength(1);
-				expect(store.clearCookieHeader()).toContain('Max-Age=0; Secure');
+			expect(set.endsWith('; Secure')).toBe(true);
+			expect(set.match(/Secure/g)).toHaveLength(1);
+			expect(store.clearCookieHeader()).toContain('Max-Age=0; Secure');
 
-				const named = new CookieSessionStore(
-					database,
-					policy,
-					'session-secret',
-					{ production: true, rls: false },
-					'Secure_session',
-				);
+			const named = new CookieSessionStore(
+				database,
+				policy,
+				'session-secret',
+				{ production: true, rls: false },
+				'Secure_session',
+			);
 
-				const invalid = new Request('https://example.test', {
-					headers: { cookie: '__Host-Secure_session=sid.invalid' },
-				});
+			const invalid = new Request('https://example.test', {
+				headers: { cookie: '__Host-Secure_session=sid.invalid' },
+			});
 
-				expect(named.sessionIdFromRequest(invalid)).toBeNull();
-				const valid = named.cookieHeader(
-					{ is_active: true, auth_version: 0, id: 1, name: 'A', email: 'a@example.test' },
-					'sid',
-				);
+			expect(named.sessionIdFromRequest(invalid)).toBeNull();
+			const valid = named.cookieHeader(
+				{ is_active: true, auth_version: 0, id: 1, name: 'A', email: 'a@example.test' },
+				'sid',
+			);
 
-				expect(valid).toStartWith('__Host-Secure_session=');
-				const pair = valid.split(';')[0] ?? '';
+			expect(valid).toStartWith('__Host-Secure_session=');
+			const pair = valid.split(';')[0] ?? '';
 
-				expect(
-					named.sessionIdFromRequest(
-						new Request('https://example.test', {
-							headers: { cookie: pair },
-						}),
-					),
-				).toBe('sid');
-				expect(
-					named.sessionIdFromRequest(
-						new Request('https://example.test', {
-							headers: { cookie: pair.replace('__Host-', '') },
-						}),
-					),
-				).toBeNull();
-				expect(named.clearCookieHeader()).toBe(
-					'__Host-Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
-				);
-			},
-			{ driver: 'pgsql' },
-		);
+			expect(
+				named.sessionIdFromRequest(
+					new Request('https://example.test', {
+						headers: { cookie: pair },
+					}),
+				),
+			).toBe('sid');
+			expect(
+				named.sessionIdFromRequest(
+					new Request('https://example.test', {
+						headers: { cookie: pair.replace('__Host-', '') },
+					}),
+				),
+			).toBeNull();
+			expect(named.clearCookieHeader()).toBe(
+				'__Host-Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
+			);
+		});
 	});
 
 	test('destroyAllSessions deletes every session row for the user', async () => {
 		const statements: string[] = [];
 
-		await withPolicyPersistence(
-			rowsSql({}, statements),
-			async ({ database, policy }) => {
-				const store = new CookieSessionStore(database, policy, 'session-secret', {
-					production: false,
-					rls: false,
-				});
+		await withPolicyPersistence(rowsSql({}, statements), async ({ database, policy }) => {
+			const store = new CookieSessionStore(database, policy, 'session-secret', {
+				production: false,
+				rls: false,
+			});
 
-				await store.destroyAllSessions(41);
-			},
-			{ driver: 'pgsql' },
-		);
+			await store.destroyAllSessions(41);
+		});
 
 		expect(
 			statements.some((line) => /DELETE FROM sessions WHERE user_id = \S+ \[41\]$/.test(line)),
@@ -1065,20 +987,16 @@ describe('CookieSessionStore boundaries', () => {
 	});
 
 	test('refuses to build a manager without an explicit secret', async () => {
-		await withPolicyPersistence(
-			rowsSql({}),
-			({ database, policy }) => {
-				expect(() =>
-					createCookieSessionAuthManager({
-						selected: database,
-						policy,
-						secret: '',
-						production: false,
-						rls: false,
-					}),
-				).toThrow('An explicit session secret is required.');
-			},
-			{ driver: 'pgsql' },
-		);
+		await withPolicyPersistence(rowsSql({}), ({ database, policy }) => {
+			expect(() =>
+				createCookieSessionAuthManager({
+					selected: database,
+					policy,
+					secret: '',
+					production: false,
+					rls: false,
+				}),
+			).toThrow('An explicit session secret is required.');
+		});
 	});
 });

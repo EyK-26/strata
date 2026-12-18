@@ -66,7 +66,6 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		DATABASE_URL: runtimeUrl.href,
 		APP_DATABASE_URL: runtimeUrl.href,
 		OPERATIONS_DATABASE_URL: undefined,
-		DB_CONNECTION: 'pgsql',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		APP_KEY_PREFIX: `monorepo-cli-${crypto.randomUUID()}`,

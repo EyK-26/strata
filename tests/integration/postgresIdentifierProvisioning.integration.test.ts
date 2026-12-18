@@ -207,7 +207,7 @@ postgresAdminTest(
 
 		try {
 			await withMigrationDatabase(
-				{ driver: 'pgsql', url: runtime.href },
+				{ url: runtime.href },
 				async () => {
 					throw new Error('The migration must not run.');
 				},

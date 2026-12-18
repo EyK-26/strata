@@ -163,7 +163,6 @@ for (const driver of ['pgsql'] as const) {
 					expect(call?.text).toContain(`${column('far_rows', 'tenant_id')} = $3`);
 					expect(call?.text).toContain(`${column('far_rows', 'name')} = $4`);
 				},
-				driver,
 			);
 		});
 
@@ -182,7 +181,6 @@ for (const driver of ['pgsql'] as const) {
 					).rejects.toThrow('joins the through table twice');
 					expect(connection.calls).toHaveLength(0);
 				},
-				driver,
 			);
 		});
 
@@ -244,7 +242,6 @@ for (const driver of ['pgsql'] as const) {
 					expect(connection.calls).toHaveLength(count + 1);
 					expect(related.scopes).toHaveLength(1);
 				},
-				driver,
 			);
 		});
 	});

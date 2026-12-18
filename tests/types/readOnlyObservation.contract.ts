@@ -21,16 +21,12 @@ export async function readOnlyObservationContract(
 		return rows[0]?.id ?? 0;
 	});
 
-	const owned = createOwnedReadOnlyObservation(application, 'main', {
-		driver: 'pgsql',
-		url: 'postgres://localhost/read_only_observation_contract',
-	});
+	const owned = createOwnedReadOnlyObservation(application, 'main');
 
 	await owned(1000, async () => value);
 	createOwnedReadOnlyObservation(
 		application,
 		'main',
-		{ driver: 'pgsql', url: 'postgres://localhost/read_only_observation_contract' },
 		// @ts-expect-error The selected pool owns observation scope.
 		{ postgresPolicy: 'bypass' },
 	);

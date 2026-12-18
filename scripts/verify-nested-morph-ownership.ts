@@ -103,7 +103,6 @@ try {
 		),
 		QUALIFICATION_DATABASE: 'postgres',
 		DATABASE_URL: fixture.runtimeUrl,
-		DB_CONNECTION: 'pgsql',
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	};

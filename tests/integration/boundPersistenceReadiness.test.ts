@@ -33,7 +33,6 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 	const pool: RawPool = {
 		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,
@@ -123,7 +122,6 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 	const pool: RawPool = {
 		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,

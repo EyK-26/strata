@@ -40,7 +40,7 @@ class BundledJob extends Job {
 }
 const app=defineApp({
  root: process.env.DISCOVERY_ROOT,
- database: ()=>({driver:'pgsql',url:process.env.DATABASE_URL}),
+ database: ()=>({url:process.env.DATABASE_URL}),
  models:[],migrate:async()=>{},outbox:{listeners:[]},tenancy:'none',frontend:'api',
  discovery:{
   modules:[{name:'bundled',providers:[{name:'bundled.provider',boot(){booted++;}}]}],

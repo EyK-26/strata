@@ -29,7 +29,7 @@ const REFERENCE_AUTH: ApplicationAuthServices = Object.freeze({
 
 const REFERENCE_AUTH_TOKEN = createServiceToken<ApplicationAuthServices>('reference.auth');
 
-/** The fixture database from DATABASE_URL; SQLite and other drivers are refused by name. */
+/** The fixture database from DATABASE_URL, which must be a PostgreSQL URL. */
 function referenceDatabase(
 	environment: Readonly<Record<string, string | undefined>>,
 ): DatabaseConnectionOptions {
@@ -39,19 +39,13 @@ function referenceDatabase(
 		throw new Error('Queue commands require DATABASE_URL.');
 	}
 
-	const driver = environment.DB_CONNECTION ?? 'pgsql';
-
-	if (driver === 'sqlite' || /^sqlite:/i.test(url)) {
+	if (!/^postgres(?:ql)?:\/\//i.test(url.trim())) {
 		throw new Error(
-			'Queue commands no longer support SQLite; set DATABASE_URL to a postgres:// or postgresql:// URL.',
+			'Queue commands require DATABASE_URL to be a postgres:// or postgresql:// URL.',
 		);
 	}
 
-	if (!['pgsql', 'postgres', 'postgresql'].includes(driver)) {
-		throw new Error('Unsupported queue database driver.');
-	}
-
-	return { driver: 'pgsql', url };
+	return { url };
 }
 
 /**

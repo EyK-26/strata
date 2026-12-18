@@ -45,7 +45,7 @@ test('native PostgreSQL retains JSONB object storage, restricted-role replay and
 		runtimeUrl.pathname = `/${database}`;
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url: runtimeUrl.href, max: 1 } },
+			connections: { test: { url: runtimeUrl.href, max: 1 } },
 			repositories: [failedJobRepository],
 		});
 		const [identity] = await native.run((database) =>

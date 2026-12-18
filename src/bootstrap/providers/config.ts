@@ -31,7 +31,7 @@ import {
 	REDIS_URL_CONFIG_KEY,
 } from '../config';
 import type { ServiceProvider } from '../contracts';
-import { assertDatabaseUrlNamesDriver } from '../databaseCommands';
+import { assertPostgresDatabaseUrl } from '../databaseCommands';
 import { appConfigKeys, frameworkEnvSchema } from '../env';
 import type { HttpPersistenceOptions } from '../persistenceContracts';
 import {
@@ -132,7 +132,7 @@ function resolveCoreProviderConfig(
 
 	const app = loadApplicationConfig(source);
 
-	assertDatabaseUrlNamesDriver(
+	assertPostgresDatabaseUrl(
 		app.databaseUrl,
 		source.APP_DATABASE_URL?.trim() ? 'APP_DATABASE_URL' : 'DATABASE_URL',
 	);

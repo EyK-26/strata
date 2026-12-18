@@ -45,7 +45,6 @@ const env = {
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
-	DB_CONNECTION: 'pgsql',
 	TENANCY_DRIVER: 'rls',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',

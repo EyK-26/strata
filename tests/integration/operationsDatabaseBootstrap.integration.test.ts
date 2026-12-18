@@ -160,7 +160,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			database: (environment) => {
 				ok(environment.APP_DATABASE_URL);
 
-				return { driver: 'pgsql', url: environment.APP_DATABASE_URL, max: 2 };
+				return { url: environment.APP_DATABASE_URL, max: 2 };
 			},
 			migrate: async () => {
 				throw new Error('The fixture schema is prepared explicitly');

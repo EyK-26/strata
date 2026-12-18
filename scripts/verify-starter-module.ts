@@ -87,7 +87,6 @@ const env = {
 	MIGRATION_DATABASE_URL: '',
 	APP_ENV: 'local',
 	APP_DEBUG: process.argv.includes('--diagnostic') ? 'true' : 'false',
-	DB_CONNECTION: 'pgsql',
 	APP_URL: origin,
 	PORT: '0',
 	HOST: '127.0.0.1',

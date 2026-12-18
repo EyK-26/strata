@@ -208,7 +208,6 @@ try {
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		DB_CONNECTION: 'pgsql',
 		APP_ENV: 'local',
 		APP_DEBUG: 'false',
 		APP_URL: origin,

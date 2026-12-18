@@ -131,7 +131,7 @@ for (const driver of ['pgsql'] as const) {
 						definition: {
 							default: 'test',
 							connections: {
-								test: { driver: 'pgsql', url: defined(persistenceUrl) },
+								test: { url: defined(persistenceUrl) },
 							},
 							repositories: [repository],
 							models: [documentDefinition],

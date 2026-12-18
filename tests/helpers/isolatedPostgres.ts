@@ -247,7 +247,7 @@ function isolatedPostgresProvider(database: IsolatedPostgres): ProviderDefinitio
 
 /** Connection options for `createDatabaseBindings` that point at an isolated database. */
 function isolatedConnection(database: IsolatedPostgres, max = 2) {
-	return { driver: 'pgsql' as const, url: database.url, max };
+	return { url: database.url, max };
 }
 
 /**
@@ -255,7 +255,6 @@ function isolatedConnection(database: IsolatedPostgres, max = 2) {
  * the pool or only inspect declarations.
  */
 const UNOPENED_POSTGRES = Object.freeze({
-	driver: 'pgsql' as const,
 	url: 'postgres://strata@127.0.0.1:1/unopened_test',
 });
 

@@ -48,8 +48,8 @@ application = createApplication({
 		...createDatabaseBindings({
 			default: 'main',
 			connections: {
-				main: { driver: 'pgsql', url: workerUrl, max: 5 },
-				operations: { driver: 'pgsql', url: operationsUrl, max: 2 },
+				main: { url: workerUrl, max: 5 },
+				operations: { url: operationsUrl, max: 2 },
 			},
 			isolated: { connection: 'operations', token: operationsToken },
 			preparation: [bindings.token],

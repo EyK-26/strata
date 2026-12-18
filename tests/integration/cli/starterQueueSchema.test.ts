@@ -41,7 +41,7 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 
 	const fixture = await createNativePersistenceApplication({
 		default: 'generated',
-		connections: { generated: { driver: 'pgsql', url: isolated.url } },
+		connections: { generated: { url: isolated.url } },
 		repositories: [failedJobRepository],
 	});
 

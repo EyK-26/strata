@@ -109,7 +109,6 @@ async function main(): Promise<void> {
 		process.env.DATABASE_URL = databaseUrl;
 		process.env.APP_DATABASE_URL = databaseUrl;
 		process.env.MIGRATION_DATABASE_URL = databaseUrl;
-		process.env.DB_CONNECTION = 'pgsql';
 		process.env.APP_ENV = 'local';
 		process.env.APP_URL = 'http://127.0.0.1:3000';
 		process.env.FRONTEND_MODE = 'react';

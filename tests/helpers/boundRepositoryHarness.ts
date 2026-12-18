@@ -24,13 +24,10 @@ import { postgresDialect } from '../../src/core/database/sqlDialects';
 
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
-/** PostgreSQL is the only driver; the parameter stays so callers can name it. */
-type Driver = 'pgsql';
-
 type SqlFixture = Pick<DatabaseConnection, 'unsafe' | 'begin'>;
 
 /** Synthetic SQL compiler adapter. These ACKs establish fixture behavior only. */
-function syntheticRepositoryPool(connection: SqlFixture, driver: Driver): RawPool {
+function syntheticRepositoryPool(connection: SqlFixture): RawPool {
 	function transaction(source: SqlFixture): RawTransaction {
 		const raw: RawTransaction = {
 			execute: (statement) => source.unsafe(statement.text, statement.params),
@@ -111,7 +108,6 @@ function syntheticRepositoryPool(connection: SqlFixture, driver: Driver): RawPoo
 	return {
 		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver,
 			transactions: true,
 			savepoints: true,
 			rowLocks: true,
@@ -137,7 +133,6 @@ interface BoundDatabaseFixture {
 	readonly definition: DatabaseDefinition;
 	readonly services?: readonly ServiceDeclaration[];
 	readonly connection?: SqlFixture;
-	readonly driver?: Driver;
 	readonly observe?: (statement: { text: string; params: readonly unknown[] }) => void;
 }
 
@@ -175,7 +170,7 @@ async function withBoundDatabase<T>(
 											name: 'repository-fixture',
 											open: () => ({
 												ok: true,
-												value: syntheticRepositoryPool(connection, fixture.driver ?? 'pgsql'),
+												value: syntheticRepositoryPool(connection),
 											}),
 											close: () => {},
 										}
@@ -264,7 +259,6 @@ function withRepositories<const D extends readonly AnyRepositoryDefinition[], T>
 	connection: SqlFixture,
 	definitions: D,
 	work: (repositories: Repositories<D>, database: DatabaseSession) => T | Promise<T>,
-	driver: Driver = 'pgsql',
 	services: readonly ServiceDeclaration[] = [],
 ): Promise<T> {
 	return withBoundDatabase(
@@ -275,7 +269,6 @@ function withRepositories<const D extends readonly AnyRepositoryDefinition[], T>
 				repositories: definitions,
 			},
 			connection,
-			driver,
 			services,
 		},
 		(database) => {

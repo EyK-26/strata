@@ -272,7 +272,7 @@ export async function observePostgresRuntimeGrants(
 
 		const persistence = await createNativePersistenceApplication({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: target.href, max: 1 } },
+			connections: { main: { url: target.href, max: 1 } },
 			repositories: [noteRepository],
 			models: [noteDefinition],
 		});

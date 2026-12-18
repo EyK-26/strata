@@ -330,8 +330,8 @@ postgresAdminTest(
 						expect((await postgresIdentity(f.runtime)).schema_create).toBe(false);
 					},
 					{
-						connection: { driver: 'pgsql', url: runtimeUrl.href, max: 4 },
-						operations: { driver: 'pgsql', url: operations.url, max: 2 },
+						connection: { url: runtimeUrl.href, max: 4 },
+						operations: { url: operations.url, max: 2 },
 						tenancy: 'rls',
 						migrate: false,
 						prepare: () => ({ repositories: [entries, failedJobRepository] }),

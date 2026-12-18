@@ -7,7 +7,7 @@ compiled SQL and native adapters remain available for specialized data access.
 ## The engine
 
 Strata requires PostgreSQL 19 or newer and talks to it through Bun's native `SQL`
-client (application driver `pgsql`). PostgreSQL 19 is a minimum, not an upper bound:
+client. PostgreSQL 19 is a minimum, not an upper bound:
 every later 19.x release and every later major (PostgreSQL 20 and on) is accepted.
 Development Compose files and generated apps use the `postgres:19.0` image that CI
 qualifies, the oldest supported release; a Compose image tag names one release, so raise
@@ -22,8 +22,8 @@ environment; framework bindings receive explicit configuration rather than readi
 `.env`. Choose one primary database for a feature. Named connections can support
 separate stores, but a transaction cannot atomically commit across them.
 
-Connections use `{ driver: "pgsql", url }` with a `postgres://` or `postgresql://`
-URL. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
+PostgreSQL is the only engine, so a connection names no driver: it is `{ url }` with a
+`postgres://` or `postgresql://` URL, and any other key is refused. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
 in seconds. See [session configuration](DATABASE-SESSIONS.md).
 
 Use explicit database paths and separate migration, runtime and operations logins.
@@ -479,8 +479,8 @@ for connection limits, deadlines, ownership and metric definitions.
 Named connections provide explicit read-replica selection:
 
     const connections = {
-        primary: { driver: 'pgsql' as const, url: primaryUrl, max: 5 },
-        read: { driver: 'pgsql' as const, url: replicaUrl, max: 5 },
+        primary: { url: primaryUrl, max: 5 },
+        read: { url: replicaUrl, max: 5 },
     };
 
     // Declare both in createDatabaseBindings, with default: 'primary'.

@@ -60,7 +60,6 @@ const env = {
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
-	DB_CONNECTION: 'pgsql',
 	APP_ENV: 'local',
 	APP_URL: 'http://127.0.0.1:3000',
 	AUTH_DEV_HEADERS: 'true',

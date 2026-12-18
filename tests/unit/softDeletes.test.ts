@@ -160,7 +160,6 @@ describe('soft delete repository', () => {
 				await repository.create({ id: 1, name: 'Alpha', deleted_at: null });
 				expect(events).toEqual(['created']);
 			},
-			'pgsql',
 			[
 				valueService(listener, () => {
 					events.push('created');

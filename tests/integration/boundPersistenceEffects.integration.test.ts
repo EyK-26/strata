@@ -230,8 +230,8 @@ async function fixture(
 					...createDatabaseBindings({
 						default: 'main',
 						connections: {
-							main: { driver: 'pgsql', url: runtime.href, max: 1 },
-							other: { driver: 'pgsql', url: runtime.href, max: 1 },
+							main: { url: runtime.href, max: 1 },
+							other: { url: runtime.href, max: 1 },
 						},
 						repositories: [definition],
 						repositoryEffects: [

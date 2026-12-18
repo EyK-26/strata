@@ -48,8 +48,8 @@ async function liveWorkspace(
 	const isolated = backend === 'isolated' ? await createIsolatedPostgres('b5_queue') : undefined;
 
 	const urls = {
-		isolated: { DATABASE_URL: isolated?.url, DB_CONNECTION: 'pgsql' },
-		unopened: { DATABASE_URL: UNOPENED_POSTGRES.url, DB_CONNECTION: 'pgsql' },
+		isolated: { DATABASE_URL: isolated?.url },
+		unopened: { DATABASE_URL: UNOPENED_POSTGRES.url },
 	}[backend];
 
 	const changes: Record<string, string | undefined> = {
@@ -225,7 +225,7 @@ function liveJob(name: string, contexts: JobContext[], registry: JobRegistry) {
 	return CompositionJob;
 }
 
-for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-redis'] as const) {
+for (const mode of ['missing-database', 'non-postgres-url', 'missing-worker-redis'] as const) {
 	test(`live queue assembly rejects ${mode} before provider/native acquisition`, async () => {
 		// The database URL is unreachable: acquiring it would fail with a connection error instead of
 		// the configuration error asserted here.
@@ -234,8 +234,8 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 				delete process.env.DATABASE_URL;
 			}
 
-			if (mode === 'unsupported-driver') {
-				process.env.DB_CONNECTION = 'unsupported';
+			if (mode === 'non-postgres-url') {
+				process.env.DATABASE_URL = 'sqlite://./storage/app.sqlite';
 			}
 
 			if (mode === 'missing-worker-redis') {
@@ -245,8 +245,8 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 			await expect(boot(mode === 'missing-worker-redis')).rejects.toThrow(
 				mode === 'missing-database'
 					? 'Queue commands require DATABASE_URL.'
-					: mode === 'unsupported-driver'
-						? 'Unsupported queue database driver.'
+					: mode === 'non-postgres-url'
+						? 'Queue commands require DATABASE_URL to be a postgres:// or postgresql:// URL.'
 						: 'queue:work requires REDIS_URL.',
 			);
 			expect(hooks).toEqual({ registers: 0, boots: 0, closes: 0 });
@@ -349,7 +349,6 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 
 test('live PostgreSQL queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
 	await liveWorkspace(async ({ boot, hooks, database, prefix }) => {
-		delete process.env.DB_CONNECTION; // Exercise the actual URL inference, not a test-selected pool.
 		const app = await boot();
 
 		expect(app.application).toBe(app.context.application);
@@ -613,10 +612,10 @@ redisTest(
 	},
 );
 
-for (const alias of ['postgresql', 'postgres', 'pgsql']) {
-	test(`live queue assembly boots its original native pool for the ${alias} driver alias, read-only selection and owned stop`, async () => {
+for (const scheme of ['postgresql', 'postgres']) {
+	test(`live queue assembly boots its original native pool for a ${scheme}:// URL, read-only selection and owned stop`, async () => {
 		await liveWorkspace(async ({ boot, hooks }) => {
-			process.env.DB_CONNECTION = alias;
+			process.env.DATABASE_URL = process.env.DATABASE_URL?.replace(/^[a-z]+:/i, `${scheme}:`);
 			const app = await boot();
 
 			expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });

@@ -330,7 +330,6 @@ test('HTTP startup rejects a delayed provider before socket admission and cleans
 				...Bun.env,
 				APP_ENV: 'local',
 				DATABASE_URL: UNOPENED_POSTGRES.url,
-				DB_CONNECTION: 'pgsql',
 				FRONTEND_MODE: 'api',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',

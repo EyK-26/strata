@@ -16,7 +16,7 @@ function withSql<T>(
 	sql: SqlFixture,
 	work: (selected: DatabaseSession) => T | Promise<T>,
 ): Promise<T> {
-	return withRepositories(sql, [], (_repositories, selected) => work(selected), 'pgsql');
+	return withRepositories(sql, [], (_repositories, selected) => work(selected));
 }
 
 /** A fake connection whose `to_regclass` lookup finds every table named in `present`. */

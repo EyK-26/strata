@@ -22,7 +22,7 @@ export function databaseEnvironment(input: Readonly<Record<string, string | unde
 
 /** Copy configuration once at composition; opening and closing belong to the Application. */
 export function databaseOptions(environment: Readonly<Record<string, string | undefined>> = process.env) {
-  return resolveDatabaseOptions(databaseEnvironment(environment), { driver: "pgsql" });
+  return resolveDatabaseOptions(databaseEnvironment(environment));
 }
 `;
 }
@@ -41,7 +41,7 @@ export async function ensureAppDatabase(options: { provision?: boolean; environm
 
   const connection = databaseOptions(environment);
 
-  return ensureDatabase({ driver: connection.driver, runtimeUrl: connection.url, migrationUrl: environment.MIGRATION_DATABASE_URL,
+  return ensureDatabase({ runtimeUrl: connection.url, migrationUrl: environment.MIGRATION_DATABASE_URL,
     password: environment.STRATA_APP_PASSWORD,${operations} production: isProductionEnv(environment), provision: options.provision });
 }
 `;

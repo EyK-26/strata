@@ -31,7 +31,7 @@ function fixture(
 		tenancy,
 		models: [],
 		repositories: [],
-		database: (env) => ({ driver: 'pgsql', url: env.APP_DATABASE_URL ?? runtimeUrl }),
+		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
 		ensureDatabase: async () => {
 			effects.provision++;
 		},

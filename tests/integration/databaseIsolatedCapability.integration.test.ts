@@ -64,8 +64,8 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 				}
 
 				saved.push(normal, isolated);
-				expect(mainIdentity).toEqual({ driver: 'pgsql', max: 1 });
-				expect(isolatedIdentity).toEqual({ driver: 'pgsql', max: 1 });
+				expect(mainIdentity).toEqual({ max: 1 });
+				expect(isolatedIdentity).toEqual({ max: 1 });
 				expect(isolatedIdentity).not.toBe(mainIdentity);
 				const mainOwner = { app: ownership.app, configuredPool: mainIdentity };
 

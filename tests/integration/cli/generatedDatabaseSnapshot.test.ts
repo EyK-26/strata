@@ -100,7 +100,7 @@ const countSql = "SELECT COUNT(*)::int AS count FROM users";
 // Public starters enable MFA, whose secrets need the private keyring that .env.example omits.
 const snapshot = Object.freeze({...${JSON.stringify(dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')))},APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected,KMS_ENCRYPTION_KEYRING:${JSON.stringify(keyring)}});
 assert.notEqual(process.cwd(),import.meta.dir);
-assert.equal(databaseOptions(snapshot).driver,"pgsql");
+assert.equal("driver" in databaseOptions(snapshot),false);
 assert.equal(databaseOptions(snapshot).url,selected);
 // Every command must read the captured snapshot; the live process points elsewhere.
 process.env.DATABASE_URL=unexpected;

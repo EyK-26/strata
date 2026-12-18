@@ -61,7 +61,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 			native = await createNativePersistenceApplication({
 				default: 'test',
-				connections: { test: { driver: 'pgsql', url: r.href } },
+				connections: { test: { url: r.href } },
 				repositories: [repository],
 			});
 			const [role] = await native.run((database) =>

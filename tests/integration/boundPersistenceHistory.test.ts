@@ -160,7 +160,6 @@ function fixture(
 	const pool: RawPool = {
 		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,

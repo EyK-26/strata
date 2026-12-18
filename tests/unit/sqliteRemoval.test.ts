@@ -27,24 +27,15 @@ describe('SQLite configuration is refused', () => {
 
 		expect(failure).toBeInstanceOf(PersistenceError);
 		expect((failure as PersistenceError).code).toBe('DATABASE_CONFIG_INVALID');
-		expect(((failure as PersistenceError).cause as Error).message).toBe(
-			'SQLite is no longer supported; Strata requires PostgreSQL.',
-		);
 	});
 
-	test('a sqlite driver or sqlite: URL in the application database options', () => {
-		expect(() => resolveDatabaseOptions({}, { driver: 'sqlite' as never })).toThrow(
-			'Unsupported database driver "sqlite". SQLite is no longer supported; Strata requires PostgreSQL.',
-		);
-
+	test('a sqlite: URL in the application database options', () => {
 		for (const [environment, source] of [
 			[{ DATABASE_URL: 'sqlite://./app.sqlite' }, 'DATABASE_URL'],
 			[{ APP_DATABASE_URL: 'sqlite::memory:' }, 'APP_DATABASE_URL'],
 			[{ APP_ENV: 'local' }, "the application's default database URL"],
 		] as const) {
-			expect(() =>
-				resolveDatabaseOptions(environment, { driver: 'pgsql', defaultUrl: 'sqlite:app.db' }),
-			).toThrow(
+			expect(() => resolveDatabaseOptions(environment, { defaultUrl: 'sqlite:app.db' })).toThrow(
 				`${source} is a sqlite: URL. SQLite is no longer supported; Strata requires PostgreSQL: expected a postgres:// or postgresql:// URL.`,
 			);
 		}
@@ -52,7 +43,7 @@ describe('SQLite configuration is refused', () => {
 });
 
 describe('queue commands refuse SQLite', () => {
-	const keys = ['APP_ENV', 'DATABASE_URL', 'DB_CONNECTION', 'FEATURE_MFA'] as const;
+	const keys = ['APP_ENV', 'DATABASE_URL', 'FEATURE_MFA'] as const;
 
 	const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 
@@ -66,20 +57,16 @@ describe('queue commands refuse SQLite', () => {
 		}
 	});
 
-	test.each([
-		['a sqlite: DATABASE_URL', { DATABASE_URL: 'sqlite://./queue.sqlite' }],
-		[
-			'DB_CONNECTION=sqlite',
-			{ DATABASE_URL: 'postgresql://localhost/app', DB_CONNECTION: 'sqlite' },
-		],
-	])('%s', async (_name, environment: Record<string, string>) => {
-		process.env.APP_ENV = 'local';
-		process.env.FEATURE_MFA = 'false';
-		delete process.env.DB_CONNECTION;
-		Object.assign(process.env, environment);
+	test.each([['a sqlite: DATABASE_URL', { DATABASE_URL: 'sqlite://./queue.sqlite' }]])(
+		'%s',
+		async (_name, environment: Record<string, string>) => {
+			process.env.APP_ENV = 'local';
+			process.env.FEATURE_MFA = 'false';
+			Object.assign(process.env, environment);
 
-		await expect(bootQueueApplication()).rejects.toThrow(
-			'Queue commands no longer support SQLite; set DATABASE_URL to a postgres:// or postgresql:// URL.',
-		);
-	});
+			await expect(bootQueueApplication()).rejects.toThrow(
+				'Queue commands require DATABASE_URL to be a postgres:// or postgresql:// URL.',
+			);
+		},
+	);
 });

@@ -647,7 +647,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       }
       // The neutral definitions bind in a real owned app on a throwaway PostgreSQL database.
       const application = createApplication({providers:[],services:createDatabaseBindings({
-        default:"main",connections:{main:{driver:"pgsql",url:process.env.PROBE_DATABASE_URL}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
+        default:"main",connections:{main:{url:process.env.PROBE_DATABASE_URL}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
       })});
       const probeFailures = [];
       try {

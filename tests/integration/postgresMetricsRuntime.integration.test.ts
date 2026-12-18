@@ -28,11 +28,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 		let runtime: ReturnType<typeof createMetricsRuntime> | undefined;
 
 		try {
-			const observeReadOnly = createOwnedReadOnlyObservation(
-				native.application,
-				'test',
-				configured,
-			);
+			const observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test');
 
 			await Schema.run(admin, (schema) => {
 				schema.create('failed_job', (table) => {

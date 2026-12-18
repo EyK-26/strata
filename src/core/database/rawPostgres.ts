@@ -350,7 +350,6 @@ function createRawPostgresPoolFromNative(
 		metrics: Object.freeze({ snapshot: observation.snapshot }),
 		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: true,

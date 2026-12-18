@@ -144,8 +144,8 @@ try {
 	const declarations = createDatabaseBindings({
 		default: 'primary',
 		connections: {
-			primary: { driver: 'pgsql', url: primary.url, max: 2 },
-			secondary: { driver: 'pgsql', url: secondary.url, max: 2 },
+			primary: { url: primary.url, max: 2 },
+			secondary: { url: secondary.url, max: 2 },
 		},
 	});
 	assert.ok(Object.isFrozen(declarations));
@@ -327,7 +327,7 @@ if (pgRuntimeUrl) {
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: pgRuntimeUrl, max: 1 } },
+			connections: { main: { url: pgRuntimeUrl, max: 1 } },
 		}),
 	});
 	const metrics = Core.createTransactionAcquisitionMetrics();
