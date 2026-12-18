@@ -92,4 +92,9 @@ function printHelp(commandNames: string[], contracts?: CommandContracts): void {
 	console.log(`Available commands:\n${list}${guidance}\n\n${VERBOSE_HELP}`);
 }
 
-export { commandDescription, descriptions as publishedCommandDescriptions, printHelp, VERBOSE_HELP };
+export {
+	commandDescription,
+	descriptions as publishedCommandDescriptions,
+	printHelp,
+	VERBOSE_HELP,
+};
