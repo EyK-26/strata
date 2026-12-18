@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 assert.ok(
@@ -68,6 +69,11 @@ const env = {
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',
 	OTEL_SDK_DISABLED: 'true',
+	// The generated app has accounts: sessions, signed links and API tokens need their
+	// secrets, and MFA (on by default) needs a keyring.
+	SESSION_SECRET: 'rebinding-session-secret-0f3e5d9b14c2a7bd',
+	TOKEN_HASH_PEPPER: 'rebinding-token-pepper-7a29c0f3e5d9',
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 	STRATA_QUALIFY_MODEL_WRITE_HOOKS: String(modelWriteHooks),
 };
 

@@ -55,7 +55,6 @@ services:
       QUEUE_DRIVER: redis
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
       TOKEN_HASH_PEPPER: ${TOKEN_HASH_PEPPER:?TOKEN_HASH_PEPPER is required}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       METRICS_TOKEN: ${METRICS_TOKEN:?METRICS_TOKEN is required}
     depends_on:
       postgres:
@@ -91,7 +90,6 @@ services:
       QUEUE_DRIVER: redis
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
       TOKEN_HASH_PEPPER: ${TOKEN_HASH_PEPPER:?TOKEN_HASH_PEPPER is required}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       METRICS_TOKEN: ${METRICS_TOKEN:?METRICS_TOKEN is required}
     depends_on:
       postgres:
