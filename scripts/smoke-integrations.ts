@@ -7,6 +7,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createProjectEnvironment } from '../packages/strata-starter/src/createEnvironment.ts';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import {
 	layersFromFlags,
@@ -108,12 +109,20 @@ async function main(): Promise<void> {
 
 		const app = join(root, 'integrations-smoke');
 
-		generateProject({
+		const features = generateProject({
 			projectName: 'integrations-smoke',
 			targetDir: app,
 			layers: layersFromFlags(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
+
+		// Write .env as create-strata does: MFA is on by default and reads the private keyring.
+		createProjectEnvironment(app, 'integrations-smoke', features);
+		const keyring = (await readFile(join(app, '.env'), 'utf8')).match(
+			/^KMS_ENCRYPTION_KEYRING=(.+)$/m,
+		)?.[1];
+
+		assert(keyring, 'create-strata must write a private KMS_ENCRYPTION_KEYRING');
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
 			dependencies: Record<string, string>;
@@ -157,6 +166,7 @@ async function main(): Promise<void> {
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
 		process.env.QUEUE_DRIVER = 'sync';
+		process.env.KMS_ENCRYPTION_KEYRING = keyring;
 		let discoveryPort = 0;
 
 		discovery = Bun.serve({
