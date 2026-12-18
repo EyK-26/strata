@@ -285,7 +285,7 @@ try {
 					let fixture: Awaited<ReturnType<typeof createStarterPairwiseDatabase>> | undefined;
 
 					try {
-						fixture = await createStarterPairwiseDatabase('postgres', item.profile.layers.tenancy);
+						fixture = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
 
 						for (const line of (await readFile(join(app, '.env.example'), 'utf8')).split('\n')) {

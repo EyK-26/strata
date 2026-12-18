@@ -21,14 +21,9 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 const POSTGRES_SCHEMES: readonly string[] = Object.freeze(['postgres', 'postgresql']);
 
-/** Recognised so that a SQLite URL left over from an older release is named in the error. */
-const KNOWN_SCHEMES: ReadonlySet<string> = new Set([...POSTGRES_SCHEMES, 'sqlite']);
-
-const SQLITE_REMOVED = 'SQLite is no longer supported; Strata requires PostgreSQL';
-
 /**
  * The URL's scheme, lowercased. A single letter is a Windows drive, and text before a colon
- * counts as a scheme only when it is a database scheme or `//` follows it, so a value such as
+ * counts as a scheme only when it is a PostgreSQL scheme or `//` follows it, so a value such as
  * `admin:password@host/app` is never reported back.
  */
 function urlScheme(url: string): string | undefined {
@@ -38,21 +33,13 @@ function urlScheme(url: string): string | undefined {
 
 	return scheme !== undefined &&
 		scheme.length > 1 &&
-		(match?.[2] !== undefined || KNOWN_SCHEMES.has(scheme))
+		(match?.[2] !== undefined || POSTGRES_SCHEMES.includes(scheme))
 		? scheme
 		: undefined;
 }
 
 function describeScheme(scheme: string | undefined): string {
 	return scheme === undefined ? 'is not a database URL' : `starts with "${scheme}:"`;
-}
-
-function assertNotSqlite(scheme: string | undefined, source: string): void {
-	if (scheme === 'sqlite') {
-		throw new TypeError(
-			`${source} is a sqlite: URL. ${SQLITE_REMOVED}: expected a postgres:// or postgresql:// URL.`,
-		);
-	}
 }
 
 /**
@@ -74,8 +61,6 @@ function assertCompleteServerUrl(url: string, scheme: string, source: string): v
  */
 export function assertPostgresDatabaseUrl(url: string, variable: string): void {
 	const scheme = urlScheme(url);
-
-	assertNotSqlite(scheme, variable);
 
 	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
 		throw new TypeError(
@@ -116,21 +101,9 @@ export function resolveDatabaseOptions(
 		throw new Error('DATABASE_URL or APP_DATABASE_URL is required in production/staging.');
 	}
 
-	const scheme = urlScheme(url);
-
-	const source = variable ?? "the application's default database URL";
-
-	assertNotSqlite(scheme, source);
-
 	// A URL for another database fails before anything opens. Only a recognised scheme is
 	// reported, so credentials in the URL never reach the message.
-	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
-		throw new TypeError(
-			`${source} ${describeScheme(scheme)}. Expected a postgres:// or postgresql:// URL.`,
-		);
-	}
-
-	assertCompleteServerUrl(url, scheme, source);
+	assertPostgresDatabaseUrl(url, variable ?? "the application's default database URL");
 
 	const pool = resolveEnv(databasePoolEnvSchema, environment);
 

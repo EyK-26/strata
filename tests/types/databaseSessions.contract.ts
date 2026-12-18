@@ -85,21 +85,20 @@ export function databaseSessionContracts(
 		connections: {
 			main: {
 				url: 'postgres://strata@127.0.0.1:1/unopened_test',
-				// @ts-expect-error PostgreSQL does not accept SQLite file fields.
+				// @ts-expect-error A PostgreSQL connection has no file fields.
 				filename: ':memory:',
 			},
 		},
 	});
-	// SQLite-only option checks (delete with the driver).
 	createDatabaseBindings({
 		default: 'main',
-		// @ts-expect-error SQLite does not accept PostgreSQL native pool fields.
-		connections: { main: { driver: 'sqlite', filename: ':memory:', max: 2 } },
-	});
-	createDatabaseBindings({
-		default: 'main',
-		// @ts-expect-error SQLite options do not accept PostgreSQL idleTimeout.
-		connections: { main: { driver: 'sqlite', filename: ':memory:', idleTimeout: 2 } },
+		connections: {
+			main: {
+				url: 'postgres://strata@127.0.0.1:1/unopened_test',
+				// @ts-expect-error A connection names no driver: PostgreSQL is the only engine.
+				driver: 'pgsql',
+			},
+		},
 	});
 	// @ts-expect-error Config snapshot remains readonly at public boundary.
 	definition.default = 'other';

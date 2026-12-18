@@ -62,9 +62,10 @@ afterEach(() => {
 });
 
 describe('SamlProvider', () => {
-	test('rejects the removed saml:email:name stub constructor', () => {
+	test('rejects a value that is not an options object', () => {
+		// @ts-expect-error SamlProvider takes IdP options, not a login URL.
 		expect(() => new SamlProvider('https://idp.example.com/login')).toThrow(
-			'string constructor login stub has been removed',
+			'SAML requires an explicit replayStore with consume().',
 		);
 	});
 

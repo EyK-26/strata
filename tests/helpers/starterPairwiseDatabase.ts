@@ -26,10 +26,7 @@ export function starterLocalFixtureUrl(
 	return url;
 }
 
-export async function createStarterPairwiseDatabase(
-	engine: 'sqlite' | 'postgres',
-	tenancy: 'none' | 'column' | 'rls' = 'none',
-) {
+export async function createStarterPairwiseDatabase(tenancy: 'none' | 'column' | 'rls' = 'none') {
 	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
 
 	const owner = new GeneratedSecurityAppOwner(databaseName);
@@ -40,41 +37,34 @@ export async function createStarterPairwiseDatabase(
 
 		owner.root = root;
 		owner.admit();
-		let migrationUrl: string;
-
-		let runtimeUrl: string;
-
 		let operationsUrl: string | undefined;
 
-		if (engine === 'sqlite') {
-			migrationUrl = runtimeUrl = `sqlite:${join(root, 'app.sqlite')}`;
-		} else {
-			const admin = starterLocalFixtureUrl(process.env.MIGRATION_DATABASE_URL, [
-				'postgres:',
-				'postgresql:',
-			]);
+		const admin = starterLocalFixtureUrl(process.env.MIGRATION_DATABASE_URL, [
+			'postgres:',
+			'postgresql:',
+		]);
 
-			const runtime = starterLocalFixtureUrl(
-				process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL,
-				['postgres:', 'postgresql:'],
-			);
+		const runtime = starterLocalFixtureUrl(
+			process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL,
+			['postgres:', 'postgresql:'],
+		);
 
-			const control = new URL(admin);
+		const control = new URL(admin);
 
-			control.pathname = '/postgres';
-			owner.connectionAttempted = true;
-			owner.postgres = new SQL(postgresUrlOptions(control.href));
-			owner.database = 'attempted';
-			await owner.postgres.unsafe(`CREATE DATABASE ${databaseName}`);
-			owner.database = 'acquired';
-			owner.admit();
-			admin.pathname = runtime.pathname = `/${databaseName}`;
-			migrationUrl = admin.href;
-			runtimeUrl = runtime.href;
+		control.pathname = '/postgres';
+		owner.connectionAttempted = true;
+		owner.postgres = new SQL(postgresUrlOptions(control.href));
+		owner.database = 'attempted';
+		await owner.postgres.unsafe(`CREATE DATABASE ${databaseName}`);
+		owner.database = 'acquired';
+		owner.admit();
+		admin.pathname = runtime.pathname = `/${databaseName}`;
+		const migrationUrl = admin.href;
 
-			if (tenancy === 'rls') {
-				operationsUrl = await owner.provisionOperationsRole(admin.href, runtime.href);
-			}
+		const runtimeUrl = runtime.href;
+
+		if (tenancy === 'rls') {
+			operationsUrl = await owner.provisionOperationsRole(admin.href, runtime.href);
 		}
 
 		return { migrationUrl, runtimeUrl, operationsUrl, close: owner.close };

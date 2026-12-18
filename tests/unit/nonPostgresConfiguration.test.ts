@@ -6,14 +6,11 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 
 import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 
-// SQLite was removed in 7.0. Configuration left over from an earlier release must fail at
-// the first boundary that reads it, with a message that names PostgreSQL, never fall through
-// to a generic error or a later connection failure. The database bindings are the one place
-// that names SQLite for a connection; the application database options and queue commands
-// name it for a URL or DB_CONNECTION an operator sets.
+// PostgreSQL is the only engine. Configuration for another one (here SQLite) fails at the
+// first boundary that reads it with a generic error, never a later connection failure.
 
-describe('SQLite configuration is refused', () => {
-	test('a sqlite connection in the database bindings', () => {
+describe('configuration for another engine is refused', () => {
+	test('a SQLite connection in the database bindings', () => {
 		let failure: unknown;
 
 		try {
@@ -29,20 +26,20 @@ describe('SQLite configuration is refused', () => {
 		expect((failure as PersistenceError).code).toBe('DATABASE_CONFIG_INVALID');
 	});
 
-	test('a sqlite: URL in the application database options', () => {
-		for (const [environment, source] of [
-			[{ DATABASE_URL: 'sqlite://./app.sqlite' }, 'DATABASE_URL'],
-			[{ APP_DATABASE_URL: 'sqlite::memory:' }, 'APP_DATABASE_URL'],
-			[{ APP_ENV: 'local' }, "the application's default database URL"],
+	test('a SQLite URL in the application database options', () => {
+		for (const [environment, source, reason] of [
+			[{ DATABASE_URL: 'sqlite://./app.sqlite' }, 'DATABASE_URL', 'starts with "sqlite:"'],
+			[{ APP_DATABASE_URL: 'sqlite::memory:' }, 'APP_DATABASE_URL', 'is not a database URL'],
+			[{ APP_ENV: 'local' }, "the application's default database URL", 'is not a database URL'],
 		] as const) {
 			expect(() => resolveDatabaseOptions(environment, { defaultUrl: 'sqlite:app.db' })).toThrow(
-				`${source} is a sqlite: URL. SQLite is no longer supported; Strata requires PostgreSQL: expected a postgres:// or postgresql:// URL.`,
+				`${source} ${reason}. Expected a postgres:// or postgresql:// URL.`,
 			);
 		}
 	});
 });
 
-describe('queue commands refuse SQLite', () => {
+describe('queue commands refuse a URL for another engine', () => {
 	const keys = ['APP_ENV', 'DATABASE_URL', 'FEATURE_MFA'] as const;
 
 	const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
@@ -57,7 +54,7 @@ describe('queue commands refuse SQLite', () => {
 		}
 	});
 
-	test.each([['a sqlite: DATABASE_URL', { DATABASE_URL: 'sqlite://./queue.sqlite' }]])(
+	test.each([['a SQLite DATABASE_URL', { DATABASE_URL: 'sqlite://./queue.sqlite' }]])(
 		'%s',
 		async (_name, environment: Record<string, string>) => {
 			process.env.APP_ENV = 'local';

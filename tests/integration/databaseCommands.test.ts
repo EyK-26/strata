@@ -295,7 +295,7 @@ test("an application's default URL is named as such when it is not a PostgreSQL 
 	expect(() =>
 		resolveDatabaseOptions({ APP_ENV: 'local' }, { defaultUrl: 'sqlite::memory:' }),
 	).toThrow(
-		"the application's default database URL is a sqlite: URL. SQLite is no longer supported",
+		"the application's default database URL is not a database URL. Expected a postgres:// or postgresql:// URL.",
 	);
 });
 
@@ -306,8 +306,13 @@ test('a database URL for another engine fails before anything opens, without cre
 			'DATABASE_URL starts with "mysql:". Expected a postgres:// or postgresql:// URL.',
 		],
 		[
+			// A SQLite file URL is no database URL Strata knows, and its path is not echoed.
 			'sqlite:./storage/app.sqlite',
-			'DATABASE_URL is a sqlite: URL. SQLite is no longer supported; Strata requires PostgreSQL: expected a postgres:// or postgresql:// URL.',
+			'DATABASE_URL is not a database URL. Expected a postgres:// or postgresql:// URL.',
+		],
+		[
+			'sqlite:///var/app.sqlite',
+			'DATABASE_URL starts with "sqlite:". Expected a postgres:// or postgresql:// URL.',
 		],
 		[
 			'./storage/app.sqlite',
