@@ -288,7 +288,7 @@ application-wide cache.
 
 ### Application metadata and quota policies
 
-Core tenant context now requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Existing plan/region columns and historical migrations can remain until the application explicitly migrates them. Additional context fields remain opaque extensions for source compatibility, but the default resolver no longer loads them.
+Core tenant context now requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
 
 With tenancy enabled, bind `CORE_TENANT_RESOLVER_TOKEN` from `@getstrata/core/contracts/serviceTokens` to an asynchronous application resolver before constructing routes. The kernel uses it after authentication selects the tenant ID. It must return that same ID; null produces 403 rather than falling back to a different tenant, and returning another identity is rejected. Direct middleware callers can pass `createTenantMiddleware({ resolveTenant })`. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers have their own `resolveTenant` option; supply the same application resolver there when listeners require metadata.
 
@@ -306,7 +306,7 @@ The policy receives the request, current tenant, framework-resolved user/token/c
 
 Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota token does not loosen them. Explicit local throttles can use the same policy, but retain their existing process-local storage semantics; bounded storage and normalized local bucket identities are a separate follow-up.
 
-**Migration / compatibility:** `rateLimitMultiplierForPlan` is removed from public exports. Redis throttles no longer apply implicit free/pro/enterprise multipliers. Applications relying on those limits must explicitly install their own policy and metadata resolver before rollout. This is a public behavior/source change, not a patch-only release. No automatic database deletion or data migration is performed. New generated tenant seeds insert only the slug; old applications can keep their schema and add commerce migrations themselves.
+Redis throttles apply no implicit plan multipliers: plan-based limits come from an application policy and metadata resolver. Generated tenant seeds insert only the slug.
 
 ### Bounded process-local throttles
 

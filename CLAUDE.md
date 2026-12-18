@@ -107,10 +107,12 @@ Check these invariants before handing a change over.
    `tests/integration/queueAdmissionFailures.integration.test.ts`.
 2. **Cover every throwing step in an error boundary**, not just the obvious call: property
    reads, `structuredClone`, `JSON.parse`, resolver output normalisation.
-3. **List the stored formats a change touches**: Redis queue messages and handoffs, cache
-   keys and namespaces, `failed_job` and outbox rows, cookies, signed URLs and tokens,
-   encrypted fields. From the first 7.0 release onward, prove that data written by the
-   previous release still works. For a cache key layout change, move the cache namespace version.
+3. **List the stored formats a change touches**: Redis queue messages and handoffs, cache keys and
+   namespaces, `failed_job` and outbox rows, cookies, signed URLs and tokens, encrypted fields.
+   Strata has no deployed consumers or stored data yet, so a change may drop an old format instead
+   of keeping a reader for it. List it as a breaking change, and make sure data in the old format
+   is rejected with a clear error, never misread. For a cache key layout change, move the cache
+   namespace version.
 4. **Keep namespaces disjoint by construction** (reserved prefixes), and extend
    `tests/integration/cacheNamespaceIsolation.test.ts` when adding one.
 5. **Pin invariants with tests before refactoring**: frozen or detached copies, ordering,

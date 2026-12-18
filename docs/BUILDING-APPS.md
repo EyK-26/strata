@@ -496,13 +496,6 @@ Keep the application handle in custom entrypoints. Call
 The owner stops admission, drains work and closes resources. Use declared providers
 for shared services and startup work; see [application ownership](APPLICATION-OWNERSHIP.md).
 
-### Adopting file migrations from a legacy inline migrate.ts
-
-Move schema changes into `src/db/migrations` and use the generated migration runner.
-Preserve existing data and migration names when adopting the file runner.
-Apply schema changes through application-owned migrations. `migrate:fresh` is a destructive development
-reset. See [migration guidance](DATABASE.md#application-migrations) before adoption.
-
 ## Continue
 
 Run `bun run check` and test authorized, denied and invalid requests. Discover

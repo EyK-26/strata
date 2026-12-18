@@ -52,7 +52,7 @@ await serveApplication(
 );
 ```
 
-`createMetricsRuntime(options)` is also available through the bootstrap root and `metricsRoutes` subpath. It creates lazy, owned SQL collectors and returns `options` for `createMetricsRoutes` plus an idempotent `close()`. No connection, schema, worker or tracing provider is created by this factory. The generated provider registers close in the context's drain phase; generated startup-failure cleanup also closes it before the database. Existing applications adopt the current generated `createApp.ts` shape explicitly. Preserve the official stop HTTP admission, drain HTTP/workers, drain providers, flush telemetry and close infrastructure order, under the lifecycle hard deadline. A Redis scrape owns its own short-lived connection and closes it when its existing deadline settles.
+`createMetricsRuntime(options)` is also available through the bootstrap root and `metricsRoutes` subpath. It creates lazy, owned SQL collectors and returns `options` for `createMetricsRoutes` plus an idempotent `close()`. No connection, schema, worker or tracing provider is created by this factory. The generated provider registers close in the context's drain phase; generated startup-failure cleanup also closes it before the database. Preserve the official stop HTTP admission, drain HTTP/workers, drain providers, flush telemetry and close infrastructure order, under the lifecycle hard deadline. A Redis scrape owns its own short-lived connection and closes it when its existing deadline settles.
 
 Tracing and acquisition observers are borrowed: pass an already-owned tracing runtime or acquisition collector. Closing metrics does not flush/shut down tracing and does not change which transactions are instrumented. The generated worker/scheduler entrypoints use the same context drain path; they do not acquire new metrics settings from arbitrary environment flags. Configuration applies to the bootstrap invocation receiving the options. Disabled extras generate no metrics route or runtime ownership code. Enabling observations does not migrate an outbox, activate durable listeners or grant SQL privileges. Absent schemas report collector failures; there is no fallback query or process-local replacement.
 
@@ -103,7 +103,7 @@ Applications that compose their own metrics routes can pass a worker transport a
 
 Priorities are fixed `high`, `default`, `low`. These are shared application-namespace gauges: if multiple processes scrape the same Redis namespace, use `max` or one designated target, **not sum across replicas**. HTTP request counters remain per process and can be summed across replicas. Snapshot reads are observational and require only access to the relevant queue protocol keys/commands, not database privileges or a tenant bypass.
 
-The older `collectQueueMetrics()` API remains compatible. Its `failedCount` is a sample capped at 1,000 SQL failures and its pending depth semantics differ; do not treat it as an exact failed total. This new scrape deliberately does not expose that value as an authoritative gauge.
+`collectQueueMetrics()` remains available. Its `failedCount` is a sample capped at 1,000 SQL failures and its pending depth semantics differ; do not treat it as an exact failed total. This new scrape deliberately does not expose that value as an authoritative gauge.
 
 ## Operational limits
 
@@ -236,7 +236,7 @@ runner and closes the collector during shutdown. The lower-level
 `createFailedJobMetricsCollector` from `@getstrata/core/queue/queueMetrics` requires an
 explicit `observeReadOnly` runner.
 
-The collector observes retained records in the framework's **global** `failed_job` table, not pending retries, Redis quarantine, unique logical job IDs, or a cumulative failure counter. It reads only IDs with the official repository projection, ordering by the existing ID primary key and fetching at most `sampleLimit + 1` records. It never calls `listRecent`, loads payloads/exceptions, dispatches a retry, deletes a recovery record, or changes the legacy `collectQueueMetrics()` API. No migration or added index is required for the standard schema.
+The collector observes retained records in the framework's **global** `failed_job` table, not pending retries, Redis quarantine, unique logical job IDs, or a cumulative failure counter. It reads only IDs with the official repository projection, ordering by the existing ID primary key and fetching at most `sampleLimit + 1` records. It never calls `listRecent`, loads payloads/exceptions, dispatches a retry, deletes a recovery record, or changes the `collectQueueMetrics()` API. No migration or added index is required for the standard schema.
 
 - `strata_queue_failed_job_collector_success`: 1 on success; 0 on failure/timeout, missing table or incompatible schema. Failed observations are omitted, and HTTP/other successful observations remain available.
 - `strata_queue_failed_jobs_sample`: capped retained-record count; exact when the cap flag is 0, a lower bound when it is 1.
