@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -247,6 +248,8 @@ export function applyChanges(root: string, changes: Change[], move = renameSync)
 			const mode = change.original === undefined ? 0o644 : lstatSync(target).mode & 0o777;
 
 			writeFileSync(join(staging, String(index)), change.content, { flag: 'wx', mode });
+			// The umask applies to `mode` on create; generated files get the stated mode.
+			chmodSync(join(staging, String(index)), mode);
 		}
 
 		for (const [index, change] of changes.entries()) {
@@ -261,6 +264,7 @@ export function applyChanges(root: string, changes: Change[], move = renameSync)
 			if (first) {
 				for (let path = dirname(target); ; path = dirname(path)) {
 					created.push(path);
+					chmodSync(path, 0o755);
 
 					if (!relative(first, path)) {
 						break;

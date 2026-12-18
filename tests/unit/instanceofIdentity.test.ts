@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	classDefinitions,
 	duplicatedClasses,
+	duplicatedModules,
 	instanceofTargets,
 } from '../../scripts/verify-instanceof-identity.ts';
 
@@ -83,5 +84,49 @@ describe('instanceof identity check', () => {
 				file('b.js', 'function f() {\n  class Model {\n  }\n  return Model;\n}\n'),
 			),
 		).toHaveLength(1);
+	});
+});
+
+describe('module ownership check', () => {
+	const token = 'var APPLICATION_EVENT_BUS_TOKEN = createServiceToken("bootstrap.events");\n';
+
+	test('a module inlined by two built files fails even when nothing exports its token', () => {
+		const files = [
+			file('index.js', `// ../../src/bootstrap/providers/events.ts\n${token}`),
+			file(
+				'entries/providers/events.js',
+				`// ../../../src/bootstrap/providers/events.ts\n${token}export { APPLICATION_EVENT_BUS_TOKEN };\n`,
+			),
+		];
+
+		expect(duplicatedModules(files).get('src/bootstrap/providers/events.ts')).toEqual([
+			'index.js',
+			'entries/providers/events.js',
+		]);
+	});
+
+	test('a module split across one shared chunk, and shims importing that chunk, pass', () => {
+		const files = [
+			file(
+				'chunks/index-a.js',
+				`// ../../src/core/storage/storage.ts\nfunction a() {}\n// ../../src/core/storage/storage.ts\nfunction b() {}\n`,
+			),
+			file(
+				'entries/storage/storage.js',
+				'import { a } from "../../chunks/index-a.js";\nexport { a };\n',
+			),
+			file('index.js', 'export { a } from "./chunks/index-a.js";\n'),
+		];
+
+		expect(duplicatedModules(files).size).toBe(0);
+	});
+
+	test('a core module inlined into a bootstrap bundle counts as a second copy', () => {
+		const files = [
+			file('core/dist/chunks/x.js', '// ../../src/core/runtime/executionContext.ts\n'),
+			file('bootstrap/dist/index.js', '// ../../src/core/runtime/executionContext.ts\n'),
+		];
+
+		expect([...duplicatedModules(files).keys()]).toEqual(['src/core/runtime/executionContext.ts']);
 	});
 });

@@ -1,6 +1,38 @@
 import type { Stats } from 'node:fs';
 import { lstat, mkdir, rmdir, unlink, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+/** Extensions the application's own `bun fmt` formats; scaffold output must pass its check. */
+const FORMATTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.json', '.md', '.css']);
+
+/**
+ * Format new scaffold content with the application's formatter settings, so generated files
+ * pass `bun run format:check`. Bun 1.4.5 needs a second pass for some nested chains.
+ */
+function formatScaffoldContent(path: string, content: string): string {
+	if (!FORMATTED_EXTENSIONS.has(extname(path))) {
+		return content;
+	}
+
+	let formatted = content;
+
+	for (let pass = 0; pass < 2; pass++) {
+		const result = Bun.spawnSync(
+			[process.execPath, 'fmt', '--no-script', `--stdin-filepath=${path}`],
+			{ cwd: process.cwd(), stdin: Buffer.from(formatted), stdout: 'pipe', stderr: 'pipe' },
+		);
+
+		if (!result.success) {
+			throw new Error(
+				`Could not format scaffold output ${appRelativePath(path)}: ${result.stderr.toString().trim()}`,
+			);
+		}
+
+		formatted = result.stdout.toString();
+	}
+
+	return formatted;
+}
 
 /** Report scaffold output relative to the application root, with forward slashes. */
 function appRelativePath(path: string): string {
@@ -79,8 +111,10 @@ async function writeScaffoldFile(
 
 	const path = join(directory, segments.at(-1) ?? '');
 
+	const formatted = formatScaffoldContent(path, content);
+
 	try {
-		await writeFile(path, content, { flag: 'wx' });
+		await writeFile(path, formatted, { flag: 'wx' });
 	} catch (error) {
 		if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
 			throw new Error(`${label} already exists: ${path}; overwrite refused.`, { cause: error });

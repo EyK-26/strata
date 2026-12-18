@@ -7,11 +7,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import {
-	bootstrapSubpathExternalFlags,
-	CORE_SHARED_SUBPATH_SET,
-	CORE_STANDALONE_SUBPATHS,
-} from './core-shared-subpaths.ts';
+import { CORE_SHARED_SUBPATH_SET } from './core-shared-subpaths.ts';
 import { renderSubpathEntry } from './subpath-entry.ts';
 
 const ROOT = join(import.meta.dir, '..');
@@ -352,11 +348,10 @@ async function writeEntryFiles(
 	packageDir: string,
 	srcLayer: 'core' | 'bootstrap',
 	subpaths: readonly string[],
-): Promise<string[]> {
+): Promise<void> {
 	const entriesDir = join(packageDir, 'entries');
 
 	await mkdir(entriesDir, { recursive: true });
-	const entryFiles: string[] = [];
 
 	for (const subpath of subpaths) {
 		if (srcLayer === 'core' && CORE_SHARED_SUBPATH_SET.has(subpath)) {
@@ -366,11 +361,6 @@ async function writeEntryFiles(
 				await rm(join(entriesDir, `${subpath}.ts`), { force: true });
 			}
 
-			continue;
-		}
-
-		if (srcLayer === 'bootstrap' && subpath === 'application') {
-			await rm(join(entriesDir, 'application.ts'), { force: true });
 			continue;
 		}
 
@@ -414,16 +404,12 @@ async function writeEntryFiles(
 			renderSubpathEntry(await readFile(sourceFile, 'utf8'), importPath),
 			'utf8',
 		);
-		entryFiles.push(entryPath);
 	}
-
-	return entryFiles;
 }
 
 async function updatePackageJson(
 	packageDir: string,
 	exports: Record<string, { types: string; import: string; default: string }>,
-	buildEntries: string[],
 ): Promise<void> {
 	const packageJsonPath = join(packageDir, 'package.json');
 
@@ -439,7 +425,8 @@ async function updatePackageJson(
 		delete packageJson.imports?.['#strata-test-state'];
 		packageJson.scripts.build = 'bun run build:bundle && bun run build:types';
 		packageJson.scripts['build:bundle'] = 'bun ../../scripts/build-core.ts';
-		packageJson.scripts['build:types'] = 'tsc -p tsconfig.types.json';
+		packageJson.scripts['build:types'] =
+			'tsc -p tsconfig.types.json && bun ../../scripts/rewrite-declaration-specifiers.ts dist';
 		for (const script of ['build:internal', 'build:shims', 'build:subpaths']) {
 			delete packageJson.scripts[script];
 		}
@@ -449,28 +436,17 @@ async function updatePackageJson(
 		return;
 	}
 
-	const relativeEntries = buildEntries.map((entry) => relative(packageDir, entry)).join(' ');
-
-	const optionalPeerExternals = ' --external @getstrata/core';
-
-	const standaloneExternal = CORE_STANDALONE_SUBPATHS.map(
-		(subpath) => ` --external @getstrata/core/${subpath}`,
-	).join('');
-
-	const privateExternal = " --external '#strata-http-route' --external '#strata-job-discovery'";
-
-	packageJson.scripts['build:bundle'] =
-		`bun build index.ts --outdir dist --target bun --external bun${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
-	packageJson.scripts['build:shims'] = 'bun ../../scripts/write-bootstrap-shared-shims.ts';
-	const bootstrapExternal = packageDir.includes('bootstrap')
-		? ` ${bootstrapSubpathExternalFlags(BOOTSTRAP_SUBPATHS, CORE_SUBPATHS)}`
-		: '';
-
-	packageJson.scripts['build:subpaths'] = relativeEntries
-		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${bootstrapExternal}${privateExternal}`
-		: 'true';
+	// One splitting graph gives every bootstrap module one owner across the root and subpaths.
+	packageJson.scripts.build = 'rm -rf dist && bun run build:bundle && bun run build:types';
+	packageJson.scripts['build:bundle'] = 'bun ../../scripts/build-bootstrap.ts';
+	// Declarations compile against the built core declarations, so inferred core types are named
+	// through public @getstrata/core subpaths instead of monorepo source paths.
 	packageJson.scripts['build:types'] =
-		'tsc -p tsconfig.types.json && bun ../../scripts/prune-bootstrap-dist-types.ts';
+		'tsc -p tsconfig.types.json && bun ../../scripts/prune-bootstrap-dist-types.ts && bun ../../scripts/rewrite-declaration-specifiers.ts dist';
+	for (const script of ['build:internal', 'build:shims', 'build:subpaths']) {
+		delete packageJson.scripts[script];
+	}
+
 	packageJson.imports = {
 		...packageJson.imports,
 		'#strata-job-discovery': {
@@ -482,11 +458,6 @@ async function updatePackageJson(
 			default: './dist/internal/ownedHttpRoute.js',
 		},
 	};
-	packageJson.scripts['build:internal'] =
-		`bun build internal/ownedHttpRoute.ts internal/jobDiscoveryState.ts --outdir dist/internal --target bun${bootstrapExternal}${privateExternal}`;
-	// Clear dist so removed subpaths do not linger in the tarball.
-	packageJson.scripts.build =
-		'rm -rf dist && bun run build:internal && bun run build:bundle && bun run build:shims && bun run build:subpaths && bun run build:types';
 
 	await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');
 }
@@ -509,20 +480,10 @@ async function main(): Promise<void> {
 
 	const bootstrapPackageDir = join(ROOT, 'packages/strata-bootstrap');
 
-	const coreEntries = await writeEntryFiles(corePackageDir, 'core', CORE_SUBPATHS);
-
-	const bootstrapEntries = await writeEntryFiles(
-		bootstrapPackageDir,
-		'bootstrap',
-		BOOTSTRAP_SUBPATHS,
-	);
-
-	await updatePackageJson(corePackageDir, buildExports('core', CORE_SUBPATHS), coreEntries);
-	await updatePackageJson(
-		bootstrapPackageDir,
-		buildExports('bootstrap', BOOTSTRAP_SUBPATHS),
-		bootstrapEntries,
-	);
+	await writeEntryFiles(corePackageDir, 'core', CORE_SUBPATHS);
+	await writeEntryFiles(bootstrapPackageDir, 'bootstrap', BOOTSTRAP_SUBPATHS);
+	await updatePackageJson(corePackageDir, buildExports('core', CORE_SUBPATHS));
+	await updatePackageJson(bootstrapPackageDir, buildExports('bootstrap', BOOTSTRAP_SUBPATHS));
 
 	formatGeneratedFiles([
 		join(corePackageDir, 'entries'),

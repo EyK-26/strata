@@ -10,7 +10,10 @@ import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 import { renderReadme } from '../../../packages/strata-starter/src/renderDocumentation';
-import { commands as repositoryCommands } from '../../../src/cli/register';
+import {
+	commands as repositoryCommands,
+	contracts as repositoryContracts,
+} from '../../../src/cli/register';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 import { captureConsole } from './helpers';
@@ -59,6 +62,8 @@ test('all shipped commands show help and reject unknown options before boot or d
 		);
 
 		for (const registry of [repositoryCommands, undefined]) {
+			const contracts = registry ? repositoryContracts : undefined;
+
 			const names = new Set([
 				'help',
 				'dev',
@@ -68,6 +73,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 				'migrate:fresh',
 				'migrate:status',
 				'migrate:rollback',
+				'secrets:check',
 				...Object.keys(scaffoldCommands),
 				...Object.keys(
 					applicationCommands({ root, application: 'sentinel.ts', schedule: 'sentinel.ts' }),
@@ -81,6 +87,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						contracts,
 						argv: [command, flag],
 					});
 
@@ -95,6 +102,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						contracts,
 						argv: [command, '--typo'],
 					}),
 					command,
@@ -108,7 +116,13 @@ test('all shipped commands show help and reject unknown options before boot or d
 				'queue:recover-quarantined',
 			]) {
 				expect(
-					await runCli({ cwd: root, exitProcess: false, commands: registry, argv: [command] }),
+					await runCli({
+						cwd: root,
+						exitProcess: false,
+						commands: registry,
+						contracts,
+						argv: [command],
+					}),
 				).toBe(1);
 				expect(captured.errors.at(-1)).toContain('--force option to confirm deletion');
 				expect(
@@ -116,6 +130,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						contracts,
 						argv: [command, '--force', '--help'],
 					}),
 				).toBe(0);
@@ -129,6 +144,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 							cwd: root,
 							exitProcess: false,
 							commands: registry,
+							contracts,
 							argv: [command, `--force=${value}`],
 						}),
 					).toBe(1);
@@ -143,7 +159,13 @@ test('all shipped commands show help and reject unknown options before boot or d
 			try {
 				for (const command of ['migrate:rollback', ...(registry ? ['rollback'] : [])]) {
 					const run = (...args: string[]) =>
-						runCli({ cwd: root, exitProcess: false, commands: registry, argv: [command, ...args] });
+						runCli({
+							cwd: root,
+							exitProcess: false,
+							commands: registry,
+							contracts,
+							argv: [command, ...args],
+						});
 
 					for (const appEnv of ['production', 'staging', 'prod']) {
 						process.env.APP_ENV = appEnv;
@@ -178,6 +200,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 					cwd: root,
 					exitProcess: false,
 					commands: registry,
+					contracts,
 					argv: ['queue:failed', 'extra'],
 				}),
 			).toBe(1);
@@ -208,8 +231,16 @@ test('--version prints the CLI package version without loading the application',
 		).json();
 
 		for (const registry of [repositoryCommands, undefined]) {
+			const contracts = registry ? repositoryContracts : undefined;
+
 			expect(
-				await runCli({ cwd: root, exitProcess: false, commands: registry, argv: ['--version'] }),
+				await runCli({
+					cwd: root,
+					exitProcess: false,
+					commands: registry,
+					contracts,
+					argv: ['--version'],
+				}),
 			).toBe(0);
 			expect(captured.logs.at(-1)).toBe(`${name} ${version}`);
 		}

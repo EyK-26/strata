@@ -14,6 +14,7 @@
 	},
 	"files": [
 		"dist",
+		"CHANGELOG.md",
 		"LICENSE",
 		"README.md"
 	],
@@ -22,7 +23,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "bun build ../strata-starter/cli.ts --outdir dist --target bun && rm -rf dist/templates && mkdir -p dist/templates && cp -r ../strata-starter/templates/. dist/templates",
+		"build": "bun build ../strata-starter/cli.ts --outdir dist --target bun && rm -rf dist/templates && mkdir -p dist/templates && cp -r ../strata-starter/templates/. dist/templates && cp ../strata-starter/CHANGELOG.md CHANGELOG.md",
 		"prepublishOnly": "bun run build"
 	},
 	"engines": {

@@ -1,9 +1,20 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { printHelp } from '../../../packages/strata-cli/src/commands/help';
+import { runCli } from '@getstrata/cli';
+
+import {
+	printHelp,
+	publishedCommandDescriptions,
+} from '../../../packages/strata-cli/src/commands/help';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
+import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
+import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 import { helpCommand } from '../../../src/cli/commands/help';
-import { commands } from '../../../src/cli/register';
+import { commands, contracts } from '../../../src/cli/register';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 import { captureConsole } from './helpers';
 
@@ -91,7 +102,7 @@ test('every shipped command has a description and custom commands remain visible
 	const output = captureConsole();
 
 	try {
-		printHelp(names);
+		printHelp(names, contracts);
 		const lines = (output.logs[0] ?? '').split('\n');
 
 		for (const name of new Set(names)) {
@@ -105,5 +116,45 @@ test('every shipped command has a description and custom commands remain visible
 		expect(output.logs[1]).toContain('- custom:command — Application-defined command');
 	} finally {
 		output.restore();
+	}
+});
+
+test('published help describes exactly the commands a generated application registers', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-help-registry-'));
+
+	const sentinel = 'throw new Error("help must not import application entries");';
+
+	const output = captureConsole();
+
+	try {
+		await mkdir(join(root, 'src/cli'), { recursive: true });
+		await writeFile(
+			join(root, 'strata.config.ts'),
+			`export default {
+			application: './sentinel.ts', schedule: './sentinel.ts', preload: './sentinel.ts',
+			migrate: './sentinel.ts', fresh: './sentinel.ts', migrateStatus: './sentinel.ts', rollback: './sentinel.ts',
+		};`,
+		);
+		await writeFile(join(root, 'sentinel.ts'), sentinel);
+		await writeFile(join(root, 'src/cli/initialAdmin.ts'), sentinel);
+		await writeFile(
+			join(root, 'src/cli/register.ts'),
+			renderCliRegisterTs(
+				compileStarterFeatures(fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes']))),
+			),
+		);
+
+		expect(await runCli({ cwd: root, exitProcess: false, argv: ['help'] })).toBe(0);
+		const listed = [...(output.logs.at(-1) ?? '').matchAll(/^- (\S+) — (.*)$/gm)];
+
+		expect(
+			listed.filter(([, , description]) => description === 'Application-defined command'),
+		).toEqual([]);
+		expect(new Set(listed.map(([, name]) => name))).toEqual(
+			new Set(Object.keys(publishedCommandDescriptions)),
+		);
+	} finally {
+		output.restore();
+		await rm(root, { force: true, recursive: true });
 	}
 });

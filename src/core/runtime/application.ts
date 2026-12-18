@@ -929,3 +929,5 @@ export type * from '../contracts/provider';
 export { defineProvider } from '../contracts/provider';
 export type * from '../contracts/services';
 export { CORE_EXECUTION_CONTEXT_TOKEN, createApplication };
+/** Validated, detached copy of an execution envelope; read a caller's envelope once through it. */
+export { normalizeExecutionEnvelope };

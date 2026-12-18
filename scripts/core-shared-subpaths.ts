@@ -73,31 +73,3 @@ export const CORE_SHARED_SUBPATHS = [
 export type CoreSharedSubpath = (typeof CORE_SHARED_SUBPATHS)[number];
 
 export const CORE_SHARED_SUBPATH_SET = new Set<string>(CORE_SHARED_SUBPATHS);
-
-/** CLI flags for bun build so bundled subpaths resolve package imports through npm exports. */
-export function coreSubpathExternalFlags(subpaths: readonly string[]): string {
-	const flags = ['--external @getstrata/core'];
-
-	for (const subpath of subpaths) {
-		flags.push(`--external @getstrata/core/${subpath}`);
-	}
-
-	return flags.join(' ');
-}
-
-export function bootstrapSubpathExternalFlags(
-	bootstrapSubpaths: readonly string[],
-	coreSubpaths: readonly string[],
-): string {
-	const flags = ['--external @getstrata/core', '--external @getstrata/bootstrap'];
-
-	for (const subpath of bootstrapSubpaths) {
-		flags.push(`--external @getstrata/bootstrap/${subpath}`);
-	}
-
-	for (const subpath of coreSubpaths) {
-		flags.push(`--external @getstrata/core/${subpath}`);
-	}
-
-	return flags.join(' ');
-}

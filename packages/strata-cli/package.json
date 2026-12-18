@@ -15,6 +15,8 @@
 	"files": [
 		"cli.ts",
 		"src",
+		"dist",
+		"unsupported-runtime.js",
 		"LICENSE",
 		"README.md",
 		"CHANGELOG.md"
@@ -22,46 +24,58 @@
 	"type": "module",
 	"exports": {
 		".": {
-			"import": "./src/index.ts",
-			"default": "./src/index.ts"
+			"types": "./dist/index.d.ts",
+			"bun": "./src/index.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./queueWorker": {
-			"import": "./src/queueWorker.ts",
-			"default": "./src/queueWorker.ts"
+			"types": "./dist/queueWorker.d.ts",
+			"bun": "./src/queueWorker.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./outboxWorker": {
-			"import": "./src/outboxWorker.ts",
-			"default": "./src/outboxWorker.ts"
+			"types": "./dist/outboxWorker.d.ts",
+			"bun": "./src/outboxWorker.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./queueFailed": {
-			"import": "./src/queueFailed.ts",
-			"default": "./src/queueFailed.ts"
+			"types": "./dist/queueFailed.d.ts",
+			"bun": "./src/queueFailed.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./queueQuarantine": {
-			"import": "./src/queueQuarantine.ts",
-			"default": "./src/queueQuarantine.ts"
+			"types": "./dist/queueQuarantine.d.ts",
+			"bun": "./src/queueQuarantine.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./scaffold": {
-			"import": "./src/scaffold/index.ts",
-			"default": "./src/scaffold/index.ts"
+			"types": "./dist/scaffold/index.d.ts",
+			"bun": "./src/scaffold/index.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./openapi": {
-			"import": "./src/openapi.ts",
-			"default": "./src/openapi.ts"
+			"types": "./dist/openapi.d.ts",
+			"bun": "./src/openapi.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./schedule": {
-			"import": "./src/schedule.ts",
-			"default": "./src/schedule.ts"
+			"types": "./dist/schedule.d.ts",
+			"bun": "./src/schedule.ts",
+			"default": "./unsupported-runtime.js"
 		},
 		"./initialAdmin": {
-			"import": "./src/initialAdmin.ts",
-			"default": "./src/initialAdmin.ts"
+			"types": "./dist/initialAdmin.d.ts",
+			"bun": "./src/initialAdmin.ts",
+			"default": "./unsupported-runtime.js"
 		}
 	},
 	"publishConfig": {
 		"access": "public"
 	},
-	"scripts": {},
+	"scripts": {
+		"build": "rm -rf dist && tsc -p tsconfig.types.json && bun ../../scripts/rewrite-declaration-specifiers.ts dist",
+		"prepublishOnly": "bun run build"
+	},
 	"peerDependencies": {
 		"@getstrata/bootstrap": "^7.0.0",
 		"@getstrata/core": "^7.0.0"

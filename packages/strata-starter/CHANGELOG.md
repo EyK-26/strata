@@ -11,11 +11,9 @@
 - Keep email verification and MFA enrollment available by default. Public signup is opt-in. Browser login and API token issuance are separate operations.
 - Add API tokens, OIDC, SAML or SCIM with the matching installer. Review conflicts and apply new migrations. Fresh CLI projects include formatting, checks and application testing instructions.
 
-Review the [7.0 upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) before deploying.
-
 ## 6.0.0
 
-Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings; see docs/UPGRADING.md
+Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings
 
 ## 5.0.0
 

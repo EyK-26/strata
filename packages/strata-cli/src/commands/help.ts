@@ -1,18 +1,16 @@
+import type { CommandContracts } from '../types.ts';
+
+/** Commands the published CLI registers, and the starter's generated application commands. */
 const descriptions: Record<string, string> = {
 	help: 'List available commands',
-	new: 'Create an application; existing output paths are refused',
 	dev: 'HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately',
 	start: 'HTTP server; --migrate applies migrations first; workers run separately',
 	run: 'Run a TypeScript file with the application preload',
-	tinker: 'Interactive application console',
-	shell: 'Interactive application console',
 	migrate: 'Apply pending migrations; --seed also runs the seed entry',
 	'migrate:status': 'List applied, pending and missing migration definitions',
 	'migrate:rollback':
 		'Roll back the most recent migration batch; requires --force outside local and test',
-	rollback: 'Roll back the most recent migration batch; requires --force outside local and test',
 	'migrate:fresh': 'Development/test only: reset and migrate the database; supports --seed',
-	seed: 'Run the application seed entry',
 	'make:model': 'Model class in src/models with optional -mfsc and --resource',
 	'make:controller': 'Controller class in src/http/controllers with optional --resource',
 	'make:middleware': 'HTTP middleware in src/http/middleware',
@@ -49,15 +47,12 @@ const descriptions: Record<string, string> = {
 	'queue:flush-quarantined': 'Delete quarantined messages; requires --force',
 	'queue:recover-quarantined':
 		'Record messages quarantined during a storage outage as failed jobs; requires --force',
-	'route:list': 'List registered HTTP routes',
 	'openapi:generate': 'Generate the OpenAPI contract',
 	'openapi:validate': 'Validate the OpenAPI contract',
 	'openapi:check': 'Check the generated OpenAPI contract against the checked-in contract',
-	'sdk:generate': 'Generate a client SDK from OpenAPI',
 	'schedule:run': 'Run due scheduled tasks once',
-	'schedule:install': 'Install the scheduler cron entry',
-	'schedule:uninstall': 'Remove the scheduler cron entry',
-	'secrets:check': 'Validate configured application secrets',
+	'secrets:check':
+		'Check this environment against the production settings and secrets rules, without booting',
 	'auth:provision-admin': 'Provision an initial administrator through explicit application policy',
 };
 
@@ -65,18 +60,22 @@ const descriptions: Record<string, string> = {
 const VERBOSE_HELP =
 	'Add --verbose to any command to print the full error, with its causes and stack, when it fails.';
 
-function commandDescription(command: string): string | undefined {
+function commandDescription(command: string, contracts?: CommandContracts): string | undefined {
+	if (contracts && Object.hasOwn(contracts, command)) {
+		return contracts[command]?.description;
+	}
+
 	return Object.hasOwn(descriptions, command) ? descriptions[command] : undefined;
 }
 
-function printHelp(commandNames: string[]): void {
+function printHelp(commandNames: string[], contracts?: CommandContracts): void {
 	const unique = [...new Set(commandNames)].sort();
 
 	const list = unique
 		.map((name) => {
 			const command = name.split(' ')[0] ?? name;
 
-			const description = commandDescription(command) ?? 'Application-defined command';
+			const description = commandDescription(command, contracts) ?? 'Application-defined command';
 
 			return `- ${name} — ${description}`;
 		})
@@ -91,4 +90,4 @@ function printHelp(commandNames: string[]): void {
 	console.log(`Available commands:\n${list}${guidance}\n\n${VERBOSE_HELP}`);
 }
 
-export { commandDescription, printHelp, VERBOSE_HELP };
+export { commandDescription, descriptions as publishedCommandDescriptions, printHelp, VERBOSE_HELP };

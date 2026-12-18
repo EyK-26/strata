@@ -40,10 +40,11 @@ interface ParsedFlags {
 }
 
 function usage(): string {
-	return `Usage: create-strata [project-name] [options]
+	return `Usage: create-strata [project-name | path] [options]
 
 Scaffold a PostgreSQL app. React uses browser sessions. API-only apps use
 opaque bearer tokens. Pass --yes to accept defaults without the wizard.
+The target must be new or an empty directory (\`.\` scaffolds into the current one).
 
 Inside a generated project:
   bunx create-strata install:passkeys    Add optional passkeys
@@ -310,6 +311,12 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 		positional.push(arg);
 	}
 
+	if (positional.length > 1) {
+		throw new Error(
+			`Unexpected argument "${positional[1]}". Pass one project name or path; options start with --.`,
+		);
+	}
+
 	if (positional[0]) {
 		flags.projectName = positional[0];
 	}
@@ -333,7 +340,23 @@ function applyDockerFlags(layers: StarterLayers, flags: ParsedFlags): StarterLay
 				return true;
 			}
 
-			return name === 'adminer' && flags.dockerServices?.includes('postgres') === true;
+			if (name === 'adminer') {
+				if (flags.dockerServices?.includes('postgres') === true) {
+					return true;
+				}
+
+				console.warn(
+					'Ignoring --docker-services adminer: Adminer runs next to the postgres service; add postgres to the list.',
+				);
+
+				return false;
+			}
+
+			console.warn(
+				`Ignoring --docker-services ${name}: no selected option uses it (cache=${layers.cache}, queue=${layers.queue}, mail=${layers.mail}).`,
+			);
+
+			return false;
 		});
 
 		return {

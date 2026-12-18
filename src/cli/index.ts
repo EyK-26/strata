@@ -1,9 +1,10 @@
 import { runCli } from '@getstrata/cli';
 
-import { commands } from './register.ts';
+import { commands, contracts } from './register.ts';
 
 await runCli({
 	commands,
+	contracts,
 	skipBoot: true,
 	exitProcess: true,
 });

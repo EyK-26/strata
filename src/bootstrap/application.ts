@@ -80,7 +80,7 @@ import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queu
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { defineProvider } from '@getstrata/core/runtime/application';
+import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
 import {
 	type FrontendMode,
 	isViewsMode,
@@ -93,8 +93,6 @@ import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
 import type { PageRenderer } from '@getstrata/core/view';
 import type { Server } from 'bun';
-
-import { normalizeExecutionEnvelope } from '../core/runtime/executionContext';
 
 import {
 	loadApplicationConfig,
