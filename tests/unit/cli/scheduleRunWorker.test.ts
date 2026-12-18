@@ -34,6 +34,7 @@ beforeAll(() => {
 			boots++;
 
 			return {
+				auditExport: async () => 0,
 				context: {
 					invoke: async (
 						envelope: { kind: string; metadata?: { taskName?: string } },

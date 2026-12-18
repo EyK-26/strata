@@ -9,9 +9,14 @@ Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can impl
 For custom queue wiring, `createSystemQueueServices(invoke, options)` takes
 `jobContext`, `handoff`, a `systemJobs` allowlist, and `resolveTenant(id)`.
 `createQueueServices` takes the same tenant resolver option.
-`createQueueProvider(environment, { handoff, resolveTenant, operations })` takes
+`createQueueProvider(environment, { queueIdentity, resolveTenant, operations })` takes
 a resolver that receives the selected database and tenant ID. With RLS, pass
-the operations invocation for privileged tenant lookup and recovery.
+an operations invocation separate from the request invocation for privileged
+tenant lookup, recovery and audit export; without RLS, pass none. The provider
+builds its queue services from the same composition as `defineApp`, so both
+paths refuse the same operations wiring with the same `TypeError`, cancel audit
+exports with the job, and, with a handoff, admit unsigned work only for the
+framework's own jobs (`SYSTEM_JOB_NAMES`) plus `queueIdentity.systemJobs`.
 Applications composed via `defineApp` get this wiring at boot.
 
 ## Dispatch and transactions

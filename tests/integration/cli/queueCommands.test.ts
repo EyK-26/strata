@@ -95,8 +95,9 @@ describe('queueWorkCommand', () => {
 		expect(source).toContain('runQueueWorkerCommand');
 		expect(source).toContain('bootQueueApplication(true, { environment })');
 		expect(assembly).toContain('assertProductionSecrets');
-		expect(assembly).toContain('createAppContext');
-		expect(assembly).toContain('transports:');
+		// The reference CLI boots through the same composition as a generated application.
+		expect(assembly).toContain('defineApp');
+		expect(assembly).not.toContain('createAppContext');
 		const provider = await Bun.file(
 			join(import.meta.dir, '../../../src/bootstrap/providers/queue.ts'),
 		).text();

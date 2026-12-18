@@ -197,7 +197,7 @@ describe('monorepo queue:work command', () => {
 	test('fails closed without REDIS_URL before booting a worker', async () => {
 		await postgresWorkspace({ REDIS_URL: undefined });
 
-		await expect(queueWorkCommand()).rejects.toThrow('queue:work requires REDIS_URL to be set.');
+		await expect(queueWorkCommand()).rejects.toThrow('queue:work requires REDIS_URL.');
 	});
 });
 

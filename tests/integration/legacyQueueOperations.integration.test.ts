@@ -177,7 +177,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			};
 
 			await createQueueProvider(environment, {
-				handoff,
+				queueIdentity: { handoff },
 				operations,
 				resolveTenant: async (selected, id) => {
 					const [row] = await selected.execute<{ id: number; slug: string; role: string }>({
@@ -266,5 +266,5 @@ test('legacy queue operations configuration fails before constructing an applica
 		bootQueueApplication(false, {
 			environment: { ...environment, TENANCY_DRIVER: 'none', OPERATIONS_DATABASE_URL: 'unused' },
 		}),
-	).rejects.toThrow('Queue operations require RLS tenancy.');
+	).rejects.toThrow('OPERATIONS_DATABASE_URL is only supported by RLS applications.');
 });

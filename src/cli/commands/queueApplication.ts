@@ -1,63 +1,36 @@
-import { createAppContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
+import {
+	type ApplicationAuthServices,
+	type BootstrapOptions,
+	type BootstrappedApp,
+	defineApp,
+} from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
-import {
-	assertOperationsDatabase,
-	resolveOperationsDatabase,
-} from '@getstrata/bootstrap/operationsDatabase';
-import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createCoreProviders } from '@getstrata/bootstrap/providers';
-import { createQueueProvider } from '@getstrata/bootstrap/providers/queue';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
-import type { QueueCommandApplication } from '@getstrata/cli/queueFailed';
-import { resolveEnv } from '@getstrata/core/config/envSchema';
-import type { Application } from '@getstrata/core/contracts/application';
-import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import {
-	CORE_FAILED_JOB_REPLAYER_TOKEN,
-	CORE_QUEUE_TOKEN,
-} from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { DatabaseSession } from '@getstrata/core/database/session';
-import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
-import type { QueueDispatcher } from '@getstrata/core/queue';
-import { FAILED_JOB_SERVICE_TOKEN, type QueueServices } from '@getstrata/core/queue/createAppQueue';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
-import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
-import {
-	createQueueWorkerTransport,
-	type QueueWorkerTransport,
-} from '@getstrata/core/queue/queueWorkerTransport';
+import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 
-/** Process entrypoint snapshot; pool ownership belongs to this one application. */
-async function bootQueueApplication(
-	withWorker = false,
-	bootOptions: {
-		readonly modules?: readonly AppModule[];
-		readonly environment?: Readonly<Record<string, string | undefined>>;
-	} = {},
-): Promise<
-	QueueCommandApplication & {
-		context: InitializedAppContext;
-		queue: QueueDispatcher;
-		operations?: PersistenceInvocation;
-		/** The owned worker transport, including its Redis outage metrics. */
-		worker?: QueueWorkerTransport;
-	}
-> {
-	const environment = Object.freeze({ ...(bootOptions.environment ?? process.env) });
+/** The reference CLI has no HTTP transport, so nothing ever asks it to authenticate. */
+const REFERENCE_AUTH: ApplicationAuthServices = Object.freeze({
+	metadata: () => {
+		throw new Error('The reference queue CLI serves no HTTP requests.');
+	},
+	config: Object.freeze({
+		signatureSecret: '',
+		sessionCookie: Object.freeze({ cookieName: 'strata_reference_session', production: false }),
+		passwordConfirmation: Object.freeze({
+			secret: '',
+			cookieName: 'strata_reference_confirmation',
+			ttlSeconds: 300,
+		}),
+	}),
+});
 
-	const runtime = resolveQueueRuntimeConfig(environment);
+const REFERENCE_AUTH_TOKEN = createServiceToken<ApplicationAuthServices>('reference.auth');
 
-	const retryPolicy = resolveQueueConfig(environment);
-
-	const { SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs, POST_COMMIT_TIMEOUT_MS: postCommitTimeoutMs } =
-		resolveEnv(lifecycleEnvSchema, environment);
-
-	assertProductionSecrets(environment);
+/** The fixture database from DATABASE_URL; SQLite and other drivers are refused by name. */
+function referenceDatabase(
+	environment: Readonly<Record<string, string | undefined>>,
+): DatabaseConnectionOptions {
 	const url = environment.DATABASE_URL;
 
 	if (!url) {
@@ -76,125 +49,47 @@ async function bootQueueApplication(
 		throw new Error('Unsupported queue database driver.');
 	}
 
-	const connection = 'primary';
+	return { driver: 'pgsql', url };
+}
 
-	const options = { driver: 'pgsql' as const, url };
+/**
+ * The reference application's queue and command boot, through the same `defineApp`
+ * composition as a generated application. Its process entrypoint captures the environment
+ * once; pool ownership belongs to this one application.
+ */
+async function bootQueueApplication(
+	withWorker = false,
+	bootOptions: {
+		readonly modules?: readonly AppModule[];
+		readonly environment?: Readonly<Record<string, string | undefined>>;
+		/** Where this boot's application log goes; standard output by default. */
+		readonly logging?: BootstrapOptions['logging'];
+	} = {},
+): Promise<BootstrappedApp> {
+	const environment = Object.freeze({ ...(bootOptions.environment ?? process.env) });
 
-	const rls = environment.TENANCY_DRIVER === 'rls';
+	// Explicit keyring settings are validated in every environment, as before this boot.
+	assertProductionSecrets(environment);
 
-	if (!rls && environment.OPERATIONS_DATABASE_URL?.trim()) {
-		throw new Error('Queue operations require RLS tenancy.');
-	}
+	const { bootstrapApp } = defineApp({
+		root: process.cwd(),
+		tenancy: environment.TENANCY_DRIVER === 'rls' ? 'rls' : 'none',
+		frontend: 'api',
+		database: referenceDatabase,
+		models: [],
+		migrate: async () => {},
+		outbox: { listeners: [] },
+		auth: { token: REFERENCE_AUTH_TOKEN, create: () => REFERENCE_AUTH },
+		// Modules are passed in; jobs are discovered from src/jobs as before; no durable listeners.
+		discovery: { modules: bootOptions.modules ?? [], listeners: [] },
+	});
 
-	const privileged = rls ? resolveOperationsDatabase(environment, options) : undefined;
-
-	const redisUrl = environment.REDIS_URL;
-
-	if (withWorker && !redisUrl) {
-		throw new Error('queue:work requires REDIS_URL to be set.');
-	}
-
-	if (privileged) {
-		await assertOperationsDatabase(privileged, undefined, options);
-	}
-
-	const isolated = privileged
-		? { connection: 'operations', token: createServiceToken<DatabaseSession>('queue.operations') }
-		: undefined;
-
-	let owner: Application;
-
-	const operations: PersistenceInvocation | undefined = isolated
-		? (...args) => createPersistenceInvocation(owner, isolated.token)(...args)
-		: undefined;
-
-	let queueContainer: ServiceContainerLike;
-
-	const selectedServices = () => queueContainer.resolve(FAILED_JOB_SERVICE_TOKEN);
-
-	const workerServices: Pick<
-		QueueServices,
-		'admit' | 'assertStorageReady' | 'recordFailure' | 'runAttempt'
-	> = {
-		admit: (...args) => selectedServices().admit(...args),
-		assertStorageReady: () => selectedServices().assertStorageReady(),
-		recordFailure: (input) => selectedServices().recordFailure(input),
-		runAttempt: (...args) => selectedServices().runAttempt(...args),
-	};
-
-	const worker =
-		withWorker && redisUrl
-			? createQueueWorkerTransport({
-					redisUrl,
-					queueServices: workerServices,
-					runtime,
-					retryPolicy,
-					registry: () => queueContainer.resolve(QUEUE_JOB_REGISTRY_TOKEN),
-				})
-			: undefined;
-
-	const modules = bootOptions.modules ?? [];
-
-	const context = await createAppContext(
-		[
-			...createCoreProviders(environment, undefined, {
-				queue: createQueueProvider(environment, { operations, config: retryPolicy, runtime }),
-				queueConfig: retryPolicy,
-			}),
-			...modules.flatMap((module) => module.providers ?? []),
-			{
-				name: 'queue.command-bindings',
-				register({ container }) {
-					queueContainer = container;
-				},
-			},
-		],
-		{
-			connection,
-			onConstructed: ({ application }) => {
-				owner = application;
-
-				return undefined;
-			},
-			definition: {
-				providers: [],
-				shutdownTimeoutMs,
-				postCommitTimeoutMs,
-				transports: worker ? [worker.transport] : [],
-				services: [
-					...(rls
-						? createDatabaseReadinessBindings(connection, {
-								...environment,
-								APP_DATABASE_URL: url,
-							})
-						: []),
-					...createDatabaseBindings({
-						default: connection,
-						connections: privileged
-							? { [connection]: options, operations: privileged }
-							: { [connection]: options },
-						isolated,
-						repositories: [failedJobRepository],
-					}),
-				],
-			},
-		},
-	);
-
-	return {
-		context,
-		config: { shutdownTimeoutMs },
-		...(operations ? { operations } : {}),
-		registry: context.container.get(QUEUE_JOB_REGISTRY_TOKEN),
-		application: context.application,
-		...(worker ? { worker } : {}),
-		invoke: context.invoke,
-		queueServices: context.container.get<QueueServices>(FAILED_JOB_SERVICE_TOKEN),
-		queue: context.container.get(CORE_QUEUE_TOKEN),
-		queueCapabilities: Object.freeze({
-			failedJobs: context.container.get(CORE_FAILED_JOB_REPLAYER_TOKEN),
-		}),
-	};
+	return bootstrapApp({
+		environment,
+		...(bootOptions.logging ? { logging: bootOptions.logging } : {}),
+		migrate: false,
+		mode: withWorker ? 'worker' : 'command',
+	});
 }
 
 export { bootQueueApplication };

@@ -146,7 +146,8 @@ For a user-authorized job configure `queueIdentity.handoff` at boot using
 `createIdentityQueue` to sign the selected tenant and principal from the
 established request. Carry the account `id`, `authVersion`, current `abilities`
 and any `tokenId`. Allow unsigned application jobs only by name in
-`queueIdentity.systemJobs`. Keep system actors separate from user actions.
+`queueIdentity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
+always admitted. Keep system actors separate from user actions.
 
 Inside an ordinary job handler pass its verified context to the following
 helper. A command supplies its trusted principal and tenant alongside its

@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { BootstrapOptions } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { runWithLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -35,7 +35,7 @@ async function liveWorkspace(
 		database: IsolatedPostgres;
 		prefix: string;
 		hooks: { registers: number; boots: number; closes: number };
-		boot(worker?: boolean): Promise<LiveApplication>;
+		boot(worker?: boolean, logging?: BootstrapOptions['logging']): Promise<LiveApplication>;
 	}) => Promise<void>,
 	backend: LiveDatabase = 'isolated',
 ) {
@@ -121,8 +121,8 @@ async function liveWorkspace(
 			},
 			prefix,
 			hooks,
-			boot: async (worker = false) => {
-				const application = await bootQueueApplication(worker, { modules });
+			boot: async (worker = false, logging) => {
+				const application = await bootQueueApplication(worker, { modules, logging });
 
 				applications.push(application);
 
@@ -247,7 +247,7 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 					? 'Queue commands require DATABASE_URL.'
 					: mode === 'unsupported-driver'
 						? 'Unsupported queue database driver.'
-						: 'queue:work requires REDIS_URL to be set.',
+						: 'queue:work requires REDIS_URL.',
 			);
 			expect(hooks).toEqual({ registers: 0, boots: 0, closes: 0 });
 		}, 'unopened');
@@ -288,7 +288,7 @@ test('the queue entrypoint gives post-commit observers its configured budget', a
 		} finally {
 			clock.mockRestore();
 		}
-	}, 'unopened');
+	});
 });
 
 test('the queue:work transport exposes its worker Redis outage metrics', async () => {
@@ -308,33 +308,30 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 		process.env.REDIS_URL = `redis://127.0.0.1:${peer.port}`;
 
 		try {
-			const application = await boot(true);
+			const lost = Promise.withResolvers<unknown>();
+
+			let transport: QueueWorkerTransport | undefined;
+
+			// The worker logs through the application's own logger.
+			const application = await boot(true, {
+				sink: {
+					write(line) {
+						if (transport && line.includes('"message":"Queue Redis connection lost"')) {
+							lost.resolve(transport.connectionMetrics());
+						}
+					},
+				},
+			});
 
 			await schema(application);
-			const transport = application.worker;
+			transport = application.worker;
 
 			if (!transport) {
 				throw new Error('queue:work boot did not configure its worker transport');
 			}
 
 			expect(transport.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
-			const lost = Promise.withResolvers<unknown>();
-
-			const ignore = () => {};
-
-			const running = runWithLogger(
-				{
-					debug: ignore,
-					info: ignore,
-					error: ignore,
-					warn(message) {
-						if (message === 'Queue Redis connection lost') {
-							lost.resolve(transport.connectionMetrics());
-						}
-					},
-				},
-				() => transport.start(),
-			);
+			const running = transport.start();
 
 			expect(await bounded(lost.promise, 'worker reports the Redis outage')).toEqual({
 				outages: 1,

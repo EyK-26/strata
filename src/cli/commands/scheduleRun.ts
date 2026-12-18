@@ -1,5 +1,4 @@
 import { createScheduleRunCommand } from '@getstrata/cli/schedule';
-import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import {
 	resolveShutdownTimeoutMs,
 	resolveSupervisorPid,
@@ -21,18 +20,10 @@ async function scheduleRunCommand(
 			app = await bootQueueApplication(false, { environment });
 			const invoke = app.operations ?? app.context.invoke;
 
-			const auditExport = createAuditExporter({
-				environment,
-				runSql: (work) =>
-					invoke(
-						{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-						({ database }) => database.transaction(work),
-					),
-			});
-
 			return createAppSchedule({
 				environment,
-				auditExport,
+				// The application's own exporter: operations authority and caller cancellation.
+				auditExport: app.auditExport,
 				invoke: (envelope, work) => invoke(envelope, () => work()),
 			});
 		},

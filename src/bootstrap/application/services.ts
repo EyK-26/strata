@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
 import { createEventBindings, createEventsProvider } from '@getstrata/bootstrap/providers/events';
-import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
+import { registerDefaultJobs, SYSTEM_JOB_NAMES } from '@getstrata/bootstrap/queue/defaultJobs';
 import { type AuditExporter, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
@@ -11,6 +11,7 @@ import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
+import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
@@ -25,7 +26,7 @@ import {
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import type { ApplicationQueue } from '@getstrata/core/queue';
+import type { ApplicationQueue, JobContext } from '@getstrata/core/queue';
 import {
 	createProductionQueue,
 	createSystemQueueServices,
@@ -125,18 +126,77 @@ export function resolveApplicationServiceConfig(
 
 export interface ApplicationQueueIdentity {
 	readonly handoff: import('@getstrata/core/queue/createAppQueue').QueueHandoff;
+	/** Unsigned jobs admitted in addition to the framework's own (SYSTEM_JOB_NAMES). */
 	readonly systemJobs?: readonly string[];
+}
+
+/**
+ * The one check of operations authority, for every composition path: RLS needs a separate
+ * operations invocation, and only RLS may have one.
+ */
+export function assertOperationsAuthority(
+	env: Readonly<Record<string, string | undefined>>,
+	invoke: PersistenceInvocation,
+	operations: PersistenceInvocation | undefined,
+): void {
+	if (env.TENANCY_DRIVER === 'rls' && (!operations || operations === invoke)) {
+		throw new TypeError('RLS application services require an isolated operations invocation.');
+	}
+
+	if (env.TENANCY_DRIVER !== 'rls' && (operations || env.OPERATIONS_DATABASE_URL?.trim())) {
+		throw new TypeError('Operations database authority is only supported by RLS applications.');
+	}
+}
+
+/** Audit export reads through the operations authority and honours the caller's cancellation. */
+export function createApplicationAuditExporter(
+	env: Readonly<Record<string, string | undefined>>,
+	operations: PersistenceInvocation,
+): AuditExporter {
+	return createAuditExporter({
+		environment: env,
+		runSql: (work, signal) =>
+			operations(
+				{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' }, signal },
+				({ database }) => database.transaction(work, { acquisitionSignal: signal }),
+			),
+	});
+}
+
+/**
+ * Failed-job storage and attempt admission. With a handoff verifier, unsigned work is admitted
+ * only for the framework's system jobs and the application's own allowlist.
+ */
+export function createApplicationQueueServices(
+	invoke: PersistenceInvocation,
+	options: Readonly<{
+		operations: PersistenceInvocation;
+		queueIdentity?: ApplicationQueueIdentity;
+		resolveTenant?: DatabaseTenantResolver;
+		jobContext: Readonly<Required<Pick<JobContext, 'cache' | 'auditExport'>>>;
+	}>,
+): QueueServices {
+	return createSystemQueueServices(invoke, {
+		handoff: options.queueIdentity?.handoff,
+		systemJobs: [...SYSTEM_JOB_NAMES, ...(options.queueIdentity?.systemJobs ?? [])],
+		invokeRecovery: options.operations,
+		jobContext: options.jobContext,
+		resolveTenant: createPrivilegedTenantResolver(
+			options.operations,
+			options.resolveTenant ?? resolveTenant,
+		),
+	});
 }
 
 export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
-	invoke: import('@getstrata/core/contracts/persistence').PersistenceInvocation,
+	invoke: PersistenceInvocation,
 	root: string,
 	options: Readonly<{
 		queueIdentity?: ApplicationQueueIdentity;
 		tenantScopedCache?: boolean;
 		resolveTenant?: DatabaseTenantResolver;
-		operations?: import('@getstrata/core/contracts/persistence').PersistenceInvocation;
+		operations?: PersistenceInvocation;
 		/** Settings already resolved from the same environment; resolved here when absent. */
 		config?: ApplicationServiceConfig;
 		logging?: ReturnType<typeof createApplicationLogging>;
@@ -144,14 +204,7 @@ export function createApplicationServices(
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
 	readTenancyDriver(env);
-
-	if (env.TENANCY_DRIVER === 'rls' && (!options.operations || options.operations === invoke)) {
-		throw new TypeError('RLS application services require an isolated operations invocation.');
-	}
-
-	if (env.TENANCY_DRIVER !== 'rls' && (options.operations || env.OPERATIONS_DATABASE_URL?.trim())) {
-		throw new TypeError('Operations database authority is only supported by RLS applications.');
-	}
+	assertOperationsAuthority(env, invoke, options.operations);
 
 	const operations = options.operations ?? invoke;
 
@@ -208,29 +261,17 @@ export function createApplicationServices(
 		service(APPLICATION_AUDIT_EXPORT, {
 			lifetime: 'application',
 			dependencies: [] as const,
-			create: () =>
-				createAuditExporter({
-					environment: env,
-					runSql: (work, signal) =>
-						operations(
-							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' }, signal },
-							({ database }) => database.transaction(work, { acquisitionSignal: signal }),
-						),
-				}),
+			create: () => createApplicationAuditExporter(env, operations),
 		}),
 		service(APPLICATION_QUEUE_SERVICES, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
-				createSystemQueueServices(invoke, {
-					handoff: options.queueIdentity?.handoff,
-					systemJobs: options.queueIdentity?.systemJobs,
-					invokeRecovery: operations,
+				createApplicationQueueServices(invoke, {
+					operations,
+					queueIdentity: options.queueIdentity,
+					resolveTenant: options.resolveTenant,
 					jobContext: { cache, auditExport },
-					resolveTenant: createPrivilegedTenantResolver(
-						operations,
-						options.resolveTenant ?? resolveTenant,
-					),
 				}),
 		}),
 		valueService(
