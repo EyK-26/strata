@@ -1,3 +1,4 @@
+import { isValidAuthVersion } from '@getstrata/core/auth/accountState';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { verifyAccountPassword } from '@getstrata/core/auth/password';
 import { hashApiToken, readApiToken } from '@getstrata/core/auth/tokenHash';
@@ -123,25 +124,23 @@ function asNullableString(value: unknown): string | null {
 
 export type AccountRecord = AuthUserRecord & { is_active: boolean; auth_version: number };
 
-function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord {
-	const active = user.get('is_active');
+/** The epoch of a row whose stored epoch is missing or invalid: it never matches a credential. */
+const INVALID_AUTH_VERSION = -1;
 
+/**
+ * A row whose stored state is missing or of another type reads as an inactive account, so
+ * every path denies it exactly as it denies a deactivated one: sign-in reports
+ * `account_inactive`, guards authenticate no one and nothing is issued. Its epoch is kept when
+ * valid and otherwise is -1, which no credential carries.
+ */
+function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord {
 	const version = user.get('auth_version');
 
-	if (
-		typeof active !== 'boolean' ||
-		typeof version !== 'number' ||
-		!Number.isSafeInteger(version) ||
-		version < 0
-	) {
-		throw new Error(
-			'Account state missing or invalid. Apply the account-state migration before deploying auth readers.',
-		);
-	}
+	const epoch = isValidAuthVersion(version) ? version : INVALID_AUTH_VERSION;
 
 	return {
-		is_active: active,
-		auth_version: version,
+		is_active: user.get('is_active') === true && epoch !== INVALID_AUTH_VERSION,
+		auth_version: epoch,
 		id: Number(user.get('id')),
 		name: String(user.get('name') ?? ''),
 		email: emails.revealEmail(String(user.get('email') ?? '')),

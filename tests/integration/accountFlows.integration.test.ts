@@ -1255,7 +1255,7 @@ test('password logins admit the credential before any account lookup', async () 
 	}
 });
 
-test('every account path refuses a stored account whose state is missing or of another type', async () => {
+test('every account path denies a stored account whose state is missing or of another type as inactive', async () => {
 	// Each schema change breaks one column for the accounts made under it; the last statement
 	// restores the schema the other tests use.
 	const states = [
@@ -1298,8 +1298,6 @@ test('every account path refuses a stored account whose state is missing or of a
 			restore: ['ALTER TABLE users ALTER COLUMN auth_version TYPE integer'],
 		},
 	];
-
-	const refusal = 'Account state missing or invalid';
 
 	for (const state of states) {
 		const account = await createUser();
@@ -1371,21 +1369,31 @@ test('every account path refuses a stored account whose state is missing or of a
 				'authenticated',
 			);
 			expect(await authenticate({ cookie: session ?? '' }, current)).not.toBe('authenticated');
-			// Password sign-in, JSON and browser.
-			await expect(
-				within((ports) => flows.signIn(ports, request(), { email: account.email, password })),
-			).rejects.toThrow(refusal);
-			await expect(
-				within((ports) =>
+			// Password sign-in, JSON, token and browser: the typed denial of an inactive account.
+			expect(
+				await within((ports) => flows.signIn(ports, request(), { email: account.email, password })),
+			).toEqual({ status: 'denied', error: 'account_inactive' });
+			expect(
+				await within((ports) =>
+					flows.issueToken(ports, request(), {
+						email: account.email,
+						password,
+						tokenName: 'state',
+						abilities: [],
+					}),
+				),
+			).toEqual({ status: 'denied', error: 'account_inactive' });
+			expect(
+				await within((ports) =>
 					flows.signInBrowser(ports, request(), { email: account.email, password }),
 				),
-			).rejects.toThrow(refusal);
+			).toEqual({ status: 'denied' });
 			// SSO.
-			await expect(
-				within((ports) =>
+			expect(
+				await within((ports) =>
 					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'oidc'),
 				),
-			).rejects.toThrow(refusal);
+			).toEqual({ status: 'denied' });
 			// Password reset: the request stays neutral and no link is sent.
 			mails.length = 0;
 			dispatched.length = 0;
@@ -1396,21 +1404,18 @@ test('every account path refuses a stored account whose state is missing or of a
 					)
 				).status,
 			).not.toBe('refused');
-			// The fixture dispatches on the original pool, where a changed column type fails as a
-			// database error; either way the reset fails before any link is written.
-			await expect(Promise.all(dispatched)).rejects.toThrow();
+			// The fixture dispatches on the original pool, where a changed column type can fail as a
+			// database error; either way no link is written.
+			await Promise.allSettled(dispatched);
 			expect(mails).toHaveLength(0);
-			// Passkeys and other credential flows read the account through withAccount.
-			let reached = false;
+			// Passkeys and other credential flows read the account through withAccount: they see
+			// an inactive record whose epoch matches no credential.
+			const seen = await within((ports) =>
+				flows.withAccount(ports, account.id, async (record) => record),
+			);
 
-			await expect(
-				within((ports) =>
-					flows.withAccount(ports, account.id, async () => {
-						reached = true;
-					}),
-				),
-			).rejects.toThrow(refusal);
-			expect(reached).toBe(false);
+			expect(seen?.is_active).toBe(false);
+			expect(seen?.auth_version).toBe(state.name.endsWith('epoch') ? -1 : 0);
 		} finally {
 			await fresh?.close();
 			for (const statement of state.restore) {

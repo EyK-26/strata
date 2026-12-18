@@ -182,13 +182,24 @@ test('administrators require both assurance factors, and password checks cannot 
 		expect(user?.id).toBe(7);
 	});
 	expect(writes).toEqual(['lock']);
-	account.auth_version = -1;
-	await expect(directory.findByIdOrThrow(7)).rejects.toThrow('Account state');
+	// A stored state that is missing or of another type reads as an inactive account, never a throw.
+	for (const version of [-1, null, undefined, '2', 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		account.auth_version = version;
+		expect(await directory.findByIdOrThrow(7)).toMatchObject({
+			is_active: false,
+			auth_version: -1,
+		});
+	}
+
 	account.auth_version = 2;
+	expect(await directory.findByIdOrThrow(7)).toMatchObject({ is_active: true, auth_version: 2 });
 	// PostgreSQL returns BOOLEAN columns as booleans; the numeric forms of removed drivers fail closed.
-	for (const active of [1, 0, '1', null]) {
+	for (const active of [1, 0, '1', null, undefined]) {
 		account.is_active = active;
-		await expect(directory.findByIdOrThrow(7)).rejects.toThrow('Account state');
+		expect(await directory.findByIdOrThrow(7)).toMatchObject({
+			is_active: false,
+			auth_version: 2,
+		});
 	}
 
 	account.is_active = true;

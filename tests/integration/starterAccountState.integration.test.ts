@@ -1434,3 +1434,199 @@ test(
 		}),
 	60000,
 );
+
+test(
+	'generated auth denies a stored account whose state is missing, without a 500 or an existence signal',
+	async () =>
+		withApp('rls', async (app, admin) => {
+			Object.assign(process.env, { FEATURE_OAUTH: 'false', LOGIN_RATE_LIMIT_PER_WINDOW: '1000' });
+			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+
+			const { value: boot, origin } = await bootOnFreePort(async (port) =>
+				bootstrapApp({
+					migrate: false,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+					services: [fixtureObserverService({})],
+				}),
+			);
+
+			const password = 'Initial!Password123';
+
+			const emails = await accountEmails(app);
+
+			const statuses: number[] = [];
+
+			const createAccount = async (email: string, active = true) => {
+				const { email: stored, email_lookup: lookup } = emails.emailColumns(email);
+
+				const [row] = await admin.unsafe(
+					'INSERT INTO users (tenant_id, name, email, email_lookup, password, is_admin, is_active, email_verified_at) VALUES (1, $1, $2, $3, $4, false, $5, now()) RETURNING id',
+					['Fixture', stored, lookup, await hashPassword(password), active],
+				);
+
+				return Number(row.id);
+			};
+
+			try {
+				await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one')");
+				const csrf = await jsonCsrfHeaders(origin);
+
+				const send = async (path: string, init: RequestInit) => {
+					const response = await fetch(`${origin}${path}`, { redirect: 'manual', ...init });
+
+					statuses.push(response.status);
+
+					return response;
+				};
+
+				const post = (path: string, body: Record<string, string>, html = false) =>
+					send(path, {
+						method: 'POST',
+						headers: {
+							...csrf.headers,
+							'content-type': html ? 'application/x-www-form-urlencoded' : 'application/json',
+							accept: html ? 'text/html' : 'application/json',
+						},
+						body: html
+							? new URLSearchParams({ ...body, _token: csrf.token })
+							: JSON.stringify(body),
+					});
+
+				/** Status, body and whether a credential was set: what a client can observe. */
+				const observe = async (response: Promise<Response>) => {
+					const settled = await response;
+
+					const text = await settled.text();
+
+					return {
+						status: settled.status,
+						location: settled.headers.get('location'),
+						body: settled.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null,
+						session: settled.headers
+							.getSetCookie()
+							.some((cookie) => /_session=[^;]/.test(cookie) && !/Max-Age=0/.test(cookie)),
+					};
+				};
+
+				const login = (email: string, secret = password) =>
+					observe(post('/api/v1/auth/login', { email, password: secret }));
+
+				const htmlLogin = (email: string, secret = password) =>
+					observe(post('/login', { email, password: secret }, true));
+
+				const issue = (email: string, secret = password) =>
+					observe(post('/api/v1/auth/tokens', { email, password: secret }));
+
+				const user = async (headers: Record<string, string>) =>
+					(await send('/api/user', { headers })).status;
+
+				const basic = (email: string) =>
+					`Basic ${Buffer.from(`${email}:${password}`).toString('base64')}`;
+
+				const deactivated = 'deactivated@example.test';
+
+				await createAccount(deactivated, false);
+
+				for (const state of [
+					{
+						name: 'missing status',
+						column: 'is_active',
+						restore: 'UPDATE users SET is_active = TRUE WHERE is_active IS NULL',
+					},
+					{
+						name: 'missing epoch',
+						column: 'auth_version',
+						restore: 'UPDATE users SET auth_version = 0 WHERE auth_version IS NULL',
+					},
+				]) {
+					const email = `${state.column.replace('_', '-')}@example.test`;
+
+					const id = await createAccount(email);
+
+					// Credentials issued while the account was valid: a browser session and a token.
+					const signedIn = await post('/api/v1/auth/login', { email, password });
+
+					expect(signedIn.status).toBe(200);
+					await signedIn.text();
+					const cookie = mergeCookies(signedIn, csrf.cookie);
+
+					const issued = await post('/api/v1/auth/tokens', { email, password });
+
+					expect(issued.status).toBe(200);
+					const token = await responseToken(issued);
+
+					expect(await user({ cookie })).toBe(200);
+					expect(await user({ authorization: `Bearer ${token}` })).toBe(200);
+
+					await admin.unsafe(`ALTER TABLE users ALTER COLUMN ${state.column} DROP NOT NULL`);
+					try {
+						// Without triggers, as a custom directory or a bad write would leave the row.
+						await admin.begin(async (transaction) => {
+							await transaction.unsafe('SET LOCAL session_replication_role = replica');
+							await transaction.unsafe(`UPDATE users SET ${state.column} = NULL WHERE id = $1`, [
+								id,
+							]);
+						});
+
+						// Existing credentials authenticate no one, exactly like a forged credential.
+						expect(await user({ cookie })).toBe(401);
+						expect(await user({ authorization: `Bearer ${token}` })).toBe(401);
+						expect(await user({ authorization: 'Bearer strp_forged' })).toBe(401);
+						expect(await user({ authorization: basic(email) })).toBe(
+							await user({ authorization: basic('unknown@example.test') }),
+						);
+
+						// A wrong password reads exactly as an unknown account does.
+						expect(await login(email, 'Wrong!Password123')).toEqual(
+							await login('unknown@example.test', 'Wrong!Password123'),
+						);
+						expect(await htmlLogin(email, 'Wrong!Password123')).toEqual(
+							await htmlLogin('unknown@example.test', 'Wrong!Password123'),
+						);
+
+						// The right password reads exactly as a deactivated account does, and issues nothing.
+						const denied = await login(email);
+
+						expect(denied).toEqual({
+							status: 422,
+							location: null,
+							body: { error: 'account_inactive' },
+							session: false,
+						});
+						expect(denied).toEqual(await login(deactivated));
+						expect(await htmlLogin(email)).toEqual(await htmlLogin(deactivated));
+						expect((await htmlLogin(email)).session).toBe(false);
+						expect(await issue(email)).toEqual(await issue(deactivated));
+						expect((await issue(email)).status).toBe(422);
+
+						// Recovery stays neutral and writes no link.
+						const forgot = await observe(post('/api/v1/auth/forgot-password', { email }));
+
+						expect(forgot).toEqual(
+							await observe(
+								post('/api/v1/auth/forgot-password', { email: 'unknown@example.test' }),
+							),
+						);
+						expect(forgot.status).toBe(200);
+						expect(
+							await admin.unsafe(
+								"SELECT id FROM auth_one_time_tokens WHERE purpose = 'password_reset' AND user_id = $1",
+								[id],
+							),
+						).toHaveLength(0);
+					} finally {
+						await admin.unsafe(state.restore);
+						await admin.unsafe(`ALTER TABLE users ALTER COLUMN ${state.column} SET NOT NULL`);
+					}
+				}
+
+				expect(statuses).not.toContain(500);
+			} finally {
+				await boot.context.dispose();
+			}
+		}),
+	60000,
+);
