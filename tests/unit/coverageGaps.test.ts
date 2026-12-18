@@ -112,7 +112,11 @@ describe('coverage gap helpers', () => {
 	});
 
 	test('covers session cookie and oauth state edge branches', () => {
-		const cookie = createSessionCookie(5, {}, sessionCookieOptionsFromEnvironment(process.env));
+		const cookie = createSessionCookie(
+			5,
+			{ authVersion: 0 },
+			sessionCookieOptionsFromEnvironment(process.env),
+		);
 
 		const request = new Request('http://example.test/', {
 			headers: { cookie: cookie.split(';')[0] ?? '' },

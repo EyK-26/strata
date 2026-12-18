@@ -194,9 +194,11 @@ describe('CookieSessionGuard', () => {
 			expect(cookie.startsWith('strata_session=')).toBe(true);
 
 			const hmacCookie =
-				createSessionCookie(9, {}, sessionCookieOptionsFromEnvironment(process.env)).split(
-					';',
-				)[0] ?? '';
+				createSessionCookie(
+					9,
+					{ authVersion: 0 },
+					sessionCookieOptionsFromEnvironment(process.env),
+				).split(';')[0] ?? '';
 
 			expect(hmacCookie.startsWith(`${sessionCookieName(process.env)}=`)).toBe(true);
 			expect(

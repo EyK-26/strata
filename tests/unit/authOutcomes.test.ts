@@ -111,7 +111,7 @@ test('missing accounts deny while operational failures retain exact unknown erro
 
 	const session = {
 		hasCredential: () => true,
-		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 		abilities: () => [],
 		validity: null,
 	};
@@ -268,7 +268,7 @@ test('session and recovery adapters must return exact true before authentication
 
 	const session = new SessionGuard(accounts, {
 		hasCredential: () => true,
-		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 		abilities: () => [],
 		validity: { hasActiveBrowserSession: async () => 'false' as never },
 	});
@@ -366,7 +366,7 @@ test('session account lookup must return the exact identity carried by the proof
 		{ findByIdOrThrow: async () => ({ id: 2, role: 'admin', is_active: true, auth_version: 0 }) },
 		{
 			hasCredential: () => true,
-			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 			abilities: () => [],
 			validity: {
 				hasActiveBrowserSession: async () => {

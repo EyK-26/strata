@@ -161,7 +161,7 @@ describe('selected authentication capabilities', () => {
 
 		const guard = new SessionGuard(accounts, {
 			...session,
-			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 			validity: new Registry(),
 		});
 
@@ -178,7 +178,7 @@ describe('selected authentication capabilities', () => {
 				readSession: () => {
 					sessionReads++;
 
-					return { userId: 1, role: 'member', issuedAt: Date.now() };
+					return { userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 };
 				},
 			},
 			recover,

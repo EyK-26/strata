@@ -42,7 +42,7 @@ for (const authenticated of [false, true]) {
 	});
 }
 
-for (const authVersion of [undefined, 0]) {
+for (const authVersion of [0, 5]) {
 	test(`a signed session cannot replace password confirmation (authVersion=${authVersion})`, async () => {
 		const environment = {
 			APP_ENV: 'production',
@@ -75,7 +75,7 @@ for (const authVersion of [undefined, 0]) {
 
 		const authenticate = (request: Request) =>
 			runWithAuthUser(
-				{ id: session.userId, isActive: true, authVersion: session.authVersion ?? 0 },
+				{ id: session.userId, isActive: true, authVersion: session.authVersion },
 				() => requireConfirmation(request, async () => new Response('protected export')),
 			);
 
@@ -85,7 +85,7 @@ for (const authVersion of [undefined, 0]) {
 		expect(await substituted.json()).toEqual({ error: 'Password confirmation required.' });
 
 		const confirmationPair =
-			createPasswordConfirmCookie(7, authVersion ?? 0, confirmationOptions).split(';')[0] ?? '';
+			createPasswordConfirmCookie(7, authVersion, confirmationOptions).split(';')[0] ?? '';
 
 		const confirmed = await authenticate(
 			new Request(request.url, {

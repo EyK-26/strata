@@ -60,7 +60,6 @@ function sessionGuard(directory: AuthUserDirectory) {
 		read: createSessionReader({
 			cookieName: sessionCookieName(process.env),
 			secret,
-			ttlSeconds: 60 * 60 * 24 * 30,
 		}),
 		hasCredential: (request) => request.headers.has('cookie'),
 		abilities: (role) => (role === 'admin' ? ['*'] : []),
@@ -215,11 +214,6 @@ test('versioned signed sessions reject stale or missing versions and records wit
 	record.is_active = true;
 	record.auth_version = 1;
 	expect(await guard.resolve(cookieRequest(old))).toBeNull();
-	expect(
-		await guard.resolve(
-			cookieRequest(createSessionCookie(1, {}, sessionCookieOptionsFromEnvironment(process.env))),
-		),
-	).toBeNull();
 	for (const remember of [false, true]) {
 		const fresh = createSessionCookie(
 			1,
@@ -249,7 +243,7 @@ test('versioned signed sessions reject stale or missing versions and records wit
 	for (const state of MALFORMED_ACCOUNT_STATES) {
 		const unversioned = sessionGuard(directoryFor(malformedRecord(state)));
 
-		for (const options of [{}, { remember: true }, { authVersion: 0 }]) {
+		for (const options of [{ authVersion: 0 }, { authVersion: 0, remember: true }]) {
 			expect(
 				await unversioned.resolve(
 					cookieRequest(

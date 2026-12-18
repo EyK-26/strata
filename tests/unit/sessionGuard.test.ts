@@ -6,7 +6,6 @@ import {
 	createSessionReader,
 	sessionCookieName,
 	sessionCookieOptionsFromEnvironment,
-	sessionTtlSeconds,
 } from '@getstrata/core/auth/sessionCookie';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
 import {
@@ -43,7 +42,6 @@ function sessionPorts(validity: AuthSessionValidity | null = null) {
 	return {
 		read: createSessionReader({
 			cookieName: sessionCookieName(process.env),
-			ttlSeconds: sessionTtlSeconds(process.env),
 			secret: requireConfiguredSecret(['SESSION_SECRET'], 'session-secret'),
 		}),
 		abilities: resolveAbilitiesForRole,

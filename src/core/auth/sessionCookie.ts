@@ -7,6 +7,8 @@ import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 
+import { isValidAuthVersion } from './accountState';
+
 const SESSION_COOKIE = 'strata_session';
 
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -25,16 +27,18 @@ const sessionEnvSchema = defineEnvSchema({
 
 interface CreateSessionCookieOptions {
 	remember?: boolean;
-	authVersion?: number;
+	/** The account's current credential epoch; a session is refused once it advances. */
+	authVersion: number;
 }
 
 interface SignedSession {
 	userId: number;
 	issuedAt: number;
-	authVersion?: number;
+	authVersion: number;
 }
 
 export interface SessionWriteOptions extends SessionReadOptions {
+	readonly ttlSeconds: number;
 	readonly rememberTtlSeconds: number;
 	readonly production: boolean;
 }
@@ -51,11 +55,11 @@ export function sessionCookieOptionsFromEnvironment(
 	});
 }
 
+/** The reader takes each session's lifetime from its signed payload. */
 export interface SessionReadOptions {
 	readonly production?: boolean;
 	readonly cookieName: string;
 	readonly secret: string;
-	readonly ttlSeconds: number;
 }
 
 export function createSessionReader(
@@ -63,12 +67,7 @@ export function createSessionReader(
 ): (request: Request) => SignedSession | null {
 	const snapshot = Object.freeze({ ...options });
 
-	if (
-		!snapshot.cookieName ||
-		!snapshot.secret ||
-		!Number.isSafeInteger(snapshot.ttlSeconds) ||
-		snapshot.ttlSeconds <= 0
-	) {
+	if (!snapshot.cookieName || !snapshot.secret) {
 		throw new TypeError('Invalid session reader configuration.');
 	}
 
@@ -100,81 +99,28 @@ function missingSessionSecret(): never {
 	throw new TypeError('Explicit session secret is required.');
 }
 
-function signSession(
+/** The one session format: `v2.<userId>.<issuedAt>.<ttlSeconds>.<authVersion>.<signature>`. */
+function sessionPayload(
 	userId: number,
 	issuedAt: number,
-	ttlSeconds?: number,
-	authVersion?: number,
-	secret?: string,
+	ttlSeconds: number,
+	authVersion: number,
 ): string {
-	const payload =
-		authVersion !== undefined
-			? `v2.${userId}.${issuedAt}.${ttlSeconds}.${authVersion}`
-			: ttlSeconds === undefined
-				? `${userId}.${issuedAt}`
-				: `${userId}.${issuedAt}.${ttlSeconds}`;
+	return `v2.${userId}.${issuedAt}.${ttlSeconds}.${authVersion}`;
+}
 
-	const signature = createHmac('sha256', purposeKey(secret ?? missingSessionSecret(), 'session'))
+function sessionSignature(payload: string, secret: string | undefined): string {
+	return createHmac('sha256', purposeKey(secret ?? missingSessionSecret(), 'session'))
 		.update(payload)
 		.digest('hex');
-
-	return `${payload}.${signature}`;
 }
 
-function readSignedSession(
-	userIdRaw: string,
-	issuedAtRaw: string,
-	cookieSignature: string | undefined,
-	ttlSeconds: number,
-	remember: boolean,
-	authVersion: number | undefined,
-	options: SessionReadOptions,
-): SignedSession | null {
-	const userId = Number.parseInt(userIdRaw, 10);
+const SESSION_FIELD = /^(0|[1-9][0-9]*)$/;
 
-	const issuedAt = Number.parseInt(issuedAtRaw, 10);
-
-	if (!Number.isInteger(userId) || userId <= 0 || !Number.isFinite(issuedAt)) {
-		return null;
-	}
-
-	if (!Number.isInteger(ttlSeconds) || ttlSeconds <= 0) {
-		return null;
-	}
-
-	if (Date.now() - issuedAt > ttlSeconds * 1000) {
-		return null;
-	}
-
-	const expectedSignature = (
-		authVersion !== undefined
-			? signSession(userId, issuedAt, ttlSeconds, authVersion, options.secret)
-			: remember
-				? signSession(userId, issuedAt, ttlSeconds, undefined, options.secret)
-				: signSession(userId, issuedAt, undefined, undefined, options.secret)
-	)
-		.split('.')
-		.pop();
-
-	if (!expectedSignature || !cookieSignature) {
-		return null;
-	}
-
-	const expectedBuffer = Buffer.from(expectedSignature);
-
-	const actualBuffer = Buffer.from(cookieSignature);
-
-	if (expectedBuffer.length !== actualBuffer.length) {
-		return null;
-	}
-
-	if (!timingSafeEqual(expectedBuffer, actualBuffer)) {
-		return null;
-	}
-
-	return { userId, issuedAt, ...(authVersion !== undefined ? { authVersion } : {}) };
-}
-
+/**
+ * Only the current format is a session: a cookie without an epoch, with non-canonical fields
+ * or in any other format is ignored, and its holder signs in again.
+ */
 function readSession(request: Request, options: SessionReadOptions): SignedSession | null {
 	const cookieValue = readRequestCookie(
 		request,
@@ -185,59 +131,49 @@ function readSession(request: Request, options: SessionReadOptions): SignedSessi
 		return null;
 	}
 
-	const parts = cookieValue.split('.');
+	const [format, userIdRaw, issuedAtRaw, ttlRaw, authVersionRaw, cookieSignature, ...rest] =
+		cookieValue.split('.');
 
-	if (parts.length === 6 && parts[0] === 'v2') {
-		const fields = parts.slice(1, 5);
+	const fields = [userIdRaw, issuedAtRaw, ttlRaw, authVersionRaw];
 
-		if (
-			fields.some(
-				(value) => !/^(0|[1-9][0-9]*)$/.test(value) || !Number.isSafeInteger(Number(value)),
-			)
-		) {
-			return null;
-		}
-
-		return readSignedSession(
-			String(parts[1]),
-			String(parts[2]),
-			parts[5],
-			Number(parts[3]),
-			true,
-			Number(parts[4]),
-			options,
-		);
-	}
-
-	if (parts.length === 4) {
-		const [userIdRaw, issuedAtRaw, ttlRaw, cookieSignature] = parts;
-
-		return readSignedSession(
-			String(userIdRaw),
-			String(issuedAtRaw),
-			cookieSignature,
-			Number.parseInt(String(ttlRaw), 10),
-			true,
-			undefined,
-			options,
-		);
-	}
-
-	if (parts.length !== 3) {
+	if (
+		format !== 'v2' ||
+		!cookieSignature ||
+		rest.length > 0 ||
+		fields.some(
+			(value) =>
+				value === undefined || !SESSION_FIELD.test(value) || !Number.isSafeInteger(Number(value)),
+		)
+	) {
 		return null;
 	}
 
-	const [userIdRaw, issuedAtRaw, cookieSignature] = parts;
+	const userId = Number(userIdRaw);
 
-	return readSignedSession(
-		String(userIdRaw),
-		String(issuedAtRaw),
-		cookieSignature,
-		options.ttlSeconds,
-		false,
-		undefined,
-		options,
+	const issuedAt = Number(issuedAtRaw);
+
+	const ttlSeconds = Number(ttlRaw);
+
+	const authVersion = Number(authVersionRaw);
+
+	if (userId <= 0 || ttlSeconds <= 0 || Date.now() - issuedAt > ttlSeconds * 1000) {
+		return null;
+	}
+
+	const expectedBuffer = Buffer.from(
+		sessionSignature(sessionPayload(userId, issuedAt, ttlSeconds, authVersion), options.secret),
 	);
+
+	const actualBuffer = Buffer.from(cookieSignature);
+
+	if (
+		expectedBuffer.length !== actualBuffer.length ||
+		!timingSafeEqual(expectedBuffer, actualBuffer)
+	) {
+		return null;
+	}
+
+	return { userId, issuedAt, authVersion };
 }
 
 function readSessionUserId(request: Request, options: SessionReadOptions): number | null {
@@ -245,7 +181,7 @@ function readSessionUserId(request: Request, options: SessionReadOptions): numbe
 }
 
 interface SessionCookieDetails {
-	authVersion?: number;
+	authVersion: number;
 	header: string;
 	userId: number;
 	issuedAt: number;
@@ -254,13 +190,12 @@ interface SessionCookieDetails {
 
 function createSessionCookieDetails(
 	userId: number,
-	options: CreateSessionCookieOptions = {},
+	options: CreateSessionCookieOptions,
 	config: SessionWriteOptions,
 ): SessionCookieDetails {
-	if (
-		options.authVersion !== undefined &&
-		(!Number.isSafeInteger(options.authVersion) || options.authVersion < 0)
-	) {
+	const authVersion = options?.authVersion;
+
+	if (!isValidAuthVersion(authVersion)) {
 		throw new RangeError('authVersion must be a non-negative safe integer.');
 	}
 
@@ -268,12 +203,9 @@ function createSessionCookieDetails(
 
 	const ttlSeconds = options.remember ? config.rememberTtlSeconds : config.ttlSeconds;
 
-	const value =
-		options.authVersion !== undefined
-			? signSession(userId, issuedAt, ttlSeconds, options.authVersion, config.secret)
-			: options.remember
-				? signSession(userId, issuedAt, ttlSeconds, undefined, config.secret)
-				: signSession(userId, issuedAt, undefined, undefined, config.secret);
+	const payload = sessionPayload(userId, issuedAt, ttlSeconds, authVersion);
+
+	const value = `${payload}.${sessionSignature(payload, config.secret)}`;
 
 	const secure = config.production ? '; Secure' : '';
 
@@ -282,13 +214,13 @@ function createSessionCookieDetails(
 		userId,
 		issuedAt,
 		ttlSeconds,
-		...(options.authVersion !== undefined ? { authVersion: options.authVersion } : {}),
+		authVersion,
 	};
 }
 
 function createSessionCookie(
 	userId: number,
-	options: CreateSessionCookieOptions = {},
+	options: CreateSessionCookieOptions,
 	config: SessionWriteOptions,
 ): string {
 	return createSessionCookieDetails(userId, options, config).header;
