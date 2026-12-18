@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request replaces its older run. Runs on main are never
+# cancelled: release admission needs a successful main run at the tagged commit.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   SKIP_FIXTURE_TEST_BOOTSTRAP: 1
   PORT: '3000'
@@ -23,7 +29,34 @@ env:
   REDIS_URL: redis://:dev-redis-change-me@localhost:6379
 
 jobs:
+  # Documentation-only changes run the build, static checks and unit suite; every other
+  # change also runs the service-backed jobs. See scripts/ci-change-scope.ts.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: '.bun-version'
+
+      - name: Classify the change
+        id: scope
+        env:
+          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CHANGE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bun scripts/ci-change-scope.ts >> "$GITHUB_OUTPUT"
+
   docker-install:
+    needs: [changes]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -114,7 +147,8 @@ jobs:
           bun run release:check
 
   packages:
-    needs: [build]
+    needs: [changes, build]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -166,7 +200,8 @@ jobs:
   coverage:
     # Keep the required test-parallel context on the existing parallel coverage job.
     name: test-parallel
-    needs: [build]
+    needs: [changes, build]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -208,7 +243,8 @@ jobs:
 
   e2e:
     name: E2E (${{ matrix.name }})
-    needs: [build]
+    needs: [changes, build]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -271,7 +307,8 @@ jobs:
 
   redis-minimum:
     name: Redis 7.0 minimum
-    needs: [build]
+    needs: [changes, build]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -315,7 +352,8 @@ jobs:
         run: scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run
 
   qualification:
-    needs: [build]
+    needs: [changes, build]
+    if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -349,17 +387,28 @@ jobs:
       - name: Native PostgreSQL timer qualification
         run: scripts/with-host-env.sh bun run test:qualification
 
-  # Preserve the primary required-check context without running any suite twice.
+  # Preserve the primary required-check context without running any suite twice. A
+  # documentation-only change may skip the service-backed jobs; nothing else may be skipped.
   test:
     if: ${{ always() }}
-    needs: [docker-install, static, packages, coverage, e2e, qualification, redis-minimum]
+    needs: [changes, docker-install, static, packages, coverage, e2e, qualification, redis-minimum]
     runs-on: ubuntu-latest
     steps:
       - name: Require every quality gate
         env:
-          GATE_RESULTS: ${{ join(needs.*.result, ' ') }}
+          SCOPE: ${{ needs.changes.outputs.scope }}
+          ALWAYS_RESULTS: ${{ needs.changes.result }} ${{ needs.static.result }}
+          FULL_RESULTS: >-
+            ${{ needs.docker-install.result }} ${{ needs.packages.result }}
+            ${{ needs.coverage.result }} ${{ needs.e2e.result }}
+            ${{ needs.qualification.result }} ${{ needs.redis-minimum.result }}
         run: |
-          test -n "$GATE_RESULTS"
-          for result in $GATE_RESULTS; do
+          case "$SCOPE" in docs | full) ;; *) exit 1 ;; esac
+          for result in $ALWAYS_RESULTS; do
             test "$result" = success || exit 1
+          done
+          for result in $FULL_RESULTS; do
+            test "$result" = success && continue
+            test "$SCOPE" = docs && test "$result" = skipped && continue
+            exit 1
           done

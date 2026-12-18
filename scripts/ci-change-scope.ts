@@ -1,0 +1,99 @@
+#!/usr/bin/env bun
+
+/**
+ * CI change scope: decide whether a change only touches documentation.
+ *
+ * A documentation-only change runs the build, the static checks and the unit suite, which
+ * read the repository docs (links, examples, command lists). The service-backed suites run
+ * for every other change. Anything this script cannot classify runs the full suite.
+ */
+
+type ChangeScope = 'docs' | 'full';
+
+/** Docs that a service-backed or packed-package check reads. Changing one runs everything. */
+const FULL_SCOPE_DOCS: ReadonlySet<string> = new Set(['docs/RUNTIME-METRICS.md']);
+
+/** Root Markdown files and Markdown under docs/; package, template and test Markdown is code. */
+function isRepositoryDoc(path: string): boolean {
+	if (!path.endsWith('.md') || FULL_SCOPE_DOCS.has(path)) {
+		return false;
+	}
+
+	return !path.includes('/') || path.startsWith('docs/');
+}
+
+function classifyChangedFiles(files: readonly string[]): ChangeScope {
+	return files.length > 0 && files.every(isRepositoryDoc) ? 'docs' : 'full';
+}
+
+const MISSING_COMMIT = /^0+$/;
+
+/** The commits to compare, or undefined when the event gives none to compare against. */
+function diffRange(
+	env: Readonly<Record<string, string | undefined>>,
+): [string, string] | undefined {
+	const base = env.CHANGE_BASE?.trim();
+
+	const head = env.CHANGE_HEAD?.trim();
+
+	if (!base || !head || MISSING_COMMIT.test(base) || MISSING_COMMIT.test(head)) {
+		return undefined;
+	}
+
+	return [base, head];
+}
+
+function changedFiles(base: string, head: string, cwd?: string): string[] {
+	// Three dots compare against the merge base; --no-renames lists both sides of a rename.
+	const result = Bun.spawnSync(
+		['git', 'diff', '--name-only', '--no-renames', `${base}...${head}`],
+		{
+			cwd,
+		},
+	);
+
+	if (result.exitCode !== 0) {
+		throw new Error(`git diff failed: ${result.stderr.toString().trim()}`);
+	}
+
+	return result.stdout
+		.toString()
+		.split('\n')
+		.map((line) => line.trim())
+		.filter(Boolean);
+}
+
+function resolveScope(
+	env: Readonly<Record<string, string | undefined>>,
+	listFiles: (base: string, head: string) => string[] = changedFiles,
+): ChangeScope {
+	const range = diffRange(env);
+
+	if (!range) {
+		return 'full';
+	}
+
+	try {
+		return classifyChangedFiles(listFiles(...range));
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+
+		return 'full';
+	}
+}
+
+if (import.meta.main) {
+	const scope = resolveScope(process.env);
+
+	console.error(`CI change scope: ${scope}`);
+	console.log(`scope=${scope}`);
+}
+
+export {
+	changedFiles,
+	classifyChangedFiles,
+	type ChangeScope,
+	diffRange,
+	FULL_SCOPE_DOCS,
+	resolveScope,
+};
