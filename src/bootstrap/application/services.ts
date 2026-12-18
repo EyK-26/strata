@@ -15,6 +15,7 @@ import type { PersistenceInvocation } from '@getstrata/core/contracts/persistenc
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
+	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_LOGGER_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
@@ -463,10 +464,14 @@ export function createApplicationConfigProvider(
 
 	const values = applicationConfigValues({ source: env, app: appConfig, cache, queue });
 
+	// Module `cachedJson` reads this; FEATURE_ETAG=false turns its ETags off.
+	const jsonResponsePolicy = Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' });
+
 	return {
 		name: 'application.config',
 		register({ container, config }) {
 			container.set(CORE_CONFIG_TOKEN, config);
+			container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, jsonResponsePolicy);
 
 			const tenantHosts =
 				publicTenancy ?? resolveApplicationPublicTenancy(appConfig.appUrl, isProductionEnv(env));
