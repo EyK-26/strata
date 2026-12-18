@@ -34,7 +34,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 				configured,
 			);
 
-			await Schema.run(admin, 'pgsql', (schema) => {
+			await Schema.run(admin, (schema) => {
 				schema.create('failed_job', (table) => {
 					table.id();
 					table.string('job_name');

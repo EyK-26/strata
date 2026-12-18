@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { defineMigration } from '@getstrata/core/database/migrations/declaration';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
@@ -51,13 +50,13 @@ describe('declarative migrations', () => {
 				},
 			});
 
-			await runWithSqlDialect('pgsql', () => migration.up(db));
+			await migration.up(db);
 			await db.unsafe('INSERT INTO products (title) VALUES ($1)', ['Notebook']);
 			expect(await db.unsafe('SELECT title FROM products')).toEqual([{ title: 'Notebook' }]);
 			expect(await db.unsafe('SELECT value FROM migration_marker')).toEqual([{ value: 'raw' }]);
 			const context = { operation: 'fresh' } as const;
 
-			await runWithSqlDialect('pgsql', () => migration.down(db, context));
+			await migration.down(db, context);
 			expect(downContext).toBe(context);
 			expect(
 				await db.unsafe(
@@ -89,10 +88,8 @@ describe('declarative migrations', () => {
 			};
 			expect(Object.isFrozen(migration)).toBe(true);
 			expect(migration.name).toBe('original');
-			await runWithSqlDialect('pgsql', async () => {
-				await migration.up(db);
-				await migration.down(db);
-			});
+			await migration.up(db);
+			await migration.down(db);
 			expect(called).toBe(2);
 		}));
 
@@ -112,7 +109,7 @@ describe('declarative migrations', () => {
 				down() {},
 			});
 
-			await expect(runWithSqlDialect('pgsql', () => migration.up(db))).rejects.toBe(failure);
+			await expect(migration.up(db)).rejects.toBe(failure);
 			expect(await db.unsafe("SELECT to_regclass('should_not_exist') AS name")).toEqual([
 				{ name: null },
 			]);
@@ -131,7 +128,7 @@ describe('declarative migrations', () => {
 				down() {},
 			});
 
-			await expect(runWithSqlDialect('pgsql', () => migration.up(db))).rejects.toThrow();
+			await expect(migration.up(db)).rejects.toThrow();
 			expect(await db.unsafe("SELECT to_regclass('retained_raw')::text AS name")).toEqual([
 				{ name: 'retained_raw' },
 			]);

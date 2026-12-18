@@ -1,5 +1,4 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
@@ -204,7 +203,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 }
 
 /**
- * Schema commands own one connection, including dialect selection, grants and cleanup.
+ * Schema commands own one connection, including grants and cleanup.
  * `runtimeGrants` declares the runtime role's privileges on the application's own tables
  * under `TENANCY_DRIVER=rls` where they differ from the tenant-owned default. An
  * application that passes none keeps the grants earlier releases gave the starter's tables.
@@ -227,7 +226,7 @@ export async function withMigrationDatabase<T>(
 	});
 
 	try {
-		const result = await runWithSqlDialect(options.driver, () => operation(connection));
+		const result = await operation(connection);
 
 		if (controls.grantRuntimePrivileges !== false) {
 			await grantMigrationDatabaseRoles(

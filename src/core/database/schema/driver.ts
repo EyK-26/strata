@@ -1,49 +1,41 @@
-type DatabaseDriver = 'pgsql';
+import type { PostgresDriver } from '../sqlDialects.ts';
 
 interface ResolveDatabaseDriverOptions {
 	url?: string;
 	connection?: string;
 }
 
-const SQLITE_REMOVED = 'SQLite is no longer supported; Strata requires PostgreSQL.';
+const POSTGRES_CONNECTIONS = ['pgsql', 'postgres', 'postgresql'];
 
-function normalizeConnectionName(connection: string): DatabaseDriver {
-	const normalized = connection.trim().toLowerCase();
+const POSTGRES_URL_PREFIXES = ['postgres:', 'postgresql://'];
 
-	if (normalized === 'pgsql' || normalized === 'postgres' || normalized === 'postgresql') {
-		return 'pgsql';
-	}
-
-	if (normalized === 'sqlite') {
-		throw new Error(`Unsupported DB_CONNECTION: ${connection}. ${SQLITE_REMOVED}`);
-	}
-
-	throw new Error(`Unsupported DB_CONNECTION: ${connection}`);
-}
-
-function resolveDatabaseDriver(options: ResolveDatabaseDriverOptions): DatabaseDriver {
-	const connection = options.connection;
+/**
+ * Kept so migrations written from earlier docs, such as
+ * `createAccountStateMigration(name, resolveDatabaseDriver({ connection: 'pgsql' }))`, still
+ * load. PostgreSQL is the only database: this returns `'pgsql'` for a PostgreSQL connection
+ * name or URL and rejects anything else. New code passes no driver at all.
+ */
+function resolveDatabaseDriver(options: ResolveDatabaseDriverOptions): PostgresDriver {
+	const { connection } = options;
 
 	if (connection) {
-		return normalizeConnectionName(connection);
+		if (POSTGRES_CONNECTIONS.includes(connection.trim().toLowerCase())) {
+			return 'pgsql';
+		}
+
+		throw new Error(`Unsupported DB_CONNECTION: ${connection}. Strata supports PostgreSQL only.`);
 	}
 
-	const normalized = (options.url ?? '').trim().toLowerCase();
+	const url = (options.url ?? '').trim().toLowerCase();
 
-	if (
-		normalized.startsWith('postgres://') ||
-		normalized.startsWith('postgresql://') ||
-		normalized.startsWith('postgres:')
-	) {
+	if (POSTGRES_URL_PREFIXES.some((prefix) => url.startsWith(prefix))) {
 		return 'pgsql';
 	}
 
-	if (normalized.startsWith('sqlite:')) {
-		throw new Error(`Unsupported database URL scheme sqlite:. ${SQLITE_REMOVED}`);
-	}
-
-	throw new Error('An explicit database connection or supported database URL is required.');
+	throw new Error(
+		'An explicit database connection or supported database URL is required. Strata supports PostgreSQL only.',
+	);
 }
 
-export type { DatabaseDriver, ResolveDatabaseDriverOptions };
+export type { ResolveDatabaseDriverOptions };
 export { resolveDatabaseDriver };

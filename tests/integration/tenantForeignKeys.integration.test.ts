@@ -16,7 +16,7 @@ postgresAdminTest(
 	async () => {
 		await withPostgresProvisioningFixture(async ({ admin, runtime, runtimeRole }) => {
 			await admin.unsafe(RLS_HELPER_SQL);
-			await Schema.run(admin, 'pgsql', (schema) => {
+			await Schema.run(admin, (schema) => {
 				schema.create('fk_tasks', (table) => {
 					table.id();
 					table.integer('tenant_id');

@@ -5,7 +5,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { migrateDatabase } from '@getstrata/core/database/migrations';
 import { SQL } from 'bun';
 
@@ -209,9 +208,7 @@ for (const [frontend, auth, tenancy] of [
 
 				const migrationDatabase = owner;
 
-				await runWithSqlDialect('pgsql', () =>
-					migrateDatabase(migrationDatabase, [schema, qualification]),
-				);
+				await migrateDatabase(migrationDatabase, [schema, qualification]);
 				await owner.unsafe(
 					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
 					['private tenant one', 'private tenant two'],

@@ -4,7 +4,7 @@ import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservation,
 } from '@getstrata/core/database/ownedReadOnlyObservation';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { createOutboxMetricsCollector, renderOutboxMetrics } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -30,7 +30,7 @@ beforeEach(() => {
 	observeReadOnly = async (_timeout, work) =>
 		work(
 			{
-				dialect: dialectFor('pgsql'),
+				dialect: postgresDialect,
 				execute: async <R>({ text }: import('@getstrata/core/database/driverPorts').SqlStatement) =>
 					(text.includes('WITH snapshot_clock') ? rows : []) as R[],
 			},
@@ -149,7 +149,7 @@ test('outbox metrics reject invalid timeouts and sample limits before collection
 });
 
 test('an unsupported immutable observation driver is rejected before application effects', () => {
-	const dialect = dialectFor('pgsql');
+	const dialect = postgresDialect;
 
 	expect(Object.isFrozen(dialect)).toBe(true);
 	expect(Reflect.set(dialect, 'driver', 'unsupported')).toBe(false);
@@ -168,9 +168,9 @@ test('an unsupported immutable observation driver is rejected before application
 
 	expect(() =>
 		createOwnedReadOnlyObservation(app, 'main', { driver: 'unsupported' } as never),
-	).toThrow('Unsupported SQL driver');
+	).toThrow('Unsupported database driver "unsupported"');
 	expect(effects).toBe(0);
-	expect(dialectFor('pgsql')).toBe(dialect);
+	expect(postgresDialect).toBe(dialect);
 });
 
 test('metrics construction requires its explicit observation runner without an ambient fallback', () => {

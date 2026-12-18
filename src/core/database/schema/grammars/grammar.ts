@@ -2,14 +2,12 @@ import { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
 
 import type { Blueprint } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
-import type { DatabaseDriver } from '../driver.ts';
 
 interface Grammar {
-	readonly driver: DatabaseDriver;
 	compile(blueprint: Blueprint): string[];
 }
 
-function compileColumnType(driver: DatabaseDriver, column: ColumnDefinition): string {
+function compileColumnType(column: ColumnDefinition): string {
 	switch (column.kind) {
 		case 'bigId':
 			return 'BIGSERIAL';
@@ -19,7 +17,7 @@ function compileColumnType(driver: DatabaseDriver, column: ColumnDefinition): st
 			return column.length ? `VARCHAR(${column.length})` : 'TEXT';
 		case 'uuid':
 			if (column.autoIncrement) {
-				throw new UnsupportedSchemaFeatureError('auto-increment UUID columns', driver);
+				throw new UnsupportedSchemaFeatureError('auto-increment UUID columns', 'pgsql');
 			}
 
 			return 'UUID';

@@ -9,13 +9,13 @@ import {
 	buildHasManyThroughQuery,
 	buildPivotLookupQuery,
 } from '../../src/core/database/relationQueries';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { defineTable } from '../../src/core/database/table';
 import type { DatabaseScalar } from '../../src/core/database/types';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-const dialect = dialectFor('pgsql');
+const dialect = postgresDialect;
 
 async function withSql(work: (sql: SQL) => Promise<void>): Promise<void> {
 	await withIsolatedPostgres(async (database) => {

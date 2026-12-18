@@ -10,8 +10,8 @@ test('UUID columns preserve the native PostgreSQL type', () => {
 	table.uuid('external_id').nullable().unique();
 	expect(id.kind).toBe('uuid');
 	expect(id.autoIncrement).toBe(false);
-	expect(compileBlueprint('pgsql', table)[0]).toContain('"id" UUID PRIMARY KEY');
-	expect(compileBlueprint('pgsql', table)[0]).toContain('"external_id" UUID NULL UNIQUE');
+	expect(compileBlueprint(table)[0]).toContain('"id" UUID PRIMARY KEY');
+	expect(compileBlueprint(table)[0]).toContain('"external_id" UUID NULL UNIQUE');
 });
 
 test('UUID alterations and explicit defaults follow ordinary column conventions', () => {
@@ -19,7 +19,7 @@ test('UUID alterations and explicit defaults follow ordinary column conventions'
 
 	table.uuid('correlation_id').nullable();
 	table.uuid('owner_id').default('11111111-1111-4111-8111-111111111111');
-	expect(compileBlueprint('pgsql', table)).toEqual([
+	expect(compileBlueprint(table)).toEqual([
 		'ALTER TABLE "documents"\nADD COLUMN IF NOT EXISTS "correlation_id" UUID NULL',
 		'ALTER TABLE "documents"\nADD COLUMN IF NOT EXISTS "owner_id" UUID NOT NULL DEFAULT \'11111111-1111-4111-8111-111111111111\'',
 	]);
@@ -30,8 +30,6 @@ for (const driver of ['pgsql'] as const) {
 		const table = new Blueprint('documents', 'create');
 
 		table.uuid('id').autoIncrement = true;
-		expect(() => compileBlueprint(driver, table)).toThrow(
-			/auto-increment.*UUID|UUID.*auto-increment/,
-		);
+		expect(() => compileBlueprint(table)).toThrow(/auto-increment.*UUID|UUID.*auto-increment/);
 	});
 }

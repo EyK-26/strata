@@ -1,4 +1,3 @@
-import { runWithSqlDialect } from '../dialect';
 import { Schema, type SchemaBuilder } from '../schema/schema';
 
 import type { Migration, MigrationDatabase, MigrationDownContext } from './types';
@@ -15,7 +14,7 @@ interface MigrationDeclaration {
 	) => void | Promise<void>;
 }
 
-/** The runner owns the database and dialect; declarations describe only schema changes. */
+/** The runner owns the database; declarations describe only schema changes. */
 function defineMigration(declaration: MigrationDeclaration): Migration {
 	const { name, up, down, transactional } = declaration;
 
@@ -34,14 +33,9 @@ function defineMigration(declaration: MigrationDeclaration): Migration {
 	return Object.freeze({
 		name,
 		...(transactional === undefined ? {} : { transactional }),
-		up: async (db: MigrationDatabase) =>
-			runWithSqlDialect(db.dialect?.driver ?? 'pgsql', () =>
-				Schema.run(db, db.dialect?.driver ?? 'pgsql', (schema) => up(schema, db)),
-			),
+		up: async (db: MigrationDatabase) => Schema.run(db, (schema) => up(schema, db)),
 		down: async (db: MigrationDatabase, context?: MigrationDownContext) =>
-			runWithSqlDialect(db.dialect?.driver ?? 'pgsql', () =>
-				Schema.run(db, db.dialect?.driver ?? 'pgsql', (schema) => down(schema, db, context)),
-			),
+			Schema.run(db, (schema) => down(schema, db, context)),
 	});
 }
 

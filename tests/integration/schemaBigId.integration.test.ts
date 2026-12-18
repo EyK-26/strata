@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { dialectFor } from '@getstrata/core/database/dialect';
 import { Schema } from '@getstrata/core/database/schema';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { SQL } from 'bun';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
@@ -24,7 +24,7 @@ for (const driver of ['pgsql'] as const) {
 
 			const name = `big_id_${crypto.randomUUID().replaceAll('-', '')}`;
 
-			const quote = dialectFor(driver).quoteIdentifier;
+			const quote = postgresDialect.quoteIdentifier;
 
 			const table = quote(name);
 
@@ -33,7 +33,7 @@ for (const driver of ['pgsql'] as const) {
 			const childTable = quote(childName);
 
 			try {
-				await Schema.run(db, driver, (schema) => {
+				await Schema.run(db, (schema) => {
 					schema.create(name, (columns) => {
 						columns.bigId('order_id');
 						columns.string('label');

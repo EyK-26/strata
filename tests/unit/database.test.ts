@@ -14,7 +14,7 @@ import {
 	quoteIdentifier,
 } from '@getstrata/core/database/query';
 import { hasMany, indexHasManyRelation } from '@getstrata/core/database/relationships';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 type Project = {
@@ -40,13 +40,11 @@ const projectHasManyTasks = hasMany<Project, Task, 'id', 'project_id'>({
 
 describe('database query helpers', () => {
 	test('rejects invalid SQL identifiers', () => {
-		expect(() => quoteIdentifier(dialectFor('pgsql'), 'bad-name')).toThrow(
-			'Invalid SQL identifier',
-		);
+		expect(() => quoteIdentifier(postgresDialect, 'bad-name')).toThrow('Invalid SQL identifier');
 	});
 
 	test('builds where clauses with equality, ranges, and IN filters', () => {
-		const { clause, params } = buildWhereClause<Task>(dialectFor('pgsql'), 'task', {
+		const { clause, params } = buildWhereClause<Task>(postgresDialect, 'task', {
 			status: 'todo',
 			priority: { gte: 1, lte: 5 },
 			project_id: [1, 2],
@@ -59,7 +57,7 @@ describe('database query helpers', () => {
 	});
 
 	test('builds where clauses with null checks and operator filters', () => {
-		const { clause, params } = buildWhereClause<Task>(dialectFor('pgsql'), 'task', {
+		const { clause, params } = buildWhereClause<Task>(postgresDialect, 'task', {
 			status: null,
 			priority: { gt: 0, lt: 10, gte: 1, lte: 5, in: [1, 2] },
 		});
@@ -72,7 +70,7 @@ describe('database query helpers', () => {
 	});
 
 	test('buildInClause returns false guard for empty arrays', () => {
-		const { clause } = buildWhereClause<Task>(dialectFor('pgsql'), 'task', {
+		const { clause } = buildWhereClause<Task>(postgresDialect, 'task', {
 			project_id: { in: [] },
 		});
 
@@ -80,20 +78,20 @@ describe('database query helpers', () => {
 	});
 
 	test('builds operator clauses for equality and nullability', () => {
-		const { clause: nullClause } = buildWhereClause<Task>(dialectFor('pgsql'), 'task', {
+		const { clause: nullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
 			priority: { isNull: true },
 		});
 
-		const { clause: notNullClause } = buildWhereClause<Task>(dialectFor('pgsql'), 'task', {
+		const { clause: notNullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
 			priority: { isNull: false },
 		});
 
-		const { clause: eqNullClause } = buildWhereClause<Task>(dialectFor('pgsql'), 'task', {
+		const { clause: eqNullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
 			priority: { eq: null },
 		});
 
 		const { clause: eqValueClause, params: eqValueParams } = buildWhereClause<Task>(
-			dialectFor('pgsql'),
+			postgresDialect,
 			'task',
 			{
 				priority: { eq: 3 },
@@ -114,10 +112,10 @@ describe('database query helpers', () => {
 			columns: ['id', 'name'],
 		});
 
-		expect(() => buildSelectQuery(dialectFor('pgsql'), userTable, { limit: 0 })).toThrow(
+		expect(() => buildSelectQuery(postgresDialect, userTable, { limit: 0 })).toThrow(
 			'Query limit must be a positive integer.',
 		);
-		expect(() => buildSelectQuery(dialectFor('pgsql'), userTable, { offset: -1 })).toThrow(
+		expect(() => buildSelectQuery(postgresDialect, userTable, { offset: -1 })).toThrow(
 			'Query offset must be a non-negative integer.',
 		);
 	});
@@ -130,51 +128,45 @@ describe('database query helpers', () => {
 			softDeletes: { column: 'deleted_at' },
 		});
 
-		expect(buildInsertQuery(dialectFor('pgsql'), userTable, { id: 1, name: 'Ada' }).text).toContain(
+		expect(buildInsertQuery(postgresDialect, userTable, { id: 1, name: 'Ada' }).text).toContain(
 			'INSERT INTO',
 		);
 		expect(
-			buildInsertQuery(dialectFor('pgsql'), userTable, {
+			buildInsertQuery(postgresDialect, userTable, {
 				id: 1,
 				name: undefined as unknown as string,
 			}).text,
 		).toContain('INSERT INTO');
-		expect(() => buildInsertQuery(dialectFor('pgsql'), userTable, {})).toThrow(
+		expect(() => buildInsertQuery(postgresDialect, userTable, {})).toThrow(
 			'Cannot insert into user_account',
 		);
-		expect(buildUpdateQuery(dialectFor('pgsql'), userTable, 1, { name: 'Grace' }).text).toContain(
+		expect(buildUpdateQuery(postgresDialect, userTable, 1, { name: 'Grace' }).text).toContain(
 			'UPDATE',
 		);
-		expect(() => buildUpdateQuery(dialectFor('pgsql'), userTable, 1, {})).toThrow(
+		expect(() => buildUpdateQuery(postgresDialect, userTable, 1, {})).toThrow(
 			'Cannot update user_account',
 		);
-		expect(buildDeleteByIdQuery(dialectFor('pgsql'), userTable, 1).text).toContain('DELETE FROM');
+		expect(buildDeleteByIdQuery(postgresDialect, userTable, 1).text).toContain('DELETE FROM');
 		expect(
-			buildCountQuery(dialectFor('pgsql'), userTable, { name: 'Ada' }, { onlyTrashed: true }).text,
+			buildCountQuery(postgresDialect, userTable, { name: 'Ada' }, { onlyTrashed: true }).text,
 		).toContain('COUNT(*)');
 		expect(
-			buildProjectionQuery(dialectFor('pgsql'), userTable, 'COUNT(*)', 'total', {
+			buildProjectionQuery(postgresDialect, userTable, 'COUNT(*)', 'total', {
 				where: { name: 'Ada' },
 			}).text,
 		).toContain('AS "total"');
 		expect(() =>
-			buildProjectionQuery(dialectFor('pgsql'), userTable, 'AVG(name); DROP TABLE users;', 'total'),
+			buildProjectionQuery(postgresDialect, userTable, 'AVG(name); DROP TABLE users;', 'total'),
 		).toThrow('Unsafe projection expression');
-		expect(buildGroupedCountQuery(dialectFor('pgsql'), userTable, 'name').text).toContain(
-			'GROUP BY',
-		);
+		expect(buildGroupedCountQuery(postgresDialect, userTable, 'name').text).toContain('GROUP BY');
 		expect(
-			buildSoftDeleteByIdQuery(
-				dialectFor('pgsql'),
-				userTable,
-				1,
-				new Date('2026-01-01T00:00:00.000Z'),
-			).text,
+			buildSoftDeleteByIdQuery(postgresDialect, userTable, 1, new Date('2026-01-01T00:00:00.000Z'))
+				.text,
 		).toContain('"deleted_at" = $1');
-		expect(buildRestoreByIdQuery(dialectFor('pgsql'), userTable, 1).text).toContain('IS NOT NULL');
+		expect(buildRestoreByIdQuery(postgresDialect, userTable, 1).text).toContain('IS NOT NULL');
 		expect(() =>
 			buildRestoreByIdQuery(
-				dialectFor('pgsql'),
+				postgresDialect,
 				defineTable<{ id: number; name: string }, 'id'>({
 					name: 'plain',
 					primaryKey: 'id',
@@ -185,7 +177,7 @@ describe('database query helpers', () => {
 		).toThrow('does not support soft deletes');
 		expect(() =>
 			buildSoftDeleteByIdQuery(
-				dialectFor('pgsql'),
+				postgresDialect,
 				defineTable<{ id: number; name: string }, 'id'>({
 					name: 'plain',
 					primaryKey: 'id',
@@ -205,7 +197,7 @@ describe('database query helpers', () => {
 			defaultOrderBy: { column: 'id', direction: 'DESC' },
 		});
 
-		const { text, params } = buildSelectQuery(dialectFor('pgsql'), userTable, {
+		const { text, params } = buildSelectQuery(postgresDialect, userTable, {
 			where: { id: { gte: 10 } },
 			limit: 5,
 		});
@@ -224,7 +216,7 @@ describe('database query helpers', () => {
 			softDeletes: true,
 		});
 
-		const { text } = buildSelectQuery(dialectFor('pgsql'), userTable, {});
+		const { text } = buildSelectQuery(postgresDialect, userTable, {});
 
 		expect(text).toContain('"user_account"."deleted_at" IS NULL');
 	});
@@ -236,7 +228,7 @@ describe('database query helpers', () => {
 			columns: ['id', 'name'],
 		});
 
-		const { text } = buildSelectQuery(dialectFor('pgsql'), userTable, {
+		const { text } = buildSelectQuery(postgresDialect, userTable, {
 			limit: 15,
 			offset: 30,
 		});
@@ -292,20 +284,20 @@ describe('database relationship helpers', () => {
 			columns: ['id', 'project_id', 'title', 'status', 'priority'],
 		});
 
-		const explicit = buildSelectQuery(dialectFor('pgsql'), table, {
+		const explicit = buildSelectQuery(postgresDialect, table, {
 			orderBy: { column: 'priority', direction: 'desc' },
 		});
 
 		expect(explicit.text).toContain('"tasks"."priority" DESC');
 
-		const shorthand = buildSelectQuery(dialectFor('pgsql'), table, {
+		const shorthand = buildSelectQuery(postgresDialect, table, {
 			orderBy: { priority: 'desc', title: 'asc' },
 		});
 
 		expect(shorthand.text).toContain('"tasks"."priority" DESC');
 		expect(shorthand.text).toContain('"tasks"."title" ASC');
 
-		const arrayForm = buildSelectQuery(dialectFor('pgsql'), table, {
+		const arrayForm = buildSelectQuery(postgresDialect, table, {
 			orderBy: [
 				{ column: 'priority', direction: 'desc' },
 				{ column: 'title', direction: 'asc' },

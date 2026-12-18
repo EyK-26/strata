@@ -70,14 +70,14 @@ Generate a new encryption key under a new ID, retain all keys needed for existin
 
 ## Explicit maintenance tooling
 
-The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, driver, { rls? })`, `fieldEncryptionRotationRepository` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already contain all of it: migration `0014_encryption_rotation` and the `encryption:rotate` command in `src/cli/encryptionRotation.ts`. For another table, follow the same steps.
+The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })`, `fieldEncryptionRotationRepository` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already contain all of it: migration `0014_encryption_rotation` and the `encryption:rotate` command in `src/cli/encryptionRotation.ts`. For another table, follow the same steps.
 
 1. Add the checkpoint table in a migration:
 
    ```ts
    import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
 
-   export default createFieldEncryptionRotationMigration('0015_encryption_rotation', 'pgsql');
+   export default createFieldEncryptionRotationMigration('0015_encryption_rotation');
    ```
 
    Pass `{ rls: true }` only to run batches inside one tenant's scope; the generated command

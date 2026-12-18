@@ -59,7 +59,7 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 		'hasActiveDatabaseConnection',
 		'runWithDatabaseConnection',
 	],
-	'database/dialect': ['currentSqlDialect', 'runWithSqlDialect'],
+	'database/dialect': ['currentSqlDialect'],
 	'http/loginThrottleMiddleware': [
 		'createLoginAdmission',
 		'resolveLoginEmail',

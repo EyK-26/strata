@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0008_create_failed_jobs',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.create('failed_job', (table) => {
 				table.id();
 				table.string('job_name');
@@ -17,7 +17,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.drop('failed_job');
 		});
 	},

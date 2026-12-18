@@ -5,11 +5,11 @@ import { type AuditExportSql, createAuditExporter } from '../../src/core/audit/e
 import { writeAuditEvent } from '../../src/core/audit/writeAuditEvent';
 import { runWithAuthUser } from '../../src/core/auth/authContext';
 import type { DatabaseSession, SqlStatement } from '../../src/core/database/session';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 
 function rejectingSession(onExecute: (statement: SqlStatement) => never): DatabaseSession {
 	return {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: {
 			driver: 'pgsql',
 			transactions: true,

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { buildSelectQuery, buildWhereClause } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 type Invoice = { id: number; status: string; total: number };
@@ -13,7 +13,7 @@ const invoices = defineTable<Invoice, 'id'>({
 });
 
 test('undefined where filters are rejected instead of broadening the query', () => {
-	const dialect = dialectFor('pgsql');
+	const dialect = postgresDialect;
 
 	expect(() =>
 		buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined, total: 5 }),
@@ -24,7 +24,7 @@ test('undefined where filters are rejected instead of broadening the query', () 
 });
 
 test('PostgreSQL text column selections use the dialect text cast', () => {
-	const query = buildSelectQuery(dialectFor('pgsql'), invoices, {
+	const query = buildSelectQuery(postgresDialect, invoices, {
 		select: [
 			{ kind: 'column', table: 'invoices', column: 'id' },
 			{ kind: 'textColumn', table: 'invoices', column: 'total', as: 'total_text' },

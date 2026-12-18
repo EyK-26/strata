@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import {
 	freshDatabase,
 	migrateDatabase,
@@ -14,20 +13,16 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-type Driver = 'pgsql';
+async function fixture(run: (db: MigrationDatabase) => Promise<void>) {
+	return withIsolatedPostgres(async (database) => {
+		const db = new SQL(postgresUrlOptions(database.url));
 
-async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<void>) {
-	return runWithSqlDialect(driver, () =>
-		withIsolatedPostgres(async (database) => {
-			const db = new SQL(postgresUrlOptions(database.url));
-
-			try {
-				await run(db);
-			} finally {
-				await db.close();
-			}
-		}, 'b2_fresh_outbox'),
-	);
+		try {
+			await run(db);
+		} finally {
+			await db.close();
+		}
+	}, 'b2_fresh_outbox');
 }
 
 for (const driver of ['pgsql'] as const) {
@@ -36,7 +31,7 @@ for (const driver of ['pgsql'] as const) {
 	test.skipIf(!enabled)(
 		`${driver}: each unfinished outbox state protects rollback/legacy reset; explicit fresh discards it`,
 		async () => {
-			await fixture(driver, async (db) => {
+			await fixture(async (db) => {
 				const outbox = createOutboxMigration('outbox', driver);
 
 				await migrateDatabase(db, [outbox]);
@@ -85,7 +80,7 @@ for (const driver of ['pgsql'] as const) {
 	test.skipIf(!enabled)(
 		`${driver}: a refused fresh reset undoes none of its downs, so schema and history stay whole`,
 		async () => {
-			await fixture(driver, async (db) => {
+			await fixture(async (db) => {
 				let refused = true;
 
 				const migrations: Migration[] = [
@@ -102,14 +97,14 @@ for (const driver of ['pgsql'] as const) {
 					{
 						name: 'later',
 						async up(connection) {
-							await Schema.run(connection, driver, (schema) => {
+							await Schema.run(connection, (schema) => {
 								schema.create('later_fixture', (table) => {
 									table.id();
 								});
 							});
 						},
 						async down(connection) {
-							await Schema.run(connection, driver, (schema) => {
+							await Schema.run(connection, (schema) => {
 								schema.drop('later_fixture');
 							});
 						},
@@ -141,7 +136,7 @@ for (const driver of ['pgsql'] as const) {
 	test.skipIf(!enabled)(
 		`${driver}: missing definitions retain physical schema, data and history before reset or rollback`,
 		async () => {
-			await fixture(driver, async (db) => {
+			await fixture(async (db) => {
 				const definitions: Migration[] = [
 					{
 						name: 'known',
@@ -153,7 +148,7 @@ for (const driver of ['pgsql'] as const) {
 					{
 						name: 'missing',
 						async up(connection) {
-							await Schema.run(connection, driver, (schema) => {
+							await Schema.run(connection, (schema) => {
 								schema.create('preserved_fixture', (table) => {
 									table.integer('id');
 								});

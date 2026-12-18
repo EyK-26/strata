@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isProductionEnv } from '../../runtime/appEnv.ts';
-import { dialectFor } from '../sqlDialects.ts';
+import { postgresDialect } from '../sqlDialects.ts';
 
 import { executeMigration, executeMigrationBatch, withMigrationTransaction } from './execution.ts';
 import type { Migration, MigrationDatabase, MigrationStatus } from './types.ts';
@@ -71,7 +71,7 @@ function requireMigrationDefinitions(
 }
 
 function migrationsRunOnColumn(): string {
-	return `TIMESTAMPTZ NOT NULL DEFAULT ${dialectFor('pgsql').nowExpression()}`;
+	return `TIMESTAMPTZ NOT NULL DEFAULT ${postgresDialect.nowExpression()}`;
 }
 
 async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
@@ -89,7 +89,7 @@ async function recordAppliedMigration(
 	name: string,
 	batch: number,
 ): Promise<boolean> {
-	const dialect = dialectFor('pgsql');
+	const dialect = postgresDialect;
 
 	const inserted = await db.unsafe<{ name: string }>(
 		`INSERT INTO ${MIGRATIONS_TABLE} (name, batch) VALUES (${dialect.placeholder(1)}, ${dialect.placeholder(2)})${dialect.upsertSuffix(['name'], [])}${dialect.returningClause('name')}`,

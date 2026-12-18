@@ -8,10 +8,10 @@ import {
 	buildHasManyThroughQuery,
 	buildPivotLookupQuery,
 } from '../../src/core/database/relationQueries';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { defineTable } from '../../src/core/database/table';
 
-const dialect = dialectFor('pgsql');
+const dialect = postgresDialect;
 
 describe('PostgreSQL membership parameters', () => {
 	test('retains small scalar lists, empty-list identities and parameter positions', () => {

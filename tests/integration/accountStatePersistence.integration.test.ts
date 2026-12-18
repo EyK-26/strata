@@ -4,7 +4,7 @@ import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMi
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
-import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
+import type { PostgresDriver } from '@getstrata/core/database/sqlDialects';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -13,10 +13,10 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 
 async function qualify(
 	db: MigrationDatabase,
-	driver: DatabaseDriver,
+	driver: PostgresDriver,
 	owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>,
 ) {
-	await Schema.run(db, driver, (schema) => {
+	await Schema.run(db, (schema) => {
 		schema.create('users', (table) => {
 			table.integer('id').primary();
 			table.text('name');
@@ -111,7 +111,7 @@ async function qualify(
 		database.transaction((child) => revokeUserSessions(child, 1, { incrementAuthVersion: true })),
 	);
 	expect((await read())[0]?.auth_version).toBe(4);
-	await Schema.run(db, driver, (schema) => {
+	await Schema.run(db, (schema) => {
 		schema.create('sessions', (table) => {
 			table.integer('id').primary();
 			table.integer('auth_version').default(0);

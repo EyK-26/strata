@@ -20,7 +20,7 @@ import type {
 	RawTransaction,
 	Terminal,
 } from '../../src/core/database/driverPorts';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
@@ -109,7 +109,7 @@ function syntheticRepositoryPool(connection: SqlFixture, driver: Driver): RawPoo
 	};
 
 	return {
-		dialect: dialectFor(driver),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
 			driver,
 			transactions: true,

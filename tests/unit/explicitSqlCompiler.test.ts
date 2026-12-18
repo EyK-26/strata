@@ -12,7 +12,7 @@ import {
 	buildHasManyThroughQuery,
 	buildPivotLookupQuery,
 } from '@getstrata/core/database/relationQueries';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import type { QueryOptions } from '@getstrata/core/database/types';
 
@@ -35,7 +35,7 @@ test('explicit PostgreSQL descriptor determines exact SQL without ambient contex
 		limit: 2,
 	};
 
-	const dialect = dialectFor('pgsql');
+	const dialect = postgresDialect;
 
 	assert.deepEqual(
 		buildSelectQuery(dialect, widgets, options),
@@ -56,7 +56,7 @@ test('explicit PostgreSQL descriptor determines exact SQL without ambient contex
 });
 
 test('limited, through and pivot queries preserve nested parameters', () => {
-	const pg = dialectFor('pgsql');
+	const pg = postgresDialect;
 
 	const options: QueryOptions<Widget> = {
 		select: [

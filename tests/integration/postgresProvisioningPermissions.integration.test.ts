@@ -2,7 +2,6 @@ import { expect } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
@@ -97,29 +96,27 @@ postgresAdminTest(
 			expect(await capturePostgresFailure(() => f.owner.unsafe(`CREATE ROLE ${forbidden}`))).toBe(
 				'42501',
 			);
-			const applied = await runWithSqlDialect('pgsql', () =>
-				migrateDatabase(
-					f.owner,
-					[
-						{
-							name: 'owned_schema',
-							async up(db) {
-								await Schema.run(db, 'pgsql', (s) => {
-									s.create('owned_items', (t) => {
-										t.id();
-										t.string('value');
-									});
+			const applied = await migrateDatabase(
+				f.owner,
+				[
+					{
+						name: 'owned_schema',
+						async up(db) {
+							await Schema.run(db, (s) => {
+								s.create('owned_items', (t) => {
+									t.id();
+									t.string('value');
 								});
-							},
-							async down(db) {
-								await Schema.run(db, 'pgsql', (s) => {
-									s.drop('owned_items');
-								});
-							},
+							});
 						},
-					],
-					{ advisoryLock: true },
-				),
+						async down(db) {
+							await Schema.run(db, (s) => {
+								s.drop('owned_items');
+							});
+						},
+					},
+				],
+				{ advisoryLock: true },
 			);
 
 			expect(applied).toBe(1);
@@ -172,23 +169,21 @@ postgresAdminTest(
 					role: f.runtimeRole,
 					password: f.password,
 				});
-				await runWithSqlDialect('pgsql', () =>
-					migrateDatabase(f.owner, [
-						{
-							name: 'runtime_tables',
-							async up(db) {
-								await db.unsafe(
-									"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,tenant_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(tenant_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
-								);
-								await db.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
-							},
-							async down(db) {
-								await db.unsafe('DROP TABLE failed_job; DROP TABLE scoped_entries');
-							},
+				await migrateDatabase(f.owner, [
+					{
+						name: 'runtime_tables',
+						async up(db) {
+							await db.unsafe(
+								"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,tenant_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(tenant_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
+							);
+							await db.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
 						},
-						createOutboxMigration('outbox', 'pgsql', { rls: true }),
-					]),
-				);
+						async down(db) {
+							await db.unsafe('DROP TABLE failed_job; DROP TABLE scoped_entries');
+						},
+					},
+					createOutboxMigration('outbox', 'pgsql', { rls: true }),
+				]);
 				await grantPostgresAppRolePrivileges(f.owner, {
 					database: f.databases[0],
 					role: f.runtimeRole,

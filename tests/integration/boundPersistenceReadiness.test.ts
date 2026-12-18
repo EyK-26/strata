@@ -5,7 +5,7 @@ import { resourceService } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { CheckoutOptions, RawPool, SqlStatement } from '@getstrata/core/database/driverPorts';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { POSTGRES_SERVER_VERSION_SQL } from '@getstrata/core/tenant/enableTenantRls';
 
@@ -31,7 +31,7 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 	assert.ok(resource);
 	// Explicit synthetic native rejection; startup graph and journal ownership remain real.
 	const pool: RawPool = {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
 			driver: 'pgsql',
 			transactions: true,
@@ -121,7 +121,7 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 	assert.ok(resource);
 	// Synthetic server version: no PostgreSQL 18 or 20 server runs in the test environment.
 	const pool: RawPool = {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
 			driver: 'pgsql',
 			transactions: true,

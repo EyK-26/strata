@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0023_user_security_fields',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table.timestamp('email_verified_at').nullable().defaultRaw('NOW()');
 				table.string('mfa_secret').nullable();
@@ -23,7 +23,7 @@ const migration: Migration = {
 		);
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table.dropColumn('email_verified_at');
 				table.dropColumn('mfa_secret');

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
@@ -10,36 +9,34 @@ import fixtureMigration from '../../src/db/migrations/0038_add_failed_job_identi
 import migration from '../fixtures/migrations/failedJobIdentity';
 
 async function upgrade(db: MigrationDatabase) {
-	return runWithSqlDialect('pgsql', async () => {
-		await Schema.run(db, 'pgsql', (schema) => {
-			schema.create('failed_job', (table) => {
-				table.integer('id').primary();
-				table.text('payload');
-			});
+	await Schema.run(db, (schema) => {
+		schema.create('failed_job', (table) => {
+			table.integer('id').primary();
+			table.text('payload');
 		});
-		await db.unsafe("INSERT INTO failed_job (id,payload) VALUES (1,'old payload')");
-		await migration.up(db);
-		expect(await db.unsafe('SELECT id,payload,job_id FROM failed_job WHERE id=1')).toEqual([
-			{ id: 1, payload: 'old payload', job_id: null },
-		]);
-		// An old writer still omits the new nullable column while a new writer stores it.
-		await db.unsafe("INSERT INTO failed_job (id,payload) VALUES (2,'old writer')");
-		await db.unsafe("UPDATE failed_job SET job_id='stored-identity' WHERE id=1");
-		expect(await db.unsafe('SELECT job_id FROM failed_job ORDER BY id')).toEqual([
-			{ job_id: 'stored-identity' },
-			{ job_id: null },
-		]);
-		await migration.down(db);
-		// Verify removal through returned row shape, without a lazy driver query assertion.
-		expect(await db.unsafe('SELECT * FROM failed_job ORDER BY id')).toEqual([
-			{ id: 1, payload: 'old payload' },
-			{ id: 2, payload: 'old writer' },
-		]);
-		expect(await db.unsafe('SELECT id,payload FROM failed_job ORDER BY id')).toEqual([
-			{ id: 1, payload: 'old payload' },
-			{ id: 2, payload: 'old writer' },
-		]);
 	});
+	await db.unsafe("INSERT INTO failed_job (id,payload) VALUES (1,'old payload')");
+	await migration.up(db);
+	expect(await db.unsafe('SELECT id,payload,job_id FROM failed_job WHERE id=1')).toEqual([
+		{ id: 1, payload: 'old payload', job_id: null },
+	]);
+	// An old writer still omits the new nullable column while a new writer stores it.
+	await db.unsafe("INSERT INTO failed_job (id,payload) VALUES (2,'old writer')");
+	await db.unsafe("UPDATE failed_job SET job_id='stored-identity' WHERE id=1");
+	expect(await db.unsafe('SELECT job_id FROM failed_job ORDER BY id')).toEqual([
+		{ job_id: 'stored-identity' },
+		{ job_id: null },
+	]);
+	await migration.down(db);
+	// Verify removal through returned row shape, without a lazy driver query assertion.
+	expect(await db.unsafe('SELECT * FROM failed_job ORDER BY id')).toEqual([
+		{ id: 1, payload: 'old payload' },
+		{ id: 2, payload: 'old writer' },
+	]);
+	expect(await db.unsafe('SELECT id,payload FROM failed_job ORDER BY id')).toEqual([
+		{ id: 1, payload: 'old payload' },
+		{ id: 2, payload: 'old writer' },
+	]);
 }
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(

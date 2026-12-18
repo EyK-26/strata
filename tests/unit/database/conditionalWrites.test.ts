@@ -8,8 +8,9 @@ import {
 	defineRepository,
 	type TransactionalRepositoryListener,
 } from '@getstrata/core/database/definitions';
-import { currentSqlDialect, dialectFor, runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { buildConditionalWriteQuery } from '@getstrata/core/database/query';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withRepositories } from '../../helpers/boundRepositoryHarness';
@@ -20,20 +21,18 @@ const table = defineTable<
 >({ name: 'stock', primaryKey: 'id', columns: ['id', 'owner', 'stock', 'deleted_at'] });
 
 test('conditional mutation binding and RETURNING on PostgreSQL', () => {
-	runWithSqlDialect('pgsql', () => {
-		const built = buildConditionalWriteQuery(
-			currentSqlDialect(),
-			table,
-			'update',
-			{ stock: 9 },
-			{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
-		);
+	const built = buildConditionalWriteQuery(
+		currentSqlDialect(),
+		table,
+		'update',
+		{ stock: 9 },
+		{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
+	);
 
-		expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
-		expect(built.text).not.toContain('DROP TABLE');
-		expect(built.text).toContain('RETURNING');
-		expect(built.text).toContain('"stock"."owner" = $3');
-	});
+	expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
+	expect(built.text).not.toContain('DROP TABLE');
+	expect(built.text).toContain('RETURNING');
+	expect(built.text).toContain('"stock"."owner" = $3');
 });
 test('empty predicates and unsupported selection options are rejected before mutation', async () => {
 	let writes = 0;
@@ -73,7 +72,7 @@ test('empty predicates and unsupported selection options are rejected before mut
 
 			expect(writes).toBe(0);
 			expect(() =>
-				buildConditionalWriteQuery(dialectFor('pgsql'), table, 'update', {}, { where: { id: 1 } }),
+				buildConditionalWriteQuery(postgresDialect, table, 'update', {}, { where: { id: 1 } }),
 			).toThrow('value');
 			for (const [changes, message] of [
 				[JSON.parse('{"id":2}'), 'non-primary'],
@@ -83,7 +82,7 @@ test('empty predicates and unsupported selection options are rejected before mut
 				],
 			] as const) {
 				expect(() =>
-					buildConditionalWriteQuery(dialectFor('pgsql'), table, 'update', changes, {
+					buildConditionalWriteQuery(postgresDialect, table, 'update', changes, {
 						where: { id: 1 },
 					}),
 				).toThrow(message);
@@ -91,7 +90,7 @@ test('empty predicates and unsupported selection options are rejected before mut
 
 			expect(() =>
 				buildConditionalWriteQuery(
-					dialectFor('pgsql'),
+					postgresDialect,
 					table,
 					'update',
 					{ stock: 2 },

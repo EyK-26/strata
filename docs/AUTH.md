@@ -258,15 +258,10 @@ Generated user-backed apps include `0006_account_state.ts`, model/directory fiel
 
 ```ts
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
-import { resolveDatabaseDriver } from '@getstrata/core/database/schema';
 
-export default createAccountStateMigration(
-	'0006_account_state',
-	resolveDatabaseDriver({ connection: 'pgsql' }),
-	{
-		sessions: true, // only when this app has the standard database-cookie sessions table
-	},
-);
+export default createAccountStateMigration('0006_account_state', {
+	sessions: true, // only when this app has the standard database-cookie sessions table
+});
 ```
 
 The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Existing rows retain their other values and tenant policies. Without the option, a users-only/token/JWT schema needs no sessions table. Ordinary rollback refuses to remove security state; explicit destructive development `migrate:fresh` remains supported. Administrative downgrade requires preserving account state and resetting credentials, rather than dropping columns through routine rollback. Authentication performs no implicit DDL.

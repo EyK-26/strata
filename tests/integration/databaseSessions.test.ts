@@ -20,7 +20,7 @@ import type {
 } from '@getstrata/core/database/driverPorts';
 import { PersistenceError } from '@getstrata/core/database/errors';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { TransactionRuntime } from '@getstrata/core/database/transactionSession';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -468,7 +468,7 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 	};
 
 	const pool: RawPool = {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
 			driver: 'pgsql',
 			transactions: true,

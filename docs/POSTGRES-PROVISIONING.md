@@ -29,7 +29,6 @@ An administrator or the provider may create the database and roles separately. G
 ```typescript
 import { join } from 'node:path';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { loadMigrationsFromDirectory, migrateDatabase } from '@getstrata/core/database/migrations';
 import {
 	grantPostgresAppRolePrivileges,
@@ -46,9 +45,7 @@ if (postgresDatabaseNameFromUrl(ownerUrl) !== postgresDatabaseNameFromUrl(runtim
 const owner = new SQL({ url: ownerUrl, max: 1 });
 try {
 	const migrations = await loadMigrationsFromDirectory(join(import.meta.dir, 'migrations'));
-	await runWithSqlDialect('pgsql', () =>
-		migrateDatabase(owner, migrations, { advisoryLock: true }),
-	);
+	await migrateDatabase(owner, migrations, { advisoryLock: true });
 	await grantPostgresAppRolePrivileges(owner, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
 		role: decodeURIComponent(new URL(runtimeUrl).username),

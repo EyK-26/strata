@@ -78,7 +78,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 		expect(role.rolsuper).toBe(false);
 		expect(role.rolbypassrls).toBe(false);
-		await Schema.run(admin, 'pgsql', (schema) => {
+		await Schema.run(admin, (schema) => {
 			schema.create('tenant', (columns) => {
 				columns.integer('id').primary();
 				columns.text('slug');

@@ -4,7 +4,7 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { repositoryPlan } from '../../../src/core/database/modelQuery';
@@ -58,7 +58,7 @@ describe('typed row locks', () => {
 			expect(
 				buildSelectQuery(dialect, table, { lock: { mode: 'share', wait: 'nowait' } }).text,
 			).toEndWith(' FOR SHARE NOWAIT');
-		})(dialectFor('pgsql')));
+		})(postgresDialect));
 	test('PostgreSQL lock targets may name joined tables', () =>
 		((dialect) => {
 			const joins = [
@@ -83,7 +83,7 @@ describe('typed row locks', () => {
 			expect(() =>
 				buildSelectQuery(dialect, table, { joins, lock: { mode: 'update', of: ['other'] } }),
 			).toThrow('targets');
-		})(dialectFor('pgsql')));
+		})(postgresDialect));
 	test('invalid targets, modes, waits and grouped locks fail', () =>
 		((dialect) => {
 			for (const of of [[], ['missing'], ['stock;DROP TABLE stock']]) {
@@ -103,7 +103,7 @@ describe('typed row locks', () => {
 			expect(() =>
 				buildSelectQuery(dialect, table, { groupBy: 'id', lock: { mode: 'update' } }),
 			).toThrow('aggregate');
-		})(dialectFor('pgsql')));
+		})(postgresDialect));
 	test('models preserve concrete query results and snapshot lock options', async () =>
 		withIsolatedBoundDatabase('b1_rowlocks', { definition }, async (database) => {
 			await database.execute({

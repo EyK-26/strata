@@ -39,7 +39,7 @@ function renderFileMigration(
 		: '';
 
 	const dropColumn = columnCleanup
-		? `\n    await Schema.run(db, "pgsql", schema => {
+		? `\n    await Schema.run(db, schema => {
       schema.table(${JSON.stringify(columnCleanup.table)}, table => {
         table.dropColumn(${JSON.stringify(columnCleanup.column)});
       });

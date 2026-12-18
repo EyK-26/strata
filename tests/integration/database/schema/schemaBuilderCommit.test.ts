@@ -45,13 +45,12 @@ test('a bound schema builder commits its queued statements to its own database',
 	}, 'schema_commit');
 });
 
-test('an untyped caller selecting an unknown driver is refused when compiling', () => {
-	const builder = Schema.builder('oracle' as never);
+test('an untyped caller selecting an unknown driver is refused before anything compiles', () => {
+	for (const driver of ['oracle', 'sqlite', null]) {
+		expect(() => Schema.builder(driver as never)).toThrow(
+			'Strata supports PostgreSQL ("pgsql") only.',
+		);
+	}
 
-	expect(() =>
-		builder.create('notes', (table) => {
-			table.id();
-		}),
-	).toThrow('Unsupported database driver: oracle');
-	expect(builder.toSql()).toEqual([]);
+	expect(() => Schema.builder('oracle' as never)).toThrow('Unsupported database driver "oracle"');
 });

@@ -22,7 +22,6 @@ describe('@getstrata/core/database barrel', () => {
 			'defineFactory',
 			'Schema',
 			'createDatabaseConnection',
-			'runWithSqlDialect',
 			'currentSqlDialect',
 			'defineTable',
 			'mapDatabaseError',

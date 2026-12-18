@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
-import { runWithSqlDialect } from '../../src/core/database/dialect';
 import {
 	loadMigrationsFromDirectory,
 	migrateDatabase,
@@ -47,7 +46,7 @@ function migrationDatabase(sql: SQL): MigrationDatabase {
 }
 
 async function migrate(sql: SQL, migrations: readonly Migration[]) {
-	await runWithSqlDialect('pgsql', () => migrateDatabase(migrationDatabase(sql), [...migrations]));
+	await migrateDatabase(migrationDatabase(sql), [...migrations]);
 }
 
 type TableRow = { relname: string; forced: boolean; tenantOwned: boolean };

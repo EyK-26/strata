@@ -12,7 +12,7 @@ import type { ServiceToken } from '../contracts/token';
 
 import type { DatabaseConnectionOptions, SqlStatement } from './driverPorts';
 import type { DatabaseSession } from './session';
-import { dialectFor, type SqlDialect } from './sqlDialects';
+import { assertPostgresDriver, type SqlDialect } from './sqlDialects';
 
 interface ReadOnlyObservationExecutor {
 	readonly dialect: SqlDialect;
@@ -40,7 +40,7 @@ function createOwnedReadOnlyObservation(
 	}
 
 	// Rejects a driver this release cannot run before any observation starts.
-	dialectFor(copyApplicationConfig(options).driver);
+	assertPostgresDriver(copyApplicationConfig(options).driver);
 
 	const { session } = observationOptions;
 

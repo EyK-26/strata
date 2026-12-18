@@ -603,7 +603,7 @@ if (import.meta.main) {
 function renderAccountStateMigration(plan: StarterFeaturePlan): string {
 	return `import { createAccountStateMigration } from "@getstrata/core/auth/accountStateMigration";
 
-export default createAccountStateMigration("0006_account_state", "pgsql", { sessions: ${plan.decisions.cookie} });
+export default createAccountStateMigration("0006_account_state", { sessions: ${plan.decisions.cookie} });
 `;
 }
 

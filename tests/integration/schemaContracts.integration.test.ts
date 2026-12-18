@@ -29,7 +29,7 @@ databaseTest(
 
 			target.pathname = `/${name}`;
 			db = new SQL(postgresUrlOptions(target.href));
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create('orders', (table) => {
 					table.integer('tenant_id');
 					table.integer('id');
@@ -78,7 +78,7 @@ databaseTest(
 				async () => await insert('invalid', 0, 0, 'valid', 'other'),
 				/positive_identity/,
 			);
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('payments', (table) => {
 					table.timestamp('paid_at').nullable();
 					table.text('intent').nullable().unique();
@@ -100,12 +100,11 @@ databaseTest(
 );
 
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-async function createBindings(db: MigrationDatabase, driver: DatabaseDriver) {
-	await Schema.run(db, driver, (schema) => {
+async function createBindings(db: MigrationDatabase) {
+	await Schema.run(db, (schema) => {
 		schema.create('parent', (table) => {
 			table.integer('tenant_id');
 			table.integer('id');
@@ -128,7 +127,7 @@ test('PostgreSQL enforces generated composite bindings, uniqueness, checks and i
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
-			await createBindings(db, 'pgsql');
+			await createBindings(db);
 			await db.unsafe('INSERT INTO parent VALUES (1,1),(2,2),(0,0)');
 			await db.unsafe("INSERT INTO child VALUES (1,1,'key')");
 			await assert.rejects(

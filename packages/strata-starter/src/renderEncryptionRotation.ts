@@ -7,7 +7,7 @@ function renderEncryptionRotationMigration(plan: StarterFeaturePlan): string {
 	return `import { createFieldEncryptionRotationMigration } from "@getstrata/core/crypto/fieldEncryptionRotation";
 
 // Rotation checkpoints are maintenance state: only the migration${plan.decisions.rls ? ' and operations roles' : ' role and the command'} use them.
-export default createFieldEncryptionRotationMigration("${encryptionRotationMigrationName}", "pgsql");
+export default createFieldEncryptionRotationMigration("${encryptionRotationMigrationName}");
 `;
 }
 

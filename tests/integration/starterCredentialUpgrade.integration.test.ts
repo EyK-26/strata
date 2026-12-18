@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
-import { runWithSqlDialect } from '../../src/core/database/dialect';
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
@@ -39,7 +38,7 @@ function migrationDatabase(sql: SQL): MigrationDatabase {
 }
 
 function migrate(sql: SQL, migrations: readonly Migration[]) {
-	return runWithSqlDialect('pgsql', () => migrateDatabase(migrationDatabase(sql), [...migrations]));
+	return migrateDatabase(migrationDatabase(sql), [...migrations]);
 }
 
 /** Schema facts that 0001 and the upgrade both define, independent of creation order. */

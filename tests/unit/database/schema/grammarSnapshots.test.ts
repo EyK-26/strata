@@ -29,7 +29,7 @@ test('dropIndex resolves names over 63 bytes like index creation and validates i
 
 		blueprint.dropIndex(name);
 
-		return compileBlueprint('pgsql', blueprint);
+		return compileBlueprint(blueprint);
 	};
 
 	for (const length of [62, 63]) {
@@ -57,7 +57,7 @@ test('dropIndex resolves names over 63 bytes like index creation and validates i
 		const blueprint = new Blueprint('invoices', 'alter');
 
 		blueprint.index('x', { name: invalid });
-		expect(() => compileBlueprint('pgsql', blueprint)).toThrow('Invalid SQL identifier');
+		expect(() => compileBlueprint(blueprint)).toThrow('Invalid SQL identifier');
 	}
 
 	expect(() => drop('invoicé', 'idx_invoices_x_index')).toThrow('Invalid SQL identifier');
@@ -82,7 +82,7 @@ function buildSampleBlueprint(): Blueprint {
 
 describe('PostgresGrammar', () => {
 	test('compiles create table blueprint', () => {
-		const sql = compileBlueprint('pgsql', buildSampleBlueprint());
+		const sql = compileBlueprint(buildSampleBlueprint());
 
 		expect(sql).toEqual([
 			`CREATE TABLE "posts" (
@@ -107,7 +107,7 @@ describe('PostgresGrammar', () => {
 		blueprint.partialIndex(['user_id'], 'read_at IS NULL', 'idx_notification_user_unread');
 		blueprint.ginIndex('search_vector', 'idx_notification_search');
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+		expect(compileBlueprint(blueprint)).toEqual([
 			`CREATE TABLE "notification" (
   "id" SERIAL PRIMARY KEY
 )`,
@@ -123,7 +123,7 @@ describe('PostgresGrammar', () => {
 		blueprint.softDeletes();
 		blueprint.index(['deleted_at'], { name: 'idx_users_deleted_at' });
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+		expect(compileBlueprint(blueprint)).toEqual([
 			`ALTER TABLE "users"
 ADD COLUMN IF NOT EXISTS "stripe_customer_id" TEXT NULL UNIQUE`,
 			`ALTER TABLE "users"
@@ -137,7 +137,7 @@ ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ NULL`,
 
 		blueprint.dropSoftDeletes();
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+		expect(compileBlueprint(blueprint)).toEqual([
 			`ALTER TABLE "users" DROP COLUMN IF EXISTS "deleted_at"`,
 			`DROP INDEX IF EXISTS "idx_users_deleted_at"`,
 		]);
@@ -148,9 +148,7 @@ describe('SchemaBuilder integration', () => {
 	test('drops tables with cascade on postgres', () => {
 		const blueprint = new Blueprint('sessions', 'drop');
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([
-			'DROP TABLE IF EXISTS "sessions" CASCADE',
-		]);
+		expect(compileBlueprint(blueprint)).toEqual(['DROP TABLE IF EXISTS "sessions" CASCADE']);
 	});
 });
 
@@ -160,8 +158,8 @@ describe('commerce schema contracts', () => {
 
 		table.string('note', 500);
 		table.string('legacy');
-		expect(compileBlueprint('pgsql', table)[0]).toContain('"note" VARCHAR(500) NOT NULL');
-		expect(compileBlueprint('pgsql', table)[0]).toContain('"legacy" TEXT NOT NULL');
+		expect(compileBlueprint(table)[0]).toContain('"note" VARCHAR(500) NOT NULL');
+		expect(compileBlueprint(table)[0]).toContain('"legacy" TEXT NOT NULL');
 		for (const length of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
 			expect(() => table.string('invalid', length)).toThrow('positive safe integer');
 		}
@@ -174,39 +172,37 @@ describe('commerce schema contracts', () => {
 		table.integer('tenant_id');
 		table.unique('provider_key', 'provider_identity');
 		table.unique(['tenant_id', 'provider_key'], 'tenant_identity');
-		const sql = compileBlueprint('pgsql', table)[0];
+		const sql = compileBlueprint(table)[0];
 
 		expect(sql).toContain('CONSTRAINT "provider_identity" UNIQUE ("provider_key")');
 		expect(sql).toContain('CONSTRAINT "tenant_identity" UNIQUE ("tenant_id", "provider_key")');
 	});
 
 	test('compiles named composite foreign keys and table checks for create and alter', () => {
-		for (const driver of ['pgsql'] as const) {
-			const table = new Blueprint('payments', 'create');
+		const table = new Blueprint('payments', 'create');
 
-			table.integer('tenant_id');
-			table.integer('order_id');
-			table.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id'], {
-				name: 'payment_binding',
-				onDelete: 'restrict',
-			});
-			table.check('order_id > tenant_id', 'payment_check');
-			const create = compileBlueprint(driver, table)[0];
+		table.integer('tenant_id');
+		table.integer('order_id');
+		table.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id'], {
+			name: 'payment_binding',
+			onDelete: 'restrict',
+		});
+		table.check('order_id > tenant_id', 'payment_check');
+		const create = compileBlueprint(table)[0];
 
-			expect(create).toContain(
-				'CONSTRAINT "payment_binding" FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id") ON DELETE RESTRICT',
-			);
-			expect(create).toContain('CONSTRAINT "payment_check" CHECK (order_id > tenant_id)');
-			const alter = new Blueprint('payments', 'alter');
+		expect(create).toContain(
+			'CONSTRAINT "payment_binding" FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id") ON DELETE RESTRICT',
+		);
+		expect(create).toContain('CONSTRAINT "payment_check" CHECK (order_id > tenant_id)');
+		const alter = new Blueprint('payments', 'alter');
 
-			alter.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id']);
-			alter.check('order_id > tenant_id', 'payment_check');
+		alter.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id']);
+		alter.check('order_id > tenant_id', 'payment_check');
 
-			expect(compileBlueprint(driver, alter)).toEqual([
-				'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
-				'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
-			]);
-		}
+		expect(compileBlueprint(alter)).toEqual([
+			'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
+			'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
+		]);
 	});
 
 	test('rejects invalid constraints and snapshots caller column arrays', () => {

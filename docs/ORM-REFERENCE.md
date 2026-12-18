@@ -320,7 +320,7 @@ Table methods include `unique(columns, name?)`,
 Use `dropColumn`, `dropIndex`, `dropSoftDeletes` in alter plans.
 `schema.create`, `schema.table`, `schema.drop` enqueue table operations.
 Drop uses CASCADE. Review dependent data before rollback. Unsupported alteration
-plans reject. For raw DDL, await `Schema.run(db, 'pgsql', callback)` before data
+plans reject. For raw DDL, await `Schema.run(db, callback)` before data
 changes that depend on the new schema.
 
 ## Factories

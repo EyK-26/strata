@@ -5,7 +5,7 @@ import {
 	buildProjectionQuery,
 	qualifyColumn,
 } from '@getstrata/core/database/query';
-import { dialectFor, type SqlDriver } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect, type PostgresDriver } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 type Invoice = { id: number; amount: number };
@@ -16,12 +16,12 @@ const invoiceTable = defineTable<Invoice, 'id'>({
 	columns: ['id', 'amount'],
 });
 
-const drivers: readonly SqlDriver[] = ['pgsql'];
+const drivers: readonly PostgresDriver[] = ['pgsql'];
 
 describe('projection expression safety', () => {
 	for (const driver of drivers) {
 		test(`${driver} accepts the aggregates the repository compiles for it`, () => {
-			const dialect = dialectFor(driver);
+			const dialect = postgresDialect;
 
 			const column = qualifyColumn(dialect, invoiceTable.name, 'amount');
 
@@ -38,7 +38,7 @@ describe('projection expression safety', () => {
 		});
 
 		test(`${driver} rejects injected or foreign-quoted projections`, () => {
-			const dialect = dialectFor(driver);
+			const dialect = postgresDialect;
 
 			const foreign = '`invoices`.`amount`';
 

@@ -16,7 +16,6 @@ import {
 } from '../../packages/strata-starter/src/renderMigrations';
 import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
-import { runWithSqlDialect } from '../../src/core/database/dialect';
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration } from '../../src/core/database/migrations/types';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
@@ -494,17 +493,15 @@ postgresAdminTest(
 				] as const) {
 					const owner = f.connection(administrator.username, database);
 
-					await runWithSqlDialect('pgsql', () =>
-						migrateDatabase(
-							{
-								begin: (work) =>
-									owner.begin(async (tx) =>
-										work({ unsafe: (query, params = []) => tx.unsafe(query, [...params]) }),
-									),
-								unsafe: (query, params = []) => owner.unsafe(query, [...params]),
-							},
-							[...migrations],
-						),
+					await migrateDatabase(
+						{
+							begin: (work) =>
+								owner.begin(async (tx) =>
+									work({ unsafe: (query, params = []) => tx.unsafe(query, [...params]) }),
+								),
+							unsafe: (query, params = []) => owner.unsafe(query, [...params]),
+						},
+						[...migrations],
 					);
 					await grantPostgresAppRolePrivileges(owner, {
 						database,

@@ -4,17 +4,12 @@ function renderTableMigration(
 	primaryKey: string,
 	rls?: { index: string; key: string; extraColumns: string },
 ) {
-	return `import { currentSqlDialect } from "@getstrata/core/database/dialect";
-import type { Migration } from "@getstrata/core/database/migrations/types";
+	return `import type { Migration } from "@getstrata/core/database/migrations/types";
 ${rls ? 'import { enableTenantRlsSql } from "@getstrata/core/tenant/enableTenantRls";\n' : ''}
 const migration: Migration = {
   name: "${migrationName}",
 
   async up(db) {
-    if (currentSqlDialect().driver !== "pgsql") {
-      throw new Error("This migration requires PostgreSQL${rls ? ' RLS' : ''}.");
-    }
-
 ${
 	rls
 		? `    // One PostgreSQL query publishes the table and its policy atomically.
@@ -31,10 +26,6 @@ ${
   },
 
   async down(db, context) {
-    if (currentSqlDialect().driver !== "pgsql") {
-      throw new Error("This migration requires PostgreSQL${rls ? ' RLS' : ''}.");
-    }
-
     if (context?.operation === "fresh") {
       await db.unsafe('DROP TABLE "${table}"');
 

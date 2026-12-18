@@ -4,8 +4,6 @@ import {
 	MigrationRollbackError,
 } from '@getstrata/core/database/errors';
 
-import { runWithSqlDialect } from '../dialect';
-
 import { MIGRATION_LOCK_KEY, withMigrationLock } from './advisoryLock';
 import type { Migration, MigrationDatabase } from './types';
 
@@ -24,7 +22,7 @@ async function withMigrationTransaction<T>(
 
 	await db.begin(async (transaction) => {
 		await transaction.unsafe('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
-		result = await runWithSqlDialect('pgsql', () => work(transaction));
+		result = await work(transaction);
 	});
 
 	return result;
@@ -86,9 +84,7 @@ async function executeMigration<T>(
 		let result!: T;
 
 		try {
-			result = await withMigrationLock(selected, () =>
-				runWithSqlDialect('pgsql', () => work(selected)),
-			);
+			result = await withMigrationLock(selected, () => work(selected));
 		} catch (error) {
 			errors.push(error);
 		}

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { currentSqlDialect, runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { buildGroupedSumQuery } from '@getstrata/core/database/query';
 import { hasMany } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
@@ -40,51 +40,50 @@ test('grouped sums bind predicates, validate columns and quote identifiers on Po
 			},
 		},
 		[definition] as const,
-		async ([repo]) =>
-			runWithSqlDialect('pgsql', () => {
-				const built = buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', {
-					where: { deleted_at: "malicious'; DROP TABLE lines;--" },
-				});
+		async ([repo]) => {
+			const built = buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', {
+				where: { deleted_at: "malicious'; DROP TABLE lines;--" },
+			});
 
-				const scoped = repo
-					.query()
-					.where({ tenant_id: 1 })
-					.protectWhere()
-					.where({ product_id: 11 })
-					.orWhere({ tenant_id: 2 })
-					.getOptions();
+			const scoped = repo
+				.query()
+				.where({ tenant_id: 1 })
+				.protectWhere()
+				.where({ product_id: 11 })
+				.orWhere({ tenant_id: 2 })
+				.getOptions();
 
-				expect(
-					buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', scoped).params,
-				).toEqual([1, 11, 2]);
-				expect(built.params).toEqual(["malicious'; DROP TABLE lines;--"]);
-				expect(built.text).not.toContain('DROP TABLE');
-				expect(built.text).toContain('SUM(');
-				expect(built.text).toContain('GROUP BY');
+			expect(
+				buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', scoped).params,
+			).toEqual([1, 11, 2]);
+			expect(built.params).toEqual(["malicious'; DROP TABLE lines;--"]);
+			expect(built.text).not.toContain('DROP TABLE');
+			expect(built.text).toContain('SUM(');
+			expect(built.text).toContain('GROUP BY');
+			expect(() =>
+				buildGroupedSumQuery(
+					currentSqlDialect(),
+					{ ...table, name: 'lines;DROP' },
+					'product_id',
+					'quantity',
+				),
+			).toThrow('Invalid SQL identifier');
+			expect(built.text).toContain('::text');
+			for (const column of ['unknown', 'quantity); DROP TABLE lines;--']) {
 				expect(() =>
 					buildGroupedSumQuery(
 						currentSqlDialect(),
-						{ ...table, name: 'lines;DROP' },
-						'product_id',
+						table,
+						JSON.parse(JSON.stringify(column)),
 						'quantity',
 					),
-				).toThrow('Invalid SQL identifier');
-				expect(built.text).toContain('::text');
-				for (const column of ['unknown', 'quantity); DROP TABLE lines;--']) {
-					expect(() =>
-						buildGroupedSumQuery(
-							currentSqlDialect(),
-							table,
-							JSON.parse(JSON.stringify(column)),
-							'quantity',
-						),
-					).toThrow('declared columns');
-				}
-
-				expect(() =>
-					buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', JSON.parse('"unknown"')),
 				).toThrow('declared columns');
-			}),
+			}
+
+			expect(() =>
+				buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', JSON.parse('"unknown"')),
+			).toThrow('declared columns');
+		},
 	);
 });
 test('unsupported aggregate transformations and eager loading reject before SQL', async () => {

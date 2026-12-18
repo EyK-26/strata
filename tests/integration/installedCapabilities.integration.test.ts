@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { migrateDatabase } from '@getstrata/core/database/migrations';
 import { SQL } from 'bun';
 
@@ -48,8 +47,7 @@ for (const tenancy of ['none', 'rls']) {
 					await load('src/db/migrations/0008_auth_credential_indexes.ts'),
 				];
 
-				const migrate = () =>
-					runWithSqlDialect('pgsql', () => migrateDatabase(database, migrations));
+				const migrate = () => migrateDatabase(database, migrations);
 
 				expect(await migrate()).toBe(2);
 

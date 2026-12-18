@@ -10,7 +10,7 @@ import {
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseSession } from '@getstrata/core/database/session';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { createOutboxMetricsCollector, createOutboxMigration } from '@getstrata/core/events/outbox';
 import {
 	createFailedJobMetricsCollector,
@@ -79,7 +79,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		expect(role.rolsuper).toBe(false);
 		expect(role.rolbypassrls).toBe(false);
-		await Schema.run(admin, 'pgsql', (schema) => {
+		await Schema.run(admin, (schema) => {
 			schema.create('failed_job', (table) => {
 				table.id();
 				table.string('job_name');
@@ -138,7 +138,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			);
 
 			expect(source?.count).toBe(20000);
-			const query = buildSelectQuery(dialectFor('pgsql'), failedJobTable, {
+			const query = buildSelectQuery(postgresDialect, failedJobTable, {
 				limit: 3,
 				orderBy: { column: 'id', direction: 'ASC' },
 				select: [{ kind: 'column', table: 'failed_job', column: 'id' }],

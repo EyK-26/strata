@@ -13,7 +13,7 @@ const migration: Migration = {
   name: "0004_initial_admin_provisioning",
 
   async up(db) {
-    await Schema.run(db, "pgsql", schema => {
+    await Schema.run(db, schema => {
       schema.create("initial_admin_provisioning", table => {
         table.integer("id").primary();
         table.text("email");
@@ -27,7 +27,7 @@ const migration: Migration = {
       hasHistory: async () => (await db.unsafe("SELECT id FROM initial_admin_provisioning")).length > 0,
       message: "Cannot discard a completed initial-admin provisioning claim.",
     });
-    await Schema.run(db, "pgsql", schema => { schema.drop("initial_admin_provisioning"); });
+    await Schema.run(db, schema => { schema.drop("initial_admin_provisioning"); });
   },
 };
 

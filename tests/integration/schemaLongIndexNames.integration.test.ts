@@ -20,7 +20,7 @@ async function indexes(db: SQL, table: string): Promise<string[]> {
 }
 
 async function createTable(db: SQL, table: string) {
-	await Schema.run(db, 'pgsql', (schema) => {
+	await Schema.run(db, (schema) => {
 		schema.create(table, (columns) => {
 			columns.string('x');
 			columns.string('y');
@@ -47,7 +47,7 @@ test('PostgreSQL drops default-named indexes by their full name below, at and ab
 
 					expect(Buffer.byteLength(name) - (kind === 'unique' ? 1 : 0)).toBe(bytes);
 					await createTable(db, table);
-					await Schema.run(db, 'pgsql', (schema) => {
+					await Schema.run(db, (schema) => {
 						schema.table(table, (columns) => {
 							if (kind === 'index') {
 								columns.index('x');
@@ -57,7 +57,7 @@ test('PostgreSQL drops default-named indexes by their full name below, at and ab
 						});
 					});
 					expect(await indexes(db, table)).toEqual([defaultIndexName(table, ['x'], kind)]);
-					await Schema.run(db, 'pgsql', (schema) => {
+					await Schema.run(db, (schema) => {
 						schema.table(table, (columns) => columns.dropIndex(name));
 					});
 					expect({ name, remaining: await indexes(db, table) }).toEqual({ name, remaining: [] });
@@ -77,11 +77,11 @@ test('PostgreSQL drops a long explicit index name it created', () =>
 
 		try {
 			await createTable(db, 'invoices');
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('invoices', (columns) => columns.index(['x', 'y'], { name }));
 			});
 			expect(await indexes(db, 'invoices')).toEqual([indexIdentifier(name)]);
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('invoices', (columns) => columns.dropIndex(name));
 			});
 			expect(await indexes(db, 'invoices')).toEqual([]);
@@ -95,7 +95,7 @@ test('PostgreSQL drops a legacy truncated index only when its columns produce th
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const drop = (table: string, name: string) =>
-			Schema.run(db, 'pgsql', (schema) => {
+			Schema.run(db, (schema) => {
 				schema.table(table, (columns) => columns.dropIndex(name));
 			});
 

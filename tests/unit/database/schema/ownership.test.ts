@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentSqlDialect, runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { freshDatabase, migrateDatabase } from '@getstrata/core/database/migrations/runner';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import {
@@ -17,7 +17,7 @@ const build = () =>
 	});
 
 describe('schema dialect ownership', () => {
-	test('implicit builders require a dialect and migration writers require native transactions', async () => {
+	test('builders need no dialect context and migration writers require native transactions', async () => {
 		let effects = 0;
 
 		const db: MigrationDatabase = {
@@ -28,8 +28,8 @@ describe('schema dialect ownership', () => {
 			},
 		};
 
-		expect(() => Schema.builder()).toThrow('SQL dialect context is required');
-		expect(() => createSchemaBuilder(db)).toThrow('SQL dialect context is required');
+		expect(Schema.builder().toSql()).toEqual([]);
+		expect(createSchemaBuilder(db).toSql()).toEqual([]);
 		for (const advisoryLock of [false, true]) {
 			await expect(migrateDatabase(db, [], { advisoryLock })).rejects.toThrow(
 				'transaction-capable connection',
@@ -54,7 +54,7 @@ describe('schema dialect ownership', () => {
 			expect(resolveDatabaseDriver({ connection: ' PostgreSQL ' })).toBe('pgsql');
 			expect(() =>
 				resolveDatabaseDriver({ connection: ' SQLite ', url: 'postgres://ignored' }),
-			).toThrow('Strata requires PostgreSQL');
+			).toThrow('Unsupported DB_CONNECTION:  SQLite . Strata supports PostgreSQL only.');
 			expect(() => resolveDatabaseDriver({ connection: 'mysql' })).toThrow(
 				'Unsupported DB_CONNECTION',
 			);
@@ -70,7 +70,7 @@ describe('schema dialect ownership', () => {
 				'explicit database connection',
 			);
 			expect(() => resolveDatabaseDriver({ url: 'sqlite::memory:' })).toThrow(
-				'Strata requires PostgreSQL',
+				'Strata supports PostgreSQL only',
 			);
 			expect(() => resolveDatabaseDriver({ connection: 'unknown' })).toThrow(
 				'Unsupported DB_CONNECTION',
@@ -84,20 +84,20 @@ describe('schema dialect ownership', () => {
 		}
 	});
 
-	test('explicit PostgreSQL builders work without a context and retain their driver after it exits', () => {
-		const explicit = runWithSqlDialect('pgsql', () => Schema.builder('pgsql'));
+	test("builders with and without the legacy 'pgsql' argument compile the same SQL", () => {
+		const explicit = Schema.builder('pgsql');
 
 		explicit.create('owned', (table) => {
 			table.id();
 		});
 		expect(explicit.toSql()[0]).toContain('"id" SERIAL PRIMARY KEY');
-		const implicit = runWithSqlDialect('pgsql', () => Schema.builder());
+		const implicit = Schema.builder();
 
 		implicit.create('owned', (table) => {
 			table.id();
 		});
-		expect(implicit.toSql()[0]).toContain('"id" SERIAL PRIMARY KEY');
-		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
+		expect(implicit.toSql()).toEqual(explicit.toSql());
+		expect(currentSqlDialect().driver).toBe('pgsql');
 	});
 
 	test('concurrent PostgreSQL schema builders and commits stay owned across awaits', async () => {
@@ -108,12 +108,12 @@ describe('schema dialect ownership', () => {
 		});
 
 		const results = await Promise.all([
-			runWithSqlDialect('pgsql', async () => {
+			(async () => {
 				await ready;
 
 				return build().toSql();
-			}),
-			runWithSqlDialect('pgsql', async () => {
+			})(),
+			(async () => {
 				const statements: string[] = [];
 
 				const db: MigrationDatabase = {
@@ -134,12 +134,11 @@ describe('schema dialect ownership', () => {
 				await builder.execute(db);
 
 				return statements;
-			}),
+			})(),
 		]);
 
 		expect(results[0]?.[0]).toContain('"id" SERIAL PRIMARY KEY');
 		expect(results[1]?.[0]).toContain('"id" SERIAL PRIMARY KEY');
-		expect(() => Schema.builder()).toThrow('SQL dialect context is required');
 	});
 
 	test('PostgreSQL driver resolution ignores the ambient environment and normalizes aliases', () => {

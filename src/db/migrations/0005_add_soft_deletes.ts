@@ -7,7 +7,7 @@ const tables = ['organization', 'project', 'task', 'comment'] as const;
 const migration: Migration = {
 	name: '0005_add_soft_deletes',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			for (const tableName of tables) {
 				schema.table(tableName, (table) => {
 					table.softDeletes();
@@ -17,7 +17,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			for (const tableName of [...tables].reverse()) {
 				schema.table(tableName, (table) => {
 					table.dropSoftDeletes();

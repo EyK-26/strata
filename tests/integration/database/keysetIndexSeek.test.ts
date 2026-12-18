@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { currentSqlDialect, runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
@@ -28,64 +28,61 @@ const cursor: KeysetCursor = {
 	values: ['2030-01-01 00:00:00.123456+00', '4'],
 };
 
-test('Postgres same-direction bounds become qualified, parameterized row comparisons', () =>
-	runWithSqlDialect('pgsql', () => {
-		for (const direction of ['asc', 'desc'] as const) {
-			const order = cursor.order.map((item) => ({ ...item, direction }));
-
-			const result = buildSelectQuery(
-				currentSqlDialect(),
-				table,
-				{ where: { tenant_id: 7 } },
-				keysetBoundary(order, { ...cursor, order }),
-			);
-
-			expect(result.text).toContain(
-				`("seek_rows"."stamp", "seek_rows"."id") ${direction === 'asc' ? '>' : '<'} ($2, $3)`,
-			);
-			expect(result.params).toEqual([7, ...cursor.values]);
-		}
-
-		const hostile = "' OR TRUE --";
+test('Postgres same-direction bounds become qualified, parameterized row comparisons', () => {
+	for (const direction of ['asc', 'desc'] as const) {
+		const order = cursor.order.map((item) => ({ ...item, direction }));
 
 		const result = buildSelectQuery(
 			currentSqlDialect(),
 			table,
-			{},
-			keysetBoundary(cursor.order, { ...cursor, values: [hostile, '4'] }),
+			{ where: { tenant_id: 7 } },
+			keysetBoundary(order, { ...cursor, order }),
 		);
 
-		expect(result.text).not.toContain(hostile);
-		expect(result.params).toEqual([hostile, '4']);
-	}));
-test('mixed directions and scalar bounds retain their lexicographic path', () =>
-	runWithSqlDialect('pgsql', () => {
-		const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
+		expect(result.text).toContain(
+			`("seek_rows"."stamp", "seek_rows"."id") ${direction === 'asc' ? '>' : '<'} ($2, $3)`,
+		);
+		expect(result.params).toEqual([7, ...cursor.values]);
+	}
 
-		const mixedBound = keysetBoundary(mixed, { ...cursor, order: mixed });
+	const hostile = "' OR TRUE --";
 
-		expect(JSON.stringify(mixedBound)).toContain('"group"');
-		const scalar = [defined(cursor.order[1])];
+	const result = buildSelectQuery(
+		currentSqlDialect(),
+		table,
+		{},
+		keysetBoundary(cursor.order, { ...cursor, values: [hostile, '4'] }),
+	);
 
-		const scalarBound = keysetBoundary(scalar, { ...cursor, order: scalar, values: ['4'] });
+	expect(result.text).not.toContain(hostile);
+	expect(result.params).toEqual([hostile, '4']);
+});
+test('mixed directions and scalar bounds retain their lexicographic path', () => {
+	const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
 
-		expect(JSON.stringify(scalarBound)).toContain('"where"');
-	}));
-test('malformed row comparisons fail before execution', () =>
-	runWithSqlDialect('pgsql', () => {
-		for (const compareRow of [
-			{ columns: [], values: [], operator: 'lt' },
-			{ columns: ['id'], values: [], operator: 'lt' },
-			{ columns: ['id'], values: [1], operator: 'bad' },
-			{ columns: [''], values: [1], operator: 'gt' },
-			{ columns: [null], values: [1], operator: 'gt' },
-			{ columns: ['id'], values: null, operator: 'gt' },
-		]) {
-			expect(() =>
-				buildSelectQuery(currentSqlDialect(), table, {}, [{ kind: 'and', compareRow }] as never),
-			).toThrow('row comparison');
-		}
-	}));
+	const mixedBound = keysetBoundary(mixed, { ...cursor, order: mixed });
+
+	expect(JSON.stringify(mixedBound)).toContain('"group"');
+	const scalar = [defined(cursor.order[1])];
+
+	const scalarBound = keysetBoundary(scalar, { ...cursor, order: scalar, values: ['4'] });
+
+	expect(JSON.stringify(scalarBound)).toContain('"where"');
+});
+test('malformed row comparisons fail before execution', () => {
+	for (const compareRow of [
+		{ columns: [], values: [], operator: 'lt' },
+		{ columns: ['id'], values: [], operator: 'lt' },
+		{ columns: ['id'], values: [1], operator: 'bad' },
+		{ columns: [''], values: [1], operator: 'gt' },
+		{ columns: [null], values: [1], operator: 'gt' },
+		{ columns: ['id'], values: null, operator: 'gt' },
+	]) {
+		expect(() =>
+			buildSelectQuery(currentSqlDialect(), table, {}, [{ kind: 'and', compareRow }] as never),
+		).toThrow('row comparison');
+	}
+});
 
 test('bound PostgreSQL repository continues a keyset page with a parameterized row comparison', async () => {
 	const definition = defineRepository({
@@ -131,12 +128,10 @@ test('bound PostgreSQL repository continues a keyset page with a parameterized r
 			statements.length = 0;
 			const continuation = first.meta.next_cursor;
 
-			const second = await runWithSqlDialect('pgsql', () =>
-				repo
-					.query()
-					.where({ tenant_id: 7 })
-					.keysetPaginate({ perPage: 2, orderBy: seekOrder, cursor: continuation }),
-			);
+			const second = await repo
+				.query()
+				.where({ tenant_id: 7 })
+				.keysetPaginate({ perPage: 2, orderBy: seekOrder, cursor: continuation });
 
 			expect(second.data.map((row) => row.id)).toEqual([3, 2]);
 			const statement = statements.find((item) => item.text.startsWith('SELECT'));
