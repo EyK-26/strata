@@ -7,7 +7,7 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 
 import { authenticatePasswordAccount } from '../../../src/bootstrap/auth/accountWorkflows';
 
-const mfaSecrets = createMfaSecretCodec(process.env);
+const mfaSecrets = createMfaSecretCodec({ ...process.env, FEATURE_MFA: 'false' });
 
 const verify = spyOn(Bun.password, 'verify');
 

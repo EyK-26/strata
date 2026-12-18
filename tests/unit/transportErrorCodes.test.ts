@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import { postgresTransportCodes } from '@getstrata/core/database/postgresCodes';
-import { failureDiagnostics, safeErrorName } from '@getstrata/core/logging/transportErrorCodes';
+import {
+	describeThrownValue,
+	failureDiagnostics,
+	safeErrorName,
+} from '@getstrata/core/logging/transportErrorCodes';
 import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import { redisTransportCodes } from '@getstrata/core/queue/redisCodes';
 
@@ -143,5 +147,46 @@ describe('redacted transport diagnostics', () => {
 		);
 
 		expect(transportErrorCodes(bounded)).toEqual(Array<string>(7).fill('ENOTFOUND'));
+	});
+});
+
+describe('describing a thrown value', () => {
+	test('gives an Error its stack or message and any other value its string form', () => {
+		const error = new TypeError('broken');
+
+		expect(describeThrownValue(error)).toBe(error.stack ?? '');
+		expect(describeThrownValue(error, 'message')).toBe('broken');
+		expect(describeThrownValue(Object.assign(new Error('no stack'), { stack: undefined }))).toBe(
+			'no stack',
+		);
+		expect(describeThrownValue(Object.assign(new Error('numeric'), { stack: 42 }))).toBe('42');
+		expect(describeThrownValue('text')).toBe('text');
+		expect(describeThrownValue(undefined)).toBe('undefined');
+		expect(describeThrownValue(Symbol('tag'))).toBe('Symbol(tag)');
+		expect(describeThrownValue({ toString: () => 'custom' })).toBe('custom');
+	});
+
+	test('describes a value with no string form by its kind, without throwing', () => {
+		const { proxy, revoke } = Proxy.revocable({}, {});
+
+		revoke();
+		const unreadable = Object.defineProperty(new RangeError('x'), 'message', {
+			get() {
+				throw new Error('no message');
+			},
+		});
+
+		expect(describeThrownValue(Object.create(null))).toBe('Unprintable thrown value (NonError).');
+		expect(describeThrownValue(proxy, 'message')).toBe('Unprintable thrown value (NonError).');
+		expect(
+			describeThrownValue({
+				[Symbol.toPrimitive]() {
+					throw new Error('no primitive');
+				},
+			}),
+		).toBe('Unprintable thrown value (NonError).');
+		expect(describeThrownValue(unreadable, 'message')).toBe(
+			'Unprintable thrown value (RangeError).',
+		);
 	});
 });

@@ -13,7 +13,20 @@ function copyApplicationConfig<T extends object | string | number | boolean | nu
 /** Unknown input yields the plain-data union. */
 function copyApplicationConfig(value: unknown): ApplicationConfigValue;
 function copyApplicationConfig(value: unknown): ApplicationConfigValue {
-	return copyPlainData(value, new Set<object>());
+	return copyPlainData(value, new Set<object>(), 'Application config');
+}
+
+/**
+ * copyApplicationConfig() for another kind of data: `subject` (for example "Queue job payload")
+ * starts every error message, so a rejected value is reported as what the caller passed.
+ */
+function copyPlainValue<T extends object | string | number | boolean | null>(
+	value: T,
+	subject: string,
+): DeepReadonly<T>;
+function copyPlainValue(value: unknown, subject: string): ApplicationConfigValue;
+function copyPlainValue(value: unknown, subject: string): ApplicationConfigValue {
+	return copyPlainData(value, new Set<object>(), subject);
 }
 
 /**
@@ -25,10 +38,14 @@ function copyApplicationConfigObject(value: object): ApplicationConfig {
 		throw new TypeError('Application config must be a plain object.');
 	}
 
-	return copyPlainRecord(value, new Set<object>());
+	return copyPlainRecord(value, new Set<object>(), 'Application config');
 }
 
-function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfigValue {
+function copyPlainData(
+	value: unknown,
+	ancestors: Set<object>,
+	subject: string,
+): ApplicationConfigValue {
 	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
 		return value;
 	}
@@ -38,7 +55,9 @@ function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfi
 	}
 
 	if (typeof value !== 'object' || ancestors.has(value)) {
-		throw new TypeError('Application config must contain acyclic plain data.');
+		throw new TypeError(
+			`${subject} must contain acyclic plain data: strings, finite numbers, booleans, null, plain objects and arrays.`,
+		);
 	}
 
 	// Bound recursion independently of the VM's current stack and instrumentation.
@@ -47,29 +66,29 @@ function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfi
 	}
 
 	return Array.isArray(value)
-		? copyPlainArray(value, ancestors)
-		: copyPlainRecord(value, ancestors);
+		? copyPlainArray(value, ancestors, subject)
+		: copyPlainRecord(value, ancestors, subject);
 }
 
-function plainDescriptors(value: object, array: boolean): PropertyDescriptorMap {
+function plainDescriptors(value: object, array: boolean, subject: string): PropertyDescriptorMap {
 	const prototype = Object.getPrototypeOf(value);
 
 	if (
 		prototype !== (array ? Array.prototype : Object.prototype) &&
 		!(prototype === null && !array)
 	) {
-		throw new TypeError('Application config must contain only plain objects and arrays.');
+		throw new TypeError(`${subject} must contain only plain objects and arrays.`);
 	}
 
 	if (Object.getOwnPropertySymbols(value).length > 0) {
-		throw new TypeError('Application config cannot contain symbol keys.');
+		throw new TypeError(`${subject} cannot contain symbol keys.`);
 	}
 
 	const descriptors = Object.getOwnPropertyDescriptors(value);
 
 	for (const [key, descriptor] of Object.entries(descriptors)) {
 		if (!(array && key === 'length') && (!descriptor.enumerable || !('value' in descriptor))) {
-			throw new TypeError('Application config cannot contain accessors or hidden properties.');
+			throw new TypeError(`${subject} cannot contain accessors or hidden properties.`);
 		}
 	}
 
@@ -88,15 +107,16 @@ function withAncestor<T>(value: object, ancestors: Set<object>, copy: () => T): 
 function copyPlainArray(
 	value: readonly unknown[],
 	ancestors: Set<object>,
+	subject: string,
 ): readonly ApplicationConfigValue[] {
-	const descriptors = plainDescriptors(value, true);
+	const descriptors = plainDescriptors(value, true, subject);
 
 	return withAncestor(value, ancestors, () => {
 		// Every genuine array owns its nonconfigurable length data property.
 		const length: unknown = descriptors.length?.value;
 
 		if (typeof length !== 'number' || Object.keys(descriptors).length !== length + 1) {
-			throw new TypeError('Application config arrays must be dense and have no extra properties.');
+			throw new TypeError(`${subject} arrays must be dense and have no extra properties.`);
 		}
 
 		const result: ApplicationConfigValue[] = [];
@@ -105,10 +125,10 @@ function copyPlainArray(
 			const descriptor = descriptors[String(index)];
 
 			if (!descriptor) {
-				throw new TypeError('Application config arrays must be dense.');
+				throw new TypeError(`${subject} arrays must be dense.`);
 			}
 
-			result.push(copyPlainData(descriptor.value, ancestors));
+			result.push(copyPlainData(descriptor.value, ancestors, subject));
 		}
 
 		return Object.freeze(result);
@@ -118,15 +138,16 @@ function copyPlainArray(
 function copyPlainRecord(
 	value: object,
 	ancestors: Set<object>,
+	subject: string,
 ): { readonly [key: string]: ApplicationConfigValue } {
-	const descriptors = plainDescriptors(value, false);
+	const descriptors = plainDescriptors(value, false, subject);
 
 	return withAncestor(value, ancestors, () => {
 		const result: Record<string, ApplicationConfigValue> = {};
 
 		for (const [key, descriptor] of Object.entries(descriptors)) {
 			Object.defineProperty(result, key, {
-				value: copyPlainData(descriptor.value, ancestors),
+				value: copyPlainData(descriptor.value, ancestors, subject),
 				enumerable: true,
 			});
 		}
@@ -136,4 +157,4 @@ function copyPlainRecord(
 }
 
 export type { DeepReadonly };
-export { copyApplicationConfig, copyApplicationConfigObject };
+export { copyApplicationConfig, copyApplicationConfigObject, copyPlainValue };

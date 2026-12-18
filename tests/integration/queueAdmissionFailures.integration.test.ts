@@ -284,6 +284,18 @@ const SCENARIOS: readonly Scenario[] = [
 		},
 	},
 	{
+		name: 'a tenant lookup that throws a value with no string form',
+		message: tenantJob,
+		resolveTenant: () => async () => {
+			throw Object.create(null);
+		},
+		expected: {
+			outcome: 'recorded',
+			failure: 'Queue job tenant lookup failed: Unprintable thrown value (NonError).',
+			lookups: 3,
+		},
+	},
+	{
 		name: 'a tenant lookup that recovers on retry',
 		message: tenantJob,
 		resolveTenant: () => {

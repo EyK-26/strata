@@ -22,6 +22,11 @@ function createScheduleRunCommand(
 		scheduler?: SchedulerRunOptions;
 		flush?: CloseScheduledApp;
 		drain?: CloseScheduledApp;
+		/**
+		 * The process whose loss, even by SIGKILL, stops the command gracefully, as on SIGTERM:
+		 * normally the package runner that started it (`resolveSupervisorPid`).
+		 */
+		supervisorPid?: number;
 	} = {},
 ) {
 	return async function scheduleRunCommand(): Promise<void> {
@@ -74,7 +79,9 @@ function createScheduleRunCommand(
 			},
 			'close',
 		);
-		const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
+		const uninstall = installGracefulShutdownSignals(undefined, lifecycle, {
+			supervisorPid: options.supervisorPid,
+		});
 
 		let failed = false;
 
@@ -92,19 +99,35 @@ function createScheduleRunCommand(
 					return;
 				}
 
-				const due = schedule.dueTasks();
+				// One instant decides what is due and which occurrence runs.
+				const now = new Date();
 
-				if (due.length === 0) {
+				if (schedule.dueTasks(now).length === 0) {
 					console.log('No scheduled tasks due.');
-				} else {
-					for (const task of due) {
-						console.log(`Running scheduled task: ${task.name}`);
-					}
 
-					await runDueScheduledTasks(schedule, new Date(), {
+					return;
+				}
+
+				let started = 0;
+
+				try {
+					await runDueScheduledTasks(schedule, now, {
 						...options.scheduler,
 						signal: admission.signal,
+						// Only tasks this process claimed: another runner, an overlapping run or
+						// an earlier attempt owns the rest.
+						onTaskStart: (task) => {
+							started++;
+							options.scheduler?.onTaskStart?.(task);
+							console.log(`Running scheduled task: ${task.name}`);
+						},
 					});
+				} finally {
+					if (started === 0) {
+						console.log(
+							'No scheduled task started here: each due task already ran or is running elsewhere.',
+						);
+					}
 				}
 			})();
 			await execution;

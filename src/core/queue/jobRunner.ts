@@ -5,7 +5,7 @@ import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { appLogger } from '../logging/logger';
-import { failureDiagnostics } from '../logging/transportErrorCodes';
+import { describeThrownValue, failureDiagnostics } from '../logging/transportErrorCodes';
 import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
@@ -16,6 +16,7 @@ import {
 	type QueueRetryPolicy,
 	snapshotQueueRetryPolicy,
 } from './queueConfig';
+import { snapshotQueuePayload } from './queuePayload';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 
@@ -77,7 +78,11 @@ function snapshotQueueJobEnvelope(input: OutgoingQueueJobEnvelope): QueueJobEnve
 			descriptor.value !== undefined &&
 			(key !== 'traceparent' || validTraceparent(descriptor.value))
 		) {
-			Object.defineProperty(data, key, { value: descriptor.value, enumerable: true });
+			Object.defineProperty(data, key, {
+				// The payload gets the producers' check, so every driver reports it the same way.
+				value: key === 'payload' ? snapshotQueuePayload(descriptor.value) : descriptor.value,
+				enumerable: true,
+			});
 		}
 	}
 
@@ -428,7 +433,7 @@ async function runQueueJob(
 			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
 			jobId: context.jobId,
 			payload: envelope.payload,
-			exception: error instanceof Error ? (error.stack ?? error.message) : String(error),
+			exception: describeThrownValue(error),
 		});
 
 		options.onFailureRecorded?.();

@@ -111,3 +111,23 @@ export function safeErrorName(error: unknown): string {
 export function failureDiagnostics(error: unknown): { errorName: string; codes: string[] } {
 	return { errorName: safeErrorName(error), codes: transportErrorCodes(error) };
 }
+
+/**
+ * The text that records a thrown value, never throwing itself. An Error gives its stack, or its
+ * message when it has none (`'message'` detail gives the message only); any other value gives its
+ * string form. A value that has no string form (a null-prototype object, a throwing `toString`,
+ * `Symbol.toPrimitive` or `stack` getter, a revoked proxy) is described by its kind instead.
+ */
+export function describeThrownValue(error: unknown, detail: 'stack' | 'message' = 'stack'): string {
+	try {
+		if (!Error.isError(error)) {
+			return String(error);
+		}
+
+		const text: unknown = detail === 'stack' ? (error.stack ?? error.message) : error.message;
+
+		return typeof text === 'string' ? text : String(text);
+	} catch {
+		return `Unprintable thrown value (${safeErrorName(error)}).`;
+	}
+}

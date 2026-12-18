@@ -138,6 +138,16 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION).toBe(
 											extras && users ? 'true' : undefined,
 										);
+										// The framework enforces both unless "false"; the config every
+										// environment reads, a container included, states the app's choice.
+										const { default: config } = await import(
+											join(app, `src/config/app.ts?matrix=${crypto.randomUUID()}`)
+										);
+
+										expect(config.defaults).toMatchObject({
+											FEATURE_MFA: String(extras && (cookie || auth === 'token')),
+											FEATURE_EMAIL_VERIFICATION: String(extras && users),
+										});
 
 										// Parse representative generated source per distinct core/extras shape. Infrastructure cross-product still checks env/Compose consistency.
 										if (cache === 'array' && queue === 'sync' && mail === 'log') {

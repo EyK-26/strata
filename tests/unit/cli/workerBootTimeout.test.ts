@@ -60,10 +60,8 @@ test('custom worker owners remain independent of invalid ambient shutdown config
 	try {
 		process.env.SHUTDOWN_TIMEOUT_MS = 'invalid';
 		await expect(runQueueWorkerCommand({ boot })).rejects.toBe(failure);
-		const outbox = await runOutboxWorkerCommand({ boot }).catch((error: unknown) => error);
-
-		expect(outbox).toBeInstanceOf(AggregateError);
-		expect((outbox as AggregateError).errors[0]).toBe(failure);
+		// Every worker command rejects with the boot failure itself.
+		await expect(runOutboxWorkerCommand({ boot })).rejects.toBe(failure);
 		await expect(
 			createScheduleRunCommand(boot, undefined, { ownerTimeoutMs: () => undefined })(),
 		).rejects.toBe(failure);

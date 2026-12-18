@@ -4,6 +4,7 @@ import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import {
@@ -176,7 +177,7 @@ function createMockDependencies(
 		const options: HttpPersistenceOptions = {
 			responsePolicy: resolveHttpResponsePolicy(environment),
 			features: {
-				emailVerificationRequired: environment.FEATURE_EMAIL_VERIFICATION === 'true',
+				emailVerificationRequired: isEmailVerificationRequired(environment),
 				viewsEnabled: environment.FRONTEND_MODE === 'react',
 				publicReadsEnabled: environment.FEATURE_PUBLIC_READS === 'true',
 				etagEnabled: environment.FEATURE_ETAG !== 'false',

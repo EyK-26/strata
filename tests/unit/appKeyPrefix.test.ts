@@ -133,5 +133,13 @@ describe('appKeyPrefix', () => {
 		expect(() => requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {})).toThrow(
 			/JWT_SECRET must be set outside development/,
 		);
+		// An API-only app satisfies the CSRF key with CSRF_SECRET, so the error names it too.
+		expect(() =>
+			requireConfiguredSecret(['SESSION_SECRET', 'CSRF_SECRET'], 'csrf-secret', {
+				APP_ENV: 'production',
+			}),
+		).toThrow(
+			'One of SESSION_SECRET, CSRF_SECRET must be set outside development. Do not derive secrets from the app name.',
+		);
 	});
 });

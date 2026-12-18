@@ -56,9 +56,10 @@ function developmentSecret(kind: string, env: EnvRecord): string {
 }
 
 /**
- * Use the first configured secret. Production must configure one. Development and tests fall
- * back to a random secret per process, so values signed by one process (a queue worker, a
- * second server) only verify in another when `.env` sets the secret.
+ * Use the first configured secret. Production must configure one, and its error names every
+ * accepted variable. Development and tests fall back to a random secret per process, so values
+ * signed by one process (a queue worker, a second server) only verify in another when `.env`
+ * sets the secret.
  */
 function requireConfiguredSecret(
 	names: readonly string[],
@@ -74,8 +75,12 @@ function requireConfiguredSecret(
 	}
 
 	if (isProductionEnv(env)) {
+		// Name every variable that would satisfy the check: an API-only app sets CSRF_SECRET,
+		// not the SESSION_SECRET listed first.
+		const wanted = names.length === 1 ? names[0] : `One of ${names.join(', ')}`;
+
 		throw new Error(
-			`${names[0]} must be set outside development. Do not derive secrets from the app name.`,
+			`${wanted} must be set outside development. Do not derive secrets from the app name.`,
 		);
 	}
 

@@ -16,7 +16,9 @@ Applications composed via `defineApp` get this wiring at boot.
 
 ## Dispatch and transactions
 
-Application queues snapshot the job payload and signed identity at dispatch. In an owned database transaction, `await queue.dispatch(job, payload)` registers publication for after commit. This applies to sync and Redis, including RLS requests. A released savepoint passes its registrations to the parent. Rolling back a savepoint or the outer transaction discards the corresponding work. Outside a transaction dispatch starts immediately.
+Application queues snapshot the job payload and signed identity at dispatch. A payload is a plain object of JSON values: strings, finite numbers, booleans, null, plain objects and arrays. Every driver refuses anything else at dispatch with a `TypeError` that starts `Queue job payload`, rather than letting JSON serialisation change it or the worker quarantine it: an array or other non-object payload, `Map`, `Set`, `Date`, class instances, functions, `undefined` values, `BigInt`, `NaN`, `Infinity`, symbols, accessors, `toJSON` methods and cycles. Convert such values first, for example a `Date` to its ISO string.
+
+With `QUEUE_DRIVER=redis`, each Redis call of a dispatch, `enqueue` or `cancel` must finish within `QUEUE_COMMAND_TIMEOUT_MS` (default 5000, the cache's command timeout). Otherwise the call rejects with code `ERR_QUEUE_REDIS_DEADLINE` and the connection is replaced, so a Redis outage fails callers quickly instead of holding requests open. The job may still have been enqueued if Redis applied the write before the deadline passed; dispatch again only if the job is idempotent. In an owned database transaction, `await queue.dispatch(job, payload)` registers publication for after commit. This applies to sync and Redis, including RLS requests. A released savepoint passes its registrations to the parent. Rolling back a savepoint or the outer transaction discards the corresponding work. Outside a transaction dispatch starts immediately.
 
 Use `await queue.dispatch(job, payload, { immediate: true })` only when publication should survive rollback. Low-level transport constructors, direct Streams `enqueue` and administrative replay also publish immediately.
 
@@ -74,28 +76,26 @@ A crash during handler execution still replays the admitted attempt. Terminal SQ
 
 ## Total job deadlines
 
-The Streams queue has an explicit typed admission API that returns the stable logical ID:
+A booted application's `queueControl` admits a job with a returned ID, a deadline or a cancellation request on the application's own queue keys (`APP_KEY_PREFIX`), the ones `queue:work` consumes. In a generated app, run this with `bun strata run scripts/deliver.ts` (the job class lives in `src/jobs`):
 
 ```ts
-import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import { RedisStreamsQueue } from '@getstrata/core/queue/redisQueue';
-// Deliver is the job class declared above.
-const redisUrl = process.env.REDIS_URL;
-if (!redisUrl) throw new Error('REDIS_URL is required');
-const registry = new JobRegistry();
-registry.register(Deliver.jobName, () => new Deliver());
-const deliverJob = new Deliver();
-const payload = { businessId: 'delivery-123' };
-const queue = new RedisStreamsQueue(redisUrl, registry);
+import { bootstrapApp } from '../src/bootstrap/createApp.ts';
+import Deliver from '../src/jobs/Deliver.ts';
+
+const app = await bootstrapApp({ mode: 'command' });
 try {
-	const jobId = await queue.enqueue(deliverJob, payload, { timeoutMs: 120_000 });
+	const jobId = await app.queueControl.enqueue(
+		new Deliver(),
+		{ businessId: 'delivery-123' },
+		{ timeoutMs: 120_000 },
+	);
 	// Store jobId with application-owned tracking if needed.
 } finally {
-	queue.close();
+	await app.application.stop({ reason: 'SCRIPT_DONE' });
 }
 ```
 
-`timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. All queues offer `dispatch(job, payload)`. Only the Streams queue provides `enqueue` and durable deadlines.
+`timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. All queues offer `dispatch(job, payload)`. Only the Streams queue (`QUEUE_DRIVER=redis`) provides `enqueue`, durable deadlines and cancellation; with the sync driver `queueControl.enqueue` and `queueControl.cancel` reject with `Job deadlines and cancellation need QUEUE_DRIVER=redis.` Code that wires its own queue can call `enqueue` and `cancel` on a `RedisStreamsQueue` constructed with the application's queue keys (`resolveQueueRuntimeConfig(env).queueKeys`); without them it uses the `strata:queue:*` keys.
 
 Admission reads Redis server time and persists one absolute `deadlineAtMs` in the envelope. The lifetime starts at that clock read, includes admission latency, queue waiting, every handler attempt, and retry backoff, and never resets after recovery. Retry schedules are capped at the deadline so a long backoff cannot postpone expiry processing. The optional `JobContext.deadlineAtMs` exposes the same timestamp to handlers.
 
@@ -109,15 +109,15 @@ Drain older Streams workers before admitting deadline-bearing jobs. Older releas
 
 ## Durable cancellation requests
 
-Opt in when admitting through the explicitly selected `RedisStreamsQueue`:
+Opt in when admitting through `queueControl`:
 
 ```ts
-const jobId = await queue.enqueue(deliverJob, payload, {
+const jobId = await app.queueControl.enqueue(new Deliver(), payload, {
 	cancellable: true,
 	timeoutMs: 120_000, // Optional; cancellation does not require a deadline.
 });
 // After application authorization verifies ownership of this tracked job:
-const accepted = await queue.cancel(jobId);
+const accepted = await app.queueControl.cancel(jobId);
 ```
 
 `cancel` accepts a returned UUID identity in this queue's current namespace. It returns `true` when Redis retains the request, including repeated requests; `false` means there is no control record (completed, not opted in, or unknown). A namespace/identity mismatch throws. The framework supplies transport control, not tenant/shopper authorization: applications must authorize cancellation before calling it. An accepted request does not certify that external effects stopped or were undone. If the reply is lost, repeat the call with the same ID.
@@ -139,7 +139,7 @@ The Streams worker can quarantine an entry or record a failed job, depending on 
 | Not a queue envelope: malformed JSON, unknown fields, wrong field types                               | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
 | Handoff missing where required, tampered, from another key or audience, or present without a verifier | Quarantined, `QUEUE_HANDOFF_INVALID`                         |
 | Cancellable Streams job whose id cannot address its cancellation state                                | Quarantined, `QUEUE_CONTROL_INVALID`                         |
-| Terminal failure storage still unavailable on the fifth Streams delivery                              | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
+| Job ran, but its failure or retry still could not be stored on the fifth Streams delivery             | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
 | Verified job this worker does not know                                                                | Failed job under its own name, `Unknown job "<name>".`       |
 | Tenant that cannot be resolved                                                                        | Failed job, after retries when the lookup failed temporarily |
 
@@ -160,10 +160,14 @@ contains `sourceId`, `payload` and `reason`. Monitor the `quarantined` state in
 
 ### Recovering after a failure-storage outage
 
-While SQL cannot store a terminal failure, the worker leaves the entry pending, so the
-handler can run again on each delivery, up to five deliveries, before the entry is
-quarantined with `QUEUE_FAILURE_STORAGE_UNAVAILABLE`. Handlers must tolerate those extra
-runs. Once failure storage is back, run `bun strata queue:recover-quarantined --force`.
+While SQL cannot store a terminal failure, or Redis cannot store a retry (for example a job whose
+`backoffMs` gives a delay Redis refuses), the worker leaves the entry pending, so the handler can run
+again on each delivery, up to five deliveries, before the entry is quarantined with
+`QUEUE_FAILURE_STORAGE_UNAVAILABLE`. The limit counts only deliveries on which the job's own code ran:
+an execution that cannot start, such as during a database outage, is redelivered until it can. Handlers
+must tolerate those extra runs. Whatever a handler throws is recorded: a value with no string form
+(a null-prototype object, a throwing `toString`, a revoked proxy) is stored as
+`Unprintable thrown value (NonError).` Once failure storage is back, run `bun strata queue:recover-quarantined --force`.
 It boots the application and, for each of those messages, checks that the payload is still a
 queue envelope and that the application admits its identity handoff, records a failed job
 with the exception `Failure storage was unavailable through the Streams delivery limit;

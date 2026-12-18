@@ -283,3 +283,68 @@ test('untyped string service keys reject before changing existing registrations'
 		expect(container.resolve(token)).toBe(7);
 	}
 });
+
+test('service graph errors name the services and tokens involved', () => {
+	// Compilation never opens a resource.
+	const create = () => ({
+		name: 'unopened',
+		open: () => ({ ok: true as const, value: {} }),
+		close: () => undefined,
+	});
+
+	const reports = createServiceToken<object>('reports.service');
+
+	const mailer = createServiceToken<object>('mail.transport');
+
+	const request = createServiceToken<object>('request.scope');
+
+	const cycleA = createServiceToken<object>('cycle.a');
+
+	const cycleB = createServiceToken<object>('cycle.b');
+
+	const cases: [() => unknown, string][] = [
+		[
+			() =>
+				compileServiceGraph([
+					resourceService(reports, { lifetime: 'application', dependencies: [mailer], create }),
+				]),
+			'SERVICE_GRAPH_MISSING_DEPENDENCY: reports.service needs mail.transport, which no service registers',
+		],
+		[
+			() => compileServiceGraph([valueService(reports, {}), valueService(reports, {})]),
+			'SERVICE_GRAPH_DUPLICATE_TOKEN: reports.service is registered twice',
+		],
+		[
+			() => compileServiceGraph([], [valueService(reports, {})]),
+			'SERVICE_GRAPH_UNKNOWN_OVERRIDE: reports.service is overridden, but no service registers it',
+		],
+		[
+			() =>
+				compileServiceGraph(
+					[valueService(reports, {})],
+					[valueService(reports, {}), valueService(reports, {})],
+				),
+			'SERVICE_GRAPH_DUPLICATE_OVERRIDE: reports.service is overridden twice',
+		],
+		[
+			() =>
+				compileServiceGraph([
+					resourceService(cycleA, { lifetime: 'application', dependencies: [cycleB], create }),
+					resourceService(cycleB, { lifetime: 'application', dependencies: [cycleA], create }),
+				]),
+			'SERVICE_GRAPH_CYCLE: a dependency cycle blocks cycle.a, cycle.b',
+		],
+		[
+			() =>
+				compileServiceGraph([
+					resourceService(request, { lifetime: 'execution', dependencies: [], create }),
+					resourceService(reports, { lifetime: 'application', dependencies: [request], create }),
+				]),
+			'SERVICE_GRAPH_CAPTIVE_DEPENDENCY: application service reports.service depends on execution service request.scope',
+		],
+	];
+
+	for (const [compile, message] of cases) {
+		expect(compile).toThrow(message);
+	}
+});

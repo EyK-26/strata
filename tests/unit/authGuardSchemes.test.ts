@@ -303,7 +303,7 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 			production: true,
 			allowDevHeaders: false,
 			jwtSecret: secret,
-			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }),
+			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test', FEATURE_MFA: 'false' }),
 			hasSessionCredential: () => true,
 			readSession: () => {
 				session++;

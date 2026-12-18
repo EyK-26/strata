@@ -317,17 +317,11 @@ try {
 						MAIL_DRIVER: 'log',
 						// The probe app sends no mail; production refuses the log driver without this.
 						MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
-						FEATURE_PUBLIC_READS: 'false',
-						FEATURE_API_TOKENS: String(token),
-						FEATURE_SCIM: 'false',
-						FEATURE_MFA: String(standard),
+						// Only the documented variables: no FEATURE_* flags. The generated config
+						// and the framework defaults decide what is enforced.
 						...(standard
 							? { KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')) }
 							: {}),
-						FEATURE_OAUTH: 'false',
-						FEATURE_BILLING: 'false',
-						FEATURE_SAML: 'false',
-						FEATURE_EMAIL_VERIFICATION: String(standard),
 					};
 
 					for (const key of ['APP_DATABASE_URL', 'MIGRATION_DATABASE_URL', 'STRATA_APP_PASSWORD']) {
@@ -381,6 +375,30 @@ try {
 						if (denied) {
 							await owner.unsafe(`GRANT SELECT ON framework_migrations TO ${role}`);
 						}
+					}
+
+					if (standard) {
+						// MFA is on, so the boot guard refuses a deployment that left out the keyring.
+						const { KMS_ENCRYPTION_KEYRING: _keyring, ...withoutKeyring } = env;
+
+						const refused = Bun.spawn([process.execPath, '--no-env-file', join(app, 'probe.ts')], {
+							cwd: app,
+							env: withoutKeyring,
+							stdout: 'pipe',
+							timeout: 10000,
+							killSignal: 'SIGKILL',
+							stderr: 'pipe',
+						});
+
+						const [exit, stderr] = await Promise.all([
+							refused.exited,
+							new Response(refused.stderr).text(),
+						]);
+
+						expect(exit).not.toBe(0);
+						expect(stderr).toContain(
+							'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
+						);
 					}
 
 					const runtime = new SQL(postgresUrlOptions(url.href));

@@ -63,6 +63,7 @@ function environment(APP_ENV: string) {
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
 		FEATURE_API_TOKENS: 'false',
+		FEATURE_MFA: 'false',
 		TOKEN_HASH_PEPPER: 'p'.repeat(48),
 		SESSION_SECRET: 's'.repeat(48),
 		SIGNED_URL_SECRET: 'g'.repeat(48),

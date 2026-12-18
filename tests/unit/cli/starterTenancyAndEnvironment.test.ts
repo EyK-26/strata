@@ -349,7 +349,9 @@ describe('starter tenancy and private environment contract', () => {
 
 		expect(env.KMS_ENCRYPTION_KEYRING).toBeUndefined();
 		expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
-		expect(() => createMfaSecretCodec(env)).not.toThrow();
+		// MFA is on unless "false": an app without it says so in its config defaults, not .env.
+		expect(() => createMfaSecretCodec(env)).toThrow('KMS_ENCRYPTION_KEYRING');
+		expect(() => createMfaSecretCodec({ FEATURE_MFA: 'false', ...env })).not.toThrow();
 	});
 
 	test('exclusive creation preserves an existing environment and symlink target', () => {

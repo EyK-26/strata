@@ -40,7 +40,7 @@ export async function installStartupProbe(app: string) {
 
 	const boot = 'createAppServer({ migrate: false })';
 
-	if (!original.includes(`await serveApplication(() => ${boot});`)) {
+	if (!original.includes(`await serveApplication(() => ${boot}, { exitOnFailure: true });`)) {
 		throw new Error('Startup probe expected the canonical generated server entrypoint');
 	}
 

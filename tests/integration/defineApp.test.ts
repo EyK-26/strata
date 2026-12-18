@@ -135,6 +135,8 @@ const original = { ...process.env };
 const PRODUCTION_BASELINE = {
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
+	// The fixture applications have no MFA; MFA is on unless this says otherwise.
+	FEATURE_MFA: 'false',
 } as const;
 
 /** A connection string for a database that is never opened: only configuration reads it. */
@@ -330,6 +332,10 @@ test('application captures configuration before asynchronous provisioning and ho
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
+	// The sync driver has no job IDs, deadlines or cancellation, and says which driver does.
+	await expect(boot.queueControl.cancel('any')).rejects.toThrow(
+		'Job deadlines and cancellation need QUEUE_DRIVER=redis.',
+	);
 	expect(
 		(
 			await boot.invoke(
@@ -960,8 +966,19 @@ test('production derived from defaults never provisions from a development datab
 		owners.push(owner);
 	};
 
+	// One error names every problem: the missing database URL and, because MFA is on unless
+	// FEATURE_MFA=false and a blank value counts as unset, the missing keyring.
+	await expect(
+		app.createApp({ environment: { ...environment, FEATURE_MFA: ' ' }, onConstructed }),
+	).rejects.toThrow(
+		[
+			'Production startup blocked by 2 problems; fix them all before restarting:',
+			'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+			'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
+		].join('\n'),
+	);
 	await expect(app.createApp({ environment, onConstructed })).rejects.toThrow(
-		'DATABASE_URL: expected a value (required)',
+		'Production startup blocked: set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 	);
 	expect(provisions).toBe(0);
 
@@ -2697,6 +2714,35 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 				job_id: expiredId,
 				exception: 'Streams job deadline exceeded',
 				payload: { id: 2 },
+			}),
+		);
+		expect(await client.send('XLEN', [stream])).toBe(0);
+
+		// Deadlines and cancellation through the application's own keys, which this worker reads.
+		const cancelledId = await boot.queueControl.enqueue(
+			new WorkerJob(),
+			{ id: 3 },
+			{ cancellable: true },
+		);
+
+		expect(cancelledId.startsWith(`${stream}/`)).toBe(true);
+		expect(await boot.queueControl.cancel(cancelledId)).toBe(true);
+		expect(await bounded(worker.processNext(), 'cancelled owned worker job')).toBe(true);
+
+		const deadlineId = await boot.queueControl.enqueue(
+			new WorkerJob(),
+			{ id: 4 },
+			{ timeoutMs: 60_000 },
+		);
+
+		expect(deadlineId.startsWith(`${stream}/`)).toBe(true);
+		expect(await bounded(worker.processNext(), 'deadline-bearing owned worker job')).toBe(true);
+		expect(handled).toEqual([{ id: 1 }, { id: 4 }]);
+		expect(await boot.queueServices.listRecent()).toContainEqual(
+			expect.objectContaining({
+				job_id: cancelledId,
+				exception: 'Streams job cancelled',
+				payload: { id: 3 },
 			}),
 		);
 		expect(await client.send('XLEN', [stream])).toBe(0);

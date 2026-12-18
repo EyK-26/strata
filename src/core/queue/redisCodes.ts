@@ -23,8 +23,12 @@ export const redisTlsCodes = Object.freeze([
 	'ERR_REDIS_TLS_UPGRADE_FAILED',
 ]);
 
+/** A queue producer's Redis call that did not finish within QUEUE_COMMAND_TIMEOUT_MS. */
+export const queueRedisDeadline = 'ERR_QUEUE_REDIS_DEADLINE';
+
 export const redisTransportCodes = Object.freeze([
 	...redisConnectionCodes,
+	queueRedisDeadline,
 	...redisAuthenticationCodes,
 	...redisTlsCodes,
 ]);

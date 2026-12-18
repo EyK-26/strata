@@ -29,7 +29,7 @@ test('auth owners capture independent peppers and ignore later environment mutat
 
 	const account = { mfa_enabled: true, mfa_recovery_codes: codes };
 
-	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
+	const secrets = createMfaSecretCodec({ APP_ENV: 'local', FEATURE_MFA: 'false' });
 
 	expect(
 		completePasswordLogin(account, { mfaCode: 'recovery-code' }, secrets, first.tokenPepper),

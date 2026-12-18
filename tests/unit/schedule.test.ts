@@ -143,9 +143,12 @@ test('lease loss aborts the handler and cannot count its side effect as complete
 
 			return true;
 		},
-		release: async () => {
+		fail: async () => {
 			released = true;
+
+			return false;
 		},
+		release: async () => {},
 	};
 
 	const schedule = new Schedule().command(
@@ -191,6 +194,9 @@ test('admission shutdown during a delayed claim releases it without invoking the
 		},
 		renew: async () => true,
 		complete: async () => true,
+		fail: async () => {
+			throw new Error('An occurrence that never started is not recorded as failed.');
+		},
 		release: async () => {
 			released = true;
 		},
@@ -315,21 +321,22 @@ test('unsupported coordination and missing REDIS_URL fail closed before running'
 	expect(ran).toBe(false);
 });
 
-test('a failed task whose lease release also fails reports both errors', async () => {
+test('a failed task whose failure record also fails reports both errors', async () => {
 	mock.restore();
 	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
 
 	const taskError = new Error('task failed');
 
-	const releaseError = new Error('release failed');
+	const releaseError = new Error('failure record failed');
 
 	const store = {
 		acquire: async () => true,
 		renew: async () => true,
 		complete: async () => true,
-		release: async () => {
+		fail: async () => {
 			throw releaseError;
 		},
+		release: async () => {},
 	};
 
 	const schedule = new Schedule().command('* * * * *', 'task', () => {
@@ -341,7 +348,7 @@ test('a failed task whose lease release also fails reports both errors', async (
 	);
 
 	expect(failure).toBeInstanceOf(AggregateError);
-	expect((failure as AggregateError).message).toBe('Scheduled tasks failed.');
+	expect((failure as AggregateError).message).toBe('Scheduled tasks failed: task.');
 	expect((failure as AggregateError).errors).toEqual([taskError, releaseError]);
 });
 
@@ -369,6 +376,7 @@ test('successful renewals keep renewing until a long task completes', async () =
 			return true;
 		},
 		complete: async () => true,
+		fail: async () => true,
 		release: async () => {},
 	};
 

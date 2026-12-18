@@ -179,7 +179,7 @@ function compileServiceGraph(
 		}
 
 		if (nodes.has(key)) {
-			return fail('DUPLICATE_TOKEN');
+			return fail('DUPLICATE_TOKEN', `${serviceTokenName(item.token)} is registered twice`);
 		}
 
 		nodes.set(key, item);
@@ -197,11 +197,14 @@ function compileServiceGraph(
 		}
 
 		if (!nodes.has(key)) {
-			return fail('UNKNOWN_OVERRIDE');
+			return fail(
+				'UNKNOWN_OVERRIDE',
+				`${serviceTokenName(item.token)} is overridden, but no service registers it`,
+			);
 		}
 
 		if (replaced.has(key)) {
-			return fail('DUPLICATE_OVERRIDE');
+			return fail('DUPLICATE_OVERRIDE', `${serviceTokenName(item.token)} is overridden twice`);
 		}
 
 		replaced.add(key);
@@ -211,7 +214,10 @@ function compileServiceGraph(
 	for (const item of nodes.values()) {
 		for (const dependency of dependencies(item)) {
 			if (!implicit.has(serviceTokenKey(dependency)) && !nodes.has(serviceTokenKey(dependency))) {
-				return fail('MISSING_DEPENDENCY');
+				return fail(
+					'MISSING_DEPENDENCY',
+					`${serviceTokenName(item.token)} needs ${serviceTokenName(dependency)}, which no service registers`,
+				);
 			}
 		}
 	}
@@ -256,7 +262,10 @@ function compileServiceGraph(
 		const ready = takeReady();
 
 		if (!ready) {
-			return fail('CYCLE');
+			return fail(
+				'CYCLE',
+				`a dependency cycle blocks ${remaining.map((item) => serviceTokenName(item.token)).join(', ')}`,
+			);
 		}
 
 		lifetimes.set(serviceTokenKey(ready.item.token), ready.lifetime);
@@ -269,12 +278,15 @@ function compileServiceGraph(
 			continue;
 		}
 
-		if (
-			dependencies(item).some(
-				(dependency) => lifetimes.get(serviceTokenKey(dependency)) === 'execution',
-			)
-		) {
-			return fail('CAPTIVE_DEPENDENCY');
+		const captive = dependencies(item).find(
+			(dependency) => lifetimes.get(serviceTokenKey(dependency)) === 'execution',
+		);
+
+		if (captive !== undefined) {
+			return fail(
+				'CAPTIVE_DEPENDENCY',
+				`application service ${serviceTokenName(item.token)} depends on execution service ${serviceTokenName(captive)}`,
+			);
 		}
 	}
 

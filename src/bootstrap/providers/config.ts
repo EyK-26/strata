@@ -1,3 +1,4 @@
+import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { resolveEnv, validateEnv } from '@getstrata/core/config/envSchema';
 import {
 	CORE_HTTP_METRICS_TOKEN,
@@ -138,7 +139,7 @@ function resolveCoreProviderConfig(
 		...applicationConfigValues({ source, app, cache, queue }),
 		'http.responsePolicy': resolveHttpResponsePolicy({ ...source, APP_URL: app.appUrl }),
 		'http.features': Object.freeze({
-			emailVerificationRequired: source.FEATURE_EMAIL_VERIFICATION === 'true',
+			emailVerificationRequired: isEmailVerificationRequired(source),
 			viewsEnabled: source.FRONTEND_MODE === 'react',
 			publicReadsEnabled: source.FEATURE_PUBLIC_READS === 'true',
 			etagEnabled: source.FEATURE_ETAG !== 'false',

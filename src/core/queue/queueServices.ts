@@ -8,6 +8,7 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
+import { describeThrownValue } from '../logging/transportErrorCodes';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 import {
 	runWithTenant,
@@ -71,10 +72,6 @@ interface QueueInvocationConfig {
 	readonly validateReplay?: (record: import('./types').FailedJobRecord) => void;
 }
 
-function reason(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * A job's envelope names its tenant by id only. The tenant is resolved from the application's
  * tenant source before the attempt runs, so the job sees current tenant data, and a job for a
@@ -97,9 +94,13 @@ async function resolveJobTenant(
 	try {
 		resolved = await resolve(tenant.id);
 	} catch (error) {
-		throw new QueueJobTenantError(`Queue job tenant lookup failed: ${reason(error)}`, false, {
-			cause: error,
-		});
+		throw new QueueJobTenantError(
+			`Queue job tenant lookup failed: ${describeThrownValue(error, 'message')}`,
+			false,
+			{
+				cause: error,
+			},
+		);
 	}
 
 	let snapshot: TenantContext | null;
@@ -110,9 +111,13 @@ async function resolveJobTenant(
 	try {
 		snapshot = snapshotTenantContext(resolved);
 	} catch (error) {
-		throw new QueueJobTenantError(`Queue job tenant is unusable: ${reason(error)}`, true, {
-			cause: error,
-		});
+		throw new QueueJobTenantError(
+			`Queue job tenant is unusable: ${describeThrownValue(error, 'message')}`,
+			true,
+			{
+				cause: error,
+			},
+		);
 	}
 
 	if (!snapshot || snapshot.id !== tenant.id) {

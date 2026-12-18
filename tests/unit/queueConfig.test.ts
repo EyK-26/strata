@@ -70,6 +70,7 @@ describe('queue configuration snapshots', () => {
 			APP_KEY_PREFIX: 'owner-a',
 			QUEUE_VISIBILITY_MS: '300',
 			QUEUE_CONCURRENCY: '4',
+			QUEUE_COMMAND_TIMEOUT_MS: '750',
 		};
 
 		const captured = resolveQueueRuntimeConfig(environment);
@@ -77,11 +78,27 @@ describe('queue configuration snapshots', () => {
 		environment.APP_KEY_PREFIX = 'owner-b';
 		environment.QUEUE_VISIBILITY_MS = 'bad';
 		environment.QUEUE_CONCURRENCY = 'bad';
+		environment.QUEUE_COMMAND_TIMEOUT_MS = 'bad';
 		expect(captured).toEqual({
 			concurrency: 4,
 			visibilityMs: 300,
 			queueKeys: ['owner-a:queue:high', 'owner-a:queue:default', 'owner-a:queue:low'],
+			commandTimeoutMs: 750,
 		});
+		expect(resolveQueueRuntimeConfig({}).commandTimeoutMs).toBe(5000);
+		for (const invalid of ['0', '-1', '1.5', '2147483648', 'soon']) {
+			expect(() => resolveQueueRuntimeConfig({ QUEUE_COMMAND_TIMEOUT_MS: invalid })).toThrow(
+				'QUEUE_COMMAND_TIMEOUT_MS',
+			);
+		}
+
+		expect(() =>
+			snapshotQueueRuntimeConfig({
+				visibilityMs: 300,
+				queueKeys: ['high', 'default', 'low'],
+				commandTimeoutMs: '300',
+			} as never),
+		).toThrow('numeric command timeout');
 		expect(Object.isFrozen(captured.queueKeys)).toBe(true);
 		expect(() =>
 			snapshotQueueRuntimeConfig({

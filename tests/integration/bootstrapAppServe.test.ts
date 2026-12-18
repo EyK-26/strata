@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { collectProviders } from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { REPEATED_SIGNAL_WINDOW_MS } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
 import App, { type AppOptions } from '../helpers/contextServer';
@@ -166,11 +167,16 @@ describe('bootstrap App', () => {
 		const exit = spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
 		try {
+			// A second signal inside the repeated-signal window is the same group signal
+			// arriving twice and is ignored; one after the window forces exit 1.
 			for (const [failCleanup, repeatSignal, expectedCode] of [
 				[false, false, 0],
 				[true, false, 1],
-				[false, true, 1],
+				[false, 'within-window', 0],
+				[false, 'after-window', 1],
 			] as const) {
+				let clock = 0;
+
 				const before = process.listeners('SIGTERM');
 
 				const port = await unusedPort();
@@ -186,7 +192,12 @@ describe('bootstrap App', () => {
 					},
 				};
 
-				const app = new App(appOptions(port, { providers: [...collectProviders(), failing] }));
+				const app = new App(
+					appOptions(port, {
+						providers: [...collectProviders(), failing],
+						signalClock: () => clock,
+					}),
+				);
 
 				await app.serve();
 				const [listener] = addedListeners('SIGTERM', before);
@@ -195,7 +206,14 @@ describe('bootstrap App', () => {
 				exit.mockClear();
 				(listener as () => void)();
 
-				if (repeatSignal) {
+				if (repeatSignal === 'within-window') {
+					clock = REPEATED_SIGNAL_WINDOW_MS - 1;
+					(listener as () => void)();
+					expect(exit.mock.calls).toEqual([]);
+				}
+
+				if (repeatSignal === 'after-window') {
+					clock = REPEATED_SIGNAL_WINDOW_MS;
 					(listener as () => void)();
 					expect(exit.mock.calls).toEqual([[1]]);
 					await app.application.completion;

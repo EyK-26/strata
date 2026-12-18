@@ -240,6 +240,8 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		FRONTEND_MODE: 'api',
 		FEATURE_MFA: 'true',
 		TOKEN_HASH_PEPPER: 'p'.repeat(32),
+		DATABASE_URL: 'postgres://app@db.internal/app',
+		CSRF_SECRET: 'c'.repeat(32),
 		MAIL_DRIVER: 'smtp',
 		CACHE_DRIVER: 'redis',
 		QUEUE_DRIVER: 'redis',

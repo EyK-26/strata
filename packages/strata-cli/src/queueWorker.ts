@@ -103,6 +103,11 @@ async function runQueueWorkerCommand(options: {
 	timeoutMs?: number;
 	/** The environment the command was started with; selects the opt-in metrics listener. */
 	environment?: Environment;
+	/**
+	 * The process whose loss, even by SIGKILL, stops the command gracefully, as on SIGTERM:
+	 * normally the package runner that started it (`resolveSupervisorPid`).
+	 */
+	supervisorPid?: number;
 }): Promise<void> {
 	// An invalid listener setting fails before boot, so nothing is opened.
 	const metrics = resolveQueueMetricsListener(options.environment ?? {});
@@ -175,7 +180,9 @@ async function runQueueWorkerCommand(options: {
 		},
 		'close',
 	);
-	const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
+	const uninstall = installGracefulShutdownSignals(undefined, lifecycle, {
+		supervisorPid: options.supervisorPid,
+	});
 
 	let failure: unknown;
 

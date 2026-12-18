@@ -272,7 +272,7 @@ test('password account checks deny bad credentials and inactive accounts before 
 		mfa_recovery_codes: null,
 	};
 
-	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
+	const secrets = createMfaSecretCodec({ APP_ENV: 'local', FEATURE_MFA: 'false' });
 
 	let persisted = 0;
 
@@ -498,7 +498,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 		mfa_recovery_codes: null,
 	};
 
-	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
+	const secrets = createMfaSecretCodec({ APP_ENV: 'local', FEATURE_MFA: 'false' });
 
 	for (const change of ['none', 'password', 'inactive', 'deleted'] as const) {
 		const result = await withLoginAccount(
