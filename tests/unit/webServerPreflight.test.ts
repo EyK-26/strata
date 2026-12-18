@@ -83,7 +83,7 @@ describe('native registered-route preflights', () => {
 		});
 
 		const server = createWebServer({
-			cors: resolveHttpResponsePolicy(process.env).cors,
+			responsePolicy: resolveHttpResponsePolicy(process.env),
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			routes,
@@ -136,7 +136,7 @@ describe('native registered-route preflights', () => {
 		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 
 		const server = createWebServer({
-			cors: resolveHttpResponsePolicy(process.env).cors,
+			responsePolicy: resolveHttpResponsePolicy(process.env),
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			enter: (request, work) => kernel.run(request, work),
@@ -296,7 +296,7 @@ describe('native registered-route preflights', () => {
 
 		expect(Object.keys(invalid)).toEqual([]);
 		const server = createWebServer({
-			cors: resolveHttpResponsePolicy(process.env).cors,
+			responsePolicy: resolveHttpResponsePolicy(process.env),
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			routes: {
@@ -353,25 +353,27 @@ describe('native registered-route preflights', () => {
 		expect(business).toBe(1);
 	});
 
-	test('typed native server CORS options extend headers and invalid options fail before serving', async () => {
+	test('CORS headers of a supplied policy extend preflights and invalid ones fail before serving', async () => {
+		const policy = resolveHttpResponsePolicy(process.env);
+
 		expect(() =>
 			createWebServer({
 				port: 0,
 				native: { hostname: '127.0.0.1' },
 				routes: { '/read': () => new Response('read') },
-				cors: { ...resolveHttpResponsePolicy(process.env).cors, additionalAllowedHeaders: ['*'] },
+				responsePolicy: { ...policy, cors: { ...policy.cors, additionalAllowedHeaders: ['*'] } },
 			}),
 		).toThrow(TypeError);
 		const server = createWebServer({
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			routes: { '/read': () => new Response('read') },
-			cors: {
-				...resolveHttpResponsePolicy(process.env).cors,
-				additionalAllowedHeaders: [
-					...(resolveHttpResponsePolicy(process.env).cors?.additionalAllowedHeaders ?? []),
-					'X-Native',
-				],
+			responsePolicy: {
+				...policy,
+				cors: {
+					...policy.cors,
+					additionalAllowedHeaders: [...(policy.cors?.additionalAllowedHeaders ?? []), 'X-Native'],
+				},
 			},
 		});
 

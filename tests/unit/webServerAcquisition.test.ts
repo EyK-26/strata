@@ -278,7 +278,13 @@ test('post-acquisition registration failure waits for exact native close before 
 
 	const resource = webServerResource({ port, native: { hostname: '127.0.0.1' } });
 
-	const reference = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+	// The same native server class as the resource, which runs in production mode without an env.
+	const reference = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		development: false,
+		fetch: () => new Response(),
+	});
 
 	const prototype = Object.getPrototypeOf(reference);
 
@@ -344,7 +350,13 @@ test('post-acquisition close failure keeps original and cleanup errors with unkn
 
 	const cleanupError = new Error('native close failed');
 
-	const reference = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+	// The same native server class as the resource, which runs in production mode without an env.
+	const reference = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		development: false,
+		fetch: () => new Response(),
+	});
 
 	const prototype = Object.getPrototypeOf(reference);
 
@@ -396,7 +408,13 @@ test('a failed graceful native stop is reported by the drain phase, not as an un
 
 	const stopError = new Error('native graceful stop failed');
 
-	const reference = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+	// The same native server class as the resource, which runs in production mode without an env.
+	const reference = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		development: false,
+		fetch: () => new Response(),
+	});
 
 	const prototype = Object.getPrototypeOf(reference);
 

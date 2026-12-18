@@ -228,6 +228,7 @@ describe('native route values at the framework server boundary', () => {
 
 		const server = createWebServer({
 			port: 0,
+			env: { CORS_ALLOWED_ORIGINS: 'https://client.example' },
 			native: { hostname: '127.0.0.1' },
 			routes: { '/static': response },
 			onRequest(request) {

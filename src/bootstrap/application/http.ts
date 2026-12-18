@@ -112,7 +112,6 @@ export function createHttpAssembly({
 			// Provider boot assembles routes before any transport setup.
 			server = await scope.acquire(
 				webServerResource({
-					env,
 					logger,
 					port: serverOptions?.port ?? config.port,
 					requestDeadlineMs: serverOptions?.requestDeadlineMs,
@@ -121,7 +120,8 @@ export function createHttpAssembly({
 						...(config.hostname ? { hostname: config.hostname } : {}),
 						...serverOptions?.native,
 					},
-					cors: responsePolicy.cors,
+					// Resolved once at boot; the server reads no environment of its own.
+					responsePolicy,
 					routes,
 					errorView,
 					publicDir: join(root, 'public'),

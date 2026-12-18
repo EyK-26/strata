@@ -137,5 +137,6 @@ export {
 	slugify,
 	toRouteRequest,
 	type WebServerOptions,
+	type WebServerResponsePolicy,
 	wrapSecuredRouteModelByKey,
 } from './web/index.ts';

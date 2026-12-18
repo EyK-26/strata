@@ -35,6 +35,15 @@ const server = createWebServer<{ userId: number }>({
 });
 ```
 
+## Response policy and environment
+
+The server takes CORS origins and extra request headers, the body and upload limits, proxy trust and the production flag (which sets Bun's `development` default) from one response policy, resolved once:
+
+- Pass `responsePolicy`, for example `resolveHttpResponsePolicy(env)` from `@getstrata/bootstrap/providers`, to use a policy you already resolved. Boot does this, so the server reads no environment of its own. To approve more CORS request headers, change the policy's `cors.additionalAllowedHeaders`; there is no separate `cors` option.
+- Without `responsePolicy`, the server resolves the policy from `env`. It never reads the live `process.env`: with neither option the framework defaults apply, which are production settings (`development: false`, only `http://localhost:3000` as a CORS origin, no proxy trust).
+
+When both are passed, `responsePolicy` wins and `env` is not read.
+
 `handle(request, server)` receives the actual Bun server. With a WebSocket handler configured, `undefined` preserves Bun's successful-upgrade contract; return `null` for the framework 404. Existing one-argument handlers remain compatible. WebSocket upgrades belong in the fallback `handle`; application native route maps keep their Response/404 contract. Native `error` uses Bun's error-handler contract. Experimental controls inherited from Bun's types are not independently qualified by Strata.
 
 `onRequest` now covers native registered routes as well as fallback/asset requests, with socket metadata already installed and route templates available for native dispatch. Explicit OPTIONS and synthesized CORS preflights also run the hook once. Bun transport rejection before dispatch cannot execute this hook. This corrects the previous native-route omission; audit existing hooks for unintended duplicated business work. A hook is not a substitute for authentication, tenant resolution or CORS policy.
