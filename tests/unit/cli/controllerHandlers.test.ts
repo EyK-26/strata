@@ -99,7 +99,7 @@ test('starter actions retain injected dependencies when detached or called with 
 	expect(await (await second.show(request)).text()).toBe('second/widgets');
 });
 
-test('resource controllers keep typed own actions and defer dependency use until invocation', async () => {
+test('resource controllers live for the application and take request state from their ports', async () => {
 	const names = { moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' };
 
 	const ordinary = renderModuleScaffold({ ...names, withWeb: true });
@@ -114,16 +114,32 @@ test('resource controllers keep typed own actions and defer dependency use until
 		expect(source).toBeDefined();
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source ?? '')).not.toThrow();
 		expect(source).toContain('constructor(');
-		expect(source).toContain('readonly index = async (request: Request): Promise<Response> =>');
+		expect(source).toContain(
+			'readonly index: BusinessRouteHandler = async (request, { database }) =>',
+		);
+		// Nothing request-scoped is retained by an application-lifetime controller.
+		expect(source).not.toMatch(/private readonly (database|user|tenantId|binding)\b/);
 		expect(source).not.toMatch(/^ {2}async (index|show|store|update|destroy)\(/m);
 	}
 
-	const source = rls.files.get('http/controllers/TicketController.ts') ?? '';
+	for (const source of [
+		ordinary.files.get('http/controllers/TicketController.ts') ?? '',
+		rls.files.get('http/controllers/TicketController.ts') ?? '',
+	]) {
+		for (const name of ['show', 'update', 'destroy']) {
+			expect(source).toMatch(
+				new RegExp(`readonly ${name}: BusinessRouteHandler<\\w+> = \\(request, ports\\) =>`),
+			);
+		}
 
-	for (const name of ['show', 'update', 'destroy']) {
-		expect(source).toContain(
-			`readonly ${name} = async (request: RecordRequest): Promise<Response> =>`,
-		);
+		expect(source).toContain('securedBindRouteModel(');
+		expect(source).not.toContain('authorize(');
+	}
+
+	for (const routes of [ordinary.files.get('routes.ts'), rls.files.get('routes.ts')]) {
+		for (const name of ['index', 'store', 'show', 'update', 'destroy']) {
+			expect(routes).toContain(`kernel.route(controller.${name}, {`);
+		}
 	}
 
 	const root = await directory();
@@ -137,15 +153,34 @@ test('resource controllers keep typed own actions and defer dependency use until
 
 	const { TicketController } = await import(join(root, 'http/controllers/TicketController.ts'));
 
-	const unusedAuthorization = () => {
-		throw new Error('Construction must not authorize or acquire persistence.');
+	const bound: unknown[] = [];
+
+	const kernel = {
+		routeModelBindingPorts(auth: unknown) {
+			bound.push(auth);
+			throw new Error('Binding was requested.');
+		},
 	};
 
-	const controller = new TicketController(undefined, unusedAuthorization, null, 1);
+	const controller = new TicketController(kernel);
 
 	for (const action of ['index', 'show', 'store', 'update', 'destroy']) {
 		expect(Object.hasOwn(controller, action)).toBe(true);
 		expect(typeof controller[action]).toBe('function');
 		expect(TicketController.prototype[action]).toBeUndefined();
 	}
+
+	// Construction binds nothing; a detached action binds with the ports of its own call.
+	expect(bound).toEqual([]);
+	const show = controller.show;
+
+	const auth = { resolve: async () => null };
+
+	expect(() =>
+		show(Object.assign(new Request('http://example.test/tickets/1'), { params: { id: '1' } }), {
+			database: {},
+			auth,
+		}),
+	).toThrow('Binding was requested.');
+	expect(bound).toEqual([auth]);
 });

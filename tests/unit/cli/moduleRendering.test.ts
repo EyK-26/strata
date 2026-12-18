@@ -49,18 +49,33 @@ for (const { profile } of baselines) {
 				'utf8',
 			);
 
-			expect(controller).toContain(`this.database.model(${className})`);
+			expect(controller).toContain(`database.model(${className})`);
+			expect(controller).not.toContain('this.database');
 			expect(controller).toContain('securedBindRouteModel(');
-			expect(controller).toContain('record.update(body)');
+			expect(controller).toContain(`new Update${className}Request().validate(bound)`);
+			expect(controller).toContain(`new Store${className}Request().validate(request)`);
 			expect(controller).toContain('record.delete()');
 			const routes = await readFile(join(modulePath, 'routes.ts'), 'utf8');
 
-			expect(routes).toContain('kernel.route(');
-			expect(routes).toContain('auth: "required", ability:');
 			expect(routes).toContain(
-				`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "create" }`,
+				`const controller = new ${className}Controller(kernel, cachedJson);`,
 			);
-			expect(routes).toContain('ports.database');
+			expect(routes).toContain('kernel.route(controller.index, {');
+			for (const action of ['viewAny', 'create']) {
+				expect(routes).toContain(
+					`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "${action}" }`,
+				);
+			}
+
+			expect(routes).not.toContain('ports');
+			for (const request of ['Store', 'Update']) {
+				const source = await readFile(
+					join(modulePath, `http/requests/${request}${className}Request.ts`),
+					'utf8',
+				);
+
+				expect(source).toContain(`class ${request}${className}Request extends FormRequest<`);
+			}
 
 			if (profile.withWeb) {
 				const page = await readFile(
@@ -125,7 +140,19 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			await writeFile(join(directory, name), source);
 		}
 
+		const rls = renderRlsModuleScaffold(
+			{ moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' },
+			'0001_create_ticket',
+		);
+
+		for (const [name, source] of rls.files) {
+			await mkdir(dirname(join(directory, 'rls', name)), { recursive: true });
+			await writeFile(join(directory, 'rls', name), source);
+		}
+
 		const consumer = `import module from "./index";
+import rlsModule from "./rls/index";
+if (rlsModule.name !== "ticket") throw new Error("Generated RLS module lost its name.");
 import InvoicePolicy from "./policies/InvoicePolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();

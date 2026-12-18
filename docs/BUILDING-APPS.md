@@ -283,28 +283,66 @@ multiplicity explicitly. Validation does not authorize a row or replace `$fillab
 
 ## Write a controller and register routes
 
-Edit `src/http/controllers/TaskController.ts`:
+Strata generates and documents one controller shape:
+
+- **One instance per application.** Construct the controller once where its routes are
+  declared and give its constructor only stable services. Each action is a
+  `BusinessRouteHandler`: it receives the request and that request's ports (`database`,
+  `auth`, `established`), so nothing request-scoped is retained between requests.
+- **Validation in a request class.** Body input goes through a `FormRequest` (or
+  `WebFormRequest`) from `make:request`; route parameters and pagination use their parsers.
+- **Authorization where the decision has its input.** The route options require
+  authentication, the ability and the record-less policy actions (`viewAny`, `create`).
+  A record action loads the record through `securedBindRouteModel`, which authorizes it
+  with `view`, `update` or `delete` before the action body runs.
+
+`make:module` follows this shape. Edit `src/http/controllers/TaskController.ts`:
 
 ```ts
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
+import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import type {
+	BusinessRequestPorts,
+	BusinessRouteHandler,
+} from '@getstrata/bootstrap/persistenceContracts';
+import { NotFoundError } from '@getstrata/core/errors/http';
 import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
+import type { RouteRequest } from '@getstrata/core/http/route';
+import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 
 import { Task } from '../../models/Task';
 import StoreTaskRequest from '../requests/StoreTaskRequest';
 
-export class TaskController {
-	constructor(private readonly database: BusinessRequestPorts['database']) {}
+type TaskRequest = RouteRequest<{ id: string }>;
 
-	readonly index = async (): Promise<Response> => {
-		const tasks = await this.database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
+export class TaskController {
+	constructor(private readonly kernel: Pick<HttpKernel, 'routeModelBindingPorts'>) {}
+
+	readonly index: BusinessRouteHandler = async (_request, { database }) => {
+		const tasks = await database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
 		return jsonResponse(tasks.map((task) => task.toObject()));
 	};
 
-	readonly store = async (request: Request): Promise<Response> => {
+	readonly store: BusinessRouteHandler = async (request, { database }) => {
 		const values = await new StoreTaskRequest().validate(request);
-		const task = await this.database.model(Task).create(values);
+		const task = await database.model(Task).create(values);
 		return createdResponse(task.toObject());
 	};
+
+	readonly show: BusinessRouteHandler<TaskRequest> = (request, ports) =>
+		this.bind(ports, async (_request, task) => jsonResponse(task.toObject()))(request);
+
+	private bind(
+		{ database, auth }: BusinessRequestPorts,
+		handler: (request: TaskRequest, task: Task) => Promise<Response>,
+	) {
+		return securedBindRouteModel(
+			'id',
+			(id) => database.model(Task).findOrFail(id, () => new NotFoundError('Task not found.')),
+			{ resource: 'tasks', action: 'view' },
+			handler,
+			this.kernel.routeModelBindingPorts(auth),
+		);
+	}
 }
 ```
 
@@ -317,39 +355,42 @@ import type { AppRouteMap, ModuleRouteContext } from '@getstrata/bootstrap/contr
 import { TaskController } from '../http/controllers/TaskController';
 
 export function apiRoutes(context: ModuleRouteContext): AppRouteMap {
+	const { kernel } = context;
+	const tasks = new TaskController(kernel);
+
 	return {
 		// Keep the application's other route entries here too.
 		'/api/v1/tasks': {
-			GET: context.kernel.route((_request, ports) => new TaskController(ports.database).index(), {
+			GET: kernel.route(tasks.index, {
 				auth: 'required',
+				ability: 'tasks:list',
+				policy: { resource: 'tasks', action: 'viewAny' },
 			}),
-			POST: context.kernel.route(
-				(request, ports) => new TaskController(ports.database).store(request),
-				{ auth: 'required', ability: 'tasks:create' },
-			),
+			POST: kernel.route(tasks.store, {
+				auth: 'required',
+				ability: 'tasks:create',
+				policy: { resource: 'tasks', action: 'create' },
+			}),
+		},
+		'/api/v1/tasks/:id': {
+			GET: kernel.route(tasks.show, { auth: 'required', ability: 'tasks:view' }),
 		},
 	};
 }
 ```
 
 Use your configured API prefix if it differs from `/api/v1`. Configure the
-`tasks:create` ability for the intended role/token; authentication alone does not
-grant it. For row-specific decisions, implement and register `TaskPolicy`, then
-apply the policy to the loaded row. A generated policy has no effect until wired
-into authorization. See [authentication and policies](AUTH.md).
+`tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;
+authentication alone does not grant them. Implement and register `TaskPolicy` (from
+`make:policy`) under the `tasks` resource: until it is registered, every policy check
+denies. See [authentication and policies](AUTH.md).
 
 Declare actions as readonly arrow fields so passing an action as a callback keeps
-its controller receiver. Inject dependencies through the constructor; omit a
-constructor when no dependencies are needed. Include a typed native `Request`
-parameter only when the action reads it. Resource actions use
-`RouteRequest<{ id: string }>` for their route parameters and return native
-`Response` values.
-
-The example constructs a controller inside each execution because it retains that
-execution's database. Reusable controllers may retain stable services and accept
-typed request ports in the action instead. Never retain a previous request's
-session, actor or transaction in an application-lifetime controller. Use
-transactions for multi-write workflows; see [databases](DATABASE.md).
+its controller receiver. Inject stable services through the constructor; omit a
+constructor when there are none. Resource actions use `RouteRequest<{ id: string }>`
+for their route parameters and return native `Response` values. Never store a
+request's session, actor or transaction on the controller. Use transactions for
+multi-write workflows; see [databases](DATABASE.md).
 
 ## Views and errors
 

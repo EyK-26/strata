@@ -147,10 +147,10 @@ bun strata make:policy ProductPolicy
 ```
 
 Declare model fields once, register the class, implement its migration and connect
-controller actions with explicit validation and authorization. Use readonly arrow-field
-actions and constructor injection for dependencies; omit unused request parameters
-and empty constructors. Keep a controller that retains request ports inside that
-request's execution. Ordinary CRUD needs
+controller actions with explicit validation and authorization. Construct each
+controller once with its stable services; its readonly arrow-field actions receive the
+request and that request's ports, and validate bodies with a `FormRequest`. Omit unused
+request parameters and empty constructors. Ordinary CRUD needs
 no repository declaration or forwarding service. Larger features can use
 `make:module` and optional `--with-web` scaffolding. See
 [application workflow](BUILDING-APPS.md), [database](DATABASE.md), and
