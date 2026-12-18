@@ -208,7 +208,7 @@ describe('requireAbilityMiddleware error paths', () => {
 		const middleware = createRequireAbilityMiddleware(denying, true)('projects:delete');
 
 		await expect(
-			runWithAuthUser({ id: 1 }, () =>
+			runWithAuthUser({ isActive: true, authVersion: 0, id: 1 }, () =>
 				middleware(
 					new Request('http://example.test/projects/1', { headers: { accept: 'text/html' } }),
 					async () => new Response('must not run'),
@@ -231,7 +231,7 @@ describe('requireAbilityMiddleware error paths', () => {
 		)('projects:delete');
 
 		await expect(
-			runWithAuthUser({ id: 1 }, () =>
+			runWithAuthUser({ isActive: true, authVersion: 0, id: 1 }, () =>
 				middleware(
 					new Request('http://example.test/api/projects/1'),
 					async () => new Response('must not run'),
@@ -248,21 +248,25 @@ describe('requirePasswordConfirmMiddleware guests', () => {
 			fallbackPath: '/account/mfa',
 		};
 
-		const response = await runWithAuthUser({ id: 1, role: 'member' }, () =>
-			createRequirePasswordConfirmMiddleware(options)(
-				new Request('http://example.test/account/mfa', { method: 'POST' }),
-				async () => new Response('must not run'),
-			),
+		const response = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 1, role: 'member' },
+			() =>
+				createRequirePasswordConfirmMiddleware(options)(
+					new Request('http://example.test/account/mfa', { method: 'POST' }),
+					async () => new Response('must not run'),
+				),
 		);
 
 		expect(response.status).toBe(302);
 		expect(response.headers.get('location')).toBe('/confirm-password?redirect=%2Faccount%2Fmfa');
 
-		const unsafe = await runWithAuthUser({ id: 1, role: 'member' }, () =>
-			createRequirePasswordConfirmMiddleware({ ...options, fallbackPath: '//example.net' })(
-				new Request('http://example.test/account/mfa', { method: 'POST' }),
-				async () => new Response('must not run'),
-			),
+		const unsafe = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 1, role: 'member' },
+			() =>
+				createRequirePasswordConfirmMiddleware({ ...options, fallbackPath: '//example.net' })(
+					new Request('http://example.test/account/mfa', { method: 'POST' }),
+					async () => new Response('must not run'),
+				),
 		);
 
 		expect(unsafe.headers.get('location')).toBe('/confirm-password?redirect=%2F');

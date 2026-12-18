@@ -52,20 +52,20 @@ test('session and password-confirmation writers reject missing owner keys instea
 			'Explicit session secret is required.',
 		);
 		expect(() =>
-			createPasswordConfirmCookie(7, undefined, { ...confirmation, secret: undefined as never }),
+			createPasswordConfirmCookie(7, 0, { ...confirmation, secret: undefined as never }),
 		).toThrow('Explicit password confirmation secret is required.');
 		const session = createSessionCookie(7, {}, config).split(';')[0] ?? '';
 
 		expect(
 			readSession(new Request('http://fixture', { headers: { cookie: session } }), config)?.userId,
 		).toBe(7);
-		const confirmed = createPasswordConfirmCookie(7, undefined, confirmation).split(';')[0] ?? '';
+		const confirmed = createPasswordConfirmCookie(7, 0, confirmation).split(';')[0] ?? '';
 
 		expect(
 			hasFreshPasswordConfirmation(
 				new Request('http://fixture', { headers: { cookie: confirmed } }),
 				7,
-				undefined,
+				0,
 				confirmation,
 			),
 		).toBe(true);

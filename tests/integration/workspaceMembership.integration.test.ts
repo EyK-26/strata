@@ -69,7 +69,14 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 						{
 							authenticate: () =>
 								authenticatedAuth(
-									{ id: 1, tokenId: 7, role: 'admin', abilities: ['edit', 'platform:write'] },
+									{
+										isActive: true,
+										authVersion: 0,
+										id: 1,
+										tokenId: 7,
+										role: 'admin',
+										abilities: ['edit', 'platform:write'],
+									},
 									'bearer',
 								),
 						},
@@ -99,6 +106,8 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 						authenticate: async () =>
 							authenticatedAuth(
 								{
+									isActive: true,
+									authVersion: 0,
 									id: 1,
 									role: 'admin',
 									emailVerifiedAt: new Date(),
@@ -129,9 +138,15 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 
 			const other = 'two.test';
 
-			const owner = { id: 2, isActive: true, mfaEnabled: true, emailVerifiedAt: new Date() };
+			const owner = {
+				id: 2,
+				isActive: true,
+				authVersion: 0,
+				mfaEnabled: true,
+				emailVerifiedAt: new Date(),
+			};
 
-			const actor = { id: 1, isActive: true, emailVerifiedAt: new Date() };
+			const actor = { id: 1, isActive: true, authVersion: 0, emailVerifiedAt: new Date() };
 
 			expect(await (await visit('one.test', false, false)).json()).toEqual({
 				role: 'member',
@@ -164,7 +179,9 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			});
 			await expect(visit(other)).rejects.toThrow('Active workspace membership required');
 			await app.tenant(2, async (db) => {
-				await expect(acceptWorkspaceInvite(db, { id: 1 })).rejects.toThrow('Verify');
+				await expect(
+					acceptWorkspaceInvite(db, { isActive: true, authVersion: 0, id: 1 }),
+				).rejects.toThrow('Verify');
 				expect(await acceptWorkspaceInvite(db, actor)).toBe(true);
 				expect(await acceptWorkspaceInvite(db, actor)).toBe(false);
 			});

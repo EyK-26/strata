@@ -81,7 +81,7 @@ describe('audit boundary validation without a database', () => {
 
 		const event = { action: 'task.updated', subjectType: 'task' };
 
-		await runWithAuthUser({ id: 91 }, async () => {
+		await runWithAuthUser({ isActive: true, authVersion: 0, id: 91 }, async () => {
 			await expect(writeAuditEvent(selected, event, { userId: 0 })).rejects.toThrow(
 				'Audit identifiers must be positive safe integers or null.',
 			);

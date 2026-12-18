@@ -103,10 +103,15 @@ describe('MembershipService', () => {
 	test('platform administrators require explicit membership and retain their actual role', async () => {
 		const service = createService();
 
-		await expect(service.requireOrgAccess(5, 'member', { id: 1, role: 'admin' })).rejects.toThrow(
-			'Organization membership required.',
-		);
-		const administrator = { id: 2, role: 'admin' } as const;
+		await expect(
+			service.requireOrgAccess(5, 'member', {
+				isActive: true,
+				authVersion: 0,
+				id: 1,
+				role: 'admin',
+			}),
+		).rejects.toThrow('Organization membership required.');
+		const administrator = { id: 2, role: 'admin', isActive: true, authVersion: 0 } as const;
 
 		await expect(service.requireOrgAccess(5, 'member', administrator)).resolves.toBe('admin');
 		await expect(service.requireOrgAccess(5, 'owner', administrator)).rejects.toThrow(
@@ -117,16 +122,31 @@ describe('MembershipService', () => {
 	test('requireOrgAccess validates minimum organization roles', async () => {
 		const service = createService();
 
-		await expect(service.requireOrgAccess(5, 'member', { id: 2, role: 'member' })).resolves.toBe(
-			'admin',
-		);
-
-		await expect(service.requireOrgAccess(5, 'owner', { id: 2, role: 'member' })).rejects.toThrow(
-			'Organization membership required.',
-		);
+		await expect(
+			service.requireOrgAccess(5, 'member', {
+				isActive: true,
+				authVersion: 0,
+				id: 2,
+				role: 'member',
+			}),
+		).resolves.toBe('admin');
 
 		await expect(
-			service.requireOrgAccess(5, 'member', { id: 'bad', role: 'member' }),
+			service.requireOrgAccess(5, 'owner', {
+				isActive: true,
+				authVersion: 0,
+				id: 2,
+				role: 'member',
+			}),
+		).rejects.toThrow('Organization membership required.');
+
+		await expect(
+			service.requireOrgAccess(5, 'member', {
+				isActive: true,
+				authVersion: 0,
+				id: 'bad',
+				role: 'member',
+			}),
 		).rejects.toThrow('Invalid authenticated user.');
 	});
 
@@ -135,13 +155,28 @@ describe('MembershipService', () => {
 
 		await expect(service.filterAccessibleOrganizationIds([5, 6, 7], null)).resolves.toEqual([]);
 		await expect(
-			service.filterAccessibleOrganizationIds([5, 6, 7], { id: 1, role: 'admin' }),
+			service.filterAccessibleOrganizationIds([5, 6, 7], {
+				isActive: true,
+				authVersion: 0,
+				id: 1,
+				role: 'admin',
+			}),
 		).resolves.toEqual([]);
 		await expect(
-			service.filterAccessibleOrganizationIds([5, 6, 7], { id: 2, role: 'admin' }),
+			service.filterAccessibleOrganizationIds([5, 6, 7], {
+				isActive: true,
+				authVersion: 0,
+				id: 2,
+				role: 'admin',
+			}),
 		).resolves.toEqual([5, 6]);
 		await expect(
-			service.filterAccessibleOrganizationIds([5, 6, 7], { id: 2, role: 'member' }),
+			service.filterAccessibleOrganizationIds([5, 6, 7], {
+				isActive: true,
+				authVersion: 0,
+				id: 2,
+				role: 'member',
+			}),
 		).resolves.toEqual([5, 6]);
 	});
 
@@ -175,12 +210,22 @@ describe('MembershipService', () => {
 			findMembership: async () => null,
 		});
 
-		await expect(allowed.requireOrgAccess(5, 'member', { id: 2, role: 'member' })).resolves.toBe(
-			'admin',
-		);
-		await expect(denied.requireOrgAccess(5, 'member', { id: 2, role: 'member' })).rejects.toThrow(
-			ForbiddenError,
-		);
+		await expect(
+			allowed.requireOrgAccess(5, 'member', {
+				isActive: true,
+				authVersion: 0,
+				id: 2,
+				role: 'member',
+			}),
+		).resolves.toBe('admin');
+		await expect(
+			denied.requireOrgAccess(5, 'member', {
+				isActive: true,
+				authVersion: 0,
+				id: 2,
+				role: 'member',
+			}),
+		).rejects.toThrow(ForbiddenError);
 		expect(allowed).not.toBe(denied);
 	});
 });
@@ -189,7 +234,7 @@ describe('MembershipService current auth user defaults', () => {
 	test('requireOrgAccess uses currentAuthUser when user is omitted', async () => {
 		const service = createService();
 
-		await runWithAuthUser({ id: 2, role: 'member' }, async () => {
+		await runWithAuthUser({ isActive: true, authVersion: 0, id: 2, role: 'member' }, async () => {
 			await expect(service.requireOrgAccess(5)).resolves.toBe('admin');
 			await expect(service.requireOrgAccess(5, 'member')).resolves.toBe('admin');
 		});
@@ -198,7 +243,7 @@ describe('MembershipService current auth user defaults', () => {
 	test('filterAccessibleOrganizationIds uses currentAuthUser when user is omitted', async () => {
 		const service = createService();
 
-		await runWithAuthUser({ id: 2, role: 'member' }, async () => {
+		await runWithAuthUser({ isActive: true, authVersion: 0, id: 2, role: 'member' }, async () => {
 			await expect(service.filterAccessibleOrganizationIds([5, 7])).resolves.toEqual([5]);
 		});
 	});

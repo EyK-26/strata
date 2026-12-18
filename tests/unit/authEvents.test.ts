@@ -36,7 +36,9 @@ test('one Basic credential attempt records one decision, even with multiple read
 		accounts: {
 			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
 		},
-		credentials: { verifyCredentials: async () => ({ id: 7, role: 'member' }) },
+		credentials: {
+			verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
+		},
 		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,
 		authEvents: events,

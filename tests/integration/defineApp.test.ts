@@ -1868,7 +1868,7 @@ async function startPublicTenantServer(
 							request.headers.get('authorization') === 'Bearer account-fixture'
 								? {
 										status: 'authenticated',
-										user: { id: 10, role: 'member' },
+										user: { isActive: true, authVersion: 0, id: 10, role: 'member' },
 										credentialSource: 'bearer',
 									}
 								: { status: 'absent', user: null, credentialSource: null },
@@ -2809,6 +2809,7 @@ test("an RLS module's workspace grants reach the workspace roles they name, thro
 								: {
 										status: 'authenticated',
 										user: {
+											authVersion: 0,
 											id,
 											role: 'member',
 											isActive: true,

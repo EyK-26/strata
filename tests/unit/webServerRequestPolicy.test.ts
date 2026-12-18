@@ -18,7 +18,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 
 	const container = new ServiceContainer();
 
-	const user = { id: 1, role: 'admin' };
+	const user = { id: 1, role: 'admin', isActive: true, authVersion: 0 };
 
 	const credentialSource = 'bearer' as const;
 

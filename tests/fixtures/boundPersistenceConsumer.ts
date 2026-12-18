@@ -181,7 +181,7 @@ try {
 					metadata: () => ({
 						authenticate: async () => ({
 							status: 'authenticated',
-							user: { id: label === 'one' ? 1 : 2, role: 'member' },
+							user: { isActive: true, authVersion: 0, id: label === 'one' ? 1 : 2, role: 'member' },
 							credentialSource: 'session',
 						}),
 						memberships: async () => [],

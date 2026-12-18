@@ -36,26 +36,45 @@ test('arbitrary guard names dispatch in registration order before the fallback',
 		},
 	});
 
-	const auth = new AuthManager(guard('fallback', authenticatedAuth({ id: 'fallback' }, 'basic')));
+	const auth = new AuthManager(
+		guard(
+			'fallback',
+			authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'basic'),
+		),
+	);
 
 	auth.registerGuard('z-custom', guard('first', absentAuth));
-	auth.registerGuard('a-custom', guard('second', authenticatedAuth({ id: 'second' }, 'bearer')));
-	expect(await auth.resolve(request('sIgNaTuRe proof'))).toEqual({ id: 'second' });
+	auth.registerGuard(
+		'a-custom',
+		guard('second', authenticatedAuth({ isActive: true, authVersion: 0, id: 'second' }, 'bearer')),
+	);
+	expect(await auth.resolve(request('sIgNaTuRe proof'))).toEqual({
+		isActive: true,
+		authVersion: 0,
+		id: 'second',
+	});
 	expect(seen).toEqual(['first', 'second']);
 	expect(auth.guardNames()).toEqual(['default', 'z-custom', 'a-custom']);
 
 	seen.length = 0;
 	auth.registerGuard(
 		'z-custom',
-		guard('replacement', authenticatedAuth({ id: 'replacement' }, null)),
+		guard(
+			'replacement',
+			authenticatedAuth({ isActive: true, authVersion: 0, id: 'replacement' }, null),
+		),
 	);
-	expect(await auth.resolve(request('Signature proof'))).toEqual({ id: 'replacement' });
+	expect(await auth.resolve(request('Signature proof'))).toEqual({
+		isActive: true,
+		authVersion: 0,
+		id: 'replacement',
+	});
 	expect(seen).toEqual(['replacement']);
 	seen.length = 0;
 	auth.registerGuard('z-custom', guard('first', absentAuth));
 	auth.registerGuard('a-custom', guard('second', absentAuth));
 	expect(await auth.resolveWithSource(request('Signature proof'))).toEqual({
-		user: { id: 'fallback' },
+		user: { isActive: true, authVersion: 0, id: 'fallback' },
 		credentialSource: 'basic',
 	});
 	expect(seen).toEqual(['first', 'second', 'fallback']);
@@ -68,7 +87,7 @@ test('explicit credentials cannot select absence guards, even under reserved nam
 		authenticate: () => {
 			fallback++;
 
-			return authenticatedAuth({ id: 'browser' }, 'session');
+			return authenticatedAuth({ isActive: true, authVersion: 0, id: 'browser' }, 'session');
 		},
 	});
 
@@ -88,7 +107,7 @@ test('explicit credentials cannot select absence guards, even under reserved nam
 	}
 
 	expect(fallback).toBe(0);
-	expect(await auth.resolve(request())).toEqual({ id: 'browser' });
+	expect(await auth.resolve(request())).toEqual({ isActive: true, authVersion: 0, id: 'browser' });
 	expect(fallback).toBe(1);
 	const empty = new CompositeGuard([]);
 
@@ -102,7 +121,8 @@ test('scheme snapshots validate metadata and retain explicit named use', async (
 
 	const guard = {
 		schemes,
-		authenticate: () => authenticatedAuth({ id: 'custom' }, 'guest'),
+		authenticate: () =>
+			authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'guest'),
 	};
 
 	const auth = new AuthManager({ authenticate: () => absentAuth }).registerGuard(
@@ -111,7 +131,11 @@ test('scheme snapshots validate metadata and retain explicit named use', async (
 	);
 
 	schemes.splice(0, schemes.length, 'changed');
-	expect(await auth.resolve(request('X_Company+Proof proof'))).toEqual({ id: 'custom' });
+	expect(await auth.resolve(request('X_Company+Proof proof'))).toEqual({
+		isActive: true,
+		authVersion: 0,
+		id: 'custom',
+	});
 	expect(await auth.resolve(request('changed proof'))).toBeNull();
 
 	for (const invalid of [null, 'bearer', [null], ['two words'], [' leading'], new Array(1)]) {
@@ -126,13 +150,14 @@ test('scheme snapshots validate metadata and retain explicit named use', async (
 
 	const named = {
 		schemes: [],
-		authenticate: () => authenticatedAuth({ id: 'named-only' }, 'session'),
+		authenticate: () =>
+			authenticatedAuth({ isActive: true, authVersion: 0, id: 'named-only' }, 'session'),
 	};
 
 	auth.registerGuard('manual', named);
 	expect(await auth.resolve(request())).toBeNull();
 	expect(await auth.use('manual').authenticate(request('Unknown proof'))).toEqual(
-		authenticatedAuth({ id: 'named-only' }, 'session'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 'named-only' }, 'session'),
 	);
 });
 
@@ -154,16 +179,23 @@ test('nested composites and aliases share work only within one attempt', async (
 
 	const outer = new CompositeGuard(children);
 
-	children.push(new ApiTokenGuard({ token: 'late', user: { id: 'late' } }));
+	children.push(
+		new ApiTokenGuard({ token: 'late', user: { isActive: true, authVersion: 0, id: 'late' } }),
+	);
 	const success = {
 		schemes: ['custom'],
-		authenticate: () => authenticatedAuth({ id: 'accepted' }, 'bearer'),
+		authenticate: () =>
+			authenticatedAuth({ isActive: true, authVersion: 0, id: 'accepted' }, 'bearer'),
 	};
 
 	const auth = new AuthManager(new CompositeGuard([outer, expensive, success]));
 
 	auth.registerGuard('unrelated-name', expensive).registerGuard('nested-alias', inner);
-	expect(await auth.resolve(request('Custom proof'))).toEqual({ id: 'accepted' });
+	expect(await auth.resolve(request('Custom proof'))).toEqual({
+		isActive: true,
+		authVersion: 0,
+		id: 'accepted',
+	});
 	expect(calls).toBe(1);
 	expect(await inner.authenticate(request('Custom proof'))).toBe(absentAuth);
 	expect(calls).toBe(2);
@@ -193,7 +225,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 			authenticate: () => {
 				child++;
 
-				return authenticatedAuth({ id: 'must-not-run' }, null);
+				return authenticatedAuth({ isActive: true, authVersion: 0, id: 'must-not-run' }, null);
 			},
 		},
 	]);
@@ -203,7 +235,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 	for (const terminal of [
 		invalidAuth('bearer'),
 		failure,
-		authenticatedAuth({ id: 'custom' }, 'guest'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'guest'),
 	]) {
 		let later = 0;
 
@@ -212,7 +244,7 @@ test('custom composite overrides and terminal outcomes retain return semantics',
 			authenticate: () => {
 				later++;
 
-				return authenticatedAuth({ id: 'fallback' }, 'session');
+				return authenticatedAuth({ isActive: true, authVersion: 0, id: 'fallback' }, 'session');
 			},
 		}).registerGuard('chosen', { schemes: ['custom'], authenticate: () => terminal });
 
@@ -246,7 +278,11 @@ test('named role-scoped wrappers carry declarations into another manager', async
 		{ roleAbilities: () => ['documents:read'] },
 	).registerGuard('warehouse', {
 		schemes: ['Custom'],
-		authenticate: () => authenticatedAuth({ id: 1, role: 'member', abilities: ['*'] }, 'bearer'),
+		authenticate: () =>
+			authenticatedAuth(
+				{ isActive: true, authVersion: 0, id: 1, role: 'member', abilities: ['*'] },
+				'bearer',
+			),
 	});
 
 	const scoped = first.use('warehouse');
@@ -291,11 +327,14 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 	const auth = createMetadataAuthManager(
 		{
 			findByIdOrThrow: async (id) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
-			resolveUserFromToken: async (token) => (token === 'opaque' ? { id: 2 } : null),
+			resolveUserFromToken: async (token) =>
+				token === 'opaque' ? { isActive: true, authVersion: 0, id: 2 } : null,
 			verifyCredentials: async (email, password) => {
 				basic++;
 
-				return email === 'member@example.test' && password === 'correct' ? { id: 3 } : null;
+				return email === 'member@example.test' && password === 'correct'
+					? { isActive: true, authVersion: 0, id: 3 }
+					: null;
 			},
 		},
 		{

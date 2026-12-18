@@ -338,6 +338,7 @@ export async function runWorkspaceAction<T>(
 			return {
 				id,
 				isActive: true,
+				authVersion,
 				mfaEnabled: row.enrolled === true,
 				emailVerifiedAt: row.verified,
 				...(typeof tokenId === 'number' ? { tokenId } : {}),

@@ -110,70 +110,20 @@ test('the pending MFA cookie carries the app key prefix like the other auth cook
 	}
 });
 
-test('password confirmation optionally binds the same account epoch and fails malformed cookies closed', () => {
+test('password confirmation binds the account epoch and fails malformed cookies closed', () => {
 	process.env.APP_ENV = 'local';
 	process.env.SESSION_SECRET = secret;
-	const legacy = createPasswordConfirmCookie(
-		3,
-		undefined,
-		passwordConfirmOptionsFromEnvironment(process.env),
-	);
+	const options = passwordConfirmOptionsFromEnvironment(process.env);
 
-	const current = createPasswordConfirmCookie(
-		3,
-		4,
-		passwordConfirmOptionsFromEnvironment(process.env),
-	);
+	const current = createPasswordConfirmCookie(3, 4, options);
 
+	expect(hasFreshPasswordConfirmation(request(current), 3, 4, options)).toBe(true);
+	expect(hasFreshPasswordConfirmation(request(current), 3, 5, options)).toBe(false);
+	expect(hasFreshPasswordConfirmation(request(current.replace('.4.', '.04.')), 3, 4, options)).toBe(
+		false,
+	);
 	expect(
-		hasFreshPasswordConfirmation(
-			request(legacy),
-			3,
-			undefined,
-			passwordConfirmOptionsFromEnvironment(process.env),
-		),
-	).toBe(true);
-	expect(
-		hasFreshPasswordConfirmation(
-			request(legacy),
-			3,
-			4,
-			passwordConfirmOptionsFromEnvironment(process.env),
-		),
+		hasFreshPasswordConfirmation(request(`${current.split('=')[0]}=%E0%A4%A`), 3, 4, options),
 	).toBe(false);
-	expect(
-		hasFreshPasswordConfirmation(
-			request(current),
-			3,
-			4,
-			passwordConfirmOptionsFromEnvironment(process.env),
-		),
-	).toBe(true);
-	expect(
-		hasFreshPasswordConfirmation(
-			request(current),
-			3,
-			5,
-			passwordConfirmOptionsFromEnvironment(process.env),
-		),
-	).toBe(false);
-	expect(
-		hasFreshPasswordConfirmation(
-			request(current.replace('.4.', '.04.')),
-			3,
-			4,
-			passwordConfirmOptionsFromEnvironment(process.env),
-		),
-	).toBe(false);
-	expect(
-		hasFreshPasswordConfirmation(
-			request(`${legacy.split('=')[0]}=%E0%A4%A`),
-			3,
-			4,
-			passwordConfirmOptionsFromEnvironment(process.env),
-		),
-	).toBe(false);
-	expect(() =>
-		createPasswordConfirmCookie(3, -1, passwordConfirmOptionsFromEnvironment(process.env)),
-	).toThrow();
+	expect(() => createPasswordConfirmCookie(3, -1, options)).toThrow();
 });

@@ -27,7 +27,7 @@ const request = (scheme?: 'Basic' | 'Bearer') =>
 
 for (const source of ['session', 'basic', 'bearer'] as const) {
 	test(`${source}: manager supplies a copied principal with current role grants`, async () => {
-		const principal: AuthUser = { id: 7, role: 'member' };
+		const principal: AuthUser = { isActive: true, authVersion: 0, id: 7, role: 'member' };
 
 		const guard = {
 			schemes: [source === 'session' ? '' : source],
@@ -111,7 +111,14 @@ test('opaque capabilities narrow to the current role on every request', async ()
 	let claims: readonly string[] = ['*'];
 
 	const guard = new DatabaseTokenGuard({
-		resolveUserFromToken: async () => ({ id: 7, role, abilities: claims, tokenId: 3 }),
+		resolveUserFromToken: async () => ({
+			isActive: true,
+			authVersion: 0,
+			id: 7,
+			role,
+			abilities: claims,
+			tokenId: 3,
+		}),
 	});
 
 	const auth = new AuthManager(guard, { roleAbilities });
@@ -140,7 +147,13 @@ test('opaque capabilities narrow to the current role on every request', async ()
 
 test('an opaque token without capabilities is not upgraded to full role privileges', async () => {
 	const guard = new DatabaseTokenGuard({
-		resolveUserFromToken: async () => ({ id: 7, role: 'admin', tokenId: 3 }),
+		resolveUserFromToken: async () => ({
+			isActive: true,
+			authVersion: 0,
+			id: 7,
+			role: 'admin',
+			tokenId: 3,
+		}),
 	});
 
 	const auth = new AuthManager(guard, { roleAbilities });
@@ -149,7 +162,14 @@ test('an opaque token without capabilities is not upgraded to full role privileg
 });
 
 test('named and shared guards retain the ability policy of each manager', async () => {
-	const principal: AuthUser = { id: 7, role: 'member', tokenId: 3, abilities: ['*'] };
+	const principal: AuthUser = {
+		isActive: true,
+		authVersion: 0,
+		id: 7,
+		role: 'member',
+		tokenId: 3,
+		abilities: ['*'],
+	};
 
 	const guard = {
 		schemes: ['bearer'],
@@ -184,7 +204,14 @@ test('named and shared guards retain the ability policy of each manager', async 
 });
 
 test('ambient bearer principals retain their credential capability limits', async () => {
-	const principal: AuthUser = { id: 7, role: 'member', tokenId: 3, abilities: ['*'] };
+	const principal: AuthUser = {
+		isActive: true,
+		authVersion: 0,
+		id: 7,
+		role: 'member',
+		tokenId: 3,
+		abilities: ['*'],
+	};
 
 	const auth = new AuthManager({ authenticate: () => absentAuth }, { roleAbilities });
 
@@ -208,7 +235,7 @@ test('role grants are refreshed outside the cached one-use Basic proof', async (
 		authenticate: () => {
 			proofs++;
 
-			return authenticatedAuth({ id: 7, role: 'member' }, 'basic');
+			return authenticatedAuth({ isActive: true, authVersion: 0, id: 7, role: 'member' }, 'basic');
 		},
 	};
 
@@ -235,7 +262,7 @@ test('configuration and principal grants stay isolated from caller mutation', as
 
 	const options = { roleAbilities: () => grants };
 
-	const principal: AuthUser = { id: 7, role: 'member' };
+	const principal: AuthUser = { isActive: true, authVersion: 0, id: 7, role: 'member' };
 
 	const auth = new AuthManager(
 		{ authenticate: () => authenticatedAuth(principal, 'session') },
@@ -274,7 +301,7 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 		authenticate: () => {
 			proofs++;
 
-			return authenticatedAuth({ id: 7, role: 'member' }, 'basic');
+			return authenticatedAuth({ isActive: true, authVersion: 0, id: 7, role: 'member' }, 'basic');
 		},
 	});
 
@@ -295,11 +322,7 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 			schemes: ['bearer'],
 			authenticate: () =>
 				authenticatedAuth(
-					{
-						id: 7,
-						role: 'admin',
-						abilities: abilities as never,
-					},
+					{ isActive: true, authVersion: 0, id: 7, role: 'admin', abilities: abilities as never },
 					'bearer',
 				),
 		});
@@ -325,7 +348,10 @@ test('failed credentials bypass role resolution and session fallback', async () 
 			authenticate: () => {
 				fallback++;
 
-				return authenticatedAuth({ id: 99, role: 'admin' }, 'session');
+				return authenticatedAuth(
+					{ isActive: true, authVersion: 0, id: 99, role: 'admin' },
+					'session',
+				);
 			},
 		},
 		{
@@ -350,7 +376,11 @@ test('failed credentials bypass role resolution and session fallback', async () 
 test('non-numeric principals receive 403 from numeric authorization', async () => {
 	const auth = new AuthManager(
 		{
-			authenticate: () => authenticatedAuth({ id: 'external-actor', role: 'member' }, 'session'),
+			authenticate: () =>
+				authenticatedAuth(
+					{ isActive: true, authVersion: 0, id: 'external-actor', role: 'member' },
+					'session',
+				),
 		},
 		{ roleAbilities },
 	);
@@ -379,7 +409,8 @@ test('invalid resolver configuration fails closed and missing roles are explicit
 
 	const invalid = new AuthManager(
 		{
-			authenticate: () => authenticatedAuth({ id: 7, role: 'member' }, 'session'),
+			authenticate: () =>
+				authenticatedAuth({ isActive: true, authVersion: 0, id: 7, role: 'member' }, 'session'),
 		},
 		{ roleAbilities: () => '*' as never },
 	);
@@ -389,7 +420,7 @@ test('invalid resolver configuration fails closed and missing roles are explicit
 
 	const missing = new AuthManager(
 		{
-			authenticate: () => authenticatedAuth({ id: 7 }, 'session'),
+			authenticate: () => authenticatedAuth({ isActive: true, authVersion: 0, id: 7 }, 'session'),
 		},
 		{
 			roleAbilities: (role) => {

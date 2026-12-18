@@ -121,7 +121,10 @@ describe('explicit tenant metadata admission', () => {
 
 			const result = await run(
 				options({
-					auth: { user: { id: 42, role }, credentialSource: 'bearer' },
+					auth: {
+						user: { isActive: true, authVersion: 0, id: 42, role },
+						credentialSource: 'bearer',
+					},
 					userTenantId: async (id) => {
 						lookedUp.push(id);
 
@@ -138,7 +141,10 @@ describe('explicit tenant metadata admission', () => {
 		test(`${role} missing account tenant is denied instead of selecting a different tenant`, async () => {
 			const result = await run(
 				options({
-					auth: { user: { id: 42, role }, credentialSource: 'session' },
+					auth: {
+						user: { isActive: true, authVersion: 0, id: 42, role },
+						credentialSource: 'session',
+					},
 					userTenantId: async () => 99999,
 				}),
 			);
@@ -150,7 +156,12 @@ describe('explicit tenant metadata admission', () => {
 
 	test('member mismatched headers return a private denial before handler', async () => {
 		const result = await run(
-			options({ auth: { user: { id: 2, role: 'member' }, credentialSource: 'bearer' } }),
+			options({
+				auth: {
+					user: { isActive: true, authVersion: 0, id: 2, role: 'member' },
+					credentialSource: 'bearer',
+				},
+			}),
 			{ 'x-tenant-id': '999' },
 		);
 
@@ -165,7 +176,10 @@ describe('explicit tenant metadata admission', () => {
 		const resolutions: number[] = [];
 
 		const configuration = options({
-			auth: { user: { id: 1, role: 'admin' }, credentialSource: 'bearer' },
+			auth: {
+				user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
+				credentialSource: 'bearer',
+			},
 			config: { enabled: true, production: true, allowDevHeaders: false },
 			resolveTenant: async (id) => {
 				resolutions.push(id);
@@ -233,7 +247,10 @@ describe('explicit tenant metadata admission', () => {
 	});
 	test('an account holder sending a malformed header is refused, not silently admitted', async () => {
 		const configuration = options({
-			auth: { user: { id: 2, role: 'member' }, credentialSource: 'bearer' },
+			auth: {
+				user: { isActive: true, authVersion: 0, id: 2, role: 'member' },
+				credentialSource: 'bearer',
+			},
 		});
 
 		expect((await run(configuration, { 'x-tenant-id': '1abc' })).response.status).toBe(400);
@@ -246,7 +263,10 @@ describe('explicit tenant metadata admission', () => {
 	test('guest guard identifiers are never queried as persisted accounts', async () => {
 		const result = await run(
 			options({
-				auth: { user: { id: 777, role: 'member' }, credentialSource: 'guest' },
+				auth: {
+					user: { isActive: true, authVersion: 0, id: 777, role: 'member' },
+					credentialSource: 'guest',
+				},
 				userTenantId: async () => {
 					throw new Error('must not query');
 				},
@@ -259,7 +279,10 @@ describe('explicit tenant metadata admission', () => {
 		for (const id of ['invalid', '01', '1.5', '12x', 0, Number.MAX_SAFE_INTEGER + 1]) {
 			const result = await run(
 				options({
-					auth: { user: { id, role: 'member' }, credentialSource: 'bearer' },
+					auth: {
+						user: { isActive: true, authVersion: 0, id, role: 'member' },
+						credentialSource: 'bearer',
+					},
 					userTenantId: async () => {
 						throw new Error('must not query');
 					},
@@ -299,7 +322,12 @@ for (const selected of ['member', 'admin', 'admin-header', 'anonymous-default'] 
 				selected === 'anonymous-default'
 					? { user: null, credentialSource: null }
 					: {
-							user: { id: 42, role: selected === 'member' ? 'member' : 'admin' },
+							user: {
+								isActive: true,
+								authVersion: 0,
+								id: 42,
+								role: selected === 'member' ? 'member' : 'admin',
+							},
 							credentialSource: 'session',
 						},
 			userTenantId: async (id) => {

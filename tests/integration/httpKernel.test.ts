@@ -304,14 +304,17 @@ describe('HttpKernel', () => {
 
 				return {
 					status: 'authenticated',
-					user: { id: 1, role: 'admin' },
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
 					credentialSource: 'session',
 				};
 			},
 			resolveWithSource: async () => {
 				calls++;
 
-				return { user: { id: 1, role: 'admin' }, credentialSource: 'session' };
+				return {
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
+					credentialSource: 'session',
+				};
 			},
 		});
 		const kernel = createHttpKernel(dependencies);
@@ -897,7 +900,7 @@ describe('HttpKernel', () => {
 						'x-authenticated-user-id': '1',
 						cookie: createPasswordConfirmCookie(
 							1,
-							undefined,
+							0,
 							passwordConfirmOptionsFromEnvironment(process.env),
 						),
 					},

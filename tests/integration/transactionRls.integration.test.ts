@@ -123,67 +123,74 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 								tenant = { ...defaultTestTenant, id };
 
 							return runWithTenant(tenant, () =>
-								runWithAuthContext({ id, role: 'member' }, 'bearer', () =>
-									runWithRequestMeta(
-										{ ipAddress: '127.0.0.1', userAgent: `caller-${id}`, cspNonce: `nonce-${id}` },
-										() =>
-											appContext.run(`app-${id}`, () =>
-												invoke(
-													async (database, policy) => {
-														const check = () => {
-															expect(currentAuthUser()?.id).toBe(id);
-															expect(currentCredentialSource()).toBe('bearer');
-															expect(currentTenantId()).toBe(id);
-															expect(currentRequestMeta().userAgent).toBe(`caller-${id}`);
-															expect(currentRequestMeta().cspNonce).toBe(`nonce-${id}`);
-															expect(appContext.getStore()).toBe(`app-${id}`);
-														};
+								runWithAuthContext(
+									{ isActive: true, authVersion: 0, id, role: 'member' },
+									'bearer',
+									() =>
+										runWithRequestMeta(
+											{
+												ipAddress: '127.0.0.1',
+												userAgent: `caller-${id}`,
+												cspNonce: `nonce-${id}`,
+											},
+											() =>
+												appContext.run(`app-${id}`, () =>
+													invoke(
+														async (database, policy) => {
+															const check = () => {
+																expect(currentAuthUser()?.id).toBe(id);
+																expect(currentCredentialSource()).toBe('bearer');
+																expect(currentTenantId()).toBe(id);
+																expect(currentRequestMeta().userAgent).toBe(`caller-${id}`);
+																expect(currentRequestMeta().cspNonce).toBe(`nonce-${id}`);
+																expect(appContext.getStore()).toBe(`app-${id}`);
+															};
 
-														const work = async (child: TransactionSession) => {
-															check();
-															await child.execute({ text: 'SELECT pg_sleep(0.005)', params: [] });
-															check();
-															await child.transaction(async () => {
+															const work = async (child: TransactionSession) => {
 																check();
-															});
-															await expect(
-																child.transaction(async () => {
+																await child.execute({ text: 'SELECT pg_sleep(0.005)', params: [] });
+																check();
+																await child.transaction(async () => {
 																	check();
-																	throw new Error('Nested caller failure');
-																}),
-															).rejects.toThrow('Nested caller failure');
+																});
+																await expect(
+																	child.transaction(async () => {
+																		check();
+																		throw new Error('Nested caller failure');
+																	}),
+																).rejects.toThrow('Nested caller failure');
+																check();
+
+																return id;
+															};
+
+															const result =
+																mode === 'reserved'
+																	? await database.transaction(work, {
+																			acquisitionSignal: new AbortController().signal,
+																		})
+																	: mode === 'transaction'
+																		? await database.transaction(work)
+																		: await policy.run(
+																				database,
+																				mode === 'tenant'
+																					? { kind: 'tenant', tenantId: id }
+																					: { kind: 'identifier', identifier: id },
+																				work,
+																			);
+
 															check();
 
-															return id;
-														};
-
-														const result =
-															mode === 'reserved'
-																? await database.transaction(work, {
-																		acquisitionSignal: new AbortController().signal,
-																	})
-																: mode === 'transaction'
-																	? await database.transaction(work)
-																	: await policy.run(
-																			database,
-																			mode === 'tenant'
-																				? { kind: 'tenant', tenantId: id }
-																				: { kind: 'identifier', identifier: id },
-																			work,
-																		);
-
-														check();
-
-														return result;
-													},
-													{
-														kind: 'command',
-														tenant: { id },
-														actor: { kind: 'system', policy: 'integration.context' },
-													},
+															return result;
+														},
+														{
+															kind: 'command',
+															tenant: { id },
+															actor: { kind: 'system', policy: 'integration.context' },
+														},
+													),
 												),
-											),
-									),
+										),
 								),
 							);
 						}),
@@ -214,7 +221,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 									request.headers.get('authorization') ?? '',
 								);
 
-								return match ? { id: Number(match[1]), role: 'member' } : null;
+								return match
+									? { isActive: true, authVersion: 0, id: Number(match[1]), role: 'member' }
+									: null;
 							})(),
 							'bearer',
 						);
@@ -226,7 +235,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 							(async () => {
 								const match = /fixture_user=(\d+)/.exec(request.headers.get('cookie') ?? '');
 
-								return match ? { id: Number(match[1]), role: 'member' } : null;
+								return match
+									? { isActive: true, authVersion: 0, id: Number(match[1]), role: 'member' }
+									: null;
 							})(),
 						);
 					},

@@ -60,7 +60,8 @@ for (const [name, scheme, source] of [
 				name,
 				{
 					schemes: [scheme?.split(' ')[0]?.toLowerCase() ?? ''],
-					authenticate: () => authFixtureOutcome({ id: 7, role: 'member' }, source),
+					authenticate: () =>
+						authFixtureOutcome({ isActive: true, authVersion: 0, id: 7, role: 'member' }, source),
 				},
 			);
 
@@ -70,7 +71,10 @@ for (const [name, scheme, source] of [
 				}),
 			);
 
-			expect(resolved).toEqual({ user: { id: 7, role: 'member' }, credentialSource: source });
+			expect(resolved).toEqual({
+				user: { isActive: true, authVersion: 0, id: 7, role: 'member' },
+				credentialSource: source,
+			});
 		}));
 }
 

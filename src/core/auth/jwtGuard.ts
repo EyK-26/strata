@@ -23,7 +23,9 @@ interface JwtGuardOptions extends VerifyJwtOptions {
 	abilities?: RoleAbilityResolver;
 }
 
-function authUserFromJwt(payload: JwtPayload): AuthUser {
+type JwtClaims = Omit<AuthUser, 'isActive' | 'authVersion'>;
+
+function authUserFromJwt(payload: JwtPayload): JwtClaims {
 	return {
 		id: payload.sub,
 		...(payload.role ? { role: String(payload.role) } : {}),
@@ -111,7 +113,7 @@ class JwtGuard implements AuthGuard {
 	 * The token proves identity; the account record stays authoritative for role and
 	 * verification state, so demotions and revocations apply without waiting for `exp`.
 	 */
-	private projectAccount(claims: AuthUser, record: AuthUserRecord): AuthUser {
+	private projectAccount(claims: JwtClaims, record: AuthUserRecord): AuthUser {
 		const { abilities: claimed, ...identity } = claims;
 
 		const resolveAbilities = this.options.abilities;
@@ -129,6 +131,7 @@ class JwtGuard implements AuthGuard {
 			...(record.email_verified_at !== undefined
 				? { emailVerifiedAt: record.email_verified_at }
 				: {}),
+			isActive: true,
 			authVersion: record.auth_version,
 		};
 	}

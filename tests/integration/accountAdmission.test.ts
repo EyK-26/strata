@@ -11,6 +11,7 @@ import {
 	isAuthUserActive,
 	matchesAuthVersion,
 } from '@getstrata/core/auth/accountState';
+import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { ApiTokenGuard, AuthManager, DatabaseTokenGuard } from '@getstrata/core/auth/guard';
 import { type JwtPayload, signJwt } from '@getstrata/core/auth/jwt';
@@ -143,7 +144,7 @@ function directoryFor(record: AuthUserRecord): AuthUserDirectory {
 			return record;
 		},
 		async resolveUserFromToken() {
-			return { id: record.id, role: record.role, isActive: record.is_active };
+			return { authVersion: 0, id: record.id, role: record.role, isActive: record.is_active };
 		},
 	};
 }
@@ -296,7 +297,7 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 	fallback.verifyCredentials = async () => {
 		fallbackCalls++;
 
-		return { id: 1, role: 'member' };
+		return { isActive: true, authVersion: 0, id: 1, role: 'member' };
 	};
 	expect(await basic(fallback).resolve(request)).toBeNull();
 	expect(fallbackCalls).toBe(1);
@@ -344,7 +345,12 @@ test('password sign-in and Basic refuse a record without valid account state', a
 		const verified = directoryFor({ ...record, password: null });
 
 		delete verified.findByEmail;
-		verified.verifyCredentials = async () => ({ id: 1, role: 'member' });
+		verified.verifyCredentials = async () => ({
+			isActive: true,
+			authVersion: 0,
+			id: 1,
+			role: 'member',
+		});
 		expect(await basic(verified).resolve(request)).toBeNull();
 	}
 });
@@ -356,18 +362,19 @@ test('opaque and static guards reject explicitly inactive principals and AuthMan
 
 	expect(await opaque.resolve(bearer('opaque-fixture'))).toBeNull();
 	expect(
-		new ApiTokenGuard({ token: 'static-fixture', user: { id: 1, isActive: false } }).resolve(
-			bearer('static-fixture'),
-		),
+		new ApiTokenGuard({
+			token: 'static-fixture',
+			user: { authVersion: 0, id: 1, isActive: false },
+		}).resolve(bearer('static-fixture')),
 	).toBeNull();
 	const manager = new AuthManager({
-		authenticate: () => authFixtureOutcome({ id: 1, isActive: false }),
+		authenticate: () => authFixtureOutcome({ authVersion: 0, id: 1, isActive: false }),
 	});
 
 	expect(await manager.user(new Request('http://localhost'))).toBeNull();
 	manager.registerGuard('api', {
 		schemes: ['bearer'],
-		authenticate: () => authFixtureOutcome({ id: 1, isActive: false }),
+		authenticate: () => authFixtureOutcome({ authVersion: 0, id: 1, isActive: false }),
 	});
 	expect(await manager.user(bearer('opaque-fixture'))).toBeNull();
 	record.is_active = true;
@@ -418,7 +425,7 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 			}),
 			request = cookieRequest(store.cookieHeader(user, 'fixture-session'));
 
-		const guard = new CookieSessionGuard(store, () => ({ id: 1 }));
+		const guard = new CookieSessionGuard(store, () => ({ isActive: true, authVersion: 0, id: 1 }));
 
 		// PostgreSQL returns BOOLEAN columns as booleans; the numeric and string forms of
 		// removed drivers fail closed.
@@ -444,7 +451,13 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 			}),
 		);
 
-		expect(await new CookieSessionGuard(custom, () => ({ id: 1 })).resolve(request)).toBeNull();
+		expect(
+			await new CookieSessionGuard(custom, () => ({
+				isActive: true,
+				authVersion: 0,
+				id: 1,
+			})).resolve(request),
+		).toBeNull();
 		await expect(store.create({ ...user, is_active: false })).rejects.toThrow();
 		await expect(store.create({ ...user, auth_version: -1 })).rejects.toThrow();
 
@@ -566,9 +579,25 @@ test('required account state fails closed for missing or malformed status and ep
 		expect(isAccountActive(malformedRecord(state))).toBe(false);
 	}
 
-	expect(isAuthUserActive({ id: 1 })).toBe(true);
-	expect(isAuthUserActive({ id: 1, isActive: true })).toBe(true);
-	expect(isAuthUserActive({ id: 1, isActive: false })).toBe(false);
+	expect(isAuthUserActive({ isActive: true, authVersion: 0 })).toBe(true);
+	expect(isAuthUserActive({ isActive: true, authVersion: 7 })).toBe(true);
+	expect(isAuthUserActive({ isActive: false, authVersion: 0 })).toBe(false);
+	// A principal from a custom guard or resolver without live state, or with values of another
+	// type, fails closed.
+	for (const state of [
+		{},
+		{ isActive: true },
+		{ authVersion: 0 },
+		{ isActive: 'true', authVersion: 0 },
+		{ isActive: 1, authVersion: 0 },
+		{ isActive: true, authVersion: '0' },
+		{ isActive: true, authVersion: -1 },
+		{ isActive: true, authVersion: 0.5 },
+		{ isActive: true, authVersion: Number.MAX_SAFE_INTEGER + 1 },
+	]) {
+		expect(isAuthUserActive(state as Pick<AuthUser, 'isActive' | 'authVersion'>)).toBe(false);
+	}
+
 	for (const state of [null, 0, 1, 'false', '']) {
 		const record: AuthUserRecord = { id: 1, role: 'member', is_active: true, auth_version: 0 };
 
@@ -576,7 +605,9 @@ test('required account state fails closed for missing or malformed status and ep
 		expect(isAccountActive(record)).toBe(false);
 	}
 
-	expect(matchesAuthVersion(undefined, undefined)).toBe(true);
+	// Neither side may omit the epoch: an unversioned credential never matches.
+	expect(matchesAuthVersion(undefined, undefined)).toBe(false);
+	expect(matchesAuthVersion(0, undefined)).toBe(false);
 	expect(matchesAuthVersion(0, 0)).toBe(true);
 	for (const current of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
 		expect(matchesAuthVersion(current, current)).toBe(false);

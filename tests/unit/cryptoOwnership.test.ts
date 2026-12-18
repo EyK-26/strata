@@ -85,7 +85,9 @@ test("Basic authentication receives each application's captured MFA codec despit
 		return new BasicAuthGuard({
 			mfaSecrets,
 			accounts: { findByIdOrThrow: async () => record },
-			credentials: { verifyCredentials: async () => ({ id: record.id }) },
+			credentials: {
+				verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: record.id }),
+			},
 			persistRecovery: async () => false,
 			persistTotp: async () => true,
 		});

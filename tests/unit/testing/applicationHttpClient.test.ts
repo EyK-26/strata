@@ -55,7 +55,10 @@ async function boot(routes: AppRouteDeclarations, closed: () => void = () => {})
 function authRoutes(bearer = 'synthetic-bearer') {
 	const auth = new AuthManager(
 		new CompositeGuard([
-			new ApiTokenGuard({ token: bearer, user: { id: 99, role: 'member' } }),
+			new ApiTokenGuard({
+				token: bearer,
+				user: { isActive: true, authVersion: 0, id: 99, role: 'member' },
+			}),
 			new SessionGuard(
 				{
 					async findByIdOrThrow(id) {

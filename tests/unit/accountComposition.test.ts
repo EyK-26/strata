@@ -433,7 +433,9 @@ test('guest and account metadata distinguish a default tenant from database sele
 		for (const meta of [guest.metadata(ports), app.metadata(ports)]) {
 			expect((await meta.authenticate(new Request('http://localhost'))).user).toBeNull();
 			expect(await meta.userTenantId(7)).toBe(1);
-			expect(await meta.memberships({ id: 7, role: 'member' })).toEqual([]);
+			expect(
+				await meta.memberships({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
+			).toEqual([]);
 			expect(await meta.tenant(7)).toEqual(
 				tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
 			);

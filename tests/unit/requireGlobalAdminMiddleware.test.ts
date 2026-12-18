@@ -12,8 +12,9 @@ describe('createRequireGlobalAdminMiddleware', () => {
 
 		const middleware = createRequireGlobalAdminMiddleware(new AuthEvents({ info: () => {}, warn }));
 
-		const response = await runWithAuthUser({ id: 1, role: 'admin', abilities: ['*'] }, () =>
-			middleware(request, async () => new Response('admin area')),
+		const response = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 1, role: 'admin', abilities: ['*'] },
+			() => middleware(request, async () => new Response('admin area')),
 		);
 
 		expect(response.status).toBe(200);
@@ -23,7 +24,7 @@ describe('createRequireGlobalAdminMiddleware', () => {
 
 	const cases: [string, AuthUser | null][] = [
 		['guests', null],
-		['members', { id: 2, role: 'member', abilities: ['read'] }],
+		['members', { isActive: true, authVersion: 0, id: 2, role: 'member', abilities: ['read'] }],
 	];
 
 	for (const [label, user] of cases) {

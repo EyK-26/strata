@@ -65,6 +65,9 @@ class GuestGuard implements AuthGuard {
 		return authenticatedAuth(
 			{
 				id: userId,
+				// A development principal has no account row: it is active at the first epoch.
+				isActive: true,
+				authVersion: 0,
 				abilities: catalogAbilities(role, this.options.abilities),
 				...(role ? { role } : {}),
 				emailVerifiedAt: verified === 'true' ? new Date(0) : null,

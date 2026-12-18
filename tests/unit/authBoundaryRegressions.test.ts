@@ -44,7 +44,12 @@ class PasswordDirectory {
 
 	constructor(
 		private readonly passwordHash: string,
-		private readonly principal: AuthUser = { id: 41, role: 'member' },
+		private readonly principal: AuthUser = {
+			isActive: true,
+			authVersion: 0,
+			id: 41,
+			role: 'member',
+		},
 	) {}
 
 	async verifyCredentials(email: string, password: string): Promise<AuthUser | null> {
@@ -80,7 +85,7 @@ describe('authentication boundary regressions', () => {
 
 		expect(auth.guardNames()).toContain('basic');
 		expect(await auth.resolveWithSource(basicRequest('boundary-password'))).toEqual({
-			user: { id: 41, role: 'member', abilities: ['profile:read'] },
+			user: { isActive: true, authVersion: 0, id: 41, role: 'member', abilities: ['profile:read'] },
 			credentialSource: 'basic',
 		});
 		expect(await auth.authenticate(basicRequest('wrong-password'))).toEqual({
@@ -90,7 +95,10 @@ describe('authentication boundary regressions', () => {
 		});
 
 		const malformed = createMetadataAuthManager(
-			new PasswordDirectory(passwordHash, JSON.parse('{"id":41,"role":true}')),
+			new PasswordDirectory(
+				passwordHash,
+				JSON.parse('{"id":41,"role":true,"isActive":true,"authVersion":0}'),
+			),
 			authOptions(),
 			async () => false,
 		);

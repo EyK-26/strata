@@ -105,12 +105,17 @@ describe('selected authentication capabilities', () => {
 			{},
 			{
 				...options(['session']),
-				sessionGuard: { authenticate: () => authFixtureOutcome({ id: 'custom-session' }) },
+				sessionGuard: {
+					authenticate: () =>
+						authFixtureOutcome({ isActive: true, authVersion: 0, id: 'custom-session' }),
+				},
 			},
 			recover,
 		);
 
 		expect(await custom.resolve(new Request('http://example.test/'))).toEqual({
+			isActive: true,
+			authVersion: 0,
 			id: 'custom-session',
 			abilities: [],
 		});
@@ -130,7 +135,7 @@ describe('selected authentication capabilities', () => {
 		class Tokens {
 			#token = 'opaque-fixture';
 			async resolveUserFromToken(token: string) {
-				return token === this.#token ? { id: 'token-actor', isActive: true } : null;
+				return token === this.#token ? { id: 'token-actor', isActive: true, authVersion: 0 } : null;
 			}
 		}
 
@@ -141,7 +146,7 @@ describe('selected authentication capabilities', () => {
 		});
 
 		expect(await auth.resolveWithSource(request)).toEqual({
-			user: { id: 'token-actor', isActive: true, abilities: [] },
+			user: { authVersion: 0, id: 'token-actor', isActive: true, abilities: [] },
 			credentialSource: 'bearer',
 		});
 	});
@@ -195,7 +200,9 @@ describe('selected authentication capabilities', () => {
 
 		const accounts = { findByIdOrThrow: async () => record };
 
-		const credentials = { verifyCredentials: async () => ({ id: 1, role: 'admin' }) };
+		const credentials = {
+			verifyCredentials: async () => ({ id: 1, role: 'admin', isActive: true, authVersion: 0 }),
+		};
 
 		const request = new Request('http://example.test/', {
 			headers: { authorization: `Basic ${btoa('user:password')}` },
@@ -237,7 +244,7 @@ describe('selected authentication capabilities', () => {
 						return record;
 					},
 				},
-				credentials: { verifyCredentials: async () => ({ id }) },
+				credentials: { verifyCredentials: async () => ({ isActive: true, authVersion: 0, id }) },
 				persistRecovery,
 			});
 

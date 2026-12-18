@@ -34,13 +34,16 @@ const request = (authorization?: string) =>
 	});
 
 test('guards distinguish absent, invalid and authenticated proof with provenance', async () => {
-	const token = new ApiTokenGuard({ token: 'valid', user: { id: 'actor' } });
+	const token = new ApiTokenGuard({
+		token: 'valid',
+		user: { isActive: true, authVersion: 0, id: 'actor' },
+	});
 
 	expect(token.authenticate(request())).toEqual(absentAuth);
 	expect(token.authenticate(request('Bearer'))).toEqual(invalidAuth('bearer'));
 	expect(token.authenticate(request('Bearer invalid'))).toEqual(invalidAuth('bearer'));
 	expect(token.authenticate(request('Bearer valid'))).toEqual(
-		authenticatedAuth({ id: 'actor' }, 'bearer'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 'actor' }, 'bearer'),
 	);
 	const auth = new AuthManager(
 		new GuestGuard(guestGuardOptions({ APP_ENV: 'local', AUTH_DEV_HEADERS: 'true' })),
@@ -71,7 +74,7 @@ test('composite stops on invalid/error outcomes and never consults a weaker guar
 				authenticate: () => {
 					later++;
 
-					return authenticatedAuth({ id: 'weaker' }, 'guest');
+					return authenticatedAuth({ isActive: true, authVersion: 0, id: 'weaker' }, 'guest');
 				},
 			},
 		]);
@@ -209,7 +212,7 @@ test('malformed custom outcomes cannot establish identity or advance a composite
 					authenticate: () => {
 						later++;
 
-						return authenticatedAuth({ id: 1 }, 'guest');
+						return authenticatedAuth({ isActive: true, authVersion: 0, id: 1 }, 'guest');
 					},
 				},
 			]),
@@ -293,7 +296,7 @@ test('session and recovery adapters must return exact true before authentication
 				]),
 			}),
 		},
-		credentials: { verifyCredentials: async () => ({ id: 1 }) },
+		credentials: { verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 1 }) },
 		persistRecovery: async () => 'true' as never,
 	});
 

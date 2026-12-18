@@ -211,7 +211,7 @@ describe('awaited policy decisions', () => {
 
 		await Promise.all(
 			actors.map((actor) =>
-				runWithAuthUser({ id: 'ambient' }, async () => {
+				runWithAuthUser({ isActive: true, authVersion: 0, id: 'ambient' }, async () => {
 					expect(await gate.allows('records', 'viewAny', actor)).toBe(true);
 					expect(await gate.allows('records', 'viewAny', undefined)).toBe(false);
 					expect(await gate.allows('records', 'viewAny', null)).toBe(false);
@@ -234,34 +234,37 @@ describe('awaited policy decisions', () => {
 
 		await app.start();
 		try {
-			await runWithAuthUser({ id: 'http-admin', role: 'admin' }, async () => {
-				await app.run(
-					{ kind: 'job', actor: { kind: 'principal', claims: { id: 'job-actor' } } },
-					async (scope) => {
-						const actor = scope.context.actor;
+			await runWithAuthUser(
+				{ isActive: true, authVersion: 0, id: 'http-admin', role: 'admin' },
+				async () => {
+					await app.run(
+						{ kind: 'job', actor: { kind: 'principal', claims: { id: 'job-actor' } } },
+						async (scope) => {
+							const actor = scope.context.actor;
 
-						if (!actor) {
-							throw new Error('Job actor missing');
-						}
+							if (!actor) {
+								throw new Error('Job actor missing');
+							}
 
-						await gate.authorize('jobs', 'execute', actor);
-					},
-				);
-				await app.run(
-					{ kind: 'job', actor: { kind: 'system', policy: 'cleanup' } },
-					async (scope) => {
-						const actor = scope.context.actor;
+							await gate.authorize('jobs', 'execute', actor);
+						},
+					);
+					await app.run(
+						{ kind: 'job', actor: { kind: 'system', policy: 'cleanup' } },
+						async (scope) => {
+							const actor = scope.context.actor;
 
-						if (!actor) {
-							throw new Error('Job actor missing');
-						}
+							if (!actor) {
+								throw new Error('Job actor missing');
+							}
 
-						await expect(gate.authorize('jobs', 'execute', actor)).rejects.toBeInstanceOf(
-							PolicyDeniedError,
-						);
-					},
-				);
-			});
+							await expect(gate.authorize('jobs', 'execute', actor)).rejects.toBeInstanceOf(
+								PolicyDeniedError,
+							);
+						},
+					);
+				},
+			);
 		} finally {
 			await app.stop();
 		}

@@ -20,15 +20,19 @@ import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 
 describe('resolveThrottleIdentity', () => {
 	test('prefers token id for bearer-authenticated requests', () => {
-		const identity = runWithAuthUser({ id: 1, role: 'admin', tokenId: 42 }, () =>
-			resolveThrottleIdentity(),
+		const identity = runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 1, role: 'admin', tokenId: 42 },
+			() => resolveThrottleIdentity(),
 		);
 
 		expect(identity).toBe('token:42');
 	});
 
 	test('falls back to user id when no token id is present', () => {
-		const identity = runWithAuthUser({ id: 7, role: 'member' }, () => resolveThrottleIdentity());
+		const identity = runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 7, role: 'member' },
+			() => resolveThrottleIdentity(),
+		);
 
 		expect(identity).toBe('user:7');
 	});
@@ -312,17 +316,19 @@ describe('application-owned quota policy', () => {
 				const response = await runWithTenant(
 					{ id: 9, slug: 'acme', metadata: { entitlement } },
 					() =>
-						runWithAuthUser({ id: 1, role: 'member', tokenId: 42 }, () =>
-							runWithRequestMeta(
-								{ ipAddress: null, userAgent: null, routeTemplate: '/orders/:id' },
-								() =>
-									middleware(
-										new Request('http://example.test/orders/123', {
-											headers: { accept: 'application/json', 'x-plan': 'campus' },
-										}),
-										async () => new Response('ok'),
-									),
-							),
+						runWithAuthUser(
+							{ isActive: true, authVersion: 0, id: 1, role: 'member', tokenId: 42 },
+							() =>
+								runWithRequestMeta(
+									{ ipAddress: null, userAgent: null, routeTemplate: '/orders/:id' },
+									() =>
+										middleware(
+											new Request('http://example.test/orders/123', {
+												headers: { accept: 'application/json', 'x-plan': 'campus' },
+											}),
+											async () => new Response('ok'),
+										),
+								),
 						),
 				);
 

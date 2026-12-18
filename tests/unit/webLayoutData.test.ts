@@ -31,8 +31,9 @@ describe('resolveWebLayoutData', () => {
 			}),
 		} as unknown as ServiceContainer;
 
-		const data = await runWithAuthUser({ id: 7, role: 'admin', abilities: ['*'] }, async () =>
-			resolveWebLayoutData(container),
+		const data = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 7, role: 'admin', abilities: ['*'] },
+			async () => resolveWebLayoutData(container),
 		);
 
 		expect(data.authUser).toEqual({

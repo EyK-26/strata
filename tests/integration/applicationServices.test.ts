@@ -578,8 +578,15 @@ test('application view data renders established users, guest state and captured 
 
 		for (const user of [
 			null,
-			{ id: '7' },
-			{ id: 9, name: 'Ada', email: 'ada@example.test', role: 'admin' },
+			{ id: '7', isActive: true, authVersion: 0 },
+			{
+				id: 9,
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'admin',
+				isActive: true,
+				authVersion: 0,
+			},
 		]) {
 			const rendered = await runWithEstablishedAuth(
 				request,

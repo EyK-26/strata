@@ -26,7 +26,7 @@ describe('createRequireAbilityMiddleware', () => {
 		const middleware = createRequireAbilityMiddleware(abilityChecker)('applications:delete');
 
 		const response = await runWithAuthUser(
-			{ id: 1, abilities: ['applications:delete'] },
+			{ isActive: true, authVersion: 0, id: 1, abilities: ['applications:delete'] },
 			async () =>
 				await middleware(new Request('http://example.test/applications/1'), async () =>
 					Response.json({ ok: true }),
@@ -41,7 +41,7 @@ describe('createRequireAbilityMiddleware', () => {
 		const middleware = createRequireAbilityMiddleware(abilityChecker)('applications:delete');
 
 		const response = await runWithAuthUser(
-			{ id: 1, abilities: ['applications:read'] },
+			{ isActive: true, authVersion: 0, id: 1, abilities: ['applications:read'] },
 			async () =>
 				await middleware(new Request('http://example.test/applications/1'), async () =>
 					Response.json({ ok: true }),
@@ -61,13 +61,15 @@ describe('createRequireAbilityMiddleware', () => {
 			},
 		})('fixture');
 
-		const response = await runWithAuthUser({ id: 1, abilities: [] }, () =>
-			middleware(
-				new Request('https://example.test/private', { headers: { accept: 'application/json' } }),
-				async () => {
-					throw new Error('Denied handler must not run.');
-				},
-			),
+		const response = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 1, abilities: [] },
+			() =>
+				middleware(
+					new Request('https://example.test/private', { headers: { accept: 'application/json' } }),
+					async () => {
+						throw new Error('Denied handler must not run.');
+					},
+				),
 		);
 
 		expect(response.status).toBe(403);
@@ -79,7 +81,7 @@ describe('createRequireAbilityMiddleware', () => {
 		const middleware = createRequireAbilityMiddleware(abilityChecker)('departments:delete');
 
 		const response = await runWithAuthUser(
-			{ id: 1, abilities: ['*'] },
+			{ isActive: true, authVersion: 0, id: 1, abilities: ['*'] },
 			async () =>
 				await middleware(new Request('http://example.test/departments/1'), async () =>
 					Response.json({ ok: true }),

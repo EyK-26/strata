@@ -787,7 +787,7 @@ test('HTTP mismatched tenant lookup is denied before business invocation or SQL'
 		metadata: () => ({
 			authenticate: async () => ({
 				status: 'authenticated',
-				user: { id: 1, role: 'member' },
+				user: { isActive: true, authVersion: 0, id: 1, role: 'member' },
 				credentialSource: 'session',
 			}),
 			memberships: async () => [],
@@ -905,7 +905,12 @@ test('established auth user and membership snapshots restore through nested and 
 
 				return {
 					status: 'authenticated',
-					user: { id: Number(new URL(request.url).searchParams.get('id')), role: 'member' },
+					user: {
+						isActive: true,
+						authVersion: 0,
+						id: Number(new URL(request.url).searchParams.get('id')),
+						role: 'member',
+					},
 					credentialSource: 'session',
 				};
 			},
@@ -1001,12 +1006,14 @@ test('owned HTTP business admission carries detached principal claims and never 
 		id: number;
 		role: string;
 		isActive: boolean;
+		authVersion: number;
 		abilities: string[];
 		password: string;
 	} | null = {
 		id: 83,
 		role: 'member',
 		isActive: true,
+		authVersion: 0,
 		abilities: ['notes:read'],
 		password: 'private-directory-secret',
 	};
@@ -1052,7 +1059,13 @@ test('owned HTTP business admission carries detached principal claims and never 
 			if (user) {
 				assert.deepEqual(actor, {
 					kind: 'principal',
-					claims: { id: 83, role: 'member', isActive: true, abilities: ['notes:read'] },
+					claims: {
+						id: 83,
+						role: 'member',
+						isActive: true,
+						authVersion: 0,
+						abilities: ['notes:read'],
+					},
 				});
 				assert.equal(actor?.kind, 'principal');
 
@@ -1250,7 +1263,7 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 
 					return {
 						status: 'authenticated',
-						user: { id: 7, role: 'member' },
+						user: { isActive: true, authVersion: 0, id: 7, role: 'member' },
 						credentialSource: 'session',
 					};
 				},
@@ -1324,7 +1337,7 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 		metadata: () => ({
 			authenticate: async () => ({
 				status: 'authenticated',
-				user: { id: 7, role: 'member' },
+				user: { isActive: true, authVersion: 0, id: 7, role: 'member' },
 				credentialSource: 'session',
 			}),
 			memberships: async () => [],
@@ -1527,7 +1540,7 @@ for (const scenario of [
 		name: 'valid session with business authorization denial',
 		outcome: {
 			status: 'authenticated',
-			user: { id: 1, role: 'member' },
+			user: { id: 1, role: 'member', isActive: true, authVersion: 0 },
 			credentialSource: 'session',
 		},
 		cookie: 'owner_session=valid',

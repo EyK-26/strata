@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
+import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager, DatabaseTokenGuard } from '@getstrata/core/auth/guard';
 import { jwtOptionsFromEnvironment, signJwt, verifyJwt } from '@getstrata/core/auth/jwt';
@@ -155,6 +156,7 @@ describe('JWT tokens', () => {
 			expect(verifyJwt(issued, secret)?.iat).toBe((second + 501) / 1000);
 			expect(verifyJwt(issued, secret)?.exp).toBe(second / 1000 + 60);
 			expect(await guard.resolve(request(issued))).toEqual({
+				isActive: true,
 				id: 9,
 				role: 'admin',
 				authVersion: 0,
@@ -165,6 +167,7 @@ describe('JWT tokens', () => {
 			const reissued = signJwt({ sub: 9, authVersion: 1 }, { secret, ttlSeconds: 60 });
 
 			expect(await guard.resolve(request(reissued))).toEqual({
+				isActive: true,
 				id: 9,
 				role: 'admin',
 				authVersion: 1,
@@ -214,6 +217,7 @@ describe('JWT tokens', () => {
 					new Request('http://example.test', { headers: { authorization: `Bearer ${token}` } }),
 				),
 			).toEqual({
+				isActive: true,
 				id: 9,
 				role: 'admin',
 				authVersion: 0,
@@ -233,7 +237,7 @@ describe('JWT tokens', () => {
 						},
 					}),
 				),
-			).toEqual({ id: 5, role: 'admin', authVersion: 0 });
+			).toEqual({ isActive: true, id: 5, role: 'admin', authVersion: 0 });
 			expect(
 				() =>
 					new JwtGuard({
@@ -258,6 +262,7 @@ describe('JWT tokens', () => {
 					new Request('http://example.test', { headers: { authorization: `Bearer ${token}` } }),
 				),
 			).toEqual({
+				isActive: true,
 				id: 9,
 				role: 'admin',
 				authVersion: 0,
@@ -293,7 +298,9 @@ describe('named auth guards', () => {
 		try {
 			const directory: AuthUserDirectory = {
 				async resolveUserFromToken(token) {
-					return token === 'hiring-token' ? { id: 3, role: 'recruiter', abilities: ['*'] } : null;
+					return token === 'hiring-token'
+						? { isActive: true, authVersion: 0, id: 3, role: 'recruiter', abilities: ['*'] }
+						: null;
 				},
 				async findByIdOrThrow(id) {
 					return { id, role: 'recruiter', is_active: true, auth_version: 0 };
@@ -315,7 +322,7 @@ describe('named auth guards', () => {
 				await auth.resolve(
 					new Request('http://example.test', { headers: { authorization: 'Bearer hiring-token' } }),
 				),
-			).toEqual({ id: 3, role: 'recruiter', abilities: ['*'] });
+			).toEqual({ isActive: true, authVersion: 0, id: 3, role: 'recruiter', abilities: ['*'] });
 
 			const jwt = signJwt(
 				{ sub: 11, role: 'admin', authVersion: 0 },
@@ -327,7 +334,7 @@ describe('named auth guards', () => {
 				await auth.resolve(
 					new Request('http://example.test', { headers: { authorization: `Bearer ${jwt}` } }),
 				),
-			).toEqual({ id: 11, role: 'recruiter', authVersion: 0 });
+			).toEqual({ isActive: true, id: 11, role: 'recruiter', authVersion: 0 });
 
 			expect(auth.guardNames()).toContain('api');
 			expect(auth.use('jwt')).toBeInstanceOf(JwtGuard);
@@ -346,7 +353,7 @@ describe('named auth guards', () => {
 				authenticate() {
 					return authFixtureOutcome(
 						(async () => {
-							return { id: 99, role: 'fallback' };
+							return { isActive: true, authVersion: 0, id: 99, role: 'fallback' };
 						})(),
 					);
 				},
@@ -372,7 +379,7 @@ describe('named auth guards', () => {
 				},
 				async verifyCredentials(email, password) {
 					return email === 'basic@strata.test' && password === 'ok'
-						? { id: 8, role: 'admin' }
+						? { isActive: true, authVersion: 0, id: 8, role: 'admin' }
 						: null;
 				},
 			};
@@ -386,7 +393,7 @@ describe('named auth guards', () => {
 						headers: { authorization: `Basic ${basicHeader}` },
 					}),
 				),
-			).toEqual({ id: 8, role: 'admin' });
+			).toEqual({ isActive: true, authVersion: 0, id: 8, role: 'admin' });
 		} finally {
 			restoreEnvVar('JWT_SECRET', previous);
 		}
@@ -430,6 +437,7 @@ describe('HTTP Basic guard', () => {
 				new Request('http://example.test', { headers: { authorization: `Basic ${encoded}` } }),
 			),
 		).toEqual({
+			isActive: true,
 			id: 1,
 			role: 'admin',
 			authVersion: 0,
@@ -518,7 +526,7 @@ describe('HTTP Basic guard', () => {
 							},
 						}),
 					),
-				).toEqual({ id: 1, role: 'admin', authVersion: 0, emailVerifiedAt: null });
+				).toEqual({ isActive: true, id: 1, role: 'admin', authVersion: 0, emailVerifiedAt: null });
 				expect(JSON.parse(stored)).toEqual([]);
 			});
 		} finally {
@@ -551,7 +559,7 @@ describe('HTTP Basic guard', () => {
 						mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
 						mfa_recovery_codes: raw,
 					}),
-					verifyCredentials: async () => ({ id: 1 }),
+					verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 1 }),
 				};
 
 				const request = new Request('http://example.test', {
@@ -594,7 +602,7 @@ describe('HTTP Basic guard', () => {
 			},
 			async verifyCredentials(email, password) {
 				if (email === 'recruiter@strata.test' && password === 'ok') {
-					return { id: 4, role: 'recruiter' };
+					return { isActive: true, authVersion: 0, id: 4, role: 'recruiter' };
 				}
 
 				return null;
@@ -609,7 +617,7 @@ describe('HTTP Basic guard', () => {
 			await guard.resolve(
 				new Request('http://example.test', { headers: { authorization: `Basic ${encoded}` } }),
 			),
-		).toEqual({ id: 4, role: 'recruiter' });
+		).toEqual({ isActive: true, authVersion: 0, id: 4, role: 'recruiter' });
 
 		const mfaDirectory: AuthUserDirectory = {
 			...directory,
@@ -711,16 +719,20 @@ describe('HTTP Basic guard', () => {
 	});
 });
 
-test('legacy basic directories deny missing, inactive and deleted principals', async () => {
+test('basic credential verifiers deny missing, inactive, stateless and deleted principals', async () => {
 	const request = new Request('http://example.test', {
 		headers: { authorization: `Basic ${Buffer.from('user:secret').toString('base64')}` },
 	});
 
-	for (const user of [
-		null,
-		{ id: 1, role: 'member', isActive: false },
-		{ id: 1, role: 'member' },
-	]) {
+	// The verifier's principal must carry live state; one without it is refused before any lookup.
+	const stateless = { id: 1, role: 'member' } as AuthUser;
+
+	for (const [user, expectedLookups] of [
+		[null, 0],
+		[{ id: 1, role: 'member', isActive: false, authVersion: 0 }, 0],
+		[stateless, 0],
+		[{ id: 1, role: 'member', isActive: true, authVersion: 0 }, 1],
+	] as const) {
 		let lookups = 0;
 
 		const directory: AuthUserDirectory = {
@@ -737,7 +749,7 @@ test('legacy basic directories deny missing, inactive and deleted principals', a
 		};
 
 		expect(await basic(directory).resolve(request)).toBeNull();
-		expect(lookups).toBe(user && user.isActive !== false ? 1 : 0);
+		expect(lookups).toBe(expectedLookups);
 	}
 });
 

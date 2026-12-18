@@ -88,7 +88,7 @@ for (const kind of ['numeric', 'key'] as const) {
 					this.calls++;
 					events.push('auth');
 
-					return { id: 7 };
+					return { isActive: true, authVersion: 0, id: 7 };
 				},
 			};
 
@@ -176,7 +176,7 @@ for (const kind of ['numeric', 'key'] as const) {
 		let handlers = 0;
 
 		const ports = {
-			auth: { resolve: async () => ({ id: 1 }) },
+			auth: { resolve: async () => ({ id: 1, isActive: true, authVersion: 0 }) },
 			etagEnabled: true,
 			authorize: async () => {
 				entered.resolve();
@@ -223,8 +223,10 @@ for (const kind of ['numeric', 'key'] as const) {
 
 		await assert.rejects(
 			() =>
-				runWithEstablishedAuth(expected, { user: { id: 1 }, credentialSource: 'bearer' }, () =>
-					scoped(request('PATCH', { 'if-match': '*' })),
+				runWithEstablishedAuth(
+					expected,
+					{ user: { isActive: true, authVersion: 0, id: 1 }, credentialSource: 'bearer' },
+					() => scoped(request('PATCH', { 'if-match': '*' })),
 				),
 			/Authentication request scope mismatch/,
 		);
@@ -232,7 +234,7 @@ for (const kind of ['numeric', 'key'] as const) {
 			(
 				await runWithEstablishedAuth(
 					expected,
-					{ user: { id: 1 }, credentialSource: 'bearer' },
+					{ user: { isActive: true, authVersion: 0, id: 1 }, credentialSource: 'bearer' },
 					() => scoped(expected),
 				)
 			).status,
@@ -467,7 +469,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 			metadata: () => ({
 				authenticate: async () => ({
 					status: 'authenticated',
-					user: { id: tenantId + 40, role: 'member' },
+					user: { isActive: true, authVersion: 0, id: tenantId + 40, role: 'member' },
 					credentialSource: 'bearer',
 				}),
 				memberships: async () => [],

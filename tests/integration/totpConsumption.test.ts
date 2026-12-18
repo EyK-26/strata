@@ -152,7 +152,9 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 		const base = {
 			mfaSecrets,
 			accounts: { findByIdOrThrow: async () => record },
-			credentials: { verifyCredentials: async () => ({ id: record.id }) },
+			credentials: {
+				verifyCredentials: async () => ({ id: record.id, isActive: true, authVersion: 0 }),
+			},
 			...(directPassword ? { emailLookup: { findByEmail: async () => record } } : {}),
 			persistRecovery: async () => {
 				throw new Error('unexpected recovery');

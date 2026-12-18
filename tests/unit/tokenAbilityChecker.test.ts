@@ -8,33 +8,58 @@ describe('token ability checker', () => {
 
 	test('allows wildcard and exact abilities', () => {
 		expect(checker.tokenCan(null, 'audit:export')).toBe(false);
-		expect(checker.tokenCan({ id: 1 }, 'audit:export')).toBe(false);
-		expect(checker.tokenCan({ id: 1, abilities: ['audit:export'] }, 'audit:export')).toBe(true);
-		expect(checker.tokenCan({ id: 1, abilities: ['*'] }, 'audit:export')).toBe(true);
-		expect(checker.tokenCan({ id: 1, abilities: ['other'] }, 'audit:export')).toBe(false);
+		expect(checker.tokenCan({ isActive: true, authVersion: 0, id: 1 }, 'audit:export')).toBe(false);
+		expect(
+			checker.tokenCan(
+				{ isActive: true, authVersion: 0, id: 1, abilities: ['audit:export'] },
+				'audit:export',
+			),
+		).toBe(true);
+		expect(
+			checker.tokenCan({ isActive: true, authVersion: 0, id: 1, abilities: ['*'] }, 'audit:export'),
+		).toBe(true);
+		expect(
+			checker.tokenCan(
+				{ isActive: true, authVersion: 0, id: 1, abilities: ['other'] },
+				'audit:export',
+			),
+		).toBe(false);
 	});
 
 	test('requireAbility throws when the ability is missing', () => {
-		expect(() => checker.requireAbility({ id: 1, abilities: ['other'] }, 'audit:export')).toThrow(
-			ForbiddenError,
-		);
-		expect(() => checker.requireAbility({ id: 1, abilities: ['*'] }, 'audit:export')).not.toThrow();
+		expect(() =>
+			checker.requireAbility(
+				{ isActive: true, authVersion: 0, id: 1, abilities: ['other'] },
+				'audit:export',
+			),
+		).toThrow(ForbiddenError);
+		expect(() =>
+			checker.requireAbility(
+				{ isActive: true, authVersion: 0, id: 1, abilities: ['*'] },
+				'audit:export',
+			),
+		).not.toThrow();
 	});
 });
 
 test('malformed capability metadata and blank ability checks fail closed', () => {
 	for (const abilities of ['*', { includes: () => true }, ['*', 42], null]) {
 		expect(
-			createTokenAbilityChecker().tokenCan({ id: 1, abilities: abilities as never }, 'read'),
+			createTokenAbilityChecker().tokenCan(
+				{ isActive: true, authVersion: 0, id: 1, abilities: abilities as never },
+				'read',
+			),
 		).toBe(false);
 	}
 
 	const checker = createTokenAbilityChecker();
 
 	for (const ability of ['', ' ', '\n']) {
-		expect(checker.tokenCan({ id: 1, abilities: ['*'] }, ability)).toBe(false);
-		expect(() => checker.requireAbility({ id: 1, abilities: ['*'] }, ability)).toThrow(
-			ForbiddenError,
-		);
+		expect(
+			checker.tokenCan({ isActive: true, authVersion: 0, id: 1, abilities: ['*'] }, ability),
+		).toBe(false);
+		expect(() =>
+			checker.requireAbility({ isActive: true, authVersion: 0, id: 1, abilities: ['*'] }, ability),
+		).toThrow(ForbiddenError);
 	}
 });

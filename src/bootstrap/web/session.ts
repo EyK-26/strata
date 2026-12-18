@@ -115,6 +115,7 @@ export type MapSessionUser = (user: SessionUser) => AuthUser;
 function defaultMapSessionUser(user: SessionUser): AuthUser {
 	return {
 		id: user.id,
+		isActive: user.is_active,
 		authVersion: user.auth_version,
 		role: user.is_admin ? 'admin' : 'member',
 		...(user.email_verified_at !== undefined ? { emailVerifiedAt: user.email_verified_at } : {}),

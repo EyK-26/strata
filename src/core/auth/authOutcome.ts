@@ -94,7 +94,8 @@ function validatedAuthOutcome(input: unknown): AuthOutcome {
 			(typeof id === 'string' && id.trim().length > 0) ||
 			(typeof id === 'number' && Number.isSafeInteger(id))
 		) {
-			// Only the identity is validated; optional AuthUser metadata stays adapter-owned.
+			// The identity is validated here and the account state by authenticatedAuth; other
+			// AuthUser metadata stays adapter-owned.
 			return authenticatedAuth(user as AuthUser, credentialSource);
 		}
 	}

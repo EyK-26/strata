@@ -37,7 +37,10 @@ interface AuthAccountLookup {
 }
 
 interface AuthBearerResolver {
-	/** Participating resolvers must project fresh account status as AuthUser.isActive. */
+	/**
+	 * Project the account's live state as `isActive` and `authVersion`; a principal without
+	 * `isActive === true` and a valid epoch is refused.
+	 */
 	resolveUserFromToken(token: string): Promise<AuthUser | null>;
 }
 

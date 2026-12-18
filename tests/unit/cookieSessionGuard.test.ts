@@ -174,6 +174,8 @@ describe('CookieSessionGuard', () => {
 			);
 
 			const auth = new CookieSessionAuthManager(store, (sessionUser) => ({
+				isActive: true,
+				authVersion: 0,
 				id: sessionUser.id,
 				role: sessionUser.is_admin
 					? 'admin'
@@ -188,7 +190,7 @@ describe('CookieSessionGuard', () => {
 
 			expect(
 				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
-			).toEqual({ id: 9, role: 'admin' });
+			).toEqual({ isActive: true, authVersion: 0, id: 9, role: 'admin' });
 			expect(cookie.startsWith('strata_session=')).toBe(true);
 
 			const hmacCookie =
@@ -241,7 +243,7 @@ describe('CookieSessionGuard', () => {
 
 			expect(
 				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
-			).toEqual({ id: 4, authVersion: 0, role: 'admin' });
+			).toEqual({ isActive: true, id: 4, authVersion: 0, role: 'admin' });
 			expect(
 				await new CookieSessionGuard(store).resolve(new Request('http://example.test/')),
 			).toBeNull();
@@ -281,7 +283,12 @@ describe('CookieSessionGuard', () => {
 				cookieName: 'strata_session',
 				loadSessionUser: async (_client, _policy, _rls, sessionId) =>
 					sessions.get(sessionId) ?? null,
-				mapUser: (sessionUser) => ({ id: sessionUser.id, role: 'member' }),
+				mapUser: (sessionUser) => ({
+					isActive: true,
+					authVersion: 0,
+					id: sessionUser.id,
+					role: 'member',
+				}),
 			});
 
 			const signedIn = await auth.signIn(user);
@@ -290,7 +297,12 @@ describe('CookieSessionGuard', () => {
 				headers: { cookie: signedIn.setCookie.split(';')[0] ?? '' },
 			});
 
-			expect(await auth.resolve(request)).toEqual({ id: 12, role: 'member' });
+			expect(await auth.resolve(request)).toEqual({
+				isActive: true,
+				authVersion: 0,
+				id: 12,
+				role: 'member',
+			});
 			expect(sessions.size).toBe(1);
 		});
 	});
@@ -329,7 +341,12 @@ describe('CookieSessionGuard', () => {
 
 			const request = new Request('http://example.test/', { headers: { cookie } });
 
-			expect(await auth.resolve(request)).toEqual({ id: 8, authVersion: 0, role: 'member' });
+			expect(await auth.resolve(request)).toEqual({
+				isActive: true,
+				id: 8,
+				authVersion: 0,
+				role: 'member',
+			});
 
 			const signedOut = await auth.signOut(request);
 
@@ -411,6 +428,8 @@ describe('CookieSessionGuard', () => {
 				secret: 'session-secret',
 				cookieName: 'strata_session',
 				mapUser: (sessionUser) => ({
+					isActive: true,
+					authVersion: 0,
 					id: sessionUser.id,
 					role: sessionUser.is_admin ? 'admin' : 'member',
 				}),
@@ -428,7 +447,12 @@ describe('CookieSessionGuard', () => {
 
 			const request = new Request('http://example.test/', { headers: { cookie } });
 
-			expect(await auth.resolve(request)).toEqual({ id: 3, role: 'admin' });
+			expect(await auth.resolve(request)).toEqual({
+				isActive: true,
+				authVersion: 0,
+				id: 3,
+				role: 'admin',
+			});
 
 			const logout = await auth.signOutRedirect(request, '/login');
 
@@ -561,6 +585,8 @@ describe('CookieSessionGuard', () => {
 				loadedName = sessionUser.name;
 
 				return {
+					isActive: true,
+					authVersion: 0,
 					id: sessionUser.id,
 					role: sessionUser.is_admin ? 'admin' : 'member',
 				};
@@ -572,7 +598,7 @@ describe('CookieSessionGuard', () => {
 
 			expect(
 				await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
-			).toEqual({ id: 21, role: 'admin' });
+			).toEqual({ isActive: true, authVersion: 0, id: 21, role: 'admin' });
 			expect(loadedName).toBe('Ada Lovelace');
 		});
 	});
@@ -617,7 +643,12 @@ describe('CookieSessionGuard', () => {
 
 				const request = () => new Request('http://example.test/', { headers: { cookie } });
 
-				expect(await auth.resolve(request())).toEqual({ id: 22, authVersion: 0, role: 'member' });
+				expect(await auth.resolve(request())).toEqual({
+					isActive: true,
+					id: 22,
+					authVersion: 0,
+					role: 'member',
+				});
 				user.users = state;
 				expect(await auth.resolve(request())).toBeNull();
 			});
@@ -652,7 +683,12 @@ describe('CookieSessionGuard', () => {
 
 			const request = () => new Request('http://example.test/', { headers: { cookie } });
 
-			expect(await auth.resolve(request())).toEqual({ id: 23, authVersion: 0, role: 'member' });
+			expect(await auth.resolve(request())).toEqual({
+				isActive: true,
+				id: 23,
+				authVersion: 0,
+				role: 'member',
+			});
 			user.auth_version = 1;
 			expect(await auth.resolve(request())).toBeNull();
 		});
@@ -865,6 +901,7 @@ describe('CookieSessionStore boundaries', () => {
 		}
 
 		expect(await resolveWith({ user_id: 41, auth_version: 0 })).toEqual({
+			isActive: true,
 			id: 41,
 			authVersion: 0,
 			role: 'member',
@@ -902,6 +939,7 @@ describe('CookieSessionStore boundaries', () => {
 
 	test('a session row without the account epoch it was issued under fails closed', async () => {
 		expect(await resolveWith({ user_id: 41, auth_version: 0 })).toEqual({
+			isActive: true,
 			id: 41,
 			authVersion: 0,
 			role: 'member',

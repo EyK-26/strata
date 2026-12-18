@@ -220,7 +220,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const ids: number[] = [];
 
 				ids.push(
-					await runWithAuthUser({ id: '2147483648' }, () =>
+					await runWithAuthUser({ isActive: true, authVersion: 0, id: '2147483648' }, () =>
 						runWithTenant({ id: 1, slug: 'first' }, () =>
 							runWithRequestMeta({ ipAddress: '127.0.0.1', userAgent: 'Audit fixture' }, () =>
 								runWithTraceContext({ traceId: 'trace-one', spanId: 'span-one' }, () =>

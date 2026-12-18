@@ -187,7 +187,7 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			),
 		);
 		await assert.rejects(
-			runWithAuthContext({ id: 1 }, 'guest', () =>
+			runWithAuthContext({ isActive: true, authVersion: 0, id: 1 }, 'guest', () =>
 				middlewareOne(
 					new Request('https://one.test/account', {
 						method: 'POST',

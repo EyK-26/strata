@@ -165,20 +165,23 @@ describe('createCsrfMiddleware', () => {
 	test('successful bearer or basic skips CSRF', async () => {
 		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
 
-		const bearer = await runWithAuthContext({ id: 9 }, 'bearer', () =>
-			middleware(
-				new Request('http://example.test/api/applications', {
-					method: 'POST',
-					headers: {
-						authorization: 'Bearer hiring-token',
-						origin: 'https://spa.example',
-					},
-				}),
-				async () => new Response('ok'),
-			),
+		const bearer = await runWithAuthContext(
+			{ isActive: true, authVersion: 0, id: 9 },
+			'bearer',
+			() =>
+				middleware(
+					new Request('http://example.test/api/applications', {
+						method: 'POST',
+						headers: {
+							authorization: 'Bearer hiring-token',
+							origin: 'https://spa.example',
+						},
+					}),
+					async () => new Response('ok'),
+				),
 		);
 
-		const basic = await runWithAuthContext({ id: 9 }, 'basic', () =>
+		const basic = await runWithAuthContext({ isActive: true, authVersion: 0, id: 9 }, 'basic', () =>
 			middleware(
 				new Request('http://example.test/api/applications', {
 					method: 'POST',
@@ -375,7 +378,7 @@ describe('createCsrfMiddleware', () => {
 		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
 
 		await expect(
-			runWithAuthContext({ id: 3 }, 'session', () =>
+			runWithAuthContext({ isActive: true, authVersion: 0, id: 3 }, 'session', () =>
 				middleware(
 					new Request('http://example.test/api/v1/auth/logout', { method: 'POST' }),
 					async () => new Response('ok'),

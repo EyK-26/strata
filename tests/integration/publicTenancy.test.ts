@@ -136,7 +136,7 @@ describe('trusted public tenancy', () => {
 		expect((await run(new Request('https://catalog.example/catalog'))).status).toBe(200);
 	});
 	test('host validation also applies to authenticated requests without replacing account tenancy', async () => {
-		await runWithAuthUser({ id: 1, role: 'admin' }, async () => {
+		await runWithAuthUser({ isActive: true, authVersion: 0, id: 1, role: 'admin' }, async () => {
 			expect((await run(request('unknown.example'))).status).toBe(403);
 			const valid = await run(request('catalog.example'));
 

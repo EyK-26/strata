@@ -86,6 +86,7 @@ class SessionGuard implements AuthGuard {
 			return {
 				id: user.id,
 				role: user.role,
+				isActive: true,
 				authVersion: user.auth_version,
 				abilities: this.session.abilities(user.role),
 				emailVerifiedAt: user.email_verified_at ?? null,

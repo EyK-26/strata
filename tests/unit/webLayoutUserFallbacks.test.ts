@@ -37,8 +37,9 @@ describe('default layout user loading', () => {
 		}));
 
 		for (const id of ['external-uuid', 0, -4, 1.5]) {
-			const data = await runWithAuthUser({ id, abilities: [] }, () =>
-				resolveWebLayoutData(container),
+			const data = await runWithAuthUser(
+				{ isActive: true, authVersion: 0, id, abilities: [] },
+				() => resolveWebLayoutData(container),
 			);
 
 			expect(data.authUser).toBeNull();
@@ -52,8 +53,9 @@ describe('default layout user loading', () => {
 			throw new Error('User not found');
 		});
 
-		const data = await runWithAuthUser({ id: 12, abilities: [] }, () =>
-			resolveWebLayoutData(container, undefined, { userKey: 'currentUser' }),
+		const data = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 12, abilities: [] },
+			() => resolveWebLayoutData(container, undefined, { userKey: 'currentUser' }),
 		);
 
 		expect(data.currentUser).toBeNull();
@@ -61,8 +63,9 @@ describe('default layout user loading', () => {
 	});
 
 	test('without a directory the auth context alone supplies id and role', async () => {
-		const data = await runWithAuthUser({ id: '5', abilities: [] }, () =>
-			resolveWebLayoutData(emptyContainer),
+		const data = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: '5', abilities: [] },
+			() => resolveWebLayoutData(emptyContainer),
 		);
 
 		expect(data.authUser).toEqual({ id: 5, email: '', role: 'member' });

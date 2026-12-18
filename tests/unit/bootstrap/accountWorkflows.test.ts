@@ -676,7 +676,8 @@ test('mail admission precedes reset lookup and binds verification to current acc
 	current = { ...account, is_active: false };
 	await expect(send(actor)).rejects.toThrow('Account changed');
 	current = account;
-	await expect(send({ id: 7 })).rejects.toThrow('Account changed');
+	// A principal without an epoch, as JavaScript or a resolver that projects none supplies it.
+	await expect(send({ id: 7 } as Parameters<typeof send>[0])).rejects.toThrow('Account changed');
 	await expect(send({ ...actor, authVersion: 2 })).rejects.toThrow('Account changed');
 	current = { ...account, email_verified_at: '2026-01-01' };
 	expect(await send(actor)).toBeUndefined();

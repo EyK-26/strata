@@ -203,6 +203,7 @@ class BasicAuthGuard implements AuthGuard {
 			return {
 				id: record.id,
 				role: record.role,
+				isActive: true,
 				authVersion: record.auth_version,
 				emailVerifiedAt: record.email_verified_at ?? null,
 			};
