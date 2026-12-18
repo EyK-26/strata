@@ -33,12 +33,14 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 		);
 		const first = await fixture.services.recordFailure({
 			jobName: 'large.first',
+			jobId: 'large-first',
 			payload: { marker: 'first' },
 			exception: 'failed',
 		});
 
 		const second = await fixture.services.recordFailure({
 			jobName: 'large.second',
+			jobId: 'large-second',
 			payload: { marker: 'second' },
 			exception: 'failed',
 		});
@@ -99,6 +101,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			database.repository(failedJobRepository).create({
 				id: maximum,
 				job_name: 'large.maximum',
+				job_id: 'large-maximum',
 				payload: {},
 				exception: 'failed',
 				failed_at: new Date(),

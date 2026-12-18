@@ -26,11 +26,16 @@ interface QueueJobEnvelope {
 	traceparent?: string;
 	handoff?: string;
 	payload: Record<string, unknown>;
-	attempts?: number;
-	jobId?: string;
+	/** Attempts already made: 0 when the job is dispatched. */
+	attempts: number;
+	/** The logical job id, kept across retries and replays. */
+	jobId: string;
 	deadlineAtMs?: number;
 	cancellable?: boolean;
 }
+
+/** What identity checks read from an envelope; the job id and attempt come from the attempt. */
+type QueueJobIdentityFields = Pick<QueueJobEnvelope, 'name' | 'payload' | 'handoff'>;
 
 /**
  * An envelope as a dispatcher builds it: the job's typed payload object, not yet checked to be
@@ -89,28 +94,47 @@ function snapshotQueueJobEnvelope(input: OutgoingQueueJobEnvelope): QueueJobEnve
 
 	const captured = copyApplicationConfig(data);
 
-	if (!hasJobNameAndPayload(captured)) {
-		throw new TypeError('Queue envelope requires a job name and payload record.');
+	if (!isCompleteEnvelope(captured)) {
+		throw new TypeError(
+			'Queue envelope requires a job name, a job id, an attempt count and a payload record.',
+		);
 	}
 
 	return captured;
 }
 
-function hasJobNameAndPayload<
-	Envelope extends { readonly name?: unknown; readonly payload?: unknown },
+function isCompleteEnvelope<
+	Envelope extends {
+		readonly name?: unknown;
+		readonly payload?: unknown;
+		readonly jobId?: unknown;
+		readonly attempts?: unknown;
+	},
 >(
 	envelope: Envelope,
 ): envelope is Envelope & {
 	readonly name: string;
 	readonly payload: Readonly<Record<string, unknown>>;
+	readonly jobId: string;
+	readonly attempts: number;
 } {
 	return (
 		typeof envelope.name === 'string' &&
 		envelope.name.trim() !== '' &&
+		isJobId(envelope.jobId) &&
+		isAttemptCount(envelope.attempts) &&
 		!!envelope.payload &&
 		typeof envelope.payload === 'object' &&
 		!Array.isArray(envelope.payload)
 	);
+}
+
+function isJobId(value: unknown): value is string {
+	return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isAttemptCount(value: unknown): value is number {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** A decoded JSON object (not an array or null): string keys to arbitrary JSON values. */
@@ -179,24 +203,18 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 
 	const payload = 'payload' in parsed ? parsed.payload : undefined;
 
-	if (payload !== undefined && !isPayloadRecord(payload)) {
-		appLogger.warn('[QueueWorker] Ignoring queue payload with invalid payload object');
+	if (!isPayloadRecord(payload)) {
+		appLogger.warn('[QueueWorker] Ignoring queue payload without a payload object');
 
 		return null;
 	}
 
+	// Every producer writes the logical job id and the attempt count.
 	const jobId = 'jobId' in parsed ? parsed.jobId : undefined;
-
-	if (jobId !== undefined && (typeof jobId !== 'string' || !jobId.trim().length)) {
-		return null;
-	}
 
 	const attempts = 'attempts' in parsed ? parsed.attempts : undefined;
 
-	if (
-		attempts !== undefined &&
-		(typeof attempts !== 'number' || !Number.isSafeInteger(attempts) || attempts < 0)
-	) {
+	if (!isJobId(jobId) || !isAttemptCount(attempts)) {
 		return null;
 	}
 
@@ -211,7 +229,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 
 	const cancellable = 'cancellable' in parsed ? parsed.cancellable : undefined;
 
-	if (cancellable !== undefined && (typeof cancellable !== 'boolean' || (cancellable && !jobId))) {
+	if (cancellable !== undefined && typeof cancellable !== 'boolean') {
 		return null;
 	}
 
@@ -222,8 +240,8 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 		...(handoff === undefined ? {} : { handoff }),
 		jobId,
 		name,
-		payload: payload ?? {},
-		attempts: typeof attempts === 'number' ? attempts : 0,
+		payload,
+		attempts,
 	};
 }
 
@@ -299,10 +317,10 @@ async function runQueueJob(
 
 	options.context?.signal.throwIfAborted();
 
-	const attempts = envelope.attempts ?? 0;
+	const attempts = envelope.attempts;
 
 	const context = options.context ?? {
-		jobId: envelope.jobId ?? crypto.randomUUID(),
+		jobId: envelope.jobId,
 		signal: new AbortController().signal,
 	};
 
@@ -442,5 +460,5 @@ async function runQueueJob(
 	}
 }
 
-export type { OutgoingQueueJobEnvelope, QueueJobEnvelope };
+export type { OutgoingQueueJobEnvelope, QueueJobEnvelope, QueueJobIdentityFields };
 export { admitQueueMessage, parseQueueJobEnvelope, runQueueJob, snapshotQueueJobEnvelope };

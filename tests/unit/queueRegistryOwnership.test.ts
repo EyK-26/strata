@@ -94,18 +94,18 @@ test('validation never invokes factories; admitted execution creates exactly onc
 			},
 		};
 	});
+	const stored = { name: 'owned', jobId: 'owned-1', attempts: 0, payload: {} };
+
 	for (const extra of [
 		{ attempts: -1 },
 		{ payload: [] },
-		{ cancellable: true },
+		{ cancellable: 'yes' },
 		{ deadlineAtMs: 0 },
 	]) {
-		expect(
-			parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {}, ...extra })),
-		).toBeNull();
+		expect(parseQueueJobEnvelope(JSON.stringify({ ...stored, ...extra }))).toBeNull();
 	}
 
-	const envelope = parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {} }));
+	const envelope = parseQueueJobEnvelope(JSON.stringify(stored));
 
 	expect(envelope).not.toBeNull();
 

@@ -94,7 +94,7 @@ Construction and `handle` both run inside the attempt: after its identity is ver
 
 Redis persistence, replication/failover, memory, and eviction settings determine storage durability; configure queue Redis without eviction and alert on pending age, failed jobs, quarantine growth, and replication failures. Queue depth for Streams counts queued, **in-flight**, and scheduled retry entries; per-priority snapshots are atomic during transitions. Use a dedicated non-sharded Redis deployment; Redis Cluster is not qualified by this implementation's cross-key scripts. Streams retries persist the next attempt and its due time in a per-priority sorted set (`:stream:retries`), fenced against expired or replaced ownership, before acknowledging the current entry. Workers compute linear backoff from `backoffMs * nextAttempt`, and randomly select 75% to 100% of that delay, rounded down to whole milliseconds with a minimum of 1 ms when backoff is positive. A zero backoff remains immediate. Workers release ownership during the wait. Redis [server time](https://redis.io/docs/latest/commands/time/) sets the due time, so worker clock differences do not trigger early execution. Workers atomically promote at most 100 due retries per priority per poll, copying each envelope before removing its schedule. Promotion needs a running worker; downtime delays execution rather than resetting attempts. Job retry settings are read from the currently deployed handler on each attempt. Retry delays must be nonnegative safe-integer milliseconds, with room for the epoch timestamp; invalid values fail without acknowledging the source. Inline dispatch retries immediately inside the process. Redis Streams is the only Redis queue transport.
 
-Stop and drain older Streams workers before deploying this retry format: older workers ignore its logical identity and retry scheduling contract. New workers accept old producer envelopes. Do not revert workers while scheduled retries remain; older releases cannot promote them. Queue storage has no automatic expiry because it contains unfinished work; sorted-set entries are removed on promotion, leaving no separate payload metadata.
+Every stored message carries its job name, logical job ID, attempt count and payload object. A worker quarantines a message without one of them as `QUEUE_ENVELOPE_INVALID`; it never runs one with a guessed identity. Queue storage has no automatic expiry because it contains unfinished work; sorted-set entries are removed on promotion, leaving no separate payload metadata.
 
 A crash during handler execution still replays the admitted attempt. Terminal SQL recording and Redis acknowledgement remain separate. A crash between them can redeliver the attempt. The delivery key keeps repeated terminal writes for that stream entry in a single recovery row. Delivery remains at least once. Manual SQL replay preserves identity when one was captured, as described below.
 
@@ -131,7 +131,7 @@ Before calling a handler, workers check Redis time: expired work is recorded as 
 
 Handlers must pass the signal to cancellable I/O and support replay. A deadline cannot undo an external side effect, interrupt blocking JavaScript, or terminate a handler that ignores its signal. Workers keep renewing ownership and wait for the handler to finish before recording deadline failure; they do not detach still-running work. Retrying a failed deadline job manually is a deliberate new execution with the same recorded identity and no inherited deadline.
 
-Drain older Streams workers before admitting deadline-bearing jobs. Older releases ignore this field, so a mixed worker rollout cannot enforce the contract. Caller-requested cancellation is described below.
+Caller-requested cancellation is described below.
 
 ## Durable cancellation requests
 
@@ -163,7 +163,7 @@ The Streams worker can quarantine an entry or record a failed job, depending on 
 
 | Message                                                                                               | Outcome                                                      |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Not a queue envelope: malformed JSON, unknown fields, wrong field types                               | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
+| Not a queue envelope: malformed JSON, unknown fields, missing or wrong field types                    | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
 | Handoff missing where required, tampered, from another key or audience, or present without a verifier | Quarantined, `QUEUE_HANDOFF_INVALID`                         |
 | Cancellable Streams job whose id cannot address its cancellation state                                | Quarantined, `QUEUE_CONTROL_INVALID`                         |
 | Job ran, but its failure or retry still could not be stored on the fifth Streams delivery             | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
@@ -226,7 +226,7 @@ unchanged to retry/delete, and keep large CLI IDs as text. Numeric inputs must b
 positive safe integers; canonical decimal strings may span the positive PostgreSQL BIGINT
 range through `9223372036854775807`. Do not convert a BIGINT identity with `Number`.
 
-Inline and Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. When switching from inline to Streams, keep the same `APP_KEY_PREFIX` so Streams can replay these jobs. Retry older inline rows that contain bare UUIDs with the inline driver before switching. Streams rejects unscoped IDs and IDs from other namespaces and leaves the record in SQL.
+Inline and Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. When switching from inline to Streams, keep the same `APP_KEY_PREFIX` so Streams can replay these jobs. Streams rejects unscoped IDs and IDs from other namespaces and leaves the record in SQL.
 
 `queue:retry` replays through the queue's `failedJobs` capability, `retryFailedJob(job, record)`. On Streams it admits the job again under the stored ID, resets attempts to zero and clears deadlines and cancellation settings; priority may change within a namespace, and a row with a null ID is dispatched with a new one. The sync driver runs the job inline under the stored ID and keeps the row, refreshed, when it fails again. An application that binds its own queue to `CORE_QUEUE_TOKEN` has this capability only if it also binds a replayer to `CORE_FAILED_JOB_REPLAYER_TOKEN`; without one, `queue:retry` says so and leaves the record in SQL, and never replays through the framework queue instead.
 

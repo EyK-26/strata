@@ -58,36 +58,13 @@ test('PostgreSQL stores and replays the declared JSON payload and failure timest
 	}
 });
 
-test('a payload stored as a JSON string is read as the object it encodes', async () => {
-	const fixture = await createQueuePersistenceFixture();
-
-	try {
-		await fixture.run(async (database) => {
-			const payload = { event: 'orders.created', nested: { count: 3 } };
-
-			// A writer that serialized the payload itself stored a JSONB string scalar.
-			await database.execute({
-				text: "INSERT INTO failed_job (job_name, payload, exception) VALUES ('string-payload', to_jsonb($1::text), 'HTTP 503')",
-				params: [JSON.stringify(payload)],
-			});
-
-			const [listed] = await new FailedJobService(
-				database.repository(failedJobRepository),
-			).listRecent();
-
-			expect(listed?.payload).toEqual(payload);
-		});
-	} finally {
-		expect((await fixture.application.stop()).successful).toBe(true);
-	}
-});
-
 test('concurrent writes for one delivery return the first row and reject suppressed inserts', async () => {
 	const fixture = await createQueuePersistenceFixture();
 
 	try {
 		const failure = {
 			jobName: 'race',
+			jobId: 'race-job',
 			deliveryKey: 'entry',
 			payload: { ref: 42 },
 			exception: 'first',

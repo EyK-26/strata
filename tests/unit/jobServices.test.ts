@@ -144,7 +144,7 @@ describe('job registry services', () => {
 		registry.register('recorded', () => new Recorded());
 
 		await runQueueJob(
-			{ name: 'recorded', payload: {} },
+			{ name: 'recorded', jobId: 'recorded-1', attempts: 0, payload: {} },
 			{
 				runAttempt: (_envelope, context, work) => work(context),
 				recordFailure: async () => {

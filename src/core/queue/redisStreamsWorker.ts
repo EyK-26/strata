@@ -245,14 +245,12 @@ class RedisStreamsWorker {
 
 		const { envelope } = admission;
 
-		envelope.jobId ??= `${streamQueueKey(key)}/${reservation.id}`;
-
 		if (envelope.cancellable || envelope.deadlineAtMs !== undefined) {
 			const verified = this.failedJobs.admit(envelope, {
 				jobId: envelope.jobId,
 				signal: new AbortController().signal,
 				deadlineAtMs: envelope.deadlineAtMs,
-				attempt: (envelope.attempts ?? 0) + 1,
+				attempt: envelope.attempts + 1,
 			});
 
 			if ('quarantine' in verified) {
@@ -425,7 +423,7 @@ class RedisStreamsWorker {
 				appLogger.warn('Queue failure storage unavailable', {
 					jobName: envelope.name,
 					jobId,
-					attempt: (envelope.attempts ?? 0) + 1,
+					attempt: envelope.attempts + 1,
 					...failureDiagnostics(error),
 				});
 				throw error;
@@ -496,7 +494,7 @@ class RedisStreamsWorker {
 						appLogger.error('Queue reservation could not settle', {
 							jobName: envelope.name,
 							jobId,
-							attempt: (envelope.attempts ?? 0) + 1,
+							attempt: envelope.attempts + 1,
 							...failureDiagnostics(error),
 						});
 						outcomeUnsettled = attemptStarted;
@@ -526,7 +524,7 @@ class RedisStreamsWorker {
 					appLogger.error('Queue job failed', {
 						jobName: envelope.name,
 						jobId,
-						attempt: (envelope.attempts ?? 0) + 1,
+						attempt: envelope.attempts + 1,
 						nextDelayMs: null,
 						...failureDiagnostics(cancelled ? cancellationError : deadlineError),
 					});

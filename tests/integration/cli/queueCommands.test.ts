@@ -72,7 +72,7 @@ function registeredJob() {
 async function record(
 	fixture: Awaited<ReturnType<typeof failedFixture>>,
 	name = registeredJob(),
-	jobId?: string,
+	jobId: string = crypto.randomUUID(),
 ) {
 	return fixture.services.recordFailure({
 		jobName: name,
@@ -470,7 +470,7 @@ describe('queueRetryCommand', () => {
 			// A worker running the previous deployment receives a job it does not have yet.
 			await expect(
 				runQueueJob(
-					{ name, payload: { marker: 'payload' }, jobId: 'later-fixture' },
+					{ name, payload: { marker: 'payload' }, jobId: 'later-fixture', attempts: 0 },
 					fixture.services,
 					jobRegistry,
 					{ deferRetry: () => Promise.reject(new Error('An unknown job is not retried in place')) },

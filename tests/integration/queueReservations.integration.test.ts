@@ -77,7 +77,7 @@ describeRedis('Streams reservation shutdown boundary', () => {
 					streamQueueKey(key),
 					'*',
 					'payload',
-					JSON.stringify({ name, payload: {} }),
+					JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name, payload: {} }),
 				]);
 			}
 

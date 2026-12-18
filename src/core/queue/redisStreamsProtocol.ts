@@ -175,7 +175,7 @@ async function scheduleStreamRetry(
 		'3',
 		streamQueueKey(key),
 		streamRetryKey(key),
-		envelope.cancellable ? streamControlKey(key, envelope.jobId ?? '') : streamQueueKey(key),
+		envelope.cancellable ? streamControlKey(key, envelope.jobId) : streamQueueKey(key),
 		STREAM_GROUP,
 		reservation.id,
 		reservation.owner,

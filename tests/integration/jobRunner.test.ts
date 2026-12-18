@@ -45,6 +45,7 @@ describe('runQueueJob', () => {
 						name: 'test.failing',
 						payload: { marker: 'x' },
 						attempts: 0,
+						jobId: 'test.failing-job',
 					},
 					failedJobs,
 					jobRegistry,
@@ -70,6 +71,7 @@ describe('runQueueJob', () => {
 						name: 'test.flaky',
 						payload: { marker: 'x' },
 						attempts: 0,
+						jobId: 'test.flaky-job',
 					},
 					failedJobs,
 					jobRegistry,
@@ -90,6 +92,7 @@ describe('runQueueJob', () => {
 						name: 'missing.job',
 						payload: {},
 						attempts: 0,
+						jobId: 'missing.job-job',
 					},
 					failedJobs,
 					jobRegistry,
@@ -122,7 +125,7 @@ describe('runQueueJob', () => {
 
 		jobRegistry.register('test.cancelled', () => new Cancelled());
 		const running = runQueueJob(
-			{ name: 'test.cancelled', payload: {} },
+			{ name: 'test.cancelled', payload: {}, jobId: 'test.cancelled-job', attempts: 0 },
 			{
 				runAttempt: (
 					_envelope: unknown,

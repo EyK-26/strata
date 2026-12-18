@@ -158,7 +158,7 @@ test('retry jitter retains zero and positive minimum delays and leaves invalid d
 		const delays: number[] = [];
 
 		await runQueueJob(
-			{ name, payload: {} },
+			{ name, jobId: 'attempt-1', attempts: 0, payload: {} },
 			{
 				runAttempt: (_job, context, work) => work(context),
 				recordFailure: () => {
@@ -217,7 +217,11 @@ test('one-based attempts share logical identity across synchronous retries', asy
 		},
 	};
 
-	await runQueueJob({ name, payload: {} }, failedJobs, jobRegistry);
+	await runQueueJob(
+		{ name, jobId: 'attempt-1', attempts: 0, payload: {} },
+		failedJobs,
+		jobRegistry,
+	);
 	expect(seen.map((context) => context.attempt)).toEqual([1, 2, 3]);
 	expect(new Set(seen.map((context) => context.jobId)).size).toBe(1);
 	expect(new Set(seen.map((context) => context.signal)).size).toBe(1);

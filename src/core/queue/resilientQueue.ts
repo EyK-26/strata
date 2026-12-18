@@ -81,7 +81,7 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 			job,
 			record.payload,
 			record.handoff == null ? undefined : { handoff: record.handoff },
-			record.job_id ?? undefined,
+			record.job_id,
 			(input) => recordRetryFailure(record.id, input),
 		);
 	}

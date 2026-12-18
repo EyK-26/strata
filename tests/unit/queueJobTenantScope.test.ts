@@ -86,7 +86,7 @@ function registryWith(job: Job<{ value: string }>) {
 	return registry;
 }
 
-const envelope = { name: 'report', payload: { value: 'x' } };
+const envelope = { name: 'report', jobId: 'report-1', attempts: 0, payload: { value: 'x' } };
 
 describe('job tenantScope = database', () => {
 	test('runs the attempt in the tenant scope and exposes only the scoped transaction', async () => {

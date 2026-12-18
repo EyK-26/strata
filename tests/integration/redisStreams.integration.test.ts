@@ -389,7 +389,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 								streamQueueKey(key),
 								'*',
 								'payload',
-								JSON.stringify({ name, payload: {}, deadlineAtMs: 1 }),
+								JSON.stringify({
+									name,
+									jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+									attempts: 0,
+									payload: {},
+									deadlineAtMs: 1,
+								}),
 							]);
 						} else {
 							const id = await queue.enqueue(job, {}, { cancellable: terminal === 'cancelled' });
@@ -1268,7 +1274,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						client,
 						keys[1],
 						original,
-						{ name, payload: {}, jobId: id, cancellable: true },
+						{ name, payload: {}, jobId: id, attempts: 0, cancellable: true },
 						0,
 						FIXTURE_VISIBILITY_MS,
 					),
@@ -1330,7 +1336,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						client,
 						keys[1],
 						reservation,
-						{ name, payload: {}, jobId: id, cancellable: true },
+						{ name, payload: {}, jobId: id, attempts: 0, cancellable: true },
 						0,
 						FIXTURE_VISIBILITY_MS,
 					),
@@ -1439,7 +1445,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					streamQueueKey(keys[1]),
 					'*',
 					'payload',
-					JSON.stringify({ name, payload: {}, jobId: 'foreign', cancellable: true }),
+					JSON.stringify({ name, payload: {}, jobId: 'foreign', attempts: 0, cancellable: true }),
 				]);
 				expect(await worker.processNext()).toBe(true);
 				expect(await client.send('XLEN', [streamDeadLetterKey(keys[1])])).toBe(1);
@@ -2457,7 +2463,12 @@ const jobRegistry = new JobRegistry();
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ name, payload: {} }),
+				JSON.stringify({
+					name,
+					jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+					attempts: 0,
+					payload: {},
+				}),
 			]);
 			const child = Bun.spawn(['bun', '-e', script], {
 				cwd: join(import.meta.dir, '../..'),
@@ -2540,7 +2551,12 @@ const jobRegistry = new JobRegistry();
 							streamQueueKey(key),
 							'*',
 							'payload',
-							JSON.stringify({ name, payload: {} }),
+							JSON.stringify({
+								name,
+								jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+								attempts: 0,
+								payload: {},
+							}),
 						]),
 					);
 				}

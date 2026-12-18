@@ -112,7 +112,7 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 
 		await this.admit(job, payload, {}, jobId, options?.handoff);
 	}
-	/** A recorded logical ID is replayed under that ID; a row without one is dispatched anew. */
+	/** A failed job is replayed under its recorded logical ID. */
 	async retryFailedJob<TPayload extends object>(
 		job: Job<TPayload>,
 		record: FailedJobRecord,
@@ -126,11 +126,7 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 
 		const options = record.handoff == null ? undefined : { handoff: record.handoff };
 
-		if (record.job_id == null) {
-			await this.dispatch(recorded, record.payload, options);
-		} else {
-			await this.replay(recorded, record.payload, record.job_id, options);
-		}
+		await this.replay(recorded, record.payload, record.job_id, options);
 
 		return true;
 	}

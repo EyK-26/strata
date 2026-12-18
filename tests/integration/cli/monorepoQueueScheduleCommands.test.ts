@@ -170,7 +170,7 @@ describe('monorepo queue:failed commands', () => {
 		expect((await captured(() => queueFailedCommand())).logs).toEqual(['No failed jobs.']);
 
 		await db.exec(
-			"INSERT INTO failed_job(job_name,payload,exception,failed_at) VALUES ('missing.job','{}','boom','2026-01-02T03:04:05.000Z')",
+			"INSERT INTO failed_job(job_name,job_id,payload,exception,failed_at) VALUES ('missing.job','missing-1','{}','boom','2026-01-02T03:04:05.000Z')",
 		);
 
 		const listed = await captured(() => queueFailedCommand());

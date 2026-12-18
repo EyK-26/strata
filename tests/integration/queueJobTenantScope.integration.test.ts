@@ -88,6 +88,8 @@ postgresAdminTest(
 					runQueueJob(
 						{
 							name: 'increment',
+							jobId: crypto.randomUUID(),
+							attempts: 0,
 							payload,
 							handoff: handoff.seal('increment', payload, {
 								actor: { kind: 'system', policy: 'fixture.tenant-scope' },

@@ -122,7 +122,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			expect(await collector.collect()).toEqual({ sampleLimit: 2, count: 0, capped: false });
 			// Large performance fixture only: ordinary collection itself uses the repository projection.
 			await admin.unsafe(
-				"INSERT INTO failed_job(job_name,payload,exception) SELECT 'private-job', '{\"secret\":\"private-payload\"}'::jsonb, 'private-exception' FROM generate_series(1,20000)",
+				"INSERT INTO failed_job(job_name,job_id,payload,exception) SELECT 'private-job', 'private-' || n, '{\"secret\":\"private-payload\"}'::jsonb, 'private-exception' FROM generate_series(1,20000) AS n",
 			);
 			await admin.unsafe('ANALYZE failed_job');
 			const snapshot = await collector.collect();
@@ -586,7 +586,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		}
 
 		await admin.unsafe(
-			"INSERT INTO failed_job(job_name,payload,exception) VALUES ('private','{}','private')",
+			"INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES ('private','private-1','{}','private')",
 		);
 		const child = `import{createApplication}from '@getstrata/core/runtime/application';import{createDatabaseBindings}from '@getstrata/core/database/bindings';import{createOwnedReadOnlyObservation}from '@getstrata/core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '@getstrata/core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:configured}})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app,'main');const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
 

@@ -301,7 +301,12 @@ describe('coverage gap helpers', () => {
 		} as never);
 
 		await expect(
-			failedService.recordFailure({ jobName: 'demo', payload: {}, exception: 'x' }),
+			failedService.recordFailure({
+				jobName: 'demo',
+				jobId: 'demo-1',
+				payload: {},
+				exception: 'x',
+			}),
 		).resolves.toMatchObject({ job_name: 'demo' });
 
 		expect(new DefaultPolicy().viewAny()).toBe(false);

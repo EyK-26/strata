@@ -3113,6 +3113,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 				name: WorkerJob.jobName,
 				payload: { id: 2 },
 				jobId: expiredId,
+				attempts: 0,
 				deadlineAtMs: 1,
 			}),
 		]);
@@ -3220,12 +3221,6 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 			exception: 'fixture failure',
 		});
 
-		const withoutIdentity = await boot.queueServices.recordFailure({
-			jobName: RetryJob.jobName,
-			payload: { id: 2 },
-			exception: 'fixture failure',
-		});
-
 		// Each command stops the application it booted; this one stays up for the second command.
 		const shared = { ...boot, application: { stop: async () => ({ successful: true }) } };
 
@@ -3233,11 +3228,7 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 
 		try {
 			await queueRetryCommand(String(withIdentity.id), () => shared as never);
-			await queueRetryCommand(String(withoutIdentity.id), () => shared as never);
-			expect(output.logs).toEqual([
-				`Enqueued failed job #${withIdentity.id}.`,
-				`Enqueued failed job #${withoutIdentity.id}.`,
-			]);
+			expect(output.logs).toEqual([`Enqueued failed job #${withIdentity.id}.`]);
 		} finally {
 			output.restore();
 		}
@@ -3247,15 +3238,12 @@ redisTest('queue:retry on a Redis command boot replays under the stored identity
 
 		const envelopes = entries.map(([, fields]) => JSON.parse(fields[1] ?? '{}'));
 
-		expect(envelopes).toHaveLength(2);
+		expect(envelopes).toHaveLength(1);
 		expect(envelopes[0]).toMatchObject({
 			name: RetryJob.jobName,
 			jobId: identity,
 			payload: { id: 1 },
 		});
-		expect(envelopes[1]).toMatchObject({ name: RetryJob.jobName, payload: { id: 2 } });
-		expect(envelopes[1].jobId).not.toBe(identity);
-		expect(String(envelopes[1].jobId).startsWith(`${stream}/`)).toBe(true);
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	} finally {
 		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];

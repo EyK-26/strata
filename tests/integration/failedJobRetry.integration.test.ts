@@ -54,6 +54,7 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 			try {
 				const record = await service.recordFailure({
 					jobName: name,
+					jobId: 'persisted-job',
 					payload: { marker: 'persisted' },
 					exception: 'original failure',
 				});

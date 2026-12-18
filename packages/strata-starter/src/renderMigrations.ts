@@ -126,7 +126,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	statements.push(`CREATE TABLE IF NOT EXISTS failed_job (
     id ${d.id},
     job_name ${d.keyText} NOT NULL,
-    job_id ${d.text},
+    job_id ${d.text} NOT NULL,
     handoff ${d.text},
     delivery_key ${d.text} UNIQUE,
     payload ${payloadType},

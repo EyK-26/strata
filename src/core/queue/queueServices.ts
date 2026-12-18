@@ -21,7 +21,7 @@ import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobAttemptContext } from './job';
-import type { QueueJobEnvelope } from './jobRunner';
+import type { QueueJobIdentityFields } from './jobRunner';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { FailedJobId } from './types';
 
@@ -49,9 +49,9 @@ interface QueueServices extends Pick<
 	assertStorageReady(): Promise<void>;
 	countForMetrics(): Promise<number>;
 	/** Verify identity and execution shape without opening an execution or resolving a tenant. */
-	admit(job: QueueJobEnvelope, context: JobAttemptContext): QueueAttemptAdmission;
+	admit(job: QueueJobIdentityFields, context: JobAttemptContext): QueueAttemptAdmission;
 	runAttempt(
-		envelope: QueueJobEnvelope,
+		envelope: QueueJobIdentityFields,
 		context: JobAttemptContext,
 		work: (context: JobAttemptContext) => Promise<void>,
 	): Promise<void>;
@@ -68,7 +68,7 @@ interface QueueInvocationConfig {
 	/** Required for jobs whose verified envelope names a tenant; they fail closed without it. */
 	readonly resolveTenant?: QueueTenantResolver;
 	readonly attemptEnvelope: (
-		job: QueueJobEnvelope,
+		job: QueueJobIdentityFields,
 		context: JobAttemptContext,
 	) => ExecutionEnvelope;
 	readonly recoveryEnvelope: (failure?: FailureInput) => ExecutionEnvelope;
@@ -202,7 +202,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			),
 		delete: (id: FailedJobId) => operate((service) => service.delete(id)),
 		flush: () => operate((service) => service.flush()),
-		admit: (job: QueueJobEnvelope, context: JobAttemptContext): QueueAttemptAdmission => {
+		admit: (job: QueueJobIdentityFields, context: JobAttemptContext): QueueAttemptAdmission => {
 			let execution: ExecutionEnvelope;
 
 			try {
@@ -224,7 +224,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			}
 		},
 		runAttempt: (
-			job: QueueJobEnvelope,
+			job: QueueJobIdentityFields,
 			context: JobAttemptContext,
 			work: (context: JobAttemptContext) => Promise<void>,
 		) => {
@@ -295,7 +295,7 @@ function createSystemQueueServices(
 
 	const allowedSystemJobs = new Set(systemJobs);
 
-	const establishIdentity = (job: QueueJobEnvelope): QueueIdentity => {
+	const establishIdentity = (job: QueueJobIdentityFields): QueueIdentity => {
 		if (job.handoff === undefined) {
 			if (handoff && !allowedSystemJobs.has(job.name)) {
 				throw new QueueHandoffError();

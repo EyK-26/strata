@@ -363,6 +363,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 
 		const failed = await app.queueServices.recordFailure({
 			jobName: CompositionJob.jobName,
+			jobId: 'composition-7',
 			payload: { id: 7 },
 			exception: 'recorded fixture failure',
 		});
@@ -392,6 +393,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 		).rejects.toThrow();
 		const held = await app.queueServices.recordFailure({
 			jobName: CompositionJob.jobName,
+			jobId: 'composition-8',
 			payload: { id: 8 },
 			exception: 'retain until admission',
 		});
@@ -409,6 +411,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 		for (const id of [9, 10]) {
 			await app.queueServices.recordFailure({
 				jobName: CompositionJob.jobName,
+				jobId: `composition-${id}`,
 				payload: { id },
 				exception: 'flush fixture',
 			});
@@ -497,7 +500,12 @@ redisTest(
 					foreign,
 					'*',
 					'payload',
-					JSON.stringify({ name: CompositionJob.jobName, payload: { id: 99 }, attempts: 0 }),
+					JSON.stringify({
+						name: CompositionJob.jobName,
+						jobId: `${foreign}/${crypto.randomUUID()}`,
+						payload: { id: 99 },
+						attempts: 0,
+					}),
 				]);
 				await app.queue.dispatch(new CompositionJob(), { id: 1 });
 				expect(await bounded(worker.processNext(), 'native bounded Redis job')).toBe(true);
@@ -544,6 +552,7 @@ redisTest(
 						name: CompositionJob.jobName,
 						payload: { id: 3 },
 						jobId: expiredId,
+						attempts: 0,
 						deadlineAtMs: 1,
 					}),
 				]);

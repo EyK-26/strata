@@ -222,80 +222,78 @@ describe('inline application queue admission and recovery', () => {
 		});
 	});
 
-	for (const storedIdentity of ['original-logical-id', undefined]) {
-		test(`inline retry refreshes the original row (${storedIdentity ?? 'legacy'})`, async () => {
-			await withQueuePersistence(async (fixture) => {
-				const registry = new JobRegistry();
+	test('inline retry refreshes the original row', async () => {
+		await withQueuePersistence(async (fixture) => {
+			const registry = new JobRegistry();
 
-				let calls = 0;
+			let calls = 0;
 
-				const ids: string[] = [];
+			const ids: string[] = [];
 
-				class Fails extends Job {
-					async handle(_payload: object, context?: JobContext) {
-						calls++;
+			class Fails extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					calls++;
 
-						if (context) {
-							ids.push(context.jobId);
-						}
-
-						throw new Error('retry failed again');
+					if (context) {
+						ids.push(context.jobId);
 					}
+
+					throw new Error('retry failed again');
 				}
+			}
 
-				register(registry, new Fails());
-				const queue = new ResilientQueue(fixture.services, registry, immediate);
+			register(registry, new Fails());
+			const queue = new ResilientQueue(fixture.services, registry, immediate);
 
-				const original = await fixture.services.recordFailure({
-					jobName: 'sync.work',
-					jobId: storedIdentity,
-					payload: { marker: 'original' },
-					exception: 'old exception',
-				});
-
-				const snapshots: FailedJobRecord[][] = [];
-
-				const output = spyOn(console, 'log').mockImplementation(() => {});
-
-				const app: QueueCommandApplication = {
-					...fixture,
-					queueCapabilities: queue.capabilities,
-					registry,
-					queueServices: {
-						...fixture.services,
-						retry: async (id, admit) => {
-							const retried = await fixture.services.retry(id, admit);
-
-							snapshots.push(await fixture.services.listRecent());
-
-							return retried;
-						},
-					},
-				};
-
-				try {
-					await queueRetryCommand(String(original.id), async () => app);
-					expect(output).toHaveBeenCalledWith(
-						`Failed job #${original.id} failed again; recovery record retained.`,
-					);
-					expect(calls).toBe(3);
-					expect(new Set(ids).size).toBe(1);
-					expect(snapshots).toHaveLength(1);
-					expect(snapshots[0]).toHaveLength(1);
-					expect(snapshots[0]?.[0]).toMatchObject({
-						id: original.id,
-						job_id: storedIdentity ?? ids[0],
-						payload: { marker: 'original' },
-						exception: expect.stringContaining('retry failed again'),
-					});
-					expect(snapshots[0]?.[0]?.failed_at).toBeInstanceOf(Date);
-				} finally {
-					output.mockRestore();
-					await queue.close();
-				}
+			const original = await fixture.services.recordFailure({
+				jobName: 'sync.work',
+				jobId: 'original-logical-id',
+				payload: { marker: 'original' },
+				exception: 'old exception',
 			});
-		}, 5_000);
-	}
+
+			const snapshots: FailedJobRecord[][] = [];
+
+			const output = spyOn(console, 'log').mockImplementation(() => {});
+
+			const app: QueueCommandApplication = {
+				...fixture,
+				queueCapabilities: queue.capabilities,
+				registry,
+				queueServices: {
+					...fixture.services,
+					retry: async (id, admit) => {
+						const retried = await fixture.services.retry(id, admit);
+
+						snapshots.push(await fixture.services.listRecent());
+
+						return retried;
+					},
+				},
+			};
+
+			try {
+				await queueRetryCommand(String(original.id), async () => app);
+				expect(output).toHaveBeenCalledWith(
+					`Failed job #${original.id} failed again; recovery record retained.`,
+				);
+				expect(calls).toBe(3);
+				expect(new Set(ids).size).toBe(1);
+				expect(snapshots).toHaveLength(1);
+				expect(snapshots[0]).toHaveLength(1);
+				expect(snapshots[0]?.[0]).toMatchObject({
+					id: original.id,
+					job_id: 'original-logical-id',
+					payload: { marker: 'original' },
+					exception: expect.stringContaining('retry failed again'),
+				});
+				expect(snapshots[0]?.[0]?.failed_at).toBeInstanceOf(Date);
+			} finally {
+				output.mockRestore();
+				await queue.close();
+			}
+		});
+	}, 5_000);
 
 	test('successful replay deletes the original after native work finishes', async () => {
 		await withQueuePersistence(async ({ services }) => {
@@ -323,6 +321,7 @@ describe('inline application queue admission and recovery', () => {
 
 			const refreshed = await services.recordRetryFailure(row.id, {
 				jobName: 'sync.work',
+				jobId: 'original-success',
 				payload: {},
 				exception: 'refreshed diagnostics',
 			});
@@ -491,6 +490,50 @@ describe('inline application queue admission and recovery', () => {
 		});
 	});
 
+	test('a row whose payload is a JSON string is listed as stored and its replay is refused', async () => {
+		await withQueuePersistence(async ({ services, run }) => {
+			const encoded = JSON.stringify({ marker: 'encoded' });
+
+			await run((database) =>
+				database.execute({
+					text: "INSERT INTO failed_job (job_name, job_id, payload, exception) VALUES ('sync.work', 'string-payload', to_jsonb($1::text), 'original')",
+					params: [encoded],
+				}),
+			);
+			let handled = 0;
+
+			class Work extends Job {
+				async handle() {
+					handled++;
+				}
+			}
+
+			const registry = new JobRegistry();
+
+			const job = register(registry, new Work());
+
+			const queue = new ResilientQueue(services, registry, immediate);
+
+			try {
+				const [row] = await services.listRecent();
+
+				expect(row?.payload).toBe(encoded as never);
+
+				if (!row) {
+					throw new Error('The fixture row was not listed.');
+				}
+
+				await expect(
+					services.retry(row.id, (record) => queue.retryFailedJob(job, record)),
+				).rejects.toThrow('Queue job payload must be a plain object, not a string.');
+				expect(await services.listRecent()).toEqual([row]);
+				expect(handled).toBe(0);
+			} finally {
+				await queue.close();
+			}
+		});
+	});
+
 	test('recovery requires matching job registration and a recorder', async () => {
 		await withQueuePersistence(async ({ services }) => {
 			const registry = new JobRegistry();
@@ -505,6 +548,7 @@ describe('inline application queue admission and recovery', () => {
 
 			const row = await services.recordFailure({
 				jobName: 'another.job',
+				jobId: 'another-job',
 				payload: {},
 				exception: 'original',
 			});

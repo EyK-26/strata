@@ -130,6 +130,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			});
 			const failure = await app.queueServices.recordFailure({
 				jobName: 'legacy.failure',
+				jobId: 'operations-failure',
 				payload: { id: 1 },
 				exception: 'fixture failure',
 			});

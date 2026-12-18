@@ -34,7 +34,7 @@ test('application stop drains queue SQL through a copying runner but cancels ord
 
 		void ordinary.catch(() => {});
 		const running = services.runAttempt(
-			{ name: 'drain', attempts: 0, payload: {} },
+			{ name: 'drain', payload: {} },
 			{ jobId: 'drain', signal: new AbortController().signal },
 			async ({ database }) => {
 				entered.resolve();
@@ -83,7 +83,7 @@ test('caller cancellation still interrupts an admitted queue attempt during drai
 		const cancelled = new Error('Caller cancelled the attempt');
 
 		const running = services.runAttempt(
-			{ name: 'drain', attempts: 0, payload: {} },
+			{ name: 'drain', payload: {} },
 			{ jobId: 'drain', signal: caller.signal },
 			async ({ database }) => {
 				entered.resolve();

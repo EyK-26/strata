@@ -136,7 +136,7 @@ postgresAdminTest(
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
 			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
-			INSERT INTO failed_job(job_name,payload,exception) VALUES('private','{"tenantId":2}','private failure');
+			INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
 			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
 			INSERT INTO subscription(id,tenant_id) VALUES(1,1),(2,2);
 			INSERT INTO webhooks(url,secret) VALUES('https://hooks.example.test/','fixture');

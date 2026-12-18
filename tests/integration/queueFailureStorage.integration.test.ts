@@ -10,7 +10,10 @@ import { SQL } from 'bun';
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
+import addFailedJobIdentity from '../../src/db/migrations/0038_add_failed_job_identity';
 import indexMigration from '../../src/db/migrations/0042_index_failed_job_failed_at';
+import requireFailedJobIdentity from '../../src/db/migrations/0044_require_failed_job_identity';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -52,14 +55,14 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 	});
 }
 
-test('queue metrics count a bounded sample without reading or hydrating failed-job payloads', async () => {
+test('queue metrics count a bounded sample without reading failed-job payloads', async () => {
 	await withQueuePersistence(async ({ run, services }) => {
 		expect((await collectQueueMetrics(services)).failedCount).toBe(0);
 		await run((database) =>
 			database.execute({
-				text: `INSERT INTO failed_job (job_name, payload, exception)
-					SELECT 'metric job', to_jsonb('encoded string'::text), 'private'
-					FROM generate_series(1, 1001)`,
+				text: `INSERT INTO failed_job (job_name, job_id, payload, exception)
+					SELECT 'metric job', 'metric-' || n, to_jsonb('encoded string'::text), 'private'
+					FROM generate_series(1, 1001) AS n`,
 				params: [],
 			}),
 		);
@@ -115,4 +118,26 @@ test('the starter schema and the fixture migration index failed jobs by failure 
 			await sql.close();
 		}
 	}, 'queue_storage_migration');
+});
+
+test('the fixture migrations require a job id on every failed job', async () => {
+	await withIsolatedPostgres(async ({ url }) => {
+		const sql = new SQL(url);
+
+		const anonymous = () =>
+			sql.unsafe(
+				"INSERT INTO failed_job (job_name, payload, exception) VALUES ('job', '{}', 'failed')",
+			);
+
+		try {
+			await createFailedJobs.up(sql);
+			await addFailedJobIdentity.up(sql);
+			await requireFailedJobIdentity.up(sql);
+			await expect(anonymous()).rejects.toThrow('job_id');
+			await requireFailedJobIdentity.down(sql);
+			await anonymous();
+		} finally {
+			await sql.close();
+		}
+	}, 'queue_storage_identity');
 });
