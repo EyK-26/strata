@@ -538,7 +538,6 @@ const AMBIENT_CAPABILITIES = new Set([
 	'overrideSqlDialect',
 	'withConnection',
 	'isEtagEnabled',
-	'namespacedRedisKey',
 ]);
 
 interface BoundaryDiagnostic {

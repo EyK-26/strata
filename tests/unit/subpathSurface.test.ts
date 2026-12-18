@@ -84,13 +84,7 @@ test('adapter internals remain available only on their dedicated subpaths', asyn
 		[await import('@getstrata/core/auth/scimAuthMiddleware'), ['createScimAuthMiddleware']],
 		[
 			await import('@getstrata/core/runtime/appKeyPrefix'),
-			[
-				'namespacedRedisKey',
-				'otelServiceName',
-				'sdkClientClassName',
-				'siemEventType',
-				'smtpEhloHost',
-			],
+			['otelServiceName', 'sdkClientClassName', 'siemEventType', 'smtpEhloHost'],
 		],
 		[
 			await import('@getstrata/core/database/query'),
