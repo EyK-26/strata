@@ -125,12 +125,14 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    },
    ```
 
-   With `make:module Product --rls`, grant those abilities to the intended workspace
-   role in `src/config/auth.ts` instead. A module's `member` abilities reach every
-   workspace role, since workspace grants extend the member abilities; its `admin`
-   abilities go to platform administrators, not to workspace administrators or owners.
-   A platform administrator still needs workspace access. API tokens must also include
-   the required scopes.
+   With `make:module Product --rls`, grant those abilities to a workspace role with
+   `abilities.workspace`: `workspace.admin` reaches workspace administrators and owners,
+   `workspace.owner` owners only. A module's `member` abilities reach every workspace
+   role, since workspace grants extend the member abilities. A request in a workspace
+   carries the selected workspace role's grants, so a module's `admin` abilities do not
+   reach it: a platform administrator still needs workspace access. API tokens must also
+   include the required scopes. Boot refuses workspace grants in an application whose
+   tenancy is `none` or whose auth defines no `workspaceGrants`.
 
 2. Implement the corresponding methods in `src/modules/product/policies/ProductPolicy.ts`.
    For example, in the non-tenanted app above, `create(user: AuthUser | null)`

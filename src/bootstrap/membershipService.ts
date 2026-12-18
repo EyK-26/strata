@@ -161,6 +161,48 @@ export async function acceptWorkspaceInvite(db: TransactionSession, user: AuthUs
 /** Explicit application grants, independent of the platform administrator role. */
 export type WorkspaceGrants = Readonly<Record<OrganizationMemberRole, readonly string[]>>;
 
+/**
+ * The workspace grants of the application's modules, by role: the owners' include the
+ * administrators'. Every workspace role already receives the modules' member abilities.
+ */
+export type ModuleWorkspaceGrants = Readonly<Record<'owner' | 'admin', readonly string[]>>;
+
+/**
+ * The application's workspace grants with its modules' added. Refuses a module grant when the
+ * application defines no workspace grants, since no workspace role would receive it, and an
+ * ability that both the application's workspace grants and a module grant.
+ */
+export function withModuleWorkspaceGrants(
+	application: WorkspaceGrants | undefined,
+	modules: ModuleWorkspaceGrants | undefined,
+): WorkspaceGrants | undefined {
+	if (!modules || (!modules.owner.length && !modules.admin.length)) {
+		return application;
+	}
+
+	if (!application) {
+		throw new TypeError(
+			"Modules grant workspace abilities, but the application defines no workspace grants; select workspace accounts or remove the modules' workspace abilities.",
+		);
+	}
+
+	const own = new Set([...application.owner, ...application.admin, ...application.member]);
+
+	const shared = [...modules.admin, ...modules.owner].find((ability) => own.has(ability));
+
+	if (shared !== undefined) {
+		throw new Error(
+			`Ability "${shared}" is granted by a module and by the application's workspace grants; declare it in one place.`,
+		);
+	}
+
+	return Object.freeze({
+		owner: Object.freeze([...application.owner, ...modules.owner]),
+		admin: Object.freeze([...application.admin, ...modules.admin]),
+		member: application.member,
+	});
+}
+
 export function createWorkspacePolicy(base: readonly string[], extra: WorkspaceGrants) {
 	const snapshot = (additional: readonly string[]) => {
 		const values = [...new Set([...base, ...additional])];

@@ -1,6 +1,7 @@
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 
 import type { AppModule } from './contracts';
+import type { ModuleWorkspaceGrants } from './membershipService';
 
 type ModelEntry = NonNullable<DatabaseDefinition['models']>[number];
 
@@ -9,8 +10,45 @@ type RoleAbilities = (role: string) => string[];
 /** The account roles a module grants abilities to, as the framework's catalog names them. */
 const MODULE_ABILITY_ROLES = Object.freeze(['admin', 'member'] as const);
 
+/** The workspace roles a module grants abilities to; its `member` grants reach every one. */
+const MODULE_WORKSPACE_ROLES = Object.freeze(['admin', 'owner'] as const);
+
 /** One ability name, by the rule workspace grants follow; never the `*` wildcard. */
 const ABILITY_NAME = /^\w[\w.:-]{0,99}$/;
+
+function isRecord(value: unknown): value is object {
+	return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function assertAbilityNames(granted: unknown, location: string, role: string): void {
+	if (
+		!Array.isArray(granted) ||
+		granted.some((ability) => typeof ability !== 'string' || !ABILITY_NAME.test(ability))
+	) {
+		throw new TypeError(
+			`Invalid abilities at ${location}: ${role} must list individual ability names.`,
+		);
+	}
+}
+
+/** Validates `abilities.workspace`: ability names under the workspace `admin` and `owner` roles. */
+function assertWorkspaceAbilities(workspace: unknown, location: string): void {
+	if (!isRecord(workspace)) {
+		throw new TypeError(
+			`Invalid abilities at ${location}: workspace must map workspace roles to ability names.`,
+		);
+	}
+
+	for (const [role, granted] of Object.entries(workspace)) {
+		if (!MODULE_WORKSPACE_ROLES.some((known) => known === role)) {
+			throw new TypeError(
+				`Invalid abilities at ${location}: workspace "${role}" is not admin or owner; a module's member abilities already reach every workspace role.`,
+			);
+		}
+
+		assertAbilityNames(granted, location, `workspace.${role}`);
+	}
+}
 
 /** Validates a module's `models` and `abilities` declarations. */
 function assertModuleDeclarations(module: object, location: string): void {
@@ -26,21 +64,18 @@ function assertModuleDeclarations(module: object, location: string): void {
 		return;
 	}
 
-	if (!abilities || typeof abilities !== 'object' || Array.isArray(abilities)) {
+	if (!isRecord(abilities)) {
 		throw new TypeError(`Invalid abilities at ${location}.`);
 	}
 
 	for (const [role, granted] of Object.entries(abilities)) {
-		if (!MODULE_ABILITY_ROLES.some((known) => known === role)) {
-			throw new TypeError(`Invalid abilities at ${location}: "${role}" is not admin or member.`);
-		}
-
-		if (
-			!Array.isArray(granted) ||
-			granted.some((ability) => typeof ability !== 'string' || !ABILITY_NAME.test(ability))
-		) {
+		if (role === 'workspace') {
+			assertWorkspaceAbilities(granted, location);
+		} else if (MODULE_ABILITY_ROLES.some((known) => known === role)) {
+			assertAbilityNames(granted, location, role);
+		} else {
 			throw new TypeError(
-				`Invalid abilities at ${location}: ${role} must list individual ability names.`,
+				`Invalid abilities at ${location}: "${role}" is not admin, member or workspace.`,
 			);
 		}
 	}
@@ -82,24 +117,33 @@ function composeModuleModels(
 	return Object.freeze([...owners.keys()]);
 }
 
-/** What the modules grant: `member` abilities also reach administrators. */
+/**
+ * What the modules grant: `member` abilities also reach administrators. `workspace` holds the
+ * grants of each workspace role, the owners' including the administrators'.
+ */
 interface ModuleAbilityGrants {
 	readonly admin: readonly string[];
 	readonly member: readonly string[];
+	readonly workspace: ModuleWorkspaceGrants;
 }
 
 /**
  * Collects the modules' ability grants. Each ability has one owner: one the application already
  * grants to an account role (through `auth.roleAbilities` or the framework's catalog), or that
- * another module declares, is refused with both owners.
+ * another module declares, is refused with both owners. Workspace grants need workspace roles:
+ * an application whose tenancy is `none` refuses them. Account services refuse a workspace grant
+ * the application's own workspace grants already hold.
  */
 function composeModuleAbilities(
 	modules: readonly AppModule[],
 	application: RoleAbilities,
+	tenancy: 'none' | 'rls',
 ): ModuleAbilityGrants {
-	const grants: Record<(typeof MODULE_ABILITY_ROLES)[number], string[]> = {
+	const grants: Record<'admin' | 'member' | 'workspaceAdmin' | 'workspaceOwner', string[]> = {
 		admin: [],
 		member: [],
+		workspaceAdmin: [],
+		workspaceOwner: [],
 	};
 
 	const declaring = modules.filter((module) => module.abilities !== undefined);
@@ -110,8 +154,21 @@ function composeModuleAbilities(
 		const owners = new Map<string, string>();
 
 		for (const module of declaring) {
-			for (const role of MODULE_ABILITY_ROLES) {
-				for (const ability of module.abilities?.[role] ?? []) {
+			const workspace = module.abilities?.workspace;
+
+			if (workspace !== undefined && tenancy === 'none') {
+				throw new Error(
+					`Module "${module.name}" grants workspace abilities, but the application's tenancy is none; workspace roles exist only in RLS applications.`,
+				);
+			}
+
+			for (const [target, declared] of [
+				[grants.admin, module.abilities?.admin],
+				[grants.member, module.abilities?.member],
+				[grants.workspaceAdmin, workspace?.admin],
+				[grants.workspaceOwner, workspace?.owner],
+			] as const) {
+				for (const ability of declared ?? []) {
 					if (granted.has(ability)) {
 						throw new Error(
 							`Ability "${ability}" of module "${module.name}" is already granted by the application's role abilities; declare it in one place.`,
@@ -129,7 +186,7 @@ function composeModuleAbilities(
 					}
 
 					owners.set(ability, module.name);
-					grants[role].push(ability);
+					target.push(ability);
 				}
 			}
 		}
@@ -138,6 +195,10 @@ function composeModuleAbilities(
 	return Object.freeze({
 		admin: Object.freeze(grants.admin),
 		member: Object.freeze(grants.member),
+		workspace: Object.freeze({
+			admin: Object.freeze([...grants.workspaceAdmin]),
+			owner: Object.freeze([...grants.workspaceAdmin, ...grants.workspaceOwner]),
+		}),
 	});
 }
 

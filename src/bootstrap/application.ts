@@ -133,6 +133,7 @@ import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
+import type { ModuleWorkspaceGrants } from './membershipService';
 import {
 	composeModuleAbilities,
 	composeModuleModels,
@@ -269,6 +270,11 @@ export type ApplicationAuthOptions = Omit<
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
 	/** The application's mail sender, also bound to `CORE_MAIL_TOKEN`. */
 	readonly mail: MailSender;
+	/**
+	 * The workspace grants the application's modules declare. `createAccountServices` adds them
+	 * to the configuration's workspace grants; a custom factory must do the same or refuse them.
+	 */
+	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -490,8 +496,9 @@ function createBootAuth<A extends ApplicationAuthServices>(
 
 	const roleAbilities = definition.auth.roleAbilities ?? resolveAbilitiesForRole;
 
-	// Module grants join the application's; an ability granted twice is refused here.
-	const grants = composeModuleAbilities(modules, roleAbilities);
+	// Module grants join the application's; an ability granted twice is refused here, and the
+	// account services refuse a workspace grant the application's workspace grants also hold.
+	const grants = composeModuleAbilities(modules, roleAbilities, definition.tenancy);
 
 	const abilities = Object.freeze({
 		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),
@@ -519,6 +526,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		readSession: () => null,
 		abilities,
 		roleAbilities: abilities.resolveForRole,
+		moduleWorkspaceGrants: grants.workspace,
 	});
 }
 

@@ -78,6 +78,7 @@ export type {
 	ModuleAbilities,
 	ModuleRouteContext,
 	ModuleServices,
+	ModuleWorkspaceAbilities,
 	MutableAppDependencies,
 	ProviderContext,
 	ServiceFactory,

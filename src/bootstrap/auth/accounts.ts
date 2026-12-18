@@ -27,6 +27,8 @@ import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 
 import {
 	createWorkspacePolicy,
+	type ModuleWorkspaceGrants,
+	withModuleWorkspaceGrants,
 	type WorkspaceGrants,
 	workspaceMetadata,
 } from '../membershipService';
@@ -58,6 +60,8 @@ export type AccountServicesOptions = Omit<
 	readonly mail: MailSender;
 	/** Runs the account work of a password reset request after the response. */
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** The modules' workspace grants, added to the configuration's `workspaceGrants`. */
+	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
 };
 
 type AccountGuard = 'api' | 'jwt' | 'session';
@@ -155,6 +159,9 @@ export function createGuestServices(
 	if (authConfig.users || authConfig.guards.length) {
 		throw new TypeError('Guest authentication requires an empty guard list.');
 	}
+
+	// A guest application has no workspace roles: module workspace grants are refused.
+	withModuleWorkspaceGrants(undefined, options.moduleWorkspaceGrants);
 
 	const { env, events, snapshot, config } = runtime(options, authConfig);
 
@@ -267,7 +274,11 @@ export function createAccountServices(
 ): AccountServices<AccountConfig> {
 	const { withAuthIdentifier, rls } = accounts;
 
-	const { workspaceGrants } = authConfig;
+	// The modules' workspace grants join the application's; a shared ability is refused.
+	const workspaceGrants = withModuleWorkspaceGrants(
+		authConfig.workspaceGrants,
+		options.moduleWorkspaceGrants,
+	);
 
 	if (!authConfig.users || authConfig.token !== accounts.hasTokens) {
 		throw new TypeError('Account models must match the configured guards.');

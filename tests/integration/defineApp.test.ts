@@ -66,7 +66,12 @@ import {
 } from '../../src/bootstrap/application';
 import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
-import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
+import {
+	createAccountServices,
+	createGuestServices,
+	defineAccountDirectory,
+	defineAuth,
+} from '../../src/bootstrap/auth/accounts';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
@@ -2717,6 +2722,203 @@ test.each([
 	await expect(app.bootstrapApp({ migrate: true })).rejects.toThrow(message);
 	expect(migrate).not.toHaveBeenCalled();
 });
+
+/** Account services over the framework's composition, with API tokens and workspace accounts. */
+function workspaceAccounts(workspaceGrants?: {
+	readonly owner: readonly string[];
+	readonly admin: readonly string[];
+	readonly member: readonly string[];
+}) {
+	const accounts = defineAccountDirectory({
+		model: class User {} as never,
+		tokenModel: class ApiToken {} as never,
+		oneTimeTokenModel: class AuthOneTimeToken {} as never,
+		rls: true,
+		emailLookup: false,
+	});
+
+	return (options: ApplicationAuthOptions) =>
+		createAccountServices(
+			options,
+			{
+				...defineAuth({ guards: ['api'] }),
+				serverViews: false,
+				tenantTable: true,
+				...(workspaceGrants ? { workspaceGrants } : {}),
+			},
+			accounts,
+		);
+}
+
+test("an RLS module's workspace grants reach the workspace roles they name, through route authorization", async () => {
+	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+	const tickets: AppModule = {
+		name: 'tickets',
+		abilities: { member: ['tickets:list'], workspace: { admin: ['tickets:audit'] } },
+		routes: ({ kernel }) => ({
+			'/tickets': {
+				GET: kernel.route(async () => Response.json({ listed: true }), {
+					auth: 'required',
+					ability: 'tickets:list',
+				}),
+			},
+			'/tickets/audit': {
+				GET: kernel.route(async () => Response.json({ audited: true }), {
+					auth: 'required',
+					ability: 'tickets:audit',
+				}),
+			},
+		}),
+	};
+
+	const { definition } = await fixture({ tenancy: 'rls', discovery: { modules: [tickets] } });
+
+	const create = workspaceAccounts({
+		owner: ['workspace:manage'],
+		admin: ['workspace:manage'],
+		member: [],
+	});
+
+	// The bearer credential names the account; each account holds one workspace role.
+	const roles = new Map([
+		['member', 1],
+		['admin', 2],
+		['owner', 3],
+	] as const);
+
+	const app = defineApp({
+		...definition,
+		publicTenancy: { resolveTenantId: async () => 7 },
+		auth: {
+			...definition.auth,
+			create(options) {
+				const services = create(options);
+
+				return {
+					...services,
+					metadata: (ports) => ({
+						...services.metadata(ports),
+						authenticate: async (request) => {
+							const role = request.headers.get('authorization')?.slice('Bearer '.length) ?? '';
+
+							const id = roles.get(role as never);
+
+							return id === undefined
+								? { status: 'absent', user: null, credentialSource: null }
+								: {
+										status: 'authenticated',
+										user: {
+											id,
+											role: 'member',
+											isActive: true,
+											mfaEnabled: true,
+											emailVerifiedAt: new Date(),
+											abilities: ['tickets:list', 'tickets:audit'],
+										},
+										credentialSource: 'bearer',
+									};
+						},
+						memberships: async (user) => [
+							{
+								organization_id: 7,
+								role: [...roles].find(([, id]) => id === user.id)?.[0] ?? 'member',
+							},
+						],
+						tenant: async (id) => ({ id, slug: `tenant-${id}` }),
+					}),
+				};
+			},
+		},
+	});
+
+	const boot = await app.createAppServer({
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	const visit = async (path: string, role: string) =>
+		(
+			await fetch(new URL(path, defined(boot.server).url), {
+				headers: { host: 'tenant.example.test', authorization: `Bearer ${role}` },
+			})
+		).status;
+
+	// The module's member grant reaches every workspace role; its workspace admin grant reaches
+	// workspace administrators and owners, and is denied to a workspace member.
+	for (const role of ['member', 'admin', 'owner']) {
+		expect(await visit('/tickets', role)).toBe(200);
+	}
+
+	expect(await visit('/tickets/audit', 'member')).toBe(403);
+	expect(await visit('/tickets/audit', 'admin')).toBe(200);
+	expect(await visit('/tickets/audit', 'owner')).toBe(200);
+});
+
+test.each([
+	[
+		'workspace abilities in an application without workspaces',
+		'none',
+		{ workspace: { admin: ['tickets:audit'] } },
+		undefined,
+		'Module "tickets" grants workspace abilities, but the application\'s tenancy is none; workspace roles exist only in RLS applications.',
+	],
+	[
+		"a workspace ability the application's workspace grants hold",
+		'rls',
+		{ workspace: { admin: ['workspace:manage'] } },
+		{ owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
+		'Ability "workspace:manage" is granted by a module and by the application\'s workspace grants; declare it in one place.',
+	],
+	[
+		'workspace abilities in an application without workspace accounts',
+		'rls',
+		{ workspace: { owner: ['tickets:transfer'] } },
+		undefined,
+		'Modules grant workspace abilities, but the application defines no workspace grants',
+	],
+	[
+		'a workspace grant for the member role',
+		'rls',
+		{ workspace: { member: ['tickets:list'] } },
+		{ owner: [], admin: [], member: [] },
+		'workspace "member" is not admin or owner',
+	],
+	[
+		'a workspace wildcard',
+		'rls',
+		{ workspace: { admin: ['*'] } },
+		{ owner: [], admin: [], member: [] },
+		'workspace.admin must list individual ability names',
+	],
+] as const)(
+	'a boot refuses %s before any migration',
+	async (_label, tenancy, abilities, workspaceGrants, message) => {
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+		const migrate = mock(async () => {});
+
+		const { app } = await fixture({
+			migrate,
+			tenancy,
+			discovery: { modules: [{ name: 'tickets', abilities: abilities as never }] },
+			...(tenancy === 'rls'
+				? {
+						auth: {
+							token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
+							create: workspaceAccounts(workspaceGrants),
+						},
+					}
+				: {}),
+		});
+
+		await expect(app.bootstrapApp({ migrate: true })).rejects.toThrow(message);
+		expect(migrate).not.toHaveBeenCalled();
+	},
+);
 
 test('plain application route handlers run inside the HTTP kernel with request ports', async () => {
 	let received: BusinessRequestPorts | undefined;

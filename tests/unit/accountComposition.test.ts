@@ -576,3 +576,95 @@ test('selected guards shape the account services type: present members need no a
 	expect(api.workflows).toBe(api.workflows);
 	expect(Object.isFrozen(api.workflows)).toBe(true);
 });
+
+test("module workspace grants join the configuration's and reach only the roles they name", () => {
+	const { accounts } = fixture();
+
+	const workspaceGrants = { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] };
+
+	const moduleWorkspaceGrants = {
+		admin: ['tickets:delete'],
+		owner: ['tickets:delete', 'tickets:transfer'],
+	};
+
+	const services = createAccountServices(
+		{ ...options, moduleWorkspaceGrants },
+		{ ...config, workspaceGrants },
+		accounts,
+	);
+
+	expect(services.workspace.abilities('member')).toEqual(['read']);
+	expect(services.workspace.abilities('admin')).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+	]);
+	expect(services.workspace.abilities('owner')).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+		'tickets:transfer',
+	]);
+	expect(services.workspace.credentialCeiling()).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+		'tickets:transfer',
+	]);
+	// The configuration's own grants are not changed.
+	expect(workspaceGrants.admin).toEqual(['workspace:manage']);
+
+	// Without module grants, an application without workspaces keeps composing as before.
+	const none = { admin: [], owner: [] };
+
+	expect(
+		createAccountServices({ ...options, moduleWorkspaceGrants: none }, config, accounts).workspace,
+	).toBeUndefined();
+	expect(
+		createAccountServices(
+			{ ...options, moduleWorkspaceGrants: none },
+			{ ...config, workspaceGrants },
+			accounts,
+		).workspace.abilities('admin'),
+	).toEqual(['read', 'workspace:manage']);
+});
+
+test('module workspace grants are refused without workspace roles or when the configuration grants them', () => {
+	const { accounts } = fixture();
+
+	const workspaceGrants = { owner: [], admin: ['workspace:manage'], member: ['tickets:list'] };
+
+	const without =
+		'Modules grant workspace abilities, but the application defines no workspace grants';
+
+	for (const moduleWorkspaceGrants of [
+		{ admin: ['tickets:delete'], owner: ['tickets:delete'] },
+		{ admin: [], owner: ['tickets:transfer'] },
+	]) {
+		expect(() =>
+			createAccountServices({ ...options, moduleWorkspaceGrants }, config, accounts),
+		).toThrow(without);
+		// A guest application has no workspace roles either.
+		expect(() =>
+			createGuestServices(
+				{ ...options, moduleWorkspaceGrants },
+				{ ...config, users: false, token: false, guards: [] },
+			),
+		).toThrow(without);
+	}
+
+	for (const [ability, moduleWorkspaceGrants] of [
+		['workspace:manage', { admin: ['workspace:manage'], owner: ['workspace:manage'] }],
+		['tickets:list', { admin: [], owner: ['tickets:list'] }],
+	] as const) {
+		expect(() =>
+			createAccountServices(
+				{ ...options, moduleWorkspaceGrants },
+				{ ...config, workspaceGrants },
+				accounts,
+			),
+		).toThrow(
+			`Ability "${ability}" is granted by a module and by the application's workspace grants; declare it in one place.`,
+		);
+	}
+});

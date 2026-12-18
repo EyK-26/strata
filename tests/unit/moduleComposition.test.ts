@@ -21,14 +21,18 @@ class Second extends defineModel({ table: 'seconds', fields: { id: field.number(
 
 describe('module declarations at discovery', () => {
 	test('accept models and abilities', async () => {
+		const abilities = {
+			admin: ['notes:delete'],
+			member: [],
+			workspace: { admin: ['notes:archive'], owner: [] },
+		};
+
 		const [module] = await ensureModulesLoaded({
-			manifest: [
-				{ name: 'notes', models: [First], abilities: { admin: ['notes:delete'], member: [] } },
-			],
+			manifest: [{ name: 'notes', models: [First], abilities }],
 		});
 
 		expect(module?.models).toEqual([First]);
-		expect(module?.abilities).toEqual({ admin: ['notes:delete'], member: [] });
+		expect(module?.abilities).toEqual(abilities);
 	});
 
 	test.each([
@@ -36,13 +40,47 @@ describe('module declarations at discovery', () => {
 		['abilities that are a list', { abilities: ['notes:list'] }, 'Invalid abilities at'],
 		['null abilities', { abilities: null }, 'Invalid abilities at'],
 		['string abilities', { abilities: 'notes:list' }, 'Invalid abilities at'],
-		['an unknown role', { abilities: { owner: ['notes:list'] } }, '"owner" is not admin or member'],
+		[
+			'an unknown role',
+			{ abilities: { owner: ['notes:list'] } },
+			'"owner" is not admin, member or workspace',
+		],
 		['a role without a list', { abilities: { member: 'notes:list' } }, 'member must list'],
 		['the wildcard', { abilities: { admin: ['*'] } }, 'admin must list individual ability names'],
 		['an empty name', { abilities: { admin: [''] } }, 'admin must list individual ability names'],
 		['a name with a space', { abilities: { member: ['notes list'] } }, 'member must list'],
 		['a name over 100 characters', { abilities: { member: ['n'.repeat(101)] } }, 'member must'],
 		['a non-string name', { abilities: { member: [7] } }, 'member must list'],
+		[
+			'workspace abilities that are a list',
+			{ abilities: { workspace: ['notes:list'] } },
+			'workspace must map workspace roles to ability names',
+		],
+		[
+			'null workspace abilities',
+			{ abilities: { workspace: null } },
+			'workspace must map workspace roles to ability names',
+		],
+		[
+			'a workspace member grant',
+			{ abilities: { workspace: { member: ['notes:list'] } } },
+			'workspace "member" is not admin or owner; a module\'s member abilities already reach every workspace role',
+		],
+		[
+			'an unknown workspace role',
+			{ abilities: { workspace: { editor: ['notes:list'] } } },
+			'workspace "editor" is not admin or owner',
+		],
+		[
+			'a workspace role without a list',
+			{ abilities: { workspace: { admin: 'notes:list' } } },
+			'workspace.admin must list individual ability names',
+		],
+		[
+			'a workspace wildcard',
+			{ abilities: { workspace: { owner: ['*'] } } },
+			'workspace.owner must list individual ability names',
+		],
 	] as const)('refuse %s', async (_label, declaration, message) => {
 		await expect(
 			ensureModulesLoaded({ manifest: [{ name: 'notes', ...declaration } as never] }),
@@ -75,9 +113,9 @@ describe('module abilities', () => {
 			return resolveAbilitiesForRole(role);
 		};
 
-		const grants = composeModuleAbilities([{ name: 'a' }], application);
+		const grants = composeModuleAbilities([{ name: 'a' }], application, 'rls');
 
-		expect(grants).toEqual({ admin: [], member: [] });
+		expect(grants).toEqual({ admin: [], member: [], workspace: { admin: [], owner: [] } });
 		expect(withModuleAbilities(application, grants)).toBe(application);
 		expect(calls).toBe(0);
 	});
@@ -86,9 +124,11 @@ describe('module abilities', () => {
 		for (const abilities of [
 			{ member: ['notes:list', 'notes:list'] },
 			{ admin: ['notes:list'], member: ['notes:list'] },
+			{ member: ['notes:list'], workspace: { admin: ['notes:list'] } },
+			{ workspace: { admin: ['notes:list'], owner: ['notes:list'] } },
 		]) {
 			expect(() =>
-				composeModuleAbilities([{ name: 'a', abilities }], resolveAbilitiesForRole),
+				composeModuleAbilities([{ name: 'a', abilities }], resolveAbilitiesForRole, 'rls'),
 			).toThrow('Ability "notes:list" is listed twice by module "a".');
 		}
 	});
@@ -97,10 +137,15 @@ describe('module abilities', () => {
 		const application = (role: string) =>
 			role === 'admin' ? ['reports:export'] : role === 'member' ? ['reports:view'] : [];
 
-		for (const ability of ['reports:export', 'reports:view']) {
-			const modules: AppModule[] = [{ name: 'reports', abilities: { admin: [ability] } }];
+		for (const [ability, abilities] of [
+			['reports:export', { admin: ['reports:export'] }],
+			['reports:view', { admin: ['reports:view'] }],
+			['reports:view', { workspace: { admin: ['reports:view'] } }],
+			['reports:export', { workspace: { owner: ['reports:export'] } }],
+		] as const) {
+			const modules: AppModule[] = [{ name: 'reports', abilities }];
 
-			expect(() => composeModuleAbilities(modules, application)).toThrow(
+			expect(() => composeModuleAbilities(modules, application, 'rls')).toThrow(
 				`Ability "${ability}" of module "reports" is already granted by the application's role abilities`,
 			);
 		}
@@ -113,6 +158,7 @@ describe('module abilities', () => {
 				{ name: 'b', abilities: { member: ['b:list'] } },
 			],
 			() => [],
+			'none',
 		);
 
 		const resolve = withModuleAbilities((role) => [`${role}:own`], grants);
@@ -121,5 +167,63 @@ describe('module abilities', () => {
 		expect(resolve('admin')).toEqual(['admin:own', 'a:list', 'b:list', 'a:delete']);
 		expect(resolve('guest')).toEqual(['guest:own']);
 		expect(Object.isFrozen(grants.admin) && Object.isFrozen(grants.member)).toBe(true);
+	});
+});
+
+describe('module workspace abilities', () => {
+	test('reach the named workspace role and the roles above it, never the account roles', () => {
+		const grants = composeModuleAbilities(
+			[
+				{ name: 'a', abilities: { member: ['a:list'], workspace: { admin: ['a:delete'] } } },
+				{ name: 'b', abilities: { workspace: { owner: ['b:transfer'], admin: ['b:archive'] } } },
+			],
+			() => [],
+			'rls',
+		);
+
+		expect(grants.workspace).toEqual({
+			admin: ['a:delete', 'b:archive'],
+			owner: ['a:delete', 'b:archive', 'b:transfer'],
+		});
+		expect(Object.isFrozen(grants.workspace)).toBe(true);
+		expect(Object.isFrozen(grants.workspace.admin) && Object.isFrozen(grants.workspace.owner)).toBe(
+			true,
+		);
+
+		const resolve = withModuleAbilities(() => [], grants);
+
+		expect(resolve('member')).toEqual(['a:list']);
+		expect(resolve('admin')).toEqual(['a:list']);
+	});
+
+	test('refuse an ability two modules declare, one for a workspace role', () => {
+		expect(() =>
+			composeModuleAbilities(
+				[
+					{ name: 'a', abilities: { member: ['shared:list'] } },
+					{ name: 'b', abilities: { workspace: { admin: ['shared:list'] } } },
+				],
+				() => [],
+				'rls',
+			),
+		).toThrow(
+			'Ability "shared:list" is declared by module "a" and by module "b"; declare it in one place.',
+		);
+	});
+
+	test('are refused in an application without workspaces, even when empty', () => {
+		for (const workspace of [{ admin: ['a:delete'] }, { owner: [] }, {}]) {
+			expect(() =>
+				composeModuleAbilities([{ name: 'a', abilities: { workspace } }], () => [], 'none'),
+			).toThrow(
+				'Module "a" grants workspace abilities, but the application\'s tenancy is none; workspace roles exist only in RLS applications.',
+			);
+		}
+
+		// The account-role grants of the same application are unaffected.
+		expect(
+			composeModuleAbilities([{ name: 'a', abilities: { admin: ['a:delete'] } }], () => [], 'none')
+				.admin,
+		).toEqual(['a:delete']);
 	});
 });

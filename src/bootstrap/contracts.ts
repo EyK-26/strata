@@ -49,13 +49,26 @@ interface ModuleRouteContext {
 import type { OpenApiRouteMap } from '@getstrata/core/openapi/registeredRoute';
 
 /**
- * Abilities a module grants to the account roles. `member` abilities go to every signed-in
- * member and to administrators; `admin` abilities go to administrators only. Each ability
- * belongs to one owner: the application or one module.
+ * Abilities a module grants to workspace roles in an RLS application with workspace accounts.
+ * A grant names the least role that receives it: `admin` abilities go to workspace
+ * administrators and owners, `owner` abilities to owners only. Every workspace role already
+ * receives the module's `member` abilities, so there is no `member` entry here.
+ */
+interface ModuleWorkspaceAbilities {
+	readonly owner?: readonly string[];
+	readonly admin?: readonly string[];
+}
+
+/**
+ * Abilities a module grants. `member` abilities go to every signed-in member and to
+ * administrators; `admin` abilities go to platform administrators only; `workspace` abilities
+ * go to workspace roles, and boot refuses them in an application without workspaces. Each
+ * ability belongs to one owner: the application or one module.
  */
 interface ModuleAbilities {
 	readonly admin?: readonly string[];
 	readonly member?: readonly string[];
+	readonly workspace?: ModuleWorkspaceAbilities;
 }
 
 interface AppModule {
@@ -86,4 +99,10 @@ export type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 } from './persistenceContracts';
-export type { AppModule, ModuleAbilities, ModuleRouteContext, ModuleServices };
+export type {
+	AppModule,
+	ModuleAbilities,
+	ModuleRouteContext,
+	ModuleServices,
+	ModuleWorkspaceAbilities,
+};

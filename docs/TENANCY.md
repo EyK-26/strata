@@ -130,6 +130,14 @@ require verified email and MFA. The request keeps the ordinary platform role
 for each role, including owners. Roles do not inherit one another's extras.
 The starter gives verified owners and admins with MFA `workspace:manage`
 in addition to ordinary member abilities. Wildcards are rejected.
+A module grants its own abilities to workspace roles with `abilities.workspace`
+instead, so adding it needs no edit to `src/config/auth.ts`. A module names the
+least role that receives a grant: `workspace.admin` reaches administrators and
+owners, `workspace.owner` owners only, and the module's `member` abilities reach
+every workspace role. Boot adds them to `workspaceGrants` and refuses an ability
+that both the module and `workspaceGrants`, or two modules, declare. An
+application whose tenancy is `none`, or whose auth defines no `workspaceGrants`,
+refuses module workspace grants at boot.
 Opaque token issuance uses this same policy. Requests intersect the stored
 scopes with current grants, so a downgrade takes effect immediately.
 Restoring membership cannot enlarge the original token scopes.
