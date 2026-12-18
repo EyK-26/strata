@@ -71,11 +71,9 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
-	if (plan.decisions.cookie || plan.decisions.token) {
-		rows.push(
-			'| `POST` | `/api/v1/auth/credentials` | Confirm with `{ password }` to list credentials. Include a returned handle as `revoke` to revoke it. |',
-		);
-	}
+	rows.push(
+		'| `POST` | `/api/v1/auth/credentials` | Confirm with `{ password }` to list credentials. Include a returned handle as `revoke` to revoke it. |',
+	);
 
 	if (
 		plan.decisions.cookieVerification ||
