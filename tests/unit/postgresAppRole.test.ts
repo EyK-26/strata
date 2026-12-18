@@ -354,7 +354,8 @@ describe('postgresAppRole', () => {
 		});
 
 		expect(checked).toContain('RAISE EXCEPTION');
-		expect(checked).toContain("c.relname NOT IN ('shared_lookup', 'o''r')");
+		// Shared framework tables are exempt by construction, ahead of the configured ones.
+		expect(checked).toContain("c.relname NOT IN ('stripe_webhook_event', 'shared_lookup', 'o''r')");
 		expect(checked.indexOf('$strata_unisolated$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
 		);

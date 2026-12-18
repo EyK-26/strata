@@ -326,6 +326,23 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 				'orders (table without forced row-level security)',
 			);
 			await grant(['orders', 'unused']);
+			// Stripe event ids are global: the framework's shared event table passes unlisted, and
+			// the runtime role may record an event but not read the table.
+			await admin.unsafe(
+				'CREATE TABLE stripe_webhook_event (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, tenant_id INT)',
+			);
+			await grant(['orders']);
+			const privilege = async (kind: string) =>
+				(
+					await admin.unsafe('SELECT has_table_privilege($1, $2, $3) AS granted', [
+						role,
+						'stripe_webhook_event',
+						kind,
+					])
+				)[0]?.granted;
+
+			expect(await privilege('INSERT')).toBe(true);
+			expect(await privilege('SELECT')).toBe(false);
 		}),
 	60_000,
 );

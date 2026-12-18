@@ -437,7 +437,7 @@ const RUNTIME_DML = 'SELECT, INSERT, UPDATE, DELETE';
  * own migrations write.
  */
 const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
-	Record<string, { privileges: string; forced?: true } | null>
+	Record<string, { privileges: string; forced?: true; shared?: true } | null>
 > = Object.freeze({
 	api_tokens: { privileges: RUNTIME_DML, forced: true },
 	audit_log: { privileges: 'SELECT, INSERT', forced: true },
@@ -452,7 +452,8 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
 	strata_encryption_rotation: null,
 	strata_outbox_delivery: { privileges: 'SELECT, INSERT', forced: true },
 	strata_outbox_event: { privileges: 'SELECT, INSERT', forced: true },
-	stripe_webhook_event: { privileges: 'INSERT' },
+	// Stripe event ids are global; the runtime only records that an id was applied.
+	stripe_webhook_event: { privileges: 'INSERT', shared: true },
 	subscription: { privileges: 'SELECT', forced: true },
 	tenant: null,
 	users: { privileges: RUNTIME_DML, forced: true },
@@ -460,6 +461,13 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
 	webhooks: { privileges: 'SELECT' },
 	workspace_memberships: { privileges: RUNTIME_DML, forced: true },
 });
+
+/** Framework tables every tenant shares by design; the isolation check does not refuse them. */
+const POSTGRES_RLS_SHARED_FRAMEWORK_TABLES: readonly string[] = Object.freeze(
+	Object.entries(POSTGRES_RLS_FRAMEWORK_TABLES)
+		.filter(([, grant]) => grant?.shared === true)
+		.map(([table]) => table),
+);
 
 const FORCED_RLS = 'c.relrowsecurity AND c.relforcerowsecurity';
 
@@ -647,7 +655,10 @@ ${appendOnlyAuditLogSql(role)}`;
 
 	const unisolated =
 		options.rls && options.unisolatedTables
-			? `\n${postgresUnisolatedTenantRelationsCheck(roleName, options.unisolatedTables.exempt)}`
+			? `\n${postgresUnisolatedTenantRelationsCheck(roleName, [
+					...POSTGRES_RLS_SHARED_FRAMEWORK_TABLES,
+					...options.unisolatedTables.exempt,
+				])}`
 			: '';
 
 	// TEMPORARY (granted to PUBLIC by default) lets a pooled runtime session create a temporary
