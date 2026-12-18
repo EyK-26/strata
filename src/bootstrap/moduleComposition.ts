@@ -1,7 +1,7 @@
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 
 import type { AppModule } from './contracts';
-import type { ModuleWorkspaceGrants } from './membershipService';
+import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 
 type ModelEntry = NonNullable<DatabaseDefinition['models']>[number];
 
@@ -125,6 +125,8 @@ interface ModuleAbilityGrants {
 	readonly admin: readonly string[];
 	readonly member: readonly string[];
 	readonly workspace: ModuleWorkspaceGrants;
+	/** The `admin` grants by module, for account services to refuse where they reach no one. */
+	readonly adminByModule: ModuleAdminGrants;
 }
 
 /**
@@ -192,9 +194,21 @@ function composeModuleAbilities(
 		}
 	}
 
+	const adminByModule = declaring.flatMap((module) =>
+		module.abilities?.admin?.length
+			? [
+					Object.freeze({
+						module: module.name,
+						abilities: Object.freeze([...module.abilities.admin]),
+					}),
+				]
+			: [],
+	);
+
 	return Object.freeze({
 		admin: Object.freeze(grants.admin),
 		member: Object.freeze(grants.member),
+		adminByModule: Object.freeze(adminByModule),
 		workspace: Object.freeze({
 			admin: Object.freeze([...grants.workspaceAdmin]),
 			owner: Object.freeze([...grants.workspaceAdmin, ...grants.workspaceOwner]),

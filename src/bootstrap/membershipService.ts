@@ -167,6 +167,32 @@ export type WorkspaceGrants = Readonly<Record<OrganizationMemberRole, readonly s
  */
 export type ModuleWorkspaceGrants = Readonly<Record<'owner' | 'admin', readonly string[]>>;
 
+/** The modules that grant abilities to the platform `admin` role, each with those abilities. */
+export type ModuleAdminGrants = readonly {
+	readonly module: string;
+	readonly abilities: readonly string[];
+}[];
+
+/**
+ * Refuses a module's platform `admin` grants in an application with workspace grants. A request
+ * there carries the selected workspace role's grants, never the platform role's, so such a grant
+ * would reach no one. Elsewhere, in an application without workspace grants, it takes effect.
+ */
+export function refuseModuleAdminGrants(
+	application: WorkspaceGrants | undefined,
+	modules: ModuleAdminGrants | undefined,
+): void {
+	const ineffective = application ? modules?.find((grant) => grant.abilities.length) : undefined;
+
+	if (ineffective) {
+		const listed = ineffective.abilities.map((ability) => `"${ability}"`).join(', ');
+
+		throw new TypeError(
+			`Module "${ineffective.module}" grants ${listed} to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).`,
+		);
+	}
+}
+
 /**
  * The application's workspace grants with its modules' added. Refuses a module grant when the
  * application defines no workspace grants, since no workspace role would receive it, and an

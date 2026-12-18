@@ -137,7 +137,7 @@ import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
-import type { ModuleWorkspaceGrants } from './membershipService';
+import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import {
 	composeModuleAbilities,
 	composeModuleModels,
@@ -279,6 +279,11 @@ export type ApplicationAuthOptions = Omit<
 	 * to the configuration's workspace grants; a custom factory must do the same or refuse them.
 	 */
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
+	/**
+	 * The modules' platform `admin` grants, by module. `createAccountServices` refuses them when
+	 * the application uses workspace grants, where no request carries the platform role's grants.
+	 */
+	readonly moduleAdminGrants?: ModuleAdminGrants;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -532,6 +537,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		abilities,
 		roleAbilities: abilities.resolveForRole,
 		moduleWorkspaceGrants: grants.workspace,
+		moduleAdminGrants: grants.adminByModule,
 	});
 }
 

@@ -132,8 +132,13 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    workspace administrators and owners, `workspace.owner` owners only. A module's
    `member` abilities reach every workspace role, since workspace grants extend the
    member abilities. A request in a workspace carries the selected workspace role's
-   grants, so a module's `admin` abilities do not reach it: a platform administrator
-   still needs workspace access. API tokens must also include the required scopes.
+   grants, so a module's `admin` abilities would not reach it: boot refuses them in an
+   application with `workspaceGrants`, naming the module, and asks for
+   `abilities.workspace.admin` or `abilities.workspace.owner` instead. A module generated
+   without `--rls` declares `admin`, so in such an application generate it with `--rls`
+   or move its abilities. In an application without `workspaceGrants`, `admin` abilities
+   reach platform administrators as before. A platform administrator still needs
+   workspace access. API tokens must also include the required scopes.
    Boot adds the module's workspace grants to `workspaceGrants` in `src/config/auth.ts`
    and refuses an ability both declare. It refuses workspace grants in an application
    whose tenancy is `none` or whose auth defines no `workspaceGrants`, and a custom

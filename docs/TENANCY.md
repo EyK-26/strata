@@ -137,7 +137,12 @@ owners, `workspace.owner` owners only, and the module's `member` abilities reach
 every workspace role. Boot adds them to `workspaceGrants` and refuses an ability
 that both the module and `workspaceGrants`, or two modules, declare. An
 application whose tenancy is `none`, or whose auth defines no `workspaceGrants`,
-refuses module workspace grants at boot.
+refuses module workspace grants at boot. Conversely, an application with
+`workspaceGrants` refuses a module's top-level `abilities.admin`: its requests carry
+workspace roles' grants, never the platform admin role's, so the grant would reach no
+one. The boot error names the module; declare those abilities under
+`abilities.workspace.admin` (administrators and owners) or `abilities.workspace.owner`
+(owners only). A custom `auth.create` receives them as `moduleAdminGrants`.
 Opaque token issuance uses this same policy. Requests intersect the stored
 scopes with current grants, so a downgrade takes effect immediately.
 Restoring membership cannot enlarge the original token scopes.

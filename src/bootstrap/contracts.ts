@@ -68,9 +68,10 @@ interface ModuleWorkspaceAbilities {
 
 /**
  * Abilities a module grants. `member` abilities go to every signed-in member and to
- * administrators; `admin` abilities go to platform administrators only; `workspace` abilities
- * go to workspace roles, and boot refuses them in an application without workspaces. Each
- * ability belongs to one owner: the application or one module.
+ * administrators; `admin` abilities go to platform administrators only, and boot refuses them
+ * in an application with workspace grants, whose requests carry workspace roles' grants instead;
+ * `workspace` abilities go to workspace roles, and boot refuses them in an application without
+ * workspaces. Each ability belongs to one owner: the application or one module.
  */
 interface ModuleAbilities {
 	readonly admin?: readonly string[];

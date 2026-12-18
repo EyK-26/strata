@@ -668,3 +668,50 @@ test('module workspace grants are refused without workspace roles or when the co
 		);
 	}
 });
+
+test('module platform admin grants are refused with workspace grants and kept without them', () => {
+	const { accounts } = fixture();
+
+	const workspaceGrants = { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] };
+
+	const moduleAdminGrants = [
+		{ module: 'notes', abilities: [] },
+		{ module: 'tickets', abilities: ['tickets:purge', 'tickets:export'] },
+		{ module: 'billing', abilities: ['billing:refund'] },
+	];
+
+	// With workspace grants, a request carries a workspace role's grants: the first module whose
+	// admin grant would reach no one is named, with what to declare instead.
+	expect(() =>
+		createAccountServices(
+			{ ...options, moduleAdminGrants },
+			{ ...config, workspaceGrants },
+			accounts,
+		),
+	).toThrow(
+		'Module "tickets" grants "tickets:purge", "tickets:export" to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+	);
+
+	// Without workspace grants the platform admin role takes effect, so the grant is kept.
+	const platform = createAccountServices({ ...options, moduleAdminGrants }, config, accounts);
+
+	expect(platform.workspace).toBeUndefined();
+
+	// Modules without admin grants, and a guest application, compose as before.
+	for (const none of [[], [{ module: 'notes', abilities: [] }]]) {
+		expect(
+			createAccountServices(
+				{ ...options, moduleAdminGrants: none },
+				{ ...config, workspaceGrants },
+				accounts,
+			).workspace.abilities('admin'),
+		).toEqual(['read', 'workspace:manage']);
+	}
+
+	expect(() =>
+		createGuestServices(
+			{ ...options, moduleAdminGrants },
+			{ ...config, users: false, token: false, guards: [] },
+		),
+	).not.toThrow();
+});

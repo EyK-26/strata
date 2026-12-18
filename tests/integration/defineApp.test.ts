@@ -2920,6 +2920,89 @@ test.each([
 	},
 );
 
+const BOOT_MODES = ['http', 'command', 'worker', 'outbox-worker'] as const;
+
+test.each(BOOT_MODES)(
+	"a boot in %s mode refuses a module's platform admin grant in an application with workspace grants",
+	async (mode) => {
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+		const migrate = mock(async () => {});
+
+		const { app } = await fixture({
+			migrate,
+			tenancy: 'rls',
+			discovery: {
+				modules: [
+					{ name: 'notes', abilities: { member: ['notes:list'] } },
+					{ name: 'tickets', abilities: { admin: ['tickets:purge'], member: ['tickets:list'] } },
+				],
+			},
+			auth: {
+				token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
+				create: workspaceAccounts({ owner: ['workspace:manage'], admin: [], member: [] }),
+			},
+		});
+
+		// A worker boot needs Redis configured before it composes anything.
+		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
+		await expect(app.bootstrapApp({ mode, migrate: true })).rejects.toThrow(
+			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+		);
+		expect(migrate).not.toHaveBeenCalled();
+	},
+);
+
+test.each(
+	BOOT_MODES.flatMap(
+		(mode) =>
+			[
+				[mode, 'an RLS application without workspace grants', 'rls'],
+				[mode, 'an application without tenancy', 'none'],
+			] as const,
+	),
+)(
+	"a boot in %s mode keeps a module's platform admin grant in %s, where the admin role receives it",
+	async (mode, _label, tenancy) => {
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+		const migrate = mock(async () => {});
+
+		let accepted: ApplicationAuthOptions | undefined;
+
+		// The account services compose (and so accept the grant); the boot then stops before any
+		// connection, so each mode is checked without its transport.
+		const { app } = await fixture({
+			migrate,
+			tenancy,
+			discovery: {
+				modules: [{ name: 'tickets', abilities: { admin: ['tickets:purge'] } }],
+			},
+			auth: {
+				token: createServiceToken<ApplicationAuthServices>('fixture.platform-auth'),
+				create(options) {
+					workspaceAccounts()(options);
+					accepted = options;
+
+					throw new Error('Composed: stop the boot here.');
+				},
+			},
+		});
+
+		// A worker boot needs Redis configured before it composes anything.
+		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
+		await expect(app.bootstrapApp({ mode, migrate: true })).rejects.toThrow(
+			'Composed: stop the boot here.',
+		);
+		expect(accepted?.moduleAdminGrants).toEqual([
+			{ module: 'tickets', abilities: ['tickets:purge'] },
+		]);
+		expect(accepted?.roleAbilities('admin')).toContain('tickets:purge');
+		expect(accepted?.roleAbilities('member')).not.toContain('tickets:purge');
+		expect(migrate).not.toHaveBeenCalled();
+	},
+);
+
 test('plain application route handlers run inside the HTTP kernel with request ports', async () => {
 	let received: BusinessRequestPorts | undefined;
 

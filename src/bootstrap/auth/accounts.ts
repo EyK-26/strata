@@ -27,7 +27,9 @@ import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 
 import {
 	createWorkspacePolicy,
+	type ModuleAdminGrants,
 	type ModuleWorkspaceGrants,
+	refuseModuleAdminGrants,
 	withModuleWorkspaceGrants,
 	type WorkspaceGrants,
 	workspaceMetadata,
@@ -62,6 +64,8 @@ export type AccountServicesOptions = Omit<
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
 	/** The modules' workspace grants, added to the configuration's `workspaceGrants`. */
 	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
+	/** The modules' platform `admin` grants, refused with `workspaceGrants`, where they reach no one. */
+	readonly moduleAdminGrants?: ModuleAdminGrants;
 };
 
 type AccountGuard = 'api' | 'jwt' | 'session';
@@ -273,6 +277,9 @@ export function createAccountServices(
 	accounts: AccountDirectoryDefinition,
 ): AccountServices<AccountConfig> {
 	const { withAuthIdentifier, rls } = accounts;
+
+	// A module's platform admin grant reaches no workspace request; it is refused there.
+	refuseModuleAdminGrants(authConfig.workspaceGrants, options.moduleAdminGrants);
 
 	// The modules' workspace grants join the application's; a shared ability is refused.
 	const workspaceGrants = withModuleWorkspaceGrants(

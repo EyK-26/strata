@@ -115,7 +115,12 @@ describe('module abilities', () => {
 
 		const grants = composeModuleAbilities([{ name: 'a' }], application, 'rls');
 
-		expect(grants).toEqual({ admin: [], member: [], workspace: { admin: [], owner: [] } });
+		expect(grants).toEqual({
+			admin: [],
+			member: [],
+			workspace: { admin: [], owner: [] },
+			adminByModule: [],
+		});
 		expect(withModuleAbilities(application, grants)).toBe(application);
 		expect(calls).toBe(0);
 	});
@@ -225,5 +230,30 @@ describe('module workspace abilities', () => {
 			composeModuleAbilities([{ name: 'a', abilities: { admin: ['a:delete'] } }], () => [], 'none')
 				.admin,
 		).toEqual(['a:delete']);
+	});
+});
+
+describe('module platform admin grants', () => {
+	test('are kept by module, in declaration order, for account services to judge', () => {
+		const grants = composeModuleAbilities(
+			[
+				{ name: 'a', abilities: { admin: ['a:delete', 'a:purge'], member: ['a:list'] } },
+				{ name: 'b', abilities: { member: ['b:list'], admin: [] } },
+				{ name: 'c', abilities: { workspace: { admin: ['c:archive'] } } },
+				{ name: 'd', abilities: { admin: ['d:export'] } },
+			],
+			() => [],
+			'rls',
+		);
+
+		// Only modules with admin grants are listed; an empty list grants nothing to refuse.
+		expect(grants.adminByModule).toEqual([
+			{ module: 'a', abilities: ['a:delete', 'a:purge'] },
+			{ module: 'd', abilities: ['d:export'] },
+		]);
+		expect(Object.isFrozen(grants.adminByModule)).toBe(true);
+		expect(grants.adminByModule.every((grant) => Object.isFrozen(grant.abilities))).toBe(true);
+		// The admin role still receives them where they take effect.
+		expect(grants.admin).toEqual(['a:delete', 'a:purge', 'd:export']);
 	});
 });
