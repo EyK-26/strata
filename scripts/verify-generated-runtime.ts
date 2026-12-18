@@ -219,7 +219,7 @@ const lookup=async hostname=>{dnsCalls++;return [{address,family:4}];};
 globalThis.fetch=Object.assign(async(input,init)=>{
   const url=new URL(String(input)), headers=new Headers(init?.headers);
   assert.equal(url.hostname,address,'Every installed consumer must use the shared resolver and pinned target.');
-  requests.push({url,headers});
+  requests.push({url,headers,body:init?.body});
   if(url.pathname==='/login/oauth/access_token')return Response.json({access_token:'fixture-token'});
   if(url.pathname==='/user')return Response.json({id:42,login:'fixture',email:'unverified@example.test'});
   if(url.pathname==='/user/emails')return Response.json([{email:'verified@example.test',primary:true,verified:true}]);
@@ -231,7 +231,9 @@ try{
   assert.equal(dnsCalls,1);
   assert.equal(requests[0].headers.get('host'),'owned-outbound.invalid');
   const provider=new GitHubOAuthProvider({clientId:'fixture',clientSecret:'fixture-secret',redirectUri:'https://app.example.test/callback',production:true,userAgent:'acceptance-outbound',lookup});
-  assert.deepEqual(await provider.exchangeCode('fixture-code'),{providerUserId:'42',email:'verified@example.test',name:'fixture'});
+  const {codeVerifier}=provider.createAuthorization('fixture-state');
+  assert.deepEqual(await provider.exchangeCode('fixture-code',undefined,{codeVerifier}),{providerUserId:'42',email:'verified@example.test',name:'fixture'});
+  assert.equal(JSON.parse(String(requests[1].body)).code_verifier,codeVerifier,'The token exchange must send the PKCE verifier.');
   assert.equal(dnsCalls,4,'Provider token, profile and verified-email calls must share the same resolver.');
   assert.deepEqual(requests.slice(2,4).map(row=>row.headers.get('user-agent')),['acceptance-outbound','acceptance-outbound'],'Provider consumers must use the explicit captured user agent.');
   assert.deepEqual(requests.slice(1).map(row=>row.headers.get('host')),['github.com','api.github.com','api.github.com']);
@@ -241,7 +243,7 @@ try{
   assert.equal(requests[4].url.hostname,address,'A later resolver answer must replace the prior pinned address.');
   address='127.0.0.1';
   await assert.rejects(()=>safeFetch('https://owned-outbound.invalid/private',{}, {production:true,lookup}));
-  await assert.rejects(()=>provider.exchangeCode('private-code'));
+  await assert.rejects(()=>provider.exchangeCode('private-code',undefined,{codeVerifier}),/private|blocked|not allowed|refus/i);
   assert.equal(dnsCalls,7);
   assert.equal(requests.length,5,'Private DNS answers must be refused before HTTP transport.');
 }finally{globalThis.fetch=original;}

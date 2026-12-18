@@ -146,11 +146,29 @@ try {
 	const callerCleanup = false;
 
 	if (spec.mode.startsWith('native-bind')) {
+		// The generated entrypoint reports a boot failure and exits 1; record the exit here so the
+		// probe can inspect the original error the entrypoint rethrows after it.
+		const exit = Object.getOwnPropertyDescriptor(process, 'exit');
+
+		const exits: unknown[] = [];
+
+		Object.defineProperty(process, 'exit', {
+			configurable: true,
+			writable: true,
+			value: (code?: number) => {
+				exits.push(code);
+			},
+		});
+
 		try {
 			await import(new URL('../bootstrap/server.ts', import.meta.url).href);
 		} catch (caught) {
 			error = caught;
+		} finally {
+			assert.ok(exit);
+			Object.defineProperty(process, 'exit', exit);
 		}
+		assert.deepEqual(exits, [1], 'The generated entrypoint exits 1 when startup fails.');
 		assert.ok(error, 'The occupied generated entrypoint must reject.');
 		const errors = leaves(error);
 

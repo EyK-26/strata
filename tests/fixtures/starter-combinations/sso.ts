@@ -232,6 +232,23 @@ try {
 		password,
 	});
 	assert.equal(register.response.status, 201, register.text);
+	// This combination installs no email verification, so its accounts stay unverified and the
+	// first SSO sign-in takes such an account over (the starter identity tests cover that).
+	// Verify the address as an installed verification flow would, so SSO joins the password
+	// account and the password still confirms below.
+	const { accounts } = await import(resolve(appDir, 'src/bootstrap/authDirectory.ts'));
+	const { createFieldEncryptionCodec } = await import('@getstrata/core/crypto/fieldEncryption');
+	const lookup: string = accounts
+		.bindEmails(createFieldEncryptionCodec({ ...process.env }))
+		.emailColumns(email).email_lookup;
+	const database = new Bun.SQL(required(process.env.DATABASE_URL));
+	try {
+		const verified = await database`UPDATE users SET email_verified_at = now()
+			WHERE email_lookup = ${lookup} AND email_verified_at IS NULL RETURNING id`;
+		assert.equal(verified.length, 1, 'The registered account must be verified exactly once');
+	} finally {
+		await database.close();
+	}
 	const ordinary = await signIn('without-mfa');
 	assert.equal(ordinary.response.status, 302, ordinary.text);
 	const profile = await request('without-mfa-profile', '/api/v1/auth/me');
