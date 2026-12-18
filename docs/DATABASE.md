@@ -6,11 +6,14 @@ compiled SQL and native adapters remain available for specialized data access.
 
 ## The engine
 
-Strata runs on PostgreSQL 19 only, through Bun's native `SQL` client (application
-driver `pgsql`). Development Compose files and generated apps pin the
-`postgres:19.0` image used in CI. Startup readiness and every administrative database
-command (provisioning, migrations, grants) read `server_version_num` first and refuse
-any other major, or a server that does not report a readable version, before running
+Strata requires PostgreSQL 19 or newer and talks to it through Bun's native `SQL`
+client (application driver `pgsql`). PostgreSQL 19 is a minimum, not an upper bound:
+every later 19.x release and every later major (PostgreSQL 20 and on) is accepted.
+Development Compose files and generated apps use the `postgres:19.0` image that CI
+qualifies, the oldest supported release; a Compose image tag names one release, so raise
+it deliberately. Startup readiness and every administrative database command
+(provisioning, migrations, grants) read `server_version_num` first and refuse a major
+older than 19, or a server that does not report a readable version, before running
 anything else. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
 row locks are available everywhere.
 

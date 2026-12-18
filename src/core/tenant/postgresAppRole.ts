@@ -303,7 +303,7 @@ async function connectFirstSuccessful(
 		}
 
 		try {
-			// A reachable server of another major is not a candidate problem: stop before any change.
+			// A reachable server older than the minimum is not a candidate problem: stop before any change.
 			const [version] = await sql.unsafe<PostgresServerVersionRow>(POSTGRES_SERVER_VERSION_SQL);
 
 			assertSupportedPostgresVersion(version);

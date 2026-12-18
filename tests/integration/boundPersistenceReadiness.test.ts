@@ -180,26 +180,28 @@ async function startWithServerVersion(serverVersionNum: string): Promise<{
 	return { error, transports, statements };
 }
 
-test('startup readiness refuses PostgreSQL majors other than 19 before admitting transport', async () => {
+test('startup readiness refuses PostgreSQL majors older than 19 before admitting transport', async () => {
 	for (const [version, major] of [
+		['170006', 17],
 		['180004', 18],
-		['200000', 20],
 	] as const) {
 		const outcome = await startWithServerVersion(version);
 
 		assert.equal(outcome.transports, 0, `PostgreSQL ${major} must not admit transport`);
 		assert.match(
 			String((outcome.error as { cause?: unknown })?.cause ?? outcome.error),
-			new RegExp(`Strata requires PostgreSQL 19; the server runs PostgreSQL ${major}\\.`),
+			new RegExp(`Strata requires PostgreSQL 19 or newer; the server runs PostgreSQL ${major}\\.`),
 		);
 		assert.deepEqual(outcome.statements, [POSTGRES_SERVER_VERSION_SQL]);
 	}
 });
 
-test('startup readiness admits transport on PostgreSQL 19', async () => {
-	const outcome = await startWithServerVersion('190004');
+test('startup readiness admits transport on PostgreSQL 19 and every later major', async () => {
+	for (const version of ['190000', '190004', '200000', '210000']) {
+		const outcome = await startWithServerVersion(version);
 
-	assert.equal(outcome.error, undefined);
-	assert.equal(outcome.transports, 1);
-	assert.deepEqual(outcome.statements, [POSTGRES_SERVER_VERSION_SQL]);
+		assert.equal(outcome.error, undefined, `PostgreSQL ${version} must be accepted`);
+		assert.equal(outcome.transports, 1);
+		assert.deepEqual(outcome.statements, [POSTGRES_SERVER_VERSION_SQL]);
+	}
 });

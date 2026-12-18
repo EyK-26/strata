@@ -72,7 +72,7 @@ The shared grant renderer grants `USAGE` on `public`, without adding `CREATE`. O
 
 Review existing ownership, role memberships and grants to PUBLIC separately. These can confer schema creation privileges even when the application login has no direct grant.
 
-Fresh PostgreSQL 19 databases do not grant schema `CREATE` to PUBLIC and use `pg_database_owner` as the `public` schema owner. A database upgraded or restored from PostgreSQL 14 or earlier may retain the old ACL and ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
+Fresh databases on PostgreSQL 19 or newer (the versions Strata accepts) do not grant schema `CREATE` to PUBLIC and use `pg_database_owner` as the `public` schema owner. A database upgraded or restored from PostgreSQL 14 or earlier may retain the old ACL and ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
 
 ### Existing applications and adoption
 

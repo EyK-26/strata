@@ -10,7 +10,7 @@ Install [Bun](https://bun.sh). The framework repository and its Docker stages us
 the version in [.bun-version](.bun-version). Generated apps carry their own runtime
 and Docker pins. Use the generated project’s pinned version for its scripts.
 
-Strata runs on PostgreSQL 19 only: the application server and the database commands (provisioning, migrations) refuse any other server version before doing anything else. Generated Compose projects and release qualification use `postgres:19.0`. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
+Strata requires PostgreSQL 19 or newer: later 19.x releases and later majors such as PostgreSQL 20 are accepted, and the application server and the database commands (provisioning, migrations) refuse an older server before doing anything else. Generated Compose projects and release qualification use the `postgres:19.0` image, the oldest qualified release. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
 
 ```sh
 bunx create-strata my-app --frontend react --docker --yes

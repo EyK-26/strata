@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	assertSupportedPostgresVersion,
+	MINIMUM_POSTGRES_MAJOR,
 	POSTGRES_SERVER_VERSION_SQL,
-	SUPPORTED_POSTGRES_MAJORS,
 } from '../../src/core/database/postgresVersion.ts';
 import {
 	ensurePostgresDatabaseAndAppRole,
@@ -16,26 +16,32 @@ const RUNTIME_URL = 'postgresql://strata_app:secret@localhost/strata_db';
 const MIGRATION_URL = 'postgresql://postgres:secret@localhost/strata_db';
 
 describe('assertSupportedPostgresVersion', () => {
-	test('PostgreSQL 19 is the only supported major', () => {
-		expect(SUPPORTED_POSTGRES_MAJORS).toEqual([19]);
+	test('PostgreSQL 19 is the minimum major, with no upper bound', () => {
+		expect(MINIMUM_POSTGRES_MAJOR).toBe(19);
 	});
 
-	test('accepts every PostgreSQL 19 release, as text or number', () => {
-		for (const value of ['190000', '190004', ' 190012 ', 190000, 199999]) {
+	test('accepts PostgreSQL 19.0 and every later 19 minor and patch, as text or number', () => {
+		for (const value of ['190000', '190004', '190100', ' 190012 ', 190000, 199999]) {
 			expect(() => assertSupportedPostgresVersion({ server_version_num: value })).not.toThrow();
 		}
 	});
 
-	test('rejects older and newer majors by name', () => {
+	test('accepts every later major, including ones released after this check was written', () => {
+		for (const value of ['200000', '200003', 210000, '990000', '1000000', '9999999']) {
+			expect(() => assertSupportedPostgresVersion({ server_version_num: value })).not.toThrow();
+		}
+	});
+
+	test('rejects older majors by name', () => {
 		for (const [value, major] of [
+			['10000', 1],
 			['160004', 16],
 			['170006', 17],
 			['180004', 18],
-			['200000', 20],
-			['1000000', 100],
+			['189999', 18],
 		] as const) {
 			expect(() => assertSupportedPostgresVersion({ server_version_num: value })).toThrow(
-				`Strata requires PostgreSQL 19; the server runs PostgreSQL ${major}.`,
+				`Strata requires PostgreSQL 19 or newer; the server runs PostgreSQL ${major}.`,
 			);
 		}
 	});
@@ -48,6 +54,7 @@ describe('assertSupportedPostgresVersion', () => {
 			{ server_version_num: null },
 			{ server_version_num: '' },
 			{ server_version_num: '19.0' },
+			{ server_version_num: '20.1' },
 			{ server_version_num: 'abc' },
 			{ server_version_num: '1900' },
 			{ server_version_num: '19000000' },
@@ -57,7 +64,7 @@ describe('assertSupportedPostgresVersion', () => {
 			{ server_version_num: ['190000'] },
 		]) {
 			expect(() => assertSupportedPostgresVersion(row)).toThrow(
-				'Strata requires PostgreSQL 19; the server did not report a readable version.',
+				'Strata requires PostgreSQL 19 or newer; the server did not report a readable version.',
 			);
 		}
 	});
@@ -112,7 +119,7 @@ describe('administrative connections', () => {
 				connect: server.connect,
 				warn: () => undefined,
 			}),
-		).rejects.toThrow('Strata requires PostgreSQL 19; the server runs PostgreSQL 18.');
+		).rejects.toThrow('Strata requires PostgreSQL 19 or newer; the server runs PostgreSQL 18.');
 
 		expect(server.opened).toHaveLength(1);
 		expect(server.closes).toBe(1);
@@ -122,8 +129,8 @@ describe('administrative connections', () => {
 		]);
 	});
 
-	test('provisioning issues no role or database statement on a PostgreSQL 20 server', async () => {
-		const server = serverReporting('200000');
+	test('provisioning issues no role or database statement on a PostgreSQL 18 server', async () => {
+		const server = serverReporting('180004');
 
 		await expect(
 			ensurePostgresDatabaseAndAppRole({
@@ -133,7 +140,7 @@ describe('administrative connections', () => {
 				connect: server.connect,
 				warn: () => undefined,
 			}),
-		).rejects.toThrow('Strata requires PostgreSQL 19; the server runs PostgreSQL 20.');
+		).rejects.toThrow('Strata requires PostgreSQL 19 or newer; the server runs PostgreSQL 18.');
 
 		expect(server.closes).toBe(server.opened.length);
 		expect(
@@ -172,18 +179,20 @@ describe('administrative connections', () => {
 		expect(closes).toBe(1);
 	});
 
-	test('accept a PostgreSQL 19 server', async () => {
-		const server = serverReporting('190000');
+	test('accept PostgreSQL 19 and every later major', async () => {
+		for (const version of ['190000', '190004', '200000', '210002']) {
+			const server = serverReporting(version);
 
-		const sql = await openPostgresAdminConnection({
-			runtimeUrl: RUNTIME_URL,
-			migrationUrl: MIGRATION_URL,
-			production: false,
-			connect: server.connect,
-			warn: () => undefined,
-		});
+			const sql = await openPostgresAdminConnection({
+				runtimeUrl: RUNTIME_URL,
+				migrationUrl: MIGRATION_URL,
+				production: false,
+				connect: server.connect,
+				warn: () => undefined,
+			});
 
-		expect(server.closes).toBe(0);
-		await sql.close?.();
+			expect(server.closes).toBe(0);
+			await sql.close?.();
+		}
 	});
 });
