@@ -10,7 +10,20 @@ type ShutdownFailure = { name: string; phase: ShutdownPhase; error: unknown };
 
 type ShutdownResult = { successful: boolean; timedOut: boolean; errors: ShutdownFailure[] };
 
-type Registration = { name: string; phase: ShutdownPhase; handler: ShutdownHandler };
+type Registration = {
+	name: string;
+	phase: ShutdownPhase;
+	handler: ShutdownHandler;
+	logFailure?: (reason: string) => boolean;
+};
+
+type RegistrationOptions = {
+	/**
+	 * Whether a failure of this handler is also logged for a shutdown with this reason. It is
+	 * always in the result. For a failure that the caller of that shutdown reports itself.
+	 */
+	readonly logFailure?: (reason: string) => boolean;
+};
 
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -138,7 +151,12 @@ class LifecycleCoordinator {
 		return this.running !== undefined;
 	}
 
-	register(name: string, handler: ShutdownHandler, phase: ShutdownPhase = 'close'): () => void {
+	register(
+		name: string,
+		handler: ShutdownHandler,
+		phase: ShutdownPhase = 'close',
+		options: RegistrationOptions = {},
+	): () => void {
 		if (this.isShuttingDown) {
 			throw new Error('Cannot register resources during shutdown.');
 		}
@@ -147,7 +165,7 @@ class LifecycleCoordinator {
 			throw new TypeError('Unknown shutdown phase.');
 		}
 
-		const registration = { name, handler, phase };
+		const registration: Registration = { name, handler, phase, logFailure: options.logFailure };
 
 		this.handlers.set(name, registration);
 
@@ -184,7 +202,10 @@ class LifecycleCoordinator {
 
 		const record = (entry: Registration, error: unknown) => {
 			errors.push({ name: entry.name, phase: entry.phase, error });
-			console.error(`[shutdown] Failed ${entry.phase}:${entry.name}:`, error);
+
+			if (entry.logFailure?.(reason) ?? true) {
+				console.error(`[shutdown] Failed ${entry.phase}:${entry.name}:`, error);
+			}
 		};
 
 		const force = () => {

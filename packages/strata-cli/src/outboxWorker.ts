@@ -24,6 +24,9 @@ interface OutboxWorkerOptions {
 	readonly supervisorPid?: number;
 }
 
+/** The shutdown reason when the command itself finishes, after boot, a run or a failure. */
+const FINISHED = 'OUTBOX_FINISHED';
+
 async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<void> {
 	if (
 		typeof options.boot !== 'function' ||
@@ -53,13 +56,22 @@ async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<voi
 
 	const name = `outbox:${crypto.randomUUID()}`;
 
+	// A signal's shutdown decides the exit status alone, so a boot failure fails it in every
+	// ordering. When the command finishes, it reports that failure itself, once.
+	lifecycle.register(
+		`${name}:boot`,
+		async () => {
+			stopping = true;
+			await booting;
+		},
+		'stop',
+		{ logFailure: (reason) => reason !== FINISHED },
+	);
 	lifecycle.register(
 		`${name}:stop`,
 		async () => {
 			stopping = true;
-			// The signal lifecycle determines process exit status even when boot has
-			// already rejected. Retain that exact failure in every shutdown ordering.
-			await booting;
+			await booting?.catch(() => {});
 
 			if (!application) {
 				return;
@@ -123,11 +135,16 @@ async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<voi
 		failure = { error };
 	}
 	try {
-		const result = await lifecycle.shutdown('OUTBOX_FINISHED');
+		const result = await lifecycle.shutdown(FINISHED);
 
-		if (!result.successful) {
+		// A boot failure appears in the result too (the boot step); report it once, as itself.
+		const errors = result.errors
+			.map((entry) => entry.error)
+			.filter((error) => !failure || error !== failure.error);
+
+		if (!result.successful && (errors.length > 0 || result.timedOut || !failure)) {
 			throw new AggregateError(
-				[...(failure ? [failure.error] : []), ...result.errors.map((entry) => entry.error)],
+				[...(failure ? [failure.error] : []), ...errors],
 				'Outbox startup/runtime or shutdown failed.',
 			);
 		}

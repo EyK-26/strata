@@ -1063,14 +1063,53 @@ function queueController(queue: Queue): QueueController {
 }
 
 /** The executable entrypoint owns signal wiring; applications declare only their server. */
+/** The message of a boot failure, with the messages an AggregateError collects. */
+function bootFailureMessage(error: unknown): string {
+	const text = (value: unknown) => {
+		try {
+			return Error.isError(value) ? value.message : String(value);
+		} catch {
+			return 'Unprintable boot failure.';
+		}
+	};
+
+	const inner = error instanceof AggregateError ? error.errors : [];
+
+	return [text(error), ...inner.map((entry: unknown) => `  - ${text(entry)}`)].join('\n');
+}
+
+interface ServeApplicationOptions {
+	/**
+	 * For the process entrypoint: when boot fails, print its message, without a stack, and
+	 * exit with status 1 instead of rejecting.
+	 */
+	readonly exitOnFailure?: boolean;
+	/** Where an `exitOnFailure` boot failure goes; defaults to `process.exit`. */
+	readonly exit?: (code: number) => void;
+}
+
 export async function serveApplication(
 	start: () => Promise<BootstrappedApp>,
+	options: ServeApplicationOptions = {},
 ): Promise<BootstrappedApp> {
-	const app = await start();
+	let app: BootstrappedApp;
 
-	if (!app.server) {
-		await app.application.stop({ reason: 'HTTP_STARTUP_FAILED' });
-		throw new Error('HTTP transport did not start.');
+	try {
+		app = await start();
+
+		if (!app.server) {
+			await app.application.stop({ reason: 'HTTP_STARTUP_FAILED' });
+			throw new Error('HTTP transport did not start.');
+		}
+	} catch (error) {
+		if (options.exitOnFailure !== true) {
+			throw error;
+		}
+
+		console.error(bootFailureMessage(error));
+		(options.exit ?? process.exit)(1);
+
+		throw error;
 	}
 
 	const { LifecycleCoordinator, installGracefulShutdownSignals } =
@@ -1099,6 +1138,8 @@ export async function serveApplication(
 
 	return app;
 }
+
+export type { ServeApplicationOptions };
 
 export { CORE_QUEUE_TOKEN as APPLICATION_QUEUE } from '@getstrata/core/contracts/serviceTokens';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
