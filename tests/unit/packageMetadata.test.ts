@@ -32,7 +32,7 @@ async function metadataCopy(): Promise<string> {
 	const root = await mkdtemp(join(tmpdir(), 'strata-package-metadata-'));
 
 	roots.push(root);
-	const files = ['LICENSE', '.bun-version', 'package.json'];
+	const files = ['LICENSE', '.bun-version', 'package.json', 'bun.lock'];
 
 	for (const manifest of Object.values(PACKAGE_DIRS)) {
 		const directory = dirname(manifest);
@@ -138,6 +138,98 @@ test.each([
 				`${name}: engines.bun must be >=1.4.6 to match .bun-version.`,
 				`${name}: README must state "Requires Bun >=1.4.6".`,
 			]),
+		],
+	],
+	[
+		'an exact external version',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace('"@opentelemetry/api": ">=1.10.0"', '"@opentelemetry/api": "1.10.0"'),
+			),
+		[
+			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a ">=" minimum with no upper bound, got "1.10.0".',
+		],
+	],
+	[
+		'a caret range',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text.replace('"lefthook": ">=2.3.2"', '"lefthook": "^2.3.2"'),
+			),
+		[
+			'package.json: devDependencies.lefthook must be a ">=" minimum with no upper bound, got "^2.3.2".',
+		],
+	],
+	[
+		'a tilde range',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text.replace('"bun-types": ">=1.4.5"', '"bun-types": "~1.4.5"'),
+			),
+		['package.json: overrides.bun-types must be a ">=" minimum with no upper bound, got "~1.4.5".'],
+	],
+	[
+		'a minimum with an upper bound',
+		(root: string) =>
+			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
+				text.replace(
+					'"@simplewebauthn/server": ">=14.2.0"',
+					'"@simplewebauthn/server": ">=14.2.0 <15.0.0"',
+				),
+			),
+		[
+			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a ">=" minimum with no upper bound, got ">=14.2.0 <15.0.0".',
+		],
+	],
+	[
+		'x and wildcard ranges',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text
+					.replace('"playwright": ">=1.65.2"', '"playwright": "1.x"')
+					.replace('"xml-crypto": ">=6.4.0"', '"xml-crypto": "*"'),
+			),
+		[
+			'package.json: devDependencies.playwright must be a ">=" minimum with no upper bound, got "1.x".',
+			'package.json: devDependencies.xml-crypto must be a ">=" minimum with no upper bound, got "*".',
+		],
+	],
+	[
+		'a minimum below or above the version bun.lock resolves',
+		async (root: string) => {
+			await edit(root, core, (text) =>
+				text.replace('"@node-saml/node-saml": ">=5.2.0"', '"@node-saml/node-saml": ">=5.1.0"'),
+			);
+			await edit(root, 'package.json', (text) =>
+				text.replace('"typescript": ">=7.0.2"', '"typescript": ">=7.1.0"'),
+			);
+		},
+		[
+			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got ">=5.1.0".',
+			'package.json: devDependencies.typescript must start at 7.0.2, the version bun.lock resolves, got ">=7.1.0".',
+		],
+	],
+	[
+		'an external dependency bun.lock does not resolve',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text.replace('"lefthook": ">=2.3.2"', '"lefthook": ">=2.3.2",\n\t\t"left-pad": ">=1.3.0"'),
+			),
+		['package.json: devDependencies.left-pad is not resolved in bun.lock.'],
+	],
+	[
+		'a framework range that admits another major',
+		async (root: string) => {
+			await edit(root, 'packages/strata-bootstrap/package.json', (text) =>
+				text.replace('"@getstrata/core": "^7.0.0"', '"@getstrata/core": ">=7.0.0"'),
+			);
+			await edit(root, 'package.json', (text) =>
+				text.replace('"@getstrata/cli": "workspace:*"', '"@getstrata/cli": "^7.0.0"'),
+			);
+		},
+		[
+			'packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ^7.0.0; framework packages move together on one major.',
+			'package.json: dependencies.@getstrata/cli must be workspace:*; framework packages move together on one major.',
 		],
 	],
 	[

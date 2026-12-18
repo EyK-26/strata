@@ -108,6 +108,12 @@ The five packages use one coordinated version. See their changelogs for the next
 release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions.
 Installing an update does not rewrite an existing application's generated files.
 
+Every third-party requirement is a minimum with no upper bound: `>=` the release the
+repository's `bun.lock` resolves and CI tests, so later patch, minor and major releases
+are accepted. The framework packages are the exception: they require each other at
+`^<version>`, because they ship together and an install must hold one copy of each
+framework class. `bun run verify:versions` enforces both rules.
+
 ## AI-assisted application development
 
 Every new application includes its own `AGENTS.md`, tailored to the selected stack.

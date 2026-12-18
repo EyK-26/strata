@@ -39,6 +39,100 @@ const SOURCE_BUILT_PACKAGE_FILES: ReadonlySet<string> = new Set([
 	'tsconfig.types.json',
 ]);
 
+/** Manifest sections whose entries are version requirements. */
+const RANGE_SECTIONS = [
+	'dependencies',
+	'devDependencies',
+	'peerDependencies',
+	'optionalDependencies',
+	'overrides',
+] as const;
+
+type Manifest = Partial<Record<(typeof RANGE_SECTIONS)[number], Record<string, string>>>;
+
+/** An open-ended minimum: the tested release and every later patch, minor and major. */
+const MINIMUM_RANGE = /^>=(\d+\.\d+\.\d+)$/;
+
+/**
+ * The framework packages are released together, and an install holds one copy of each class
+ * they compare with `instanceof`. Their ranges stay on one major (`bun run bump` retargets
+ * them): a minimum would let a later core major meet an older bootstrap or CLI.
+ */
+function isFrameworkPackage(name: string): boolean {
+	return name.startsWith('@getstrata/') || name === 'create-strata';
+}
+
+/** Versions `bun.lock` resolves for top-level packages, by name. */
+async function lockedVersions(root: string): Promise<Map<string, string>> {
+	const lock = Bun.JSONC.parse(await readFile(join(root, 'bun.lock'), 'utf8')) as {
+		packages?: Record<string, unknown>;
+	};
+
+	const versions = new Map<string, string>();
+
+	for (const [name, entry] of Object.entries(lock.packages ?? {})) {
+		const resolution = Array.isArray(entry) ? entry[0] : undefined;
+
+		if (typeof resolution === 'string' && resolution.startsWith(`${name}@`)) {
+			versions.set(name, resolution.slice(name.length + 1));
+		}
+	}
+
+	return versions;
+}
+
+/**
+ * Every external requirement is a minimum at the version the lockfile resolves and tests, with no
+ * upper bound; framework packages are workspace links in the repository root and stay on the
+ * release major in the published manifests.
+ */
+function checkDependencyRanges(
+	file: string,
+	manifest: Manifest,
+	locked: ReadonlyMap<string, string>,
+	frameworkRange: (name: string) => string,
+): string[] {
+	const mismatches: string[] = [];
+
+	for (const section of RANGE_SECTIONS) {
+		for (const [name, range] of Object.entries(manifest[section] ?? {})) {
+			if (isFrameworkPackage(name)) {
+				const expected = frameworkRange(name);
+
+				if (range !== expected) {
+					mismatches.push(
+						`${file}: ${section}.${name} must be ${expected}; framework packages move together on one major.`,
+					);
+				}
+
+				continue;
+			}
+
+			const minimum = MINIMUM_RANGE.exec(range)?.[1];
+
+			if (minimum === undefined) {
+				mismatches.push(
+					`${file}: ${section}.${name} must be a ">=" minimum with no upper bound, got "${range}".`,
+				);
+
+				continue;
+			}
+
+			const tested = locked.get(name);
+
+			if (tested === undefined) {
+				mismatches.push(`${file}: ${section}.${name} is not resolved in bun.lock.`);
+			} else if (minimum !== tested) {
+				mismatches.push(
+					`${file}: ${section}.${name} must start at ${tested}, the version bun.lock resolves, got "${range}".`,
+				);
+			}
+		}
+	}
+
+	return mismatches;
+}
+
 /** Every mismatch between the publishable packages and the repository's metadata rules. */
 async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 	const mismatches: string[] = [];
@@ -55,16 +149,20 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 
 	const bunRange = `>=${bunVersion}`;
 
-	const workspace = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
+	const workspace = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as Manifest & {
 		engines?: { bun?: string };
 	};
+
+	const locked = await lockedVersions(root);
+
+	mismatches.push(...checkDependencyRanges('package.json', workspace, locked, () => 'workspace:*'));
 
 	if (workspace.engines?.bun !== bunRange) {
 		mismatches.push(`package.json: engines.bun must be ${bunRange} to match .bun-version.`);
 	}
 
 	for (const [name, relativePath] of Object.entries(PACKAGE_DIRS)) {
-		const packageJson = JSON.parse(await readFile(join(root, relativePath), 'utf8')) as {
+		const packageJson = JSON.parse(await readFile(join(root, relativePath), 'utf8')) as Manifest & {
 			name: string;
 			version: string;
 			license?: string;
@@ -72,11 +170,17 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 			engines?: { bun?: string };
 			repository?: { type: string; url: string; directory: string };
 			files?: string[];
-			dependencies?: Record<string, string>;
-			peerDependencies?: Record<string, string>;
 		};
 
 		packages.push(packageJson);
+		mismatches.push(
+			...checkDependencyRanges(
+				relativePath,
+				packageJson,
+				locked,
+				(dependency) => `^${EXPECTED[dependency] ?? '?'}`,
+			),
+		);
 		const expected = EXPECTED[name];
 
 		if (packageJson.version !== expected) {
