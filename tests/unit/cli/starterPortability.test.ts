@@ -104,12 +104,6 @@ describe('database portability', () => {
 		expect(ensure).toContain('ensureDatabase({ driver: connection.driver');
 		expect(ensure).toContain('from "@getstrata/bootstrap/databaseCommands"');
 		expect(ensure).not.toContain('CREATE DATABASE');
-
-		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-			dependencies: Record<string, string>;
-		};
-
-		expect(pkg.dependencies.eta).toBeUndefined();
 	});
 
 	test('migrate and fresh use a finally-owned migration connection', async () => {

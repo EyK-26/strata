@@ -35,11 +35,11 @@ if (!packageJson.peerDependenciesMeta?.[name]?.optional) {
 for (const file of await readCoreBuildGraph(join(ROOT, 'packages/strata-core/dist'))) {
 	for (const dependency of file.imports) {
 		if (dependency.path === name && dependency.kind !== 'dynamic-import') {
-			errors.push(file.path + ' statically loads optional SAML peer');
+			errors.push(`${file.path} statically loads optional SAML peer`);
 		}
 
-		if (/^(?:eta|react|react-dom)(?:\/|$)/.test(dependency.path)) {
-			errors.push(file.path + ' imports application-owned page rendering');
+		if (/^react(?:-dom)?(?:\/|$)/.test(dependency.path)) {
+			errors.push(`${file.path} imports application-owned page rendering`);
 		}
 	}
 }

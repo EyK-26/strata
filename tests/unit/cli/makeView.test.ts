@@ -132,7 +132,7 @@ for (const name of [
 	'<script>',
 	'foo.txt',
 	'foo.tsx.ts',
-	'foo.eta',
+	'foo.jsx',
 	'.tsx',
 ]) {
 	test(`make:view rejects unsafe name ${JSON.stringify(name)}`, () =>

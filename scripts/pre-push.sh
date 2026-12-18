@@ -17,16 +17,20 @@ bun run validate:static
 # a second, so a broken script fails here instead of minutes into CI's coverage run.
 bun run test:tooling
 
-# Build the core package and check that every declared export exists in the built JS,
-# including the shared subpath shims (a few seconds). verify:framework repeats this in CI;
-# catching it here saves a CI round trip for a type export without a runtime export.
-# The build lists every entry it writes, so show its output only when it fails.
+# Build the core, bootstrap and CLI packages and check that every declared export exists in
+# the built JS, including the shared subpath shims (a few seconds). verify:framework repeats
+# this in CI; catching it here saves a CI round trip for a type export without a runtime
+# export. The check reads every package's dist/, so build each one here: a dist/ left over
+# from an older checkout would otherwise fail the push for exports that the source has.
+# The builds list every entry they write, so show their output only when one fails.
 build_log=$(mktemp)
-if ! bun run build:framework >"$build_log" 2>&1; then
-  cat "$build_log" >&2
-  rm -f "$build_log"
-  exit 1
-fi
+for package in framework bootstrap cli; do
+  if ! bun run "build:$package" >"$build_log" 2>&1; then
+    cat "$build_log" >&2
+    rm -f "$build_log"
+    exit 1
+  fi
+done
 rm -f "$build_log"
 bun run verify:exports:built
 

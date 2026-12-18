@@ -46,14 +46,14 @@ describe('setPackageVersion', () => {
   "name": "@getstrata/core",
   "version": "1.0.6",
   "dependencies": {
-    "eta": "^4.6.0"
+    "react": "^19.2.0"
   }
 }`;
 
 		const after = setPackageVersion(before, '1.0.7');
 
 		expect(after).toContain('"version": "1.0.7"');
-		expect(after).toContain('"eta": "^4.6.0"');
+		expect(after).toContain('"react": "^19.2.0"');
 	});
 
 	test('is idempotent', () => {
@@ -68,7 +68,7 @@ describe('retargetStrataPins', () => {
 		const before = `"@getstrata/bootstrap": "^1.0.6",
 "@getstrata/cli": "^1.0.6",
 "@getstrata/core": "^1.0.6",
-"eta": "^4.6.0",
+"react": "^19.2.0",
 "typescript": "^5.9.2"`;
 
 		const after = retargetStrataPins(before, '1.0.7');
@@ -76,7 +76,7 @@ describe('retargetStrataPins', () => {
 		expect(after).toContain('"@getstrata/bootstrap": "^1.0.7"');
 		expect(after).toContain('"@getstrata/cli": "^1.0.7"');
 		expect(after).toContain('"@getstrata/core": "^1.0.7"');
-		expect(after).toContain('"eta": "^4.6.0"');
+		expect(after).toContain('"react": "^19.2.0"');
 		expect(after).toContain('"typescript": "^5.9.2"');
 	});
 
@@ -98,13 +98,13 @@ describe('retargetStrataPins', () => {
 		const before = `'@getstrata/bootstrap': '^1.0.6',
 '@getstrata/cli': '^1.0.6',
 '@getstrata/core': '^1.0.6',
-'eta': '^4.6.0',
+'react': '^19.2.0',
 expect(pkg.dependencies['@getstrata/core']).toBe('^1.0.6');`;
 
 		expect(retargetStrataPins(before, '2.0.0')).toBe(`'@getstrata/bootstrap': '^2.0.0',
 '@getstrata/cli': '^2.0.0',
 '@getstrata/core': '^2.0.0',
-'eta': '^4.6.0',
+'react': '^19.2.0',
 expect(pkg.dependencies['@getstrata/core']).toBe('^2.0.0');`);
 	});
 

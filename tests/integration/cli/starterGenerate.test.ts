@@ -615,7 +615,6 @@ describe('create-strata generate', () => {
 
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
-		expect(manifest.dependencies.eta).toBeUndefined();
 		expect(manifest.scripts['frontend:build']).toBeUndefined();
 	});
 
@@ -687,7 +686,6 @@ describe('create-strata generate', () => {
 		};
 
 		expect(pkg.dependencies['@getstrata/core']).toBe('^7.0.0');
-		expect(pkg.dependencies.eta).toBeUndefined();
 		expect(pkg.scripts.dev).toBe('strata dev');
 		expect(pkg.scripts['queue:work']).toBe('strata queue:work');
 		expect(existsSync(join(app, 'src/cli/register.ts'))).toBe(true);

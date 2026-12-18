@@ -13,10 +13,4 @@ describe('missingOptionalPeer', () => {
 		);
 		expect(error.cause).toBe(cause);
 	});
-
-	test('uses the same shape for eta', () => {
-		const error = missingOptionalPeer('eta', 'to render HTML views', new Error('missing'));
-
-		expect(error.message).toBe('Install eta to render HTML views (`bun add eta`).');
-	});
 });
