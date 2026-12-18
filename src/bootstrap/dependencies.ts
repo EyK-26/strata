@@ -2,7 +2,7 @@ import { type AppContextOptions, createAppContext } from './context';
 import type { ServiceProvider } from './contracts';
 
 async function createAppDependencies(
-	providers: readonly ServiceProvider[] | undefined,
+	providers: readonly ServiceProvider[],
 	options: AppContextOptions,
 ) {
 	return (await createAppContext(providers, options)).dependencies;

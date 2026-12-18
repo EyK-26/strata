@@ -384,7 +384,7 @@ const discovery=createModuleDiscovery({manifest:[{name:'feature',providers:[{nam
 const [modules,again] = await Promise.all([discovery.load(),discovery.load()]);
 await Promise.all([discoverJobs(jobRegistry, {manifest:jobManifest}),discoverJobs(jobRegistry, {manifest:jobManifest})]);
 const before={boots,listeners};
-const providers=collectProviders(modules).filter(provider=>['core.config','core.cache','core.storage','feature.boot'].includes(provider.name));
+const providers=collectProviders(modules,process.env).filter(provider=>['core.config','core.cache','core.storage','feature.boot'].includes(provider.name));
 const declarations=await discoverListeners({manifest:listenerManifest});
 const context=await createAppContext(providers,{connection:'main',definition:{providers:[],services:[...declarations.flatMap(value=>value.services),...createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened_test'}},repositories:[repository],repositoryEffects:declarations.flatMap(value=>value.repositoryEffects)})]}});
 await jobRegistry.create('bundled-job').handle({});

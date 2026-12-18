@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createAppContext, createApplicationContext } from '@getstrata/bootstrap/context';
+import {
+	collectProviders,
+	createAppContext,
+	createApplicationContext,
+} from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
@@ -22,6 +26,22 @@ describe('application context guards', () => {
 		expect(() => createApplicationContext([], undefined as never)).toThrow(
 			new TypeError('Explicit application definition and connection are required.'),
 		);
+	});
+
+	test('untyped callers pass an explicit provider list and environment, with no ambient default', async () => {
+		await expect(createAppContext(undefined as never, contextOptions())).rejects.toThrow(
+			new TypeError('createAppContext needs an explicit provider list.'),
+		);
+		for (const [modules, environment] of [
+			[[], undefined],
+			[[], null],
+			[[], 'APP_ENV=test'],
+			[undefined, {}],
+		] as const) {
+			expect(() => collectProviders(modules as never, environment as never)).toThrow(
+				new TypeError('collectProviders needs the modules and an explicit environment.'),
+			);
+		}
 	});
 
 	test('providers cannot register cleanup for an unknown shutdown phase', async () => {

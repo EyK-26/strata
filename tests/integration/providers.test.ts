@@ -6,6 +6,7 @@ import {
 	CACHE_TTL_MS_CONFIG_KEY,
 	CORE_CACHE_TOKEN,
 } from '@getstrata/bootstrap/config';
+import { collectProviders } from '@getstrata/bootstrap/context';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createAppContext } from '@getstrata/bootstrap/dependencies';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -57,7 +58,7 @@ describe('app providers', () => {
 		process.env.APP_ENV = 'production';
 
 		try {
-			const context = await createAppContext(undefined, {
+			const context = await createAppContext(collectProviders([], process.env), {
 				connection: 'main',
 				definition: {
 					providers: [],
@@ -87,7 +88,7 @@ describe('app providers', () => {
 		process.env.CACHE_MAX_ENTRIES = '25';
 
 		try {
-			const context = await createAppContext(undefined, {
+			const context = await createAppContext(collectProviders([], process.env), {
 				connection: 'main',
 				definition: {
 					providers: [],

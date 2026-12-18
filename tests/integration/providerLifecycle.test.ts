@@ -27,7 +27,7 @@ const createAppContext = (providers: readonly ServiceProvider[]) =>
 	createOwnedContext(providers, contextOptions());
 
 const base = () =>
-	collectProviders([]).filter((provider) =>
+	collectProviders([], process.env).filter((provider) =>
 		['core.config', 'core.cache', 'core.storage'].includes(provider.name),
 	);
 
@@ -37,16 +37,19 @@ describe('awaited provider lifecycle', () => {
 
 		const second = { name: 'second', register: () => undefined };
 
-		const defaults = collectProviders().map((provider) => provider.name);
+		const defaults = collectProviders([], process.env).map((provider) => provider.name);
 
-		const providers = collectProviders([
-			{ name: 'billing', providers: [first] },
-			{ name: 'pages' },
-			{ name: 'reports', providers: [second] },
-		]);
+		const providers = collectProviders(
+			[
+				{ name: 'billing', providers: [first] },
+				{ name: 'pages' },
+				{ name: 'reports', providers: [second] },
+			],
+			process.env,
+		);
 
 		expect(providers.map((provider) => provider.name)).toEqual([...defaults, 'first', 'second']);
-		expect(collectProviders().map((provider) => provider.name)).toEqual(defaults);
+		expect(collectProviders([], process.env).map((provider) => provider.name)).toEqual(defaults);
 	});
 
 	test('HTTP cleanup registration is scoped to each application context', async () => {
@@ -314,7 +317,7 @@ test('HTTP startup rejects a delayed provider before socket admission and cleans
     let bound = 0;
     Bun.serve = () => { bound++; throw new Error("unexpected socket admission"); };
     const modules = await ensureModulesLoaded({directory:${JSON.stringify(root)}});
-    const app=new App({port:0,providers:collectProviders(modules),connection:"main",definition:{providers:[],services:createDatabaseBindings({default:"main",connections:{main:${JSON.stringify(UNOPENED_POSTGRES)}}})}});
+    const app=new App({port:0,providers:collectProviders(modules,process.env),connection:"main",definition:{providers:[],services:createDatabaseBindings({default:"main",connections:{main:${JSON.stringify(UNOPENED_POSTGRES)}}})}});
     let failure;
     try { await app.serve(); } catch (error) { failure = error.message; }
     await app.shutdown();

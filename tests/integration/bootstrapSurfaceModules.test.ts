@@ -160,7 +160,7 @@ describe('createAppDependencies', () => {
 		const dependencies = await createAppDependencies(
 			[
 				...context
-					.collectProviders()
+					.collectProviders([], process.env)
 					.filter((core) => ['core.config', 'core.cache', 'core.storage'].includes(core.name)),
 				provider,
 			],
