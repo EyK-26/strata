@@ -1103,6 +1103,7 @@ for (const tenancy of ['rls'] as const) {
 
 							return workflows.runWithLoginUser(
 								{ ...ports, policy },
+								services,
 								address,
 								'Wrong!Password123',
 								(record: unknown, child: unknown, verification: unknown) =>
