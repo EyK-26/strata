@@ -67,7 +67,8 @@ function renderServerTs(): string {
 	return `import { serveApplication } from "@getstrata/bootstrap/application";
 import { createAppServer } from "./createApp.ts";
 
-await serveApplication(() => createAppServer({ migrate: false }));
+// A boot failure prints its message and exits with status 1.
+await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailure: true });
 `;
 }
 

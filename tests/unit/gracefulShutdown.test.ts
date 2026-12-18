@@ -891,3 +891,37 @@ describe('the supervisor a long-running command watches', () => {
 		}
 	});
 });
+
+test('a registration can keep its failure out of the log for a shutdown its caller reports', async () => {
+	const errors = spyOn(console, 'error').mockImplementation(() => {});
+
+	try {
+		for (const [reason, logged] of [
+			['FINISHED', 0],
+			['SIGTERM', 1],
+		] as const) {
+			errors.mockClear();
+			const lifecycle = new LifecycleCoordinator({ timeoutMs: 1000 });
+
+			const failure = new Error('boot failed');
+
+			lifecycle.register(
+				'boot',
+				() => {
+					throw failure;
+				},
+				'stop',
+				{ logFailure: (shutdownReason) => shutdownReason !== 'FINISHED' },
+			);
+
+			const result = await lifecycle.shutdown(reason);
+
+			// The failure is in the result in every case; only the log depends on the reason.
+			expect(result.successful).toBe(false);
+			expect(result.errors.map((entry) => entry.error)).toEqual([failure]);
+			expect(errors).toHaveBeenCalledTimes(logged);
+		}
+	} finally {
+		errors.mockRestore();
+	}
+});

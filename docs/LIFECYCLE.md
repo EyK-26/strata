@@ -43,6 +43,10 @@ The scheduler CLI and in-process cron stop admitting due tasks and await the cur
 
 Outbox shutdown stops claiming new deliveries. A successful listener's completion transaction can finish within the application shutdown budget if it already started and still holds the delivery lease when it locks the row. An interrupted delivery remains eligible for lease recovery. Custom outbox invocation adapters forward the optional third execution argument to enable bounded drain.
 
+### Boot failures
+
+When boot fails, `queue:work`, `outbox:work` and `schedule:run` reject with the boot error itself, and the CLI prints its message and exits with code 1 (`--verbose` prints the stack). The generated `src/bootstrap/server.ts` calls `serveApplication(start, { exitOnFailure: true })`, so `strata start` prints the message, each collected message of an `AggregateError` on its own line, and exits with code 1. Without `exitOnFailure`, `serveApplication` rejects with the boot error. A boot failure is not reported as a failed shutdown step. When a signal arrives during boot and boot then fails, the signal's shutdown still fails and the process exits with code 1. `lifecycle.register(name, handler, phase, { logFailure })` keeps a handler's failure in the shutdown result but out of the `[shutdown]` log for the shutdown reasons where `logFailure(reason)` returns false, so the caller of that shutdown reports it once.
+
 `queue:work`, `outbox:work` and `schedule:run` validate `SHUTDOWN_TIMEOUT_MS` at command entry. If a signal arrives during boot, the coordinator uses this budget. Once the application publishes its own budget, that value takes precedence at shutdown. The parent coordinator adds 250 ms to either budget so the child can report its result.
 
 ### Repeated and forced signals
