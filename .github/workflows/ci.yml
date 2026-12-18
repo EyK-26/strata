@@ -63,6 +63,7 @@ jobs:
           tar -czf packages.tgz
           packages/strata-core/dist packages/strata-bootstrap/dist packages/strata-cli/dist
           packages/strata-starter/dist packages/create-strata/dist
+          packages/create-strata/CHANGELOG.md
 
       - name: Share this run's package builds
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
