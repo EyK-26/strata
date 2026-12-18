@@ -50,7 +50,9 @@ class RedisStreamsQueue implements Queue {
 
 		// The deadline below bounds connecting too; one reconnect attempt keeps a refused
 		// connection failing fast.
-		const client = (this.client ??= new RedisClient(this.redisUrl, { maxRetries: 1 }));
+		this.client ??= new RedisClient(this.redisUrl, { maxRetries: 1 });
+
+		const client = this.client;
 
 		let timer: ReturnType<typeof setTimeout> | undefined;
 

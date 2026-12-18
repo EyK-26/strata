@@ -144,8 +144,11 @@ for (const driver of ['array', 'redis'] as const) {
 		});
 
 		const keyLimit = 'Cache keys support at most 4064 UTF-8 bytes in a tenant-scoped cache.';
+
 		const tagLimit = 'Cache tags support at most 992 UTF-8 bytes in a tenant-scoped cache.';
+
 		const malformed = 'Cache keys and tags must be well-formed Unicode (no lone surrogates).';
+
 		const loneSurrogate = '\u{1F600}'.slice(0, 1);
 
 		for (const [where, within] of [

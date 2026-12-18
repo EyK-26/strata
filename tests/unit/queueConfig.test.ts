@@ -91,6 +91,7 @@ describe('queue configuration snapshots', () => {
 				'QUEUE_COMMAND_TIMEOUT_MS',
 			);
 		}
+
 		expect(() =>
 			snapshotQueueRuntimeConfig({
 				visibilityMs: 300,
