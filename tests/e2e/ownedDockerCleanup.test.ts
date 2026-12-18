@@ -40,7 +40,7 @@ function fixture() {
 			namedVolumeCreated = true;
 		},
 		async create(name: string, args: string[] = []) {
-			await docker(['docker', 'create', '--name', name, ...args, 'redis:7.4-alpine']);
+			await docker(['docker', 'create', '--name', name, ...args, 'redis:8.12-alpine']);
 			const mounted = JSON.parse(
 				await docker(['docker', 'inspect', name, '--format', '{{json .Mounts}}']),
 			) as Array<{ Type: string; Name?: string }>;

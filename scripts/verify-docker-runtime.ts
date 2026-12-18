@@ -203,7 +203,7 @@ try {
 		redis,
 		'--network',
 		networkName,
-		'redis:7.4-alpine',
+		'redis:8.12-alpine',
 		'redis-server',
 		'--requirepass',
 		redisPassword,

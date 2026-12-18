@@ -68,7 +68,7 @@ ${renderServiceHealthcheck(['CMD', 'php', '-r', "exit(@file_get_contents('http:/
 
 	if (selectedSet.has('redis')) {
 		services.push(`  redis:
-    image: redis:7-alpine
+    image: redis:8.12-alpine
     environment:
       REDIS_PASSWORD: "\${REDIS_PASSWORD:-dev-redis-change-me}"
 ${renderServiceHealthcheck(['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli --no-auth-warning ping | grep -qx PONG'])}
