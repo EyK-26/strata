@@ -1,11 +1,13 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface Step {
 	name?: string;
+	id?: string;
 	uses?: string;
 	run?: string;
+	env?: Record<string, string>;
 	with?: Record<string, unknown>;
 	'continue-on-error'?: boolean;
 }
@@ -13,6 +15,7 @@ interface Step {
 interface Job {
 	if?: string;
 	needs?: string[];
+	outputs?: Record<string, string>;
 	permissions?: Record<string, string>;
 	strategy?: {
 		'fail-fast'?: boolean;
@@ -24,6 +27,7 @@ interface Job {
 
 interface Workflow {
 	permissions: Record<string, string>;
+	concurrency?: { group: string; 'cancel-in-progress': string };
 	jobs: Record<string, Job>;
 }
 
@@ -75,7 +79,7 @@ test('one build feeds every package-consuming phase from this workflow run', asy
 	for (const name of ['static', 'packages', 'coverage', 'e2e', 'qualification', 'redis-minimum']) {
 		const selected = job(config, name);
 
-		expect(selected.needs).toEqual(['build']);
+		expect(selected.needs).toEqual(name === 'static' ? ['build'] : ['changes', 'build']);
 		const download = selected.steps.find((step) =>
 			step.uses?.startsWith('actions/download-artifact@'),
 		);
@@ -94,6 +98,7 @@ test('one build feeds every package-consuming phase from this workflow run', asy
 	const aggregate = job(config, 'test');
 
 	expect(aggregate.needs).toEqual([
+		'changes',
 		'docker-install',
 		'static',
 		'packages',
@@ -243,4 +248,128 @@ test('release qualification fails closed through host, commercial and pairwise c
 	expect(manifest.scripts['release:admission']).toBe(
 		'bun scripts/verify-release-ready.ts --require-ci',
 	);
+});
+
+/** A GitHub Actions expression, written out as the workflow file holds it. */
+function gh(body: string): string {
+	return ['$', '{{ ', body, ' }}'].join('');
+}
+
+const FULL_SCOPE_JOBS = [
+	'docker-install',
+	'packages',
+	'coverage',
+	'e2e',
+	'qualification',
+	'redis-minimum',
+];
+
+test('documentation-only changes skip only the service-backed jobs', async () => {
+	const config = await workflow('ci.yml');
+
+	const changes = job(config, 'changes');
+
+	expect(changes.needs).toBeUndefined();
+	expect(changes.outputs).toEqual({ scope: gh('steps.scope.outputs.scope') });
+	const classify = changes.steps.find((step) => step.id === 'scope');
+
+	expect(classify?.run).toBe('bun scripts/ci-change-scope.ts >> "$GITHUB_OUTPUT"');
+	expect(classify?.env).toEqual({
+		CHANGE_BASE: gh('github.event.pull_request.base.sha || github.event.before'),
+		CHANGE_HEAD: gh('github.event.pull_request.head.sha || github.sha'),
+	});
+	expect(
+		changes.steps.find((step) => step.uses?.startsWith('actions/checkout@'))?.with?.['fetch-depth'],
+	).toBe(0);
+
+	for (const name of FULL_SCOPE_JOBS) {
+		expect(job(config, name).needs).toContain('changes');
+		expect(job(config, name).if).toBe("needs.changes.outputs.scope == 'full'");
+	}
+
+	// Documentation changes still build and run the static checks and the unit suite.
+	for (const name of ['build', 'static']) {
+		expect(job(config, name).if).toBeUndefined();
+	}
+
+	expect(
+		Object.keys(config.jobs)
+			.filter((name) => job(config, name).if !== undefined)
+			.sort(),
+	).toEqual([...FULL_SCOPE_JOBS, 'test'].sort());
+
+	const security = await workflow('security.yml');
+
+	expect(job(security, 'sast').if).toBeUndefined();
+});
+
+test('only pull request runs are replaced by newer pushes', async () => {
+	for (const [name, prefix] of [
+		['ci.yml', 'ci'],
+		['security.yml', 'security'],
+	] as const) {
+		const config = await workflow(name);
+
+		expect(config.concurrency).toEqual({
+			group: `${prefix}-${gh('github.event.pull_request.number || github.sha')}`,
+			'cancel-in-progress': gh("github.event_name == 'pull_request'"),
+		});
+	}
+});
+
+describe('the required test gate', () => {
+	async function gate(scope: string, always: string[], full: string[]): Promise<number> {
+		const config = await workflow('ci.yml');
+
+		const step = job(config, 'test').steps[0];
+
+		expect(step?.env?.SCOPE).toBe(gh('needs.changes.outputs.scope'));
+		expect(step?.env?.ALWAYS_RESULTS).toBe(
+			`${gh('needs.changes.result')} ${gh('needs.static.result')}`,
+		);
+		expect(step?.env?.FULL_RESULTS?.trim()).toBe(
+			[
+				`${gh('needs.docker-install.result')} ${gh('needs.packages.result')}`,
+				`${gh('needs.coverage.result')} ${gh('needs.e2e.result')}`,
+				`${gh('needs.qualification.result')} ${gh('needs.redis-minimum.result')}`,
+			].join(' '),
+		);
+		const child = Bun.spawnSync(['bash', '-e', '-c', step?.run ?? 'exit 99'], {
+			env: {
+				PATH: process.env.PATH,
+				SCOPE: scope,
+				ALWAYS_RESULTS: always.join(' '),
+				FULL_RESULTS: full.join(' '),
+			},
+		});
+
+		return child.exitCode;
+	}
+
+	const passed = ['success', 'success'];
+
+	const fullPassed = Array.from({ length: 6 }, () => 'success');
+
+	const fullSkipped = Array.from({ length: 6 }, () => 'skipped');
+
+	test('passes a full run only when every job succeeded', async () => {
+		expect(await gate('full', passed, fullPassed)).toBe(0);
+		expect(await gate('full', passed, ['skipped', ...fullPassed.slice(1)])).toBe(1);
+		expect(await gate('full', passed, [...fullPassed.slice(1), 'failure'])).toBe(1);
+		expect(await gate('full', passed, [...fullPassed.slice(1), 'cancelled'])).toBe(1);
+	});
+
+	test('passes a documentation run whose service-backed jobs were skipped', async () => {
+		expect(await gate('docs', passed, fullSkipped)).toBe(0);
+		expect(await gate('docs', passed, fullPassed)).toBe(0);
+		expect(await gate('docs', passed, ['failure', ...fullSkipped.slice(1)])).toBe(1);
+	});
+
+	test('never passes without the classification, the build and the static checks', async () => {
+		expect(await gate('docs', ['failure', 'skipped'], fullSkipped)).toBe(1);
+		expect(await gate('docs', ['success', 'skipped'], fullSkipped)).toBe(1);
+		expect(await gate('docs', ['success', 'failure'], fullSkipped)).toBe(1);
+		expect(await gate('', passed, fullSkipped)).toBe(1);
+		expect(await gate('other', passed, fullPassed)).toBe(1);
+	});
 });

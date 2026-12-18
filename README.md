@@ -144,6 +144,12 @@ supported server. To do the same locally, stop the `redis` service (both bind po
 then run `docker compose --profile redis-minimum up -d redis-minimum --wait` and
 `scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run`.
 
+CI runs every job for code changes. A change that touches only Markdown at the root or
+under `docs/` runs the build, static checks and unit suite and skips the service-backed
+jobs; `scripts/ci-change-scope.ts` decides, and anything it cannot classify runs in full.
+The security scan runs for every change. A newer push to a pull request cancels the older
+run; runs on main always finish.
+
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
 tests without database services. `bun run verify:exports` builds the core

@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# The scan runs for every change, documentation included, because it also looks for secrets.
+# A newer push to the same pull request replaces its older run; runs on main are never cancelled.
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   sast:
     runs-on: ubuntu-latest
