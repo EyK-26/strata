@@ -71,7 +71,7 @@ try {
 	assert.doesNotMatch(help, /--auth/);
 	await assert.rejects(
 		run([process.execPath, cli, 'old', '--auth=headers', '--yes']),
-		/--api-tokens/,
+		/Unknown option --auth=headers\./,
 	);
 	assert.ok(!existsSync(join(root, 'old')));
 	for (const [name, frontend, auth] of [

@@ -6,10 +6,6 @@ import { join } from 'node:path';
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 const databases = ['postgres'] as const;
 
 const passed: string[] = [];

@@ -15,10 +15,6 @@ if (published && !/^\d+\.\d+\.\d+$/.test(published)) {
 	throw new Error('Exact published version required.');
 }
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 const database = 'postgres';
 
 const projects: Array<{ name: string; app: string }> = [];

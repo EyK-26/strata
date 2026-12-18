@@ -297,7 +297,7 @@ for(const servicesEntry of ['@getstrata/core/queue/createAppQueue','@getstrata/c
   let recorded=0;
   const registry=new JobRegistry();
   registry.register('cold.job',()=>({handle:async()=>{}}));
-  await assert.rejects(()=>runQueueJob({name:'cold.job',payload:{}},{runAttempt:services.runAttempt.bind(services),recordFailure:async()=>{recorded++;}},registry,{retryPolicy:{maxAttempts:3,backoffMs:0}}),error=>{
+  await assert.rejects(()=>runQueueJob({name:'cold.job',jobId:'cold-job',attempts:0,payload:{}},{runAttempt:services.runAttempt.bind(services),recordFailure:async()=>{recorded++;}},registry,{retryPolicy:{maxAttempts:3,backoffMs:0}}),error=>{
    assert.ok(error instanceof root.QueueJobTenantError,servicesEntry+' with '+runnerEntry+' must raise the canonical tenant error.');
    assert.equal(error.permanent,true);return true;
   });

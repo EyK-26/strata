@@ -403,14 +403,18 @@ try {
 					assert.equal(factories, 1);
 					assert.equal(handled, 1);
 					for (const envelope of [
-						{ name: 'packed-job', payload: {} },
+						{ name: 'packed-job', jobId: 'packed-unsigned', attempts: 0, payload: {} },
 						{
 							name: 'packed-job',
+							jobId: 'packed-changed',
+							attempts: 0,
 							payload: { changed: true },
 							handoff: handoff.seal('packed-job', {}, identity),
 						},
 						{
 							name: 'packed-job',
+							jobId: 'packed-foreign',
+							attempts: 0,
 							payload: {},
 							handoff: createQueueHandoff({
 								key: new Uint8Array(32).fill(19),
