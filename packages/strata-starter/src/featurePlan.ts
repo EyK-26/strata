@@ -80,9 +80,6 @@ export interface StarterFeaturePlan {
 	readonly artifacts: readonly string[];
 }
 
-/** Auth stacks earlier starters generated; their manifests are refused with a clear message. */
-const REMOVED_AUTH_STACKS = ['headers', 'jwt', 'cookie-token-jwt'] as const;
-
 const EXTRA_KEYS: readonly (keyof CorporateExtras)[] = [
 	'mfa',
 	'emailVerification',
@@ -113,13 +110,6 @@ export function compileStarterFeatures(
 		(input as { database?: unknown }).database !== 'postgres'
 	) {
 		throw new Error('Invalid starter database: PostgreSQL is the only database Strata supports.');
-	}
-
-	// Layer manifests written by earlier starters may name an auth stack that was removed.
-	if ((REMOVED_AUTH_STACKS as readonly unknown[]).includes(input.auth)) {
-		throw new Error(
-			`Starter auth "${String(input.auth)}" is no longer supported. Starters offer ${AUTH_STACKS.join(', ')}; add capabilities to this application by hand.`,
-		);
 	}
 
 	const choices = {

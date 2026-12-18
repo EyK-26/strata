@@ -145,13 +145,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
 	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, { ...options, plan }));
-	writeText(
-		join(targetDir, 'README.md'),
-		renderReadme(projectName, plan, {
-			inRepoExample: options.inRepoExample,
-			dogfood: options.dogfood,
-		}),
-	);
+	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan));
 
 	if (decisions.apiDocs) {
 		writeText(join(targetDir, 'docs/API.md'), renderApiDocs(projectName, plan));

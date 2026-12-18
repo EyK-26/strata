@@ -336,17 +336,12 @@ describe('compiled decision consumption', () => {
 		expect(configured.signatureSecret).toBe('configured-dedicated-signing-secret');
 	});
 
-	// Layer manifests from earlier starters can still name these; each one is refused by name.
-	test.each(['headers', 'jwt', 'cookie-token-jwt'])(
-		'refuses the removed %s auth stack with a clear message',
-		(auth) => {
-			const layers = Object.assign(defaultLayers(), { frontend: 'api', auth });
+	// Auth stacks the starter no longer offers are refused like any unknown value.
+	test.each(['headers', 'jwt', 'cookie-token-jwt'])('refuses the %s auth stack', (auth) => {
+		const layers = Object.assign(defaultLayers(), { frontend: 'api', auth });
 
-			expect(() => compileStarterFeatures(layers)).toThrow(
-				`Starter auth "${auth}" is no longer supported. Starters offer cookie, token, cookie-token;`,
-			);
-		},
-	);
+		expect(() => compileStarterFeatures(layers)).toThrow('Invalid starter auth.');
+	});
 
 	test.each(['oauthGithub', 'oidc', 'saml'] as const)(
 		'rejects unsupported %s before creating even the output parent',

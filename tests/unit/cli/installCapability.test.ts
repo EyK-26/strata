@@ -206,25 +206,23 @@ test('installer refuses incomplete projects, unsupported guards and invalid prov
 });
 
 test.each(['headers', 'jwt', 'cookie-token-jwt'])(
-	'installers refuse a manifest that names the removed %s auth stack before writing',
+	'installers refuse a manifest that names the unknown %s auth stack before writing',
 	(removed) => {
 		const { root, read, install, cleanup } = project(['--frontend=api']);
 
 		try {
 			const manifest = read('strata.layers.json');
 
-			const legacy = manifest.replace('"auth": "token"', `"auth": "${removed}"`);
+			const unknown = manifest.replace('"auth": "token"', `"auth": "${removed}"`);
 
-			expect(legacy).not.toBe(manifest);
-			writeFileSync(join(root, 'strata.layers.json'), legacy);
+			expect(unknown).not.toBe(manifest);
+			writeFileSync(join(root, 'strata.layers.json'), unknown);
 			const inventory = read('.strata/generator.json');
 
 			const environment = read('.env.example');
 
-			expect(() => install('install:scim')).toThrow(
-				`Starter auth "${removed}" is no longer supported. Starters offer cookie, token, cookie-token;`,
-			);
-			expect(read('strata.layers.json')).toBe(legacy);
+			expect(() => install('install:scim')).toThrow('Invalid starter auth.');
+			expect(read('strata.layers.json')).toBe(unknown);
 			expect(read('.strata/generator.json')).toBe(inventory);
 			expect(read('.env.example')).toBe(environment);
 		} finally {

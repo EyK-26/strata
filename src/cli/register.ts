@@ -10,9 +10,7 @@ const newValues = ['--frontend', '--tenancy', '--cache', '--queue', '--mail', '-
 const newInPlaceValues = ['--template', '--env'];
 
 /**
- * create-strata's options, copied because the starter exports no list of them. The removed
- * --database, --auth, --no-mfa and --no-email-verification stay accepted here so that the
- * starter explains their removal instead of this CLI reporting an unknown option.
+ * create-strata's options, copied because the starter exports no list of them.
  * tests/unit/cli/referenceNewOptions.test.ts keeps the copy equal to what the starter parses.
  */
 const newFlags = [
@@ -52,9 +50,9 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 			description: 'Create an application; existing output paths are refused',
 			usage:
 				'[app-name] [options]\nIn-place options: --frontend api|react, --template api|react, --env <file>.\nRun bunx create-strata --help to see project options.',
-			flags: [...newFlags, '--no-mfa', '--no-email-verification'],
-			values: [...newValues, ...newInPlaceValues, '--database', '--auth'],
-			inline: [...newValues, ...newInPlaceValues, '--database', '--auth'],
+			flags: newFlags,
+			values: [...newValues, ...newInPlaceValues],
+			inline: [...newValues, ...newInPlaceValues],
 			maxPositionals: 1,
 		},
 	},

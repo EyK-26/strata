@@ -12,8 +12,8 @@ const contract = contracts.new;
 /** Options only the in-place `new` (no project name) reads; the starter never sees them. */
 const IN_PLACE = ['--template', '--env'];
 
-/** Removed options the starter still recognises to explain their removal. */
-const REMOVED = ['--database', '--auth', '--no-mfa', '--no-email-verification'];
+/** Options the starter no longer offers; both CLIs refuse them as unknown. */
+const RETIRED = ['--database', '--auth', '--no-mfa', '--no-email-verification'];
 
 function starterError(args: string[]): string | undefined {
 	try {
@@ -32,13 +32,7 @@ test('every option the repository accepts for new reaches a starter option', () 
 	const values = (contract?.values ?? []).filter((option) => !IN_PLACE.includes(option));
 
 	for (const flag of flags) {
-		const error = starterError([flag]);
-
-		if (REMOVED.includes(flag)) {
-			expect(error, flag).toContain('removed');
-		} else {
-			expect(error, flag).toBeUndefined();
-		}
+		expect(starterError([flag]), flag).toBeUndefined();
 	}
 
 	for (const option of values) {
@@ -48,7 +42,9 @@ test('every option the repository accepts for new reaches a starter option', () 
 		expect(error, option).toBeDefined();
 	}
 
-	expect(starterError(['--not-an-option'])).toContain('Unknown option --not-an-option');
+	for (const option of ['--not-an-option', ...RETIRED]) {
+		expect(starterError([option])).toContain(`Unknown option ${option}`);
+	}
 });
 
 test('every option create-strata documents is accepted by the repository new command', () => {
@@ -63,7 +59,5 @@ test('every option create-strata documents is accepted by the repository new com
 	const accepted = new Set([...(contract?.flags ?? []), ...(contract?.values ?? [])]);
 
 	expect([...documented].filter((option) => !accepted.has(option))).toEqual([]);
-	expect([...accepted].filter((option) => REMOVED.includes(option)).sort()).toEqual(
-		[...REMOVED].sort(),
-	);
+	expect([...accepted].filter((option) => RETIRED.includes(option))).toEqual([]);
 });

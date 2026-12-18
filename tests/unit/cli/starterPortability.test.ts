@@ -11,6 +11,7 @@ import {
 	resolveProjectTarget,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { parseCreateStrataArgs } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
@@ -167,16 +168,23 @@ describe('database name resolution', () => {
 });
 
 describe('PostgreSQL is the only database', () => {
-	test('an explicit --database option fails and names PostgreSQL', () => {
-		for (const argv of [
-			['demo', '--database=sqlite', '--yes'],
-			['demo', '--database=postgres', '--yes'],
-			['demo', '--database', 'postgres', '--yes'],
-		]) {
-			expect(() => parseFixtureArgs(argv)).toThrow(
-				'--database is no longer an option: PostgreSQL is the only database Strata supports.',
+	test('flags the starter no longer offers fail as unknown options', () => {
+		for (const [argv, option] of [
+			[['demo', '--database=sqlite', '--yes'], '--database=sqlite'],
+			[['demo', '--database=postgres', '--yes'], '--database=postgres'],
+			[['demo', '--database', 'postgres', '--yes'], '--database'],
+			[['demo', '--no-mfa', '--yes'], '--no-mfa'],
+			[['demo', '--no-email-verification', '--yes'], '--no-email-verification'],
+		] as const) {
+			expect(() => parseFixtureArgs([...argv])).toThrow(
+				`Unknown option ${option}. Pass --help to list flags.`,
 			);
 		}
+
+		// The fixture helper reads --auth itself, so the generator's parser is called directly.
+		expect(() => parseCreateStrataArgs(['demo', '--auth=cookie', '--yes'])).toThrow(
+			'Unknown option --auth=cookie. Pass --help to list flags.',
+		);
 	});
 
 	test('rls is kept without a notice', () => {

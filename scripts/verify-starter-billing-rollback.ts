@@ -11,10 +11,6 @@ const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(
 
 const webhooks = process.argv.includes('--webhooks');
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 assert.ok(tenancy === 'none' || tenancy === 'rls');
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 

@@ -7,11 +7,6 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const version = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
-
 const outputArgument = process.argv.find((arg) => arg.startsWith('--evidence='))?.slice(11);
 
 assert.ok(outputArgument);

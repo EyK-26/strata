@@ -72,11 +72,7 @@ function fixtureLayers(flags: FixtureFlags) {
 }
 
 /** A registry run must exercise the requested credential, never substitute a different one. */
-function publishedStarterArgs(args: string[], version: string): string[] {
-	if (Number(version.split('.')[0]) < 7) {
-		return ['--database=postgres', ...args];
-	}
-
+function publishedStarterArgs(args: string[]): string[] {
 	const flags = parseFixtureArgs(args);
 
 	const { frontend, auth } = fixtureLayers(flags);

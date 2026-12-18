@@ -147,24 +147,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			continue;
 		}
 
-		if (arg === '--database' || arg.startsWith('--database=')) {
-			throw new Error(
-				'--database is no longer an option: PostgreSQL is the only database Strata supports.',
-			);
-		}
-
-		if (arg === '--no-mfa' || arg === '--no-email-verification') {
-			throw new Error(
-				`${arg} was removed. Administrator access requires both verified email and MFA. Enrollment remains optional for ordinary users.`,
-			);
-		}
-
-		if (arg === '--auth' || arg.startsWith('--auth=')) {
-			throw new Error(
-				'--auth was removed. Use React sessions by default, --frontend=api for tokens, or --api-tokens to add tokens to React.',
-			);
-		}
-
 		if (arg === '--passkeys') {
 			flags.passkeys = true;
 			continue;

@@ -134,8 +134,6 @@ try {
 
 	const flags = [
 		projectName,
-		// Generators before 7.0 need PostgreSQL selected explicitly.
-		...(published && Number(published.split('.')[0]) < 7 ? ['--database=postgres'] : []),
 		`--docker-services=${database},adminer`,
 		'--cache=array',
 		'--queue=sync',

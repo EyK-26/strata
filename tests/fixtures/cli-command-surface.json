@@ -1711,7 +1711,7 @@
 				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for new: --. Use --help for usage.\"",
 				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
 				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for new: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 0 [[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"]]"
+				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for new: --database. Use --help for usage.\""
 			],
 			"production": "0 "
 		},
