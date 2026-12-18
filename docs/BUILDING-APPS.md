@@ -385,7 +385,9 @@ method map of handlers or static `Response`s, an HTML bundle, a file, a director
 (`{ dir }`) or `false`. An unknown method or a handler that does not return a
 `Response` fails to compile instead of failing at boot. It is assignable to
 `AppRouteMap`, the untyped map that `routes()`, `webRoutes()` and the compiled route
-maps use. Generated module route builders return it.
+maps use. To keep a builder's inferred type (so tests can call `routes['/x'].GET`),
+check its map with `satisfies AppRouteDeclarations` instead, as generated module route
+builders do.
 
 Use your configured API prefix if it differs from `/api/v1`. Configure the
 `tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;

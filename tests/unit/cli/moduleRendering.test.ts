@@ -61,6 +61,8 @@ for (const { profile } of baselines) {
 				`const controller = new ${className}Controller(kernel, cachedJson);`,
 			);
 			expect(routes).toContain('kernel.route(controller.index, {');
+			// The map is checked against the route compiler's value types and keeps its inferred type.
+			expect(routes).toContain('} satisfies AppRouteDeclarations;');
 			for (const action of ['viewAny', 'create']) {
 				expect(routes).toContain(
 					`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "${action}" }`,
@@ -241,6 +243,7 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		const rls = renderRlsModuleScaffold(options, '0001_fixture');
 
 		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
+		expect(rls.files.get('routes.ts')).toContain('} satisfies AppRouteDeclarations;');
 		expect(rls.files.get(`models/${moduleName}.ts`)).toContain(
 			`table: "module_${moduleSlug.replaceAll('-', '_')}"`,
 		);

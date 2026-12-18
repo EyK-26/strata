@@ -255,7 +255,7 @@ import ${moduleName}Controller from "./http/controllers/${moduleName}Controller"
 function create${moduleName}Routes(
   cachedJson: CachedJson,
   kernel: HttpKernel,${withWeb ? '\n  apiPrefix = "/api/v1",' : ''}
-): AppRouteDeclarations {
+) {
   const controller = new ${moduleName}Controller(kernel, cachedJson);${withWeb ? `\n\n  const apiBase = \`\${apiPrefix}/${pluralSlug}\`;` : ''}
 
   return {
@@ -268,7 +268,7 @@ function create${moduleName}Routes(
       PATCH: kernel.route(controller.update, { auth: "required", ability: "${pluralSlug}:update" }),
       DELETE: kernel.route(controller.destroy, { auth: "required", ability: "${pluralSlug}:delete" }),
     },
-  };
+  } satisfies AppRouteDeclarations;
 }
 
 export { create${moduleName}Routes };
@@ -388,14 +388,14 @@ import { CORE_VIEW_RENDERER_TOKEN } from "@getstrata/core/view";
 import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import ${moduleName}WebController from "./http/controllers/${moduleName}WebController";
 
-function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: HttpKernel): AppRouteDeclarations {
+function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: HttpKernel) {
   const controller = new ${moduleName}WebController(resolveService(dependencies, CORE_VIEW_RENDERER_TOKEN).namespace("${pluralSlug}"));
 
   return {
     "/${pluralSlug}": {
       GET: kernel.route(controller.index, { surface: "web", auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "viewAny" } }),
     },
-  };
+  } satisfies AppRouteDeclarations;
 }
 
 export { create${moduleName}WebRoutes };

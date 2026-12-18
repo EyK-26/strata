@@ -178,7 +178,7 @@ function resource(record: ModuleModel) {
 import type { AppRouteDeclarations } from "@getstrata/core/contracts/di";
 import { ${moduleName}Controller } from "./http/controllers/${moduleName}Controller";
 
-export function create${moduleName}Routes(kernel: HttpKernel): AppRouteDeclarations {
+export function create${moduleName}Routes(kernel: HttpKernel) {
   const controller = new ${moduleName}Controller(kernel);
 
   return {
@@ -191,7 +191,7 @@ export function create${moduleName}Routes(kernel: HttpKernel): AppRouteDeclarati
       PATCH: kernel.route(controller.update, { auth: "required", ability: "${collection}:update" }),
       DELETE: kernel.route(controller.destroy, { auth: "required", ability: "${collection}:delete" }),
     },
-  };
+  } satisfies AppRouteDeclarations;
 }
 `,
 		],
