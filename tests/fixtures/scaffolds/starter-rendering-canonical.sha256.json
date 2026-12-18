@@ -1,10 +1,7 @@
 [
 	{
 		"name": "api-token-local",
-		"args": [
-			"--frontend=api",
-			"--yes"
-		],
+		"args": ["--frontend=api", "--yes"],
 		"files": {
 			".bun-version": "f43a0292c674542a2d676a0f4f588a7ffbe1cbac25090df344b12ff1279f7820",
 			".dockerignore": "f4247c7749f385bad268f8a68df218b82d4b2100da019f4fd949058dedb7efbf",
@@ -251,12 +248,7 @@
 	},
 	{
 		"name": "react-cookie-token-local",
-		"args": [
-			"--frontend=react",
-			"--api-tokens",
-			"--mail=smtp",
-			"--no-docker"
-		],
+		"args": ["--frontend=react", "--api-tokens", "--mail=smtp", "--no-docker"],
 		"files": {
 			".bun-version": "f43a0292c674542a2d676a0f4f588a7ffbe1cbac25090df344b12ff1279f7820",
 			".dockerignore": "f4247c7749f385bad268f8a68df218b82d4b2100da019f4fd949058dedb7efbf",
@@ -475,11 +467,7 @@
 	},
 	{
 		"name": "react-cookie-local",
-		"args": [
-			"--frontend=react",
-			"--auth=cookie",
-			"--no-docker"
-		],
+		"args": ["--frontend=react", "--auth=cookie", "--no-docker"],
 		"files": {
 			".bun-version": "f43a0292c674542a2d676a0f4f588a7ffbe1cbac25090df344b12ff1279f7820",
 			".dockerignore": "f4247c7749f385bad268f8a68df218b82d4b2100da019f4fd949058dedb7efbf",
