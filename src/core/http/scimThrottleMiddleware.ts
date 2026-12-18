@@ -20,6 +20,7 @@ import {
 interface ScimThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdentityPolicy {
 	/** A shared application store; disposing this middleware never disposes the store. */
 	store?: ThrottleStore;
+	/** Maps an issued token to its tenant. Without it every request is counted per client address. */
 	resolveTenant?: (token: string) => number | null;
 	redisUrl?: string;
 	maxAttempts: number;
@@ -29,18 +30,34 @@ interface ScimThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdenti
 	keyPrefix?: string;
 }
 
-function resolveScimIdentity(request: Request): string {
+function presentedScimToken(request: Request): string {
 	const authorization = request.headers.get('authorization') ?? '';
 
-	const presented = authorization.startsWith('Bearer ')
-		? authorization.slice('Bearer '.length).trim()
-		: '';
+	return authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : '';
+}
 
-	if (presented.length > 0) {
-		return createHash('sha256').update(presented).digest('hex');
+/**
+ * The throttle bucket for one SCIM request. A token that resolves to a tenant is counted
+ * under that tenant and a hash of the token. Anything else (no token, or a token nobody
+ * issued) is counted under the client address, so guessing credentials neither escapes the
+ * limit nor creates a bucket per guess.
+ */
+function resolveScimIdentity(
+	request: Request,
+	resolveTenant?: (token: string) => number | null,
+): { readonly identity: string; readonly tenantId: number | null } {
+	const presented = presentedScimToken(request);
+
+	const tenantId = presented ? (resolveTenant?.(presented) ?? null) : null;
+
+	if (tenantId !== null) {
+		return {
+			identity: `token:${createHash('sha256').update(presented).digest('hex')}`,
+			tenantId,
+		};
 	}
 
-	return readClientIp() ?? 'unknown';
+	return { identity: `address:${readClientIp() ?? 'unknown'}`, tenantId: null };
 }
 
 function createScimThrottleMiddleware(options: ScimThrottleOptions) {
@@ -71,21 +88,9 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 		let key: string;
 
 		try {
-			const identity = resolveScimIdentity(request);
+			const { identity, tenantId } = resolveScimIdentity(request, options.resolveTenant);
 
-			const authorization = request.headers.get('authorization') ?? '';
-
-			const token = authorization.startsWith('Bearer ')
-				? authorization.slice('Bearer '.length).trim()
-				: '';
-
-			key = redisThrottleKey(
-				request,
-				prefix,
-				identity,
-				options.resolveTenant?.(token) ?? null,
-				options.namespace,
-			);
+			key = redisThrottleKey(request, prefix, identity, tenantId, options.namespace);
 		} catch {
 			return throttleUnavailableResponse();
 		}

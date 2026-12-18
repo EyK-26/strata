@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 
+import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 import {
 	type CorsOptions,
 	createCorsMiddleware,
@@ -126,7 +127,21 @@ function directTransport<T>(): TransportEntry<T> {
 	};
 }
 
-async function missingHtmlResponse(): Promise<Response> {
+/**
+ * The response for a path no route serves. An API-only application (its response policy marks
+ * views disabled) always answers JSON; otherwise a request that prefers JSON (an `/api/` path or
+ * an `Accept: application/json` without `text/html`) gets JSON and every other request the HTML
+ * page.
+ */
+async function missingRouteResponse(request: Request): Promise<Response> {
+	if (currentRequestMeta().viewsEnabled === false || requestPrefersJson(request)) {
+		const response = Response.json({ error: 'Not Found' }, { status: 404 });
+
+		response.headers.set('Cache-Control', 'no-store');
+
+		return response;
+	}
+
 	return notFoundHtmlResponse();
 }
 
@@ -216,7 +231,7 @@ function wrapRouteHandler<T>(
 
 					const response = await handler(request, server, ports);
 
-					return (response as Response | null | undefined) ?? (await missingHtmlResponse());
+					return (response as Response | null | undefined) ?? (await missingRouteResponse(request));
 				};
 
 				return enter ? enter(request, work) : work(request);
@@ -242,7 +257,11 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 
 	for (const [path, handler] of Object.entries(routes)) {
 		const preflight = wrapRouteHandler<T>(
-			(request) => budgets.present(request, () => middleware(request, missingHtmlResponse)),
+			// The CORS middleware answers every OPTIONS request itself; the 404 is only its fallback.
+			(request) =>
+				budgets.present(request, () =>
+					middleware(request, missingRouteResponse.bind(undefined, request)),
+				),
 			path,
 			defaultBudget,
 			onRequest,
@@ -251,7 +270,8 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 			transport,
 		);
 
-		if (typeof handler === 'function') {
+		// A wildcard fallback (`/prefix/*`), such as a catch-all 404, answers every method.
+		if (typeof handler === 'function' && path.endsWith('/*')) {
 			const dispatch = wrapRouteHandler(
 				handler as NativeRouteCallback<T>,
 				path,
@@ -298,6 +318,9 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 			for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH']) {
 				addMethod(method, handler);
 			}
+		} else if (typeof handler === 'function') {
+			// Any other bare handler serves GET and HEAD; TRACE, writes and extension methods get 405.
+			addMethod('GET', handler);
 		} else if (handler && typeof handler === 'object' && !Array.isArray(handler)) {
 			for (const [method, methodHandler] of Object.entries(handler)) {
 				addMethod(method, methodHandler);
@@ -489,7 +512,7 @@ function openWebServer<T>(
 							return respond(request, () => staticFileResponse(request, file));
 						}
 					} catch {
-						return respond(request, missingHtmlResponse);
+						return respond(request, () => missingRouteResponse(request));
 					}
 				}
 
@@ -522,7 +545,8 @@ function openWebServer<T>(
 						}
 
 						return (
-							(await options.handle?.(request, server, ports)) ?? (await missingHtmlResponse())
+							(await options.handle?.(request, server, ports)) ??
+							(await missingRouteResponse(request))
 						);
 					};
 
@@ -533,7 +557,7 @@ function openWebServer<T>(
 					return await work(request);
 				}
 
-				return respond(request, missingHtmlResponse);
+				return respond(request, () => missingRouteResponse(request));
 			});
 		},
 	};
@@ -544,7 +568,9 @@ function openWebServer<T>(
 		: {
 				...configuration,
 				async fetch(request: Request, server: Server<T>) {
-					return (await configuration.fetch(request, server)) ?? (await missingHtmlResponse());
+					return (
+						(await configuration.fetch(request, server)) ?? (await missingRouteResponse(request))
+					);
 				},
 			};
 
@@ -858,7 +884,7 @@ export function createInProcessHandler(options: {
 			});
 		}
 
-		const missing = await missingHtmlResponse();
+		const missing = await missingRouteResponse(request);
 
 		if (request.method !== 'HEAD') {
 			return missing;

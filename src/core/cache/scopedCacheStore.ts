@@ -1,4 +1,10 @@
-import { CACHE_ENTRY_MAX_TAGS } from './entryTags';
+import {
+	CACHE_ENTRY_MAX_TAGS,
+	CACHE_KEY_MAX_BYTES,
+	CACHE_SCOPE_RESERVED_BYTES,
+	CACHE_TAG_MAX_BYTES,
+	notWellFormed,
+} from './entryTags';
 import type { CacheStore } from './store';
 
 /** The partition for the current call, or null for the application-wide cache. */
@@ -36,12 +42,24 @@ class ScopedCacheStore implements CacheStore {
 	}
 
 	get<T>(key: string): Promise<T | undefined> {
+		const invalid = invalidInput(key);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		return this.inner.get<T>(scope === null ? globalKey(key) : scopedKey(scope, key));
 	}
 
 	set<T>(key: string, value: T, ttlMs?: number | null, tags: string[] = []): Promise<void> {
+		const invalid = invalidInput(key, tags);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		if (scope === null) {
@@ -62,6 +80,12 @@ class ScopedCacheStore implements CacheStore {
 		loader: (signal?: AbortSignal) => Promise<T>,
 		ttlMs?: number | null,
 	): Promise<T> {
+		const invalid = invalidInput(key);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		if (scope === null) {
@@ -77,6 +101,12 @@ class ScopedCacheStore implements CacheStore {
 		tags: string[],
 		ttlMs?: number | null,
 	): Promise<T> {
+		const invalid = invalidInput(key, tags);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		if (scope === null) {
@@ -94,6 +124,12 @@ class ScopedCacheStore implements CacheStore {
 
 	/** Within a scope, flushes that partition; without one, the tags in every partition. */
 	flushTags(tags: string[]): Promise<void> {
+		const invalid = invalidInput(undefined, tags);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		return this.inner.flushTags(
@@ -102,12 +138,24 @@ class ScopedCacheStore implements CacheStore {
 	}
 
 	invalidate(key: string): Promise<boolean> {
+		const invalid = invalidInput(key);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		return this.inner.invalidate(scope === null ? globalKey(key) : scopedKey(scope, key));
 	}
 
 	invalidateByPrefix(prefix: string): Promise<void> {
+		const invalid = invalidInput(prefix);
+
+		if (invalid) {
+			return Promise.reject(invalid);
+		}
+
 		const scope = this.scope();
 
 		return this.inner.invalidateByPrefix(
@@ -150,6 +198,52 @@ class ScopedCacheStore implements CacheStore {
 	size(): Promise<number> {
 		return this.inner.size();
 	}
+}
+
+/** The longest key an application can pass, in every scope: the rest holds the scope. */
+const SCOPED_KEY_MAX_BYTES = CACHE_KEY_MAX_BYTES - CACHE_SCOPE_RESERVED_BYTES;
+
+/** The longest tag an application can pass, in every scope: the rest holds the scope. */
+const SCOPED_TAG_MAX_BYTES = CACHE_TAG_MAX_BYTES - CACHE_SCOPE_RESERVED_BYTES;
+
+/**
+ * Checks what the application passed, before a scope is prepended, so the limits do not
+ * depend on the scope and a store never sees a key or tag it would have to refuse. The
+ * longest prefix (`tenant:<safe integer>:tag:`) is 28 bytes, within the reserve.
+ */
+function invalidInput(key: string | undefined, tags: readonly string[] = []): Error | undefined {
+	// The wrapped store reports keys and tags that are not strings, with its own errors.
+	if (typeof key === 'string') {
+		if (Buffer.byteLength(key) > SCOPED_KEY_MAX_BYTES) {
+			return new RangeError(
+				`Cache keys support at most ${SCOPED_KEY_MAX_BYTES} UTF-8 bytes in a tenant-scoped cache.`,
+			);
+		}
+
+		const malformed = notWellFormed(key);
+
+		if (malformed) {
+			return malformed;
+		}
+	}
+
+	for (const tag of Array.isArray(tags) ? tags : []) {
+		if (typeof tag === 'string') {
+			if (Buffer.byteLength(tag) > SCOPED_TAG_MAX_BYTES) {
+				return new RangeError(
+					`Cache tags support at most ${SCOPED_TAG_MAX_BYTES} UTF-8 bytes in a tenant-scoped cache.`,
+				);
+			}
+
+			const malformed = notWellFormed(tag);
+
+			if (malformed) {
+				return malformed;
+			}
+		}
+	}
+
+	return undefined;
 }
 
 /**

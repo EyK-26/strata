@@ -61,12 +61,30 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
 			await fixture.admin.unsafe(`GRANT ${role} TO ${fixture.runtimeRole}`);
 			try {
+				// The operations login itself is fine: the message names the runtime role.
 				await expect(assertOperationsDatabase(options, undefined, main)).rejects.toThrow(
-					'validation failed',
+					`Operations database validation failed for OPERATIONS_DATABASE_URL login ${JSON.stringify(role)}: the runtime role ${JSON.stringify(fixture.runtimeRole)} does not exist or can assume another SUPERUSER, BYPASSRLS or CREATEROLE role; revoke that membership from the runtime role.`,
 				);
 			} finally {
 				await fixture.admin.unsafe(`REVOKE ${role} FROM ${fixture.runtimeRole}`);
 			}
+
+			const wrongPassword = new URL(operations);
+
+			wrongPassword.password = 'not-the-password';
+			const refused = await assertOperationsDatabase({ driver: 'pgsql', url: wrongPassword.href })
+				.then(() => undefined)
+				.catch((error: unknown) => error);
+
+			if (!(refused instanceof Error)) {
+				throw new Error('A wrong password must fail the validation.');
+			}
+
+			expect(refused.message).toStartWith(
+				`Operations database validation could not connect or query as OPERATIONS_DATABASE_URL login ${JSON.stringify(role)} (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 28P01). `,
+			);
+			expect(refused.message).not.toContain('not-the-password');
+			expect(String(refused.cause)).toContain('password authentication failed');
 
 			await fixture.admin.unsafe(`CREATE SCHEMA unsafe_operations AUTHORIZATION ${role}`);
 			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');

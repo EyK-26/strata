@@ -1,4 +1,4 @@
-import { pushParam } from './querySql.ts';
+import { assertExactParameter, pushParam } from './querySql.ts';
 import type { SqlDialect } from './sqlDialects.ts';
 
 const IN_ARRAY_THRESHOLD = 1000;
@@ -20,24 +20,20 @@ function postgresArrayText(values: readonly unknown[]): string {
 			value = value.toISOString();
 		}
 
-		if (typeof value === 'string') {
-			if (value.includes('\0')) {
-				throw new TypeError('IN filter strings cannot contain a NUL character.');
-			}
+		if (typeof value === 'string' || typeof value === 'number') {
+			assertExactParameter(value, 'IN filter value');
+		}
 
+		if (typeof value === 'string') {
 			return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 		}
 
-		if (
-			typeof value === 'boolean' ||
-			typeof value === 'bigint' ||
-			(typeof value === 'number' && Number.isFinite(value))
-		) {
+		if (typeof value === 'boolean' || typeof value === 'bigint' || typeof value === 'number') {
 			return String(value);
 		}
 
 		throw new TypeError(
-			'Large IN filters require strings, finite numbers, bigints, booleans, dates or null.',
+			'Large IN filters require strings, numbers, bigints, booleans, dates or null.',
 		);
 	});
 

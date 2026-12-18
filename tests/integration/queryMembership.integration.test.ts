@@ -33,8 +33,11 @@ function inflate(values: readonly DatabaseScalar[]): DatabaseScalar[] {
 	return [...values, ...Array(65536 - values.length).fill(values.at(-1))];
 }
 
+// A null member follows the scalar null rule on the small and the large path alike: `in`
+// also matches IS NULL rows, and `notIn` also excludes them. Without a null member,
+// `notIn` keeps SQL's rule that a NULL row is never "not in" a list.
 postgresAdminTest(
-	'large membership retains Bun PostgreSQL scalar and null semantics',
+	'membership retains Bun PostgreSQL scalar semantics and the documented null rule',
 	async () => {
 		await withSql(async (sql) => {
 			await sql.unsafe("CREATE TYPE mood AS ENUM ('first', 'second')");
@@ -84,19 +87,20 @@ postgresAdminTest(
 				{
 					column: 'text_value',
 					values: ['NULL', null, 'quote"slash\\,{}', 'x"); DROP TABLE sample; --'],
-					included: [1, 2],
+					included: [1, 2, 3],
 					excluded: [],
 				},
 				{ column: 'text_value', values: ['1', 'true', 'NULL'], included: [1], excluded: [2] },
-				{ column: 'number_value', values: [1.25, '2', null], included: [1, 2], excluded: [] },
+				{ column: 'number_value', values: [1.25, '2', null], included: [1, 2, 3], excluded: [] },
 				{ column: 'number_value', values: [1.25], included: [1], excluded: [2] },
-				{ column: 'bool_value', values: [true, 'false', null], included: [1, 2], excluded: [] },
+				{ column: 'bool_value', values: [true, 'false', null], included: [1, 2, 3], excluded: [] },
 				{ column: 'stamp', values: [first], included: [1], excluded: [2] },
 				{ column: 'instant', values: [first], included: [1], excluded: [2] },
 				{ column: 'day', values: [first], included: [1], excluded: [2] },
-				{ column: 'uuid_value', values: [firstUuid, null], included: [1], excluded: [] },
-				{ column: 'state', values: ['first', null], included: [1], excluded: [] },
-				{ column: 'number_value', values: [null], included: [], excluded: [] },
+				{ column: 'uuid_value', values: [firstUuid, null], included: [1, 3], excluded: [2] },
+				{ column: 'state', values: ['first', null], included: [1, 3], excluded: [2] },
+				{ column: 'number_value', values: [null], included: [3], excluded: [1, 2] },
+				{ column: 'number_value', values: [2], included: [2], excluded: [1] },
 			];
 
 			for (const { column, values, included, excluded } of cases) {

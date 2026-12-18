@@ -701,6 +701,7 @@ export {
 export type {
 	ScheduledTask,
 	ScheduledTaskContext,
+	SchedulerAcquireOptions,
 	SchedulerLease,
 	SchedulerLeaseStore,
 	SchedulerRunOptions,
@@ -732,7 +733,17 @@ export type {
 	SecurityEventDetails,
 } from '../core/security/securityEvents.ts';
 export { AuthEvents, logSecurityEvent } from '../core/security/securityEvents.ts';
-export { signedWebhookHeaders, signWebhookBody } from '../core/security/webhookSignature.ts';
+export type {
+	VerifiedWebhookSignature,
+	VerifyWebhookSignatureOptions,
+	WebhookSignatureInput,
+} from '../core/security/webhookSignature.ts';
+export {
+	signedWebhookHeaders,
+	signWebhookPayload,
+	verifyWebhookSignature,
+	webhookSignatureHeaderValue,
+} from '../core/security/webhookSignature.ts';
 export type {
 	S3StorageConfig,
 	Storage,

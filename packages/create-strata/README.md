@@ -13,7 +13,7 @@ bunx create-strata my-app --yes --frontend=react --docker
 bunx create-strata service --yes --frontend=api
 ```
 
-A target can be a project name or directory path. Existing output paths are refused.
+A target can be a project name or directory path, including `.` or another empty directory (for example a fresh clone of an empty repository). Existing files are never overwritten: a directory with content is refused. The database name is derived from the project name: lowercase, letters, digits and underscores, starting with a letter, never a PostgreSQL reserved word (`user` becomes `user_app`, `123app` becomes `app_123app`), and at most 63 bytes.
 
 | Layer          | Choices                                                            |
 | -------------- | ------------------------------------------------------------------ |

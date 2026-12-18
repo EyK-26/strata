@@ -770,12 +770,12 @@ describe('generated deploy files', () => {
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		expect(manifest.engines.bun).toBe('>=1.4.5');
-		expect(manifest.overrides['bun-types']).toBe('>=1.4.5');
+		expect(manifest.overrides['bun-types']).toBe('~1.4.5');
 		expect(dockerfile).toContain('bun install --frozen-lockfile --production');
 		expect(dockerfile).toContain('ENV APP_ENV=production');
 		expect(dockerfile).toContain('ENV AUTH_DEV_HEADERS=false');
 		expect(dockerfile).toContain('USER bun');
-		expect(dockerfile).toContain('RUN mkdir -p storage && chown bun:bun storage');
+		expect(dockerfile).toContain('    && mkdir -p storage && chown bun:bun storage\nUSER bun');
 		expect(dockerfile).not.toContain('chown -R');
 		expect(dockerfile).not.toContain('VOLUME');
 		expect(dockerfile).toContain('HEALTHCHECK');
@@ -854,8 +854,8 @@ describe('generated deploy files', () => {
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		expect(manifest.engines.bun).toBe('>=1.4.5');
-		expect(manifest.devDependencies['@types/bun']).toBe('>=1.4.5');
-		expect(manifest.overrides['bun-types']).toBe('>=1.4.5');
+		expect(manifest.devDependencies['@types/bun']).toBe('~1.4.5');
+		expect(manifest.overrides['bun-types']).toBe('~1.4.5');
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);

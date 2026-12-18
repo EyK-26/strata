@@ -82,6 +82,11 @@ function stringRule(): ValueValidationRule<string, 'string'> {
 			return `"${field}" must be a string.`;
 		}
 
+		// PostgreSQL text cannot store U+0000; refuse it here rather than as a database failure.
+		if (value.includes('\0')) {
+			return `"${field}" must not contain a NUL character.`;
+		}
+
 		return undefined;
 	};
 

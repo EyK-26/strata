@@ -35,21 +35,21 @@ function collectExportEntries(
 
 	const record = exportsField as Record<string, unknown>;
 
-	if (typeof record.types === 'string' || typeof record.import === 'string') {
+	// Bun resolves the `bun` condition first; `default` may be the unsupported-runtime stub.
+	const runtime = [record.bun, record.import, record.default].find(
+		(target): target is string => typeof target === 'string',
+	);
+
+	if (typeof record.types === 'string' || runtime !== undefined) {
 		found.push({
 			key: prefix || '.',
 			types: typeof record.types === 'string' ? record.types : undefined,
-			js:
-				typeof record.import === 'string'
-					? record.import
-					: typeof record.default === 'string'
-						? record.default
-						: undefined,
+			js: runtime,
 		});
 	}
 
 	for (const [key, value] of Object.entries(record)) {
-		if (key === 'types' || key === 'import' || key === 'default' || key === 'require') {
+		if (['types', 'bun', 'import', 'default', 'require'].includes(key)) {
 			continue;
 		}
 

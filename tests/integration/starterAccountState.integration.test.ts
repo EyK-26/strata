@@ -14,6 +14,7 @@ import type {
 	ScopedPolicy,
 	SelectedSession,
 } from '@getstrata/core/contracts/persistence';
+import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
@@ -194,6 +195,22 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 	}
 }
 
+/** The generated app's account email storage under this process's keyring (encryption is on). */
+async function accountEmails(app: string) {
+	const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+
+	return accounts.bindEmails(createFieldEncryptionCodec(process.env)) as {
+		emailColumns(email: string): { email: string; email_lookup?: string };
+		emailWhere(email: string): Record<string, string>;
+		revealEmail(stored: string): string;
+		runWithLockedAuthUser(
+			ports: { database: SelectedSession; policy: ScopedPolicy },
+			id: number,
+			work: () => Promise<void>,
+		): Promise<void>;
+	};
+}
+
 async function responseObject(response: Response): Promise<Record<string, unknown>> {
 	const body: unknown = await response.json();
 
@@ -227,7 +244,7 @@ for (const tenancy of ['rls'] as const) {
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-				const { runWithLockedAuthUser } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+				const emails = await accountEmails(app);
 
 				let reject = false;
 
@@ -451,7 +468,8 @@ for (const tenancy of ['rls'] as const) {
 						});
 						const target = await selectedUsers(database).create({
 							name: 'Original',
-							email: 'target@example.test',
+							...emails.emailColumns('target@example.test'),
+							email_verified_at: new Date(),
 							password: await hashPassword(password),
 							is_admin: false,
 							tenant_id: 2,
@@ -466,7 +484,8 @@ for (const tenancy of ['rls'] as const) {
 
 						const neighbor = await selectedUsers(database).create({
 							name: 'Neighbor',
-							email: 'neighbor@example.test',
+							...emails.emailColumns('neighbor@example.test'),
+							email_verified_at: new Date(),
 							password: await hashPassword(password),
 							is_admin: false,
 							tenant_id: 1,
@@ -769,7 +788,7 @@ for (const tenancy of ['rls'] as const) {
 					});
 
 					blocked = run((database, policy) =>
-						runWithLockedAuthUser({ database, policy }, id, async () => {
+						emails.runWithLockedAuthUser({ database, policy }, id, async () => {
 							entered();
 							await held;
 						}),
@@ -871,7 +890,7 @@ for (const tenancy of ['rls'] as const) {
 					expect((await read()).get('auth_version')).toBe(6);
 					await run(async (database) => {
 						const inactive = await selectedUsers(database)
-							.where({ email: 'inactive@example.test' })
+							.where(emails.emailWhere('inactive@example.test'))
 							.first();
 
 						if (!inactive) {
@@ -907,6 +926,10 @@ for (const tenancy of ['rls'] as const) {
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
 				const workflows = await import(join(app, 'src/http/auth/account.ts'));
+
+				const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+
+				const emails = await accountEmails(app);
 
 				const boot = await bootstrapApp({
 					mode: 'command',
@@ -949,6 +972,7 @@ for (const tenancy of ['rls'] as const) {
 						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
 					},
 					mail: { send: async (message: { body: string }) => void mails.push(message) },
+					accounts: accounts.bindEmails(createFieldEncryptionCodec(process.env)),
 				};
 
 				try {
@@ -962,7 +986,7 @@ for (const tenancy of ['rls'] as const) {
 							[1, 2].map((tenant_id) =>
 								database.model(User).create({
 									name: 'Member',
-									email: `workflow${tenant_id}@example.test`,
+									...emails.emailColumns(`workflow${tenant_id}@example.test`),
 									password: hash,
 									tenant_id,
 									is_admin: false,
@@ -979,12 +1003,15 @@ for (const tenancy of ['rls'] as const) {
 
 					const neighborId = Number(neighbor.get('id'));
 
-					const email = String(target.get('email'));
+					const stored = String(target.get('email'));
+
+					const email = emails.revealEmail(stored);
 
 					const login = () =>
 						invoke((ports) =>
 							workflows.runWithLoginUser(
 								ports,
+								services,
 								email,
 								password,
 								(record: unknown, child: unknown, verification: unknown) =>
@@ -1044,6 +1071,65 @@ for (const tenancy of ['rls'] as const) {
 					await admin.unsafe('UPDATE users SET password=$1 WHERE id=$2', [hash, id]);
 					expect(await login()).toMatchObject({ ok: true });
 
+					// Timing parity: a missing email performs the same scoped transactions and reads as a
+					// wrong password for a registered one. Trace each policy scope and its model reads.
+					const traceLogin = async (address: string) => {
+						const trace: string[] = [];
+
+						const result = await invoke((ports) => {
+							const policy: ScopedPolicy = {
+								run: (selected, scope, work) =>
+									ports.policy.run(selected, scope, (child) => {
+										const index =
+											trace.push(
+												`${scope.kind}:${typeof (scope.kind === 'identifier' ? scope.identifier : scope.tenantId)}`,
+											) - 1;
+
+										const counted = new Proxy(child, {
+											get(target, property) {
+												const value: unknown = Reflect.get(target, property, target);
+
+												if (property === 'model') {
+													trace[index] += ':model';
+												}
+
+												return typeof value === 'function' ? value.bind(target) : value;
+											},
+										});
+
+										return work(counted);
+									}),
+							};
+
+							return workflows.runWithLoginUser(
+								{ ...ports, policy },
+								services,
+								address,
+								'Wrong!Password123',
+								(record: unknown, child: unknown, verification: unknown) =>
+									workflows.authenticatePasswordUser(
+										child,
+										services,
+										record,
+										'Wrong!Password123',
+										undefined,
+										verification,
+									),
+							);
+						});
+
+						return { trace, result };
+					};
+
+					const registered = await traceLogin(email);
+
+					const unknown = await traceLogin('nobody-registered@example.test');
+
+					expect(registered.result).toMatchObject({ ok: false, error: 'invalid_credentials' });
+					expect(unknown.result).toMatchObject({ ok: false, error: 'invalid_credentials' });
+					expect(registered.trace).toEqual(['identifier:string:model', 'identifier:number:model']);
+					expect(unknown.trace).toEqual(registered.trace);
+
 					const issue = async (userId: number) => {
 						let delivery: Promise<void> | undefined;
 
@@ -1068,7 +1154,7 @@ for (const tenancy of ['rls'] as const) {
 									},
 								},
 								new Request('http://app.test/forgot-password'),
-								userId === id ? email : String(neighbor.get('email')),
+								userId === id ? email : emails.revealEmail(String(neighbor.get('email'))),
 								'/reset-password',
 							),
 						);
@@ -1158,7 +1244,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(await verifyLink(superseded)).toBe(false);
 					await admin.unsafe("UPDATE users SET email='new@example.test' WHERE id=$1", [id]);
 					expect(await verifyLink(current)).toBe(false);
-					await admin.unsafe('UPDATE users SET email=$1 WHERE id=$2', [email, id]);
+					await admin.unsafe('UPDATE users SET email=$1 WHERE id=$2', [stored, id]);
 					await resend();
 					const latest = request();
 
@@ -1299,9 +1385,13 @@ test(
 
 			try {
 				await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one')");
+				const { email: storedKnown, email_lookup: knownLookup } = (
+					await accountEmails(app)
+				).emailColumns(known);
+
 				await admin.unsafe(
-					"INSERT INTO users (tenant_id, name, email, password, is_admin) VALUES (1, 'Target', $1, $2, false)",
-					[known, await hashPassword('Initial!Password123')],
+					"INSERT INTO users (tenant_id, name, email, email_lookup, password, is_admin) VALUES (1, 'Target', $1, $2, $3, false)",
+					[storedKnown, knownLookup, await hashPassword('Initial!Password123')],
 				);
 				const csrf = await jsonCsrfHeaders(origin);
 

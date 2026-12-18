@@ -1,3 +1,4 @@
+import { BUN_TYPES_RANGE, SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 function renderGitignore(): string {
@@ -30,7 +31,7 @@ function renderPackageJson(
 			};
 
 	const devDependencies: Record<string, string> = {
-		'@types/bun': '>=1.4.5',
+		'@types/bun': BUN_TYPES_RANGE,
 		typescript: '^7.0.2',
 	};
 
@@ -70,8 +71,8 @@ function renderPackageJson(
 			private: true,
 			type: 'module',
 			scripts,
-			engines: { bun: '>=1.4.5' },
-			overrides: { 'bun-types': '>=1.4.5' },
+			engines: { bun: `>=${SUPPORTED_BUN_VERSION}` },
+			overrides: { 'bun-types': BUN_TYPES_RANGE },
 			dependencies: coreDeps,
 			devDependencies,
 		},

@@ -5,6 +5,7 @@ import {
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	Schedule,
+	SchedulerRunError,
 } from '@getstrata/core/scheduler/schedule';
 import { RedisClient } from 'bun';
 
@@ -224,13 +225,64 @@ test('namespace isolation and task failure allow deliberate retry without premat
 	expect(failure).toBeInstanceOf(AggregateError);
 	expect((failure as AggregateError).errors).toHaveLength(1);
 	expect((failure as AggregateError).errors[0]?.message).toBe('business failed');
-	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(1);
+	// The failed occurrence was attempted; only a deliberate retry runs it again.
 	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(0);
+	expect(attempts).toBe(1);
+	expect(await runDueScheduledTasks(task, now, { ...timing, namespace, retryFailed: true })).toBe(
+		1,
+	);
+	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(0);
+	expect(await runDueScheduledTasks(task, now, { ...timing, namespace, retryFailed: true })).toBe(
+		0,
+	);
 	expect(
 		await runDueScheduledTasks(task, now, { ...timing, namespace: `${namespace}:other` }),
 	).toBe(1);
 	expect(ids[0]).toBe(ids[1]);
 	expect(ids[2]).not.toBe(ids[0]);
+});
+
+test('a peer runner that reaches a task after it failed elsewhere does not run it again', async () => {
+	const namespace = scope();
+
+	const now = new Date();
+
+	const slowStarted = Promise.withResolvers<void>();
+
+	const gate = Promise.withResolvers<void>();
+
+	const runs: string[] = [];
+
+	// Replicas share their definitions: a slow task, then one that fails.
+	const replica = (name: string) =>
+		new Schedule()
+			.command('* * * * *', 'slow', async () => {
+				runs.push(`${name}:slow`);
+				slowStarted.resolve();
+				await gate.promise;
+			})
+			.command('* * * * *', 'throws', () => {
+				runs.push(`${name}:throws`);
+
+				throw new Error('business failed');
+			});
+
+	const late = runDueScheduledTasks(replica('late'), now, { ...timing, namespace });
+
+	await slowStarted.promise;
+
+	const early = await runDueScheduledTasks(replica('early'), now, {
+		...timing,
+		namespace,
+	}).catch((error: unknown) => error);
+
+	gate.resolve();
+
+	expect(await late).toBe(1);
+	expect(runs).toEqual(['late:slow', 'early:throws']);
+	expect(early).toBeInstanceOf(SchedulerRunError);
+	expect((early as SchedulerRunError).failedTasks).toEqual(['throws']);
+	expect((early as SchedulerRunError).message).toBe('Scheduled tasks failed: throws.');
 });
 
 test('completion metadata expires and closing a borrowed store leaves its Redis client usable', async () => {

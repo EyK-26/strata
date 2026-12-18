@@ -17,6 +17,7 @@ test('a shared application secret yields distinct stable HTTP purpose keys', () 
 		'oauth-state',
 		'saml-state',
 		'oidc-pkce',
+		'oauth-pkce',
 	] as const;
 
 	const material = keys.map((purpose) => purposeKey(secret, purpose).toString('hex'));

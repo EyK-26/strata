@@ -23,6 +23,7 @@ test('one split graph emits stable focused entries sharing a class without eager
 				name: '@getstrata/core',
 				version: '0.0.0',
 				type: 'module',
+				engines: { bun: '>=1.4.5' },
 				files: ['dist'],
 				exports: {
 					'.': {
@@ -60,6 +61,10 @@ test('one split graph emits stable focused entries sharing a class without eager
 		expect(graph.some((file) => file.path.startsWith('chunks/'))).toBe(true);
 		expect(graph.some((file) => file.path === 'index.js')).toBe(true);
 		expect(graph.some((file) => file.path === 'entries/leaf.js')).toBe(true);
+		// Every built entry refuses other runtimes before its imports run.
+		expect(await Bun.file(join(dist, 'entries/leaf.js')).text()).toContain(
+			'@getstrata/core requires Bun >= 1.4.5.',
+		);
 		await put(
 			'consumer.mjs',
 			[

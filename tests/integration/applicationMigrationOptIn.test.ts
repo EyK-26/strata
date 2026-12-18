@@ -7,6 +7,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { type ApplicationAuthServices, defineApp } from '../../src/bootstrap/application';
 import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -74,6 +75,8 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			TOKEN_HASH_PEPPER: 'p'.repeat(32),
 			SESSION_SECRET: 'migration-opt-in-session-secret-of-sufficient-length',
 			SIGNED_URL_SECRET: 'migration-opt-in-signing-secret-of-sufficient-length',
+			// MFA is on by default, and production requires its keyring.
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		};
 
 		try {

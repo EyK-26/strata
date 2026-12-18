@@ -21,8 +21,8 @@ function runAuthTransaction<T>(ports: BusinessRequestPorts, work: (child: Busine
   return ports.database.transaction(database => work(withAuthDatabase(ports, database)));
 }
 
-function runWithLockedAccount<T>(ports: BusinessRequestPorts, id: number, work: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts) => Promise<T>): Promise<T> {
-  return runWithLockedAuthUser(ports, id, (record, child) => work(record, withAuthDatabase(ports, child.database)));
+function runWithLockedAccount<T>(ports: BusinessRequestPorts, services: StarterAuthServices, id: number, work: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts) => Promise<T>): Promise<T> {
+  return services.accounts.runWithLockedAuthUser(ports, id, (record, child) => work(record, withAuthDatabase(ports, child.database)));
 }
 
 function authTimestamp(ports: AccountPersistence, value = new Date()): string {
@@ -80,8 +80,8 @@ function authenticatePasswordUser(ports: BusinessRequestPorts, services: Starter
     { tokenPepper: services.config.tokenPepper, verification, persistTotp: (account, step) => persistAuthTotp(ports, account.id, account.mfa_secret, step) });
 }
 
-function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, password: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts, verification: (hash: string | null | undefined) => boolean) => Promise<T>): Promise<T> {
-  return withLoginAccount(ports, email, createStarterAuthDirectory, runWithLockedAccount, (record, child, verification) => {
+function runWithLoginUser<T>(ports: BusinessRequestPorts, services: StarterAuthServices, email: string, password: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts, verification: (hash: string | null | undefined) => boolean) => Promise<T>): Promise<T> {
+  return withLoginAccount(ports, email, (ports) => services.accounts.createAccountDirectory(ports), (ports, id, work) => runWithLockedAccount(ports, services, id, work), (record, child, verification) => {
     if (!verification) {
       throw new Error("Missing password verification.");
     }
@@ -113,13 +113,13 @@ async function requestPasswordReset(ports: BusinessRequestPorts, services: Start
   }
 
   services.dispatchPasswordReset(ports.established.tenant.id, async persistence => {
-    const candidate = await createStarterAuthDirectory(persistence).findByEmail(email);
+    const candidate = await services.accounts.createAccountDirectory(persistence).findByEmail(email);
 
     if (!candidate) {
       return;
     }
 
-    const message = await runWithLockedAuthUser(persistence, candidate.id, (account, child) =>
+    const message = await services.accounts.runWithLockedAuthUser(persistence, candidate.id, (account, child) =>
       account?.is_active && account.email === email
         ? prepareSignedAuthMail(child, services, email, "Reset your password", path, AUTH_ONE_TIME_PURPOSES.passwordReset, account.id, { email })
         : Promise.resolve(undefined)
@@ -136,8 +136,8 @@ async function requestPasswordReset(ports: BusinessRequestPorts, services: Start
 function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, target: { id: string | number; authVersion?: number }, path: string) {
   return requestAccountMail<BusinessRequestPorts>(request, target, {
     admit: services.credentialAdmission,
-    lookup: email => createStarterAuthDirectory(ports).findByEmail(email),
-    lock: (id, work) => runWithLockedAccount(ports, id, work),
+    lookup: email => services.accounts.createAccountDirectory(ports).findByEmail(email),
+    lock: (id, work) => runWithLockedAccount(ports, services, id, work),
     issue: async (child, id, email) => {
       const message = await prepareSignedAuthMail(child, services, email, "Verify your email", path, AUTH_ONE_TIME_PURPOSES.emailVerify, id, { id: String(id) });
 
@@ -146,21 +146,22 @@ function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthS
   });
 }
 
-async function createRegistration(ports: BusinessRequestPorts, ${verify ? 'services' : '_services'}: StarterAuthServices, credentials: { name: string; email: string; password: string }${verify ? ', verificationPath: string' : ''}) {
+async function createRegistration(ports: BusinessRequestPorts, services: StarterAuthServices, credentials: { name: string; email: string; password: string }${verify ? ', verificationPath: string' : ''}) {
   const { email } = credentials;
 
   return registerAccount<BusinessRequestPorts, ${verify ? 'Awaited<ReturnType<typeof prepareSignedAuthMail>>' : 'void'}>(ports, email, {
-    write: runAuthWrite, transaction: runAuthTransaction,
+    write: (ports, email, callback) => runAuthWrite(ports, services.accounts.emailIdentifier(email), callback), transaction: runAuthTransaction,
     create: async (ports) => {
       ${verify ? 'const created = ' : ''}await ports.database.model(User).create({
         ...credentials,
+        ...services.accounts.emailColumns(email),
         is_admin: false,${tenantCreateField}
       });
 
       ${verify ? `return prepareSignedAuthMail(ports, services, email, "Verify your email", verificationPath, AUTH_ONE_TIME_PURPOSES.emailVerify, Number(created.get("id")), { id: String(created.get("id")) });` : ''}
     },
     isUniqueViolation: isUniqueConstraintError,
-    accountExists: async (ports, email) => Boolean(await createStarterAuthDirectory(ports).findByEmail(email)),
+    accountExists: async (ports, email) => Boolean(await services.accounts.createAccountDirectory(ports).findByEmail(email)),
   });
 }
 
@@ -178,7 +179,7 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, services: Sta
       return null;
     }
 
-    return runWithLockedAccount(ports, Number(candidate.get("user_id")), async (account, ports) => {
+    return runWithLockedAccount(ports, services, Number(candidate.get("user_id")), async (account, ports) => {
       const parameters = new URL(request.url).searchParams;
 
       const verification = purpose === AUTH_ONE_TIME_PURPOSES.emailVerify;
@@ -338,9 +339,11 @@ async function completeBrowserSsoLogin(
 ): Promise<Response> {
   const mechanism = ({ SAML: "saml", GitHub: "github", OIDC: "oidc" } as const)[label];
 
+  // Every provider hands over an address its IdP verified (OIDC email_verified, GitHub's
+  // verified primary address, the configured SAML IdP's assertion).
   const email = profile.email.trim().toLowerCase();
 
-  let record = await createStarterAuthDirectory(ports).findByEmail?.(email);
+  let record = await services.accounts.createAccountDirectory(ports).findByEmail(email);
 
   if (!record) {
     if (!services.config.registrationEnabled) {
@@ -352,12 +355,13 @@ async function completeBrowserSsoLogin(
     const hashed = await hashPassword(randomBytes(18).toString("hex"));
 
     try {
-      await runAuthWrite(ports, email, async (ports) => {
+      await runAuthWrite(ports, services.accounts.emailIdentifier(email), async (ports) => {
         await ports.database.model(User).create({
           name: profile.name,
-          email,
+          ...services.accounts.emailColumns(email),
           password: hashed,
-          is_admin: false,${samlTenantCreateField}
+          is_admin: false,
+          email_verified_at: authTimestamp(ports),${samlTenantCreateField}
         });
       });
     } catch (error) {
@@ -366,7 +370,7 @@ async function completeBrowserSsoLogin(
         throw error;
       }
     }
-    record = await createStarterAuthDirectory(ports).findByEmail?.(email);
+    record = await services.accounts.createAccountDirectory(ports).findByEmail(email);
   }
 
   if (!record) {
@@ -375,32 +379,54 @@ async function completeBrowserSsoLogin(
     return privateJsonResponse({ error: \`Could not complete \${label} login.\` }, { status: 500 });
   }
 
-  return runWithLockedAccount(ports, record.id, async (record, ports) => {
+  return runWithLockedAccount(ports, services, record.id, async (record, ports) => {
     if (!record?.is_active || record.email !== email) {
       services.events.record("login", "denied", mechanism);
 
       return privateJsonResponse({ error: "Account unavailable." }, { status: 403 });
     }
 
+    if (!record.email_verified_at) {
+      // Nobody proved this address before: whoever registered it may not own it. The IdP
+      // now has, so the IdP user takes the account over and every credential the earlier
+      // party could hold stops working.
+      record = await claimUnverifiedAccount(ports, services, record);
+      recordAuthEventAfterCommit(ports.database, services.events, "account-claim", "success", mechanism);
+    }
+
   ${
 		mfa
-			? `if (record.mfa_enabled) {
-    const pending = redirectTo("/login/mfa");
+			? `  if (record.mfa_enabled) {
+      const pending = redirectTo("/login/mfa");
 
-    pending.headers.append("set-cookie", services.pendingMfa.setCookie(record.id, record.auth_version));
-    services.events.record("login", "challenge", mechanism);
+      pending.headers.append("set-cookie", services.pendingMfa.setCookie(record.id, record.auth_version));
+      services.events.record("login", "challenge", mechanism);
 
-    return pending;
-  }
+      return pending;
+    }
 
   `
 			: ''
 	}  const signed = await signInBrowser(request, ports, services, record);
 
-  recordAuthSuccess(ports, services, "login", mechanism);
+    recordAuthSuccess(ports, services, "login", mechanism);
 
-  return signed;
+    return signed;
   });
+}
+
+/** Under the account lock: replace every credential of an unverified account, then verify it. */
+async function claimUnverifiedAccount(ports: BusinessRequestPorts, services: StarterAuthServices, record: StarterAuthUserRecord): Promise<StarterAuthUserRecord> {
+  const unusable = await hashPassword(randomBytes(18).toString("hex"));
+
+${plan.layers.passkeys ? '  await forgetPasskeys(ports.database, record.id);\n' : ''}  await ports.database.model(User).repository().updateWhere({
+    password: unusable,
+    email_verified_at: authTimestamp(ports),${mfa ? '\n    mfa_enabled: false,\n    mfa_secret: null,\n    mfa_recovery_codes: null,\n    mfa_last_totp_step: null,' : ''}
+  }, { where: { id: record.id } });
+  await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { user_id: record.id } });
+  await revokeStoredUserSessions(ports.database, record.id, { incrementAuthVersion: true });
+
+  return services.accounts.createAccountDirectory(ports).findByIdOrThrow(record.id);
 }
 `
 		: ''

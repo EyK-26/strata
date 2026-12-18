@@ -168,13 +168,12 @@ describe('starter security flows', () => {
 		const scim = await readFile(join(app, 'src/http/controllers/ScimController.ts'), 'utf8');
 
 		expect(scim).toContain(
-			'ports.database.model(User).where({ email, tenant_id: tenantId(ports) }).first()',
+			'ports.database.model(User).where({ ...services.accounts.emailWhere(email), tenant_id: tenantId(ports) }).first()',
 		);
+		expect(scim).toContain('const scope = { tenant_id: tenantId(ports) };');
+		expect(scim).toContain('ports.database.model(User).where(where).count()');
 		expect(scim).toContain(
-			'ports.database.model(User).where({ tenant_id: tenantId(ports) }).count()',
-		);
-		expect(scim).toContain(
-			'ports.database.model(User).where({ tenant_id: tenantId(ports) }).offset(startIndex - 1).limit(count).get()',
+			'ports.database.model(User).where(where).orderBy({ column: "id", direction: "ASC" }).offset(startIndex - 1).limit(count).get()',
 		);
 		expect(scim).toContain(
 			'ports.database.model(User).where({ id, tenant_id: tenantId(ports) }).first()',

@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { createWebServer } from '@getstrata/bootstrap/web/server';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { Logger } from '@getstrata/core/logging/logger';
 
 describe('createWebServer', () => {
@@ -39,6 +39,64 @@ describe('createWebServer', () => {
 		expect(html).toContain('Not Found');
 
 		server.stop(true);
+	});
+
+	test('unknown routes answer JSON to JSON clients and in API-only applications', async () => {
+		const negotiated = createWebServer({
+			port: 0,
+			native: { hostname: '127.0.0.1' },
+			routes: { '/gone': async () => null },
+		});
+
+		// An API-only application's response policy marks views disabled for every request.
+		const apiOnly = createWebServer({
+			port: 0,
+			native: { hostname: '127.0.0.1' },
+			respond: async (_request, work) =>
+				await runWithRequestMeta({ ...currentRequestMeta(), viewsEnabled: false }, work),
+			routes: { '/gone': async () => null },
+		});
+
+		const probe = async (
+			server: ReturnType<typeof createWebServer>,
+			path: string,
+			accept?: string,
+		) => {
+			const response = await fetch(new URL(path, server.url), {
+				headers: accept ? { accept } : {},
+			});
+
+			const body = await response.text();
+
+			expect(response.status).toBe(404);
+
+			if (!response.headers.get('content-type')?.startsWith('application/json')) {
+				expect(body).toContain('<!doctype html>');
+
+				return 'html';
+			}
+
+			expect(JSON.parse(body)).toEqual({ error: 'Not Found' });
+			expect(response.headers.get('cache-control')).toBe('no-store');
+
+			return 'json';
+		};
+
+		try {
+			expect(await probe(negotiated, '/nope')).toBe('html');
+			expect(await probe(negotiated, '/nope', 'text/html,application/xhtml+xml')).toBe('html');
+			expect(await probe(negotiated, '/nope', 'application/json')).toBe('json');
+			expect(await probe(negotiated, '/api/nope', 'text/html')).toBe('json');
+			expect(await probe(negotiated, '/gone', 'application/json')).toBe('json');
+			for (const path of ['/nope', '/api/nope']) {
+				for (const accept of [undefined, 'text/html', 'application/json']) {
+					expect(await probe(apiOnly, path, accept)).toBe('json');
+				}
+			}
+		} finally {
+			negotiated.stop(true);
+			apiOnly.stop(true);
+		}
 	});
 
 	test('records the socket address so throttles key on the real client', async () => {

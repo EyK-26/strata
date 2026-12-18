@@ -98,6 +98,9 @@ Updating package versions alone never rewrites generated files.
 | `--no-docker`                      | Use locally available services; no Compose file |
 | `--docker-services=postgres,redis` | Generate only the selected compatible services  |
 
+A listed service that no selected option uses (for example `mailpit` with `--mail=log`,
+or `adminer` without `postgres`) is left out with a warning.
+
 `--yes` does not imply Docker. Add `adminer` explicitly to `--docker-services` for
 a PostgreSQL UI; the interactive wizard also offers it. Start the debug
 profile with `docker compose --profile debug up -d --wait`. Adminer binds to
@@ -199,6 +202,15 @@ migrations created.
   workspace or move the user, then migrate again. The upgrade rewrites and locks the
   credential tables while it runs; schedule it like other blocking schema changes.
   Rolling it back keeps the new constraints.
+- `0013_user_email_lookup` (apps with user accounts): adds `users.email_lookup`, which
+  account lookups, email uniqueness and the RLS identifier match, and fills it with each
+  plaintext address; adds `users.updated_at` (SCIM `meta.lastModified`), starting at
+  `created_at`, with the trigger that maintains it. It stops with an error, changing
+  nothing, when two addresses differ only in case or surrounding spaces, or a row holds
+  ciphertext without a lookup. See [field encryption](ENCRYPTION-ROTATION.md#email-encryption-in-generated-apps).
+- `0014_encryption_rotation` (apps with user accounts): the checkpoint table of
+  `bun strata encryption:rotate`, which encrypts existing addresses after
+  `FEATURE_FIELD_ENCRYPTION` is turned on and re-encrypts data after a key rotation.
 
 ## React pages and JSON APIs
 

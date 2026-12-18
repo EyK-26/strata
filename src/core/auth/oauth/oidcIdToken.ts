@@ -6,7 +6,8 @@ import { timingSafeCompareString } from '../../security/timingSafeCompare';
 import { decodeJwtClaims, decodeJwtHeader, type JwtPayload } from '../jwt';
 
 interface OidcDiscovery {
-	readonly issuer?: string;
+	/** Identical to the configured issuer (OpenID Connect Discovery 1.0, section 4.3). */
+	readonly issuer: string;
 	readonly authorization_endpoint: string;
 	readonly token_endpoint: string;
 	readonly jwks_uri: string;
@@ -20,6 +21,9 @@ interface JsonWebKeyLike {
 }
 
 const JWKS_TTL_MS = 60 * 60 * 1000;
+
+/** Default allowance for clock skew between this server and the IdP on exp, nbf and iat. */
+const DEFAULT_CLOCK_TOLERANCE_SECONDS = 60;
 
 interface OidcNetworkPolicy {
 	readonly lookup?: DnsLookup;
@@ -45,6 +49,8 @@ interface OidcVerificationOptions {
 	nonce: string;
 	jwksUri: string;
 	accessToken?: string;
+	/** Allowed clock skew on exp, nbf and iat; defaults to 60 seconds. */
+	clockToleranceSeconds?: number;
 }
 
 function createOidcClient(input: OidcNetworkPolicy = { production: true }): OidcClient {
@@ -188,9 +194,14 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 		);
 	}
 
+	// OIDC Discovery 4.3: the document's issuer must be identical to the issuer it was fetched for.
+	if (declaredIssuer !== issuer) {
+		throw new Error('OIDC discovery issuer does not match the configured issuer.');
+	}
+
 	// Public clients share this cache entry: retain only validated immutable strings.
 	const discovery: OidcDiscovery = Object.freeze({
-		...(typeof declaredIssuer === 'string' ? { issuer: declaredIssuer } : {}),
+		issuer,
 		authorization_endpoint: authorization_endpoint.trim(),
 		token_endpoint: token_endpoint.trim(),
 		jwks_uri: jwks_uri.trim(),
@@ -283,8 +294,24 @@ function oidcAccessTokenHash(accessToken: string): string {
 
 function assertIdTokenClaims(
 	payload: JwtPayload,
-	options: { issuer: string; clientId: string; nonce: string; accessToken?: string },
+	options: {
+		issuer: string;
+		clientId: string;
+		nonce: string;
+		accessToken?: string;
+		clockToleranceSeconds?: number;
+	},
 ): void {
+	const { clockToleranceSeconds = DEFAULT_CLOCK_TOLERANCE_SECONDS } = options;
+
+	if (!Number.isFinite(clockToleranceSeconds) || clockToleranceSeconds < 0) {
+		throw new TypeError('OIDC clock tolerance must be a non-negative number of seconds.');
+	}
+
+	const toleranceMs = clockToleranceSeconds * 1000;
+
+	const now = Date.now();
+
 	if (payload.iss !== options.issuer) {
 		throw new Error('OIDC ID token issuer mismatch.');
 	}
@@ -329,13 +356,27 @@ function assertIdTokenClaims(
 	if (
 		typeof payload.exp !== 'number' ||
 		!Number.isFinite(payload.exp) ||
-		payload.exp * 1000 <= Date.now()
+		payload.exp * 1000 + toleranceMs <= now
 	) {
 		throw new Error('OIDC ID token is expired.');
 	}
 
-	if (typeof payload.nbf === 'number' && payload.nbf * 1000 > Date.now()) {
+	if (
+		payload.nbf !== undefined &&
+		(typeof payload.nbf !== 'number' ||
+			!Number.isFinite(payload.nbf) ||
+			payload.nbf * 1000 - toleranceMs > now)
+	) {
 		throw new Error('OIDC ID token is not yet valid.');
+	}
+
+	// OIDC Core 2: iat is required. A token issued in the future (beyond the skew) is refused.
+	if (
+		typeof payload.iat !== 'number' ||
+		!Number.isFinite(payload.iat) ||
+		payload.iat * 1000 - toleranceMs > now
+	) {
+		throw new Error('OIDC ID token issue time is invalid.');
 	}
 }
 

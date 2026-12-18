@@ -1,7 +1,14 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { copyTree, formatGeneratedTree, removeIfExists, writeText } from './copy.ts';
+import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
+import {
+	applyGeneratedModes,
+	copyTree,
+	formatGeneratedTree,
+	removeIfExists,
+	writeText,
+} from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
@@ -33,6 +40,15 @@ import {
 } from './renderCredentialIntegrityMigration.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
+import {
+	emailLookupMigrationName,
+	renderEmailLookupMigration,
+} from './renderEmailLookupMigration.ts';
+import {
+	encryptionRotationMigrationName,
+	renderEncryptionRotationCommand,
+	renderEncryptionRotationMigration,
+} from './renderEncryptionRotation.ts';
 import {
 	renderApiDocs,
 	renderEnvExample,
@@ -146,7 +162,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	const src = join(targetDir, 'src');
 
-	writeText(join(targetDir, '.bun-version'), '1.4.5\n');
+	writeText(join(targetDir, '.bun-version'), `${SUPPORTED_BUN_VERSION}\n`);
 	writeText(join(targetDir, 'AGENTS.md'), renderAgentInstructions(projectName, plan));
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
@@ -212,6 +228,21 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
 	}
 
+	const encryptionRotationCommand = renderEncryptionRotationCommand(plan);
+
+	const encryptionRotationMigration = renderEncryptionRotationMigration(plan);
+
+	if (encryptionRotationCommand && encryptionRotationMigration) {
+		writeText(join(src, 'cli/encryptionRotation.ts'), encryptionRotationCommand);
+		writeText(
+			join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
+			encryptionRotationMigration,
+		);
+	} else {
+		removeIfExists(join(src, 'cli/encryptionRotation.ts'));
+		removeIfExists(join(src, `db/migrations/${encryptionRotationMigrationName}.ts`));
+	}
+
 	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
@@ -257,10 +288,15 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 			join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
 			renderCredentialIntegrityMigration(plan),
 		);
+		writeText(
+			join(src, `db/migrations/${emailLookupMigrationName}.ts`),
+			renderEmailLookupMigration(plan),
+		);
 	} else {
 		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
 		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
 		removeIfExists(join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`));
+		removeIfExists(join(src, `db/migrations/${emailLookupMigrationName}.ts`));
 	}
 
 	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));
@@ -369,7 +405,11 @@ function printNextSteps(
 		`frontend=${layers.frontend}  db=postgres  auth=${layers.auth}  docker=${dockerSummary}`,
 	);
 	console.log('\nNext steps:');
-	console.log(`  cd ${cdTarget}`);
+
+	if (cdTarget !== '.') {
+		console.log(`  cd ${cdTarget}`);
+	}
+
 	console.log(
 		'  Review .env for local services and provider credentials (private keys are ready).',
 	);
@@ -399,24 +439,44 @@ function printNextSteps(
 	console.log('Run it directly with bun strata <command> from inside the app directory.\n');
 }
 
+/** What an empty target may already hold: a fresh `git clone` of an empty repository. */
+const ADOPTABLE_ENTRIES = new Set(['.git']);
+
+/**
+ * Create the target directory, or adopt an existing empty one (including `.`). mkdir is the
+ * ownership boundary: it refuses files and dangling symlinks, and a directory with content is
+ * refused, so existing application data is never overwritten. Returns the entries an adopted
+ * directory already held, or undefined when generation created the directory.
+ */
+function claimTarget(targetDir: string): ReadonlySet<string> | undefined {
+	try {
+		mkdirSync(targetDir);
+
+		return undefined;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+			throw error;
+		}
+	}
+
+	const entries = lstatSync(targetDir).isDirectory() ? readdirSync(targetDir) : undefined;
+
+	if (entries?.every((entry) => ADOPTABLE_ENTRIES.has(entry))) {
+		return new Set(entries);
+	}
+
+	throw new Error(
+		`Output path already exists: ${targetDir}. Choose a new path or an empty directory; existing projects are never overwritten.`,
+	);
+}
+
 function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFeaturePlan {
 	assertProjectName(options.projectName);
 	const plan = compileStarterFeatures(options.layers, options.reference);
 
 	mkdirSync(dirname(options.targetDir), { recursive: true });
-	// mkdir is the ownership boundary: it refuses files, directories and dangling symlinks.
-	// Existing application data is never overwritten.
-	try {
-		mkdirSync(options.targetDir);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-			throw new Error(
-				`Output path already exists: ${options.targetDir}. Choose a new path; existing projects are never overwritten.`,
-			);
-		}
+	const adopted = claimTarget(options.targetDir);
 
-		throw error;
-	}
 	const owned = lstatSync(options.targetDir);
 
 	try {
@@ -436,6 +496,10 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 		const inventory = (directory: string, prefix = ''): string[] =>
 			readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
 				const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+				if (!prefix && adopted?.has(entry.name)) {
+					return [];
+				}
 
 				return entry.isDirectory() ? inventory(join(directory, entry.name), path) : [path];
 			});
@@ -458,13 +522,25 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 		if (formatter) {
 			formatGeneratedTree(options.targetDir);
 		}
+
+		// An adopted directory keeps its owner's mode; everything generated gets explicit modes.
+		applyGeneratedModes(options.targetDir, adopted === undefined);
 	} catch (error) {
-		// Never remove a path replaced by another owner while rendering.
+		// Never remove a path replaced by another owner while rendering, nor anything that was
+		// in an adopted directory before generation started.
 		try {
 			const current = lstatSync(options.targetDir);
 
 			if (current.dev === owned.dev && current.ino === owned.ino) {
-				rmSync(options.targetDir, { recursive: true, force: true });
+				if (adopted === undefined) {
+					rmSync(options.targetDir, { recursive: true, force: true });
+				} else {
+					for (const entry of readdirSync(options.targetDir)) {
+						if (!adopted.has(entry)) {
+							rmSync(join(options.targetDir, entry), { recursive: true, force: true });
+						}
+					}
+				}
 			}
 		} catch (cleanupError) {
 			if ((cleanupError as NodeJS.ErrnoException).code !== 'ENOENT') {

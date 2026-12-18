@@ -2,10 +2,12 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { hashPassword } from '@getstrata/core/auth/password';
+import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
 import { generateTotp } from '@getstrata/core/security/totp';
 
+import { accounts } from '../src/bootstrap/authDirectory.ts';
 import { bootstrapApp, type BootstrappedApp } from '../src/bootstrap/createApp.ts';
 import { receiptSchedule, registerReceipts } from '../src/shop.ts';
 
@@ -73,8 +75,17 @@ test('workspace storefront and account recovery', async () => {
 		assert.equal(app.operations, undefined);
 		const hash = await hashPassword(password);
 		await db`INSERT INTO tenant(id,slug) VALUES(1,'acme'),(2,'other')`;
-		await db`INSERT INTO users(id,name,email,password,tenant_id,email_verified_at)
- VALUES(1,'Owner','owner@example.test',${hash},1,now()),(2,'Buyer',${buyer},${hash},1,now()),(3,'Other','other@example.test',${hash},2,now())`;
+		// Write account emails through the account services, which set users.email_lookup.
+		const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec({ ...process.env }));
+		for (const [id, name, address, tenantId] of [
+			[1, 'Owner', 'owner@example.test', 1],
+			[2, 'Buyer', buyer, 1],
+			[3, 'Other', 'other@example.test', 2],
+		] as const) {
+			const { email, email_lookup } = emailColumns(address);
+			await db`INSERT INTO users(id,name,email,email_lookup,password,tenant_id,email_verified_at)
+ VALUES(${id},${name},${email},${email_lookup},${hash},${tenantId},now())`;
+		}
 		await db`UPDATE workspace_memberships SET role='owner' WHERE user_id=1`;
 		await db`INSERT INTO categories VALUES(1,1,'Apparel'),(2,1,'Other')`;
 		await db`INSERT INTO products(tenant_id,id,category_id,stock) VALUES(1,1,1,1),(1,2,1,3),(2,1,1,9)`;

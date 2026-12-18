@@ -12,11 +12,9 @@
 - Use active workspace memberships and application-owned grants for tenant authorization. Verified owners and administrators with MFA can manage their workspace. Signed user jobs can recheck access at execution.
 - Register scheduled tasks only when enabled. Use the same request policies for routing, validation and OpenAPI.
 
-Review the [7.0 upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) before deploying.
-
 ## 6.0.0
 
-Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings; see docs/UPGRADING.md
+Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings
 
 ## 5.0.0
 

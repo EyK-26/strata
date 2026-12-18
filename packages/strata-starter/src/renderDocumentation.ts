@@ -1,6 +1,7 @@
+import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import { GENERATED_POSTGRES_APP_ROLE, usesComposePostgres } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
-import { renderDockerCompose } from './renderDocker.ts';
+import { dockerImageName, renderDockerCompose } from './renderDocker.ts';
 import { renderSupportingToolsReadme } from './renderSupportingTools.ts';
 import type { GenerateOptions } from './types.ts';
 
@@ -115,20 +116,20 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (layers.extras.metrics) {
 		rows.push(
-			'| `GET` | `/metrics` | Prometheus text. Production requires `Authorization: Bearer <METRICS_TOKEN>`. |',
+			'| `GET` | `/metrics` | Prometheus text. Requires `Authorization: Bearer <METRICS_TOKEN>` in every environment; the generated `.env` sets the token. |',
 		);
 	}
 
 	if (layers.extras.billing) {
 		rows.push(
-			"| `POST` | `/billing/webhooks/stripe` | The route declares `csrf: 'exempt'` and verifies the Stripe signature. Plan sync is yours. |",
+			"| `POST` | `/billing/webhooks/stripe` | The route declares `csrf: 'exempt'`, verifies the Stripe signature, rejects bodies that are not event objects (400) and applies each event id once (`stripe_webhook_event`). Plan sync is yours. |",
 			'| `GET` | `/api/v1/billing/subscription` | Current tenant (or first) subscription row. |',
 		);
 	}
 
 	if (layers.extras.webhooks) {
 		rows.push(
-			'| (job) | `webhook.dispatch` | Discovered from `src/jobs/dispatchOutboundWebhookJob.ts`. No HTTP route. |',
+			'| (job) | `webhook.dispatch` | Discovered from `src/jobs/dispatchOutboundWebhookJob.ts`. No HTTP route; call `dispatchWebhook` from your own routes or listeners. |',
 		);
 	}
 
@@ -231,7 +232,9 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 
 	if (layers.extras.webhooks) {
 		lines.push(
-			'Call `dispatchWebhook({ database, queue, options }, event, data)` from `src/webhooks/dispatchWebhook.ts` after your domain transaction commits. Supply an explicit public payload; never send account credentials. Compose the queue and options using `APPLICATION_QUEUE` and `APPLICATION_WEBHOOKS`. The dispatcher delivers to active subscriptions matching the event name or `*`; use a commit-aware model listener or outbox handler for transactional changes.',
+			'Call `dispatchWebhook({ database, queue, options }, event, data)` from `src/webhooks/dispatchWebhook.ts` after your domain transaction commits. Supply an explicit public payload; never send account credentials. In a route factory, `const webhooks = webhookDispatchPorts(context)` resolves the queue and options (`APPLICATION_QUEUE`, `APPLICATION_WEBHOOKS`) once; a handler then calls `dispatchWebhook({ ...webhooks, database: ports.database }, "order.created", { id })`. Listener declarations can depend on the same two tokens. The dispatcher queues one delivery per active subscription matching the event name or `*`; use a commit-aware model listener or outbox handler for transactional changes. The queued job carries only the subscription id: the worker reads the URL and secret when it sends.',
+			'',
+			'Each delivery is signed in one header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`): `t=<unix seconds>,id=<delivery id>,v1=<signature>`, where `v1` is the hex HMAC-SHA256 of `<t>.<id>.<raw body>` with the subscription secret. The id stays the same across retries. Receivers check it with `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` (five-minute tolerance by default) and drop ids they have already processed.',
 			'',
 		);
 	}
@@ -415,7 +418,7 @@ ${firstWorkspace('development')}
 bun run dev
 \`\`\`
 
-Open http://localhost:3000. Health check: \`GET /health\`. Discover registered commands with \`bun strata help\`. \`dev\` and \`start\` run HTTP only; workers are explicit, separate processes.
+Open http://localhost:3000. Health check: \`GET /health\`. Discover registered commands with \`bun strata help\`; add \`--verbose\` to a failing command to print the full error and its causes. \`dev\` and \`start\` run HTTP only; workers are explicit, separate processes.
 
 ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`).\n\n' : 'The synchronous queue handles jobs inline; no Redis queue worker is needed for it.\n\n'}For durable events, add listeners in \`src/outbox/registry.ts\`, apply \`bun run db:migrate\`, then run \`bun run outbox:work\` in another terminal. Apps that do not publish durable events do not need this worker. Durable cache invalidation also needs the outbox worker when explicitly configured. Use the same application environment, database, Redis URL and \`APP_KEY_PREFIX\` for HTTP and its workers. An idle worker is normal; startup output confirms entry into polling, not dependency health. Stop HTTP and workers before resetting the development database.
 
@@ -431,6 +434,8 @@ ${accountSetup}
 Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
 
 From the app root, use \`bunx create-strata install:scim\` for provisioning${plan.decisions.serverViews ? ', `install:oidc` or `install:saml` for browser sign-in, and `install:api` for external API tokens' : ''}. Review changes and copy required settings from \`.env.example\` with your own secrets. Run \`bun install\` and \`bun run db:migrate\`.
+
+Account emails go through the account services. \`users.email_lookup\` holds what sign-in, email uniqueness${plan.decisions.rls ? ' and the RLS account identifier' : ''} match, so write users with \`services.accounts.emailColumns(email)\` rather than setting \`email\` alone. To encrypt addresses at rest, deploy \`KMS_ENCRYPTION_KEYRING\`, stop the app and its workers, set \`FEATURE_FIELD_ENCRYPTION=true\`, run \`bun strata encryption:rotate\` and start again; the command also re-encrypts data after a key rotation. Read the [field encryption guide](https://github.com/EyK-26/strata/blob/main/docs/ENCRYPTION-ROTATION.md) first.${layers.extras.oidc || layers.extras.oauthGithub || layers.extras.saml ? ' Browser SSO signs in with an address its identity provider verified; when that address belongs to an account whose email was never verified, the SSO user takes the account over and every earlier password, session, token and MFA factor stops working.' : ''}
 
 ${
 	plan.decisions.initialAdmin
@@ -460,7 +465,7 @@ Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`pu
 - Register when enabled: \`/register\`
 - Forgot password: \`/forgot-password\`
 - Reset password: signed \`/reset-password\`
-${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
+${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. Uses PKCE (`S256`): signed state and the code verifier live in the AES-256-GCM encrypted HttpOnly `oauth_pkce` cookie, which binds the state to the browser. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. One provider is built at boot (`authServices.oidc`), so discovery and JWKS are cached; discovery must declare the configured issuer and token times allow sixty seconds of clock skew. Callback failures are JSON, not the login page.\n' : ''}
 The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
 ${plan.decisions.saml ? 'SAML start/ACS bind RelayState to a dedicated HttpOnly `saml_state` cookie with `SameSite=None; Secure`. Configure the selected provider and set `FEATURE_SAML=true`; HTTPS is required even in development.\n' : ''}
@@ -491,7 +496,7 @@ JWT mint: \`POST /api/auth/token\` with email and password. Short-lived. Do not 
 	}${
 		layers.extras.metrics
 			? `
-Prometheus scrape: \`GET /metrics\`. Production requires \`Authorization: Bearer <METRICS_TOKEN>\`.
+Prometheus scrape: \`GET /metrics\` with \`Authorization: Bearer <METRICS_TOKEN>\`. The token is required in every environment whenever \`METRICS_TOKEN\` is set, and the generated \`.env\` sets one, so local requests without it get 404. Production refuses every scrape when \`METRICS_TOKEN\` is unset.
 
 Metrics default to HTTP-only. In \`src/bootstrap/server.ts\`, pass explicit \`runtimeMetrics\` options to \`bootstrapApp\`:
 
@@ -539,18 +544,18 @@ Run \`bun run src/db/status.ts\` to inspect existing migration history. Status d
 
 ## Deploy
 
-Bun >=1.4.5 is required. The generated \`.bun-version\` and Docker stages pin Bun 1.4.5. The Bun types use the same minimum. Upgrade these pins deliberately and rerun checks before deployment. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
+Bun >=${SUPPORTED_BUN_VERSION} is required. The generated \`.bun-version\` and Docker stages pin Bun ${SUPPORTED_BUN_VERSION}. The Bun types (\`@types/bun\` and the \`bun-types\` override) are pinned to \`~${SUPPORTED_BUN_VERSION}\`, the same minor line. Upgrade these pins deliberately and rerun checks before deployment. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
 
 \`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).
 
 \`\`\`bash
-docker build -t ${projectName} .
-docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${projectName}
+docker build -t ${dockerImageName(projectName)} .
+docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${dockerImageName(projectName)}
 \`\`\`
 
 Choose a container stop timeout longer than the application’s \`SHUTDOWN_TIMEOUT_MS\` (default 30000 ms). The example allows 35 seconds. If you deploy the app or a worker with Compose, use \`stop_grace_period\` for the same budget.
 
-Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${projectName} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
+Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${dockerImageName(projectName)} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
 The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything else in the Production list below comes from your environment (the \`.env.production\` file above is one way).
 
 ## Production
@@ -570,6 +575,7 @@ ${plan.decisions.token ? '- Set `API_TOKEN_DEFAULT_EXPIRY_DAYS` to a positive nu
 		plan.decisions.rls
 			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` and an explicit non-development \`STRATA_APP_PASSWORD\` belong only to the migrate/provisioning process. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
 - Set \`OPERATIONS_DATABASE_URL\` for a different, non-superuser \`BYPASSRLS\` login on the same host, port and database as the selected runtime URL (\`APP_DATABASE_URL\` when supplied, otherwise \`DATABASE_URL\`). HTTP, worker and command boots require it for owned system work; ordinary requests keep the restricted runtime identity. The runtime role must not be able to assume the operations role. Provision roles and table/sequence grants before boot, and keep these credentials private. See the framework [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md).
+- Row-level security does not apply to foreign keys, owner-rights views or \`SECURITY DEFINER\` functions. Reference a tenant-owned table with a tenant-scoped key (\`table.foreignId("task_id").constrainedToTenant("tasks")\`, which needs \`UNIQUE (tenant_id, id)\` on the parent), create views \`WITH (security_invoker = true)\`, and keep \`SECURITY DEFINER\` functions away from tenant tables. \`bun run db:migrate\` fails while the runtime role can reach a \`tenant_id\` table or view that RLS does not isolate; list a deliberately shared one in \`RLS_UNISOLATED_TABLES\`. See [tenancy and row-level security](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md).
 `
 			: ''
 	}

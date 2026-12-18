@@ -155,3 +155,96 @@ test('nontransactional work preserves callback, unlock and connection release fa
 	expect(error.cause.errors[0].errors).toEqual([body, unlock]);
 	expect(releases).toBe(1);
 });
+
+test('a failed migration names the PostgreSQL SQLSTATE and server message, never SQL or row detail', async () => {
+	const { executeMigration } = await import('@getstrata/core/database/migrations/execution');
+
+	const { mapDatabaseError } = await import('@getstrata/core/database/errors');
+
+	const native = Object.assign(
+		new Error('column "a_very_long_name" appears twice\n  in unique constraint'),
+		{
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '42701',
+			detail: 'Key (email)=(private@example.test) already exists.',
+			query: 'CREATE TABLE private_sql ()',
+		},
+	);
+
+	const db: MigrationDatabase = {
+		async unsafe() {
+			return [];
+		},
+		async begin(work) {
+			return work(db);
+		},
+	};
+
+	const migration = { name: '001_long', async up() {}, async down() {} };
+
+	const failure = (cause: unknown) =>
+		executeMigration(db, migration, 'up', async () => {
+			throw cause;
+		}).catch((error: unknown) => (error instanceof Error ? error.message : 'not an Error'));
+
+	const reason =
+		'Migration 001_long failed during up. PostgreSQL 42701: column "a_very_long_name" appears twice in unique constraint';
+
+	expect(await failure(native)).toBe(reason);
+	expect(await failure(mapDatabaseError(native))).toBe(reason);
+	expect(await failure(new AggregateError([native, new Error('release')], 'both'))).toBe(reason);
+	expect(await failure(new Error('private application detail', { cause: native }))).toBe(reason);
+	expect(
+		await failure(
+			Object.assign(new Error(''), { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '42P07' }),
+		),
+	).toBe('Migration 001_long failed during up. PostgreSQL 42P07');
+	expect(
+		await failure(Object.assign(new Error('x'.repeat(400)), { code: 'ERR_POSTGRES_SERVER_ERROR' })),
+	).toBe(`Migration 001_long failed during up. PostgreSQL: ${'x'.repeat(300)}`);
+	expect(await failure(Object.assign(new Error(''), { code: 'ERR_POSTGRES_SERVER_ERROR' }))).toBe(
+		'Migration 001_long failed during up.',
+	);
+	expect(await failure(new Error('private application detail'))).toBe(
+		'Migration 001_long failed during up.',
+	);
+	expect(await failure('private string')).toBe('Migration 001_long failed during up.');
+});
+
+test('a migration batch refuses a nontransactional migration before opening a transaction', async () => {
+	const { executeMigrationBatch } = await import('@getstrata/core/database/migrations/execution');
+
+	let began = 0;
+
+	const db: MigrationDatabase = {
+		async unsafe() {
+			return [];
+		},
+		async begin(work) {
+			began++;
+
+			return work(db);
+		},
+	};
+
+	await expect(
+		executeMigrationBatch(
+			db,
+			[
+				{ name: '001_a', async up() {}, async down() {} },
+				{ name: '002_b', transactional: false, async up() {}, async down() {} },
+			],
+			'down',
+			async () => true,
+		),
+	).rejects.toThrow('A migration batch runs only transactional migrations.');
+	expect(began).toBe(0);
+	expect(
+		await executeMigrationBatch(
+			db,
+			[{ name: '001_a', async up() {}, async down() {} }],
+			'up',
+			async (_, migration) => migration.name,
+		),
+	).toEqual(['001_a']);
+});

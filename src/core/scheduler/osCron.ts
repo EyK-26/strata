@@ -1,5 +1,6 @@
 import { appLogger } from '../logging/logger';
 
+import { compileCronExpression, isCronDue } from './cronMatch';
 import { failedTaskNames } from './failures';
 
 const DEFAULT_SCHEDULE_RUN_EXPRESSION = '* * * * *';
@@ -30,30 +31,25 @@ function parseScheduleExpression(expression: string, from: Date = new Date()): D
 	return Bun.cron.parse(expression, from);
 }
 
-function minuteWindow(now: Date): { start: Date; end: Date } {
-	const start = new Date(now);
-
-	start.setSeconds(0, 0);
-
-	return { start, end: new Date(start.getTime() + 60_000) };
-}
-
+/**
+ * Whether the expression is due in the minute that contains `now`, on the process time
+ * zone's wall clock. Daylight-saving transitions follow `isCronDue`: a fixed-time task runs
+ * once when its wall-clock time is skipped or repeated.
+ */
 function isScheduleExpressionDue(expression: string, now = new Date()): boolean {
-	const { start, end } = minuteWindow(now);
+	const timestamp = now.getTime();
 
-	const next = parseScheduleExpression(expression, new Date(start.getTime() - 1));
-
-	if (!next) {
+	if (!Number.isFinite(timestamp)) {
 		return false;
 	}
 
-	const timestamp = next.getTime();
-
-	return timestamp >= start.getTime() && timestamp < end.getTime();
+	return isCronDue(compileCronExpression(expression), Math.floor(timestamp / 60_000) * 60_000);
 }
 
 function assertScheduleExpression(expression: string): void {
 	try {
+		compileCronExpression(expression);
+
 		const next = parseScheduleExpression(expression);
 
 		if (!(next instanceof Date) || Number.isNaN(next.getTime())) {

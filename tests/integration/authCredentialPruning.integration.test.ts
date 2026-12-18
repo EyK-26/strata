@@ -102,7 +102,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 
 		await admin.unsafe("INSERT INTO tenant(id,slug) VALUES (1,'one'),(2,'two')");
 		await admin.unsafe(
-			"INSERT INTO users (id,name,email,password,tenant_id) VALUES (1,'One','one@test','fixture',1),(2,'Two','two@test','fixture',2)",
+			"INSERT INTO users (id,name,email,email_lookup,password,tenant_id) VALUES (1,'One','one@test','one@test','fixture',1),(2,'Two','two@test','two@test','fixture',2)",
 		);
 		await admin.unsafe(
 			"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) VALUES ('reset',1,'expired',$1),('verify',2,'active',NOW()+interval '1 day')",
@@ -140,20 +140,22 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			authCredentialPruning: { invoke, tables },
 		});
 
-		const run = (now: Date) =>
-			runDueScheduledTasks(schedule, now, { coordination: 'single-runner' });
+		const run = (now: Date, retryFailed = false) =>
+			runDueScheduledTasks(schedule, now, { coordination: 'single-runner', retryFailed });
 
 		await admin.unsafe(`REVOKE DELETE ON api_tokens FROM ${operations.role}`);
 		await expect(run(tick)).rejects.toThrow();
 		expect(await remaining()).toEqual({ one_time: 2, sessions: 3, tokens: 1003 });
 		await admin.unsafe(`GRANT DELETE ON api_tokens TO ${operations.role}`);
+		// A failed occurrence runs again only as a deliberate retry.
+		expect(await run(tick)).toBe(0);
 
 		const lock = new SQL(postgresUrlOptions(isolated.url));
 
 		try {
 			await lock.begin(async (transaction) => {
 				await transaction.unsafe("SELECT id FROM sessions WHERE id = 'locked' FOR UPDATE");
-				expect(await run(tick)).toBe(1);
+				expect(await run(tick, true)).toBe(1);
 				expect(await remaining()).toEqual({ one_time: 1, sessions: 2, tokens: 3 });
 			});
 		} finally {

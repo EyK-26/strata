@@ -1,6 +1,6 @@
 # Runtime metrics
 
-HTTP observations remain bounded and available through `createMetricsRoutes()` with no runtime collectors enabled. Production/staging requires the existing `METRICS_TOKEN` bearer authentication. Responses are private operational data and use `Cache-Control: no-store`. Invalid authorization never starts collection.
+HTTP observations remain bounded and available through `createMetricsRoutes()` with no runtime collectors enabled. When `METRICS_TOKEN` is set, every scrape needs `Authorization: Bearer <METRICS_TOKEN>`, in every environment; production and staging refuse every scrape while it is unset. Responses are private operational data and use `Cache-Control: no-store`. Invalid authorization never starts collection.
 
 ### Application-owned HTTP observations
 
@@ -109,15 +109,20 @@ scrape/load costs and exercise worker recovery before promotion.
 
 ## Opt-in SQL outbox observations
 
-```ts
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { createOutboxMetricsCollector } from '@getstrata/core/events/outbox';
+Enable it through the `runtimeMetrics` option of the application that `defineApp` creates, for
+example in the generated `src/bootstrap/server.ts`:
 
-const outboxMetrics = createOutboxMetricsCollector({ timeoutMs: 1000, sampleLimit: 500 });
-const metrics = createMetricsRoutes({ outbox: outboxMetrics });
-// Register outboxMetrics.close() with lifecycle draining before closing the database.
+```ts
+const app = await bootstrapApp({
+	runtimeMetrics: { outbox: { sampleLimit: 500, timeoutMs: 1000 } },
+});
 // Queue and outbox options may be enabled together; their failures are independent.
 ```
+
+The application supplies the collector's read-only observation runner and closes the
+collector during shutdown, before the database. `createOutboxMetricsCollector` from
+`@getstrata/core/events/outbox` is the lower-level factory; it requires an explicit
+`observeReadOnly` runner and is not needed for `defineApp` applications.
 
 This is an explicit **platform-wide** observation using the framework's existing transaction-local migration bypass. It must run outside business/tenant transactions and uses the bound runtime connection with SELECT access to the installed outbox schema; no administrative URL, superuser or BYPASSRLS role is needed. It never invokes a listener, writes a delivery, loads event payloads or enumerates tenants/listeners. It runs in this scoped transaction; delivery mechanisms are unchanged.
 
@@ -206,13 +211,15 @@ A snapshot that cannot be read sets `strata_password_reset_collector_success` to
 ## Opt-in SQL failed-job observations
 
 ```ts
-import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { createFailedJobMetricsCollector } from '@getstrata/core/queue/queueMetrics';
-
-const failedJobs = createFailedJobMetricsCollector({ sampleLimit: 500, timeoutMs: 1000 });
-const metrics = createMetricsRoutes({ failedJobs });
-// Register failedJobs.close() before closing the database, within the shutdown deadline.
+const app = await bootstrapApp({
+	runtimeMetrics: { failedJobs: { sampleLimit: 500, timeoutMs: 1000 } },
+});
 ```
+
+As with outbox observations, the `defineApp` application supplies the read-only observation
+runner and closes the collector during shutdown. The lower-level
+`createFailedJobMetricsCollector` from `@getstrata/core/queue/queueMetrics` requires an
+explicit `observeReadOnly` runner.
 
 The collector observes retained records in the framework's **global** `failed_job` table, not pending retries, Redis quarantine, unique logical job IDs, or a cumulative failure counter. It reads only IDs with the official repository projection, ordering by the existing ID primary key and fetching at most `sampleLimit + 1` records. It never calls `listRecent`, loads payloads/exceptions, dispatches a retry, deletes a recovery record, or changes the legacy `collectQueueMetrics()` API. No migration or added index is required for the standard schema.
 

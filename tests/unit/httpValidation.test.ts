@@ -123,6 +123,12 @@ describe('readRequiredString', () => {
 		);
 	});
 
+	test('rejects a NUL character, which PostgreSQL text cannot store', () => {
+		expect(() => readRequiredString({ name: 'a\0b' }, 'name')).toThrow(
+			new ValidationError('"name" must not contain a NUL character.'),
+		);
+	});
+
 	test('rejects values outside length bounds', () => {
 		expect(() => readRequiredString({ name: 'a' }, 'name', { minLength: 2 })).toThrow(
 			'"name" must be at least 2 characters.',

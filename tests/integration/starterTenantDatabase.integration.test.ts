@@ -124,7 +124,7 @@ postgresAdminTest(
 
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
-			INSERT INTO users(id,name,email,password,tenant_id) VALUES(1,'First','first@example.test','fixture',1),(2,'Second','second@example.test','fixture',2);
+			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
 			INSERT INTO failed_job(job_name,payload,exception) VALUES('private','{"tenantId":2}','private failure');
 			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
 			INSERT INTO subscription(id,tenant_id) VALUES(1,1),(2,2);
@@ -203,6 +203,21 @@ postgresAdminTest(
 				await sql.unsafe(
 					"INSERT INTO webhook_deliveries(webhook_id,event,payload) VALUES(1,'updated','{}')",
 				);
+				// Stripe idempotency: the runtime records an event id and learns whether it was new,
+				// without reading the table (another tenant recorded 'other').
+				for (const [id, expected] of [
+					['evt_runtime', [{ recorded: 1 }]],
+					['evt_runtime', []],
+					['other', []],
+				] as const) {
+					expect(
+						await sql.unsafe(
+							"INSERT INTO stripe_webhook_event(id,event_type) VALUES($1,'invoice.paid') ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
+							[id],
+						),
+					).toEqual([...expected]);
+				}
+
 				await sql.unsafe("INSERT INTO auth_saml_assertions(assertion_id) VALUES('verified')");
 				await sql.unsafe(
 					"DELETE FROM auth_saml_assertions WHERE consumed_at < now() + interval '1 minute'",
@@ -276,8 +291,8 @@ postgresAdminTest(
 			});
 			await f.admin.unsafe(`
 			INSERT INTO tenant(id,slug) SELECT id, 'tenant-' || id FROM generate_series(1,1000) id;
-			INSERT INTO users(id,name,email,password,tenant_id)
-				SELECT id, 'User', 'user-' || id || '@example.test', 'fixture', 1+(id%1000)
+			INSERT INTO users(id,name,email,email_lookup,password,tenant_id)
+				SELECT id, 'User', 'user-' || id || '@example.test', 'user-' || id || '@example.test', 'fixture', 1+(id%1000)
 				FROM generate_series(1,10000) id;
 			INSERT INTO sessions(id,user_id) SELECT 'session-' || id,id FROM users;
 			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash)
@@ -383,12 +398,12 @@ for (const tenancy of ['rls', 'none'] as const) {
 					await admin.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'one'),(2,'two')");
 					await expect(
 						admin.unsafe(
-							"INSERT INTO users(name,email,password) VALUES('Nobody','none@example.test','fixture')",
+							"INSERT INTO users(name,email,email_lookup,password) VALUES('Nobody','none@example.test','none@example.test','fixture')",
 						),
 					).rejects.toMatchObject({ errno: '23502' });
 					await expect(
 						admin.unsafe(
-							"INSERT INTO users(name,email,password,tenant_id) VALUES('Nobody','none@example.test','fixture',3)",
+							"INSERT INTO users(name,email,email_lookup,password,tenant_id) VALUES('Nobody','none@example.test','none@example.test','fixture',3)",
 						),
 					).rejects.toMatchObject({ errno: '23503' });
 				}
@@ -403,7 +418,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 
 				if (tenancy === 'rls') {
 					await admin.unsafe(
-						"INSERT INTO users(id,name,email,password,tenant_id) VALUES(1,'Home','home@example.test','fixture',1)",
+						"INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'Home','home@example.test','home@example.test','fixture',1)",
 					);
 					await admin.unsafe(
 						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(2,1,'member','active')",
@@ -413,7 +428,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 					});
 				} else {
 					await admin.unsafe(
-						"INSERT INTO users(id,name,email,password) VALUES(1,'Home','home@example.test','fixture')",
+						"INSERT INTO users(id,name,email,email_lookup,password) VALUES(1,'Home','home@example.test','home@example.test','fixture')",
 					);
 				}
 

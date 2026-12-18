@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 
 import {
 	type GitHubOAuthOptions,
@@ -16,6 +17,8 @@ function githubProvider(options: GitHubOAuthOptions) {
 }
 
 const originalFetch = globalThis.fetch;
+
+const pkce = { codeVerifier: 'v'.repeat(43) };
 
 function mockPublicDns() {
 	lookup = async () => [{ address: '1.1.1.1', family: 4 }];
@@ -77,24 +80,64 @@ describe('GitHubOAuthProvider', () => {
 		redirectUri: 'https://app.example.com/auth/github/callback',
 	};
 
-	test('builds a GitHub authorization url', () => {
+	test('builds a GitHub authorization url with an S256 PKCE challenge', () => {
 		const provider = githubProvider(options);
 
-		const url = new URL(provider.getAuthorizationUrl('gh-state'));
+		const { url: raw, codeVerifier } = provider.createAuthorization('gh-state');
+
+		const url = new URL(raw);
 
 		expect(url.hostname).toBe('github.com');
 		expect(url.pathname).toBe('/login/oauth/authorize');
 		expect(url.searchParams.get('client_id')).toBe('github-client');
 		expect(url.searchParams.get('state')).toBe('gh-state');
 		expect(url.searchParams.get('redirect_uri')).toBe(options.redirectUri);
+		expect(codeVerifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+		expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+		expect(url.searchParams.get('code_challenge')).toBe(
+			createHash('sha256').update(codeVerifier).digest('base64url'),
+		);
+		expect(provider.createAuthorization('gh-state').codeVerifier).not.toBe(codeVerifier);
 
 		const webUrl = new URL(
-			provider.getAuthorizationUrl('gh-state', 'https://app.example.com/oauth/github/callback'),
+			provider.createAuthorization('gh-state', 'https://app.example.com/oauth/github/callback').url,
 		);
 
 		expect(webUrl.searchParams.get('redirect_uri')).toBe(
 			'https://app.example.com/oauth/github/callback',
 		);
+	});
+
+	test('refuses a flow without PKCE', async () => {
+		const provider = githubProvider(options);
+
+		expect(() => provider.getAuthorizationUrl('gh-state')).toThrow('cannot complete PKCE');
+		globalThis.fetch = mock(() => {
+			throw new Error('No request may leave without a verifier.');
+		}) as unknown as typeof fetch;
+		for (const missing of [undefined, { codeVerifier: '' }, { codeVerifier: '  ' }]) {
+			await expect(provider.exchangeCode('gh-code', undefined, missing)).rejects.toThrow(
+				'requires the PKCE code verifier',
+			);
+		}
+	});
+
+	test('sends the code verifier with the token exchange', async () => {
+		mockPublicDns();
+		let tokenBody = '';
+
+		mockGitHub({
+			profile: { id: 7, login: 'octocat', name: 'Octocat' },
+			emails: [{ email: 'octo@github.com', primary: true, verified: true }],
+			onToken: (body) => {
+				tokenBody = body;
+			},
+		});
+		await githubProvider(options).exchangeCode('gh-code', undefined, pkce);
+		expect(JSON.parse(tokenBody)).toMatchObject({
+			code: 'gh-code',
+			code_verifier: pkce.codeVerifier,
+		});
 	});
 
 	test('exchanges a code using an override redirect uri', async () => {
@@ -116,7 +159,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await provider.exchangeCode('gh-code', 'https://app.example.com/oauth/github/callback');
+		await provider.exchangeCode('gh-code', 'https://app.example.com/oauth/github/callback', pkce);
 
 		expect(tokenBody).toContain('https://app.example.com/oauth/github/callback');
 	});
@@ -147,7 +190,7 @@ describe('GitHubOAuthProvider', () => {
 		try {
 			const provider = githubProvider(options);
 
-			const profile = await provider.exchangeCode('gh-code');
+			const profile = await provider.exchangeCode('gh-code', undefined, pkce);
 
 			expect(profile).toEqual({
 				providerUserId: '42',
@@ -191,7 +234,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await expect(provider.exchangeCode('gh-code')).resolves.toEqual({
+		await expect(provider.exchangeCode('gh-code', undefined, pkce)).resolves.toEqual({
 			providerUserId: '99',
 			email: 'primary@github.com',
 			name: 'ghost',
@@ -225,7 +268,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await expect(provider.exchangeCode('gh-code')).rejects.toThrow(
+		await expect(provider.exchangeCode('gh-code', undefined, pkce)).rejects.toThrow(
 			'did not include a verified email address',
 		);
 	});
@@ -247,7 +290,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await expect(provider.exchangeCode('gh-code')).resolves.toEqual({
+		await expect(provider.exchangeCode('gh-code', undefined, pkce)).resolves.toEqual({
 			providerUserId: '88',
 			email: 'verified@github.com',
 			name: 'Unverified',
@@ -268,7 +311,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await expect(provider.exchangeCode('gh-code')).rejects.toThrow(
+		await expect(provider.exchangeCode('gh-code', undefined, pkce)).rejects.toThrow(
 			'did not include a verified email address',
 		);
 	});
@@ -287,7 +330,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await expect(provider.exchangeCode('gh-code')).resolves.toEqual({
+		await expect(provider.exchangeCode('gh-code', undefined, pkce)).resolves.toEqual({
 			providerUserId: '11',
 			email: 'nameless@github.com',
 			name: 'nameless',
@@ -302,7 +345,7 @@ describe('GitHubOAuthProvider', () => {
 
 		const provider = githubProvider(options);
 
-		await expect(provider.exchangeCode('bad-code')).rejects.toThrow(
+		await expect(provider.exchangeCode('bad-code', undefined, pkce)).rejects.toThrow(
 			'GitHub OAuth token exchange failed.',
 		);
 	});
@@ -325,9 +368,9 @@ describe('GitHubOAuthProvider malformed responses', () => {
 		for (const tokenBody of [null, 'gh-token', { access_token: 42 }]) {
 			mockGitHub({ profile: { id: 1, login: 'octo' }, emails, tokenBody });
 
-			await expect(githubProvider(options).exchangeCode('gh-code')).rejects.toThrow(
-				'GitHub OAuth token exchange failed.',
-			);
+			await expect(
+				githubProvider(options).exchangeCode('gh-code', undefined, pkce),
+			).rejects.toThrow('GitHub OAuth token exchange failed.');
 		}
 	});
 
@@ -345,9 +388,9 @@ describe('GitHubOAuthProvider malformed responses', () => {
 		]) {
 			mockGitHub({ profile, emails });
 
-			await expect(githubProvider(options).exchangeCode('gh-code')).rejects.toThrow(
-				'GitHub OAuth profile was malformed.',
-			);
+			await expect(
+				githubProvider(options).exchangeCode('gh-code', undefined, pkce),
+			).rejects.toThrow('GitHub OAuth profile was malformed.');
 		}
 	});
 
@@ -355,11 +398,13 @@ describe('GitHubOAuthProvider malformed responses', () => {
 		mockPublicDns();
 		mockGitHub({ profile: { id: 'abc', name: 5, login: 'octo' }, emails });
 
-		await expect(githubProvider(options).exchangeCode('gh-code')).resolves.toEqual({
-			providerUserId: 'abc',
-			email: 'octo@github.com',
-			name: 'octo',
-		});
+		await expect(githubProvider(options).exchangeCode('gh-code', undefined, pkce)).resolves.toEqual(
+			{
+				providerUserId: 'abc',
+				email: 'octo@github.com',
+				name: 'octo',
+			},
+		);
 	});
 });
 
@@ -405,7 +450,7 @@ test('a malformed GitHub email response cannot supply a verified identity', asyn
 		redirectUri: 'https://app.example.com/callback',
 	});
 
-	await expect(provider.exchangeCode('code')).rejects.toThrow('verified email');
+	await expect(provider.exchangeCode('code', undefined, pkce)).rejects.toThrow('verified email');
 });
 
 test('GitHub OAuth snapshots explicit outbound policy and refuses incomplete configuration', async () => {
@@ -432,5 +477,5 @@ test('GitHub OAuth snapshots explicit outbound policy and refuses incomplete con
 	options.userAgent = 'changed';
 	lookup = async () => [{ address: '127.0.0.1', family: 4 }];
 	// The caller cannot weaken this provider's captured production policy after creation.
-	await expect(provider.exchangeCode('code')).rejects.toThrow();
+	await expect(provider.exchangeCode('code', undefined, pkce)).rejects.toThrow();
 });

@@ -3,20 +3,25 @@
 This checkout develops the Strata framework (a Laravel-inspired, multi-tenant TypeScript
 framework on Bun; version in `.bun-version`). Framework code lives in `src/core` and
 `src/bootstrap`; `src/framework/public-api.ts` is the root `@getstrata/core` export. The
-core and bootstrap packages build `src` through their `entries/` shims. The CLI
-ships `packages/strata-cli/cli.ts` and its own `src` TypeScript; starter and
-create-strata build the generator under `packages/strata-starter`. Read each
-package’s manifest for its build and shipped files.
+core and bootstrap packages build `src` from their `entries/` files, each package in one
+splitting build (bootstrap through `scripts/build-bootstrap.ts`), so every module ships once.
+The CLI ships `packages/strata-cli/cli.ts`, its own `src` TypeScript for Bun and declarations
+built from it; starter and create-strata build the generator under `packages/strata-starter`.
+Read each package’s manifest for its build and shipped files.
 Product code belongs in a generated app, not here (see `README.md`, "Contributing").
 
 ## Validate
 
 - `bun run validate:static`: types, format, lint, import boundaries, cast and
-  ambient-env ratchets, versions.
+  ambient-env ratchets, docs links, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.
 - `bun run verify:framework` / `bun run verify:bootstrap`: build the packages and check
   exports, canonical modules, cold imports of the compiled package and class identity
   (every class compared with `instanceof` and every exported error class).
+- `bun run verify:packed` (after `bun run build:packages`): installs the packed core,
+  bootstrap and CLI tarballs in a consumer outside the repository and checks declarations
+  under bundler and nodenext with `skipLibCheck` off, one identity per export across all
+  subpaths, declared dependencies, the Node.js runtime guard and the compiled docs samples.
 - `bun run validate:focused`: build, static checks, affected tests and the generated
   Docker runtime. Start the same test services as for `validate:host`.
 - `bun run test:related`: the unit, CLI and integration tests that import a file changed since
@@ -67,20 +72,22 @@ never pipe a check through `grep` in the same command that commits.
 
 ## Package rules
 
-`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists
-and special entry-to-source rules. `scripts/core-shared-subpaths.ts` classifies
-shared/canonical standalone bundling and external flags; `scripts/subpath-entry.ts`
-preserves default exports in shims. Synchronize after changing that contract with
+`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists, their
+`entries/` files and the package export maps. `scripts/core-shared-subpaths.ts` lists the core
+entries that bootstrap reaches as external edges. Synchronize after changing that contract with
 `bun scripts/sync-package-subpaths.ts`, build, and run export verification.
 The package manifests are the published import maps. Regenerate their consumer
 catalog with `bun scripts/generate-api-reference.ts`.
 
-- A class compared with `instanceof` across import paths (errors caught by another module,
-  base classes, guards) must ship from one module: a shared shim of the root bundle or a
-  canonical standalone subpath. `scripts/verify-instanceof-identity.ts` enforces this.
-- A shared subpath re-exports the root, so everything it exports must be a root export.
+- Module state has exactly one owner across the root and every subpath: classes compared with
+  `instanceof`, service tokens, symbols, WeakMaps and registries. That is why each package
+  builds in one splitting graph; never bundle a subpath on its own. `scripts/verify-instanceof-identity.ts`
+  and `scripts/verify-packed-packages.ts` enforce it.
+- Published declarations are self-contained: no monorepo source paths, only declared
+  dependencies and peers, and `.js` relative specifiers so nodenext consumers resolve them.
 - Test identity-sensitive behaviour against the compiled package
-  (`scripts/verify-core-cold-imports.ts`), not only through the repository's path aliases.
+  (`scripts/verify-core-cold-imports.ts`, `verify:packed`), not only through the repository's
+  path aliases.
 
 Framework implementation imports must follow the value/type edges in
 `scripts/check-application-boundary.ts`; do not blanket-rewrite self-imports or

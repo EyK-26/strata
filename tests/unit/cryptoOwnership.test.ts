@@ -34,11 +34,13 @@ test('interleaved crypto owners retain keyrings and feature flags and reject pla
 
 	const secondMfa = createMfaSecretCodec(secondEnv);
 
-	const plaintextPolicy = { APP_ENV: 'production' };
+	// MFA is on unless FEATURE_MFA=false; an MFA-free application has no keyring to capture.
+	expect(() => createMfaSecretCodec({ APP_ENV: 'production' })).toThrow('KMS_ENCRYPTION_KEYRING');
+	const plaintextPolicy = { APP_ENV: 'production', FEATURE_MFA: 'false' };
 
 	const productionMfa = createMfaSecretCodec(plaintextPolicy);
 
-	const developmentMfa = createMfaSecretCodec({ APP_ENV: 'test' });
+	const developmentMfa = createMfaSecretCodec({ APP_ENV: 'test', FEATURE_MFA: 'false' });
 
 	firstEnv.KMS_ENCRYPTION_KEYRING = 'invalid';
 	firstEnv.FEATURE_FIELD_ENCRYPTION = 'false';

@@ -33,6 +33,7 @@ import type {
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createMetadataAuthManager } from '../../src/bootstrap/providers/auth';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -102,7 +103,10 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				directory,
 				{
 					mechanisms: ['api', 'jwt', 'basic', 'session'],
-					mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }),
+					mfaSecrets: createMfaSecretCodec({
+						APP_ENV: 'test',
+						KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+					}),
 					tokenPepper: resolveTokenPepper(process.env),
 					production: false,
 					allowDevHeaders: true,

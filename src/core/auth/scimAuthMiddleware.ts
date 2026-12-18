@@ -1,31 +1,40 @@
 import type { DatabaseSession } from '../database/session';
+import type { AuthEvents } from '../security/securityEvents';
 import type { TenantContext } from '../tenant/tenantContext';
 
 export interface ScimAuthenticationOptions {
 	readonly resolveToken: (token: string) => number | null;
 	readonly resolveTenant: (database: DatabaseSession, id: number) => Promise<TenantContext | null>;
+	/** Receives `auth.provisioning` denied events for refused SCIM credentials. */
+	readonly authEvents?: Pick<AuthEvents, 'record'>;
 }
 
 export function createScimAuthenticator(options: ScimAuthenticationOptions) {
-	const { resolveToken, resolveTenant } = options;
+	const { resolveToken, resolveTenant, authEvents } = options;
+
+	const deny = (detail: string): Response => {
+		authEvents?.record('provisioning', 'denied', 'scim');
+
+		return jsonScimError(detail, 401);
+	};
 
 	return async (request: Request, database: DatabaseSession): Promise<TenantContext | Response> => {
 		const authorization = request.headers.get('authorization');
 
 		if (!authorization?.startsWith('Bearer ')) {
-			return jsonScimError('SCIM bearer token required.', 401);
+			return deny('SCIM bearer token required.');
 		}
 
 		const tenantId = resolveToken(authorization.slice('Bearer '.length).trim());
 
 		if (tenantId === null) {
-			return jsonScimError('Invalid SCIM bearer token.', 401);
+			return deny('Invalid SCIM bearer token.');
 		}
 
 		const tenant = await resolveTenant(database, tenantId);
 
 		if (!tenant) {
-			return jsonScimError('SCIM tenant not found.', 401);
+			return deny('SCIM tenant not found.');
 		}
 
 		if (tenant.id !== tenantId) {

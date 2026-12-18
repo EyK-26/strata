@@ -49,7 +49,7 @@ function createWebRoutes(
 
 	const plan = compileRoutePlan([
 		{ name: 'web modules', routes: wrappedRoutes },
-		{ name: 'public assets', routes: { '/assets/*': assetHandler }, middleware: [] },
+		{ name: 'public assets', routes: { '/assets/*': { GET: assetHandler } }, middleware: [] },
 	]);
 
 	return publishRoutePlan(plan, plan.routes);

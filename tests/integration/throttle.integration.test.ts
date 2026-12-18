@@ -312,7 +312,9 @@ describeRedis('SCIM atomic ownership', () => {
 		try {
 			await runWithTenant({ id: 1, slug: 'one' }, () =>
 				runWithRequestMeta(meta, async () => {
-					const key = redisThrottleKey(request, prefix, resolveScimIdentity(request));
+					const { identity } = resolveScimIdentity(request, () => 1);
+
+					const key = redisThrottleKey(request, prefix, identity);
 
 					keys.push(key);
 					const responses = await Promise.all(
@@ -338,7 +340,9 @@ describeRedis('SCIM atomic ownership', () => {
 			] as const) {
 				await runWithTenant({ id, slug: 'other' }, () =>
 					runWithRequestMeta({ ...meta, routeTemplate }, async () => {
-						keys.push(redisThrottleKey(request, prefix, resolveScimIdentity(request)));
+						keys.push(
+							redisThrottleKey(request, prefix, resolveScimIdentity(request, () => id).identity),
+						);
 						expect((await throttles[0]?.(request, async () => new Response('ok')))?.status).toBe(
 							200,
 						);

@@ -45,6 +45,15 @@ function envFlagEnabled(value: string | undefined): boolean {
 }
 
 /**
+ * A security feature that is on unless explicitly `"false"`: unset or blank means on. Used for
+ * `FEATURE_EMAIL_VERIFICATION` and `FEATURE_MFA`, so a deployment that forgets the variable
+ * (a container image never sees `.env`) keeps the protection instead of silently dropping it.
+ */
+function envFlagOnUnlessFalse(value: string | undefined): boolean {
+	return value?.trim() !== 'false';
+}
+
+/**
  * The environment name the application reports: `APP_ENV` when set, otherwise the name the
  * production rule chose (`production`, or the `development`/`test` `NODE_ENV`). Never an
  * implied `local` for a process that runs as production.
@@ -60,4 +69,10 @@ function effectiveAppEnv(env: EnvRecord = process.env): string {
 }
 
 export type { EnvRecord };
-export { effectiveAppEnv, envFlagEnabled, isProductionEnv, NON_PRODUCTION_APP_ENVS };
+export {
+	effectiveAppEnv,
+	envFlagEnabled,
+	envFlagOnUnlessFalse,
+	isProductionEnv,
+	NON_PRODUCTION_APP_ENVS,
+};

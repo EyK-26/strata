@@ -49,6 +49,7 @@ function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
 	const fields = [
 		'name',
 		'email',
+		'email_lookup',
 		'password',
 		'is_admin',
 		...(plan.decisions.schemaTenants ? ['tenant_id'] : []),
@@ -58,8 +59,10 @@ function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
 
 	return `import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
 import { hashPassword } from "@getstrata/core/auth/password";
+import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
 import type { TransactionSession } from "@getstrata/core/database/session";
-${rls ? 'import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";\nimport { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";\n' : ''}import { bootstrapApp } from "../bootstrap/createApp.ts";
+${rls ? 'import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";\nimport { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";\n' : ''}import { accounts } from "../bootstrap/authDirectory.ts";
+import { bootstrapApp } from "../bootstrap/createApp.ts";
 
 export async function initialAdminCommand(...args: string[]): Promise<void> {
   await runInitialAdminCommand(args, {
@@ -67,6 +70,9 @@ export async function initialAdminCommand(...args: string[]): Promise<void> {
     async provision(input) {
       // Hash before acquiring the database claim; only the official auth helper owns crypto.
       const passwordHash = await hashPassword(input.password);
+
+      // The stored email follows FEATURE_FIELD_ENCRYPTION like every other account write.
+      const { email: storedEmail, email_lookup: emailLookup } = accounts.bindEmails(createFieldEncryptionCodec({ ...process.env })).emailColumns(input.email);
 
       const app = await bootstrapApp({ migrate: false, mode: "command" });
 
@@ -92,13 +98,13 @@ ${
 }        await ${rls ? 'invoke' : 'app.invoke'}({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin" } }, async ports => {
           const provision = async (db: TransactionSession) => {
           // The singleton primary key serializes bootstrap commands across all tenants/processes.
-          await db.execute({text:"INSERT INTO initial_admin_provisioning (id, email) VALUES (1, ${placeholder})",params:[input.email]});
+          await db.execute({text:"INSERT INTO initial_admin_provisioning (id, email) VALUES (1, ${placeholder})",params:[storedEmail]});
 
           if ((await db.execute({text:"SELECT id FROM users WHERE is_admin = TRUE LIMIT 1",params:[]})).length) {
             throw new Error("An admin already exists.");
           }
 
-          if ((await db.execute({text:"SELECT id FROM users WHERE LOWER(email) = ${placeholder}",params:[input.email]})).length) {
+          if ((await db.execute({text:"SELECT id FROM users WHERE email_lookup = ${placeholder}",params:[emailLookup]})).length) {
             throw new Error("The account already exists; provisioning never promotes accounts.");
           }
 ${
@@ -110,12 +116,12 @@ ${
 `
 		: ''
 }
-          await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, input.email, passwordHash, true${tenant ? ', input.tenantId' : plan.decisions.schemaTenants ? ', 1' : ''}]});
+          await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, storedEmail, emailLookup, passwordHash, true${tenant ? ', input.tenantId' : plan.decisions.schemaTenants ? ', 1' : ''}]});
 ${
 	rls
 		? `          const owned = await db.execute({
-            text: "UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1 AND user_id = (SELECT id FROM users WHERE email = $2) RETURNING user_id",
-            params: [input.tenantId, input.email],
+            text: "UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1 AND user_id = (SELECT id FROM users WHERE email_lookup = $2) RETURNING user_id",
+            params: [input.tenantId, emailLookup],
           });
 
           if (owned.length !== 1) {

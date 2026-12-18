@@ -122,12 +122,27 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 			).rejects.toThrow('OIDC discovery document did not include');
 		}
 
+		// A well-formed document must still declare exactly the configured issuer.
+		for (const declared of [undefined, `${issuer}/`, 'https://other.example.test']) {
+			globalThis.fetch = mock(async () =>
+				Response.json({ ...valid, issuer: declared }),
+			) as unknown as typeof fetch;
+			await expect(
+				createOidcClient({ production: true, lookup }).loadDiscovery(issuer),
+			).rejects.toThrow('OIDC discovery issuer does not match the configured issuer.');
+		}
+
 		let requests = 0;
 
 		globalThis.fetch = mock(async () => {
 			requests++;
 
-			return Response.json({ ...valid, token_endpoint: `  ${valid.token_endpoint}  ` });
+			// Each document declares the issuer it was fetched for: the bare one, then the one with a slash.
+			return Response.json({
+				...valid,
+				issuer: requests === 1 ? issuer : `${issuer}/`,
+				token_endpoint: `  ${valid.token_endpoint}  `,
+			});
 		}) as unknown as typeof fetch;
 		const client = createOidcClient({ production: true, lookup });
 

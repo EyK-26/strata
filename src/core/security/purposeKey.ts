@@ -9,7 +9,8 @@ type Purpose =
 	| 'signed-url'
 	| 'oauth-state'
 	| 'saml-state'
-	| 'oidc-pkce';
+	| 'oidc-pkce'
+	| 'oauth-pkce';
 
 /** Derive independent 256-bit keys even where an application shares one master secret. */
 function purposeKey(secret: string, purpose: Purpose): Buffer {
@@ -21,4 +22,5 @@ function browserCookieName(name: string, production: boolean): string {
 	return production && !name.startsWith('__Host-') ? `__Host-${name}` : name;
 }
 
+export type { Purpose };
 export { browserCookieName, purposeKey };

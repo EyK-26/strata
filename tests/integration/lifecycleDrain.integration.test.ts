@@ -223,14 +223,17 @@ void fetch(server.url).catch(()=>{});
 
 test('a second real signal exits nonzero while graceful shutdown is still draining', async () => {
 	const script = `
-import { LifecycleCoordinator, installGracefulShutdownSignals } from ${JSON.stringify(new URL('../../src/core/lifecycle/gracefulShutdown.ts', import.meta.url).href)};
+import { LifecycleCoordinator, REPEATED_SIGNAL_WINDOW_MS, installGracefulShutdownSignals } from ${JSON.stringify(new URL('../../src/core/lifecycle/gracefulShutdown.ts', import.meta.url).href)};
 const lifecycle = new LifecycleCoordinator({ timeoutMs: 30_000 });
+// The test's clock: the second signal is sent after the repeated-signal window.
+let clock = 0;
 lifecycle.register('request', async () => {
+  clock = REPEATED_SIGNAL_WINDOW_MS;
   console.log('draining');
   await new Promise(() => {});
 }, 'drain');
 lifecycle.register('database', () => console.log('infra-closed'), 'close');
-installGracefulShutdownSignals(undefined, lifecycle);
+installGracefulShutdownSignals(undefined, lifecycle, { now: () => clock });
 console.log('ready');
 setInterval(() => {}, 30_000);
 `;

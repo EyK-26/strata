@@ -70,6 +70,7 @@ postgresAdminTest(
 			await f.admin.unsafe('CREATE TABLE provisioned_items(id SERIAL PRIMARY KEY,value TEXT)');
 
 			const runtimeOptions = {
+				production: false,
 				runtimeUrl: runtime.href,
 				migrationUrl: migration.href,
 				password: f.password,
@@ -89,6 +90,7 @@ postgresAdminTest(
 
 			await provisionDatabaseRoles(
 				{
+					production: false,
 					runtimeUrl: runtime.href,
 					migrationUrl: migration.href,
 					password: f.password,
@@ -122,6 +124,7 @@ postgresAdminTest(
 			await expect(
 				provisionDatabaseRoles(
 					{
+						production: false,
 						runtimeUrl: runtime.href,
 						migrationUrl: migration.href,
 					},
@@ -134,6 +137,7 @@ postgresAdminTest(
 							opened = true;
 
 							return openPostgresAdminConnection({
+								production: false,
 								runtimeUrl: runtime.href,
 								migrationUrl: migration.href,
 							});
@@ -148,6 +152,7 @@ postgresAdminTest(
 			await expect(
 				provisionDatabaseRoles(
 					{
+						production: false,
 						runtimeUrl: runtime.href,
 						migrationUrl: migration.href,
 						password: f.password,

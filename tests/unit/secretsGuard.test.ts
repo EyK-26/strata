@@ -1,13 +1,23 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
+import { assertProductionSecrets as assertSecrets } from '@getstrata/bootstrap/secretsGuard';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
+/**
+ * MFA is on unless `FEATURE_MFA=false`, and then needs a keyring. Fixtures that test other
+ * checks describe an application without MFA unless they say otherwise.
+ */
+function assertProductionSecrets(env: Record<string, string | undefined>): void {
+	assertSecrets({ FEATURE_MFA: 'false', ...env });
+}
 
 const TEST_ADMIN_API_TOKEN = 'strata-admin-test-token';
 
 /** Values every production fixture needs so the checks under test are reached. */
 const PRODUCTION_BASELINE = {
+	DATABASE_URL: 'postgres://app@db.internal/app',
+	CSRF_SECRET: 'c'.repeat(32),
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
 	CACHE_DRIVER: 'redis',
@@ -620,6 +630,39 @@ describe('assertProductionSecrets', () => {
 		).resolves.toBeUndefined();
 	});
 
+	test('warns when the live runtime role can create temporary tables', async () => {
+		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		const live = (can_create_temp: boolean) => async () => ({
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+			can_create_temp,
+		});
+
+		const env = {
+			APP_ENV: 'production',
+			TENANCY_DRIVER: 'rls',
+			DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
+		};
+
+		try {
+			await expect(assertRlsLiveDatabaseRole(env, live(false))).resolves.toBeUndefined();
+			expect(warn).not.toHaveBeenCalled();
+			await expect(assertRlsLiveDatabaseRole(env, live(true))).resolves.toBeUndefined();
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toBe(
+				'[database] DATABASE_URL role strata_app can create temporary tables in this database (TEMPORARY, usually through PUBLIC). Run the migrations, which revoke it, or REVOKE TEMPORARY ON DATABASE from PUBLIC and the role.',
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	test('fails closed when the live role query throws', async () => {
 		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
 
@@ -971,6 +1014,24 @@ describe('production feature and token checks', () => {
 		);
 	});
 
+	test('MFA is on unless FEATURE_MFA=false, so an unset flag still requires a keyring', () => {
+		const { FEATURE_MFA: _off, ...unset } = { ...base, FEATURE_MFA: 'false' };
+
+		for (const env of [unset, { ...unset, FEATURE_MFA: '' }, { ...unset, APP_ENV: 'local' }]) {
+			expect(() => assertSecrets(env)).toThrow(
+				'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
+			);
+		}
+
+		expect(() => assertSecrets({ ...unset, FEATURE_MFA: 'false' })).not.toThrow();
+		expect(() =>
+			assertSecrets({
+				...unset,
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring('d'.repeat(64)),
+			}),
+		).not.toThrow();
+	});
+
 	test('blocks unknown upload MIME types', () => {
 		expect(() => assertProductionSecrets({ ...base, UPLOAD_ALLOW_UNKNOWN_MIME: 'true' })).toThrow(
 			/UPLOAD_ALLOW_UNKNOWN_MIME=false/,
@@ -1237,5 +1298,86 @@ describe('production key strength, pepper and mail', () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+});
+
+describe('one production error for every problem', () => {
+	test('a production boot with no settings names every missing variable at once', () => {
+		expect(() => assertSecrets({ APP_ENV: 'production' })).toThrow(
+			[
+				'Production startup blocked by 7 problems; fix them all before restarting:',
+				'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+				'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
+				'  - set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
+				'  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',
+				'  - MAIL_DRIVER is not set. Set MAIL_DRIVER=smtp. The log driver writes mail to stdout: keep MAIL_DRIVER=log with MAIL_ALLOW_LOG_IN_PRODUCTION=true only when the app sends no mail or sends it through an injected Mailer.',
+				'  - set AUTH_DEV_HEADERS=false to disable development auth headers.',
+				'  - set APP_URL to the public origin of this app (for example https://app.example.com). Signed links and redirects are built from it.',
+			].join('\n'),
+		);
+	});
+
+	test('an API-only app is told to set CSRF_SECRET; a browser app is told SESSION_SECRET once', () => {
+		const ready = {
+			APP_ENV: 'production',
+			...PRODUCTION_BASELINE,
+			FEATURE_MFA: 'false',
+			APP_URL: 'https://app.example',
+			AUTH_DEV_HEADERS: 'false',
+		};
+
+		const { CSRF_SECRET: _csrf, ...withoutCsrf } = ready;
+
+		expect(() => assertSecrets({ ...withoutCsrf, FRONTEND_MODE: 'api' })).toThrow(
+			'Production startup blocked: set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',
+		);
+		expect(() => assertSecrets({ ...withoutCsrf, FRONTEND_MODE: 'react' })).toThrow(
+			'Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=react (32+ characters).',
+		);
+		expect(() => assertSecrets({ ...ready, FRONTEND_MODE: 'api' })).not.toThrow();
+		expect(() =>
+			assertSecrets({ ...withoutCsrf, FRONTEND_MODE: 'api', SESSION_SECRET: 's'.repeat(32) }),
+		).not.toThrow();
+	});
+
+	test('a single problem is thrown unchanged, and an invalid keyring is listed with the rest', () => {
+		const ready = {
+			APP_ENV: 'production',
+			...PRODUCTION_BASELINE,
+			FEATURE_MFA: 'false',
+			APP_URL: 'https://app.example',
+			AUTH_DEV_HEADERS: 'false',
+		};
+
+		let single: unknown;
+
+		try {
+			assertSecrets({ ...ready, KMS_ENCRYPTION_KEYRING: '{' });
+		} catch (error) {
+			single = error;
+		}
+
+		let listed: unknown;
+
+		try {
+			assertSecrets({ ...ready, KMS_ENCRYPTION_KEYRING: '{', TENANT_DEV_HEADERS: 'true' });
+		} catch (error) {
+			listed = error;
+		}
+
+		expect(Error.isError(single)).toBe(true);
+		expect(Error.isError(listed)).toBe(true);
+
+		if (!Error.isError(single) || !Error.isError(listed)) {
+			throw new Error('Expected both calls to throw.');
+		}
+
+		expect(listed.message).toBe(
+			[
+				'Production startup blocked by 2 problems; fix them all before restarting:',
+				`  - ${single.message}`,
+				'  - set TENANT_DEV_HEADERS=false.',
+			].join('\n'),
+		);
 	});
 });

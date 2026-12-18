@@ -376,14 +376,23 @@ describe('outbox worker', () => {
 
 		const signals = process.listenerCount('SIGTERM');
 
-		const rejected = await runOutboxWorkerCommand({
-			boot: async () => {
-				throw failure;
-			},
-		}).catch((error) => error);
+		const output = captureConsole();
 
-		expect(occurrences(rejected)).toContain(failure);
-		expect(occurrences(rejected).every((error) => error === failure)).toBe(true);
+		let rejected: unknown;
+
+		try {
+			rejected = await runOutboxWorkerCommand({
+				boot: async () => {
+					throw failure;
+				},
+			}).catch((error) => error);
+		} finally {
+			output.restore();
+		}
+
+		// The boot failure itself, so the CLI prints its message; no shutdown step reports it.
+		expect(rejected).toBe(failure);
+		expect(output.errors).toEqual([]);
 		expect(process.listenerCount('SIGTERM')).toBe(signals);
 	});
 

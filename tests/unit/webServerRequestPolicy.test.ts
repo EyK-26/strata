@@ -50,9 +50,11 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 							maxBodyBytes: 4,
 						}),
 					},
-					'/large': withRouteRequestPolicy(async (request: Request) => read(request), {
-						maxBodyBytes: 64,
-					}),
+					'/large': {
+						POST: withRouteRequestPolicy(async (request: Request) => read(request), {
+							maxBodyBytes: 64,
+						}),
+					},
 				}),
 			},
 		],

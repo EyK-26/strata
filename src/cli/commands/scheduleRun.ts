@@ -1,6 +1,9 @@
 import { createScheduleRunCommand } from '@getstrata/cli/schedule';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
-import { resolveShutdownTimeoutMs } from '@getstrata/core/lifecycle/gracefulShutdown';
+import {
+	resolveShutdownTimeoutMs,
+	resolveSupervisorPid,
+} from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import { createAppSchedule, createScheduleRunOptions } from '../../bootstrap/schedule';
 
@@ -44,6 +47,7 @@ async function scheduleRunCommand(
 			scheduler: createScheduleRunOptions(environment),
 			timeoutMs: resolveShutdownTimeoutMs(environment),
 			ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
+			supervisorPid: resolveSupervisorPid(environment, process.ppid),
 		},
 	)();
 }

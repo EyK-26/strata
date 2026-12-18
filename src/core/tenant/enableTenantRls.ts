@@ -49,6 +49,7 @@ function enableTenantRlsSql(tableName: string): string {
 	return tenantIsolationPolicy(table, `tenant_id = app_current_tenant_id()`);
 }
 
+/** Accounts are found by id or by `email_lookup`, the email column's normalized or keyed form. */
 function enableUsersRlsSql(): string {
 	return tenantIsolationPolicy(
 		'users',
@@ -57,7 +58,7 @@ function enableUsersRlsSql(): string {
     app_bypass_identifier() IS NOT NULL
     AND (
       id::text = app_bypass_identifier()
-      OR email = app_bypass_identifier()
+      OR email_lookup = app_bypass_identifier()
     )
   )`,
 	);
@@ -137,9 +138,13 @@ export {
 	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
+	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_SUPERUSER_PASSWORD,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
+	postgresRoleWarnings,
 	postgresUrlUsername,
+	quoteSqlIdentifier,
+	quoteSqlLiteral,
 } from './postgresAppRole';
 export { enableTenantRlsSql, enableUserOwnedRlsSql, generatedRlsBootstrapSql, RLS_HELPER_SQL };

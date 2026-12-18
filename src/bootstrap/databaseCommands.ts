@@ -185,6 +185,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		{
 			runtimeUrl: options.runtimeUrl,
 			migrationUrl: options.migrationUrl,
+			production: options.production,
 			rls: options.rls,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		},
@@ -205,6 +206,7 @@ export async function withMigrationDatabase<T>(
 	const connection = await openPostgresAdminConnection({
 		runtimeUrl: options.url,
 		migrationUrl: environment.MIGRATION_DATABASE_URL,
+		production: isProductionEnv(environment),
 	});
 
 	try {

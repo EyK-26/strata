@@ -38,6 +38,7 @@ import {
 	MEMBER_ABILITIES,
 	resolveAbilitiesForRole,
 } from '@getstrata/core/auth/abilityCatalog';
+import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
@@ -73,14 +74,14 @@ import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken'
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithLogger } from '@getstrata/core/logging/logger';
-import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
+import type { Queue, QueueController, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { defineProvider } from '@getstrata/core/runtime/application';
+import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
 import {
 	type FrontendMode,
 	isViewsMode,
@@ -93,8 +94,6 @@ import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
 import type { PageRenderer } from '@getstrata/core/view';
 import type { Server } from 'bun';
-
-import { normalizeExecutionEnvelope } from '../core/runtime/executionContext';
 
 import {
 	loadApplicationConfig,
@@ -110,6 +109,7 @@ import {
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_STORAGE,
+	APPLICATION_WEBHOOKS,
 	type ApplicationQueueIdentity,
 	createApplicationProviders,
 	createApplicationServices,
@@ -164,6 +164,11 @@ export interface BootstrappedApp {
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
 	queue: QueueDispatcher;
+	/**
+	 * Job IDs, deadlines and cancellation on the application's own queue keys, the ones
+	 * `queue:work` consumes. Needs QUEUE_DRIVER=redis; with the sync driver both reject.
+	 */
+	queueControl: QueueController;
 	/** Bound replay operation for the configured queue in command boots. */
 	readonly queueReplay?: NonNullable<Queue['replay']>;
 	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
@@ -339,6 +344,12 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		);
 	}
 
+	// Every missing or unsafe production setting at once, before any reader below fails on the
+	// first one it needs.
+	if (production) {
+		assertProductionSecrets(env);
+	}
+
 	// Every deterministic setting is resolved here, before provisioning or migrations, and the
 	// services, routes and HTTP transport are built from these values rather than re-reading.
 	const serviceConfig = resolveApplicationServiceConfig(env, definition.root, {
@@ -360,10 +371,6 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	resolveAuditExportConfig(env);
 
 	const runMigrate = options.migrate === true;
-
-	if (production) {
-		assertProductionSecrets(env);
-	}
 
 	const config = loadApplicationConfig(env);
 
@@ -684,6 +691,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
 
+		let queueControl!: QueueController;
+
 		let readyQueueServices!: QueueServices;
 
 		let readyRegistry!: JobRegistry;
@@ -749,7 +758,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				intendedUrl,
 				flash,
 				features: {
-					emailVerificationRequired: env.FEATURE_EMAIL_VERIFICATION === 'true',
+					emailVerificationRequired: isEmailVerificationRequired(env),
 					viewsEnabled: isViewsMode(frontendMode),
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					etagEnabled: env.FEATURE_ETAG !== 'false',
@@ -766,6 +775,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				publicTenancy: tenantHosts,
 				scim: auth.config.scimTenantForToken
 					? createScimAuthenticator({
+							authEvents,
 							resolveToken: auth.config.scimTenantForToken,
 							resolveTenant: requestTenantResolver
 								? (_database, id) => requestTenantResolver(id)
@@ -798,8 +808,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
 				const dispatcher = scope.resolve(CORE_QUEUE_TOKEN);
 
+				const frameworkQueue = scope.resolve(APPLICATION_QUEUE);
+
+				queueControl = queueController(frameworkQueue);
+
 				if (mode === 'command') {
-					commandQueue = { dispatcher, owner: scope.resolve(APPLICATION_QUEUE) };
+					commandQueue = { dispatcher, owner: frameworkQueue };
 				}
 
 				const coordinator = scope.resolve(outbox.token);
@@ -829,6 +843,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 						events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 						billing: scope.resolve(APPLICATION_BILLING),
+						webhooks: scope.resolve(APPLICATION_WEBHOOKS),
 						storage: scope.resolve(APPLICATION_STORAGE),
 						registry: readyRegistry,
 						appConfig: config,
@@ -1008,6 +1023,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				routes: http.routes,
 				config,
 				queue,
+				queueControl,
 				...(queueReplay ? { queueReplay } : {}),
 				...(queueRetryFailedJob ? { queueRetryFailedJob } : {}),
 				queueServices: readyQueueServices,
@@ -1034,15 +1050,67 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	return Object.freeze({ bootstrapApp, createApp, createAppServer });
 }
 
+/** The framework queue's controls, or a refusal that names the driver they need. */
+function queueController(queue: Queue): QueueController {
+	const enqueue = queue.enqueue?.bind(queue);
+
+	const cancel = queue.cancel?.bind(queue);
+
+	const unsupported = async (): Promise<never> => {
+		throw new Error('Job deadlines and cancellation need QUEUE_DRIVER=redis.');
+	};
+
+	return Object.freeze({ enqueue: enqueue ?? unsupported, cancel: cancel ?? unsupported });
+}
+
 /** The executable entrypoint owns signal wiring; applications declare only their server. */
+/** The message of a boot failure, with the messages an AggregateError collects. */
+function bootFailureMessage(error: unknown): string {
+	const text = (value: unknown) => {
+		try {
+			return Error.isError(value) ? value.message : String(value);
+		} catch {
+			return 'Unprintable boot failure.';
+		}
+	};
+
+	const inner = error instanceof AggregateError ? error.errors : [];
+
+	return [text(error), ...inner.map((entry: unknown) => `  - ${text(entry)}`)].join('\n');
+}
+
+interface ServeApplicationOptions {
+	/**
+	 * For the process entrypoint: when boot fails, print its message, without a stack, and
+	 * exit with status 1 instead of rejecting.
+	 */
+	readonly exitOnFailure?: boolean;
+	/** Where an `exitOnFailure` boot failure goes; defaults to `process.exit`. */
+	readonly exit?: (code: number) => void;
+}
+
 export async function serveApplication(
 	start: () => Promise<BootstrappedApp>,
+	options: ServeApplicationOptions = {},
 ): Promise<BootstrappedApp> {
-	const app = await start();
+	let app: BootstrappedApp;
 
-	if (!app.server) {
-		await app.application.stop({ reason: 'HTTP_STARTUP_FAILED' });
-		throw new Error('HTTP transport did not start.');
+	try {
+		app = await start();
+
+		if (!app.server) {
+			await app.application.stop({ reason: 'HTTP_STARTUP_FAILED' });
+			throw new Error('HTTP transport did not start.');
+		}
+	} catch (error) {
+		if (options.exitOnFailure !== true) {
+			throw error;
+		}
+
+		console.error(bootFailureMessage(error));
+		(options.exit ?? process.exit)(1);
+
+		throw error;
 	}
 
 	const { LifecycleCoordinator, installGracefulShutdownSignals } =
@@ -1071,6 +1139,8 @@ export async function serveApplication(
 
 	return app;
 }
+
+export type { ServeApplicationOptions };
 
 export { CORE_QUEUE_TOKEN as APPLICATION_QUEUE } from '@getstrata/core/contracts/serviceTokens';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';

@@ -5,10 +5,11 @@ Use Bun >=1.4.5 for generated apps. They pin the tested Bun 1.4.5 runtime. Quali
 ## Build and release
 
 1. Commit application source and root/frontend lockfiles. Install from the lockfile and run application checks.
-2. Build frontend assets when selected (`bun run frontend:install` and `bun run frontend:build`), or use the generated Docker build.
-3. Back up data and confirm the release's schema changes are compatible with running HTTP processes and workers.
-4. Run `bun run db:migrate` once as an explicit deployment step with migration credentials.
-5. Start HTTP and required workers with runtime credentials; admit traffic after `/health` succeeds.
+2. Back up data and confirm the release's schema changes are compatible with running HTTP processes and workers.
+3. Run `bun run db:migrate` once as an explicit deployment step with migration credentials.
+4. Start HTTP and required workers with runtime credentials; admit traffic after `/health` succeeds.
+
+Generated React applications render their pages on the server, so there is no separate frontend build step. The generated Dockerfile builds the whole application.
 
 When changing the PostgreSQL major version, use a supported data migration
 procedure such as backup and restore, and verify the new instance before
@@ -56,13 +57,23 @@ default, then the framework default. Explicit settings for disabled features
 also undergo validation. Supply a complete `postgres://` or `postgresql://` URL
 for the database. Validation reports its variable name and keeps credentials private.
 
-Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
+Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`. Check configuration before promotion from inside the app, with the environment the deployment uses:
 
 ```bash
 APP_ENV=production bun strata secrets:check
 ```
 
-The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `TOKEN_HASH_PEPPER`, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
+`secrets:check` validates the framework settings and applies the production secret rules to the environment it runs with (Bun also loads `.env` from the current directory). It does not boot the application, open connections or print values, and it refuses to run unless that environment counts as production. Settings that the application supplies through `defineApp` defaults are not part of the check.
+
+The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `DATABASE_URL`, `TOKEN_HASH_PEPPER` or CSRF key, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. They run before any other production setting is read, and one error lists every problem they find, for example:
+
+```text
+Production startup blocked by 2 problems; fix them all before restarting:
+  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.
+  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.
+```
+
+A single problem is reported on its own, with its own message. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
 
 | Configuration                   | Required use                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -74,12 +85,21 @@ The checks reject generated `change-me` placeholders, the example encryption key
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                       |
 | `JWT_SECRET`                    | JWT authentication; configure a private signing secret for the selected auth stack.                                                       |
 | `OAUTH_STATE_SECRET`            | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                               |
-| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data.                                                                      |
+| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data. MFA is on unless `FEATURE_MFA=false`, so the boot requires it.       |
 | `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                                |
 | `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                 |
-| `METRICS_TOKEN`                 | Production access to `/metrics`.                                                                                                          |
+| `METRICS_TOKEN`                 | Bearer token for `/metrics`. Required in production; once set, every environment requires it.                                             |
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.               |
 | `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 7.0 or newer; boot refuses an older server.                                       |
+
+Two account features are on unless their flag is exactly `false`, in every environment:
+
+| Flag                         | When unset or blank                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `FEATURE_EMAIL_VERIFICATION` | Routes marked `auth: 'verified'` refuse an account whose email address is not verified.                      |
+| `FEATURE_MFA`                | Boot requires `KMS_ENCRYPTION_KEYRING`, which encrypts MFA secrets; set `FEATURE_MFA=false` to turn MFA off. |
+
+A generated app records its choice for both in `src/config/app.ts` `defaults`, which every environment reads, including a container that never sees `.env`. A deployment needs to set them only to override that choice.
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 
@@ -140,7 +160,7 @@ bun run outbox:work
 
 Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require `QUEUE_DRIVER=redis` and `REDIS_URL`. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
 
-Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (default 30 seconds). The acceptance Compose stack sets `STOP_GRACE_PERIOD` to 35 seconds by default for its HTTP and worker services. Increase the grace period when you raise the application budget. The CLI forwards SIGINT/SIGTERM. If the `strata start` or `strata dev` wrapper is killed outright (SIGKILL), its server notices within 250 ms that its parent is gone and shuts down as on SIGTERM, within `SHUTDOWN_TIMEOUT_MS` (see [lifecycle](LIFECYCLE.md)). A wrapper started under a Bun `--no-orphans` ancestor inherits that mode (`BUN_FEATURE_FLAG_NO_ORPHANS`), and Bun then kills the server outright when the wrapper dies, without this graceful stop. Application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes. `bun strata migrate:rollback` runs outside `local`, `development` and `test` (including staging and any unrecognised `APP_ENV`) only with `--force`. A generated app's `src/db/rollback.ts` applies the same rule when run directly (`bun run src/db/rollback.ts --force`) or called as `rollback(environment, { force: true })`, using the environment it is given.
+Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (default 30 seconds). The acceptance Compose stack sets `STOP_GRACE_PERIOD` to 35 seconds by default for its HTTP and worker services. Increase the grace period when you raise the application budget. The CLI forwards SIGINT/SIGTERM. A signal sent to the whole process group (Ctrl-C, systemd's default `KillMode=control-group`, GNU `timeout`) reaches each process more than once within milliseconds; every delivery within one second of the first counts as one request and drains. A second signal a second or more later forces exit code 1. If the `strata start` or `strata dev` wrapper is killed outright (SIGKILL), its server notices within 250 ms that its parent is gone and shuts down as on SIGTERM, within `SHUTDOWN_TIMEOUT_MS`. The same holds one level up: when the `bun run` or `bun strata` runner that started `strata start`, `queue:work`, `outbox:work` or `schedule:run` is killed outright, the command shuts down gracefully (see [lifecycle](LIFECYCLE.md)). A wrapper started under a Bun `--no-orphans` ancestor inherits that mode (`BUN_FEATURE_FLAG_NO_ORPHANS`), and Bun then kills the server outright when the wrapper dies, without this graceful stop. Application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes. `bun strata migrate:rollback` runs outside `local`, `development` and `test` (including staging and any unrecognised `APP_ENV`) only with `--force`. A generated app's `src/db/rollback.ts` applies the same rule when run directly (`bun run src/db/rollback.ts --force`) or called as `rollback(environment, { force: true })`, using the environment it is given.
 
 See [lifecycle](LIFECYCLE.md), [queues](QUEUES.md), and [scheduler ownership](SCHEDULER.md). Production scheduling uses Redis coordination by default; effects still require application idempotency, and leases do not supply database fencing or automatic catch-up.
 

@@ -1,3 +1,5 @@
+import { createShutdownSignalPolicy } from '@getstrata/core/lifecycle/gracefulShutdown';
+
 import {
 	type BunChildSupervisor,
 	createBunChildSupervisor,
@@ -48,8 +50,16 @@ async function runDevServer(
 		}
 	};
 
+	const classifySignal = createShutdownSignalPolicy(host.now);
+
 	const signal = (received: ParentSignal) => {
-		if (firstSignal) {
+		const decision = classifySignal();
+
+		if (decision === 'repeat') {
+			return;
+		}
+
+		if (decision === 'force') {
 			// An active child's supervisor owns forced delivery. There is no child in a gap.
 			if (!child || child.application.state.phase === 'stopped') {
 				exit(1);

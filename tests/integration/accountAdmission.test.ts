@@ -37,6 +37,7 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
@@ -81,14 +82,14 @@ function basic(directory: AuthUserDirectory) {
 
 	return emailLookup
 		? new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec(process.env),
+				mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 				accounts: directory,
 				emailLookup,
 				credentials,
 				persistRecovery,
 			})
 		: new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec(process.env),
+				mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 				accounts: directory,
 				credentials: credentials as AuthCredentialVerifier,
 				persistRecovery,
@@ -242,7 +243,13 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 		mfa_recovery_codes: '[]',
 	};
 
-	expect(completePasswordLogin(record, {}, createMfaSecretCodec(process.env))).toEqual({
+	expect(
+		completePasswordLogin(
+			record,
+			{},
+			createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
+		),
+	).toEqual({
 		ok: false,
 		error: 'account_inactive',
 	});
@@ -268,14 +275,18 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 		completePasswordLogin(
 			{ is_active: false, mfa_enabled: false },
 			{},
-			createMfaSecretCodec(process.env),
+			createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 		),
 	).toEqual({
 		ok: false,
 		error: 'account_inactive',
 	});
 	expect(
-		completePasswordLogin({ mfa_enabled: false }, {}, createMfaSecretCodec(process.env)),
+		completePasswordLogin(
+			{ mfa_enabled: false },
+			{},
+			createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
+		),
 	).toEqual({ ok: true });
 });
 

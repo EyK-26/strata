@@ -3,6 +3,8 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
+	REPEATED_SIGNAL_WINDOW_MS,
+	resolveSupervisorPid,
 	shutdownTimeoutWithMargin,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
@@ -620,7 +622,7 @@ describe('gracefulShutdown', () => {
 		}
 	});
 
-	test('signal ownership is uninstallable and repeated signals exit once with failure status', async () => {
+	test('signal ownership is uninstallable and a deliberate second signal exits once with failure status', async () => {
 		const lifecycle = new LifecycleCoordinator({ timeoutMs: 30000 });
 
 		const exits: number[] = [];
@@ -629,10 +631,14 @@ describe('gracefulShutdown', () => {
 
 		const count = process.listenerCount('SIGUSR2');
 
+		let now = 5_000;
+
 		process.exit = ((code?: number) => {
 			exits.push(code ?? 0);
 		}) as typeof process.exit;
-		const remove = installGracefulShutdownSignals(['SIGUSR2'], lifecycle);
+		const remove = installGracefulShutdownSignals(['SIGUSR2', 'SIGUSR1'], lifecycle, {
+			now: () => now,
+		});
 
 		const gate = Promise.withResolvers<void>();
 
@@ -641,7 +647,17 @@ describe('gracefulShutdown', () => {
 			process.emit('SIGUSR2');
 			expect(lifecycle.isShuttingDown).toBe(true);
 			expect(exits).toEqual([]);
+			// A process-group signal reaches the process directly and again through `bun run`:
+			// every delivery within the window, of either signal, is the same request.
 			process.emit('SIGUSR2');
+			process.emit('SIGUSR1');
+			now = 5_000 + REPEATED_SIGNAL_WINDOW_MS - 1;
+			process.emit('SIGUSR2');
+			expect(exits).toEqual([]);
+			now = 5_000 + REPEATED_SIGNAL_WINDOW_MS;
+			process.emit('SIGUSR2');
+			expect(exits).toEqual([1]);
+			process.emit('SIGUSR1');
 			expect(exits).toEqual([1]);
 			gate.resolve();
 			expect((await lifecycle.shutdown()).successful).toBe(true);
@@ -849,4 +865,63 @@ test('shutdown margin preserves headroom within the native timer range', () => {
 	expect(shutdownTimeoutWithMargin(4567)).toBe(4817);
 	expect(shutdownTimeoutWithMargin(2147483647)).toBe(2147483647);
 	expect(() => shutdownTimeoutWithMargin(0)).toThrow(RangeError);
+});
+
+describe('the supervisor a long-running command watches', () => {
+	test('is STRATA_SUPERVISOR_PID when set, whatever started the command', () => {
+		expect(resolveSupervisorPid({ STRATA_SUPERVISOR_PID: '41' }, 7)).toBe(41);
+		expect(
+			resolveSupervisorPid({ STRATA_SUPERVISOR_PID: '41', npm_command: 'run-script' }, 7),
+		).toBe(41);
+		expect(() => resolveSupervisorPid({ STRATA_SUPERVISOR_PID: 'x' }, 7)).toThrow(
+			'STRATA_SUPERVISOR_PID',
+		);
+	});
+
+	test('is the parent when a package runner started the command', () => {
+		expect(resolveSupervisorPid({ npm_command: 'run-script' }, 7)).toBe(7);
+	});
+
+	test('is none for a shell, init or an orphan', () => {
+		expect(resolveSupervisorPid({}, 7)).toBeUndefined();
+		expect(resolveSupervisorPid({ npm_command: '' }, 7)).toBeUndefined();
+
+		for (const parent of [1, 0, -1, 1.5, Number.NaN]) {
+			expect(resolveSupervisorPid({ npm_command: 'run-script' }, parent)).toBeUndefined();
+		}
+	});
+});
+
+test('a registration can keep its failure out of the log for a shutdown its caller reports', async () => {
+	const errors = spyOn(console, 'error').mockImplementation(() => {});
+
+	try {
+		for (const [reason, logged] of [
+			['FINISHED', 0],
+			['SIGTERM', 1],
+		] as const) {
+			errors.mockClear();
+			const lifecycle = new LifecycleCoordinator({ timeoutMs: 1000 });
+
+			const failure = new Error('boot failed');
+
+			lifecycle.register(
+				'boot',
+				() => {
+					throw failure;
+				},
+				'stop',
+				{ logFailure: (shutdownReason) => shutdownReason !== 'FINISHED' },
+			);
+
+			const result = await lifecycle.shutdown(reason);
+
+			// The failure is in the result in every case; only the log depends on the reason.
+			expect(result.successful).toBe(false);
+			expect(result.errors.map((entry) => entry.error)).toEqual([failure]);
+			expect(errors).toHaveBeenCalledTimes(logged);
+		}
+	} finally {
+		errors.mockRestore();
+	}
 });

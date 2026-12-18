@@ -2,6 +2,9 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 const DEFAULT_QUEUE_VISIBILITY_MS = 60000;
 
+/** How long one dispatch may wait for Redis, matching the cache's command timeout. */
+const DEFAULT_QUEUE_COMMAND_TIMEOUT_MS = 5000;
+
 const MAX_QUEUE_CONCURRENCY = 256;
 
 const QUEUE_DRIVERS = ['sync', 'redis'] as const;
@@ -22,6 +25,12 @@ const queueEnvSchema = defineEnvSchema({
 		maximum: MAX_TIMER_MS,
 		default: String(DEFAULT_QUEUE_VISIBILITY_MS),
 	},
+	QUEUE_COMMAND_TIMEOUT_MS: {
+		integer: true,
+		minimum: 1,
+		maximum: MAX_TIMER_MS,
+		default: String(DEFAULT_QUEUE_COMMAND_TIMEOUT_MS),
+	},
 	/** Opt-in `/metrics` listener of `queue:work`; 0 picks a free port. Unset: no listener. */
 	QUEUE_METRICS_PORT: { integer: true, minimum: 0, maximum: 65535 },
 });
@@ -37,6 +46,8 @@ interface QueueRuntimeConfig {
 	readonly concurrency?: number;
 	readonly visibilityMs: number;
 	readonly queueKeys: readonly [string, string, string];
+	/** Bound on one dispatch's Redis calls; omitted means DEFAULT_QUEUE_COMMAND_TIMEOUT_MS. */
+	readonly commandTimeoutMs?: number;
 }
 
 type QueueRetryPolicy = Readonly<Pick<QueueConfig, 'maxAttempts' | 'backoffMs'>>;
@@ -91,6 +102,12 @@ function readQueueConcurrency(env: QueueEnvironment): number {
 	return resolveEnv({ QUEUE_CONCURRENCY }, env).QUEUE_CONCURRENCY;
 }
 
+function readQueueCommandTimeoutMs(env: QueueEnvironment): number {
+	const { QUEUE_COMMAND_TIMEOUT_MS } = queueEnvSchema;
+
+	return resolveEnv({ QUEUE_COMMAND_TIMEOUT_MS }, env).QUEUE_COMMAND_TIMEOUT_MS;
+}
+
 function readQueueVisibilityMs(env: QueueEnvironment): number {
 	const { QUEUE_VISIBILITY_MS } = queueEnvSchema;
 
@@ -118,12 +135,20 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 
 	const queueKeys: QueueRuntimeConfig['queueKeys'] = Object.freeze([...config.queueKeys]);
 
+	if (config.commandTimeoutMs !== undefined && typeof config.commandTimeoutMs !== 'number') {
+		throw new TypeError('Queue runtime requires a numeric command timeout.');
+	}
+
 	return Object.freeze({
 		concurrency: snapshotQueueConcurrency(
 			config.concurrency === undefined ? 1 : config.concurrency,
 		),
 		queueKeys,
 		visibilityMs: readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(config.visibilityMs) }),
+		commandTimeoutMs: readQueueCommandTimeoutMs({
+			QUEUE_COMMAND_TIMEOUT_MS:
+				config.commandTimeoutMs === undefined ? undefined : String(config.commandTimeoutMs),
+		}),
 	});
 }
 
@@ -134,6 +159,7 @@ function resolveQueueRuntimeConfig(env: QueueEnvironment): QueueRuntimeConfig {
 		concurrency: readQueueConcurrency(env),
 		visibilityMs: readQueueVisibilityMs(env),
 		queueKeys: [`${prefix}:queue:high`, `${prefix}:queue:default`, `${prefix}:queue:low`],
+		commandTimeoutMs: readQueueCommandTimeoutMs(env),
 	});
 }
 
@@ -145,6 +171,7 @@ const DEFAULT_QUEUE_RUNTIME_CONFIG = resolveQueueRuntimeConfig({});
 
 export type { QueueConfig, QueueRetryPolicy, QueueRuntimeConfig };
 export {
+	DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	DEFAULT_QUEUE_RETRY_POLICY,
 	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	DEFAULT_QUEUE_VISIBILITY_MS,
@@ -152,6 +179,7 @@ export {
 	MAX_STREAM_RETRY_DELAY_MS,
 	QUEUE_DRIVERS,
 	queueEnvSchema,
+	readQueueCommandTimeoutMs,
 	readQueueConcurrency,
 	readQueueVisibilityMs,
 	resolveQueueConfig,

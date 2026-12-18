@@ -835,10 +835,11 @@ describe('create-strata generate', () => {
 		expect(env).toContain('MAIL_ALLOW_INSECURE_LOCAL=true');
 		const init = await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8');
 
-		expect(init).toContain('CREATE ROLE strata_app LOGIN');
+		expect(init).toContain('CREATE ROLE "strata_app" LOGIN');
 		expect(init).toContain('NOBYPASSRLS');
 		expect(init).toContain('NOSUPERUSER');
-		expect(init).toContain('GRANT CONNECT ON DATABASE ent_app TO strata_app');
+		expect(init).toContain('GRANT CONNECT ON DATABASE "ent_app" TO "strata_app"');
+		expect(init).toContain('REVOKE TEMPORARY ON DATABASE "ent_app" FROM PUBLIC;');
 		expect(init).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
 		expect(init).toContain('already-existing volume');
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
@@ -884,7 +885,7 @@ describe('create-strata generate', () => {
 		const ensureSql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
 		expect(ensureSql).toContain('already-existing volume');
-		expect(ensureSql).toContain('ALTER ROLE strata_app WITH LOGIN PASSWORD');
+		expect(ensureSql).toContain('ALTER ROLE "strata_app" WITH LOGIN PASSWORD');
 		expect(ensureSql).toContain(
 			'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public',
 		);
@@ -1224,13 +1225,12 @@ describe('create-strata generate', () => {
 		const scim = await generatedScimSource(app);
 
 		expect(scim).toContain(
-			'ports.database.model(User).where({ email, tenant_id: tenantId(ports) }).first()',
+			'ports.database.model(User).where({ ...services.accounts.emailWhere(email), tenant_id: tenantId(ports) }).first()',
 		);
+		expect(scim).toContain('const scope = { tenant_id: tenantId(ports) };');
+		expect(scim).toContain('ports.database.model(User).where(where).count()');
 		expect(scim).toContain(
-			'ports.database.model(User).where({ tenant_id: tenantId(ports) }).count()',
-		);
-		expect(scim).toContain(
-			'ports.database.model(User).where({ tenant_id: tenantId(ports) }).offset(startIndex - 1).limit(count).get()',
+			'ports.database.model(User).where(where).orderBy({ column: "id", direction: "ASC" }).offset(startIndex - 1).limit(count).get()',
 		);
 		expect(scim).toContain(
 			'ports.database.model(User).where({ id, tenant_id: tenantId(ports) }).first()',
@@ -1239,7 +1239,7 @@ describe('create-strata generate', () => {
 		expect(scim).toContain('ports.database.model(User).create({');
 		expect(scim).toContain('tenant_id: tenantId(ports)');
 		expect(scim).toContain(
-			'await user.update({ name, email, ...(active === undefined ? {} : { is_active: active }) })',
+			'...(emailChanged ? { ...services.accounts.emailColumns(email), email_verified_at: null } : {}),',
 		);
 		expect(scim).toContain('user.delete()');
 		expect(scim).not.toContain('FROM users');
@@ -1309,7 +1309,7 @@ describe('create-strata generate', () => {
 		const userModel = await readFile(join(app, 'src/models/User.ts'), 'utf8');
 
 		expect(userModel).toMatch(
-			/static \$hidden = \["password",\s*"mfa_secret",\s*"mfa_recovery_codes",\s*"mfa_last_totp_step"\]/,
+			/static \$hidden = \["password",\s*"email_lookup",\s*"mfa_secret",\s*"mfa_recovery_codes",\s*"mfa_last_totp_step"\]/,
 		);
 		expect(userModel).toContain('static $timestamps = false');
 		expect(userModel).toContain('tenant_id');
@@ -2172,6 +2172,7 @@ export default probeModule;
 				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 					name: 'First',
 					email: 'tenant-first@example.test',
+					email_lookup: 'tenant-first@example.test',
 					password,
 					is_admin: false,
 					tenant_id: 1,
@@ -2182,6 +2183,7 @@ export default probeModule;
 				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 					name: 'Second',
 					email: 'tenant-second@example.test',
+					email_lookup: 'tenant-second@example.test',
 					password,
 					is_admin: false,
 					tenant_id: 2,
@@ -2434,6 +2436,7 @@ export default probeModule;
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 							name: 'Original',
 							email: 'scim-target@example.test',
+							email_lookup: 'scim-target@example.test',
 							password,
 							is_admin: false,
 							tenant_id: 2,
@@ -2444,6 +2447,7 @@ export default probeModule;
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 							name: 'Neighbor',
 							email: 'scim-neighbor@example.test',
+							email_lookup: 'scim-neighbor@example.test',
 							password,
 							is_admin: false,
 							tenant_id: 1,
@@ -2814,6 +2818,7 @@ export default probeModule;
 					database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 						name: 'Neighbor',
 						email: 'verification-neighbor@example.test',
+						email_lookup: 'verification-neighbor@example.test',
 						password,
 						is_admin: false,
 					}),
@@ -2828,6 +2833,7 @@ export default probeModule;
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 							name: 'Verification fixture',
 							email: `verify-${html}@example.test`,
+							email_lookup: `verify-${html}@example.test`,
 							password,
 							is_admin: false,
 						}),
@@ -2989,6 +2995,7 @@ export default probeModule;
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 							name: 'Concurrent verification',
 							email: `concurrent-${html}@example.test`,
+							email_lookup: `concurrent-${html}@example.test`,
 							password,
 							is_admin: false,
 						}),
@@ -3219,6 +3226,7 @@ export default probeModule;
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
 							name: 'Reset fixture',
 							email: `reset-${html}@example.test`,
+							email_lookup: `reset-${html}@example.test`,
 							password: await hashPassword(password),
 							is_admin: false,
 						}),

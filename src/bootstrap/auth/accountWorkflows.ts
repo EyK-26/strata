@@ -111,7 +111,16 @@ export function parseForgotPasswordEmail(payload: unknown) {
 	return String(body.email).toLowerCase();
 }
 
-/** Directory and locking callbacks retain the application's established tenant and cancellation scope. */
+/**
+ * Lock target for a login whose email matches no account: the largest 32-bit id, valid for every
+ * supported key type. Even if a row has this id, the email recheck hands the operation `null`.
+ */
+const MISSING_ACCOUNT_LOCK_ID = 2_147_483_647;
+
+/**
+ * Directory and locking callbacks retain the application's established tenant and cancellation
+ * scope. Every login performs the lookup and one locked read, whether or not the account exists.
+ */
 export async function withLoginAccount<
 	Ports,
 	Record extends { id: number; email?: string | null; password?: string | null },
@@ -139,12 +148,14 @@ export async function withLoginAccount<
 			? undefined
 			: await preparePasswordVerification(password, candidate?.password);
 
-	if (!candidate) {
-		return operation(null, ports, verified);
-	}
-
-	return lock(ports, candidate.id, (record, child) =>
-		operation(record?.email === email.trim().toLowerCase() ? record : null, child, verified),
+	// A missing account takes the same locked read as an existing one (on an id no account
+	// uses), so the response time does not reveal whether the email is registered.
+	return lock(ports, candidate?.id ?? MISSING_ACCOUNT_LOCK_ID, (record, child) =>
+		operation(
+			candidate && record?.email === email.trim().toLowerCase() ? record : null,
+			child,
+			verified,
+		),
 	);
 }
 

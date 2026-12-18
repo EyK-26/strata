@@ -87,10 +87,20 @@ All are positive safe integers. Lease duration is at least 30 ms, fill timeout c
 and generation retention covers fill timeout plus lease. Unknown options reject. The former
 `metadataLimit`, `metadataTtlMs` and constructor entry-capacity argument are removed.
 
-Entries/fills support 32 distinct tags, at most 1024 UTF-8 bytes after qualification. Tenant
-entries keep per-tenant and cross-tenant tags plus a membership tag, allowing 15 application
-tags. Invalidations have no tag-count limit, including global flush expansion. Identities
-support 4096 UTF-8 bytes and 32 query separators. Values must be JSON serializable.
+Entries/fills support 32 distinct tags. Tenant entries keep per-tenant and cross-tenant tags
+plus a membership tag, allowing 15 application tags. Invalidations have no tag-count limit,
+including global flush expansion. Values must be JSON serializable.
+
+The application cache is tenant-scoped by default, inside and outside a tenant. There a key
+may have at most 4064 UTF-8 bytes and a tag at most 992; the remaining 32 bytes of the
+store's 4096-byte key and 1024-byte tag limits hold the scope prefix, so the same key or tag
+is accepted in every scope. Reads, writes, `flushTags` and invalidations check the same
+limits and reject with a `RangeError` before Redis is called. A store created with
+`tenantScoped: false` has the full 4096 and 1024 bytes. Identities also support at most 32
+query separators.
+
+Keys and tags must be well-formed Unicode: a string with a lone UTF-16 surrogate is rejected
+with `Cache keys and tags must be well-formed Unicode (no lone surrogates).` on every driver.
 
 One application namespace shares a Redis hash slot for atomic generation checks. This does not
 qualify Redis Cluster throughput; measure representative payloads, tags and operation rates.

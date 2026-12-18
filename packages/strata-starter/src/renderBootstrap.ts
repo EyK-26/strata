@@ -17,6 +17,10 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,
 		MAIL_DRIVER: layers.mail,
+		// The framework enforces both unless they are "false". A container never sees .env, so
+		// the application's choice lives here, where every environment reads it.
+		FEATURE_EMAIL_VERIFICATION: String(decisions.emailVerification),
+		FEATURE_MFA: String(decisions.mfa),
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
@@ -63,7 +67,8 @@ function renderServerTs(): string {
 	return `import { serveApplication } from "@getstrata/bootstrap/application";
 import { createAppServer } from "./createApp.ts";
 
-await serveApplication(() => createAppServer({ migrate: false }));
+// A boot failure prints its message and exits with status 1.
+await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailure: true });
 `;
 }
 

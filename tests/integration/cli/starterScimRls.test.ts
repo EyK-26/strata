@@ -241,6 +241,7 @@ postgresAdminTest(
 						target: await selectedUsers(database).create({
 							name: 'Original',
 							email: 'scim-target@example.test',
+							email_lookup: 'scim-target@example.test',
 							password,
 							is_admin: false,
 							tenant_id: 2,
@@ -248,6 +249,7 @@ postgresAdminTest(
 						neighbor: await selectedUsers(database).create({
 							name: 'Neighbor',
 							email: 'scim-neighbor@example.test',
+							email_lookup: 'scim-neighbor@example.test',
 							password,
 							is_admin: false,
 							tenant_id: 1,

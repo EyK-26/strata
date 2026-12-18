@@ -109,6 +109,8 @@ try {
 
 	let jwksRequests = 0;
 
+	let discoveryRequests = 0;
+
 	let origin = '';
 
 	let issuer = '';
@@ -121,6 +123,8 @@ try {
 				const url = new URL(request.url);
 
 				if (url.pathname === '/.well-known/openid-configuration') {
+					discoveryRequests++;
+
 					return Response.json({
 						issuer,
 						authorization_endpoint: `${issuer}/authorize`,
@@ -512,6 +516,15 @@ try {
 	assert.ok(typeof demoId === 'number' && Number.isSafeInteger(demoId) && demoId > 0);
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
+	const { createFieldEncryptionCodec } = (await import(
+		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
+	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+
+	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
+
+	// The configured keyring encrypts account emails, so users are found by their email lookup.
+	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+
 	type UserFields = {
 		id: number;
 		email: string;
@@ -524,12 +537,17 @@ try {
 		const users = selected.model<UserFields, 'id', Model<UserFields, 'id'>>(User);
 
 		assert.equal(
-			await users.where({ email: 'new.q01@example.test', tenant_id: tenant.id }).count(),
+			await users
+				.where({ ...accountEmails.emailWhere('new.q01@example.test'), tenant_id: tenant.id })
+				.count(),
 			1,
 		);
-		const jit = await users.where({ email: 'new.q01@example.test', tenant_id: tenant.id }).first();
+		const jit = await users
+			.where({ ...accountEmails.emailWhere('new.q01@example.test'), tenant_id: tenant.id })
+			.first();
 
 		assert.ok(jit);
+		assert.match(String(jit.get('email')), /^enc:v2:/, 'JIT provisioning encrypts the email.');
 		assert.equal(jit.get('id'), newId);
 		assert.equal(jit.get('tenant_id'), tenant.id);
 		const user = await users.where({ id: demoId, tenant_id: tenant.id }).first();
@@ -619,6 +637,11 @@ try {
 	assert.equal(new URL(capturedFlag.headers.get('location') ?? '').pathname, '/authorize');
 	await capturedFlag.text();
 	assert.equal(tokenRequests, before, 'Captured-flag observation must not exchange a token.');
+	assert.equal(
+		discoveryRequests,
+		1,
+		'One application owns one OIDC provider, so every flow reuses its cached discovery.',
+	);
 	await reboot({ FEATURE_REGISTRATION: 'false', FEATURE_OAUTH: 'true' });
 	email = 'not-provisioned@example.test';
 	const unprovisioned = await handshake();
@@ -631,7 +654,12 @@ try {
 		const users = selected.model<UserFields, 'id', Model<UserFields, 'id'>>(User);
 
 		assert.equal(
-			await users.where({ email: 'not-provisioned@example.test', tenant_id: tenant.id }).count(),
+			await users
+				.where({
+					...accountEmails.emailWhere('not-provisioned@example.test'),
+					tenant_id: tenant.id,
+				})
+				.count(),
 			0,
 		);
 	});

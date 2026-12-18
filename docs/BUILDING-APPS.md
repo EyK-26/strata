@@ -151,7 +151,8 @@ bun strata make:migration create_tasks
 Generators never overwrite existing files or register routes/models automatically.
 They do not apply migrations. `make:module Task` is an optional grouped scaffold;
 run `bun strata help` for the command list and `bun strata <command> --help`
-for the usage that command supports.
+for the usage that command supports. Add `--verbose` to any command to print the
+full error, with its causes and stack, when it fails.
 
 For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
 an API module and a migration for a new `module_task` table. The singular `module_`

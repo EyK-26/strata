@@ -156,7 +156,7 @@ test('provisioning rejects malformed and missing database names before native co
 	for (const runtimeUrl of [
 		'not a URL',
 		'postgresql://root@localhost/',
-		'postgresql://root@localhost/unsafe-name',
+		`postgresql://root@localhost/${'n'.repeat(64)}`,
 	]) {
 		await expect(
 			ensureDatabase({ driver: 'pgsql', runtimeUrl, production: false, provision: true }),
@@ -166,13 +166,13 @@ test('provisioning rejects malformed and missing database names before native co
 	await expect(
 		ensureDatabase({
 			driver: 'pgsql',
-			runtimeUrl: 'postgresql://app@localhost/unsafe-name',
+			runtimeUrl: `postgresql://app@localhost/${'n'.repeat(64)}`,
 			migrationUrl: 'postgresql://admin@localhost/unused',
 			password: 'explicit-production-secret',
 			production: true,
 			provision: true,
 		}),
-	).rejects.toThrow('unsafe');
+	).rejects.toThrow('PostgreSQL limits identifiers to 63 bytes');
 });
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(

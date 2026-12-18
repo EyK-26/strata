@@ -13,6 +13,8 @@ interface OidcProviderOptions {
 	redirectUri: string;
 	scopes?: readonly string[];
 	networkPolicy?: OidcNetworkPolicy;
+	/** Allowed clock skew on ID token exp, nbf and iat; defaults to 60 seconds. */
+	clockToleranceSeconds?: number;
 }
 
 interface OidcHandshake {
@@ -63,7 +65,20 @@ class OidcProvider implements OAuthProvider {
 
 	private readonly options: OidcProviderOptions;
 	private readonly client: OidcClient;
+	/**
+	 * Owns the discovery and JWKS caches (one hour), so build one provider per application and
+	 * reuse it across requests.
+	 */
 	constructor(options: OidcProviderOptions) {
+		const { clockToleranceSeconds } = options;
+
+		if (
+			clockToleranceSeconds !== undefined &&
+			(!Number.isFinite(clockToleranceSeconds) || clockToleranceSeconds < 0)
+		) {
+			throw new TypeError('OIDC clock tolerance must be a non-negative number of seconds.');
+		}
+
 		this.options = Object.freeze({
 			...options,
 			scopes: options.scopes && Object.freeze([...options.scopes]),
@@ -167,6 +182,7 @@ class OidcProvider implements OAuthProvider {
 			nonce: handshake.nonce,
 			jwksUri: discovery.jwks_uri,
 			accessToken: tokenBody.access_token,
+			clockToleranceSeconds: this.options.clockToleranceSeconds,
 		});
 
 		if (typeof payload.email !== 'string' || !payload.email.trim()) {

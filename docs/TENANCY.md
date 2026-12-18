@@ -39,9 +39,10 @@ role evidence.
 
 The migration command grants runtime data access to tables with forced RLS,
 plus a small set of platform tables used by health checks, SAML replay
-protection and outbound webhook dispatch. It keeps `failed_job`, `tenant`,
-`initial_admin_provisioning` and `stripe_webhook_event` behind the operations
-or migration connection. Audit and outbox writes remain part of the selected
+protection, outbound webhook dispatch and Stripe event idempotency (`INSERT`
+only on `stripe_webhook_event`, so the runtime can record an event id but never
+read the table). It keeps `failed_job`, `tenant` and
+`initial_admin_provisioning` behind the operations or migration connection. Audit and outbox writes remain part of the selected
 tenant transaction. Worker coordination, queue failure recovery and audit
 export use the operations connection. Add a policy before a migration
 introduces a new tenant-owned table. A table with row security enabled or a
@@ -53,10 +54,41 @@ grants your own migrations write, such as `GRANT SELECT` on a shared lookup
 table. See the object grants in the provisioning guide for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
+The grant step then fails the migration when the runtime role can read or
+write a relation with a `tenant_id` column that RLS does not isolate: a table
+without forced row-level security, a view without `security_invoker`, or a
+materialized view in the `public` schema, through a direct, column-level or
+PUBLIC grant. Revoke the grant, force RLS or recreate the view
+`WITH (security_invoker = true)`. For a deliberately shared relation, list its
+name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment.
+
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
 public operations invocation. A tenant-scoped job uses the ordinary connection
 even if a system process scheduled it.
+
+### What row-level security does not cover
+
+Policies filter what a query reads and writes. PostgreSQL does not apply them to:
+
+- **Foreign keys.** A single-column key such as `comments.task_id REFERENCES tasks(id)` is
+  checked against every tenant's rows. One tenant can then point a row at another
+  tenant's task, learn from the error whether an id exists, have its rows deleted by
+  the other tenant's `ON DELETE CASCADE`, or block that tenant's deletes. Use a
+  tenant-scoped key, `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`:
+  in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
+  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model --rls` and
+  `make:module --rls` have it. Pivot tables need the same key on both sides.
+- **Views** run with their owner's rights unless they are created
+  `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
+  every tenant's rows.
+- **`SECURITY DEFINER` functions** run as their owner. PostgreSQL grants `EXECUTE` on
+  new functions to PUBLIC, so the runtime role can call one. Keep such functions away
+  from tenant tables, or revoke `EXECUTE` from PUBLIC and grant it deliberately.
+
+The migration grant step refuses a `tenant_id` view without `security_invoker` or a
+materialized view that the runtime role can read (see above). It cannot inspect
+foreign keys or function bodies.
 
 ## Generated applications
 
@@ -137,7 +169,7 @@ token and membership through the write. Use an ordinary job context so the helpe
 
 Unauthenticated requests such as login, registration and CSRF use the approved host mapping. The default tenant is `1`.
 
-Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. See the trusted public tenancy contract below.
+Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. A selecting `x-tenant-id` header must be a canonical positive integer (`7`, not `07`, `7abc`, `0`, `-1` or `1e1`); any other value answers 400 instead of falling back to the default tenant. The same rule applies to the header an authenticated request sends, which must also name the account's own tenant (403 otherwise). See the trusted public tenancy contract below.
 
 ## Background jobs
 
@@ -164,7 +196,7 @@ class RebuildReport extends Job<{ reportId: number }> {
 - A scoped job dispatched without a tenant fails and is recorded as a failed job. A bare `SyncQueue` has no database or tenant and refuses to dispatch scoped jobs.
 - Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
 
-Webhook dispatch jobs require `tenantId` and scope lookup and delivery to that tenant. Blocked outbound URLs (`assertSafeOutboundUrl`) are recorded and do not fail the originating model write.
+The generated `webhook.dispatch` job reads its subscription and records the delivery through `context.withTenantDatabase` when a tenant dispatched it, and through the job's owned `context.database` otherwise. A blocked outbound URL is recorded as a failed delivery and retried within the queue's bound; it never fails the write that dispatched it, because dispatch happens after commit.
 
 Owned session transactions defer after-commit repository/model effects until durability. A throw drops those events. Re-entering a same-tenant scope on an active connection uses a SQL savepoint and restores the outer tenant, bypass, and bypass-identifier settings. Switching tenants inside an active transaction is rejected. Await sibling scopes sequentially. An exception converted to an HTTP error response by framework error handling rolls the open transaction or savepoint back; a normal 4xx return does not. See [DATABASE.md](./DATABASE.md) and [INTEGRATIONS.md](./INTEGRATIONS.md#outbound-webhooks).
 
@@ -209,6 +241,26 @@ establishes the tenant database scope and the tenant context together, so cache 
 writes inside it use that tenant's partition. Without it, they use the application-wide
 cache.
 
+A command or job whose envelope has a system actor and no tenant
+(`{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } }`, or
+`kind: 'job'` in a scheduled task) may enter any tenant, one after another:
+
+```typescript
+await app.invoke(
+	{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } },
+	async ({ database, policy }) => {
+		for (const tenant of tenants) {
+			await runWithTenantDatabase(database, policy, tenant, (tx) => buildReport(tx));
+		}
+	},
+);
+```
+
+Each scope is its own transaction. Entering a different tenant inside another tenant's
+transaction is refused. An envelope that names a tenant, a request, and an execution
+without a system actor can enter only the envelope's tenant (`Established tenant identity
+mismatch.`).
+
 To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
 or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
 every key and tag your application uses is already tenant-qualified or genuinely
@@ -245,7 +297,7 @@ The memory throttle store uses a fixed window for each scope and window length. 
 
 A full store rejects new identities with the framework's 503/Retry-After response, except for the kernel's API limit: there, later identities share one overflow bucket per limit, sized for `overflowIdentities` identities (default 100), and past 1,024 distinct limits per window it answers 503. Login, registration and SCIM never overflow, so a flood of identities cannot raise the attempts allowed against one account. Existing identities keep their counters, including lockouts: eviction of live buckets would allow identity flooding to reset those limits. Bounds apply per scope (API, login, registration, or a custom `keyPrefix`) and window length within a store, at most 64 such pairs per store; a middleware with its own store has its own bounds. Expose `stats()` for retained bucket count, last bounded pruning batch and disposal state; call `dispose()` to clear owned state and reject subsequent use. These stores remain local to one process and do not provide cross-replica rate limits.
 
-Local and Redis throttles group attempts by application namespace, tenant, method, registered route and trusted identity. Unknown paths share `__unmatched__`. Login attempts also use normalized email. SCIM uses a hash of the presented bearer token, falling back to the client address when the token is absent.
+Local and Redis throttles group attempts by application namespace, tenant, method, registered route and trusted identity. Unknown paths share `__unmatched__`. Login attempts also use normalized email. SCIM counts a bearer token that resolves to a tenant under that tenant and a hash of the token. A missing token, or one that resolves to no tenant, is counted under the client address, so guessed tokens share one bucket per address instead of creating a bucket per guess.
 
 ### One throttle store per application
 
@@ -259,7 +311,7 @@ Distributed throttles do not fall back to memory during a Redis outage.
 
 ### Distributed throttle ownership
 
-Redis throttles use one atomic increment and expiry operation. The SCIM limiter looks up a valid token’s tenant before authentication enters its RLS scope. Unrecognized credentials use the surrounding or anonymous scope. SCIM has a separate quota and returns JSON with status 429 at the limit. Malformed counters, connection failures and command timeouts return 503 with `Retry-After`.
+Redis throttles use one atomic increment and expiry operation. The SCIM limiter looks up a valid token’s tenant before authentication enters its RLS scope. Unrecognized credentials are counted per client address outside any tenant. SCIM has a separate quota and returns JSON with status 429 at the limit. Malformed counters, connection failures and command timeouts return 503 with `Retry-After`.
 
 For standalone SCIM middleware, `createScimThrottleMiddleware()` accepts `commandTimeoutMs`, `redisClient` and `keyPrefix`. You can also supply an existing `store`. Disposing the middleware leaves an injected store or client open for its owner to close. When the application shuts down, it drains admitted HTTP requests before closing its resources.
 

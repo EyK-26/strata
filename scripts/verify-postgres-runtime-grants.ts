@@ -378,7 +378,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		await readFile(join(fixture.app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8'),
 	);
 	const originalName = emitted.match(
-		/GRANT CONNECT ON DATABASE ([A-Za-z_][A-Za-z0-9_]*) TO strata_app;/,
+		/GRANT CONNECT ON DATABASE "([A-Za-z_][A-Za-z0-9_]*)" TO "strata_app";/,
 	)?.[1];
 
 	assert.ok(originalName);
@@ -397,10 +397,6 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		.replaceAll(`strata_${originalName}_operations`, operations.username)
 		.replaceAll(`ON DATABASE "${originalName}"`, `ON DATABASE "${actualName}"`)
 		.replaceAll('dev-strata-operations-change-me', operations.password)
-		.replace(
-			`GRANT CONNECT ON DATABASE ${originalName} TO strata_app;`,
-			`GRANT CONNECT ON DATABASE ${actualName} TO strata_app;`,
-		)
 		.replaceAll("PASSWORD 'dev-strata-app-change-me'", `PASSWORD '${ownedPassword}'`);
 
 	await admin.unsafe(legacy);

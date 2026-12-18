@@ -1,16 +1,13 @@
 import { printHelp } from '@getstrata/cli';
 import { scaffoldCommands } from '@getstrata/cli/scaffold';
 
-import { commands } from '../register.ts';
+import { commands, contracts } from '../register.ts';
 
 function helpCommand(): void {
-	printHelp([
-		'dev',
-		'start',
-		'run <file>',
-		...Object.keys(scaffoldCommands),
-		...Object.keys(commands),
-	]);
+	printHelp(
+		['dev', 'start', 'run <file>', ...Object.keys(scaffoldCommands), ...Object.keys(commands)],
+		contracts,
+	);
 }
 
 export { helpCommand };

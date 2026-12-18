@@ -122,3 +122,83 @@ test('native PostgreSQL HTTP responses and logs use only safe messages', async (
 		logs.mockRestore();
 	}
 });
+
+test('a database 500 logs the original failure with its code and SQLSTATE', async () => {
+	const logs = spyOn(console, 'error').mockImplementation(() => {});
+
+	const failure = Object.assign(new Error('private SQL and credentials'), {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: 'XX000',
+		detail: 'private row',
+		constraint: 'tasks_owner_fk',
+		table: 'tasks',
+	});
+
+	try {
+		for (const errorDetails of [false, true]) {
+			for (const error of [failure, mapDatabaseError(failure)]) {
+				logs.mockClear();
+				const response = await runWithLogger(new Logger('boundary', { errorDetails }), () =>
+					webErrorResponse(
+						error,
+						new Request('https://example.test/', { headers: { accept: 'text/html' } }),
+						{ enabled: true, production: true },
+					),
+				);
+
+				expect(response?.status).toBe(500);
+				expect(await response?.text()).not.toContain('private');
+				expect(logs).toHaveBeenCalledTimes(1);
+				const entry = JSON.parse(String(logs.mock.calls[0]?.[0]));
+
+				const native = error === failure ? entry.error : entry.error.cause;
+
+				if (error !== failure) {
+					expect(entry.error).toMatchObject({
+						name: 'PersistenceError',
+						code: 'DATABASE_OPERATION_FAILED',
+					});
+				}
+
+				expect(native).toMatchObject({ code: 'ERR_POSTGRES_SERVER_ERROR', sqlState: 'XX000' });
+				// Row values never reach the log; messages, stacks and schema names only with details.
+				expect(JSON.stringify(entry)).not.toContain('private row');
+
+				if (errorDetails) {
+					expect(native).toMatchObject({
+						message: 'private SQL and credentials',
+						constraint: 'tasks_owner_fk',
+						table: 'tasks',
+						stack: expect.stringContaining('private SQL'),
+					});
+				} else {
+					expect(native.message).toBe('[redacted]');
+					expect(JSON.stringify(entry)).not.toContain('private');
+					expect(JSON.stringify(entry)).not.toContain('tasks_owner_fk');
+				}
+			}
+		}
+	} finally {
+		logs.mockRestore();
+	}
+});
+
+test('only a PostgreSQL driver error with a well-formed SQLSTATE logs one', () => {
+	const logs = spyOn(console, 'error').mockImplementation(() => {});
+
+	try {
+		const logger = new Logger('boundary');
+
+		for (const error of [
+			Object.assign(new Error('file'), { code: 'ENOENT', errno: 'ABCDE' }),
+			Object.assign(new Error('driver'), { code: 'ERR_POSTGRES_SERVER_ERROR', errno: 23505 }),
+			Object.assign(new Error('driver'), { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '2350' }),
+		]) {
+			logs.mockClear();
+			logger.error('failure', { error });
+			expect(JSON.parse(String(logs.mock.calls[0]?.[0])).error.sqlState).toBeUndefined();
+		}
+	} finally {
+		logs.mockRestore();
+	}
+});

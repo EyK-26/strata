@@ -27,15 +27,29 @@ try {
 	const server = app.server;
 	assert.ok(server);
 	let checks = 0;
-	async function probe(path: string, expected: number, supplied?: string) {
+	async function probe(
+		path: string,
+		expected: number,
+		supplied?: string,
+		{ method = 'GET', accept, type }: { method?: string; accept?: string; type?: string } = {},
+	) {
 		const before = completions.length;
 		const response = await fetch(new URL(path, server.url), {
-			headers: supplied ? { 'x-request-id': supplied } : {},
+			method,
+			headers: {
+				...(supplied ? { 'x-request-id': supplied } : {}),
+				...(accept ? { accept } : {}),
+			},
 			redirect: 'manual',
 			signal: AbortSignal.timeout(10000),
 		});
 		const body = await response.text();
-		assert.equal(response.status, expected, body);
+		assert.equal(response.status, expected, `${method} ${path}: ${body}`);
+		if (type)
+			assert.ok(
+				response.headers.get('content-type')?.startsWith(type),
+				`${method} ${path} (${accept ?? 'no Accept'}) answered ${response.headers.get('content-type')}`,
+			);
 		for (const header of [
 			'content-security-policy',
 			'x-frame-options',
@@ -64,12 +78,26 @@ try {
 		assert.match(await probe('/login', 200), /<form[^>]+action="\/login"/);
 		assert.ok((await probe('/assets/site.css', 200)).length > 0);
 		await probe('/assets/not-a-route.css', 404);
+		// Unknown pages negotiate: browsers get the HTML page, JSON clients JSON.
+		await probe('/orders/not-a-route', 404, undefined, { accept: 'text/html', type: 'text/html' });
+		await probe('/orders/not-a-route', 404, undefined, {
+			accept: 'application/json',
+			type: 'application/json',
+		});
+		// The bare home route serves GET and HEAD only; TRACE and writes never reach it.
+		await probe('/', 200, undefined, { method: 'HEAD' });
+		for (const method of ['TRACE', 'POST', 'PROPFIND'])
+			await probe('/', 405, undefined, { method });
 	} else {
-		await probe('/', 404);
-		await probe('/login', 404);
+		// An API-only application answers unknown paths in JSON, whatever the client accepts.
+		for (const path of ['/', '/login', '/orders/not-a-route'])
+			await probe(path, 404, undefined, { accept: 'text/html', type: 'application/json' });
 	}
 	await probe('/orders/not-a-route', 404);
-	await probe('/api/v1/not-a-route', 404);
+	await probe('/api/v1/not-a-route', 404, undefined, {
+		accept: 'text/html',
+		type: 'application/json',
+	});
 	const start = completions.length;
 	const concurrent = await Promise.all(
 		Array.from({ length: 4 }, (_, i) => fetch(new URL(`/api/v1/auth/me?case=${i}`, server.url))),

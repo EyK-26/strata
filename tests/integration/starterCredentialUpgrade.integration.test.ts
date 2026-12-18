@@ -17,6 +17,8 @@ import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioning
 
 const UPGRADE = '0012_upgrade_credential_integrity';
 
+const LOOKUP = '0013_user_email_lookup';
+
 /** Migrations rendered by the starter before 7.0 (`3bb169af`), with every optional schema. */
 async function previousRelease(tenancy: 'rls' | 'none'): Promise<Migration[]> {
 	const directory = join(import.meta.dir, '../fixtures/starter-3bb169af', tenancy);
@@ -176,7 +178,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 					"INSERT INTO sessions (id, user_id) VALUES ('missing', 9999)",
 					"INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash) VALUES ('reset', 9999, 'missing')",
 					`INSERT INTO api_tokens (${tokenTenant} user_id, name, token_hash) VALUES (${tenancy === 'rls' ? '1,' : ''} 9999, 'cli', 'missing')`,
-					"INSERT INTO users (name, email, password, tenant_id) VALUES ('Nobody', 'nobody@example.test', 'fixture', 999)",
+					"INSERT INTO users (name, email, email_lookup, password, tenant_id) VALUES ('Nobody', 'nobody@example.test', 'nobody@example.test', 'fixture', 999)",
 				]) {
 					expect({ query, state: await sqlState(upgraded.unsafe(query)) }).toEqual({
 						query,
@@ -187,10 +189,17 @@ for (const tenancy of ['rls', 'none'] as const) {
 				expect(
 					await sqlState(
 						upgraded.unsafe(
-							"INSERT INTO users (name, email, password) VALUES ('Nobody', 'nobody@example.test', 'fixture')",
+							"INSERT INTO users (name, email, email_lookup, password) VALUES ('Nobody', 'nobody@example.test', 'nobody@example.test', 'fixture')",
 						),
 					),
 				).toBe('23502');
+				// Every earlier account is found by its normalized address and keeps its creation time.
+				expect(
+					await upgraded.unsafe(
+						`SELECT count(*)::int AS count FROM users
+							WHERE email_lookup = email AND updated_at = created_at`,
+					),
+				).toEqual([{ count: 4000 }]);
 				await upgraded.unsafe('DELETE FROM users WHERE id = 1');
 				for (const table of ['sessions', 'auth_one_time_tokens', 'api_tokens']) {
 					expect(
@@ -259,7 +268,9 @@ postgresAdminTest(
 					throw new Error('The upgrade must fail.');
 				}
 
-				expect(failure.message).toBe(`Migration ${UPGRADE} failed during up.`);
+				expect(failure.message).toBe(
+					`Migration ${UPGRADE} failed during up. PostgreSQL P0001: ${UPGRADE}: 1 users have a tenant_id without a tenant row. Create those tenants or move the users to an existing tenant, then migrate again.`,
+				);
 				expect(String(failure.cause)).toContain(
 					`${UPGRADE}: 1 users have a tenant_id without a tenant row. Create those tenants or move the users to an existing tenant, then migrate again.`,
 				);
@@ -283,6 +294,73 @@ postgresAdminTest(
 			expect(after.security).toEqual(before.security);
 			expect(after.policies).toEqual(before.policies);
 			expect(after.triggers).toEqual(before.triggers);
+		});
+	},
+	120_000,
+);
+
+postgresAdminTest(
+	'the email lookup upgrade stops on rows that cannot get a distinct lookup and changes nothing',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '').username;
+
+			const cases = [
+				{
+					// Addresses stored before the starter normalized them.
+					rows: "('Upper', 'Shared@Example.test'), ('Lower', 'shared@example.test')",
+					reason:
+						'1 email addresses belong to more than one user once case and surrounding spaces are ignored.',
+				},
+				{
+					// Ciphertext the upgrade cannot turn into a lookup value.
+					rows: "('Sealed', 'enc:v2:old:ciphertext')",
+					reason: '1 users store an encrypted email without a lookup value.',
+				},
+			];
+
+			for (const [index, { rows, reason }] of cases.entries()) {
+				const database = f.databases[index] ?? '';
+
+				const admin = f.connection(administrator, database);
+
+				const owner = f.connection(f.ownerRole, database);
+
+				await migrate(owner, await previousRelease('none'));
+				await admin.unsafe(`INSERT INTO users (name, email, password)
+					SELECT name, email, 'fixture' FROM (VALUES ${rows}) AS fixture (name, email)`);
+				const before = await schemaSnapshot(admin);
+
+				await withGeneratedStarterMigrations('none', async (current) => {
+					const failure = await migrate(owner, current).then(
+						() => null,
+						(error: unknown) => error,
+					);
+
+					if (!(failure instanceof Error)) {
+						throw new Error('The upgrade must fail.');
+					}
+
+					// The message names the PostgreSQL reason, as the tenant upgrade above does.
+					expect(failure.message).toStartWith(
+						`Migration ${LOOKUP} failed during up. PostgreSQL P0001: ${LOOKUP}: ${reason}`,
+					);
+					expect(String(failure.cause)).toContain(`${LOOKUP}: ${reason}`);
+				});
+				const added = (snapshot: Record<string, string[]>) =>
+					(snapshot.columns ?? []).filter((fact) =>
+						/^users\.(email_lookup|updated_at) /.test(fact),
+					);
+
+				// The credential upgrade before it applies; the lookup upgrade rolls back entirely.
+				expect(added(before)).toEqual([]);
+				expect(added(await schemaSnapshot(admin))).toEqual([]);
+				const recorded = await admin.unsafe<{ name: string }[]>(
+					`SELECT name FROM framework_migrations WHERE name = '${LOOKUP}'`,
+				);
+
+				expect([...recorded]).toEqual([]);
+			}
 		});
 	},
 	120_000,

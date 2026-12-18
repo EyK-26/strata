@@ -25,7 +25,7 @@ function authOptions(overrides: Partial<MetadataAuthOptions> = {}): MetadataAuth
 		production: true,
 		allowDevHeaders: false,
 		jwtSecret: secret,
-		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }),
+		mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test', FEATURE_MFA: 'false' }),
 		readSession: () => null,
 		abilities: { admin: ['*'], member: ['profile:read'] },
 		roleAbilities: (role) => (role === 'admin' ? ['*'] : ['profile:read']),
@@ -215,6 +215,9 @@ describe('authentication boundary regressions', () => {
 			CACHE_DRIVER: 'redis',
 			QUEUE_DRIVER: 'redis',
 			FEATURE_SCIM: 'true',
+			FEATURE_MFA: 'false',
+			DATABASE_URL: 'postgres://app@db.internal/app',
+			CSRF_SECRET: 'c'.repeat(32),
 			SCIM_TENANT_TOKENS: '7:private-tenant-token-for-directory-sync,8:strata-scim-test-token',
 		};
 

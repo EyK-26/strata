@@ -1,3 +1,4 @@
+import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { resolveEnv, validateEnv } from '@getstrata/core/config/envSchema';
 import {
 	CORE_HTTP_METRICS_TOKEN,
@@ -9,12 +10,12 @@ import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMi
 import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { type QueueConfig, resolveQueueConfig } from '@getstrata/core/queue/queueConfig';
 import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
-import { type QueueConfig, resolveQueueConfig } from '../../config/queue';
 import { loadApplicationConfig } from '../application/config';
 import { createApplicationLogging } from '../application/logging';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
@@ -138,7 +139,7 @@ function resolveCoreProviderConfig(
 		...applicationConfigValues({ source, app, cache, queue }),
 		'http.responsePolicy': resolveHttpResponsePolicy({ ...source, APP_URL: app.appUrl }),
 		'http.features': Object.freeze({
-			emailVerificationRequired: source.FEATURE_EMAIL_VERIFICATION === 'true',
+			emailVerificationRequired: isEmailVerificationRequired(source),
 			viewsEnabled: source.FRONTEND_MODE === 'react',
 			publicReadsEnabled: source.FEATURE_PUBLIC_READS === 'true',
 			etagEnabled: source.FEATURE_ETAG !== 'false',

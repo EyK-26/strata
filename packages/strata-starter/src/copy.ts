@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -83,6 +84,47 @@ function writeText(target: string, contents: string): void {
 	writeFileSync(target, contents.endsWith('\n') ? contents : `${contents}\n`);
 }
 
+/** Files that hold credentials stay readable by their owner only. */
+const PRIVATE_FILE = /^\.env(?:\..+)?$/;
+
+/** The explicit mode of a generated file: never the creating process's umask. */
+function generatedFileMode(name: string, executable: boolean): number {
+	if (PRIVATE_FILE.test(name) && name !== '.env.example') {
+		return 0o600;
+	}
+
+	return executable ? 0o755 : 0o644;
+}
+
+/**
+ * Give a generated tree explicit modes: directories 0755, files 0644 (0755 when executable),
+ * dotenv files 0600. Node applies the umask to every `mode` it creates with, so under a
+ * restrictive umask (0077) source files would be 0600 and a container's non-root user (and
+ * the Postgres init scripts mounted into Docker) could not read them.
+ */
+function applyGeneratedModes(directory: string, includeRoot = true): void {
+	if (includeRoot) {
+		chmodSync(directory, 0o755);
+	}
+
+	for (const entry of readdirSync(directory, { withFileTypes: true })) {
+		const path = join(directory, entry.name);
+
+		if (LOCAL_ARTIFACTS.has(entry.name) || entry.isSymbolicLink()) {
+			continue;
+		}
+
+		if (entry.isDirectory()) {
+			applyGeneratedModes(path);
+			continue;
+		}
+
+		if (entry.isFile()) {
+			chmodSync(path, generatedFileMode(entry.name, (statSync(path).mode & 0o100) !== 0));
+		}
+	}
+}
+
 function removeIfExists(path: string): void {
 	if (existsSync(path)) {
 		rmSync(path, { recursive: true, force: true });
@@ -105,4 +147,11 @@ export function formatGeneratedTree(directory: string): void {
 	}
 }
 
-export { copyOverlayTree, copyTree, removeIfExists, writeText };
+export {
+	applyGeneratedModes,
+	copyOverlayTree,
+	copyTree,
+	generatedFileMode,
+	removeIfExists,
+	writeText,
+};

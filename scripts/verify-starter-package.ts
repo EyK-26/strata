@@ -55,6 +55,13 @@ try {
 		}),
 	);
 	await run([process.execPath, 'install', '--ignore-scripts']);
+	for (const file of ['CHANGELOG.md', 'LICENSE', 'README.md']) {
+		assert.ok(
+			existsSync(join(root, 'node_modules', manifest.name, file)),
+			`${manifest.name} must ship ${file}`,
+		);
+	}
+
 	const cli = join(root, 'node_modules/.bin/create-strata');
 
 	const help = await run([process.execPath, cli, '--help']);

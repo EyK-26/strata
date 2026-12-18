@@ -18,10 +18,21 @@ export function assertBypassIdentifier(identifier: string | number): void {
 	throw new TypeError('RLS bypass requires a caller-supplied identifier that pins the row.');
 }
 
+/**
+ * System work that names no tenant (a command or scheduled task run by a system actor) may
+ * enter any tenant explicitly, one scope at a time. Requests, principals and executions that
+ * already name a tenant are bound to that tenant.
+ */
+function entersAnyTenant(
+	context: Pick<ExecutionContext, 'tenant'> & Partial<Pick<ExecutionContext, 'kind' | 'actor'>>,
+): boolean {
+	return !context.tenant && context.kind !== 'request' && context.actor?.kind === 'system';
+}
+
 /** The existing execution tree is the restore barrier, not merely the callback body. */
 export function createScopedPolicy(
 	ownership: OwnedExecution,
-	context: Pick<ExecutionContext, 'tenant'>,
+	context: Pick<ExecutionContext, 'tenant'> & Partial<Pick<ExecutionContext, 'kind' | 'actor'>>,
 	selectedRoot: DatabaseSession,
 ): ScopedPolicy {
 	return Object.freeze({
@@ -52,7 +63,7 @@ export function createScopedPolicy(
 
 				assertBypassIdentifier(policy.tenantId);
 
-				if (!context.tenant || context.tenant.id !== policy.tenantId) {
+				if (context.tenant ? context.tenant.id !== policy.tenantId : !entersAnyTenant(context)) {
 					throw new Error('Established tenant identity mismatch.');
 				}
 			}
@@ -78,6 +89,19 @@ export function createScopedPolicy(
 							params: [],
 						})
 					: [];
+
+				// A system execution enters tenants one after another: never a different tenant
+				// inside another tenant's transaction, whose writes would then commit together.
+				if (
+					applied.kind === 'tenant' &&
+					!context.tenant &&
+					previous?.tenant_id &&
+					previous.tenant_id !== String(applied.tenantId)
+				) {
+					throw new Error(
+						"Established tenant identity mismatch: a tenant scope cannot be entered inside another tenant's transaction. Await each tenant scope separately.",
+					);
+				}
 
 				if (applied.kind === 'tenant') {
 					await child.execute({

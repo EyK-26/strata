@@ -101,7 +101,7 @@ describe('HttpKernel explicit configuration guards', () => {
 		const kernel = createHttpKernel(dependencies({ signatureSecret: undefined }));
 
 		expect(() => kernel.route(handler, { signed: true })).toThrow(
-			'Explicit signed URL configuration is required.',
+			'Signed routes need a signed URL key: set SIGNED_URL_SECRET.',
 		);
 	});
 

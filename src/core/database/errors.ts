@@ -32,6 +32,7 @@ const PERSISTENCE_MESSAGES = {
 	DATABASE_RELATED_RECORD_CONSTRAINT: 'Operation conflicts with related records.',
 	DATABASE_NOT_NULL_CONSTRAINT: 'Required field is missing.',
 	DATABASE_CHECK_CONSTRAINT: 'Value violates a database constraint.',
+	DATABASE_INVALID_CHARACTER: 'Value contains a character the database cannot store.',
 	DATABASE_OPERATION_FAILED: 'Database operation failed.',
 } as const;
 
@@ -123,6 +124,8 @@ type PostgresFailureKind =
 	| 'foreign-key'
 	| 'not-null'
 	| 'check'
+	/** SQLSTATE 22021: a value holds a character the encoding cannot store, such as U+0000. */
+	| 'invalid-character'
 	| 'serialization'
 	| 'deadlock'
 	| 'lock-not-available'
@@ -206,6 +209,9 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 		case '23514':
 			kind = 'check';
 			break;
+		case '22021':
+			kind = 'invalid-character';
+			break;
 		case '40001':
 			kind = 'serialization';
 			break;
@@ -251,6 +257,8 @@ function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
 			return 'DATABASE_NOT_NULL_CONSTRAINT';
 		case 'check':
 			return 'DATABASE_CHECK_CONSTRAINT';
+		case 'invalid-character':
+			return 'DATABASE_INVALID_CHARACTER';
 		default:
 			return 'DATABASE_OPERATION_FAILED';
 	}

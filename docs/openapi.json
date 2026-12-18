@@ -15,204 +15,6 @@
     }
   ],
   "paths": {
-    "/health": {
-      "get": {
-        "summary": "GET /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "post": {
-        "summary": "POST /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "put": {
-        "summary": "PUT /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "delete": {
-        "summary": "DELETE /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "patch": {
-        "summary": "PATCH /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "options": {
-        "summary": "OPTIONS /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "trace": {
-        "summary": "TRACE /health",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      }
-    },
-    "/metrics": {
-      "get": {
-        "summary": "GET /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "post": {
-        "summary": "POST /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "put": {
-        "summary": "PUT /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "delete": {
-        "summary": "DELETE /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "patch": {
-        "summary": "PATCH /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "options": {
-        "summary": "OPTIONS /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "trace": {
-        "summary": "TRACE /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      }
-    },
-    "/ready": {
-      "get": {
-        "summary": "GET /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "post": {
-        "summary": "POST /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "put": {
-        "summary": "PUT /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "delete": {
-        "summary": "DELETE /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "patch": {
-        "summary": "PATCH /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "options": {
-        "summary": "OPTIONS /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "trace": {
-        "summary": "TRACE /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      }
-    },
     "/api/auth/token": {
       "post": {
         "summary": "POST /api/auth/token",
@@ -666,6 +468,60 @@
           "csrf-exempt",
           "identity"
         ],
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "GET /health",
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      },
+      "head": {
+        "summary": "HEAD /health",
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "GET /metrics",
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      },
+      "head": {
+        "summary": "HEAD /metrics",
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "GET /ready",
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      },
+      "head": {
+        "summary": "HEAD /ready",
         "responses": {
           "default": {
             "description": "Response from the handler"

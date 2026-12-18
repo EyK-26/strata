@@ -51,6 +51,11 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 	const directory = await mkdtemp(join(tmpdir(), 'strata-scaffold-style-'));
 
 	try {
+		// Generated applications format with these settings; scaffolds must pass `format:check`.
+		await writeFile(
+			join(directory, '.editorconfig'),
+			await readFile(join(repoRoot, 'packages/strata-starter/templates/.editorconfig'), 'utf8'),
+		);
 		const previousCwd = process.cwd();
 
 		const output = captureConsole();
@@ -111,6 +116,17 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		await visit();
 		expect(lintedFiles).toBeGreaterThan(0);
 		expect(lintDiagnostics).toEqual([]);
+
+		const formatCheck = Bun.spawnSync([process.execPath, 'fmt', '--check', '--no-script'], {
+			cwd: directory,
+			stdout: 'pipe',
+			stderr: 'pipe',
+		});
+
+		expect({
+			exitCode: formatCheck.exitCode,
+			output: `${formatCheck.stdout.toString()}${formatCheck.stderr.toString()}`.trim(),
+		}).toEqual({ exitCode: 0, output: expect.not.stringContaining('need formatting') });
 	} finally {
 		await rm(directory, { recursive: true });
 	}

@@ -3,7 +3,13 @@ import { RedisClient } from 'bun';
 import { copyApplicationConfig } from '../config/configSnapshot';
 
 import { CacheLoader } from './cacheLoader';
-import { CACHE_ENTRY_MAX_TAGS, entryTags, invalidationTags } from './entryTags';
+import {
+	assertWellFormed,
+	CACHE_ENTRY_MAX_TAGS,
+	CACHE_KEY_MAX_BYTES,
+	entryTags,
+	invalidationTags,
+} from './entryTags';
 import { resolveCacheTtl } from './expiration';
 import { CACHE_SCRIPT } from './redisCacheScript.ts';
 import type { CacheStore } from './store';
@@ -379,9 +385,11 @@ class RedisCacheStore implements CacheStore {
 			throw new Error('Redis cache store is closed.');
 		}
 
-		if (Buffer.byteLength(key) > 4096) {
+		if (Buffer.byteLength(key) > CACHE_KEY_MAX_BYTES) {
 			throw new RangeError('Invalid Redis cache identity.');
 		}
+
+		assertWellFormed(key);
 
 		const tags = op === 'tags' ? invalidationTags(extra.tags ?? []) : entryTags(extra.tags ?? []);
 

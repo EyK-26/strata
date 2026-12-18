@@ -1,5 +1,16 @@
+import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import { appDatabaseName, GENERATED_POSTGRES_SUPERUSER_PASSWORD } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
+
+/** A Docker repository name: lowercase letters and digits joined by single hyphens. */
+function dockerImageName(projectName: string): string {
+	const name = projectName
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+
+	return name === '' ? 'app' : name;
+}
 
 /** Real dependency readiness, bounded by the generated Compose wait command. */
 function renderServiceHealthcheck(test: string[]): string {
@@ -89,7 +100,7 @@ ${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
 function renderDockerfile(): string {
 	const lines = [
 		'# Production image. Build once, run with env from your platform; see README "Deploy".',
-		'FROM oven/bun:1.4.5 AS deps',
+		`FROM oven/bun:${SUPPORTED_BUN_VERSION} AS deps`,
 		'WORKDIR /app',
 		'COPY package.json bun.lock ./',
 		'RUN --mount=type=secret,id=proxy_ca \\\n    if [ -f /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \\\n    bun install --frozen-lockfile --production',
@@ -97,7 +108,7 @@ function renderDockerfile(): string {
 	];
 
 	lines.push(
-		'FROM oven/bun:1.4.5-slim AS runtime',
+		`FROM oven/bun:${SUPPORTED_BUN_VERSION}-slim AS runtime`,
 		'WORKDIR /app',
 		'ENV APP_ENV=production',
 		'ENV AUTH_DEV_HEADERS=false',
@@ -106,7 +117,12 @@ function renderDockerfile(): string {
 		'COPY . .',
 	);
 
-	lines.push('RUN mkdir -p storage && chown bun:bun storage', 'USER bun', 'EXPOSE 3000');
+	lines.push(
+		'# Source stays root-owned; files saved under a restrictive umask become readable by bun.',
+		'RUN find . -path ./node_modules -prune -o \\( -type d ! -perm -0555 -o -type f ! -perm -0444 \\) -exec chmod a+rX {} + \\\n    && mkdir -p storage && chown bun:bun storage',
+		'USER bun',
+		'EXPOSE 3000',
+	);
 
 	lines.push(
 		'# Readiness: anonymous dependency/schema probe; use a separate process check for liveness.',
@@ -136,4 +152,4 @@ function renderDockerignore(): string {
 	return `${lines.join('\n')}\n`;
 }
 
-export { renderDockerCompose, renderDockerfile, renderDockerignore };
+export { dockerImageName, renderDockerCompose, renderDockerfile, renderDockerignore };

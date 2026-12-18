@@ -20,6 +20,7 @@ interface AccountColumns {
 	id: number;
 	name: string;
 	email: string;
+	email_lookup?: string | null;
 	is_admin: boolean | number;
 	is_active: boolean | number;
 	auth_version: number;
@@ -44,6 +45,29 @@ export interface AccountModels {
 	readonly model: AccountModel<AccountColumns>;
 	readonly tokenModel?: AccountModel<TokenColumns>;
 	readonly rls: boolean;
+	/**
+	 * The users table has an `email_lookup` column: account lookups, uniqueness and the RLS
+	 * identifier use it, and field encryption can store `email` as ciphertext.
+	 */
+	readonly emailLookup?: boolean;
+}
+
+/** The stored form of an email: ciphertext and its lookup, or the normalized plaintext alone. */
+export interface AccountEmailColumns {
+	readonly email: string;
+	readonly email_lookup?: string;
+}
+
+/** How account emails are stored and found. `createFieldEncryptionCodec` satisfies it. */
+export interface AccountEmailCodec {
+	isFieldEncryptionEnabled(): boolean;
+	protectEmail(email: string): { storedEmail: string; emailLookup: string };
+	revealEmail(storedEmail: string): string;
+	emailLookupForQuery(email: string): string;
+}
+
+function normalizeAccountEmail(email: string): string {
+	return email.trim().toLowerCase();
 }
 
 export function accountRole(admin: unknown, mfa: unknown, verified: unknown) {
@@ -78,7 +102,7 @@ function asNullableString(value: unknown): string | null {
 
 export type AccountRecord = AuthUserRecord & { is_active: boolean; auth_version: number };
 
-function mapUserRow(user: LoadedUser): AccountRecord {
+function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord {
 	const active = user.get('is_active');
 
 	const version = user.get('auth_version');
@@ -99,7 +123,7 @@ function mapUserRow(user: LoadedUser): AccountRecord {
 		auth_version: version,
 		id: Number(user.get('id')),
 		name: String(user.get('name') ?? ''),
-		email: String(user.get('email') ?? ''),
+		email: emails.revealEmail(String(user.get('email') ?? '')),
 		role: accountRole(user.get('is_admin'), user.get('mfa_enabled'), user.get('email_verified_at')),
 		email_verified_at: asTimestamp(user.get('email_verified_at')),
 		password: String(user.get('password') ?? ''),
@@ -115,7 +139,12 @@ export interface AccountPersistence {
 	readonly policy: ScopedPolicy;
 }
 
-export function defineAccountDirectory({ model: User, tokenModel: ApiToken, rls }: AccountModels) {
+export function defineAccountDirectory({
+	model: User,
+	tokenModel: ApiToken,
+	rls,
+	emailLookup = false,
+}: AccountModels) {
 	function withAuthIdentifier<T>(
 		ports: AccountPersistence,
 		identifier: string | number,
@@ -134,7 +163,32 @@ export function defineAccountDirectory({ model: User, tokenModel: ApiToken, rls 
 			: ports.database.transaction(work);
 	}
 
-	function createAccountDirectory(ports: AccountPersistence, tokenPepper?: string) {
+	/** Column values that store an email: ciphertext and its lookup, or the normalized plaintext. */
+	function emailColumns(email: string, emails: AccountEmailCodec): AccountEmailColumns {
+		const { storedEmail, emailLookup: lookup } = emails.protectEmail(email);
+
+		return emailLookup
+			? { email: storedEmail, email_lookup: lookup }
+			: { email: normalizeAccountEmail(email) };
+	}
+
+	/** The predicate that finds an account by email. */
+	function emailWhere(email: string, emails: AccountEmailCodec) {
+		return emailLookup
+			? { email_lookup: emails.emailLookupForQuery(email) }
+			: { email: normalizeAccountEmail(email) };
+	}
+
+	/** The RLS bypass identifier that pins an account by email. */
+	function emailIdentifier(email: string, emails: AccountEmailCodec): string {
+		return emailLookup ? emails.emailLookupForQuery(email) : normalizeAccountEmail(email);
+	}
+
+	function createAccountDirectory(
+		ports: AccountPersistence,
+		tokenPepper: string | undefined,
+		emails: AccountEmailCodec,
+	) {
 		async function findUserById(id: number) {
 			return await withAuthIdentifier(ports, id, async (database) => {
 				const user = await database.model(User).find(id);
@@ -143,17 +197,15 @@ export function defineAccountDirectory({ model: User, tokenModel: ApiToken, rls 
 					throw new AuthAccountNotFoundError();
 				}
 
-				return mapUserRow(user);
+				return mapUserRow(user, emails);
 			});
 		}
 
 		async function findUserByEmail(email: string) {
-			email = email.trim().toLowerCase();
+			return await withAuthIdentifier(ports, emailIdentifier(email, emails), async (database) => {
+				const user = await database.model(User).where(emailWhere(email, emails)).first();
 
-			return await withAuthIdentifier(ports, email, async (database) => {
-				const user = await database.model(User).where({ email }).first();
-
-				return user ? mapUserRow(user) : null;
+				return user ? mapUserRow(user, emails) : null;
 			});
 		}
 
@@ -184,7 +236,7 @@ export function defineAccountDirectory({ model: User, tokenModel: ApiToken, rls 
 				const user = await withAuthIdentifier(ports, user_id, async (database) => {
 					const account = await database.model(User).find(user_id);
 
-					if (!account || !mapUserRow(account).is_active) {
+					if (!account || !mapUserRow(account, emails).is_active) {
 						return null;
 					}
 
@@ -215,7 +267,7 @@ export function defineAccountDirectory({ model: User, tokenModel: ApiToken, rls 
 					return null;
 				}
 
-				const record = mapUserRow(user);
+				const record = mapUserRow(user, emails);
 
 				return {
 					id: user_id,
@@ -261,19 +313,52 @@ export function defineAccountDirectory({ model: User, tokenModel: ApiToken, rls 
 		ports: AccountPersistence,
 		id: number,
 		operation: (record: AccountRecord | null, child: AccountPersistence) => Promise<T>,
+		emails: AccountEmailCodec,
 	): Promise<T> {
 		return withAuthIdentifier(ports, id, async (database) => {
 			const user = await database.model(User).where({ id }).lockForUpdate().first();
 
-			return operation(user ? mapUserRow(user) : null, { ...ports, database });
+			return operation(user ? mapUserRow(user, emails) : null, { ...ports, database });
 		});
 	}
 
+	/**
+	 * Bind the email codec the account services built from their environment. Every reader and
+	 * writer of account emails goes through the result, so stored ciphertext never leaves it.
+	 */
+	function bindEmails(emails: AccountEmailCodec) {
+		if (emails.isFieldEncryptionEnabled() && !emailLookup) {
+			throw new Error(
+				'Field encryption needs the users.email_lookup column. Apply the email lookup migration and pass emailLookup: true to defineAccountDirectory, or set FEATURE_FIELD_ENCRYPTION=false.',
+			);
+		}
+
+		return Object.freeze({
+			createAccountDirectory: (ports: AccountPersistence, tokenPepper?: string) =>
+				createAccountDirectory(ports, tokenPepper, emails),
+			runWithLockedAuthUser: <T>(
+				ports: AccountPersistence,
+				id: number,
+				operation: (record: AccountRecord | null, child: AccountPersistence) => Promise<T>,
+			) => runWithLockedAuthUser(ports, id, operation, emails),
+			/** Values for the email columns of a users insert or update. */
+			emailColumns: (email: string) => emailColumns(email, emails),
+			/** A `where` predicate that finds an account by email. */
+			emailWhere: (email: string) => emailWhere(email, emails),
+			/** The `withAuthIdentifier` identifier that pins an account by email under RLS. */
+			emailIdentifier: (email: string) => emailIdentifier(email, emails),
+			/** The plaintext address of a stored email value. */
+			revealEmail: (storedEmail: string) => emails.revealEmail(storedEmail),
+		});
+	}
+
+	// Account reads and writes exist only bound to an email codec, so no reader can mistake
+	// stored ciphertext for an address.
 	return Object.freeze({
-		createAccountDirectory,
-		runWithLockedAuthUser,
 		withAuthIdentifier,
+		bindEmails,
 		rls,
+		emailLookup,
 		hasTokens: !!ApiToken,
 	});
 }

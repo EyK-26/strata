@@ -357,6 +357,15 @@ try {
 	assert.notEqual(newUser.id, user.id);
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
+	const { createFieldEncryptionCodec } = (await import(
+		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
+	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+
+	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
+
+	// The configured keyring encrypts account emails, so users are found by their email lookup.
+	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+
 	const userId = user.id;
 
 	assert.equal(typeof userId, 'number');
@@ -373,10 +382,11 @@ try {
 				Model<{ id: number; email: string; mfa_enabled: boolean | number }, 'id'>
 			>(User);
 
-			assert.equal(await users.where({ email: 'new.saml@example.test' }).count(), 1);
+			assert.equal(await users.where(accountEmails.emailWhere('new.saml@example.test')).count(), 1);
 			const persisted = await users.find(userId);
 
 			assert.ok(persisted);
+			assert.match(persisted.get('email'), /^enc:v2:/, 'JIT provisioning encrypts the email.');
 			await persisted.update({ mfa_enabled: true });
 		};
 

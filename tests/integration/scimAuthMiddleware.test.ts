@@ -4,6 +4,7 @@ import { createScimAuthMiddleware } from '@getstrata/core/auth/scimAuthMiddlewar
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { currentTenantId, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import {
@@ -193,4 +194,57 @@ test('SCIM tenant resolver mismatch rejects before consumer admission and preser
 	expect(queries).toBe(1);
 	expect(consumers).toBe(0);
 	expect(() => currentTenantId()).toThrow('Tenant context is required');
+});
+
+test('every refused SCIM credential records a provisioning security event, and an accepted one none', async () => {
+	const warnings: unknown[] = [];
+
+	const authenticate = createScimAuthMiddleware({
+		authEvents: new AuthEvents({
+			info: () => {
+				throw new Error('No success event is expected.');
+			},
+			warn: (_message, context) => warnings.push(context),
+		}),
+		resolveToken: (token) =>
+			token === 'valid-token' ? 1 : token === 'missing-tenant-token' ? 999 : null,
+		resolveTenant: async (database, id) =>
+			(
+				await database.execute<{ id: number; slug: string }>({
+					text: 'SELECT id, slug FROM tenants WHERE id = $1',
+					params: [id],
+				})
+			)[0] ?? null,
+	});
+
+	for (const authorization of [undefined, 'Bearer guessed', 'Bearer missing-tenant-token']) {
+		const result = await app.run((scope) =>
+			authenticate(
+				new Request('http://example.test/scim/v2/Users', {
+					headers: authorization ? { authorization } : {},
+				}),
+				scope.resolve(DATABASE_SESSION_TOKEN).connection('main'),
+			),
+		);
+
+		expect(result instanceof Response && result.status).toBe(401);
+	}
+
+	expect(
+		await app.run((scope) =>
+			authenticate(
+				new Request('http://example.test/scim/v2/Users', {
+					headers: { authorization: 'Bearer valid-token' },
+				}),
+				scope.resolve(DATABASE_SESSION_TOKEN).connection('main'),
+			),
+		),
+	).toEqual({ id: 1, slug: 'acme' });
+	expect(warnings).toEqual(
+		Array.from({ length: 3 }, () => ({
+			event: 'auth.provisioning',
+			outcome: 'denied',
+			mechanism: 'scim',
+		})),
+	);
 });

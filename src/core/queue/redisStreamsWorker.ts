@@ -327,6 +327,9 @@ class RedisStreamsWorker {
 
 		let failureStorageUnavailable = false;
 
+		// The job's code ran, but neither its failure nor its retry could be stored.
+		let outcomeUnsettled = false;
+
 		let controlledFailure: { error: unknown } | undefined;
 
 		const loseOwnership = (error: unknown) => {
@@ -430,8 +433,17 @@ class RedisStreamsWorker {
 			}
 		};
 
+		// Set once the job's own code runs. Every later outcome then counts towards the delivery
+		// limit when it cannot be stored, so the handler never runs again without bound.
+		let attemptStarted = false;
+
 		const attempts = {
-			runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs),
+			runAttempt: (...[job, context, work]: Parameters<QueueServices['runAttempt']>) =>
+				this.failedJobs.runAttempt(job, context, (scoped) => {
+					attemptStarted = true;
+
+					return work(scoped);
+				}),
 			recordFailure: async (input: Parameters<QueueServices['recordFailure']>[0]) => {
 				await fenceFailure();
 				controller.signal.throwIfAborted();
@@ -487,6 +499,7 @@ class RedisStreamsWorker {
 							attempt: (envelope.attempts ?? 0) + 1,
 							...failureDiagnostics(error),
 						});
+						outcomeUnsettled = attemptStarted;
 					}
 				}
 			}
@@ -560,7 +573,7 @@ class RedisStreamsWorker {
 		}
 
 		if (
-			failureStorageUnavailable &&
+			(failureStorageUnavailable || outcomeUnsettled) &&
 			!ownershipLost &&
 			reservation.deliveries >= FAILURE_STORAGE_DELIVERY_LIMIT
 		) {

@@ -1,5 +1,7 @@
 import {
+	createShutdownSignalPolicy,
 	resolveShutdownTimeoutMs,
+	resolveSupervisorPid,
 	shutdownTimeoutWithMargin,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import {
@@ -43,6 +45,35 @@ interface NativeHost {
 	readonly signals?: SignalHost;
 	readonly shutdownTimeoutMs?: number;
 	readonly exit?: (code: number) => void;
+	/** The clock that tells a repeated delivery of the first signal from a second one. */
+	readonly now?: () => number;
+	/**
+	 * The process whose loss stops the child gracefully, and how this process reads its parent.
+	 * Defaults to {@link resolveSupervisorPid} over this process's environment and parent.
+	 */
+	readonly supervision?: {
+		readonly supervisorPid: number | undefined;
+		readonly parentPid: () => number;
+		/** Starts the poll; returns the function that stops it. */
+		readonly every: (poll: () => void) => () => void;
+	};
+}
+
+/** How often a supervisor checks that the package runner that started it is still its parent. */
+const PARENT_POLL_MS = 250;
+
+function defaultSupervision(): NonNullable<NativeHost['supervision']> {
+	return {
+		supervisorPid: resolveSupervisorPid(process.env, process.ppid),
+		parentPid: () => process.ppid,
+		every: (poll) => {
+			const timer = setInterval(poll, PARENT_POLL_MS);
+
+			timer.unref();
+
+			return () => clearInterval(timer);
+		},
+	};
 }
 
 interface BunChildSupervisor {
@@ -138,6 +169,8 @@ function createBunChildSupervisor(
 
 	let firstSignal: ParentSignal | undefined;
 
+	const classifySignal = createShutdownSignalPolicy(host.now);
+
 	let forced = false;
 
 	let running: Promise<number> | undefined;
@@ -219,7 +252,13 @@ function createBunChildSupervisor(
 				try {
 					for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 						const callback = () => {
-							if (firstSignal !== undefined) {
+							const decision = classifySignal();
+
+							if (decision === 'repeat') {
+								return;
+							}
+
+							if (decision === 'force') {
 								if (!forced) {
 									forced = true;
 									try {
@@ -266,6 +305,29 @@ function createBunChildSupervisor(
 				}
 			},
 		});
+
+		// A package runner (`bun run start`) killed outright cannot relay a signal. Its loss
+		// stops the child through the same graceful path as SIGTERM.
+		const { supervisorPid, parentPid, every } = host.supervision ?? defaultSupervision();
+
+		if (supervisorPid !== undefined) {
+			await scope.acquire<() => void>({
+				name: 'cli.child.supervision',
+				open: () => {
+					const stop = every(() => {
+						if (parentPid() !== supervisorPid) {
+							stop();
+							void application.stop({ reason: 'SUPERVISOR_EXIT' });
+						}
+					});
+
+					return { ok: true, value: stop };
+				},
+				close: (stop) => {
+					stop();
+				},
+			});
+		}
 	};
 
 	const application = createApplication({
@@ -359,4 +421,4 @@ export type {
 	PrimaryFailure,
 	SignalHost,
 };
-export { bunExecutable, ChildSupervisorError, createBunChildSupervisor };
+export { bunExecutable, ChildSupervisorError, createBunChildSupervisor, defaultSupervision };

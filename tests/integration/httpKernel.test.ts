@@ -39,8 +39,11 @@ import {
 	guestGuardOptions,
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
+import { useRepositoryAppFeatures } from '../helpers/repositoryAppFeatures';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
+
+useRepositoryAppFeatures();
 
 function createKernelDependencies(config?: ConfigStore): AppDependencies {
 	const container = new ServiceContainer();

@@ -122,7 +122,6 @@ async function invokeRenderedSignup(failure: unknown, accountExists: boolean) {
 		'runAuthWrite',
 		'runAuthTransaction',
 		'User',
-		'createStarterAuthDirectory',
 		'isUniqueConstraintError',
 		`${javascript}\nreturn createRegistration;`,
 	)(
@@ -143,19 +142,6 @@ async function invokeRenderedSignup(failure: unknown, accountExists: boolean) {
 			}
 		},
 		userDefinition,
-		(selected: object) => {
-			expect(selected).toBe(ports);
-
-			return {
-				findByEmail: async (email: string) => {
-					expect(email).toBe('account@example.test');
-					expect(inTransaction).toBe(false);
-					readbacks++;
-
-					return accountExists ? { id: 1 } : null;
-				},
-			};
-		},
 		isUniqueConstraintError,
 	) as (
 		ports: object,
@@ -163,15 +149,31 @@ async function invokeRenderedSignup(failure: unknown, accountExists: boolean) {
 		credentials: { name: string; email: string; password: string },
 	) => Promise<unknown>;
 
-	const outcome = await createRegistration(
-		ports,
-		{},
-		{
-			name: 'Account',
-			email: 'account@example.test',
-			password: 'password',
+	const services = {
+		accounts: {
+			emailIdentifier: (email: string) => email,
+			emailColumns: (email: string) => ({ email, email_lookup: email }),
+			createAccountDirectory: (selected: object) => {
+				expect(selected).toBe(ports);
+
+				return {
+					findByEmail: async (email: string) => {
+						expect(email).toBe('account@example.test');
+						expect(inTransaction).toBe(false);
+						readbacks++;
+
+						return accountExists ? { id: 1 } : null;
+					},
+				};
+			},
 		},
-	).then(
+	};
+
+	const outcome = await createRegistration(ports, services, {
+		name: 'Account',
+		email: 'account@example.test',
+		password: 'password',
+	}).then(
 		(value) => ({ ok: true as const, value }),
 		(error) => ({ ok: false as const, error }),
 	);

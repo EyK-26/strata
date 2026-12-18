@@ -59,8 +59,8 @@ for (const tenancy of ['none', 'rls']) {
 
 				await database.unsafe(
 					tenancy === 'rls'
-						? "INSERT INTO users (name, email, password, tenant_id) VALUES ('Buyer', 'buyer@example.test', 'fixture', 1)"
-						: "INSERT INTO users (name, email, password) VALUES ('Buyer', 'buyer@example.test', 'fixture')",
+						? "INSERT INTO users (name, email, email_lookup, password, tenant_id) VALUES ('Buyer', 'buyer@example.test', 'buyer@example.test', 'fixture', 1)"
+						: "INSERT INTO users (name, email, email_lookup, password) VALUES ('Buyer', 'buyer@example.test', 'buyer@example.test', 'fixture')",
 				);
 
 				for (const command of ['install:api', 'install:oidc', 'install:saml', 'install:scim']) {

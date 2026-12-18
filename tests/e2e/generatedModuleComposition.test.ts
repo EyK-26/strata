@@ -138,7 +138,7 @@ test('installed generated modules enforce create policy and use their boot API p
 			const token = crypto.randomUUID();
 
 			const [row]: Array<{ id: number }> = await admin.unsafe(
-				"INSERT INTO users (name, email, password, is_admin, mfa_enabled, email_verified_at) VALUES ($1, $2, 'unused-password', $3, $3, NOW()) RETURNING id",
+				"INSERT INTO users (name, email, email_lookup, password, is_admin, mfa_enabled, email_verified_at) VALUES ($1, $2, $2, 'unused-password', $3, $3, NOW()) RETURNING id",
 				[name, `${token}@example.test`, isAdmin],
 			);
 
