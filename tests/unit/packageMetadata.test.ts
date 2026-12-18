@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import {
 	AUTHOR,
+	checkDependencyRanges,
 	PACKAGE_DIRS,
 	verifyPackageMetadata,
 } from '../../scripts/verify-package-versions.ts';
@@ -279,4 +280,45 @@ test("untracked build output, the declaration config and other packages' sources
 
 	git(root, 'add', 'packages/*/tsconfig.types.json', 'packages/strata-cli/src');
 	expect(await verifyPackageMetadata(root)).toEqual([]);
+});
+
+test('the >= rule exempts framework packages and workspace links, which stay pinned together', () => {
+	const locked = new Map([['eslint', '10.16.0']]);
+
+	const caret = () => '^7.0.0';
+
+	// Published manifests: framework peers and dependencies on the release major, no >= needed.
+	expect(
+		checkDependencyRanges(
+			'packages/strata-cli/package.json',
+			{
+				peerDependencies: { '@getstrata/core': '^7.0.0', '@getstrata/bootstrap': '^7.0.0' },
+				dependencies: { 'create-strata': '^7.0.0' },
+				devDependencies: { eslint: '>=10.16.0' },
+			},
+			locked,
+			caret,
+		),
+	).toEqual([]);
+	// The workspace root links the framework packages.
+	expect(
+		checkDependencyRanges(
+			'package.json',
+			{ dependencies: { '@getstrata/core': 'workspace:*', eslint: '>=10.16.0' } },
+			locked,
+			() => 'workspace:*',
+		),
+	).toEqual([]);
+	// The same forms on a third-party package are refused.
+	expect(
+		checkDependencyRanges(
+			'package.json',
+			{ dependencies: { eslint: 'workspace:*' }, peerDependencies: { eslint: '^10.16.0' } },
+			locked,
+			() => 'workspace:*',
+		),
+	).toEqual([
+		'package.json: dependencies.eslint must be a ">=" minimum with no upper bound, got "workspace:*".',
+		'package.json: peerDependencies.eslint must be a ">=" minimum with no upper bound, got "^10.16.0".',
+	]);
 });

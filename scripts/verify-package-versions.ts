@@ -297,4 +297,4 @@ if (import.meta.main) {
 	);
 }
 
-export { AUTHOR, PACKAGE_DIRS, verifyPackageMetadata };
+export { AUTHOR, checkDependencyRanges, PACKAGE_DIRS, verifyPackageMetadata };
