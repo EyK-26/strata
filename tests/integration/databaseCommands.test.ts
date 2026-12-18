@@ -10,6 +10,7 @@ import {
 } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('database configuration copies explicit URLs and limits network defaults to development', () => {
 	const defaults = {
@@ -151,6 +152,33 @@ test('PostgreSQL migration execution selects the dialect and closes its own conn
 			await reader.close();
 		}
 	}, 'b3_commands'));
+
+test('migration execution without controls reads the process environment', () =>
+	withIsolatedPostgres(async (database) => {
+		const previous = {
+			MIGRATION_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
+			APP_ENV: process.env.APP_ENV,
+			TENANCY_DRIVER: process.env.TENANCY_DRIVER,
+		};
+
+		process.env.MIGRATION_DATABASE_URL = database.url;
+		process.env.APP_ENV = 'testing';
+		delete process.env.TENANCY_DRIVER;
+
+		try {
+			expect(
+				await withMigrationDatabase({ driver: 'pgsql', url: database.url }, async (db) => {
+					const [row] = await db.unsafe<{ name: string }>('SELECT current_database() AS name');
+
+					return row?.name;
+				}),
+			).toBe(new URL(database.url).pathname.slice(1));
+		} finally {
+			for (const [name, value] of Object.entries(previous)) {
+				restoreEnvVar(name, value);
+			}
+		}
+	}, 'b3_ambient_controls'));
 
 test('provisioning rejects malformed and missing database names before native connections', async () => {
 	for (const runtimeUrl of [
