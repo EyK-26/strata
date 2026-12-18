@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { jwtOptionsFromEnvironment, signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
@@ -40,7 +39,7 @@ type FixtureUserRow = Record<string, unknown> & {
 	email: string;
 	password: string;
 	auth_version: number;
-	is_active: boolean | number;
+	is_active: boolean;
 	tenant_id: number;
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
@@ -109,7 +108,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			`--tenancy=${tenancy}`,
 			'--scim',
 			'--oidc',
-			'--auth=cookie-token-jwt',
+			'--api-tokens',
 			'--mfa',
 			'--email-verification',
 			'--yes',
@@ -199,7 +198,10 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 async function accountEmails(app: string) {
 	const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
 
-	return accounts.bindEmails(createFieldEncryptionCodec(process.env)) as {
+	return accounts.bindAccounts(
+		createFieldEncryptionCodec(process.env),
+		resolveTokenPepper(process.env),
+	) as {
 		emailColumns(email: string): { email: string; email_lookup?: string };
 		emailWhere(email: string): Record<string, string>;
 		revealEmail(stored: string): string;
@@ -250,8 +252,6 @@ for (const tenancy of ['rls'] as const) {
 
 				let observedUserId: number | undefined;
 
-				process.env.JWT_SECRET = 'fixture-account-state-jwt-secret-at-least-32-characters';
-				process.env.JWT_TTL_SECONDS = '3600';
 				process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '1';
 				let idp: ReturnType<typeof Bun.serve> | undefined;
 
@@ -569,24 +569,11 @@ for (const tenancy of ['rls'] as const) {
 
 						const cookie = mergeCookies(session, csrf.cookie);
 
-						const jwtResponse = await post('/api/auth/token', {
-							email: 'target@example.test',
-							password,
-							mfa_code: nextProof(),
-						});
-
-						expect(jwtResponse.status).toBe(200);
-						const jwt = await responseToken(jwtResponse);
-
-						return { cookie, token, jwt };
+						return { cookie, token };
 					}
 
 					async function statuses(proofs: Awaited<ReturnType<typeof credentials>>) {
-						return [
-							await authStatus(proofs.cookie),
-							await authStatus(undefined, proofs.token),
-							await authStatus(undefined, proofs.jwt),
-						];
+						return [await authStatus(proofs.cookie), await authStatus(undefined, proofs.token)];
 					}
 
 					async function scim(active: boolean, token = 'fixture-two', extra: unknown[] = []) {
@@ -641,7 +628,7 @@ for (const tenancy of ['rls'] as const) {
 
 					const initial = await credentials();
 
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 					expect(await authStatus(undefined, undefined, true)).toBe(200);
 					const pendingResponse = await post(
 						'/login',
@@ -670,7 +657,7 @@ for (const tenancy of ['rls'] as const) {
 						(await scim(false, 'fixture-two', [{ op: 'remove', path: 'displayName' }])).status,
 					).toBe(400);
 					expect((await read()).get('auth_version')).toBe(0);
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 
 					// Fail credential deletion after the status/epoch writes: every effect must roll back.
 					await admin.unsafe(
@@ -687,7 +674,7 @@ for (const tenancy of ['rls'] as const) {
 						await admin.unsafe('DROP FUNCTION reject_account_session_delete()');
 					}
 					expect((await read()).get('auth_version')).toBe(0);
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 					reject = true;
 					try {
 						expect((await scim(false)).status).toBe(500);
@@ -695,10 +682,10 @@ for (const tenancy of ['rls'] as const) {
 						reject = false;
 					}
 					expect((await read()).get('auth_version')).toBe(0);
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 					expect((await scim(false)).body.active).toBe(false);
 					expect((await read()).get('auth_version')).toBe(1);
-					expect(await statuses(initial)).toEqual([401, 401, 401]);
+					expect(await statuses(initial)).toEqual([401, 401]);
 					const disabledSso = await sso();
 
 					expect(disabledSso.status).toBe(403);
@@ -723,20 +710,11 @@ for (const tenancy of ['rls'] as const) {
 							})
 						).status,
 					).toBe(422);
-					expect(
-						(
-							await post('/api/auth/token', {
-								email: 'target@example.test',
-								password,
-								mfa_code: generateTotp(secret),
-							})
-						).status,
-					).toBe(422);
 					expect((await scim(false)).status).toBe(200);
 					expect((await read()).get('auth_version')).toBe(1);
 					expect((await scim(true)).body.active).toBe(true);
 					expect((await read()).get('auth_version')).toBe(2);
-					expect(await statuses(initial)).toEqual([401, 401, 401]);
+					expect(await statuses(initial)).toEqual([401, 401]);
 					for (const oldPending of [pending, pendingSso]) {
 						const staleMfa = await post(
 							'/login/mfa',
@@ -751,7 +729,7 @@ for (const tenancy of ['rls'] as const) {
 
 					const fresh = await credentials();
 
-					expect(await statuses(fresh)).toEqual([200, 200, 200]);
+					expect(await statuses(fresh)).toEqual([200, 200]);
 					// A pre-suspension password-confirmation proof cannot authorize a new session.
 					const oldConfirm = confirmed
 						.split(';')
@@ -768,13 +746,6 @@ for (const tenancy of ['rls'] as const) {
 					expect(mfaSetup.status).toBe(302);
 					expect(mfaSetup.headers.get('location')).toContain('/confirm-password');
 					await mfaSetup.text();
-					// Missing authVersion never upgrades an old stateless proof after adoption.
-					expect(
-						await authStatus(
-							undefined,
-							signJwt({ sub: id, role: 'member' }, jwtOptionsFromEnvironment(process.env)),
-						),
-					).toBe(401);
 					// Hold the same official account lock used by issuance and SCIM. The epoch
 					// changes before the queued login is admitted, so it must use fresh state.
 					let entered = () => {};
@@ -848,7 +819,7 @@ for (const tenancy of ['rls'] as const) {
 					await raced.text().catch(() => {});
 					expect((await read()).get('auth_version')).toBe(3);
 					expect((await scim(true)).status).toBe(200);
-					expect(await statuses(fresh)).toEqual([401, 401, 401]);
+					expect(await statuses(fresh)).toEqual([401, 401]);
 
 					if (racedToken) {
 						expect(await authStatus(undefined, racedToken)).toBe(401);
@@ -897,9 +868,7 @@ for (const tenancy of ['rls'] as const) {
 							throw new Error('Missing inactive fixture user');
 						}
 
-						expect(inactive.get('is_active') === false || inactive.get('is_active') === 0).toBe(
-							true,
-						);
+						expect(inactive.get('is_active')).toBe(false);
 						expect(inactive.get('auth_version')).toBe(0);
 					});
 				} finally {
@@ -925,9 +894,16 @@ for (const tenancy of ['rls'] as const) {
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
-				const workflows = await import(join(app, 'src/http/auth/account.ts'));
-
 				const { accounts } = await import(join(app, 'src/bootstrap/authDirectory.ts'));
+
+				const { default: authConfig, workspaceGrants } = await import(
+					join(app, 'src/config/auth.ts')
+				);
+
+				// The framework account services of the installed package, as the app composes them.
+				const { createAccountServices } = await import(
+					Bun.resolveSync('@getstrata/bootstrap/auth/accounts', app)
+				);
 
 				const emails = await accountEmails(app);
 
@@ -962,18 +938,44 @@ for (const tenancy of ['rls'] as const) {
 					}
 				};
 
-				const services = {
-					credentialAdmission: async () => undefined,
-					events: new AuthEvents({ info: capture, warn: capture }),
-					mfaSecrets: createMfaSecretCodec(process.env),
-					config: {
-						tokenPepper: resolveTokenPepper(process.env),
-						appUrl: 'http://app.test',
-						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
-					},
-					mail: { send: async (message: { body: string }) => void mails.push(message) },
-					accounts: accounts.bindEmails(createFieldEncryptionCodec(process.env)),
+				// Reset deliveries not yet awaited; concurrent requests each add their own.
+				const deliveries: Promise<void>[] = [];
+
+				let dispatches = 0;
+
+				let dispatch: (
+					tenantId: number,
+					work: (ports: ExecutionPersistence) => Promise<void>,
+				) => void = () => {
+					throw new Error('Unexpected password reset dispatch');
 				};
+
+				const mail = { send: async (message: { body: string }) => void mails.push(message) };
+
+				const services = createAccountServices(
+					{
+						environment: { ...process.env, APP_URL: 'http://app.test' },
+						production: false,
+						allowDevHeaders: false,
+						jwtSecret: 'workflow-jwt-secret-at-least-32-characters',
+						sessionSecret: process.env.SESSION_SECRET,
+						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
+						readSession: () => null,
+						abilities: { admin: ['*'], member: [] },
+						roleAbilities: () => [],
+						credentialAdmission: async () => undefined,
+						authEvents: new AuthEvents({ info: capture, warn: capture }),
+						mail,
+						dispatchPasswordReset: (
+							tenantId: number,
+							work: (ports: ExecutionPersistence) => Promise<void>,
+						) => dispatch(tenantId, work),
+					},
+					{ ...authConfig, serverViews: true, tenantTable: true, workspaceGrants },
+					accounts,
+				);
+
+				const workflows = services.workflows;
 
 				try {
 					const [target, neighbor] = await setup(async (database) => {
@@ -1009,20 +1011,12 @@ for (const tenancy of ['rls'] as const) {
 
 					const login = () =>
 						invoke((ports) =>
-							workflows.runWithLoginUser(
+							workflows.withPasswordAccount(
 								ports,
-								services,
 								email,
 								password,
 								(record: unknown, child: unknown, verification: unknown) =>
-									workflows.authenticatePasswordUser(
-										child,
-										services,
-										record,
-										password,
-										undefined,
-										verification,
-									),
+									workflows.authenticatePassword(child, record, password, undefined, verification),
 							),
 						);
 
@@ -1101,15 +1095,13 @@ for (const tenancy of ['rls'] as const) {
 									}),
 							};
 
-							return workflows.runWithLoginUser(
+							return workflows.withPasswordAccount(
 								{ ...ports, policy },
-								services,
 								address,
 								'Wrong!Password123',
 								(record: unknown, child: unknown, verification: unknown) =>
-									workflows.authenticatePasswordUser(
+									workflows.authenticatePassword(
 										child,
-										services,
 										record,
 										'Wrong!Password123',
 										undefined,
@@ -1130,47 +1122,45 @@ for (const tenancy of ['rls'] as const) {
 					expect(registered.trace).toEqual(['identifier:string:model', 'identifier:number:model']);
 					expect(unknown.trace).toEqual(registered.trace);
 
+					dispatch = (tenantId, work) => {
+						dispatches++;
+						deliveries.push(
+							boot.invoke(
+								{
+									kind: 'command',
+									tenant: { id: tenantId },
+									actor: { kind: 'system', policy: 'fixture.password-delivery' },
+								},
+								work,
+								{ drainOnStop: true },
+							),
+						);
+					};
+
 					const issue = async (userId: number) => {
-						let delivery: Promise<void> | undefined;
+						const dispatched = dispatches;
 
 						await invoke((ports) =>
 							workflows.requestPasswordReset(
 								{ ...ports, established: { tenant: { id: userId === id ? 1 : 2 } } },
-								{
-									...services,
-									dispatchPasswordReset(
-										tenantId: number,
-										work: (ports: ExecutionPersistence) => Promise<void>,
-									) {
-										delivery = boot.invoke(
-											{
-												kind: 'command',
-												tenant: { id: tenantId },
-												actor: { kind: 'system', policy: 'fixture.password-delivery' },
-											},
-											work,
-											{ drainOnStop: true },
-										);
-									},
-								},
 								new Request('http://app.test/forgot-password'),
 								userId === id ? email : emails.revealEmail(String(neighbor.get('email'))),
-								'/reset-password',
+								{ link: '/reset-password' },
 							),
 						);
-						expect(delivery).toBeDefined();
-						await delivery;
+						expect(dispatches).toBeGreaterThan(dispatched);
+						await Promise.all(deliveries.splice(0));
 					};
 
 					const reset = (request: Request) =>
-						invoke((ports) =>
-							workflows.completeSignedPasswordReset(
-								ports,
-								services,
-								request,
-								'Replacement!Password123',
-							),
-						);
+						invoke(async (ports) => {
+							const outcome = await workflows.resetPassword(ports, request, {
+								email: new URL(request.url).searchParams.get('email'),
+								password: 'Replacement!Password123',
+							});
+
+							return outcome.status === 'reset';
+						});
 
 					const request = () => {
 						const link = mails.at(-1)?.body.trim().split('\n').at(-1);
@@ -1184,17 +1174,18 @@ for (const tenancy of ['rls'] as const) {
 
 					const resend = () =>
 						invoke((ports) =>
-							workflows.issueSignedAuthMail(
+							workflows.sendVerification(
 								ports,
-								services,
 								new Request('http://app.test/email/verification-notification'),
 								{ id, authVersion: 0 },
-								'/email/verify',
+								{ link: '/email/verify' },
 							),
 						);
 
 					const verifyLink = (link: Request) =>
-						invoke((ports) => workflows.completeSignedEmailVerification(ports, services, link));
+						invoke(
+							async (ports) => (await workflows.verifyEmail(ports, link)).status === 'verified',
+						);
 
 					// The insert must succeed and the deferred trigger must fail at COMMIT.
 					// Sending before the outer commit would leak both invalid links.
@@ -1222,9 +1213,7 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					// Authenticated verification must still surface post-commit delivery failures.
-					const delivery = spyOn(services.mail, 'send').mockRejectedValueOnce(
-						new Error('SMTP outage'),
-					);
+					const delivery = spyOn(mail, 'send').mockRejectedValueOnce(new Error('SMTP outage'));
 
 					try {
 						await expect(resend()).rejects.toMatchObject({
@@ -1335,7 +1324,6 @@ test(
 			listener.stop(true);
 			Object.assign(process.env, {
 				FEATURE_OAUTH: 'false',
-				JWT_SECRET: 'fixture-account-state-jwt-secret-at-least-32-characters',
 				LOGIN_RATE_LIMIT_PER_WINDOW: '2',
 				MAIL_DRIVER: 'smtp',
 				MAIL_HOST: '127.0.0.1',
@@ -1442,6 +1430,202 @@ test(
 				expect(line).toContain('SMTP_CONNECTION_FAILED');
 				expect(line).not.toContain(known);
 				expect(line).not.toContain('reset-password?');
+			}
+		}),
+	60000,
+);
+
+test(
+	'generated auth denies a stored account whose state is missing, without a 500 or an existence signal',
+	async () =>
+		withApp('rls', async (app, admin) => {
+			Object.assign(process.env, { FEATURE_OAUTH: 'false', LOGIN_RATE_LIMIT_PER_WINDOW: '1000' });
+			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+
+			const { value: boot, origin } = await bootOnFreePort(async (port) =>
+				bootstrapApp({
+					migrate: false,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+					services: [fixtureObserverService({})],
+				}),
+			);
+
+			const password = 'Initial!Password123';
+
+			const emails = await accountEmails(app);
+
+			const statuses: number[] = [];
+
+			const createAccount = async (email: string, active = true) => {
+				const { email: stored, email_lookup: lookup } = emails.emailColumns(email);
+
+				const [row] = await admin.unsafe(
+					'INSERT INTO users (tenant_id, name, email, email_lookup, password, is_admin, is_active, email_verified_at) VALUES (1, $1, $2, $3, $4, false, $5, now()) RETURNING id',
+					['Fixture', stored, lookup, await hashPassword(password), active],
+				);
+
+				return Number(row.id);
+			};
+
+			try {
+				await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one')");
+				const csrf = await jsonCsrfHeaders(origin);
+
+				const send = async (path: string, init: RequestInit) => {
+					const response = await fetch(`${origin}${path}`, { redirect: 'manual', ...init });
+
+					statuses.push(response.status);
+
+					return response;
+				};
+
+				const post = (path: string, body: Record<string, string>, html = false) =>
+					send(path, {
+						method: 'POST',
+						headers: {
+							...csrf.headers,
+							'content-type': html ? 'application/x-www-form-urlencoded' : 'application/json',
+							accept: html ? 'text/html' : 'application/json',
+						},
+						body: html
+							? new URLSearchParams({ ...body, _token: csrf.token })
+							: JSON.stringify(body),
+					});
+
+				/** Status, body and whether a credential was set: what a client can observe. */
+				const observe = async (response: Promise<Response>) => {
+					const settled = await response;
+
+					const text = await settled.text();
+
+					return {
+						status: settled.status,
+						location: settled.headers.get('location'),
+						body: settled.headers.get('content-type')?.includes('json') ? JSON.parse(text) : null,
+						session: settled.headers
+							.getSetCookie()
+							.some((cookie) => /_session=[^;]/.test(cookie) && !/Max-Age=0/.test(cookie)),
+					};
+				};
+
+				const login = (email: string, secret = password) =>
+					observe(post('/api/v1/auth/login', { email, password: secret }));
+
+				const htmlLogin = (email: string, secret = password) =>
+					observe(post('/login', { email, password: secret }, true));
+
+				const issue = (email: string, secret = password) =>
+					observe(post('/api/v1/auth/tokens', { email, password: secret }));
+
+				const user = async (headers: Record<string, string>) =>
+					(await send('/api/user', { headers })).status;
+
+				const basic = (email: string) =>
+					`Basic ${Buffer.from(`${email}:${password}`).toString('base64')}`;
+
+				const deactivated = 'deactivated@example.test';
+
+				await createAccount(deactivated, false);
+
+				for (const state of [
+					{
+						name: 'missing status',
+						column: 'is_active',
+						restore: 'UPDATE users SET is_active = TRUE WHERE is_active IS NULL',
+					},
+					{
+						name: 'missing epoch',
+						column: 'auth_version',
+						restore: 'UPDATE users SET auth_version = 0 WHERE auth_version IS NULL',
+					},
+				]) {
+					const email = `${state.column.replace('_', '-')}@example.test`;
+
+					const id = await createAccount(email);
+
+					// Credentials issued while the account was valid: a browser session and a token.
+					const signedIn = await post('/api/v1/auth/login', { email, password });
+
+					expect(signedIn.status).toBe(200);
+					await signedIn.text();
+					const cookie = mergeCookies(signedIn, csrf.cookie);
+
+					const issued = await post('/api/v1/auth/tokens', { email, password });
+
+					expect(issued.status).toBe(200);
+					const token = await responseToken(issued);
+
+					expect(await user({ cookie })).toBe(200);
+					expect(await user({ authorization: `Bearer ${token}` })).toBe(200);
+
+					await admin.unsafe(`ALTER TABLE users ALTER COLUMN ${state.column} DROP NOT NULL`);
+					try {
+						// Without triggers, as a custom directory or a bad write would leave the row.
+						await admin.begin(async (transaction) => {
+							await transaction.unsafe('SET LOCAL session_replication_role = replica');
+							await transaction.unsafe(`UPDATE users SET ${state.column} = NULL WHERE id = $1`, [
+								id,
+							]);
+						});
+
+						// Existing credentials authenticate no one, exactly like a forged credential.
+						expect(await user({ cookie })).toBe(401);
+						expect(await user({ authorization: `Bearer ${token}` })).toBe(401);
+						expect(await user({ authorization: 'Bearer strp_forged' })).toBe(401);
+						expect(await user({ authorization: basic(email) })).toBe(
+							await user({ authorization: basic('unknown@example.test') }),
+						);
+
+						// A wrong password reads exactly as an unknown account does.
+						expect(await login(email, 'Wrong!Password123')).toEqual(
+							await login('unknown@example.test', 'Wrong!Password123'),
+						);
+						expect(await htmlLogin(email, 'Wrong!Password123')).toEqual(
+							await htmlLogin('unknown@example.test', 'Wrong!Password123'),
+						);
+
+						// The right password reads exactly as a deactivated account does, and issues nothing.
+						const denied = await login(email);
+
+						expect(denied).toEqual({
+							status: 422,
+							location: null,
+							body: { error: 'account_inactive' },
+							session: false,
+						});
+						expect(denied).toEqual(await login(deactivated));
+						expect(await htmlLogin(email)).toEqual(await htmlLogin(deactivated));
+						expect((await htmlLogin(email)).session).toBe(false);
+						expect(await issue(email)).toEqual(await issue(deactivated));
+						expect((await issue(email)).status).toBe(422);
+
+						// Recovery stays neutral and writes no link.
+						const forgot = await observe(post('/api/v1/auth/forgot-password', { email }));
+
+						expect(forgot).toEqual(
+							await observe(
+								post('/api/v1/auth/forgot-password', { email: 'unknown@example.test' }),
+							),
+						);
+						expect(forgot.status).toBe(200);
+						expect(
+							await admin.unsafe(
+								"SELECT id FROM auth_one_time_tokens WHERE purpose = 'password_reset' AND user_id = $1",
+								[id],
+							),
+						).toHaveLength(0);
+					} finally {
+						await admin.unsafe(state.restore);
+						await admin.unsafe(`ALTER TABLE users ALTER COLUMN ${state.column} SET NOT NULL`);
+					}
+				}
+
+				expect(statuses).not.toContain(500);
+			} finally {
+				await boot.context.dispose();
 			}
 		}),
 	60000,

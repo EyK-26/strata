@@ -8,11 +8,14 @@ export type { CacheReader, CacheWriter } from '../types/services';
 
 export { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
 export type {
+	CheckedRoutePolicy,
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
 	PolicyGateOptions,
 	PolicyRegistry,
+	RoutePolicy,
+	RoutePolicyAction,
 } from '@getstrata/core/auth/policy';
 export {
 	definePolicies,
@@ -20,6 +23,7 @@ export {
 	PolicyDeniedError,
 	PolicyGate,
 	policyResource,
+	routePolicy,
 } from '@getstrata/core/auth/policy';
 export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 export type {
@@ -58,6 +62,8 @@ export {
 	valueService,
 } from '@getstrata/core/contracts/services';
 export {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_MAIL_TOKEN,
 	CORE_STORAGE_TOKEN,
@@ -272,7 +278,7 @@ export {
 export { createDatabaseBindings } from '../core/database/bindings';
 export type { DatabaseConnection } from '../core/database/connectionContracts.ts';
 export type { SqlDialect } from '../core/database/dialect.ts';
-export { currentSqlDialect, dialectFor, runWithSqlDialect } from '../core/database/dialect.ts';
+export { currentSqlDialect } from '../core/database/dialect.ts';
 export {
 	foreignKeyFromTable,
 	pivotTableName,
@@ -353,12 +359,10 @@ export type {
 	BlueprintAction,
 	BlueprintCallback,
 	ColumnKind,
-	DatabaseDriver,
 	ForeignKeyOptions,
 	Grammar,
 	IndexDefinition,
 	IndexKind,
-	ResolveDatabaseDriverOptions,
 	SchemaBuilder,
 } from '../core/database/schema/index.ts';
 export {
@@ -367,10 +371,8 @@ export {
 	compileBlueprint,
 	createSchemaBuilder,
 	ForeignIdColumnDefinition,
-	grammarForDriver,
 	inferReferencedTable,
 	PostgresGrammar,
-	resolveDatabaseDriver,
 	Schema,
 	UnsupportedSchemaFeatureError,
 } from '../core/database/schema/index.ts';
@@ -407,6 +409,7 @@ export { EventBus } from '../core/events/eventBusClass';
 export type {
 	DurableEvent,
 	DurableListener,
+	DurableListenerContext,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
@@ -564,11 +567,13 @@ export {
 } from '../core/http/signedUrl.ts';
 export type {
 	DisposableThrottle,
+	NamedThrottle,
+	NamedThrottles,
 	ThrottleOptions,
 	ThrottleQuotaContext,
 	ThrottleQuotaPolicy,
 } from '../core/http/throttleMiddleware.ts';
-export { createThrottleMiddleware } from '../core/http/throttleMiddleware.ts';
+export { createThrottleMiddleware, defineThrottles } from '../core/http/throttleMiddleware.ts';
 export {
 	expectObject,
 	getQueryParams,
@@ -658,8 +663,15 @@ export {
 	createFailedJobMetricsCollector,
 	renderFailedJobMetrics,
 } from '../core/queue/failedJobMetrics.ts';
-export type { Queue, QueueDispatcher, QueuePriority } from '../core/queue/index.ts';
-export { createQueue, Job, SyncQueue } from '../core/queue/index.ts';
+export type {
+	ApplicationQueue,
+	FailedJobReplayer,
+	QueueCapabilities,
+	QueueController,
+	QueueDispatcher,
+	QueuePriority,
+} from '../core/queue/index.ts';
+export { Job } from '../core/queue/index.ts';
 export { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '../core/queue/jobRegistry.ts';
 export {
 	createFailedJobService,
@@ -702,11 +714,14 @@ export type {
 	ScheduledTask,
 	ScheduledTaskContext,
 	SchedulerAcquireOptions,
+	SchedulerCoordination,
+	SchedulerCoordinationSettings,
 	SchedulerLease,
 	SchedulerLeaseStore,
 	SchedulerRunOptions,
 } from '../core/scheduler/schedule.ts';
 export {
+	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	SCHEDULER_COORDINATIONS,
@@ -730,9 +745,8 @@ export type {
 	AuthEventLogger,
 	AuthEventMechanism,
 	AuthEventOutcome,
-	SecurityEventDetails,
 } from '../core/security/securityEvents.ts';
-export { AuthEvents, logSecurityEvent } from '../core/security/securityEvents.ts';
+export { AuthEvents } from '../core/security/securityEvents.ts';
 export type {
 	VerifiedWebhookSignature,
 	VerifyWebhookSignatureOptions,
@@ -752,8 +766,10 @@ export type {
 	StorageOperationOptions,
 	StreamingStorage,
 	TemporaryUrlOptions,
+	TemporaryUrlStorage,
 } from '../core/storage/storage.ts';
 export {
+	assertStorageDriver,
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
@@ -764,6 +780,7 @@ export {
 	S3StorageDriver,
 	StorageManager,
 	STORAGE_DRIVERS,
+	temporaryUrlStorage,
 } from '../core/storage/storage.ts';
 export { enableTenantRlsSql, enableUserOwnedRlsSql } from '../core/tenant/enableTenantRls.ts';
 export type { TenancyDriver } from '../core/tenant/tenancyConfig.ts';
@@ -830,8 +847,12 @@ export {
 } from '../core/view/index.ts';
 export type { PageRenderer, ViewEngine } from '../core/view/viewEngine.ts';
 export type {
+	NamespacedViewPages,
 	NamespacedViewRenderer,
 	ViewNamespaceOptions,
+	ViewPageName,
+	ViewPages,
+	ViewRenderArgs,
 	ViewResponseOptions,
 } from '../core/view/viewRenderer.ts';
 export type {

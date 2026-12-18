@@ -100,14 +100,10 @@ test('packaged outbox keeps its original application transaction and worker shut
 				},
 				migrate: () =>
 					// The ambient database settings are cleared above: name the administrator explicitly.
-					withMigrationDatabase(
-						connection,
-						(db) => createOutboxMigration('outbox', 'pgsql').up(db),
-						{
-							environment: { MIGRATION_DATABASE_URL: database.url },
-							grantRuntimePrivileges: false,
-						},
-					),
+					withMigrationDatabase(connection, (db) => createOutboxMigration('outbox').up(db), {
+						environment: { MIGRATION_DATABASE_URL: database.url },
+						grantRuntimePrivileges: false,
+					}),
 				auth: {
 					token: createServiceToken<ApplicationAuthServices>(`auth-${index}`),
 					create: () => ({

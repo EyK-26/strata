@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring.ts';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
 import { installStartupProbe, STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
@@ -26,7 +27,6 @@ test('generated entrypoint retains native startup cause when provider close also
 			DATABASE_URL: fixture.runtimeUrl,
 			APP_DATABASE_URL: fixture.runtimeUrl,
 			MIGRATION_DATABASE_URL: fixture.migrationUrl,
-			DB_CONNECTION: 'pgsql',
 			TENANCY_DRIVER: 'none',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -34,6 +34,8 @@ test('generated entrypoint retains native startup cause when provider close also
 			APP_ENV: 'local',
 			APP_URL: 'http://127.0.0.1:3000',
 			AUTH_DEV_HEADERS: 'true',
+			// The starter's MFA secrets need a keyring; .env.example carries no private keys.
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			OTEL_SDK_DISABLED: 'true',
 		};
 

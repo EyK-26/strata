@@ -20,6 +20,7 @@ import { prefixRouteMap } from '@getstrata/bootstrap/prefixRouteMap';
 import * as listeners from '@getstrata/bootstrap/providers/listeners';
 import * as publicApi from '@getstrata/bootstrap/public-api';
 import { buildRoutes } from '@getstrata/bootstrap/routes';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import * as web from '@getstrata/bootstrap/web/index';
 import { absentAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -34,10 +35,10 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { InvalidCredentialsError } from '@getstrata/core/errors/http';
 import { requestIdMiddleware } from '@getstrata/core/http/middleware';
-import { SyncQueue } from '@getstrata/core/queue';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -130,10 +131,10 @@ describe('buildRoutes', () => {
 		try {
 			const routes = buildRoutes(dependenciesForRoutes());
 
-			const handler = routes['/api/*'];
-
-			assert.ok(typeof handler === 'function');
-			const response = await handler(new Request('http://localhost/api/missing'));
+			const response = await routeHandler(
+				routes,
+				'/api/*',
+			)(new Request('http://localhost/api/missing'));
 
 			expect(response.status).toBe(404);
 			expect(await response.json()).toEqual({ error: 'Not Found' });
@@ -159,7 +160,7 @@ describe('createAppDependencies', () => {
 		const dependencies = await createAppDependencies(
 			[
 				...context
-					.collectProviders()
+					.collectProviders([], process.env)
 					.filter((core) => ['core.config', 'core.cache', 'core.storage'].includes(core.name)),
 				provider,
 			],
@@ -199,7 +200,7 @@ function dependenciesForRoutes(): AppDependencies {
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	dependencies.container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	dependencies.container.set(CORE_QUEUE_TOKEN, new SyncQueue());
+	dependencies.container.set(CORE_QUEUE_TOKEN, inlineQueue());
 	dependencies.container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

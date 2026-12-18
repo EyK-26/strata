@@ -89,7 +89,7 @@ describe('queue job retries', () => {
 		const { service, failures } = recordingFailedJobs();
 
 		await runQueueJob(
-			{ name: 'test.ok', payload: {} },
+			{ name: 'test.ok', payload: {}, jobId: 'test.ok-job', attempts: 0 },
 			overrideQueueRecorder(persistence, service),
 			jobRegistry,
 		);
@@ -113,7 +113,7 @@ describe('queue job retries', () => {
 
 		await expect(
 			runQueueJob(
-				{ name: 'test.always-fails', payload: {} },
+				{ name: 'test.always-fails', payload: {}, jobId: 'test.always-fails-job', attempts: 0 },
 				overrideQueueRecorder(persistence, service),
 				jobRegistry,
 			),
@@ -141,7 +141,7 @@ describe('queue job retries', () => {
 		const { service, failures } = recordingFailedJobs();
 
 		await runQueueJob(
-			{ name: 'test.recovers', payload: {} },
+			{ name: 'test.recovers', payload: {}, jobId: 'test.recovers-job', attempts: 0 },
 			overrideQueueRecorder(persistence, service),
 			jobRegistry,
 		);
@@ -162,7 +162,7 @@ describe('queue job retries', () => {
 
 		await expect(
 			runQueueJob(
-				{ name: 'test.single', payload: {} },
+				{ name: 'test.single', payload: {}, jobId: 'test.single-job', attempts: 0 },
 				overrideQueueRecorder(persistence, service),
 				jobRegistry,
 			),
@@ -189,7 +189,7 @@ describe('queue job retries', () => {
 
 		await expect(
 			runQueueJob(
-				{ name: 'test.payload', payload: { id: 7 } },
+				{ name: 'test.payload', payload: { id: 7 }, jobId: 'test.payload-job', attempts: 0 },
 				overrideQueueRecorder(persistence, service),
 				jobRegistry,
 			),
@@ -204,7 +204,7 @@ describe('queue job retries', () => {
 
 		await expect(
 			runQueueJob(
-				{ name: 'test.does-not-exist', payload: {} },
+				{ name: 'test.does-not-exist', payload: {}, jobId: 'test.does-not-exist-job', attempts: 0 },
 				overrideQueueRecorder(persistence, service),
 				jobRegistry,
 			),

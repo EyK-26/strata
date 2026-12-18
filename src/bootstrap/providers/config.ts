@@ -13,7 +13,7 @@ import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { type QueueConfig, resolveQueueConfig } from '@getstrata/core/queue/queueConfig';
 import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
-import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
+import { type FrontendMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 import { loadApplicationConfig } from '../application/config';
@@ -31,7 +31,7 @@ import {
 	REDIS_URL_CONFIG_KEY,
 } from '../config';
 import type { ServiceProvider } from '../contracts';
-import { assertDatabaseUrlNamesDriver } from '../databaseCommands';
+import { assertPostgresDatabaseUrl } from '../databaseCommands';
 import { appConfigKeys, frameworkEnvSchema } from '../env';
 import type { HttpPersistenceOptions } from '../persistenceContracts';
 import {
@@ -47,6 +47,9 @@ function resolveHttpResponsePolicy(
 ): NonNullable<HttpPersistenceOptions['responsePolicy']> & {
 	/** Proxies whose forwarded headers the web server believes; applied at transport entry. */
 	readonly proxyTrust: ProxyTrust;
+	/** Streaming upload limit; unset MAX_UPLOAD_BYTES follows MAX_REQUEST_BODY_BYTES. */
+	readonly maxUploadBytes: number;
+	readonly securityHeaders: Readonly<{ frontendMode: FrontendMode; production: boolean }>;
 } {
 	const cors: CorsOptions = Object.freeze({
 		allowedOrigins: Object.freeze(
@@ -74,6 +77,9 @@ function resolveHttpResponsePolicy(
 			production: isProductionEnv(source),
 		}),
 		maxBodyBytes: resolveMaxBodyBytes(source.MAX_REQUEST_BODY_BYTES),
+		maxUploadBytes: resolveMaxUploadBytes(
+			source.MAX_UPLOAD_BYTES?.trim() || source.MAX_REQUEST_BODY_BYTES?.trim(),
+		),
 		rateLimitPerMinute: resolveApiRateLimitPerMinute(source),
 		memoryThrottle: Object.freeze({
 			maxBuckets: resolveEnv(rateLimitEnvSchema, source).THROTTLE_MAX_BUCKETS,
@@ -126,7 +132,7 @@ function resolveCoreProviderConfig(
 
 	const app = loadApplicationConfig(source);
 
-	assertDatabaseUrlNamesDriver(
+	assertPostgresDatabaseUrl(
 		app.databaseUrl,
 		source.APP_DATABASE_URL?.trim() ? 'APP_DATABASE_URL' : 'DATABASE_URL',
 	);

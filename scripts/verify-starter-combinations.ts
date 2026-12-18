@@ -134,7 +134,6 @@ try {
 		QUEUE_BACKOFF_MS: '0',
 		SESSION_SECRET: 'owned-combination-session-secret-at-least32',
 		TOKEN_HASH_PEPPER: 'owned-combination-pepper',
-		JWT_SECRET: 'owned-combination-jwt-secret-at-least32',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',

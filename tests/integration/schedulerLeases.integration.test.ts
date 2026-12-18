@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
 import {
+	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	Schedule,
@@ -23,6 +24,21 @@ const timing = {
 	commandTimeoutMs: 75,
 	completedRetentionMs: 2000,
 };
+
+/** One run with its own Redis lease store, closed afterwards, as the CLI runs it. */
+async function runWithRedis(
+	schedule: Schedule,
+	now: Date,
+	options: { namespace: string; retryFailed?: boolean },
+): Promise<number> {
+	const leaseStore = createSchedulerLeaseStore({ ...timing, ...options });
+
+	try {
+		return await runDueScheduledTasks(schedule, now, { ...timing, ...options, leaseStore });
+	} finally {
+		leaseStore?.close();
+	}
+}
 
 function worker(namespace: string, now: Date, mode = 'once') {
 	return Bun.spawn(
@@ -175,26 +191,16 @@ test("different minute occurrences cannot overlap while a task's lease is renewe
 		overlap = true;
 	});
 
-	const running = runDueScheduledTasks(first, now, { ...timing, namespace });
+	const running = runWithRedis(first, now, { namespace });
 
 	try {
 		await started;
 		await Bun.sleep(650);
-		expect(
-			await runDueScheduledTasks(second, new Date(now.getTime() + 60_000), {
-				...timing,
-				namespace,
-			}),
-		).toBe(0);
+		expect(await runWithRedis(second, new Date(now.getTime() + 60_000), { namespace })).toBe(0);
 		expect(overlap).toBe(false);
 		release();
 		expect(await running).toBe(1);
-		expect(
-			await runDueScheduledTasks(second, new Date(now.getTime() + 60_000), {
-				...timing,
-				namespace,
-			}),
-		).toBe(1);
+		expect(await runWithRedis(second, new Date(now.getTime() + 60_000), { namespace })).toBe(1);
 	} finally {
 		release();
 		await running.catch(() => {});
@@ -218,26 +224,18 @@ test('namespace isolation and task failure allow deliberate retry without premat
 		}
 	});
 
-	const failure = await runDueScheduledTasks(task, now, { ...timing, namespace }).catch(
-		(error: unknown) => error,
-	);
+	const failure = await runWithRedis(task, now, { namespace }).catch((error: unknown) => error);
 
 	expect(failure).toBeInstanceOf(AggregateError);
 	expect((failure as AggregateError).errors).toHaveLength(1);
 	expect((failure as AggregateError).errors[0]?.message).toBe('business failed');
 	// The failed occurrence was attempted; only a deliberate retry runs it again.
-	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(0);
+	expect(await runWithRedis(task, now, { namespace })).toBe(0);
 	expect(attempts).toBe(1);
-	expect(await runDueScheduledTasks(task, now, { ...timing, namespace, retryFailed: true })).toBe(
-		1,
-	);
-	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(0);
-	expect(await runDueScheduledTasks(task, now, { ...timing, namespace, retryFailed: true })).toBe(
-		0,
-	);
-	expect(
-		await runDueScheduledTasks(task, now, { ...timing, namespace: `${namespace}:other` }),
-	).toBe(1);
+	expect(await runWithRedis(task, now, { namespace, retryFailed: true })).toBe(1);
+	expect(await runWithRedis(task, now, { namespace })).toBe(0);
+	expect(await runWithRedis(task, now, { namespace, retryFailed: true })).toBe(0);
+	expect(await runWithRedis(task, now, { namespace: `${namespace}:other` })).toBe(1);
 	expect(ids[0]).toBe(ids[1]);
 	expect(ids[2]).not.toBe(ids[0]);
 });
@@ -267,14 +265,13 @@ test('a peer runner that reaches a task after it failed elsewhere does not run i
 				throw new Error('business failed');
 			});
 
-	const late = runDueScheduledTasks(replica('late'), now, { ...timing, namespace });
+	const late = runWithRedis(replica('late'), now, { namespace });
 
 	await slowStarted.promise;
 
-	const early = await runDueScheduledTasks(replica('early'), now, {
-		...timing,
-		namespace,
-	}).catch((error: unknown) => error);
+	const early = await runWithRedis(replica('early'), now, { namespace }).catch(
+		(error: unknown) => error,
+	);
 
 	gate.resolve();
 
@@ -321,8 +318,8 @@ test('rolling definitions retain the same occurrence identity', async () => {
 		effects++;
 	});
 
-	expect(await runDueScheduledTasks(previous, now, { ...timing, namespace })).toBe(1);
-	expect(await runDueScheduledTasks(next, now, { ...timing, namespace })).toBe(0);
+	expect(await runWithRedis(previous, now, { namespace })).toBe(1);
+	expect(await runWithRedis(next, now, { namespace })).toBe(0);
 	expect(effects).toBe(1);
 });
 
@@ -396,13 +393,20 @@ test('an unacknowledged Redis claim is never retried and later tasks reconnect w
 		return send.call(this, command, args);
 	});
 
+	const settings = {
+		coordination: 'redis',
+		redisUrl,
+		namespace,
+		leaseMs: 3000,
+		commandTimeoutMs: 250,
+	} as const;
+
+	const leaseStore = createSchedulerLeaseStore(settings);
+
 	try {
 		const failure = await runDueScheduledTasks(schedule, now, {
-			coordination: 'redis',
-			redisUrl,
-			namespace,
-			leaseMs: 3000,
-			commandTimeoutMs: 250,
+			...settings,
+			leaseStore,
 			completedRetentionMs: 3000,
 		}).catch((error: unknown) => error);
 

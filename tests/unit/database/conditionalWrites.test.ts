@@ -8,8 +8,9 @@ import {
 	defineRepository,
 	type TransactionalRepositoryListener,
 } from '@getstrata/core/database/definitions';
-import { currentSqlDialect, dialectFor, runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { buildConditionalWriteQuery } from '@getstrata/core/database/query';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withRepositories } from '../../helpers/boundRepositoryHarness';
@@ -20,20 +21,18 @@ const table = defineTable<
 >({ name: 'stock', primaryKey: 'id', columns: ['id', 'owner', 'stock', 'deleted_at'] });
 
 test('conditional mutation binding and RETURNING on PostgreSQL', () => {
-	runWithSqlDialect('pgsql', () => {
-		const built = buildConditionalWriteQuery(
-			currentSqlDialect(),
-			table,
-			'update',
-			{ stock: 9 },
-			{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
-		);
+	const built = buildConditionalWriteQuery(
+		currentSqlDialect(),
+		table,
+		'update',
+		{ stock: 9 },
+		{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
+	);
 
-		expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
-		expect(built.text).not.toContain('DROP TABLE');
-		expect(built.text).toContain('RETURNING');
-		expect(built.text).toContain('"stock"."owner" = $3');
-	});
+	expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
+	expect(built.text).not.toContain('DROP TABLE');
+	expect(built.text).toContain('RETURNING');
+	expect(built.text).toContain('"stock"."owner" = $3');
 });
 test('empty predicates and unsupported selection options are rejected before mutation', async () => {
 	let writes = 0;
@@ -53,55 +52,50 @@ test('empty predicates and unsupported selection options are rejected before mut
 		create: (binding) => new BaseRepository(binding),
 	});
 
-	await withRepositories(
-		connection,
-		[definition] as const,
-		async ([repo]) => {
-			await expect(repo.query().update({ stock: 2 })).rejects.toThrow('predicate');
-			await expect(repo.query().where({}).delete()).rejects.toThrow('predicate');
-			for (const options of [
-				{ limit: 1 },
-				{ orderBy: { column: 'id' as const } },
-				{ lock: { mode: 'update' as const } },
-				{ groupBy: 'id' },
-				{ select: [] },
-			]) {
-				await expect(
-					repo.updateWhere({ stock: 2 }, { where: { id: 1 }, ...options }),
-				).rejects.toThrow('do not support');
-			}
+	await withRepositories(connection, [definition] as const, async ([repo]) => {
+		await expect(repo.query().update({ stock: 2 })).rejects.toThrow('predicate');
+		await expect(repo.query().where({}).delete()).rejects.toThrow('predicate');
+		for (const options of [
+			{ limit: 1 },
+			{ orderBy: { column: 'id' as const } },
+			{ lock: { mode: 'update' as const } },
+			{ groupBy: 'id' },
+			{ select: [] },
+		]) {
+			await expect(
+				repo.updateWhere({ stock: 2 }, { where: { id: 1 }, ...options }),
+			).rejects.toThrow('do not support');
+		}
 
-			expect(writes).toBe(0);
+		expect(writes).toBe(0);
+		expect(() =>
+			buildConditionalWriteQuery(postgresDialect, table, 'update', {}, { where: { id: 1 } }),
+		).toThrow('value');
+		for (const [changes, message] of [
+			[JSON.parse('{"id":2}'), 'non-primary'],
+			[
+				JSON.parse('{"stock;DROP":2}'),
+				'Write values include undeclared column stock;DROP on stock.',
+			],
+		] as const) {
 			expect(() =>
-				buildConditionalWriteQuery(dialectFor('pgsql'), table, 'update', {}, { where: { id: 1 } }),
-			).toThrow('value');
-			for (const [changes, message] of [
-				[JSON.parse('{"id":2}'), 'non-primary'],
-				[
-					JSON.parse('{"stock;DROP":2}'),
-					'Write values include undeclared column stock;DROP on stock.',
-				],
-			] as const) {
-				expect(() =>
-					buildConditionalWriteQuery(dialectFor('pgsql'), table, 'update', changes, {
-						where: { id: 1 },
-					}),
-				).toThrow(message);
-			}
+				buildConditionalWriteQuery(postgresDialect, table, 'update', changes, {
+					where: { id: 1 },
+				}),
+			).toThrow(message);
+		}
 
-			expect(() =>
-				buildConditionalWriteQuery(
-					dialectFor('pgsql'),
-					table,
-					'update',
-					{ stock: 2 },
-					{ where: { id: 1 } },
-					[],
-				),
-			).toThrow('nonempty');
-		},
-		'pgsql',
-	);
+		expect(() =>
+			buildConditionalWriteQuery(
+				postgresDialect,
+				table,
+				'update',
+				{ stock: 2 },
+				{ where: { id: 1 } },
+				[],
+			),
+		).toThrow('nonempty');
+	});
 });
 test('protected predicates survive OR, and deletes respect soft-deletion scopes', async () => {
 	const definition = defineRepository({
@@ -175,7 +169,6 @@ test('bulk writes do not synthesize row observer or transactional-listener event
 			expect(await repo.query().where({ id: 1 }).update({ stock: 1 })).toBe(1);
 			expect(calls).toBe(0);
 		},
-		'pgsql',
 		[
 			valueService(immediate, () => {
 				calls++;

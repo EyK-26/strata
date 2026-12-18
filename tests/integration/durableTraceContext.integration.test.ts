@@ -50,7 +50,7 @@ test('durable metadata validates identities and restores the caller scope', asyn
 		`${sampled}-extra`,
 	]) {
 		expect(validTraceparent(value)).toBe(false);
-		const envelope = { name: 'job', payload: {}, traceparent: value };
+		const envelope = { name: 'job', jobId: 'job-1', attempts: 0, payload: {}, traceparent: value };
 
 		expect(parseQueueJobEnvelope(JSON.stringify(envelope))?.traceparent).toBeUndefined();
 		expect(snapshotQueueJobEnvelope(envelope as never).traceparent).toBeUndefined();
@@ -79,6 +79,8 @@ test('durable metadata validates identities and restores the caller scope', asyn
 	expect(
 		parseQueueJobEnvelope(
 			JSON.stringify({
+				jobId: crypto.randomUUID(),
+				attempts: 0,
 				name: 'job',
 				payload: {},
 				traceparent: sampled,
@@ -197,6 +199,8 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 				'*',
 				'payload',
 				JSON.stringify({
+					jobId: crypto.randomUUID(),
+					attempts: 0,
 					name: 'trace.job',
 					payload: invalidTracePayload,
 					traceparent: 'private-parent-secret',
@@ -214,6 +218,8 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 				'*',
 				'payload',
 				JSON.stringify({
+					jobId: crypto.randomUUID(),
+					attempts: 0,
 					name: 'trace.job',
 					payload: { marker: 'tampered' },
 					traceparent: sampled,

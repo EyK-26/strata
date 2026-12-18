@@ -5,7 +5,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { migrateDatabase } from '@getstrata/core/database/migrations';
 import { SQL } from 'bun';
 
@@ -23,18 +22,13 @@ import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
 for (const [frontend, auth, tenancy] of [
-	['api', 'headers', 'none'],
 	['react', 'cookie', 'none'],
-	['react', 'headers', 'none'],
-	['react', 'jwt', 'rls'],
 	['api', 'cookie-token', 'none'],
-	['api', 'headers', 'rls'],
 	['api', 'token', 'none'],
 	['api', 'token', 'rls'],
 	['react', 'cookie-token', 'none'],
 	['react', 'cookie-token', 'rls'],
 	['react', 'cookie', 'rls'],
-	['react', 'cookie-token-jwt', 'rls'],
 ] as const) {
 	test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		`generated ${frontend}/${auth}/${tenancy} production/staging HTTP uses restricted credentials and independent health probes`,
@@ -148,12 +142,7 @@ for (const [frontend, auth, tenancy] of [
 
 				const token = auth.includes('token');
 
-				const jwt = auth.includes('jwt');
-
-				const protectedPaths = [
-					...(cookie || token ? ['/api/v1/auth/me'] : []),
-					...(token || jwt ? ['/api/user'] : []),
-				];
+				const protectedPaths = ['/api/v1/auth/me', ...(token ? ['/api/user'] : [])];
 
 				for (const key of [
 					'DATABASE_URL',
@@ -163,9 +152,8 @@ for (const [frontend, auth, tenancy] of [
 					'MAIL_DRIVER=smtp',
 					'TOKEN_HASH_PEPPER',
 					session ? 'SESSION_SECRET' : 'CSRF_SECRET',
-					...(auth !== 'headers' && !cookie ? ['SIGNED_URL_SECRET'] : []),
+					...(!cookie ? ['SIGNED_URL_SECRET'] : []),
 					...(token ? ['API_TOKEN_DEFAULT_EXPIRY_DAYS'] : []),
-					...(jwt ? ['JWT_SECRET'] : []),
 					...(standard ? ['KMS_ENCRYPTION_KEYRING'] : []),
 				]) {
 					expect(productionDocs, key).toContain(`\`${key}\``);
@@ -220,9 +208,7 @@ for (const [frontend, auth, tenancy] of [
 
 				const migrationDatabase = owner;
 
-				await runWithSqlDialect('pgsql', () =>
-					migrateDatabase(migrationDatabase, [schema, qualification]),
-				);
+				await migrateDatabase(migrationDatabase, [schema, qualification]);
 				await owner.unsafe(
 					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
 					['private tenant one', 'private tenant two'],
@@ -297,10 +283,7 @@ try {
 						...(session
 							? { SESSION_SECRET: randomBytes(48).toString('base64') }
 							: { CSRF_SECRET: randomBytes(48).toString('base64') }),
-						...(auth !== 'headers' && !cookie
-							? { SIGNED_URL_SECRET: randomBytes(48).toString('base64') }
-							: {}),
-						...(jwt ? { JWT_SECRET: randomBytes(48).toString('base64') } : {}),
+						...(!cookie ? { SIGNED_URL_SECRET: randomBytes(48).toString('base64') } : {}),
 						...(token ? { API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
 						TOKEN_HASH_PEPPER: randomBytes(48).toString('base64'),
 						FRONTEND_MODE: frontend,

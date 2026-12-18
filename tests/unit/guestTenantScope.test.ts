@@ -27,7 +27,10 @@ async function scenario(
 
 	try {
 		const middleware = createTenantMiddleware({
-			auth: { user: { id: 42, role: 'admin' }, credentialSource: source },
+			auth: {
+				user: { isActive: true, authVersion: 0, id: 42, role: 'admin' },
+				credentialSource: source,
+			},
 			config: { enabled: true, production: isProductionEnv(), allowDevHeaders: flag === 'true' },
 			userTenantId: async () => {
 				queries.push('SELECT tenant_id FROM users WHERE id = ?');
@@ -44,19 +47,22 @@ async function scenario(
 				: {}),
 		});
 
-		const response = await runWithAuthContext({ id: 42, role: 'admin' }, source, () =>
-			withJsonErrorHandling((request: Request) =>
-				middleware(request, async () => {
-					nextCalls++;
-					tenantId = currentTenant()?.id ?? null;
+		const response = await runWithAuthContext(
+			{ isActive: true, authVersion: 0, id: 42, role: 'admin' },
+			source,
+			() =>
+				withJsonErrorHandling((request: Request) =>
+					middleware(request, async () => {
+						nextCalls++;
+						tenantId = currentTenant()?.id ?? null;
 
-					return Response.json({ ok: true });
-				}),
-			)(
-				new Request('https://approved.example.test/api/notes', {
-					headers: { 'x-tenant-id': '999', 'x-forwarded-host': 'untrusted.example.test' },
-				}),
-			),
+						return Response.json({ ok: true });
+					}),
+				)(
+					new Request('https://approved.example.test/api/notes', {
+						headers: { 'x-tenant-id': '999', 'x-forwarded-host': 'untrusted.example.test' },
+					}),
+				),
 		);
 
 		return { response, queries, tenantId, nextCalls };

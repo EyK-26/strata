@@ -8,7 +8,6 @@ import {
 	appKeyPrefix,
 	appUrl,
 	appUserAgent,
-	namespacedRedisKey,
 	otelServiceName,
 	requireConfiguredSecret,
 	sdkClientClassName,
@@ -33,7 +32,7 @@ describe('appKeyPrefix', () => {
 		expect(appDisplayName(env)).toBe('Strata');
 	});
 
-	test('honors distinct app prefixes and Redis namespaces', () => {
+	test('honors an explicit prefix over the ambient one', () => {
 		const previous = process.env.APP_KEY_PREFIX;
 
 		process.env.APP_KEY_PREFIX = 'worker';
@@ -48,7 +47,6 @@ describe('appKeyPrefix', () => {
 			expect(appUserAgent(env)).toBe('forum');
 			expect(otelServiceName(env)).toBe('forum-api');
 			expect(webhookSignatureHeader(env)).toBe('x-forum-signature');
-			expect(namespacedRedisKey('queue:default')).toBe('worker:queue:default');
 		} finally {
 			restoreEnvVar('APP_KEY_PREFIX', previous);
 		}

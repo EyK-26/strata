@@ -107,9 +107,7 @@ export function close(){console.log("closed");}
 });
 
 test('generated migrations connect native progress and return the applied count', () => {
-	const plan = compileStarterFeatures(
-		fixtureLayers(parseFixtureArgs(['--frontend=api', '--auth=headers', '--yes'])),
-	);
+	const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes'])));
 
 	const source = renderMigrateTs(plan);
 

@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0001_create_organization',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.create('organization', (table) => {
 				table.id();
 				table.string('name');
@@ -16,7 +16,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.drop('organization');
 		});
 	},

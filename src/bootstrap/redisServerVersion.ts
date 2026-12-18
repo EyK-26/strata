@@ -1,7 +1,10 @@
 import { RedisClient } from 'bun';
 
-/** The oldest supported Redis: cache reads use `EVAL_RO`, added in 7.0. Keep docs/QUEUES.md in step. */
-const MINIMUM_REDIS_VERSION = Object.freeze({ major: 7, minor: 0 });
+/**
+ * The oldest supported Redis, by policy the latest stable release; every later release is
+ * accepted. Every command Strata sends exists in it. Keep docs/QUEUES.md in step.
+ */
+const MINIMUM_REDIS_VERSION = Object.freeze({ major: 8, minor: 12 });
 
 type RedisVersionClient = Pick<RedisClient, 'send' | 'close'>;
 

@@ -76,7 +76,6 @@ test('keeps repository create events until an explicit transaction commits', asy
 			).rejects.toThrow('rolled back');
 			expect(seen).toEqual(['created']);
 		},
-		'pgsql',
 		[
 			valueService(listener, () => {
 				seen.push('created');

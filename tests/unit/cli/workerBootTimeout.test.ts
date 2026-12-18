@@ -63,7 +63,10 @@ test('custom worker owners remain independent of invalid ambient shutdown config
 		// Every worker command rejects with the boot failure itself.
 		await expect(runOutboxWorkerCommand({ boot })).rejects.toBe(failure);
 		await expect(
-			createScheduleRunCommand(boot, undefined, { ownerTimeoutMs: () => undefined })(),
+			createScheduleRunCommand(boot, undefined, {
+				ownerTimeoutMs: () => undefined,
+				scheduler: { coordination: 'single-runner', namespace: 'test:schedule' },
+			})(),
 		).rejects.toBe(failure);
 	} finally {
 		restoreEnvVar('SHUTDOWN_TIMEOUT_MS', previous);

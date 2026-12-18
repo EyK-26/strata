@@ -1,19 +1,13 @@
+import { migrationFactoryOptions } from '../../database/migrations/factoryOptions';
 import { guardMigrationRollback } from '../../database/migrations/rollbackGuard';
 import type { Migration } from '../../database/migrations/types';
-import type { DatabaseDriver } from '../../database/schema/driver';
-import { dialectFor } from '../../database/sqlDialects';
 
 const outboxRetentionIndexSql =
 	'CREATE INDEX IF NOT EXISTS strata_outbox_retention ON strata_outbox_event (created_at, id)';
 
 /** Infrastructure tables belong to core; apps choose the file migration name and RLS mode. */
-function createOutboxMigration(
-	name: string,
-	driver: DatabaseDriver,
-	options: { rls?: boolean } = {},
-): Migration {
-	// A migration written for a driver this release cannot run fails when it is declared.
-	dialectFor(driver);
+function createOutboxMigration(name: string, outboxOptions?: { rls?: boolean }): Migration {
+	const options = migrationFactoryOptions('createOutboxMigration', outboxOptions, ['rls']);
 
 	return {
 		name,

@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0006_create_users_and_api_tokens',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.create('users', (table) => {
 				table.id();
 				table.string('name');
@@ -27,7 +27,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.drop('api_token');
 			schema.drop('users');
 		});

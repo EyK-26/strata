@@ -1,5 +1,5 @@
 import type { Application } from '@getstrata/core/contracts/application';
-import type { Queue } from '@getstrata/core/queue';
+import type { QueueCapabilities } from '@getstrata/core/queue';
 import type { QueueInvocation, QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { assertFailedJobId } from '@getstrata/core/queue/failedJobService';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -14,9 +14,8 @@ interface QueueCommandApplication {
 	readonly config?: { readonly shutdownTimeoutMs: number };
 	readonly invoke: QueueInvocation;
 	readonly queueServices: QueueServices;
-	readonly queue: Queue;
-	readonly queueReplay?: NonNullable<Queue['replay']>;
-	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
+	/** `queue:retry` needs `failedJobs`; the other failed-job commands need only the services. */
+	readonly queueCapabilities: Pick<QueueCapabilities, 'failedJobs'>;
 	readonly registry: JobRegistry;
 	readonly worker?: {
 		start(): Promise<void>;
@@ -133,7 +132,14 @@ async function queueRetryCommand(
 
 	await withQueueApplication(
 		boot,
-		async ({ queueServices, queue, queueReplay, queueRetryFailedJob, registry }) => {
+		async ({ queueServices, queueCapabilities: { failedJobs }, registry }) => {
+			// Checked before the row is read, so a refused retry leaves it untouched.
+			if (!failedJobs) {
+				throw new Error(
+					`queue:retry cannot replay failed job #${jobId}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
+				);
+			}
+
 			let retained = false;
 
 			await queueServices.retry(jobId, async (failedJob) => {
@@ -147,31 +153,11 @@ async function queueRetryCommand(
 
 				registry.track(failedJob.job_name, job);
 
-				const retryInline = queueRetryFailedJob ?? queue.retryFailedJob?.bind(queue);
+				const succeeded = await failedJobs.retryFailedJob(job, failedJob);
 
-				if (retryInline) {
-					const succeeded = await retryInline(job, failedJob);
+				retained = !succeeded;
 
-					retained = !succeeded;
-
-					return succeeded;
-				}
-
-				const options = failedJob.handoff == null ? undefined : { handoff: failedJob.handoff };
-
-				if (failedJob.job_id !== null && failedJob.job_id !== undefined) {
-					const replay = queueReplay ?? queue.replay?.bind(queue);
-
-					if (!replay) {
-						throw new Error('Configured queue cannot preserve the failed-job identity');
-					}
-
-					await replay(job, failedJob.payload, failedJob.job_id, options);
-				} else {
-					await queue.dispatch(job, failedJob.payload, options);
-				}
-
-				return true;
+				return succeeded;
 			});
 			console.log(
 				retained

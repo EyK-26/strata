@@ -45,7 +45,7 @@ test.skipIf(!url)(
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url, max: 2 } },
+				connections: { main: { url, max: 2 } },
 			}),
 		});
 
@@ -211,8 +211,8 @@ test.skipIf(!url)(
 			services: createDatabaseBindings({
 				default: 'main',
 				connections: {
-					main: { driver: 'pgsql', url, max: 2 },
-					unrelated: { driver: 'pgsql', url, max: 1 },
+					main: { url, max: 2 },
+					unrelated: { url, max: 1 },
 				},
 				repositories: [definition],
 			}),

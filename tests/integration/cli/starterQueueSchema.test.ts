@@ -30,6 +30,7 @@ function failedJobSchema(): string {
 test('generated queue schema declares nullable text handoff alongside its JSONB payload', () => {
 	const statement = failedJobSchema();
 
+	expect(statement).toMatch(/\n\s+job_id TEXT NOT NULL,\n/);
 	expect(statement).toMatch(/\n\s+handoff TEXT,\n/);
 	expect(statement).not.toMatch(/handoff TEXT NOT NULL/);
 	expect(statement).toContain('payload JSONB NOT NULL');
@@ -41,7 +42,7 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 
 	const fixture = await createNativePersistenceApplication({
 		default: 'generated',
-		connections: { generated: { driver: 'pgsql', url: isolated.url } },
+		connections: { generated: { url: isolated.url } },
 		repositories: [failedJobRepository],
 	});
 
@@ -59,10 +60,17 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 	try {
 		await fixture.run(async (database) => {
 			await database.execute({ text: failedJobSchema(), params: [] });
+			await expect(
+				database.execute({
+					text: "INSERT INTO failed_job (job_name, payload, exception) VALUES ('anonymous', '{}', 'failure')",
+					params: [],
+				}),
+			).rejects.toMatchObject({ code: 'DATABASE_NOT_NULL_CONSTRAINT' });
 			const service = new FailedJobService(database.repository(failedJobRepository));
 
 			const unsigned = await service.recordFailure({
 				jobName: 'system-job',
+				jobId: 'system-job-1',
 				payload: {},
 				exception: 'system failure',
 			});

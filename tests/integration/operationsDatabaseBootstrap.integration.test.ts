@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { type ApplicationAuthServices, defineApp } from '@getstrata/bootstrap/application';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -159,7 +160,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			database: (environment) => {
 				ok(environment.APP_DATABASE_URL);
 
-				return { driver: 'pgsql', url: environment.APP_DATABASE_URL, max: 2 };
+				return { url: environment.APP_DATABASE_URL, max: 2 };
 			},
 			migrate: async () => {
 				throw new Error('The fixture schema is prepared explicitly');
@@ -317,9 +318,10 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		).toBe(true);
 
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const response = await boot.routes['/metrics'](
-				new Request('http://operations.example.test/metrics'),
-			);
+			const response = await routeHandler(
+				boot.routes,
+				'/metrics',
+			)(new Request('http://operations.example.test/metrics'));
 
 			expect(response.status).toBe(200);
 			const body = await response.text();

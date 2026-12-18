@@ -40,7 +40,7 @@ function fixture() {
 			namedVolumeCreated = true;
 		},
 		async create(name: string, args: string[] = []) {
-			await docker(['docker', 'create', '--name', name, ...args, 'redis:7.4-alpine']);
+			await docker(['docker', 'create', '--name', name, ...args, 'redis:8.12-alpine']);
 			const mounted = JSON.parse(
 				await docker(['docker', 'inspect', name, '--format', '{{json .Mounts}}']),
 			) as Array<{ Type: string; Name?: string }>;
@@ -102,7 +102,8 @@ test('owned Docker cleanup removes anonymous mounts after partial setup and is r
 	const owned = fixture();
 
 	try {
-		const mounts = await owned.create(owned.first);
+		// An explicit anonymous volume: Redis 8 images no longer declare VOLUME /data.
+		const mounts = await owned.create(owned.first, ['--volume', '/data']);
 
 		expect(mounts.some((mount) => mount.Type === 'volume')).toBe(true);
 		await removeOwnedDockerContainers(docker, [owned.first, owned.second]);

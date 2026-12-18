@@ -9,11 +9,11 @@ import {
 } from '@getstrata/cli/queueFailed';
 import { runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { Job, type Queue } from '@getstrata/core/queue';
+import { type FailedJobReplayer, Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
-import type { FailedJobId } from '@getstrata/core/queue/types';
+import type { FailedJobId, FailedJobRecord } from '@getstrata/core/queue/types';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 
@@ -27,7 +27,19 @@ import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
 import { captureConsole } from '../../unit/cli/helpers';
 
-async function failedFixture(queue: Queue = { dispatch: async () => {} }) {
+/** A replayer that admits every record through `admit`. */
+function replayer(admit: (job: Job, record: FailedJobRecord) => Promise<void>): FailedJobReplayer {
+	return {
+		async retryFailedJob(job, record) {
+			await admit(job, record);
+
+			return true;
+		},
+	};
+}
+
+/** `null` boots an application whose queue cannot replay failed jobs. */
+async function failedFixture(failedJobs: FailedJobReplayer | null = replayer(async () => {})) {
 	const fixture = await createQueuePersistenceFixture();
 
 	const app: QueueCommandApplication = {
@@ -35,7 +47,7 @@ async function failedFixture(queue: Queue = { dispatch: async () => {} }) {
 		registry: jobRegistry,
 		invoke: fixture.invoke,
 		queueServices: fixture.services,
-		queue,
+		queueCapabilities: { failedJobs: failedJobs ?? undefined },
 	};
 
 	return { ...fixture, boot: async () => app };
@@ -60,7 +72,7 @@ function registeredJob() {
 async function record(
 	fixture: Awaited<ReturnType<typeof failedFixture>>,
 	name = registeredJob(),
-	jobId?: string,
+	jobId: string = crypto.randomUUID(),
 ) {
 	return fixture.services.recordFailure({
 		jobName: name,
@@ -83,8 +95,9 @@ describe('queueWorkCommand', () => {
 		expect(source).toContain('runQueueWorkerCommand');
 		expect(source).toContain('bootQueueApplication(true, { environment })');
 		expect(assembly).toContain('assertProductionSecrets');
-		expect(assembly).toContain('createAppContext');
-		expect(assembly).toContain('transports:');
+		// The reference CLI boots through the same composition as a generated application.
+		expect(assembly).toContain('defineApp');
+		expect(assembly).not.toContain('createAppContext');
 		const provider = await Bun.file(
 			join(import.meta.dir, '../../../src/bootstrap/providers/queue.ts'),
 		).text();
@@ -134,7 +147,7 @@ describe('queueWorkCommand', () => {
 							throw Error('unused');
 						},
 						queueServices: {} as never,
-						queue: { dispatch: async () => {} },
+						queueCapabilities: { failedJobs: undefined },
 						worker: {
 							start: async () => {
 								starts++;
@@ -208,7 +221,7 @@ describe('queueWorkCommand', () => {
 						throw Error('unused');
 					},
 					queueServices: {} as never,
-					queue: { dispatch: async () => {} },
+					queueCapabilities: { failedJobs: undefined },
 					worker: runtime,
 				}),
 			});
@@ -264,19 +277,16 @@ describe('queueFailedCommand', () => {
 	});
 });
 describe('queueRetryCommand', () => {
-	test('identity-aware replays use the queue capability and refuse unsupported transports', async () => {
+	test('replays through the failed-job capability and refuses a queue without one', async () => {
 		let replayed = 0;
 
-		const supported = await failedFixture({
-			dispatch: async () => {
-				throw Error('Must preserve identity');
-			},
-			replay: async (_job, payload, id) => {
-				expect(payload as object).toEqual({ marker: 'payload' });
-				expect(id).toBe('stored-identity');
+		const supported = await failedFixture(
+			replayer(async (_job, record) => {
+				expect(record.payload).toEqual({ marker: 'payload' });
+				expect(record.job_id).toBe('stored-identity');
 				replayed++;
-			},
-		});
+			}),
+		);
 
 		const supportedRow = await record(supported, registeredJob(), 'stored-identity');
 
@@ -286,43 +296,39 @@ describe('queueRetryCommand', () => {
 		} finally {
 			await supported.application.stop();
 		}
-		const refused = await failedFixture({
-			dispatch: async () => {
-				throw Error('Must preserve identity');
-			},
-		});
+		const refused = await failedFixture(null);
 
 		const refusedRow = await record(refused, registeredJob(), 'stored-identity');
+
+		let reads = 0;
 
 		const refusedBoot = async () => ({
 			...(await refused.boot()),
 			queueServices: {
 				...refused.services,
 				retry: async (id: FailedJobId, admit: Parameters<typeof refused.services.retry>[1]) => {
-					try {
-						return await refused.services.retry(id, admit);
-					} finally {
-						expect(await refused.services.listRecent()).toHaveLength(1);
-					}
+					reads++;
+
+					return refused.services.retry(id, admit);
 				},
 			},
 		});
 
 		await expect(queueRetryCommand(String(refusedRow.id), refusedBoot)).rejects.toThrow(
-			'cannot preserve',
+			`queue:retry cannot replay failed job #${refusedRow.id}: the configured queue does not replay failed jobs. Bind its replayer to CORE_FAILED_JOB_REPLAYER_TOKEN, or use the framework queue (QUEUE_DRIVER=sync or redis).`,
 		);
+		// Refused before the row is read: the record stays as it was, and the owner is stopped.
+		expect(reads).toBe(0);
+		expect(refused.application.state.phase).toBe('stopped');
 	});
 	test('checks the queue quarantine before replaying a Streams delivery, and closes it', async () => {
 		let replayed = 0;
 
-		const fixture = await failedFixture({
-			dispatch: async () => {
-				throw Error('Must preserve identity');
-			},
-			replay: async () => {
+		const fixture = await failedFixture(
+			replayer(async () => {
 				replayed++;
-			},
-		});
+			}),
+		);
 
 		const plain = await record(fixture, registeredJob(), 'plain-identity');
 
@@ -425,13 +431,13 @@ describe('queueRetryCommand', () => {
 	test('admits a failed job through the configured queue before closing application ownership', async () => {
 		let dispatched = 0;
 
-		const fixture = await failedFixture({
-			dispatch: async (_job, payload) => {
-				expect(payload as object).toEqual({ marker: 'payload' });
+		const fixture = await failedFixture(
+			replayer(async (_job, record) => {
+				expect(record.payload).toEqual({ marker: 'payload' });
 				expect(await fixture.services.listRecent()).toHaveLength(1);
 				dispatched++;
-			},
-		});
+			}),
+		);
 
 		const row = await record(fixture);
 
@@ -450,12 +456,11 @@ describe('queueRetryCommand', () => {
 	test('a job recorded because the worker did not know it runs once that job is deployed', async () => {
 		const replayed: Array<{ job: Job; payload: unknown; id: string }> = [];
 
-		const fixture = await failedFixture({
-			dispatch: () => Promise.reject(new Error('A job with an id is replayed under it')),
-			replay: async (job, payload, id) => {
-				replayed.push({ job, payload, id });
-			},
-		});
+		const fixture = await failedFixture(
+			replayer(async (job, record) => {
+				replayed.push({ job, payload: record.payload, id: record.job_id ?? '' });
+			}),
+		);
 
 		const name = `queue-cli-later-${crypto.randomUUID()}`;
 
@@ -465,7 +470,7 @@ describe('queueRetryCommand', () => {
 			// A worker running the previous deployment receives a job it does not have yet.
 			await expect(
 				runQueueJob(
-					{ name, payload: { marker: 'payload' }, jobId: 'later-fixture' },
+					{ name, payload: { marker: 'payload' }, jobId: 'later-fixture', attempts: 0 },
 					fixture.services,
 					jobRegistry,
 					{ deferRetry: () => Promise.reject(new Error('An unknown job is not retried in place')) },
@@ -512,11 +517,11 @@ describe('queueRetryCommand', () => {
 		expect(booted).toBe(0);
 	});
 	test('dispatch rejection retains recovery state and closes the owned application', async () => {
-		const fixture = await failedFixture({
-			dispatch: async () => {
+		const fixture = await failedFixture(
+			replayer(async () => {
 				throw Error('Redis unavailable');
-			},
-		});
+			}),
+		);
 
 		const row = await record(fixture);
 
@@ -540,11 +545,11 @@ describe('queueRetryCommand', () => {
 	test('booted applications dispatch through their configured queue and stop that same owner', async () => {
 		let admitted = 0;
 
-		const fixture = await failedFixture({
-			dispatch: async () => {
+		const fixture = await failedFixture(
+			replayer(async () => {
 				admitted++;
-			},
-		});
+			}),
+		);
 
 		const row = await record(fixture);
 

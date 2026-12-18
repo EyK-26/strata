@@ -1,4 +1,10 @@
-import type { Job, Queue, QueueDispatchOptions } from './index';
+import type {
+	ApplicationQueue,
+	FailedJobReplayer,
+	Job,
+	QueueCapabilities,
+	QueueDispatchOptions,
+} from './index';
 import type { JobRegistry } from './jobRegistry';
 import { runQueueJob, snapshotQueueJobEnvelope } from './jobRunner';
 import {
@@ -13,15 +19,19 @@ import type { QueueServices } from './queueServices';
 import { createQueueJobId, queueKeyForPriority } from './redisQueueKeys';
 import type { FailedJobRecord } from './types';
 
-class ResilientQueue implements Queue {
+/** The sync driver: runs each job inline, and records and replays its failures. */
+class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
+	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
 	private readonly active = new Set<Promise<void>>();
 	private closing?: Promise<void>;
 	private closed = false;
 	private readonly retryPolicy: QueueRetryPolicy;
 	private readonly queueKeys: QueueRuntimeConfig['queueKeys'];
 	constructor(
-		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'> &
-			Partial<Pick<QueueServices, 'recordRetryFailure'>>,
+		private readonly failedJobs: Pick<
+			QueueServices,
+			'recordFailure' | 'recordRetryFailure' | 'runAttempt'
+		>,
 		private readonly registry: JobRegistry,
 		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
 		runtime: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
@@ -29,6 +39,11 @@ class ResilientQueue implements Queue {
 	) {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 		this.queueKeys = snapshotQueueRuntimeConfig(runtime).queueKeys;
+		this.capabilities = Object.freeze({
+			dispatcher: Object.freeze({ dispatch: this.dispatch.bind(this) }),
+			controller: undefined,
+			failedJobs: Object.freeze({ retryFailedJob: this.retryFailedJob.bind(this) }),
+		});
 	}
 
 	async dispatch<TPayload extends object>(
@@ -56,11 +71,7 @@ class ResilientQueue implements Queue {
 		job: Job<TPayload>,
 		record: FailedJobRecord,
 	): Promise<boolean> {
-		const recordRetryFailure = this.failedJobs.recordRetryFailure?.bind(this.failedJobs);
-
-		if (!recordRetryFailure) {
-			throw new Error('Inline failed-job recovery requires a recovery recorder.');
-		}
+		const recordRetryFailure = this.failedJobs.recordRetryFailure.bind(this.failedJobs);
 
 		if (this.registry.resolveName(job) !== record.job_name) {
 			throw new Error('Replay job does not match the failed-job record.');
@@ -70,7 +81,7 @@ class ResilientQueue implements Queue {
 			job,
 			record.payload,
 			record.handoff == null ? undefined : { handoff: record.handoff },
-			record.job_id ?? undefined,
+			record.job_id,
 			(input) => recordRetryFailure(record.id, input),
 		);
 	}

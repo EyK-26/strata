@@ -56,9 +56,9 @@ test('consumer tokens accept dispatch-only event and queue adapters', async () =
 
 	await container.resolve(CORE_EVENT_BUS_TOKEN).dispatch('example', {});
 	await container.resolve(CORE_QUEUE_TOKEN).dispatch(job, {});
-	expect(await container.resolve(CORE_POLICY_GATE_TOKEN).allows('example', 'view', undefined)).toBe(
-		true,
-	);
+	expect(
+		await container.resolve(CORE_POLICY_GATE_TOKEN).allows('example', 'viewAny', undefined),
+	).toBe(true);
 	expect(events).toEqual(['example']);
 	expect(jobs).toEqual([job]);
 });
@@ -71,15 +71,15 @@ test('policy registration and decisions can share one explicitly owned gate', as
 	container.set(CORE_POLICY_GATE_TOKEN, gate);
 	container.set(CORE_POLICY_REGISTRY_TOKEN, gate);
 	class Visible extends Policy {
-		override view() {
+		override viewAny() {
 			return true;
 		}
 	}
 
 	container.resolve(CORE_POLICY_REGISTRY_TOKEN).register('example', new Visible());
-	expect(await container.resolve(CORE_POLICY_GATE_TOKEN).allows('example', 'view', undefined)).toBe(
-		true,
-	);
+	expect(
+		await container.resolve(CORE_POLICY_GATE_TOKEN).allows('example', 'viewAny', undefined),
+	).toBe(true);
 	expect(container.resolve(CORE_POLICY_GATE_TOKEN) as unknown).toBe(
 		container.resolve(CORE_POLICY_REGISTRY_TOKEN),
 	);

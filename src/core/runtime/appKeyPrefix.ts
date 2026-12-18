@@ -87,10 +87,6 @@ function requireConfiguredSecret(
 	return developmentSecret(devKind, env);
 }
 
-function namespacedRedisKey(kind: string): string {
-	return `${appKeyPrefix()}:${kind}`;
-}
-
 function smtpEhloHost(env: EnvRecord): string {
 	const raw = env.MAIL_EHLO?.trim() || `${appKeyPrefix(env)}.local`;
 
@@ -166,7 +162,6 @@ export {
 	appKeyPrefix,
 	appUrl,
 	appUserAgent,
-	namespacedRedisKey,
 	otelServiceName,
 	requireConfiguredSecret,
 	requireSigningKey,

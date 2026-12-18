@@ -41,10 +41,19 @@ describe('frontend toolchain', () => {
 				expect(manifest.scripts.start).toBe('strata start');
 				expect(manifest.scripts['frontend:build']).toBeUndefined();
 				expect(manifest.scripts['frontend:dev']).toBeUndefined();
-				expect(dependencies.vite).toBeUndefined();
-				expect(dependencies.eta).toBeUndefined();
-				expect(dependencies.htmx).toBeUndefined();
-				expect(dependencies['htmx.org']).toBeUndefined();
+				// The exact lists: React is the only page renderer, and no bundler or other
+				// template engine comes with either starter.
+				expect(Object.keys(manifest.dependencies).sort()).toEqual([
+					'@getstrata/bootstrap',
+					'@getstrata/cli',
+					'@getstrata/core',
+					...(mode === 'react' ? ['react', 'react-dom'] : []),
+				]);
+				expect(Object.keys(manifest.devDependencies).sort()).toEqual([
+					'@types/bun',
+					...(mode === 'react' ? ['@types/react', '@types/react-dom'] : []),
+					'typescript',
+				]);
 				await expect(access(join(directory, 'frontend'))).rejects.toThrow();
 
 				if (mode === 'react') {

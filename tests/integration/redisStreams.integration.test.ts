@@ -268,11 +268,15 @@ function observeRenewals(worker: RedisStreamsWorker) {
 		replies,
 		/** Wait until the worker's commands have settled and their continuations have run. */
 		async quiet() {
-			while (inflight.size) {
-				await Promise.all(inflight);
-			}
+			// A settled command can start the next one (a renewal that a tick deferred), so wait
+			// until a turn of the event loop leaves nothing in flight.
+			do {
+				while (inflight.size) {
+					await Promise.all(inflight);
+				}
 
-			await new Promise<void>((resolve) => setImmediate(resolve));
+				await new Promise<void>((resolve) => setImmediate(resolve));
+			} while (inflight.size);
 		},
 		restore() {
 			spy.mockRestore();
@@ -281,8 +285,10 @@ function observeRenewals(worker: RedisStreamsWorker) {
 }
 
 /**
- * Age the held entry, fire one heartbeat and require exactly one renewal that Redis accepts
- * and that resets the aged lease. A worker that stopped renewing fails at the request count.
+ * Age the held entry and fire the heartbeat twice in a row. The second tick must not overlap
+ * the first renewal: exactly one is sent at once, and the deferred one follows when it settles.
+ * Both must be accepted by Redis and reset the aged lease. A worker that stopped renewing fails
+ * at the request count.
  */
 async function renewAgedLease(
 	client: RedisClient,
@@ -299,7 +305,8 @@ async function renewAgedLease(
 	heartbeats.tick();
 	expect(renewals.requests).toBe(before + 1);
 	await renewals.quiet();
-	expect(renewals.replies.at(-1)).toBe(1);
+	expect(renewals.requests).toBe(before + 2);
+	expect(renewals.replies.slice(-2)).toEqual([1, 1]);
 	expect(await pendingIdleMs(client, key)).toBeLessThan(aged);
 }
 
@@ -382,7 +389,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 								streamQueueKey(key),
 								'*',
 								'payload',
-								JSON.stringify({ name, payload: {}, deadlineAtMs: 1 }),
+								JSON.stringify({
+									name,
+									jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+									attempts: 0,
+									payload: {},
+									deadlineAtMs: 1,
+								}),
 							]);
 						} else {
 							const id = await queue.enqueue(job, {}, { cancellable: terminal === 'cancelled' });
@@ -471,7 +484,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						({
 							application: { stop: async () => ({ successful: true }) },
 							queueServices: services,
-							queue,
+							queueCapabilities: queue.capabilities,
 							registry: jobRegistry,
 						}) as unknown as QueueCommandApplication;
 
@@ -1261,7 +1274,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						client,
 						keys[1],
 						original,
-						{ name, payload: {}, jobId: id, cancellable: true },
+						{ name, payload: {}, jobId: id, attempts: 0, cancellable: true },
 						0,
 						FIXTURE_VISIBILITY_MS,
 					),
@@ -1323,7 +1336,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						client,
 						keys[1],
 						reservation,
-						{ name, payload: {}, jobId: id, cancellable: true },
+						{ name, payload: {}, jobId: id, attempts: 0, cancellable: true },
 						0,
 						FIXTURE_VISIBILITY_MS,
 					),
@@ -1432,7 +1445,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					streamQueueKey(keys[1]),
 					'*',
 					'payload',
-					JSON.stringify({ name, payload: {}, jobId: 'foreign', cancellable: true }),
+					JSON.stringify({ name, payload: {}, jobId: 'foreign', attempts: 0, cancellable: true }),
 				]);
 				expect(await worker.processNext()).toBe(true);
 				expect(await client.send('XLEN', [streamDeadLetterKey(keys[1])])).toBe(1);
@@ -2314,7 +2327,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					expect(await peer.processNext()).toBe(false);
 				}
 
-				expect(renewals.replies).toEqual([1, 1]);
+				expect(renewals.replies).toEqual([1, 1, 1, 1]);
 				await queue.dispatch(job, {});
 				worker.requestStop();
 				release();
@@ -2450,7 +2463,12 @@ const jobRegistry = new JobRegistry();
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ name, payload: {} }),
+				JSON.stringify({
+					name,
+					jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+					attempts: 0,
+					payload: {},
+				}),
 			]);
 			const child = Bun.spawn(['bun', '-e', script], {
 				cwd: join(import.meta.dir, '../..'),
@@ -2533,7 +2551,12 @@ const jobRegistry = new JobRegistry();
 							streamQueueKey(key),
 							'*',
 							'payload',
-							JSON.stringify({ name, payload: {} }),
+							JSON.stringify({
+								name,
+								jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+								attempts: 0,
+								payload: {},
+							}),
 						]),
 					);
 				}

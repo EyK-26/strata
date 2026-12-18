@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0019_billing_subscriptions',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('tenant', (table) => {
 				table.string('stripe_customer_id').nullable().unique();
 			});
@@ -26,7 +26,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.drop('subscription');
 			schema.table('tenant', (table) => {
 				table.dropColumn('stripe_customer_id');

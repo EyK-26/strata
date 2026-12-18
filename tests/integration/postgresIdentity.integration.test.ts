@@ -59,7 +59,7 @@ test('administrative changes stay in the target database despite conflicting amb
 						freshDatabase,
 					]) {
 						await withMigrationDatabase(
-							{ driver: 'pgsql', url: target.url },
+							{ url: target.url },
 							async (db) => {
 								expect((await db.unsafe('SELECT current_database() AS name'))[0]).toEqual({
 									name: target.name,

@@ -9,7 +9,7 @@ import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 
-import { matchesAuthVersion } from './accountState';
+import { isValidAuthVersion, matchesAuthVersion } from './accountState';
 import { currentCredentialSource } from './authContext';
 import { sessionBrowserCookieName } from './sessionCookie';
 
@@ -64,29 +64,29 @@ export interface PasswordConfirmWriteOptions extends PasswordConfirmReadOptions 
 	readonly production: boolean;
 }
 
-function signPasswordConfirm(
-	userId: number,
-	confirmedAt: number,
-	authVersion?: number,
-	secret?: string,
-	credentialBinding?: string,
+/** The one proof format: `v2.<userId>.<confirmedAt>.<authVersion>.<signature>`. */
+const PROOF_FIELD = /^(0|[1-9][0-9]*)$/;
+
+function proofPayload(userId: number, confirmedAt: number, authVersion: number): string {
+	return `v2.${userId}.${confirmedAt}.${authVersion}`;
+}
+
+function proofSignature(
+	payload: string,
+	secret: string,
+	credentialBinding: string | undefined,
 ): string {
-	const payload =
-		authVersion === undefined
-			? `${userId}.${confirmedAt}`
-			: `v2.${userId}.${confirmedAt}.${authVersion}`;
-
-	const signature = createHmac(
-		'sha256',
-		purposeKey(requireSigningKey(secret, 'password confirmation'), 'password-confirm'),
-	)
-		// Session cookies can use the same key and legacy userId.timestamp payload.
-		// Bind the proof to confirmation so a session cannot satisfy this challenge.
-		.update(`password-confirm:${payload}`)
-		.update(credentialBinding === undefined ? '' : `:${credentialBinding}`)
-		.digest('hex');
-
-	return `${payload}.${signature}`;
+	return (
+		createHmac(
+			'sha256',
+			purposeKey(requireSigningKey(secret, 'password confirmation'), 'password-confirm'),
+		)
+			// Session cookies can use the same key. Bind the proof to confirmation so a session
+			// cannot satisfy this challenge.
+			.update(`password-confirm:${payload}`)
+			.update(credentialBinding === undefined ? '' : `:${credentialBinding}`)
+			.digest('hex')
+	);
 }
 
 function readConfirmingCredential(
@@ -124,10 +124,15 @@ function readConfirmingCredential(
 	return session ? JSON.stringify(['session', session]) : undefined;
 }
 
+/**
+ * A confirmation is fresh only when its proof names this user and the principal's current
+ * credential epoch. A proof without an epoch or with a stale one, a principal without a valid
+ * epoch, and any other format are not confirmations: the user confirms the password again.
+ */
 function hasFreshPasswordConfirmation(
 	request: Request,
 	userId: number,
-	authVersion: number | undefined,
+	authVersion: number,
 	options: PasswordConfirmReadOptions,
 ): boolean {
 	const cookieValue = readRequestCookie(
@@ -145,39 +150,33 @@ function hasFreshPasswordConfirmation(
 		return false;
 	}
 
-	const parts = cookieValue.split('.');
+	const [format, userIdRaw, confirmedAtRaw, proofVersionRaw, cookieSignature, ...rest] =
+		cookieValue.split('.');
 
-	let proofVersion: number | undefined;
+	const fields = [userIdRaw, confirmedAtRaw, proofVersionRaw];
 
-	if (parts.length === 5 && parts[0] === 'v2') {
-		if (
-			parts
-				.slice(1, 4)
-				.some((value) => !/^(0|[1-9][0-9]*)$/.test(value) || !Number.isSafeInteger(Number(value)))
-		) {
-			return false;
-		}
-
-		proofVersion = Number(parts[3]);
-		parts.splice(3, 1);
-		parts.shift();
-	}
-
-	if (parts.length !== 3 || !matchesAuthVersion(proofVersion, authVersion)) {
+	if (
+		format !== 'v2' ||
+		!cookieSignature ||
+		rest.length > 0 ||
+		fields.some(
+			(value) =>
+				value === undefined || !PROOF_FIELD.test(value) || !Number.isSafeInteger(Number(value)),
+		)
+	) {
 		return false;
 	}
 
-	const [userIdRaw, confirmedAtRaw, cookieSignature] = parts;
+	const cookieUserId = Number(userIdRaw);
 
-	const cookieUserId = Number.parseInt(String(userIdRaw), 10);
+	const confirmedAt = Number(confirmedAtRaw);
 
-	const confirmedAt = Number.parseInt(String(confirmedAtRaw), 10);
+	const proofVersion = Number(proofVersionRaw);
 
 	if (
 		cookieUserId !== userId ||
-		!Number.isInteger(cookieUserId) ||
 		cookieUserId <= 0 ||
-		!Number.isFinite(confirmedAt)
+		!matchesAuthVersion(proofVersion, authVersion)
 	) {
 		return false;
 	}
@@ -186,21 +185,13 @@ function hasFreshPasswordConfirmation(
 		return false;
 	}
 
-	const expectedSignature = signPasswordConfirm(
-		cookieUserId,
-		confirmedAt,
-		proofVersion,
-		options.secret,
-		credential,
-	)
-		.split('.')
-		.pop();
-
-	if (!expectedSignature || !cookieSignature) {
-		return false;
-	}
-
-	const expectedBuffer = Buffer.from(expectedSignature);
+	const expectedBuffer = Buffer.from(
+		proofSignature(
+			proofPayload(cookieUserId, confirmedAt, proofVersion),
+			options.secret,
+			credential,
+		),
+	);
 
 	const actualBuffer = Buffer.from(cookieSignature);
 
@@ -213,11 +204,11 @@ function hasFreshPasswordConfirmation(
 
 function createPasswordConfirmCookie(
 	userId: number,
-	authVersion: number | undefined,
+	authVersion: number,
 	options: PasswordConfirmWriteOptions,
 	request?: Request,
 ): string {
-	if (authVersion !== undefined && (!Number.isSafeInteger(authVersion) || authVersion < 0)) {
+	if (!isValidAuthVersion(authVersion)) {
 		throw new Error('Invalid authentication version.');
 	}
 
@@ -231,7 +222,9 @@ function createPasswordConfirmCookie(
 		);
 	}
 
-	const value = signPasswordConfirm(userId, confirmedAt, authVersion, options.secret, credential);
+	const payload = proofPayload(userId, confirmedAt, authVersion);
+
+	const value = `${payload}.${proofSignature(payload, options.secret, credential)}`;
 
 	const secure = options.production ? '; Secure' : '';
 

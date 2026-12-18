@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { MIGRATION_LOCK_KEY } from '@getstrata/core/database/migrations/advisoryLock';
 import { defineMigration } from '@getstrata/core/database/migrations/declaration';
 import {
@@ -54,9 +53,7 @@ test('migration failure rolls back only its own schema, writes and history and r
 		};
 
 		// Supplying the old ambient dialect lets the baseline reach the atomicity regression.
-		const error = await runWithSqlDialect('pgsql', () =>
-			migrateDatabase(db, [base, failing]),
-		).catch((failure: unknown) => failure);
+		const error = await migrateDatabase(db, [base, failing]).catch((failure: unknown) => failure);
 
 		expect(error).toBeInstanceOf(Error);
 
@@ -76,7 +73,7 @@ test('migration failure rolls back only its own schema, writes and history and r
 
 test('a failed history admission rolls back a successful migration body', () =>
 	postgres(async (db) => {
-		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
+		await ensureMigrationsTable(db);
 		const migration: Migration = {
 			name: 'history_collision',
 			async up(selected) {
@@ -88,9 +85,7 @@ test('a failed history admission rolls back a successful migration body', () =>
 			async down() {},
 		};
 
-		await expect(
-			runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration])),
-		).rejects.toMatchObject({
+		await expect(migrateDatabase(db, [migration])).rejects.toMatchObject({
 			message: 'Migration history_collision failed during up.',
 			cause: { message: 'Migration history_collision was applied but not recorded.' },
 		});
@@ -117,11 +112,11 @@ for (const operation of ['rollback', 'fresh'] as const) {
 				},
 			};
 
-			await runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration]));
-			const error = await runWithSqlDialect('pgsql', () =>
+			await migrateDatabase(db, [migration]);
+			const error = await (
 				operation === 'rollback'
 					? rollbackDatabase(db, [migration])
-					: freshDatabase(db, [migration]),
+					: freshDatabase(db, [migration])
 			).catch((failure: unknown) => failure);
 
 			expect(error).toMatchObject({
@@ -175,15 +170,11 @@ for (const transactional of [true, false]) {
 				const [backend] = await second.unsafe('SELECT pg_backend_pid() AS pid');
 
 				if (direction === 'down') {
-					await runWithSqlDialect('pgsql', () => migrateDatabase(first, [migration]));
+					await migrateDatabase(first, [migration]);
 				}
 
 				const run = (db: SQL) =>
-					runWithSqlDialect('pgsql', () =>
-						direction === 'up'
-							? migrateDatabase(db, [migration])
-							: rollbackDatabase(db, [migration]),
-					);
+					direction === 'up' ? migrateDatabase(db, [migration]) : rollbackDatabase(db, [migration]);
 
 				const a = run(first);
 
@@ -244,8 +235,8 @@ test('nontransactional declarations permit concurrent index creation and removal
 		});
 
 		expect(Object.isFrozen(migration)).toBe(true);
-		expect(await runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration]))).toBe(1);
-		expect(await runWithSqlDialect('pgsql', () => rollbackDatabase(db, [migration]))).toBe(1);
+		expect(await migrateDatabase(db, [migration])).toBe(1);
+		expect(await rollbackDatabase(db, [migration])).toBe(1);
 		expect(await db.unsafe("SELECT to_regclass('indexed_rows_id') AS name")).toEqual([
 			{ name: null },
 		]);
@@ -253,7 +244,7 @@ test('nontransactional declarations permit concurrent index creation and removal
 
 test('concurrent index DDL without the opt-out is rejected and leaves history pending', () =>
 	postgres(async (db) => {
-		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
+		await ensureMigrationsTable(db);
 		await db.unsafe('CREATE TABLE indexed_rows(id INTEGER)');
 		const migration: Migration = {
 			name: 'needs_opt_out',
@@ -263,9 +254,7 @@ test('concurrent index DDL without the opt-out is rejected and leaves history pe
 			async down() {},
 		};
 
-		await expect(
-			runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration])),
-		).rejects.toMatchObject({
+		await expect(migrateDatabase(db, [migration])).rejects.toMatchObject({
 			message:
 				'Migration needs_opt_out failed during up. PostgreSQL 25001: CREATE INDEX CONCURRENTLY cannot run inside a transaction block',
 			cause: { errno: '25001' },
@@ -297,7 +286,7 @@ test('runner and declaration obtain PostgreSQL behavior without ambient SQL dial
 
 test('read-only status includes applied migrations whose definitions are missing', () =>
 	postgres(async (db) => {
-		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
+		await ensureMigrationsTable(db);
 		await db.unsafe('INSERT INTO framework_migrations(name, batch) VALUES($1, 2), ($2, 1)', [
 			'missing',
 			'known',
@@ -382,18 +371,14 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 			},
 		];
 
-		const a = runWithSqlDialect('pgsql', () =>
-			migrateDatabase(pauseAfterCommit(first, 1, firstCommitted, resumeFirst), migrations),
-		);
+		const a = migrateDatabase(pauseAfterCommit(first, 1, firstCommitted, resumeFirst), migrations);
 
 		void a.catch(() => {});
 		let b: Promise<number> | undefined;
 
 		try {
 			await bounded(firstCommitted.promise);
-			b = runWithSqlDialect('pgsql', () =>
-				migrateDatabase(pauseAfterCommit(second, 2, secondCommitted, resumeSecond), migrations),
-			);
+			b = migrateDatabase(pauseAfterCommit(second, 2, secondCommitted, resumeSecond), migrations);
 			void b.catch(() => {});
 			await bounded(secondCommitted.promise);
 			resumeFirst.resolve();
@@ -407,7 +392,7 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 				{ name: '002_child', batch: 2 },
 				{ name: '003_grandchild', batch: 3 },
 			]);
-			expect(await runWithSqlDialect('pgsql', () => rollbackDatabase(first, migrations))).toBe(1);
+			expect(await rollbackDatabase(first, migrations)).toBe(1);
 			expect(await first.unsafe("SELECT to_regclass('chain_two')::text AS name")).toEqual([
 				{ name: 'chain_two' },
 			]);

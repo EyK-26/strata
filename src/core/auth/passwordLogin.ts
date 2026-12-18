@@ -52,7 +52,10 @@ function parseRecoveryHashes(raw: string | null | undefined): string[] {
 }
 
 function completePasswordLogin(
-	user: Pick<AuthUserRecord, 'is_active' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'>,
+	user: Pick<
+		AuthUserRecord,
+		'is_active' | 'auth_version' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'
+	>,
 	options: { mfaCode?: string | null },
 	mfaSecrets: MfaSecretCodec,
 	pepper = '',

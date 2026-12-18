@@ -27,12 +27,8 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			...(plan.layers.passkeys
 				? ['import { passkeyRoutes } from "../http/controllers/PasskeyController.ts";']
 				: []),
-			...(plan.decisions.users
-				? [
-						'import { AuthController } from "../http/controllers/AuthController.ts";',
-						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
-					]
-				: []),
+			'import { AuthController } from "../http/controllers/AuthController.ts";',
+			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 			...(plan.decisions.workTracker
 				? [
 						'import { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";',
@@ -78,8 +74,10 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			return route ? [route] : [];
 		});
 
+		const declared = routes.some((route) => route.source.includes('AppRouteDeclarations'));
+
 		files[`routes/${kind}.ts`] =
-			`import type { AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
+			`import type { ${declared ? 'AppRouteDeclarations, ' : ''}AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import { composeRouteMaps } from "@getstrata/bootstrap/routePlan";
 ${imports[kind].join('\n')}
 

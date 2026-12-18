@@ -4,7 +4,7 @@ type FailedJobId = number | string;
 interface FailedJobRecord {
 	id: FailedJobId;
 	job_name: string;
-	job_id?: string | null;
+	job_id: string;
 	handoff?: string | null;
 	delivery_key?: string | null;
 	payload: Record<string, unknown>;

@@ -89,7 +89,7 @@ async function fixture(work: (origin: string) => Promise<void>) {
 							: null;
 
 			const run = () =>
-				runWithAuthContext(source ? { id: 7 } : null, source, () =>
+				runWithAuthContext(source ? { isActive: true, authVersion: 0, id: 7 } : null, source, () =>
 					(path === '/explicit-protocol' ? exempt : middleware)(request, async () => {
 						if (path === '/throw-form') {
 							throw new ValidationError('Invalid form');
@@ -293,7 +293,7 @@ test('outer lifecycle honors established proofs and public responses', async () 
 		const request = new Request('http://example.test/api/token');
 
 		const response = await lifecycle(request, () =>
-			runWithAuthContext({ id: 7 }, source, async () =>
+			runWithAuthContext({ isActive: true, authVersion: 0, id: 7 }, source, async () =>
 				Response.json({ token: resolveCsrfTokenForRequest(request, options) }),
 			),
 		);

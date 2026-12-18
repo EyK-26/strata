@@ -3,15 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 assert.ok(tenancy === 'none' || tenancy === 'rls');
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
@@ -54,66 +51,14 @@ const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
 
 const failures: unknown[] = [];
 
-const activeChildren = new Set<ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>>();
+const supervisor = createChildSupervisor({
+	interruption: 'Command data verification interrupted by SIGTERM.',
+	failures,
+	killAfterMs: 5000,
+});
 
-let terminationTimer: ReturnType<typeof setTimeout> | undefined;
-
-let interrupted = false;
-
-const interruption = new Error('Command data verification interrupted by SIGTERM.');
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
-function checkInterrupted(): void {
-	if (interrupted) {
-		throw interruption;
-	}
-}
-
-const terminate = () => {
-	interrupted = true;
-	process.exitCode = 143;
-	// The body observes every owned child before its finally releases the fixture.
-	for (const child of activeChildren) {
-		try {
-			if (child.exitCode === null) {
-				child.kill('SIGTERM');
-			}
-		} catch (error) {
-			failures.push(error);
-		}
-	}
-
-	if (activeChildren.size) {
-		terminationTimer ??= setTimeout(() => {
-			for (const child of activeChildren) {
-				try {
-					if (child.exitCode === null) {
-						child.kill('SIGKILL');
-					}
-				} catch (error) {
-					failures.push(error);
-				}
-			}
-		}, 5000);
-	}
-};
-
-process.once('SIGTERM', terminate);
-async function run(
-	args: string[],
-	options: { input?: string; admin?: boolean; mode?: string } = {},
-) {
-	checkInterrupted();
-	const child = Bun.spawn([process.execPath, ...args], {
+function run(args: string[], options: { input?: string; admin?: boolean; mode?: string } = {}) {
+	return supervisor.run([process.execPath, ...args], {
 		cwd: fixture.app,
 		env: {
 			...env,
@@ -121,52 +66,9 @@ async function run(
 			MIGRATION_DATABASE_URL: options.admin ? fixture.migrationUrl : '',
 			...(options.mode ? { APP_ENV: options.mode } : {}),
 		},
-		stdin: options.input ? new TextEncoder().encode(options.input) : 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
-		timeout: 60000,
-		killSignal: 'SIGKILL',
+		input: options.input,
+		failure: 'Command data child exit/output collection failed.',
 	});
-
-	activeChildren.add(child);
-	try {
-		const results = await Promise.allSettled([
-			child.exited,
-			new Response(child.stdout).text(),
-			new Response(child.stderr).text(),
-		] as const);
-
-		const errors = results.flatMap((result) =>
-			result.status === 'rejected' ? [result.reason] : [],
-		);
-
-		if (interrupted) {
-			errors.push(interruption);
-		}
-
-		throwFailures(errors, 'Command data child exit/output collection failed.');
-		const [terminal, out, err] = results;
-
-		if (
-			terminal.status !== 'fulfilled' ||
-			out.status !== 'fulfilled' ||
-			err.status !== 'fulfilled'
-		) {
-			throw new Error('Command data child channels did not settle successfully.');
-		}
-
-		return { code: terminal.value, output: out.value + err.value };
-	} finally {
-		activeChildren.delete(child);
-
-		if (!activeChildren.size) {
-			if (terminationTimer) {
-				clearTimeout(terminationTimer);
-			}
-
-			terminationTimer = undefined;
-		}
-	}
 }
 
 async function successful(args: string[], options: Parameters<typeof run>[1] = {}) {
@@ -328,7 +230,7 @@ try {
 	assert.deepEqual(await counts(), { users: 1, claims: 1 });
 	await successful([cli, 'migrate:fresh', '--seed'], { admin: true });
 	assert.deepEqual(await counts(), { users: 2, claims: 0 });
-	checkInterrupted();
+	supervisor.check();
 } catch (error) {
 	failures.push(error);
 } finally {
@@ -338,11 +240,7 @@ try {
 		failures.push(error);
 	}
 
-	if (interrupted) {
-		failures.push(interruption);
-	}
-
-	process.removeListener('SIGTERM', terminate);
+	supervisor.release();
 }
 throwFailures(failures, 'Admin reset verification and cleanup failed.');
 console.log(

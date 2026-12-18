@@ -1,3 +1,4 @@
+import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 
@@ -18,13 +19,24 @@ interface DurableEvent {
 	readonly payload: unknown;
 }
 
+/** What a durable listener receives with each delivery. */
+interface DurableListenerContext {
+	/** Aborts when the delivery's lease is lost or the worker stops. */
+	readonly signal: AbortSignal;
+	/** The delivery's session: tenant-scoped for a tenant event under RLS. */
+	readonly database: SelectedSession;
+	/**
+	 * The application container, read-only. Resolve services inside `handle`, which runs in
+	 * the event's tenant context, so tenant-aware services act for that tenant. It holds no
+	 * database session: database work stays on `database`.
+	 */
+	readonly services: ServiceContainerLike;
+}
+
 interface DurableListener {
 	readonly name: string;
 	readonly event: string;
-	handle(
-		event: DurableEvent,
-		context: Readonly<{ signal: AbortSignal; database: SelectedSession }>,
-	): Promise<void>;
+	handle(event: DurableEvent, context: DurableListenerContext): Promise<void>;
 }
 
 type OutboxDeliveryStatus = 'pending' | 'processing' | 'failed' | 'completed';
@@ -55,6 +67,8 @@ interface SqlOutboxBindingOptions {
 	readonly operations?: Readonly<{ connection: string; invoke: PersistenceInvocation }>;
 	readonly tenancy: 'none' | 'rls';
 	readonly listeners: readonly DurableListener[];
+	/** The application services listeners receive; without them, resolving one throws. */
+	readonly services?: ServiceContainerLike;
 	readonly leaseMs?: number;
 	readonly maxAttempts?: number;
 	readonly retryDelayMs?: number;
@@ -101,6 +115,7 @@ export type {
 	Claim,
 	DurableEvent,
 	DurableListener,
+	DurableListenerContext,
 	EventRow,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,

@@ -11,13 +11,7 @@ import { installerEnvironment } from './installer-environment';
 
 const repo = join(import.meta.dir, '..');
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 const published = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
-
-const legacy = Boolean(published && Number(published.split('.')[0]) < 7);
 
 assert.ok(!published || /^\d+\.\d+\.\d+$/.test(published));
 const root = await mkdtemp(join(tmpdir(), 'strata-ready-'));
@@ -173,8 +167,6 @@ try {
 			name,
 			'--yes',
 			'--frontend=react',
-			// Generators before 7.0 need PostgreSQL selected explicitly.
-			...(legacy ? ['--database=postgres'] : []),
 			'--tenancy=none',
 			'--cache=redis',
 			'--queue=redis',
@@ -225,7 +217,7 @@ try {
 	}
 
 	await rememberOwnedVolumes();
-	let text = await readFile(join(app, legacy ? '.env.example' : '.env'), 'utf8');
+	let text = await readFile(join(app, '.env'), 'utf8');
 
 	for (const service of services) {
 		for (const port of ports[service as keyof typeof ports]) {
@@ -300,7 +292,7 @@ try {
 
 	assert.ok(ready, 'Generated HTTP must serve after its first migration.');
 	assert.equal((await fetch(`${origin}/login`)).status, 200);
-	assert.equal((await fetch(`${origin}/register`)).status, legacy ? 200 : 404);
+	assert.equal((await fetch(`${origin}/register`)).status, 404);
 	server.kill('SIGTERM');
 	assert.equal(await server.exited, 0);
 	server = undefined;

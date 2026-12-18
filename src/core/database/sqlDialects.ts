@@ -1,7 +1,4 @@
-type SqlDriver = 'pgsql';
-
 interface SqlDialect {
-	readonly driver: SqlDriver;
 	placeholder(index: number): string;
 	quoteIdentifier(identifier: string): string;
 	nowExpression(): string;
@@ -35,7 +32,6 @@ function quoteIdentifierFor(
 }
 
 const postgresDialect: SqlDialect = Object.freeze({
-	driver: 'pgsql',
 	placeholder(index: number): string {
 		return `$${index}`;
 	},
@@ -85,19 +81,5 @@ const postgresDialect: SqlDialect = Object.freeze({
 	},
 });
 
-const dialects: Readonly<Record<SqlDriver, SqlDialect>> = Object.freeze({
-	pgsql: postgresDialect,
-});
-
-function dialectFor(driver: SqlDriver): SqlDialect {
-	if (!Object.hasOwn(dialects, driver)) {
-		throw new TypeError(
-			`Unsupported SQL driver "${String(driver)}"; Strata supports PostgreSQL (pgsql) only.`,
-		);
-	}
-
-	return dialects[driver];
-}
-
-export type { SqlDialect, SqlDriver };
-export { dialectFor };
+export type { SqlDialect };
+export { postgresDialect };

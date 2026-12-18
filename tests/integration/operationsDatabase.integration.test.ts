@@ -33,7 +33,7 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			const operations = new URL(runtime);
 
 			operations.username = role;
-			const main = { driver: 'pgsql' as const, url: runtime.href, connectionTimeout: 5 };
+			const main = { url: runtime.href, connectionTimeout: 5 };
 
 			const options = resolveOperationsDatabase(
 				{
@@ -72,7 +72,7 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			const wrongPassword = new URL(operations);
 
 			wrongPassword.password = 'not-the-password';
-			const refused = await assertOperationsDatabase({ driver: 'pgsql', url: wrongPassword.href })
+			const refused = await assertOperationsDatabase({ url: wrongPassword.href })
 				.then(() => undefined)
 				.catch((error: unknown) => error);
 
@@ -177,7 +177,6 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			// The default native connection timeout is also exercised.
 			await expect(
 				assertOperationsDatabase({
-					driver: 'pgsql',
 					url: operations.href,
 				}),
 			).resolves.toBeUndefined();

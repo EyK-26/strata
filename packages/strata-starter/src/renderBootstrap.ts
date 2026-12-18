@@ -100,16 +100,13 @@ export { listeners };
 function renderScheduleTs(plan: StarterFeaturePlan): string {
 	const tables = starterCredentialTables(plan);
 
-	const rls = plan.decisions.rls && tables.length > 0;
-
-	const pruning = tables.length
-		? `\n    authCredentialPruning: { invoke: app.${rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`
-		: '';
+	// Every starter has account tables, so credential pruning is always scheduled.
+	const pruning = `\n    authCredentialPruning: { invoke: app.${plan.decisions.rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`;
 
 	return `import { createAppSchedule } from "@getstrata/bootstrap/schedule";
 import type { BootstrappedApp } from "./createApp.ts";
 
-export function createSchedule(app: Pick<BootstrappedApp, "invoke" | "auditExport"${rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
+export function createSchedule(app: Pick<BootstrappedApp, "invoke" | "auditExport"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
   return createAppSchedule({
     invoke: app.invoke,
     auditExport: app.auditExport,

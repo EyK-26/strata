@@ -1,4 +1,4 @@
-import type { StrataCommandLoader, StrataCommandMap } from '../types';
+import type { StrataCommandLoader } from '../types';
 
 import {
 	appRelativePath,
@@ -219,8 +219,12 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 		};
 }
 
-const applicationMakers: StrataCommandMap = Object.fromEntries(
-	Object.entries(templates).map(([command, scaffold]) => [command, loader(command, scaffold)]),
-);
+type TemplateCommand = keyof typeof templates;
 
-export { applicationMakers, seederScaffold };
+/** The command that writes one file from the template registered under `command`. */
+function templateMaker(command: TemplateCommand): StrataCommandLoader {
+	return loader(command, templates[command]);
+}
+
+export type { TemplateCommand };
+export { seederScaffold, templateMaker };

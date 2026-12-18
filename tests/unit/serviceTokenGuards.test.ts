@@ -30,7 +30,9 @@ describe('resolveAuthUserDirectory', () => {
 	test('returns a registered directory capability', () => {
 		const container = new ServiceContainer();
 
-		const directory = { findByIdOrThrow: async () => ({ id: 1, role: 'member' }) };
+		const directory = {
+			findByIdOrThrow: async () => ({ id: 1, role: 'member', is_active: true, auth_version: 0 }),
+		};
 
 		container.set(CORE_AUTH_USER_DIRECTORY_TOKEN, directory);
 

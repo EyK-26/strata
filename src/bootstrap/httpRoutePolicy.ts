@@ -1,7 +1,7 @@
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { hasVerifiedEmail } from '@getstrata/core/auth/emailVerification';
-import type { Policy } from '@getstrata/core/auth/policy';
+import { isCheckedRoutePolicy, type RoutePolicy } from '@getstrata/core/auth/policy';
 import { resolveAbilityChecker } from '@getstrata/core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
 import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
@@ -23,6 +23,9 @@ import type { RouteRequestPolicy } from './requestPolicy';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
+/** `login`, `register` or an application's registered throttle name. */
+type RouteThrottleName = 'login' | 'register' | (string & {});
+
 interface HttpRouteOptions<T extends Request = Request> {
 	readonly surface?: 'web' | 'api';
 	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
@@ -30,11 +33,16 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly home?: WebGuestHome;
 	readonly identity?: boolean;
 	readonly ability?: string;
-	readonly policy?: { readonly resource: string; readonly action: keyof Policy };
+	/** A record-less policy check (`viewAny`, `create`, or an app action via `routePolicy`). */
+	readonly policy?: RoutePolicy;
 	readonly admin?: boolean;
 	readonly signed?: boolean;
 	readonly passwordConfirm?: boolean;
-	readonly throttle?: 'login' | 'register';
+	/**
+	 * A named throttle: the built-in credential throttles `login` and `register`, or one the
+	 * application registered with `defineThrottles` under `CORE_HTTP_THROTTLES_TOKEN`.
+	 */
+	readonly throttle?: RouteThrottleName;
 	readonly onThrottled?: BusinessRouteHandler<T>;
 	readonly scim?: readonly Middleware[];
 	readonly csrf?: 'exempt';
@@ -50,10 +58,30 @@ interface RouteServices {
 	readonly publicReadsEnabled: boolean;
 	readonly csrf: Middleware;
 	readonly exempt: Middleware;
-	readonly throttle: (scope: 'login' | 'register') => Middleware;
+	/** Resolves a throttle name when the route is declared; an unknown name throws. */
+	readonly throttle: (name: string) => Middleware;
 }
 
 const metadataKey = Symbol.for('@getstrata/http-route-policy');
+
+/** Base actions that decide for one loaded record; a route has no record to pass. */
+const RECORD_POLICY_ACTIONS = new Set(['view', 'update', 'delete']);
+
+function routePolicyCheck(policy: RoutePolicy): { resource: string; action: string } {
+	const { resource, action } = policy;
+
+	if (typeof resource !== 'string' || !resource || typeof action !== 'string' || !action) {
+		throw new TypeError('Invalid route policy.');
+	}
+
+	if (!isCheckedRoutePolicy(policy) && RECORD_POLICY_ACTIONS.has(action)) {
+		throw new TypeError(
+			`Route policy action "${action}" needs a record: use "viewAny" for collections and securedBindRouteModel for one record.`,
+		);
+	}
+
+	return { resource, action };
+}
 
 function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
 	return typeof handler === 'function'
@@ -114,8 +142,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (
 		options.throttle !== undefined &&
-		options.throttle !== 'login' &&
-		options.throttle !== 'register'
+		(typeof options.throttle !== 'string' || !options.throttle.trim())
 	) {
 		throw new TypeError('Invalid route throttle.');
 	}
@@ -219,9 +246,9 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.policy) {
-		const { resource, action } = options.policy;
+		const { resource, action } = routePolicyCheck(options.policy);
 
-		labels.push(`policy:${resource}.${String(action)}`);
+		labels.push(`policy:${resource}.${action}`);
 		chain.push(
 			createAuthorizeMiddleware(
 				dependencies.container.resolve(CORE_POLICY_GATE_TOKEN),
@@ -243,7 +270,10 @@ function compileHttpRoute<T extends Request>(
 	const { throttle, onThrottled } = options;
 
 	if (throttle) {
-		labels.push(throttle);
+		// Built-in credential throttles are labelled by name; registered ones by `throttle:<name>`.
+		labels.push(
+			throttle === 'login' || throttle === 'register' ? throttle : `throttle:${throttle}`,
+		);
 		const limited = withMiddleware(services.throttle(throttle))(handler);
 
 		handler = onThrottled
@@ -268,5 +298,5 @@ function compileHttpRoute<T extends Request>(
 	return { handler: chain.length ? withMiddleware(...chain)(handler) : handler, labels };
 }
 
-export type { HttpRouteOptions, RouteServices, WebGuestHome };
+export type { HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };
 export { compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };

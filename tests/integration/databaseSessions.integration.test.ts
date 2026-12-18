@@ -27,13 +27,11 @@ const pgUrl =
 	process.env.APP_DATABASE_URL;
 
 // The restricted application role of the CI database; without it the case has no target.
-const drivers: Array<'pgsql'> = pgUrl ? ['pgsql'] : [];
-
-for (const driver of drivers) {
-	test(`explicit ${driver} session: native protocol, joined work and released observer reentry`, async () => {
+if (pgUrl) {
+	test('explicit PostgreSQL session: native protocol, joined work and released observer reentry', async () => {
 		const table = `m3a_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const options = { driver, url: pgUrl ?? '', max: 1 };
+		const options = { url: pgUrl, max: 1 };
 
 		const definition = { default: 'primary', connections: { primary: options } };
 
@@ -107,7 +105,6 @@ for (const driver of drivers) {
 
 				expect(Object.isFrozen(db.dialect)).toBe(true);
 				expect(Object.isFrozen(db.capabilities)).toBe(true);
-				expect(db.capabilities.driver).toBe(driver);
 				const clockBefore = Date.now();
 
 				const clockRows = await db.execute<{ epoch_ms: number | string | bigint }>({

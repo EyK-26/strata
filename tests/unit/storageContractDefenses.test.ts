@@ -7,7 +7,19 @@ import {
 	StorageManager,
 	type StorageOperationOptions,
 	type TemporaryUrlOptions,
+	type TemporaryUrlStorage,
+	temporaryUrlStorage,
 } from '@getstrata/core/storage/storage';
+
+function signer(storage: StorageManager): TemporaryUrlStorage {
+	const capability = temporaryUrlStorage(storage);
+
+	if (capability === null) {
+		throw new Error('Expected a driver that signs temporary URLs');
+	}
+
+	return capability;
+}
 
 function recordingStorage() {
 	const put = mock(
@@ -54,7 +66,7 @@ test('storage keys normalize identically before a custom adapter sees any operat
 	await storage.get(key, options);
 	await storage.delete(key, options);
 	await storage.exists(key, options);
-	await storage.temporaryUrl(key, options);
+	await signer(storage).temporaryUrl(key, options);
 	await storage.readStream(key, options);
 	await storage.writeStream(key, new Blob(['body']), options);
 	for (const operation of Object.values(driver)) {
@@ -87,7 +99,7 @@ test('unsafe keys never reach an adapter even after a tenant prefix was supplied
 			() => storage.get(key),
 			() => storage.delete(key),
 			() => storage.exists(key),
-			() => storage.temporaryUrl(key),
+			() => signer(storage).temporaryUrl(key),
 			() => storage.readStream(key),
 			() => storage.writeStream(key, new Blob(['body'])),
 		]) {
@@ -113,7 +125,7 @@ test('aborted operations never reach even a custom adapter', async () => {
 		() => storage.get('safe', { signal: controller.signal }),
 		() => storage.delete('safe', { signal: controller.signal }),
 		() => storage.exists('safe', { signal: controller.signal }),
-		() => storage.temporaryUrl('safe', { signal: controller.signal }),
+		() => signer(storage).temporaryUrl('safe', { signal: controller.signal }),
 		() => storage.readStream('safe', { signal: controller.signal }),
 		() => storage.writeStream('safe', new Blob(['body']), { signal: controller.signal }),
 	]) {
@@ -125,20 +137,28 @@ test('aborted operations never reach even a custom adapter', async () => {
 	}
 });
 
-test('legacy adapters retain buffered compatibility and reject unavailable capabilities', async () => {
-	const storage = new StorageManager({
-		async put(path) {
-			return path;
-		},
-		async get() {
-			return null;
-		},
-		async delete() {},
-	});
+test('a driver without temporaryUrl yields a typed absence, never a throwing method', async () => {
+	const { driver } = recordingStorage();
 
+	const { temporaryUrl: _unsigned, ...unsigned } = driver;
+
+	const storage = new StorageManager(unsigned);
+
+	expect(storage.temporaryUrls()).toBeNull();
+	expect(temporaryUrlStorage(storage)).toBeNull();
+	expect('temporaryUrl' in storage).toBe(false);
 	expect(await storage.put('/file', 'body')).toBe('file');
-	await expect(storage.exists('file')).rejects.toThrow('native existence');
-	await expect(storage.temporaryUrl('file')).rejects.toThrow('temporary URLs');
+});
+
+test('the signing capability is captured once, when the manager is built', () => {
+	const { driver, storage } = recordingStorage();
+
+	const capability = storage.temporaryUrls();
+
+	expect(Object.isFrozen(capability)).toBe(true);
+	expect(storage.temporaryUrls()).toBe(capability);
+	expect(temporaryUrlStorage(storage)).toBe(capability);
+	expect(temporaryUrlStorage(driver)).toBe(driver);
 });
 
 test('S3 uses native existence and presigning instead of downloading objects', async () => {
@@ -151,14 +171,14 @@ test('S3 uses native existence and presigning instead of downloading objects', a
 	const storage = new StorageManager(new S3StorageDriver({ file } as never));
 
 	expect(await storage.exists('/tenant//report')).toBe(true);
-	expect(await storage.temporaryUrl('/tenant//report', { expiresIn: 60 })).toBe(
+	expect(await signer(storage).temporaryUrl('/tenant//report', { expiresIn: 60 })).toBe(
 		'https://signed.example/object',
 	);
 	expect(file.mock.calls.map(([path]) => path)).toEqual(['tenant/report', 'tenant/report']);
 	expect(exists).toHaveBeenCalledTimes(1);
 	expect(presign).toHaveBeenCalledWith({ method: 'GET', expiresIn: 60 });
 	for (const expiresIn of [0, -1, 604801, Number.NaN, 1.5]) {
-		await expect(storage.temporaryUrl('file', { expiresIn })).rejects.toThrow(TypeError);
+		await expect(signer(storage).temporaryUrl('file', { expiresIn })).rejects.toThrow(TypeError);
 	}
 
 	const denied = new Error('denied');
@@ -237,7 +257,9 @@ test('native S3 metadata uses HEAD and native temporary URLs are signed without 
 		present = false;
 		expect(await storage.exists('tenant/report')).toBe(false);
 		expect(methods).toEqual(['HEAD', 'HEAD']);
-		const signed = new URL(await storage.temporaryUrl('/tenant//report', { expiresIn: 60 }));
+		const signed = new URL(
+			await signer(storage).temporaryUrl('/tenant//report', { expiresIn: 60 }),
+		);
 
 		expect(signed.searchParams.get('X-Amz-Expires')).toBe('60');
 		expect(signed.searchParams.get('X-Amz-Signature')).toBeTruthy();

@@ -48,7 +48,13 @@ describe('ability checker vs auth user directory tokens', () => {
 			findByIdOrThrow: async (id: number) => {
 				directoryCalls.push(id);
 
-				return { id, email: 'sibling@example.test', role: 'member' };
+				return {
+					id,
+					email: 'sibling@example.test',
+					role: 'member',
+					is_active: true,
+					auth_version: 0,
+				};
 			},
 		});
 
@@ -79,8 +85,9 @@ describe('ability checker vs auth user directory tokens', () => {
 			expect(denied.status).toBe(403);
 			expect(checkerCalls).toEqual(['projects:delete']);
 
-			const layout = await runWithAuthUser({ id: 7, role: 'member', abilities: [] }, async () =>
-				resolveWebLayoutData(container),
+			const layout = await runWithAuthUser(
+				{ isActive: true, authVersion: 0, id: 7, role: 'member', abilities: [] },
+				async () => resolveWebLayoutData(container),
 			);
 
 			expect(layout.authUser).toEqual({
@@ -102,8 +109,9 @@ describe('ability checker vs auth user directory tokens', () => {
 			requireAbility: () => undefined,
 		});
 
-		const layout = await runWithAuthUser({ id: 3, role: 'admin', abilities: ['*'] }, async () =>
-			resolveWebLayoutData(container),
+		const layout = await runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 3, role: 'admin', abilities: ['*'] },
+			async () => resolveWebLayoutData(container),
 		);
 
 		expect(layout.authUser).toEqual({

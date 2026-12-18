@@ -21,7 +21,7 @@ describe('AuthManager', () => {
 		const auth = new AuthManager(
 			new ApiTokenGuard({
 				token: 'secret-token',
-				user: { id: 1, role: 'admin' },
+				user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
 			}),
 		);
 
@@ -29,12 +29,19 @@ describe('AuthManager', () => {
 			headers: { authorization: 'Bearer secret-token' },
 		});
 
-		expect(await auth.resolve(request)).toEqual({ id: 1, role: 'admin' });
+		expect(await auth.resolve(request)).toEqual({
+			isActive: true,
+			authVersion: 0,
+			id: 1,
+			role: 'admin',
+		});
 		expect(await auth.check(request)).toBe(true);
 	});
 
 	test('ApiTokenGuard rejects missing or invalid tokens', async () => {
-		const auth = new AuthManager(new ApiTokenGuard({ token: 'secret-token', user: { id: 1 } }));
+		const auth = new AuthManager(
+			new ApiTokenGuard({ token: 'secret-token', user: { isActive: true, authVersion: 0, id: 1 } }),
+		);
 
 		expect(await auth.check(new Request('http://example.test'))).toBe(false);
 		expect(
@@ -148,7 +155,7 @@ describe('AuthManager', () => {
 			authenticate() {
 				return authFixtureOutcome(
 					(async () => {
-						return { id: 99, role: 'session' };
+						return { isActive: true, authVersion: 0, id: 99, role: 'session' };
 					})(),
 				);
 			},
@@ -193,7 +200,7 @@ describe('Basic request resolution', () => {
 						calls++;
 						await gate;
 
-						return { id: calls };
+						return { isActive: true, authVersion: 0, id: calls };
 					})(),
 				),
 		});
@@ -203,8 +210,12 @@ describe('Basic request resolution', () => {
 
 		expect(calls).toBe(1);
 		release();
-		expect(await results).toEqual([{ id: 1 }, true, { id: 1 }]);
-		expect(await auth.user(request())).toEqual({ id: 2 });
+		expect(await results).toEqual([
+			{ isActive: true, authVersion: 0, id: 1 },
+			true,
+			{ isActive: true, authVersion: 0, id: 1 },
+		]);
+		expect(await auth.user(request())).toEqual({ isActive: true, authVersion: 0, id: 2 });
 	});
 	test('invalidates Basic results after credential, scheme or guard changes', async () => {
 		let calls = 0;
@@ -213,7 +224,7 @@ describe('Basic request resolution', () => {
 
 		auth.registerGuard('basic', {
 			schemes: ['basic'],
-			authenticate: () => authFixtureOutcome({ id: ++calls }),
+			authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: ++calls }),
 		});
 		const req = request();
 
@@ -228,7 +239,7 @@ describe('Basic request resolution', () => {
 		expect((await auth.user(req))?.id).toBe(4);
 		auth.registerGuard('basic', {
 			schemes: ['basic'],
-			authenticate: () => authFixtureOutcome({ id: 99 }),
+			authenticate: () => authFixtureOutcome({ isActive: true, authVersion: 0, id: 99 }),
 		});
 		expect((await auth.user(req))?.id).toBe(99);
 	});
@@ -267,12 +278,12 @@ describe('Basic request resolution', () => {
 							throw new Error('SQL unavailable');
 						}
 
-						return { id: 7 };
+						return { isActive: true, authVersion: 0, id: 7 };
 					})(),
 				),
 		});
 		await expect(auth.user(req)).rejects.toThrow('SQL unavailable');
-		expect(await auth.user(req)).toEqual({ id: 7 });
+		expect(await auth.user(req)).toEqual({ isActive: true, authVersion: 0, id: 7 });
 	});
 	test('an older failed resolution cannot discard a newer credential result', async () => {
 		let calls = 0;
@@ -287,17 +298,18 @@ describe('Basic request resolution', () => {
 
 		auth.registerGuard('basic', {
 			schemes: ['basic'],
-			authenticate: () => authFixtureOutcome(++calls === 1 ? old : { id: 8 }),
+			authenticate: () =>
+				authFixtureOutcome(++calls === 1 ? old : { isActive: true, authVersion: 0, id: 8 }),
 		});
 		const req = request();
 
 		const failure = auth.user(req).catch((error: unknown) => error);
 
 		req.headers.set('x-mfa-code', 'new-proof');
-		expect(await auth.user(req)).toEqual({ id: 8 });
+		expect(await auth.user(req)).toEqual({ isActive: true, authVersion: 0, id: 8 });
 		rejectOld(new Error('old failure'));
 		expect(await failure).toMatchObject({ message: 'old failure' });
-		expect(await auth.user(req)).toEqual({ id: 8 });
+		expect(await auth.user(req)).toEqual({ isActive: true, authVersion: 0, id: 8 });
 		expect(calls).toBe(2);
 	});
 });

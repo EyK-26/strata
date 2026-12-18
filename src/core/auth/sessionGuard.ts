@@ -10,7 +10,7 @@ import { isAccountActive, matchesAuthVersion } from './accountState';
 import type { AuthUser } from './authContext';
 import type { AuthGuard } from './guard';
 import { requireAuthCapability } from './requireAuthCapability';
-import { isSessionInvalidated, type readSession } from './sessionCookie';
+import type { readSession } from './sessionCookie';
 
 class SessionGuard implements AuthGuard {
 	readonly schemes = Object.freeze(['']);
@@ -67,14 +67,8 @@ class SessionGuard implements AuthGuard {
 				return null;
 			}
 
+			// A record without a valid status and epoch is refused before the epoch comparison.
 			if (!isAccountActive(user) || !matchesAuthVersion(session.authVersion, user.auth_version)) {
-				return null;
-			}
-
-			if (
-				user.auth_version === undefined &&
-				isSessionInvalidated(session.issuedAt, user.session_valid_after)
-			) {
 				return null;
 			}
 
@@ -92,7 +86,8 @@ class SessionGuard implements AuthGuard {
 			return {
 				id: user.id,
 				role: user.role,
-				...(user.auth_version !== undefined ? { authVersion: user.auth_version } : {}),
+				isActive: true,
+				authVersion: user.auth_version,
 				abilities: this.session.abilities(user.role),
 				emailVerifiedAt: user.email_verified_at ?? null,
 			};

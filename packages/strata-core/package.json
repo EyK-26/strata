@@ -614,6 +614,11 @@
 			"import": "./dist/entries/http/proxyTrust.js",
 			"default": "./dist/entries/http/proxyTrust.js"
 		},
+		"./http/redisThrottleStore": {
+			"types": "./dist/core/http/redisThrottleStore.d.ts",
+			"import": "./dist/entries/http/redisThrottleStore.js",
+			"default": "./dist/entries/http/redisThrottleStore.js"
+		},
 		"./http/requireAbilityMiddleware": {
 			"types": "./dist/core/http/requireAbilityMiddleware.d.ts",
 			"import": "./dist/entries/http/requireAbilityMiddleware.js",
@@ -1082,20 +1087,20 @@
 		"build": "bun run build:bundle && bun run build:types",
 		"build:bundle": "bun ../../scripts/build-core.ts",
 		"build:types": "tsc -p tsconfig.types.json && bun ../../scripts/rewrite-declaration-specifiers.ts dist",
-		"prepublishOnly": "bun run build && bun ../../scripts/prepare-core-package-publish.ts",
+		"prepublishOnly": "bun run build",
 		"build:verify-standalone": "bun ../../scripts/verify-core-standalone-subpaths.ts"
 	},
 	"dependencies": {
-		"@opentelemetry/api": "1.10.0",
-		"@opentelemetry/context-async-hooks": "3.1.2",
-		"@opentelemetry/core": "3.1.2",
-		"@opentelemetry/exporter-trace-otlp-http": "0.302.0",
-		"@opentelemetry/resources": "3.1.2",
-		"@opentelemetry/sdk-trace": "3.1.2",
-		"@xmldom/xmldom": "^0.9.12"
+		"@opentelemetry/api": ">=1.10.0",
+		"@opentelemetry/context-async-hooks": ">=3.2.0",
+		"@opentelemetry/core": ">=3.2.0",
+		"@opentelemetry/exporter-trace-otlp-http": ">=0.303.0",
+		"@opentelemetry/resources": ">=3.2.0",
+		"@opentelemetry/sdk-trace": ">=3.2.0",
+		"@xmldom/xmldom": ">=0.9.12"
 	},
 	"peerDependencies": {
-		"@node-saml/node-saml": "^5.1.0"
+		"@node-saml/node-saml": ">=5.2.0"
 	},
 	"peerDependenciesMeta": {
 		"@node-saml/node-saml": {

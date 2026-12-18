@@ -17,6 +17,7 @@ import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
@@ -32,10 +33,16 @@ import { BadRequestError } from '@getstrata/core/errors/http';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { appLogger } from '@getstrata/core/logging/logger';
-import { Job, type JobContext, type Queue } from '@getstrata/core/queue';
+import {
+	type ApplicationQueue,
+	Job,
+	type JobContext,
+	type QueueDispatcher,
+} from '@getstrata/core/queue';
 import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
+import type { FailedJobRecord } from '@getstrata/core/queue/types';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
@@ -59,7 +66,12 @@ import {
 } from '../../src/bootstrap/application';
 import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
-import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
+import {
+	createAccountServices,
+	createGuestServices,
+	defineAccountDirectory,
+	defineAuth,
+} from '../../src/bootstrap/auth/accounts';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { startFakeRedisServer } from '../helpers/fakeRedisServer';
@@ -73,6 +85,7 @@ import {
 } from '../helpers/isolatedPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { captureConsole } from '../unit/cli/helpers';
 
 const roots: string[] = [];
 
@@ -135,6 +148,8 @@ const original = { ...process.env };
 const PRODUCTION_BASELINE = {
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
+	MAIL_HOST: 'smtp.example.test',
+	MAIL_FROM: 'noreply@example.test',
 	// The fixture applications have no MFA; MFA is on unless this says otherwise.
 	FEATURE_MFA: 'false',
 } as const;
@@ -281,7 +296,7 @@ async function createOutboxTables(database: IsolatedPostgres, rls = false) {
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
-		(db) => createOutboxMigration('test', 'pgsql', { rls }).up(db),
+		(db) => createOutboxMigration('test', { rls }).up(db),
 		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
 	);
 }
@@ -332,10 +347,10 @@ test('application captures configuration before asynchronous provisioning and ho
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
-	// The sync driver has no job IDs, deadlines or cancellation, and says which driver does.
-	await expect(boot.queueControl.cancel('any')).rejects.toThrow(
-		'Job deadlines and cancellation need QUEUE_DRIVER=redis.',
-	);
+	// The sync driver has no job IDs, deadlines or cancellation, so that capability is absent.
+	expect(boot.queueCapabilities.dispatcher).toBe(boot.queue);
+	expect(boot.queueCapabilities.controller).toBeUndefined();
+	expect(Object.keys(boot.queueCapabilities.failedJobs ?? {})).toEqual(['retryFailedJob']);
 	expect(
 		(
 			await boot.invoke(
@@ -448,8 +463,7 @@ test.each([false, true])(
 		});
 
 		expect(Object.keys(http.queue)).toEqual(['dispatch']);
-		expect('queueReplay' in http).toBe(false);
-		expect('queueRetryFailedJob' in http).toBe(false);
+		expect(http.queueCapabilities.controller).toBeUndefined();
 		ok(http.server);
 		const response = await fetch(new URL('/dispatch', http.server.url));
 
@@ -504,38 +518,36 @@ test.each(['replay', 'dispatch-only'] as const)(
 	async (replacementKind) => {
 		const dispatch = mock(async () => {});
 
-		const replay = mock(async function (this: Queue) {
-			expect(this).toBe(replacement);
+		const replay = mock(async (_job: Job, record: FailedJobRecord) => {
+			expect(record).toMatchObject({ job_id: jobId, payload, handoff });
+
+			return true;
 		});
 
-		const replacement: Queue = {
-			dispatch,
-			...(replacementKind === 'replay' ? { replay } : {}),
-		};
+		const replacement: QueueDispatcher = { dispatch };
 
-		let frameworkQueue: Queue | undefined;
+		// The framework queue runs a job inline; a retry through the replacement never does.
+		let ranInline = 0;
 
 		class RetryJob extends Job {
 			static override readonly jobName = 'define-app.retry-replacement';
 
-			async handle() {}
+			async handle() {
+				ranInline++;
+			}
 		}
 
 		const { app, database } = await fixture({
-			providers: [
-				defineProvider({
-					name: 'fixture.observe-default-replay',
-					setup(scope) {
-						frameworkQueue = scope.resolve(APPLICATION_QUEUE);
-						spyOn(frameworkQueue, 'replay');
-					},
-				}),
-			],
 			createContextProviders: () => [
 				{
 					name: 'fixture.replacement-queue',
 					register({ container }) {
 						container.set(CORE_QUEUE_TOKEN, replacement);
+
+						if (replacementKind === 'replay') {
+							container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, { retryFailedJob: replay });
+						}
+
 						container
 							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
 							.register(RetryJob.jobName, () => new RetryJob());
@@ -586,11 +598,13 @@ test.each(['replay', 'dispatch-only'] as const)(
 		if (replacementKind === 'replay') {
 			await retry;
 			expect(replay).toHaveBeenCalledTimes(1);
-			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), payload, jobId, { handoff });
+			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), expect.anything());
 			expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
 		} else {
+			// A replacement without its own replayer never falls back to the framework queue's.
+			expect(boot.queueCapabilities.failedJobs).toBeUndefined();
 			await expect(retry).rejects.toThrow(
-				'Configured queue cannot preserve the failed-job identity',
+				`queue:retry cannot replay failed job #${failed.id}: the configured queue does not replay failed jobs.`,
 			);
 			// PostgreSQL returns BIGSERIAL ids as strings, whatever the recording type says.
 			expect(await native.unsafe('SELECT id::text AS id, job_id FROM failed_job')).toEqual([
@@ -599,7 +613,7 @@ test.each(['replay', 'dispatch-only'] as const)(
 		}
 
 		expect(dispatch).not.toHaveBeenCalled();
-		expect(frameworkQueue?.replay).not.toHaveBeenCalled();
+		expect(ranInline).toBe(0);
 	},
 );
 
@@ -659,7 +673,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 
 			ok(/^postgres(ql)?:\/\//.test(databaseUrl));
 
-			return { driver: 'pgsql', url: databaseUrl, max: 2 };
+			return { url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
 			'/owner': createHttpKernel(dependencies).route(
@@ -1785,7 +1799,7 @@ test('a Redis older than the supported minimum refuses every boot mode before sc
 		},
 	});
 
-	const redis = startFakeRedisServer('6.2.24');
+	const redis = startFakeRedisServer('8.11.3');
 
 	try {
 		for (const mode of ['http', 'command', 'worker'] as const) {
@@ -1797,7 +1811,7 @@ test('a Redis older than the supported minimum refuses every boot mode before sc
 				}),
 				mode,
 			).rejects.toThrow(
-				'The Redis server behind REDIS_URL is 6.2; Strata requires Redis 7.0 or newer.',
+				'The Redis server behind REDIS_URL is 8.11; Strata requires Redis 8.12 or newer.',
 			);
 		}
 	} finally {
@@ -1854,7 +1868,7 @@ async function startPublicTenantServer(
 							request.headers.get('authorization') === 'Bearer account-fixture'
 								? {
 										status: 'authenticated',
-										user: { id: 10, role: 'member' },
+										user: { isActive: true, authVersion: 0, id: 10, role: 'member' },
 										credentialSource: 'bearer',
 									}
 								: { status: 'absent', user: null, credentialSource: null },
@@ -2591,6 +2605,405 @@ test('application auth factories receive no ambient session reader and role-scop
 	await boot.application.stop({ reason: 'TEST_DONE' });
 });
 
+test("module models and abilities join the application's without central edits", async () => {
+	class Note extends defineModel({
+		table: 'note',
+		fields: { id: field.number(), body: field.string() },
+	}) {
+		static $fillable = ['body'] as const;
+		static $timestamps = false;
+	}
+
+	const { definition, database } = await fixture({
+		discovery: {
+			modules: [
+				{
+					name: 'notes',
+					tableName: 'note',
+					cacheTags: ['notes'],
+					models: [Note],
+					abilities: { member: ['notes:list'], admin: ['notes:delete'] },
+				},
+			],
+		},
+	});
+
+	let captured: ApplicationAuthOptions | undefined;
+
+	const app = defineApp({
+		...definition,
+		auth: {
+			...definition.auth,
+			create: (options) => {
+				captured = options;
+
+				return definition.auth.create(options);
+			},
+		},
+	});
+
+	await connect(database).unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
+	const boot = await app.createApp({
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	// The module's model is registered, with the same cache invalidation as an application model.
+	const cache = boot.context.dependencies.cache.tags('notes');
+
+	expect(await cache.remember('recent', async () => 'cached', 60_000)).toBe('cached');
+	await boot.invoke(
+		{ kind: 'command', actor: { kind: 'system', policy: 'test.module-models' } },
+		({ database }) =>
+			database.transaction((selected) => selected.model(Note).create({ body: 'module' })),
+	);
+	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe('fresh');
+
+	// Member grants reach members and administrators; admin grants administrators only.
+	ok(captured);
+	expect(captured.roleAbilities('member')).toEqual([...MEMBER_ABILITIES, 'notes:list']);
+	expect(captured.roleAbilities('admin')).toEqual([
+		...ADMIN_ABILITIES,
+		'notes:list',
+		'notes:delete',
+	]);
+	expect(captured.roleAbilities('unknown-role')).toEqual([]);
+	expect(captured.abilities.member).toEqual([...MEMBER_ABILITIES, 'notes:list']);
+	expect(captured.abilities.admin).toEqual([...ADMIN_ABILITIES, 'notes:list', 'notes:delete']);
+});
+
+test.each([
+	[
+		'a model the application already registers',
+		'app-model',
+		'Model "Shared" is registered by the application and by module "first"; register it once.',
+	],
+	[
+		'a model two modules register',
+		'two-modules',
+		'Model "Shared" is registered by module "first" and by module "second"; register it once.',
+	],
+	[
+		'an ability the application already grants',
+		'app-ability',
+		'Ability "audit:read" of module "first" is already granted by the application\'s role abilities; declare it in one place.',
+	],
+	[
+		'an ability two modules declare',
+		'two-abilities',
+		'Ability "shared:list" is declared by module "first" and by module "second"; declare it in one place.',
+	],
+] as const)('a boot refuses %s before any migration', async (_label, conflict, message) => {
+	class Shared extends defineModel({ table: 'shared', fields: { id: field.number() } }) {}
+
+	const migrate = mock(async () => {});
+
+	const modules: AppModule[] = [
+		{
+			name: 'first',
+			...(conflict === 'app-model' || conflict === 'two-modules' ? { models: [Shared] } : {}),
+			...(conflict === 'app-ability' ? { abilities: { admin: ['audit:read'] } } : {}),
+			...(conflict === 'two-abilities' ? { abilities: { member: ['shared:list'] } } : {}),
+		},
+		{
+			name: 'second',
+			...(conflict === 'two-modules' ? { models: [Shared] } : {}),
+			...(conflict === 'two-abilities' ? { abilities: { admin: ['shared:list'] } } : {}),
+		},
+	];
+
+	const { app } = await fixture({
+		migrate,
+		models: conflict === 'app-model' ? [Shared] : [],
+		discovery: { modules },
+	});
+
+	await expect(app.bootstrapApp({ migrate: true })).rejects.toThrow(message);
+	expect(migrate).not.toHaveBeenCalled();
+});
+
+/** Account services over the framework's composition, with API tokens and workspace accounts. */
+function workspaceAccounts(workspaceGrants?: {
+	readonly owner: readonly string[];
+	readonly admin: readonly string[];
+	readonly member: readonly string[];
+}) {
+	const accounts = defineAccountDirectory({
+		model: class User {} as never,
+		tokenModel: class ApiToken {} as never,
+		oneTimeTokenModel: class AuthOneTimeToken {} as never,
+		rls: true,
+		emailLookup: false,
+	});
+
+	return (options: ApplicationAuthOptions) =>
+		createAccountServices(
+			options,
+			{
+				...defineAuth({ guards: ['api'] }),
+				serverViews: false,
+				tenantTable: true,
+				...(workspaceGrants ? { workspaceGrants } : {}),
+			},
+			accounts,
+		);
+}
+
+test("an RLS module's workspace grants reach the workspace roles they name, through route authorization", async () => {
+	Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+	const tickets: AppModule = {
+		name: 'tickets',
+		abilities: { member: ['tickets:list'], workspace: { admin: ['tickets:audit'] } },
+		routes: ({ kernel }) => ({
+			'/tickets': {
+				GET: kernel.route(async () => Response.json({ listed: true }), {
+					auth: 'required',
+					ability: 'tickets:list',
+				}),
+			},
+			'/tickets/audit': {
+				GET: kernel.route(async () => Response.json({ audited: true }), {
+					auth: 'required',
+					ability: 'tickets:audit',
+				}),
+			},
+		}),
+	};
+
+	const { definition } = await fixture({ tenancy: 'rls', discovery: { modules: [tickets] } });
+
+	const create = workspaceAccounts({
+		owner: ['workspace:manage'],
+		admin: ['workspace:manage'],
+		member: [],
+	});
+
+	// The bearer credential names the account; each account holds one workspace role.
+	const roles = new Map([
+		['member', 1],
+		['admin', 2],
+		['owner', 3],
+	] as const);
+
+	const app = defineApp({
+		...definition,
+		publicTenancy: { resolveTenantId: async () => 7 },
+		auth: {
+			...definition.auth,
+			create(options) {
+				const services = create(options);
+
+				return {
+					...services,
+					metadata: (ports) => ({
+						...services.metadata(ports),
+						authenticate: async (request) => {
+							const role = request.headers.get('authorization')?.slice('Bearer '.length) ?? '';
+
+							const id = roles.get(role as never);
+
+							return id === undefined
+								? { status: 'absent', user: null, credentialSource: null }
+								: {
+										status: 'authenticated',
+										user: {
+											authVersion: 0,
+											id,
+											role: 'member',
+											isActive: true,
+											mfaEnabled: true,
+											emailVerifiedAt: new Date(),
+											abilities: ['tickets:list', 'tickets:audit'],
+										},
+										credentialSource: 'bearer',
+									};
+						},
+						memberships: async (user) => [
+							{
+								organization_id: 7,
+								role: [...roles].find(([, id]) => id === user.id)?.[0] ?? 'member',
+							},
+						],
+						tenant: async (id) => ({ id, slug: `tenant-${id}` }),
+					}),
+				};
+			},
+		},
+	});
+
+	const boot = await app.createAppServer({
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	const visit = async (path: string, role: string) =>
+		(
+			await fetch(new URL(path, defined(boot.server).url), {
+				headers: { host: 'tenant.example.test', authorization: `Bearer ${role}` },
+			})
+		).status;
+
+	// The module's member grant reaches every workspace role; its workspace admin grant reaches
+	// workspace administrators and owners, and is denied to a workspace member.
+	for (const role of ['member', 'admin', 'owner']) {
+		expect(await visit('/tickets', role)).toBe(200);
+	}
+
+	expect(await visit('/tickets/audit', 'member')).toBe(403);
+	expect(await visit('/tickets/audit', 'admin')).toBe(200);
+	expect(await visit('/tickets/audit', 'owner')).toBe(200);
+});
+
+test.each([
+	[
+		'workspace abilities in an application without workspaces',
+		'none',
+		{ workspace: { admin: ['tickets:audit'] } },
+		undefined,
+		'Module "tickets" grants workspace abilities, but the application\'s tenancy is none; workspace roles exist only in RLS applications.',
+	],
+	[
+		"a workspace ability the application's workspace grants hold",
+		'rls',
+		{ workspace: { admin: ['workspace:manage'] } },
+		{ owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] },
+		'Ability "workspace:manage" is granted by a module and by the application\'s workspace grants; declare it in one place.',
+	],
+	[
+		'workspace abilities in an application without workspace accounts',
+		'rls',
+		{ workspace: { owner: ['tickets:transfer'] } },
+		undefined,
+		'Modules grant workspace abilities, but the application defines no workspace grants',
+	],
+	[
+		'a workspace grant for the member role',
+		'rls',
+		{ workspace: { member: ['tickets:list'] } },
+		{ owner: [], admin: [], member: [] },
+		'workspace "member" is not admin or owner',
+	],
+	[
+		'a workspace wildcard',
+		'rls',
+		{ workspace: { admin: ['*'] } },
+		{ owner: [], admin: [], member: [] },
+		'workspace.admin must list individual ability names',
+	],
+] as const)(
+	'a boot refuses %s before any migration',
+	async (_label, tenancy, abilities, workspaceGrants, message) => {
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+		const migrate = mock(async () => {});
+
+		const { app } = await fixture({
+			migrate,
+			tenancy,
+			discovery: { modules: [{ name: 'tickets', abilities: abilities as never }] },
+			...(tenancy === 'rls'
+				? {
+						auth: {
+							token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
+							create: workspaceAccounts(workspaceGrants),
+						},
+					}
+				: {}),
+		});
+
+		await expect(app.bootstrapApp({ migrate: true })).rejects.toThrow(message);
+		expect(migrate).not.toHaveBeenCalled();
+	},
+);
+
+const BOOT_MODES = ['http', 'command', 'worker', 'outbox-worker'] as const;
+
+test.each(BOOT_MODES)(
+	"a boot in %s mode refuses a module's platform admin grant in an application with workspace grants",
+	async (mode) => {
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+		const migrate = mock(async () => {});
+
+		const { app } = await fixture({
+			migrate,
+			tenancy: 'rls',
+			discovery: {
+				modules: [
+					{ name: 'notes', abilities: { member: ['notes:list'] } },
+					{ name: 'tickets', abilities: { admin: ['tickets:purge'], member: ['tickets:list'] } },
+				],
+			},
+			auth: {
+				token: createServiceToken<ApplicationAuthServices>('fixture.workspace-auth'),
+				create: workspaceAccounts({ owner: ['workspace:manage'], admin: [], member: [] }),
+			},
+		});
+
+		// A worker boot needs Redis configured before it composes anything.
+		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
+		await expect(app.bootstrapApp({ mode, migrate: true })).rejects.toThrow(
+			'Module "tickets" grants "tickets:purge" to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+		);
+		expect(migrate).not.toHaveBeenCalled();
+	},
+);
+
+test.each(
+	BOOT_MODES.flatMap(
+		(mode) =>
+			[
+				[mode, 'an RLS application without workspace grants', 'rls'],
+				[mode, 'an application without tenancy', 'none'],
+			] as const,
+	),
+)(
+	"a boot in %s mode keeps a module's platform admin grant in %s, where the admin role receives it",
+	async (mode, _label, tenancy) => {
+		Object.assign(process.env, { TOKEN_HASH_PEPPER: 'p'.repeat(32), FEATURE_MFA: 'false' });
+
+		const migrate = mock(async () => {});
+
+		let accepted: ApplicationAuthOptions | undefined;
+
+		// The account services compose (and so accept the grant); the boot then stops before any
+		// connection, so each mode is checked without its transport.
+		const { app } = await fixture({
+			migrate,
+			tenancy,
+			discovery: {
+				modules: [{ name: 'tickets', abilities: { admin: ['tickets:purge'] } }],
+			},
+			auth: {
+				token: createServiceToken<ApplicationAuthServices>('fixture.platform-auth'),
+				create(options) {
+					workspaceAccounts()(options);
+					accepted = options;
+
+					throw new Error('Composed: stop the boot here.');
+				},
+			},
+		});
+
+		// A worker boot needs Redis configured before it composes anything.
+		process.env.REDIS_URL = original.REDIS_URL ?? 'redis://redis:6379';
+		await expect(app.bootstrapApp({ mode, migrate: true })).rejects.toThrow(
+			'Composed: stop the boot here.',
+		);
+		expect(accepted?.moduleAdminGrants).toEqual([
+			{ module: 'tickets', abilities: ['tickets:purge'] },
+		]);
+		expect(accepted?.roleAbilities('admin')).toContain('tickets:purge');
+		expect(accepted?.roleAbilities('member')).not.toContain('tickets:purge');
+		expect(migrate).not.toHaveBeenCalled();
+	},
+);
+
 test('plain application route handlers run inside the HTTP kernel with request ports', async () => {
 	let received: BusinessRequestPorts | undefined;
 
@@ -2701,6 +3114,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 				name: WorkerJob.jobName,
 				payload: { id: 2 },
 				jobId: expiredId,
+				attempts: 0,
 				deadlineAtMs: 1,
 			}),
 		]);
@@ -2719,21 +3133,16 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		expect(await client.send('XLEN', [stream])).toBe(0);
 
 		// Deadlines and cancellation through the application's own keys, which this worker reads.
-		const cancelledId = await boot.queueControl.enqueue(
-			new WorkerJob(),
-			{ id: 3 },
-			{ cancellable: true },
-		);
+		const control = boot.queueCapabilities.controller;
+
+		ok(control);
+		const cancelledId = await control.enqueue(new WorkerJob(), { id: 3 }, { cancellable: true });
 
 		expect(cancelledId.startsWith(`${stream}/`)).toBe(true);
-		expect(await boot.queueControl.cancel(cancelledId)).toBe(true);
+		expect(await control.cancel(cancelledId)).toBe(true);
 		expect(await bounded(worker.processNext(), 'cancelled owned worker job')).toBe(true);
 
-		const deadlineId = await boot.queueControl.enqueue(
-			new WorkerJob(),
-			{ id: 4 },
-			{ timeoutMs: 60_000 },
-		);
+		const deadlineId = await control.enqueue(new WorkerJob(), { id: 4 }, { timeoutMs: 60_000 });
 
 		expect(deadlineId.startsWith(`${stream}/`)).toBe(true);
 		expect(await bounded(worker.processNext(), 'deadline-bearing owned worker job')).toBe(true);
@@ -2747,6 +3156,95 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		);
 		expect(await client.send('XLEN', [stream])).toBe(0);
 
+		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
+	} finally {
+		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];
+
+		if (keys.length) {
+			await client.send('DEL', keys);
+		}
+
+		client.close();
+	}
+});
+
+redisTest('queue:retry on a Redis command boot replays under the stored identity', async () => {
+	class RetryJob extends Job {
+		static override readonly jobName = 'define-app.redis-retry';
+
+		async handle() {}
+	}
+
+	const { app, database } = await fixture({
+		createContextProviders: () => [
+			{
+				name: 'fixture.redis-retry-job',
+				register({ container }) {
+					container
+						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+						.register(RetryJob.jobName, () => new RetryJob());
+				},
+			},
+		],
+	});
+
+	await connect(database).unsafe(failedJobSchema);
+
+	const prefix = `define-app-retry-${crypto.randomUUID()}`;
+
+	const redisUrl = original.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+	Object.assign(process.env, {
+		REDIS_URL: redisUrl,
+		QUEUE_DRIVER: 'redis',
+		APP_KEY_PREFIX: prefix,
+	});
+
+	const client = new RedisClient(redisUrl);
+
+	const stream = `${prefix}:queue:default:stream`;
+
+	try {
+		const boot = await app.bootstrapApp({
+			migrate: false,
+			mode: 'command',
+			onConstructed: (owner) => {
+				owners.push(owner);
+			},
+		});
+
+		const identity = `${stream}/${crypto.randomUUID()}`;
+
+		const withIdentity = await boot.queueServices.recordFailure({
+			jobName: RetryJob.jobName,
+			jobId: identity,
+			payload: { id: 1 },
+			exception: 'fixture failure',
+		});
+
+		// Each command stops the application it booted; this one stays up for the second command.
+		const shared = { ...boot, application: { stop: async () => ({ successful: true }) } };
+
+		const output = captureConsole();
+
+		try {
+			await queueRetryCommand(String(withIdentity.id), () => shared as never);
+			expect(output.logs).toEqual([`Enqueued failed job #${withIdentity.id}.`]);
+		} finally {
+			output.restore();
+		}
+
+		expect(await boot.queueServices.listRecent()).toEqual([]);
+		const entries = (await client.send('XRANGE', [stream, '-', '+'])) as [string, string[]][];
+
+		const envelopes = entries.map(([, fields]) => JSON.parse(fields[1] ?? '{}'));
+
+		expect(envelopes).toHaveLength(1);
+		expect(envelopes[0]).toMatchObject({
+			name: RetryJob.jobName,
+			jobId: identity,
+			payload: { id: 1 },
+		});
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	} finally {
 		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];
@@ -2778,7 +3276,7 @@ test.each(['default', 'replacement'] as const)(
 			}
 		}
 
-		const replacement: Queue = {
+		const replacement: QueueDispatcher & { close(): void | Promise<void> } = {
 			async dispatch(job, payload) {
 				expect(this).toBe(replacement);
 				replacementDispatches++;
@@ -2897,7 +3395,7 @@ test.each(['default', 'replacement'] as const)(
 test('an externally owned queue replacement stays caller-managed after provider failure', async () => {
 	let closes = 0;
 
-	const replacement: Queue = {
+	const replacement: QueueDispatcher & { close(): void | Promise<void> } = {
 		async dispatch() {},
 		close() {
 			closes++;
@@ -2933,7 +3431,7 @@ test('an externally owned queue replacement stays caller-managed after provider 
 test('exposing the managed queue itself never creates a second shutdown owner', async () => {
 	let closes = 0;
 
-	let queue: Queue | undefined;
+	let queue: ApplicationQueue | undefined;
 
 	const { app } = await fixture({
 		providers: [
@@ -2979,7 +3477,7 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 
 test('application policy registration snapshots its map and shares authorization with modules', async () => {
 	class NotePolicy extends Policy {
-		override view() {
+		override viewAny() {
 			return true;
 		}
 	}
@@ -2993,13 +3491,13 @@ test('application policy registration snapshots its map and shares authorization
 
 			return {
 				'/notes': kernel.route(async () => new Response('visible'), {
-					policy: { resource: policyResource(policies, 'notes'), action: 'view' },
+					policy: { resource: policyResource(policies, 'notes'), action: 'viewAny' },
 				}),
 				'/denied': kernel.route(async () => new Response('unreachable'), {
 					policy: { resource: 'notes', action: 'create' },
 				}),
 				'/module': kernel.route(async () => new Response('module'), {
-					policy: { resource: 'module', action: 'view' },
+					policy: { resource: 'module', action: 'viewAny' },
 				}),
 			};
 		},
@@ -3007,7 +3505,7 @@ test('application policy registration snapshots its map and shares authorization
 
 	// Changing the caller's map after defineApp cannot replace a captured authorization decision.
 	policies.notes = new (class extends NotePolicy {
-		override view() {
+		override viewAny() {
 			return false;
 		}
 	})();
@@ -3015,7 +3513,7 @@ test('application policy registration snapshots its map and shares authorization
 	await writeFile(
 		join(root, 'src/modules/policy/index.ts'),
 		`import {Policy} from ${JSON.stringify(join(process.cwd(), 'src/core/auth/policy.ts'))};
-export default {name:"module-policy",policies:{module:new class extends Policy {view(){return true;}}()}};`,
+export default {name:"module-policy",policies:{module:new class extends Policy {viewAny(){return true;}}()}};`,
 	);
 	const boot = await app.createAppServer({
 		server: { port: 0, native: { hostname: '127.0.0.1' } },

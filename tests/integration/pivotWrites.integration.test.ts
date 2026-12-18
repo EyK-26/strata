@@ -59,7 +59,7 @@ describe.skipIf(!url)('real pgsql batched pivot writes', () => {
 
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url } },
+			connections: { test: { url } },
 			repositories: [repository],
 			models: [tagDefinition, ownerDefinition],
 		});

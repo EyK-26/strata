@@ -5,7 +5,6 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 import {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
@@ -16,7 +15,6 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
-import { renderOutboxRetentionMigration } from '../../packages/strata-starter/src/renderStorageMigrations';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -61,7 +59,7 @@ async function operationsFixture(url: string) {
 	try {
 		await admin.unsafe(`CREATE ROLE ${appRole} LOGIN PASSWORD '${password}' NOBYPASSRLS`);
 		await admin.unsafe(`CREATE ROLE ${operationsRole} LOGIN PASSWORD '${password}' BYPASSRLS`);
-		await createOutboxMigration('operations', 'pgsql', { rls: true }).up(admin);
+		await createOutboxMigration('operations', { rls: true }).up(admin);
 		await admin.unsafe(`CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT NOT NULL);
 			INSERT INTO tenants VALUES (1, 'first'), (2, 'second');
 			CREATE TABLE effects (event_id TEXT PRIMARY KEY, tenant_id INTEGER);
@@ -92,9 +90,9 @@ async function operationsFixture(url: string) {
 		operationsUrl.username = operationsRole;
 		operationsUrl.password = password;
 		const connections = {
-			main: { driver: 'pgsql' as const, url: appUrl.href, max: 1 },
-			operations: { driver: 'pgsql' as const, url: operationsUrl.href, max: 2 },
-			other: { driver: 'pgsql' as const, url: operationsUrl.href, max: 2 },
+			main: { url: appUrl.href, max: 1 },
+			operations: { url: operationsUrl.href, max: 2 },
+			other: { url: operationsUrl.href, max: 2 },
 		};
 
 		const route: {
@@ -301,18 +299,7 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 		const retentionIndex = async () =>
 			(await admin.unsafe("SELECT to_regclass('strata_outbox_retention')::text AS name"))[0]?.name;
 
-		expect(await retentionIndex()).toBe('strata_outbox_retention');
-		const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-			renderOutboxRetentionMigration(),
-		);
-
-		const { default: migration }: { default: Migration } = await import(
-			`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
-		);
-
-		await migration.down(admin);
-		expect(await retentionIndex()).toBeNull();
-		await migration.up(admin);
+		// The outbox migration creates the index pruning scans.
 		expect(await retentionIndex()).toBe('strata_outbox_retention');
 		await expect(outbox.pruneCompleted(0)).rejects.toThrow('between 1 and 36500 days');
 		await expect(outbox.pruneCompleted(7, 1001)).rejects.toThrow('between 1 and 1000 events');

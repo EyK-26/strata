@@ -35,7 +35,7 @@ postgresAdminTest(
 				providers: [],
 				services: createDatabaseBindings({
 					default: 'queue',
-					connections: { queue: { driver: 'pgsql', url: url.href, max: 2 } },
+					connections: { queue: { url: url.href, max: 2 } },
 					repositories: [failedJobRepository],
 				}),
 			});
@@ -88,6 +88,8 @@ postgresAdminTest(
 					runQueueJob(
 						{
 							name: 'increment',
+							jobId: crypto.randomUUID(),
+							attempts: 0,
 							payload,
 							handoff: handoff.seal('increment', payload, {
 								actor: { kind: 'system', policy: 'fixture.tenant-scope' },

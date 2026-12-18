@@ -10,7 +10,7 @@ Install [Bun](https://bun.sh). The framework repository and its Docker stages us
 the version in [.bun-version](.bun-version). Generated apps carry their own runtime
 and Docker pins. Use the generated project’s pinned version for its scripts.
 
-Strata supports PostgreSQL 16 and later. Generated Compose projects and full release qualification use PostgreSQL 19. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
+Strata requires PostgreSQL 19 or newer: later 19.x releases and later majors such as PostgreSQL 20 are accepted, and the application server and the database commands (provisioning, migrations) refuse an older server before doing anything else. Generated Compose projects and release qualification use the `postgres:19.0` image, the oldest qualified release. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
 
 ```sh
 bunx create-strata my-app --frontend react --docker --yes
@@ -108,6 +108,12 @@ The five packages use one coordinated version. See their changelogs for the next
 release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions.
 Installing an update does not rewrite an existing application's generated files.
 
+Every third-party requirement is a minimum with no upper bound: `>=` the release the
+repository's `bun.lock` resolves and CI tests, so later patch, minor and major releases
+are accepted. The framework packages are the exception: they require each other at
+`^<version>`, because they ship together and an install must hold one copy of each
+framework class. `bun run verify:versions` enforces both rules.
+
 ## AI-assisted application development
 
 Every new application includes its own `AGENTS.md`, tailored to the selected stack.
@@ -139,8 +145,9 @@ before comparing branches. The focused run needs a disposable test database
 when integration tests are selected. Run `bun run validate:host` for full coverage,
 generated package checks and all end-to-end tests.
 
-CI also runs the integration suites that use Redis against Redis 7.0, the oldest
-supported server. To do the same locally, stop the `redis` service (both bind port 6379),
+The Compose `redis` service, the production Compose file and generated apps run Redis 8.12
+(`redis:8.12-alpine`). Strata requires Redis 8.12 or newer, so CI also runs the integration
+suites that use Redis against Redis 8.12.0 (`redis:8.12.0-alpine`), the oldest supported release. To do the same locally, stop the `redis` service (both bind port 6379),
 then run `docker compose --profile redis-minimum up -d redis-minimum --wait` and
 `scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run`.
 

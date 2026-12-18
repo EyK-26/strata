@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import { posix, resolve } from 'node:path';
 
-import { createScanner, SyntaxKind, tokenIsIdentifierOrKeyword } from 'typescript/unstable/ast';
+import { createScanner, SyntaxKind, tokenIsIdentifierOrKeyword } from 'typescript/ast';
 
 const RUNTIME_PATH = 'src/core/runtime/application.ts';
 
@@ -538,7 +538,6 @@ const AMBIENT_CAPABILITIES = new Set([
 	'overrideSqlDialect',
 	'withConnection',
 	'isEtagEnabled',
-	'namespacedRedisKey',
 ]);
 
 interface BoundaryDiagnostic {

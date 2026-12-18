@@ -69,7 +69,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 	);
 	for (const url of ['sqlite:', 'sqlite::memory:']) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
-			'DATABASE_URL is a sqlite: URL. SQLite is no longer supported',
+			'DATABASE_URL is not a database URL. Expected a postgres:// or postgresql:// URL.',
 		);
 	}
 

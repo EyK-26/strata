@@ -26,7 +26,7 @@ test('local storage uses the same canonical keys for buffered, streamed and meta
 		expect(await storage.exists('tenant/stream.txt')).toBe(true);
 		await mkdir(join(directory, 'folder'));
 		expect(await storage.exists('folder')).toBe(false);
-		await expect(storage.temporaryUrl('tenant/report.txt')).rejects.toThrow('temporary URLs');
+		expect(storage.temporaryUrls()).toBeNull();
 
 		const controller = new AbortController();
 

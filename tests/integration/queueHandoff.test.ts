@@ -62,7 +62,7 @@ test('a job the registry cannot construct is recorded under its name and never r
 
 		await expect(
 			runQueueJob(
-				{ name: 'missing', payload: { n: 1 }, jobId: 'missing-fixture' },
+				{ name: 'missing', payload: { n: 1 }, jobId: 'missing-fixture', attempts: 0 },
 				{
 					runAttempt: services.runAttempt,
 					recordFailure: async (input) => {
@@ -184,6 +184,8 @@ describe('authenticated queue identity handoff', () => {
 			});
 			const good = {
 				name: 'work',
+				jobId: 'work-1',
+				attempts: 0,
 				payload: { value: 1 },
 				handoff: handoff.seal('work', { value: 1 }, identity),
 			};
@@ -341,7 +343,7 @@ describe('authenticated queue identity handoff', () => {
 			await fixture.run((db) =>
 				db.execute({
 					text: 'UPDATE failed_job SET payload=$1 WHERE id=$2',
-					params: [JSON.stringify({ tampered: true }), stored.id],
+					params: [{ tampered: true }, stored.id],
 				}),
 			);
 			await expect(
@@ -354,7 +356,7 @@ describe('authenticated queue identity handoff', () => {
 			await fixture.run((db) =>
 				db.execute({
 					text: 'UPDATE failed_job SET payload=$1 WHERE id=$2',
-					params: [JSON.stringify(stored.payload), stored.id],
+					params: [stored.payload, stored.id],
 				}),
 			);
 			fail = false;
@@ -426,6 +428,8 @@ describe('authenticated queue identity handoff', () => {
 
 			const envelope = {
 				name: 'work',
+				jobId: 'work-1',
+				attempts: 0,
 				payload: original,
 				handoff: handoff.seal('work', original, identity),
 			};
@@ -465,6 +469,8 @@ describe('authenticated queue identity handoff', () => {
 
 		const envelope = {
 			name: 'work',
+			jobId: 'work-1',
+			attempts: 0,
 			get payload() {
 				reads++;
 
@@ -478,7 +484,22 @@ describe('authenticated queue identity handoff', () => {
 			snapshotQueueJobEnvelope({ name: 'work', payload: {}, actor: identity.actor } as never),
 		).toThrow('Unknown');
 		expect(() => snapshotQueueJobEnvelope([] as never)).toThrow('plain data');
-		expect(() => snapshotQueueJobEnvelope({ name: '', payload: {} })).toThrow('job name');
+		const complete = { name: 'work', jobId: 'work-1', attempts: 0, payload: {} };
+
+		expect(snapshotQueueJobEnvelope(complete)).toEqual(complete);
+
+		for (const incomplete of [
+			{ ...complete, name: '' },
+			{ ...complete, jobId: '' },
+			{ ...complete, jobId: undefined },
+			{ ...complete, attempts: -1 },
+			{ ...complete, attempts: undefined },
+			{ ...complete, payload: undefined },
+		]) {
+			expect(() => snapshotQueueJobEnvelope(incomplete as never)).toThrow(
+				'Queue envelope requires a job name, a job id, an attempt count and a payload record.',
+			);
+		}
 	});
 	test('construction rejects weak keys, invalid audiences, malformed identities and oversized claims; keys copied', () => {
 		expect(() => createQueueHandoff({ key: new Uint8Array(31), audience: 'a' })).toThrow();

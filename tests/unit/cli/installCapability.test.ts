@@ -205,6 +205,32 @@ test('installer refuses incomplete projects, unsupported guards and invalid prov
 	}
 });
 
+test.each(['headers', 'jwt', 'cookie-token-jwt'])(
+	'installers refuse a manifest that names the unknown %s auth stack before writing',
+	(removed) => {
+		const { root, read, install, cleanup } = project(['--frontend=api']);
+
+		try {
+			const manifest = read('strata.layers.json');
+
+			const unknown = manifest.replace('"auth": "token"', `"auth": "${removed}"`);
+
+			expect(unknown).not.toBe(manifest);
+			writeFileSync(join(root, 'strata.layers.json'), unknown);
+			const inventory = read('.strata/generator.json');
+
+			const environment = read('.env.example');
+
+			expect(() => install('install:scim')).toThrow('Invalid starter auth.');
+			expect(read('strata.layers.json')).toBe(unknown);
+			expect(read('.strata/generator.json')).toBe(inventory);
+			expect(read('.env.example')).toBe(environment);
+		} finally {
+			cleanup();
+		}
+	},
+);
+
 test('migration preflight refuses ambiguous names and exhausted numbering before writing', () => {
 	const { root, read, install, cleanup } = project([]);
 
@@ -321,6 +347,7 @@ test('passkeys install explicitly on React and API with immutable schema history
 			const schema = read('src/db/migrations/0001_starter_schema.ts');
 
 			expect(schema).not.toContain('auth_passkeys');
+			expect(read('src/bootstrap/authDirectory.ts')).not.toContain('passkeys');
 			expect(read('package.json')).not.toContain('@simplewebauthn/server');
 			const { changed, sql } = installWithMigration(root, 'passkeys', install);
 
@@ -329,9 +356,8 @@ test('passkeys install explicitly on React and API with immutable schema history
 			expect(read('src/db/migrations/0001_starter_schema.ts')).toBe(schema);
 			expect(sql).toContain('auth_passkey_challenges');
 			expect(read('package.json')).toContain('@simplewebauthn/server');
-			expect(read('src/http/auth/account.ts')).toContain(
-				'await forgetPasskeys(ports.database, userId)',
-			);
+			// Password resets and unverified claims forget passkeys once the directory selects them.
+			expect(read('src/bootstrap/authDirectory.ts')).toContain('  passkeys: true,');
 		} finally {
 			cleanup();
 		}

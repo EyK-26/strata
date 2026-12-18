@@ -55,6 +55,20 @@ as the input. For production and staging, supply `APP_DATABASE_URL` or
 `defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
 environment if the app uses a separate migration connection.
 
+`mode` selects what a boot starts and what it returns; each mode has its own result
+type, and the shared fields (`application`, `invoke`, `queue`, `queueCapabilities`,
+`outbox` and the rest) are on all of them:
+
+| `mode`                             | Result type                   | Own fields                                                         |
+| ---------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `'command'` (default; `createApp`) | `CommandBootstrappedApp`      | `outboxOperations`; `operations` with an operations database (RLS) |
+| `'http'` (`createAppServer`)       | `HttpBootstrappedApp`         | `server`, listening once the boot resolves                         |
+| `'worker'` (`queue:work`)          | `WorkerBootstrappedApp`       | `worker`, acquired and not yet polling; needs `REDIS_URL`          |
+| `'outbox-worker'` (`outbox:work`)  | `OutboxWorkerBootstrappedApp` | `outboxWorker`, acquired and not yet polling                       |
+
+A literal `mode` gives the matching type. A `BootstrappedApp` from a mode chosen at run
+time is their union: narrow it by `app.mode` to reach a mode's own fields.
+
 By default, `defineApp` invalidates configured cache tags after a registered
 model or repository publishes a row effect. Bulk inserts, conditional updates
 and deletes, pivot writes, raw SQL, repository upserts and direct repository
@@ -134,6 +148,13 @@ resources/js/Layouts/     Shared React layouts
 ```
 
 Use optional domain modules when a larger application benefits from grouping.
+A module (`AppModule`) carries what its domain needs, so adding one edits no central
+file: `models` registers its models after the application's, `abilities` grants its
+abilities to the `admin` and `member` roles and, in an RLS app with workspaces, to
+workspace roles under `workspace`, `policies` registers its policies, and `providers`,
+`routes` and `webRoutes` add its services and endpoints. Boot refuses a model or ability
+that two modules, or a module and the application, both declare. `make:module` generates
+a module that declares its model and abilities this way.
 They are not required for ordinary CRUD features. Add a service for business work
 that coordinates several operations; a forwarding service or custom repository is
 unnecessary for a simple model query.
@@ -158,17 +179,18 @@ For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
 an API module and a migration for a new `module_task` table. The singular `module_`
 prefix is reserved for module RLS tables: the other generators refuse a table name
 that starts with it, so ordinary and starter tables, which use plural snake case,
-cannot collide with a module table. Review the migration,
-add the generated model to `src/models/register.ts`, and run your normal migration
-command. Use your migration credentials for schema changes and the restricted
-runtime role for HTTP. The migration creates the table and its RLS policy together
+cannot collide with a module table. The module registers its model in its own
+`models`. Review the migration and run your normal migration command. Use your
+migration credentials for schema changes and the restricted runtime role for HTTP.
+The migration creates the table and its RLS policy together
 and fails if the table already exists. An ordinary rollback refuses to drop the
 table while it contains data.
 
-The API starts with a deny-by-default resource policy. Define the app's policy
-and explicitly grant the `tasks:list`, `tasks:view`, `tasks:create`,
-`tasks:update` and `tasks:delete` abilities as appropriate. The policy's
-`view(user)` decision authorizes the entire tenant-scoped list, while
+The API starts with a deny-by-default resource policy. The module grants the
+`tasks:list`, `tasks:view`, `tasks:create`, `tasks:update` and `tasks:delete`
+abilities to workspace administrators and owners in its `abilities.workspace`;
+change them there as appropriate, and define the app's policy. The policy's
+`viewAny(user)` decision authorizes the entire tenant-scoped list, while
 `view(user, record)` governs the detail route. Add an explicit query constraint
 if your app needs per-user filtering within a tenant. The handlers use the
 request's tenant scope and set ownership on creation from that scope. The
@@ -269,28 +291,66 @@ multiplicity explicitly. Validation does not authorize a row or replace `$fillab
 
 ## Write a controller and register routes
 
-Edit `src/http/controllers/TaskController.ts`:
+Strata generates and documents one controller shape:
+
+- **One instance per application.** Construct the controller once where its routes are
+  declared and give its constructor only stable services. Each action is a
+  `BusinessRouteHandler`: it receives the request and that request's ports (`database`,
+  `auth`, `established`), so nothing request-scoped is retained between requests.
+- **Validation in a request class.** Body input goes through a `FormRequest` (or
+  `WebFormRequest`) from `make:request`; route parameters and pagination use their parsers.
+- **Authorization where the decision has its input.** The route options require
+  authentication, the ability and the record-less policy actions (`viewAny`, `create`).
+  A record action loads the record through `securedBindRouteModel`, which authorizes it
+  with `view`, `update` or `delete` before the action body runs.
+
+`make:module` follows this shape. Edit `src/http/controllers/TaskController.ts`:
 
 ```ts
-import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
+import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import type {
+	BusinessRequestPorts,
+	BusinessRouteHandler,
+} from '@getstrata/bootstrap/persistenceContracts';
+import { NotFoundError } from '@getstrata/core/errors/http';
 import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
+import type { RouteRequest } from '@getstrata/core/http/route';
+import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 
 import { Task } from '../../models/Task';
 import StoreTaskRequest from '../requests/StoreTaskRequest';
 
-export class TaskController {
-	constructor(private readonly database: BusinessRequestPorts['database']) {}
+type TaskRequest = RouteRequest<{ id: string }>;
 
-	readonly index = async (): Promise<Response> => {
-		const tasks = await this.database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
+export class TaskController {
+	constructor(private readonly kernel: Pick<HttpKernel, 'routeModelBindingPorts'>) {}
+
+	readonly index: BusinessRouteHandler = async (_request, { database }) => {
+		const tasks = await database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
 		return jsonResponse(tasks.map((task) => task.toObject()));
 	};
 
-	readonly store = async (request: Request): Promise<Response> => {
+	readonly store: BusinessRouteHandler = async (request, { database }) => {
 		const values = await new StoreTaskRequest().validate(request);
-		const task = await this.database.model(Task).create(values);
+		const task = await database.model(Task).create(values);
 		return createdResponse(task.toObject());
 	};
+
+	readonly show: BusinessRouteHandler<TaskRequest> = (request, ports) =>
+		this.bind(ports, async (_request, task) => jsonResponse(task.toObject()))(request);
+
+	private bind(
+		{ database, auth }: BusinessRequestPorts,
+		handler: (request: TaskRequest, task: Task) => Promise<Response>,
+	) {
+		return securedBindRouteModel(
+			'id',
+			(id) => database.model(Task).findOrFail(id, () => new NotFoundError('Task not found.')),
+			{ resource: 'tasks', action: 'view' },
+			handler,
+			this.kernel.routeModelBindingPorts(auth),
+		);
+	}
 }
 ```
 
@@ -298,44 +358,62 @@ Add these entries to the existing route map in `src/routes/api.ts`, keeping its
 other routes and imports:
 
 ```ts
-import type { AppRouteMap, ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
 import { TaskController } from '../http/controllers/TaskController';
 
-export function apiRoutes(context: ModuleRouteContext): AppRouteMap {
+export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
+	const { kernel } = context;
+	const tasks = new TaskController(kernel);
+
 	return {
 		// Keep the application's other route entries here too.
 		'/api/v1/tasks': {
-			GET: context.kernel.route((_request, ports) => new TaskController(ports.database).index(), {
+			GET: kernel.route(tasks.index, {
 				auth: 'required',
+				ability: 'tasks:list',
+				policy: { resource: 'tasks', action: 'viewAny' },
 			}),
-			POST: context.kernel.route(
-				(request, ports) => new TaskController(ports.database).store(request),
-				{ auth: 'required', ability: 'tasks:create' },
-			),
+			POST: kernel.route(tasks.store, {
+				auth: 'required',
+				ability: 'tasks:create',
+				policy: { resource: 'tasks', action: 'create' },
+			}),
+		},
+		'/api/v1/tasks/:id': {
+			GET: kernel.route(tasks.show, { auth: 'required', ability: 'tasks:view' }),
 		},
 	};
 }
 ```
 
+`AppRouteDeclarations` types each value the route compiler accepts: a handler, a
+method map of handlers or static `Response`s, an HTML bundle, a file, a directory
+(`{ dir }`) or `false`. It is what a module's `routes()` and `webRoutes()` return and
+what `composeRouteMaps`, `compileRouteMap` and `kernel.routes` take. An unknown method
+or a handler that does not return a `Response` (or `undefined`, after a native
+WebSocket upgrade) fails to compile; the compiler still checks every value at boot, so
+a map built in JavaScript is refused there. Compiled and composed maps are
+`AppRouteMap`: the same values, except that a bare `Response` has become a method map.
+To keep a builder's inferred type (so tests can call `routes['/x'].GET`), check its map
+with `satisfies AppRouteDeclarations` instead, as generated module route builders do.
+To call a handler out of an `AppRouteMap`, such as the `routes` a boot returns, use
+`routeHandler(routes, '/x', 'GET')` from `@getstrata/bootstrap/testing`: it returns
+the handler as `(request) => Promise<Response>` and throws if the map has none.
+
 Use your configured API prefix if it differs from `/api/v1`. Configure the
-`tasks:create` ability for the intended role/token; authentication alone does not
-grant it. For row-specific decisions, implement and register `TaskPolicy`, then
-apply the policy to the loaded row. A generated policy has no effect until wired
-into authorization. See [authentication and policies](AUTH.md).
+`tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;
+authentication alone does not grant them. Implement and register `TaskPolicy` (from
+`make:policy`) under the `tasks` resource: until it is registered, every policy check
+denies. See [authentication and policies](AUTH.md).
 
 Declare actions as readonly arrow fields so passing an action as a callback keeps
-its controller receiver. Inject dependencies through the constructor; omit a
-constructor when no dependencies are needed. Include a typed native `Request`
-parameter only when the action reads it. Resource actions use
-`RouteRequest<{ id: string }>` for their route parameters and return native
-`Response` values.
-
-The example constructs a controller inside each execution because it retains that
-execution's database. Reusable controllers may retain stable services and accept
-typed request ports in the action instead. Never retain a previous request's
-session, actor or transaction in an application-lifetime controller. Use
-transactions for multi-write workflows; see [databases](DATABASE.md).
+its controller receiver. Inject stable services through the constructor; omit a
+constructor when there are none. Resource actions use `RouteRequest<{ id: string }>`
+for their route parameters and return native `Response` values. Never store a
+request's session, actor or transaction on the controller. Use transactions for
+multi-write workflows; see [databases](DATABASE.md).
 
 ## Views and errors
 
@@ -346,6 +424,14 @@ into its controller. Return the response from your controller method.
 ```ts
 return this.views.render('tasks/index', { tasks }, { request });
 ```
+
+To check page names and props, give the renderer your page map once, where you
+resolve it: `views.withPages<AppPages>()` with
+`type AppPages = { 'tasks/index': { tasks: TaskRecord[] } }`. A typed renderer
+rejects unlisted page names and wrong props, and makes props required when a page
+has required fields; `namespace('tasks')` narrows it to the pages under `tasks/`.
+The default renderer accepts any name with optional props. Types only; rendering
+is unchanged.
 
 Your page receives the controller data in its `data` prop. The shared layout also
 receives the current user, flash messages and CSRF token. Use JSX expressions for
@@ -371,8 +457,11 @@ for server options, body limits, WebSockets and response streaming.
 
 ### Application events
 
-Register in-process listeners with `EventBus.listen(event, handler)` and
-publish with `await EventBus.dispatch(event, payload)`. Dispatch captures
+Each application owns one `EventBus` instance, registered under
+`APPLICATION_EVENT_BUS_TOKEN` from `@getstrata/bootstrap/providers/events`.
+Resolve it from the application's context, register in-process listeners with
+`events.listen(event, handler)` and publish with
+`await events.dispatch(event, payload)`. Dispatch captures
 the current listeners and awaits each in registration order. A failure leaves
 later listeners eligible and dispatch then rejects with `AggregateError`.
 Its `errors` array contains handler failures in order. Retrying dispatch can
@@ -386,6 +475,11 @@ Use a transactional repository effect to reject a write before commit or
 Publish durable outbox events in the same transaction as the business writes.
 Register listeners before publishing and run `bun run outbox:work` separately.
 Handlers must tolerate at-least-once delivery; use stable identities for deduplication.
+A listener's `handle(event, { signal, database, services })` receives the application's
+container read-only as `services`, the same one jobs receive as `context.services`: resolve
+mail, cache, storage or the application's own tokens from it instead of reading
+`process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
+work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
 
 ### Retrying failed jobs safely
 
@@ -401,13 +495,6 @@ Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.
 The owner stops admission, drains work and closes resources. Use declared providers
 for shared services and startup work; see [application ownership](APPLICATION-OWNERSHIP.md).
-
-### Adopting file migrations from a legacy inline migrate.ts
-
-Move schema changes into `src/db/migrations` and use the generated migration runner.
-Preserve existing data and migration names when adopting the file runner.
-Apply schema changes through application-owned migrations. `migrate:fresh` is a destructive development
-reset. See [migration guidance](DATABASE.md#application-migrations) before adoption.
 
 ## Continue
 

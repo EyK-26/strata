@@ -6,13 +6,12 @@ import {
 	DATABASE_OWNERSHIP_TOKEN,
 } from '#strata-orm-internal';
 
-import { copyApplicationConfig } from '../config/configSnapshot';
 import type { Application } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
 
-import type { DatabaseConnectionOptions, SqlStatement } from './driverPorts';
+import type { SqlStatement } from './driverPorts';
 import type { DatabaseSession } from './session';
-import { dialectFor, type SqlDialect } from './sqlDialects';
+import type { SqlDialect } from './sqlDialects';
 
 interface ReadOnlyObservationExecutor {
 	readonly dialect: SqlDialect;
@@ -28,19 +27,15 @@ interface ReadOnlyObservationOptions {
 	readonly session?: ServiceToken<DatabaseSession>;
 }
 
-/** Compose from the same immutable connection selection as the application's bindings. */
+/** Observe through the application's own pool for the named connection. */
 function createOwnedReadOnlyObservation(
 	application: Application,
 	connection: string,
-	options: DatabaseConnectionOptions,
 	observationOptions: ReadOnlyObservationOptions = {},
 ): ReadOnlyObservation {
 	if (!connection.trim()) {
 		throw new TypeError('Read-only observation needs a connection name.');
 	}
-
-	// Rejects a driver this release cannot run before any observation starts.
-	dialectFor(copyApplicationConfig(options).driver);
 
 	const { session } = observationOptions;
 

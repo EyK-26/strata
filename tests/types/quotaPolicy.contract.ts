@@ -64,8 +64,8 @@ export function boundedMemoryContracts(): void {
 }
 
 import * as login from '@getstrata/core/http/loginThrottleMiddleware';
+import { createRedisThrottleConsumer } from '@getstrata/core/http/redisThrottleStore';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
-import { createRedisThrottleConsumer } from '@getstrata/core/http/throttleMiddleware';
 
 export function redisOwnershipContracts(): void {
 	const options = {

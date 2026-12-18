@@ -24,7 +24,7 @@ Use separate logins for request traffic, cross-tenant operations and schema chan
 | `OPERATIONS_DATABASE_URL`            | Tenant discovery, outbox coordination, audit export and explicit operator commands. Use a distinct `NOSUPERUSER BYPASSRLS` login for the same database. |
 | `MIGRATION_DATABASE_URL`             | Schema creation, migrations and local provisioning. Keep this credential out of application processes.                                                  |
 
-RLS apps require the operations URL. Leave it unset for other tenancy modes.
+RLS apps require the operations URL. Leave it unset when tenancy is `none`.
 In development the generated Compose initializer creates the operations role.
 For other deployments, provision the roles before startup. Create the runtime
 login with SQL as `NOSUPERUSER NOBYPASSRLS`. Check the role memberships if
@@ -38,10 +38,11 @@ indirect role membership and ownership. Startup rejects missing or malformed
 role evidence.
 
 The migration command grants runtime data access to tables with forced RLS,
-plus a small set of platform tables used by health checks, SAML replay
-protection, outbound webhook dispatch and Stripe event idempotency (`INSERT`
-only on `stripe_webhook_event`, so the runtime can record an event id but never
-read the table). It keeps `failed_job`, `tenant` and
+plus a small set of framework tables used by health checks and SAML replay
+protection, and the tables the application declares in its runtime grants. A
+generated app declares outbound webhook dispatch and Stripe event idempotency
+there (`INSERT` only on `stripe_webhook_event`, so the runtime can record an event
+id but never read the table). It keeps `failed_job`, `tenant` and
 `initial_admin_provisioning` behind the operations or migration connection. Audit and outbox writes remain part of the selected
 tenant transaction. Worker coordination, queue failure recovery and audit
 export use the operations connection. Add a policy before a migration
@@ -51,7 +52,8 @@ with its policies left in place) the next migration run revokes every runtime
 privilege on it, including your own grants, until `FORCE ROW LEVEL SECURITY` is
 restored. Other application tables start without runtime access and keep the
 grants your own migrations write, such as `GRANT SELECT` on a shared lookup
-table. See the object grants in the provisioning guide for the exact rules.
+table. See the object grants and application runtime grants in the provisioning guide
+for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
 The grant step then fails the migration when the runtime role can read or
@@ -60,7 +62,8 @@ without forced row-level security, a view without `security_invoker`, or a
 materialized view in the `public` schema, through a direct, column-level or
 PUBLIC grant. Revoke the grant, force RLS or recreate the view
 `WITH (security_invoker = true)`. For a deliberately shared relation, list its
-name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment.
+name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment, or
+declare it `shared` in the application's runtime grants.
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
@@ -77,8 +80,8 @@ Policies filter what a query reads and writes. PostgreSQL does not apply them to
   the other tenant's `ON DELETE CASCADE`, or block that tenant's deletes. Use a
   tenant-scoped key, `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`:
   in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
-  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model --rls` and
-  `make:module --rls` have it. Pivot tables need the same key on both sides.
+  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model -m` in an RLS
+  application and from `make:module --rls` have it. Pivot tables need the same key on both sides.
 - **Views** run with their owner's rights unless they are created
   `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
   every tenant's rows.
@@ -127,6 +130,19 @@ require verified email and MFA. The request keeps the ordinary platform role
 for each role, including owners. Roles do not inherit one another's extras.
 The starter gives verified owners and admins with MFA `workspace:manage`
 in addition to ordinary member abilities. Wildcards are rejected.
+A module grants its own abilities to workspace roles with `abilities.workspace`
+instead, so adding it needs no edit to `src/config/auth.ts`. A module names the
+least role that receives a grant: `workspace.admin` reaches administrators and
+owners, `workspace.owner` owners only, and the module's `member` abilities reach
+every workspace role. Boot adds them to `workspaceGrants` and refuses an ability
+that both the module and `workspaceGrants`, or two modules, declare. An
+application whose tenancy is `none`, or whose auth defines no `workspaceGrants`,
+refuses module workspace grants at boot. Conversely, an application with
+`workspaceGrants` refuses a module's top-level `abilities.admin`: its requests carry
+workspace roles' grants, never the platform admin role's, so the grant would reach no
+one. The boot error names the module; declare those abilities under
+`abilities.workspace.admin` (administrators and owners) or `abilities.workspace.owner`
+(owners only). A custom `auth.create` receives them as `moduleAdminGrants`.
 Opaque token issuance uses this same policy. Requests intersect the stored
 scopes with current grants, so a downgrade takes effect immediately.
 Restoring membership cannot enlarge the original token scopes.
@@ -143,7 +159,8 @@ For a user-authorized job configure `queueIdentity.handoff` at boot using
 `createIdentityQueue` to sign the selected tenant and principal from the
 established request. Carry the account `id`, `authVersion`, current `abilities`
 and any `tokenId`. Allow unsigned application jobs only by name in
-`queueIdentity.systemJobs`. Keep system actors separate from user actions.
+`queueIdentity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
+always admitted. Keep system actors separate from user actions.
 
 Inside an ordinary job handler pass its verified context to the following
 helper. A command supplies its trusted principal and tenant alongside its
@@ -193,7 +210,7 @@ class RebuildReport extends Job<{ reportId: number }> {
 
 - Each attempt runs inside `runWithTenantDatabase` for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
 - The attempt is one transaction: its writes commit together or roll back together, and a retried attempt starts clean. Keep such jobs short, and avoid slow external calls inside them, since the transaction holds a connection for the whole attempt.
-- A scoped job dispatched without a tenant fails and is recorded as a failed job. A bare `SyncQueue` has no database or tenant and refuses to dispatch scoped jobs.
+- A scoped job dispatched without a tenant fails and is recorded as a failed job.
 - Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
 
 The generated `webhook.dispatch` job reads its subscription and records the delivery through `context.withTenantDatabase` when a tenant dispatched it, and through the job's owned `context.database` otherwise. A blocked outbound URL is recorded as a failed delivery and retried within the queue's bound; it never fails the write that dispatched it, because dispatch happens after commit.
@@ -271,7 +288,7 @@ application-wide cache.
 
 ### Application metadata and quota policies
 
-Core tenant context now requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Existing plan/region columns and historical migrations can remain until the application explicitly migrates them. Additional context fields remain opaque extensions for source compatibility, but the default resolver no longer loads them.
+Core tenant context now requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Additional context fields are opaque extensions; the default resolver does not load them.
 
 With tenancy enabled, bind `CORE_TENANT_RESOLVER_TOKEN` from `@getstrata/core/contracts/serviceTokens` to an asynchronous application resolver before constructing routes. The kernel uses it after authentication selects the tenant ID. It must return that same ID; null produces 403 rather than falling back to a different tenant, and returning another identity is rejected. Direct middleware callers can pass `createTenantMiddleware({ resolveTenant })`. Resolve metadata from trusted persistence, never a caller-supplied plan/entitlement header. The resolver cannot change tenant selection, public-access policy, RLS or membership checks. Single-tenant `TENANCY_DRIVER=none` retains the synthetic default identity. Durable outbox workers have their own `resolveTenant` option; supply the same application resolver there when listeners require metadata.
 
@@ -289,7 +306,7 @@ The policy receives the request, current tenant, framework-resolved user/token/c
 
 Kernel login, registration and SCIM protections retain their dedicated configured limits; the API quota token does not loosen them. Explicit local throttles can use the same policy, but retain their existing process-local storage semantics; bounded storage and normalized local bucket identities are a separate follow-up.
 
-**Migration / compatibility:** `rateLimitMultiplierForPlan` is removed from public exports. Redis throttles no longer apply implicit free/pro/enterprise multipliers. Applications relying on those limits must explicitly install their own policy and metadata resolver before rollout. This is a public behavior/source change, not a patch-only release. No automatic database deletion or data migration is performed. New generated tenant seeds insert only the slug; old applications can keep their schema and add commerce migrations themselves.
+Redis throttles apply no implicit plan multipliers: plan-based limits come from an application policy and metadata resolver. Generated tenant seeds insert only the slug.
 
 ### Bounded process-local throttles
 
@@ -303,7 +320,7 @@ Local and Redis throttles group attempts by application namespace, tenant, metho
 
 HTTP kernels in one application share a throttle store. The application opens it on first use and closes it at shutdown. Set `REDIS_URL` to share limits across replicas. Without Redis the application uses one bounded memory store. API, login, registration and SCIM limits have separate scopes within the store. A standalone kernel owns its own store.
 
-A throttled route counts each request once. The kernel applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. API routes declared through `kernel.route(handler)` (or `{ surface: "api" }`), `kernel.routes(map)` and API module routes are throttled; nesting them does not count a request twice. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
+A throttled route counts each request once. The kernel applies the API limit after authentication and tenant selection and before the business invocation opens its transaction, so a refused request does no tenant work and the quota policy sees the request's tenant. API routes declared through `kernel.route(handler)` (or `{ surface: "api" }`), `kernel.routes(map)` and API module routes are throttled; nesting them does not count a request twice. All routes retain CSRF protection unless explicitly exempted. Standalone `throttle: "login"` or `throttle: "register"` uses its credential quota; a surrounding API route or API module also applies the API quota. An application names its own limits with `defineThrottles({ uploads: { maxAttempts: 10, decaySeconds: 60 } })` (from `@getstrata/core/http/throttleMiddleware`), registered under `CORE_HTTP_THROTTLES_TOKEN` (from `@getstrata/core/contracts/serviceTokens`), and selects one with `throttle: "uploads"`. A named throttle replaces the API quota on its route and counts per route, tenant and caller under its own `route-throttle:<name>` key prefix, so it never shares counters with the API, credential or SCIM limits. The kernel reads the registered limits once, on the first route that names one; an unregistered name fails when the route is declared. `login` and `register` are reserved: they keep their limits and storage keys. IPv6 clients count per /64 prefix. IPv4 clients, and IPv4 carried in IPv6 (mapped `::ffff:0:0/96` or NAT64 `64:ff9b::/96`), count per IPv4 address; other addresses in `::/64` count per address.
 
 The generated kernel registers disposal with its application context, after HTTP drain and telemetry flush. Custom disposable throttles can join that lifecycle through `kernel.ownThrottle(throttle)`. Generated SCIM routes use `kernel.scimThrottle()` for registration. Direct kernel users without an application context call `kernel.dispose()`, and direct middleware users call `dispose()` themselves.
 

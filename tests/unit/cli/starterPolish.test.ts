@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -98,7 +98,11 @@ test('default generation omits unused integration settings, providers, routes an
 
 	const api = readFileSync(join(directory, 'src/routes/api.ts'), 'utf8');
 
-	const account = readFileSync(join(directory, 'src/http/auth/account.ts'), 'utf8');
+	const controllers = ['AuthController.ts', 'AuthWebController.ts']
+		.map((file) => join(directory, 'src/http/controllers', file))
+		.filter((file) => existsSync(file))
+		.map((file) => readFileSync(file, 'utf8'))
+		.join('\n');
 
 	expect(auth).not.toContain('createSamlServiceProvider');
 	expect(readFileSync(join(directory, 'src/config/auth.ts'), 'utf8')).not.toContain(
@@ -106,14 +110,14 @@ test('default generation omits unused integration settings, providers, routes an
 	);
 	expect(api).not.toContain('/auth/saml');
 	expect(api).not.toContain('completeBrowserSsoLogin');
-	expect(account).not.toContain('completeBrowserSsoLogin');
-	expect(account).not.toContain('randomBytes');
+	expect(controllers).toContain('authServices.workflows.');
+	expect(controllers).not.toMatch(/completeSsoLogin|ssoLoginResponse|randomBytes/);
 	expect(api).toContain('export function authApiRoutes');
 	expect(api).not.toMatch(/^ {6}const /m);
 });
 
 test('SAML is an explicit complete React-cookie feature and honors negative flags and variants', () => {
-	for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
+	for (const auth of ['cookie', 'cookie-token']) {
 		const { directory, plan } = generate([`--auth=${auth}`, '--saml']);
 
 		expect(plan.decisions.saml).toBe(true);
@@ -140,7 +144,7 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(env).toContain('FEATURE_SAML=false');
 		expect(env).toContain('SAML_IDP_CERT=');
 		expect(env).toContain('OAUTH_STATE_SECRET=');
-		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
+		expect(manifest.dependencies['@node-saml/node-saml']).toBe('>=5.2.0');
 		const disabled = compileStarterFeatures(
 			fixtureLayers(parseFixtureArgs([`--auth=${auth}`, '--saml', '--no-saml'])),
 		);

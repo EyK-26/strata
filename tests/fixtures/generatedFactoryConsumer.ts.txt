@@ -75,7 +75,7 @@ const application = (url: string) =>
     providers: [],
     services: createDatabaseBindings({
       default: "main",
-      connections: { main: { driver: "pgsql", url } },
+      connections: { main: { url } },
       repositories: [repository],
       models: [model],
     }),

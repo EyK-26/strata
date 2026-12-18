@@ -323,7 +323,7 @@ function recoveryIdentity(
 
 	const { envelope } = admission;
 
-	const jobId = envelope.jobId ?? `${streamQueueKey(queueKey)}/${sourceId}`;
+	const { jobId } = envelope;
 
 	return {
 		envelope,
@@ -359,7 +359,7 @@ function recoveryInput(
 			jobId,
 			signal: new AbortController().signal,
 			deadlineAtMs: envelope.deadlineAtMs,
-			attempt: (envelope.attempts ?? 0) + 1,
+			attempt: envelope.attempts + 1,
 		});
 	} catch {
 		return { retain: 'admission check failed' };

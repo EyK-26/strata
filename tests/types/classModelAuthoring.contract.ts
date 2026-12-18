@@ -22,6 +22,7 @@ class Note extends defineModel({
 		id: field.number(),
 		category_id: field.nullable(field.number()),
 		body: field.string(),
+		pinned: field.boolean(),
 		created_at: field.timestamp(),
 	},
 }) {
@@ -40,6 +41,7 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 		id: 1,
 		category_id: null,
 		body: 'typed',
+		pinned: false,
 		created_at: new Date(),
 	};
 
@@ -80,6 +82,15 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 	// @ts-expect-error Declared model attributes reject the wrong scalar type.
 	const wrong: ModelAttributes<Note> = { ...row, body: 42 };
 
+	// @ts-expect-error Boolean fields are PostgreSQL booleans, not numeric flags.
+	const numericFlag: ModelAttributes<Note> = { ...row, pinned: 1 };
+
+	const pinned: boolean = note.get('pinned');
+
+	// @ts-expect-error Boolean field writes reject numeric flags.
+	await notes.create({ body: 'typed', pinned: 0 });
+	// @ts-expect-error Boolean field filters reject numeric flags.
+	await notes.where({ pinned: 1 }).get();
 	// @ts-expect-error Model writes retain inferred field types.
 	await notes.create({ body: 42 });
 	// @ts-expect-error Model queries retain inferred field types.
@@ -90,5 +101,5 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 	await notes.create({ missing: 'field' });
 	// @ts-expect-error Unknown read fields remain rejected.
 	note.get('missing');
-	void [upper, related, ordered, awaited, ownerLabel, body, wrong];
+	void [upper, related, ordered, awaited, ownerLabel, body, wrong, numericFlag, pinned];
 }

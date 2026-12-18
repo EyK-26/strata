@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
@@ -119,9 +118,7 @@ export async function observePostgresRuntimeGrants(
 			},
 		];
 
-		await runWithSqlDialect('pgsql', () =>
-			migrateDatabase(migrationDb, migrations.slice(0, 1), { advisoryLock: true }),
-		);
+		await migrateDatabase(migrationDb, migrations.slice(0, 1), { advisoryLock: true });
 		await admin.unsafe(
 			"INSERT INTO notes(tenant_id,body) VALUES (1,'tenant-one-private'),(2,'tenant-two-private')",
 		);
@@ -275,7 +272,7 @@ export async function observePostgresRuntimeGrants(
 
 		const persistence = await createNativePersistenceApplication({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: target.href, max: 1 } },
+			connections: { main: { url: target.href, max: 1 } },
 			repositories: [noteRepository],
 			models: [noteDefinition],
 		});
@@ -376,9 +373,7 @@ export async function observePostgresRuntimeGrants(
 
 		const currentTruncate = await truncateProbe('notes');
 
-		await runWithSqlDialect('pgsql', () =>
-			migrateDatabase(migrationDb, migrations, { advisoryLock: true }),
-		);
+		await migrateDatabase(migrationDb, migrations, { advisoryLock: true });
 		await admin.unsafe(
 			"INSERT INTO later_notes(tenant_id,body) VALUES (1,'later-one'),(2,'later-two')",
 		);

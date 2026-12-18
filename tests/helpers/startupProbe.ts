@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 export const STARTUP_PROBE_OPTIONS = [
 	'--frontend=api',
-	'--auth=headers',
 	'--tenancy=none',
 	'--cache=array',
 	'--queue=sync',

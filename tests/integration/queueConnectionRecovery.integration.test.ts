@@ -58,7 +58,12 @@ for (const boundary of ['poll', 'ack'] as const) {
 			jobRegistry.track(name, job);
 			// Producer uses priority keys; explicitly copy only this fixture envelope
 			// into the worker's isolated key, independent of shared queue namespaces.
-			const encoded = JSON.stringify({ name, payload: {}, attempts: 0 });
+			const encoded = JSON.stringify({
+				jobId: crypto.randomUUID(),
+				name,
+				payload: {},
+				attempts: 0,
+			});
 
 			try {
 				await oracle.send('XADD', [streamQueueKey(key), '*', 'payload', encoded]);
@@ -142,10 +147,7 @@ test('Streams counts each Redis outage without flooding warnings during a short 
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({
-					name: 'flapping',
-					payload: {},
-				}),
+				JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name: 'flapping', payload: {} }),
 			]);
 			await runWithLogger(
 				{
@@ -248,12 +250,7 @@ function reserved(name: string, id: string, extra: object = {}, deliveries = 1):
 		'1',
 		'1',
 		id,
-		JSON.stringify({
-			name,
-			payload: {},
-			attempts: 0,
-			...extra,
-		}),
+		JSON.stringify({ jobId: crypto.randomUUID(), name, payload: {}, attempts: 0, ...extra }),
 		String(deliveries),
 		'0-0',
 	]);
@@ -348,7 +345,7 @@ test('Redis loss during a heartbeat aborts the attempt and records one outage', 
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ name: 'lease' }),
+				JSON.stringify({ jobId: crypto.randomUUID(), attempts: 0, name: 'lease', payload: {} }),
 			]);
 			const running = worker.processNext();
 
@@ -690,7 +687,7 @@ test('stop retains pending work after native connection closure', async () => {
 				streamQueueKey(key),
 				'*',
 				'payload',
-				JSON.stringify({ name: 'stop', payload: {}, attempts: 0 }),
+				JSON.stringify({ jobId: crypto.randomUUID(), name: 'stop', payload: {}, attempts: 0 }),
 			]);
 			running = worker.run();
 			await bounded(running);

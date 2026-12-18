@@ -4,6 +4,7 @@ import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
+import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
@@ -47,6 +48,14 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 const tenant = { id: 101, slug: 'outbox', metadata: { plan: 'free', region: 'eu' } };
+
+/** Reports the tenant of the context it is called in. */
+const TENANT_PROBE = createServiceToken<{ tenant(): number | null }>('fixture.outbox-tenant-probe');
+
+/** The application container the outbox's listeners receive as `services`. */
+const listenerServices = new ServiceContainer();
+
+listenerServices.set(TENANT_PROBE, { tenant: () => currentTenant()?.id ?? null });
 
 // Kernel execution failures retain native timeout evidence in their causal tree.
 function failureErrors(error: unknown): Error[] {
@@ -176,7 +185,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	let workerUrl: string;
 
-	const migration = createOutboxMigration('outbox', 'pgsql', { rls: true });
+	const migration = createOutboxMigration('outbox', { rls: true });
 
 	beforeAll(async () => {
 		if (!adminUrl || !restrictedUrl) {
@@ -213,7 +222,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
       ALTER TABLE effects ENABLE ROW LEVEL SECURITY; ALTER TABLE effects FORCE ROW LEVEL SECURITY;
       CREATE POLICY tenant_scope ON effects USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer);
       GRANT SELECT, INSERT ON effects TO "${role.role}";`);
-		const connection = { driver: 'pgsql' as const, url: workerUrl, max: 8 };
+		const connection = { url: workerUrl, max: 8 };
 
 		const bindings = createSqlOutboxBindings({
 			invoke: (input, work) => invoke(input, work),
@@ -225,6 +234,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			tenancy: 'rls',
 			leaseMs: 300,
 			resolveTenant: async () => tenant,
+			services: listenerServices,
 			listeners: [
 				{
 					name: 'effect',
@@ -250,7 +260,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			default: 'main',
 			connections: {
 				main: connection,
-				operations: { driver: 'pgsql', url: operations.url, max: 8 },
+				operations: { url: operations.url, max: 8 },
 			},
 			isolated: { connection: 'operations', token: operationsSession },
 			preparation: [bindings.token],
@@ -350,12 +360,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			expect(() => database.connection('operations')).toThrow();
 		});
 		outbox = await application.run((scope) => scope.resolve(bindings.token));
-		observeReadOnly = createOwnedReadOnlyObservation(
-			application,
-			'operations',
-			{ driver: 'pgsql', url: operations.url, max: 8 },
-			{ session: operationsSession },
-		);
+		observeReadOnly = createOwnedReadOnlyObservation(application, 'operations', {
+			session: operationsSession,
+		});
 	});
 	afterAll(async () => {
 		if (application) {
@@ -468,12 +475,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
           import {createOwnedReadOnlyObservation} from ${JSON.stringify(new URL('database/ownedReadOnlyObservation.ts', base).pathname)};
           import {createOutboxMetricsCollector} from ${JSON.stringify(new URL('events/outbox/index.ts', base).pathname)};
           import {createServiceToken} from '@getstrata/core/contracts/token';
-          const connection={driver:"pgsql",url:process.env.OUTBOX_TEST_DATABASE_URL,max:2};
-          const operations={driver:"pgsql",url:process.env.OUTBOX_TEST_OPERATIONS_URL,max:2};
+          const connection={url:process.env.OUTBOX_TEST_DATABASE_URL,max:2};
+          const operations={url:process.env.OUTBOX_TEST_OPERATIONS_URL,max:2};
           const token=createServiceToken("fixture.child.operations");
           const app=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection,operations},isolated:{connection:"operations",token}})});
           await app.start();
-          const collector=createOutboxMetricsCollector({sampleLimit:2,observeReadOnly:createOwnedReadOnlyObservation(app,"operations",operations,{session:token})});
+          const collector=createOutboxMetricsCollector({sampleLimit:2,observeReadOnly:createOwnedReadOnlyObservation(app,"operations",{session:token})});
           try { console.log(JSON.stringify((await collector.collect()).states.map(({state,count,capped})=>({state,count,capped})))); }
           finally { await collector.close(); const result=await app.stop(); if(!result.successful)throw Error("Unclean observation shutdown"); }`;
 
@@ -828,8 +835,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		const services = createDatabaseBindings({
 			default: 'main',
 			connections: {
-				main: { driver: 'pgsql', url: workerUrl },
-				operations: { driver: 'pgsql', url: operations.url, max: 8 },
+				main: { url: workerUrl },
+				operations: { url: operations.url, max: 8 },
 			},
 			isolated: { connection: 'operations', token: operationsSession },
 			preparation: [bindings.token],
@@ -1009,8 +1016,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				...createDatabaseBindings({
 					default: 'main',
 					connections: {
-						main: { driver: 'pgsql', url: workerUrl, max: 8 },
-						operations: { driver: 'pgsql', url: operations.url, max: 8 },
+						main: { url: workerUrl, max: 8 },
+						operations: { url: operations.url, max: 8 },
 					},
 					isolated: { connection: 'operations', token: operationsSession },
 					preparation: [bindings.token],
@@ -1067,10 +1074,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	});
 
 	test('tenant publication rolls back atomically and delivery runs with captured RLS scope', async () => {
-		const outbox = make(async (event, { database }) => {
+		const outbox = make(async (event, { database, services }) => {
 			const db = sessionSql(database);
 
 			expect(currentTenant()?.id).toBe(tenant.id);
+			// Application services resolve inside the delivery's tenant context.
+			expect(services.resolve(TENANT_PROBE).tenant()).toBe(tenant.id);
+			expect(services.has(DATABASE_MANAGER_TOKEN)).toBe(false);
 			const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
 				"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
 			);
@@ -1388,8 +1398,8 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				const database = createDatabaseBindings({
 					default: 'main',
 					connections: {
-						main: { driver: 'pgsql', url: runtimeUrl.toString(), max: 3 },
-						operations: { driver: 'pgsql', url: operations.url, max: 3 },
+						main: { url: runtimeUrl.toString(), max: 3 },
+						operations: { url: operations.url, max: 3 },
 					},
 					isolated: { connection: 'operations', token: operationsSession },
 					preparation: [bindings.token],
@@ -1563,7 +1573,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 				expect(role.rolsuper).toBe(false);
 				expect(role.rolbypassrls).toBe(false);
-				await createOutboxMigration('finish-proof', 'pgsql', { rls: true }).up(admin);
+				await createOutboxMigration('finish-proof', { rls: true }).up(admin);
 				await admin.unsafe(
 					`GRANT SELECT,INSERT,UPDATE ON strata_outbox_event,strata_outbox_delivery TO "${role.role}"`,
 				);

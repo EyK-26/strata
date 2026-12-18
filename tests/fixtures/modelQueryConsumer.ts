@@ -44,12 +44,9 @@ const definition = defineModel({
 	scopes: [(query) => query.where({ scope: 'query-visible' })],
 	construct: (state, binding) => new QueryEntryEntity(state, binding),
 });
-const driver = process.env.DB_CONNECTION;
 const url = process.env.DATABASE_URL;
 assert.ok(url, 'The installed fixture requires its migrated runtime URL.');
-assert.ok(driver === 'pgsql');
 const connection: Parameters<typeof createDatabaseBindings>[0]['connections'][string] = {
-	driver,
 	url,
 	max: 2,
 };

@@ -2,41 +2,34 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** Configure the generated application's current role grants without changing its auth adapter. */
-export async function configureGeneratedModuleAbilities(
+/**
+ * Replace a generated module's ability grants with grants to every member, in the module's own
+ * declaration: the application's auth configuration and model registry stay untouched.
+ */
+export async function grantModuleAbilitiesToMembers(
 	app: string,
+	module: string,
 	memberAbilities: readonly string[],
 ): Promise<void> {
-	const path = join(app, 'src/bootstrap/createApp.ts');
+	const path = join(app, 'src/modules', module, 'index.ts');
 
 	const source = await readFile(path, 'utf8');
 
-	const auth = 'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES }';
+	const generated = /\n {2}abilities: \{\n {4}admin: \[\n(?: {6}"[\w:-]+",\n)+ {4}\],\n {2}\},\n/;
 
-	assert.equal(source.split(auth).length, 2, 'Expected one generated auth configuration.');
+	assert.match(source, generated, 'Expected the generated administrator grants.');
 	await writeFile(
 		path,
-		'import { resolveAbilitiesForRole } from ' +
-			'"@getstrata/core/auth/abilityCatalog";\n' +
-			source.replace(
-				auth,
-				`auth: {
-    create: createStarterAuthServices,
-    token: STARTER_AUTH_SERVICES,
-    roleAbilities: (role: string) => role === "member"
-      ? [...resolveAbilitiesForRole(role), ...${JSON.stringify(memberAbilities)}]
-      : resolveAbilitiesForRole(role),
-  }`,
-			),
+		source.replace(generated, `\n  abilities: { member: ${JSON.stringify(memberAbilities)} },\n`),
 	);
 }
 
 /** Example business rule for this fixture only. Route checks still enforce scoped grants. */
-export async function allowMemberPolicy(app: string, name: string) {
+export async function allowRolePolicy(app: string, name: string, role: 'admin' | 'member') {
 	const path = join(app, 'src/modules', name.toLowerCase(), 'policies', `${name}Policy.ts`);
 
 	const source = await readFile(path, 'utf8');
 
-	assert.equal(source.match(/return false;/g)?.length, 4);
-	await writeFile(path, source.replaceAll('return false;', 'return _user?.role === "member";'));
+	assert.equal(source.match(/return false;/g)?.length, 5);
+	await writeFile(path, source.replaceAll('return false;', `return _user?.role === "${role}";`));
 }

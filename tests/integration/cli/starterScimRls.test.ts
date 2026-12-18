@@ -102,7 +102,7 @@ postgresAdminTest(
 				'app',
 				'--frontend=api',
 				'--tenancy=rls',
-				'--auth=cookie-token-jwt',
+				'--auth=cookie-token',
 				'--scim',
 				'--yes',
 			]);

@@ -6,7 +6,7 @@ import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 
 import type { Job, QueueDispatcher, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
-import type { QueueJobEnvelope } from './jobRunner';
+import type { QueueJobIdentityFields } from './jobRunner';
 import { snapshotQueuePayload } from './queuePayload';
 
 interface QueueIdentity {
@@ -18,7 +18,7 @@ interface QueueHandoff {
 	/** Privileged composition capability: callers must already trust the supplied identity. */
 	seal(name: string, payload: object, identity: QueueIdentity): string;
 	/** Verify before entering application.invoke or constructing a job. */
-	verify(job: QueueJobEnvelope): QueueIdentity;
+	verify(job: QueueJobIdentityFields): QueueIdentity;
 }
 
 class QueueHandoffError extends TypeError {

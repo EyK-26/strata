@@ -5,13 +5,12 @@ import { type AuditExportSql, createAuditExporter } from '../../src/core/audit/e
 import { writeAuditEvent } from '../../src/core/audit/writeAuditEvent';
 import { runWithAuthUser } from '../../src/core/auth/authContext';
 import type { DatabaseSession, SqlStatement } from '../../src/core/database/session';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 
 function rejectingSession(onExecute: (statement: SqlStatement) => never): DatabaseSession {
 	return {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: {
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: true,
@@ -82,7 +81,7 @@ describe('audit boundary validation without a database', () => {
 
 		const event = { action: 'task.updated', subjectType: 'task' };
 
-		await runWithAuthUser({ id: 91 }, async () => {
+		await runWithAuthUser({ isActive: true, authVersion: 0, id: 91 }, async () => {
 			await expect(writeAuditEvent(selected, event, { userId: 0 })).rejects.toThrow(
 				'Audit identifiers must be positive safe integers or null.',
 			);

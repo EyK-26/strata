@@ -20,7 +20,7 @@ import type {
 } from './driverPorts';
 import { driverRows, nativeTransaction } from './nativeTransactions';
 import { createNativePostgresPool, isPostgresConstraintReply } from './postgresNative';
-import { dialectFor } from './sqlDialects';
+import { postgresDialect } from './sqlDialects';
 
 type PostgresNativeRows = readonly unknown[] & { readonly command?: string | null };
 
@@ -348,9 +348,8 @@ function createRawPostgresPoolFromNative(
 
 	return Object.freeze({
 		metrics: Object.freeze({ snapshot: observation.snapshot }),
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: true,

@@ -153,12 +153,31 @@ test('queue provider refuses missing or misplaced operations', async () => {
 	const context = {} as ProviderContext;
 
 	await expect(createQueueProvider({ TENANCY_DRIVER: 'rls' }).register?.(context)).rejects.toThrow(
-		'RLS queue providers require an operations invocation.',
+		new TypeError('RLS application services require an isolated operations invocation.'),
 	);
 	await expect(
 		createQueueProvider({}, { operations: recordingInvoke().invoke }).register?.(context),
-	).rejects.toThrow('Queue operations require RLS tenancy.');
+	).rejects.toThrow(
+		new TypeError('Operations database authority is only supported by RLS applications.'),
+	);
 	await expect(
 		createQueueProvider({ OPERATIONS_DATABASE_URL: 'postgres://operator/db' }).register?.(context),
-	).rejects.toThrow('Queue operations require RLS tenancy.');
+	).rejects.toThrow(
+		new TypeError('Operations database authority is only supported by RLS applications.'),
+	);
+});
+
+test('queue provider validates an explicit runtime at declaration, not the environment', () => {
+	expect(() =>
+		createQueueProvider(
+			{ QUEUE_VISIBILITY_MS: 'not-a-number' },
+			{ runtime: { visibilityMs: 30_000, queueKeys: ['high', 'default', 'low'] } },
+		),
+	).not.toThrow();
+	expect(() =>
+		createQueueProvider(
+			{},
+			{ runtime: { visibilityMs: 30_000, queueKeys: ['same', 'same', 'low'] } },
+		),
+	).toThrow(new TypeError('Queue runtime requires three distinct nonempty priority keys.'));
 });

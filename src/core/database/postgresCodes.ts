@@ -15,7 +15,7 @@ export function isPostgresAuthenticationSqlState(sqlState: unknown): boolean {
 }
 
 /** Connecting, keeping and interrupting a connection. */
-export const postgresConnectionCodes = Object.freeze([
+const postgresConnectionCodes = Object.freeze([
 	'ERR_POSTGRES_CONNECTION_CLOSED',
 	'ERR_POSTGRES_CONNECTION_FAILED',
 	'ERR_POSTGRES_CONNECTION_REFUSED',
@@ -26,7 +26,7 @@ export const postgresConnectionCodes = Object.freeze([
 ]);
 
 /** Authentication failures: the server's class 28 replies, then Bun's client-side checks. */
-export const postgresAuthenticationCodes = Object.freeze([
+const postgresAuthenticationCodes = Object.freeze([
 	postgresAuthenticationFailed,
 	'ERR_POSTGRES_AUTHENTICATION_FAILED_PBKDF2',
 	'ERR_POSTGRES_CHANNEL_BINDING_FAILED',
@@ -42,7 +42,7 @@ export const postgresAuthenticationCodes = Object.freeze([
 ]);
 
 /** TLS negotiation: the server refused SSL, or the upgrade failed. */
-export const postgresTlsCodes = Object.freeze([
+const postgresTlsCodes = Object.freeze([
 	'ERR_POSTGRES_TLS_NOT_AVAILABLE',
 	'ERR_POSTGRES_TLS_UPGRADE_FAILED',
 ]);

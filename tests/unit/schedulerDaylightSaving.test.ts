@@ -139,6 +139,7 @@ describe('daylight saving time in America/New_York', () => {
 			for (let instant = Date.parse(from); instant < Date.parse(to); instant += 60_000) {
 				await runDueScheduledTasks(schedule, new Date(instant + 15_000), {
 					coordination: 'single-runner',
+					namespace: 'test:schedule',
 				});
 			}
 		}

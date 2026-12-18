@@ -63,7 +63,12 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 				invoke({ kind: 'request' }, async ({ database }) => {
 					const auth = createPersistentAuthManager(
 						{
-							findByIdOrThrow: async (id) => ({ id, role: 'member' }),
+							findByIdOrThrow: async (id) => ({
+								id,
+								role: 'member',
+								is_active: true,
+								auth_version: 0,
+							}),
 							findByEmail: async (email) => {
 								if (email !== 'fixture@example.test') {
 									return null;
@@ -77,6 +82,8 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 								return {
 									id: 1,
 									role: 'member',
+									is_active: true,
+									auth_version: 0,
 									password,
 									mfa_enabled: true,
 									mfa_secret: storedSecret,

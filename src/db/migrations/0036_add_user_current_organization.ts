@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0036_add_user_current_organization',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table
 					.foreignId('current_organization_id', 'integer')
@@ -16,7 +16,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table.dropColumn('current_organization_id');
 			});

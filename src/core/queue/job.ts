@@ -5,8 +5,12 @@
  */
 type QueuePriority = 'high' | 'default' | 'low';
 
-/** Logical identity is stable across automatic recovery and supported manual replay. */
-interface JobContext {
+/**
+ * What the queue establishes for one attempt: identity, tenant, database access and
+ * cancellation. Logical identity is stable across automatic recovery and supported manual
+ * replay.
+ */
+interface JobAttemptContext {
 	/** Verified execution identity supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
 	/**
@@ -36,6 +40,23 @@ interface JobContext {
 	readonly deadlineAtMs?: number;
 }
 
+/** What a job's `handle` receives: its attempt and the application's services. */
+interface JobContext extends JobAttemptContext {
+	/**
+	 * The application container, read-only: the services HTTP route factories resolve. Resolve
+	 * them inside `handle`, which runs in the attempt's tenant context, so tenant-aware services
+	 * (the tenant-scoped cache) act for this job's tenant. The container holds no database
+	 * session: database work stays on `database`, `withTenantDatabase` or `tenantDatabase`.
+	 */
+	readonly services: import('../contracts/container').ServiceContainerLike;
+}
+
+/**
+ * How a job class or manifest factory is constructed for each attempt: with the same
+ * read-only services as `JobContext.services`, inside the attempt's tenant context.
+ */
+type JobFactory = (services: import('../contracts/container').ServiceContainerLike) => Job;
+
 /**
  * How a tenant-signed job reaches the database. Leave unset for short
  * transactions through `context.withTenantDatabase`. Set `'database'` to
@@ -55,5 +76,5 @@ abstract class Job<TPayload extends object = object> {
 	abstract handle(payload: TPayload, context?: JobContext): Promise<void>;
 }
 
-export type { JobContext, JobTenantScope, QueuePriority };
+export type { JobAttemptContext, JobContext, JobFactory, JobTenantScope, QueuePriority };
 export { Job };

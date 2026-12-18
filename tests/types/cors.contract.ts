@@ -27,9 +27,24 @@ export function corsContractFixtures(): void {
 	createCorsMiddleware({ additionalAllowedHeaders: null });
 }
 
+import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/providers';
 import type { WebServerOptions } from '@getstrata/bootstrap/web/server';
 
-export const nativeCorsContract: WebServerOptions = {
-	port: 0,
-	cors: { additionalAllowedHeaders: ['X-Correlation-Id'] as const },
-};
+export function nativeCorsContract(): WebServerOptions[] {
+	const policy = resolveHttpResponsePolicy({});
+
+	return [
+		{
+			port: 0,
+			responsePolicy: {
+				...policy,
+				cors: { ...policy.cors, additionalAllowedHeaders: ['X-Correlation-Id'] as const },
+			},
+		},
+		{
+			port: 0,
+			// @ts-expect-error CORS comes from the one resolved response policy, not a second option.
+			cors: { additionalAllowedHeaders: ['X-Correlation-Id'] },
+		},
+	];
+}

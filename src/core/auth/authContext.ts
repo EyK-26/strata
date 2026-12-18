@@ -7,9 +7,13 @@ type AuthUser = {
 	readonly name?: string;
 	readonly email?: string;
 	role?: string;
-	/** Current state from a trusted directory/guard, never an unverified client claim. */
-	isActive?: boolean;
-	authVersion?: number;
+	/**
+	 * Live account state, projected by the guard or resolver that admitted the principal from a
+	 * trusted directory, never from an unverified client claim. Only `true` admits.
+	 */
+	isActive: boolean;
+	/** The account's current credential epoch: a non-negative safe integer. */
+	authVersion: number;
 	/** The current credential was admitted for an account with MFA enabled. */
 	mfaEnabled?: boolean;
 	abilities?: readonly string[];

@@ -5,7 +5,6 @@ import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 for (const headers of [
 	new Headers({ Accept: 'text/html' }),
 	new Headers({ Accept: 'application/json' }),
-	new Headers({ 'HX-Request': 'true' }),
 ]) {
 	test('invalid native request URL metadata uses a safe JSON error fallback', () => {
 		const request = new Request('http://example.test/form', { headers });
@@ -38,12 +37,12 @@ describe('requestPrefersJson', () => {
 		expect(requestPrefersJson(request)).toBe(true);
 	});
 
-	test('treats HTMX requests as non-JSON', () => {
-		const request = new Request('http://example.test/organizations', {
+	test('API paths stay JSON when an HX-Request header is sent', () => {
+		const request = new Request('http://example.test/api/v1/organizations', {
 			headers: { 'HX-Request': 'true' },
 		});
 
-		expect(requestPrefersJson(request)).toBe(false);
+		expect(requestPrefersJson(request)).toBe(true);
 	});
 
 	test('defaults to JSON when request is missing', () => {

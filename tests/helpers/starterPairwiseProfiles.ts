@@ -156,7 +156,7 @@ export const starterHighRiskSeeds = Object.freeze([
 		overrides: {
 			tenancy: 'rls',
 			frontend: 'react',
-			auth: 'cookie-token-jwt',
+			auth: 'cookie-token',
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'smtp',

@@ -268,6 +268,9 @@ describe('storage', () => {
 				return path;
 			},
 			async delete() {},
+			async exists() {
+				return false;
+			},
 			async readStream() {
 				return null;
 			},
@@ -298,18 +301,24 @@ describe('storage', () => {
 		expect(writes).toBe(0);
 	});
 
-	test('legacy drivers retain buffered compatibility without claiming streaming support', () => {
-		const storage = new StorageManager({
+	test('a handwritten buffered consumer port is not claimed as streaming storage', () => {
+		const storage = {
 			async get() {
 				return null;
 			},
-			async put(path) {
+			async put(path: string) {
 				return path;
 			},
 			async delete() {},
-		});
+			async exists() {
+				return false;
+			},
+		};
 
-		expect(() => requireStreamingStorage(storage)).toThrow('streaming');
+		expect(() => requireStreamingStorage(storage)).toThrow('Storage does not support streaming.');
+		const readOnly = { ...storage, readStream: async () => null };
+
+		expect(() => requireStreamingStorage(readOnly)).toThrow('Storage does not support streaming.');
 	});
 
 	test('local missing objects stay distinct from invalid paths and filesystem failures', async () => {

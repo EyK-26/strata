@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import {
 	AUTHOR,
+	checkDependencyRanges,
 	PACKAGE_DIRS,
 	verifyPackageMetadata,
 } from '../../scripts/verify-package-versions.ts';
@@ -32,7 +33,7 @@ async function metadataCopy(): Promise<string> {
 	const root = await mkdtemp(join(tmpdir(), 'strata-package-metadata-'));
 
 	roots.push(root);
-	const files = ['LICENSE', '.bun-version', 'package.json'];
+	const files = ['LICENSE', '.bun-version', 'package.json', 'bun.lock'];
 
 	for (const manifest of Object.values(PACKAGE_DIRS)) {
 		const directory = dirname(manifest);
@@ -141,21 +142,119 @@ test.each([
 		],
 	],
 	[
-		'tracked declaration files under entries',
+		'an exact external version',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace('"@opentelemetry/api": ">=1.10.0"', '"@opentelemetry/api": "1.10.0"'),
+			),
+		[
+			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a ">=" minimum with no upper bound, got "1.10.0".',
+		],
+	],
+	[
+		'a caret range',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text.replace('"lefthook": ">=2.3.3"', '"lefthook": "^2.3.3"'),
+			),
+		[
+			'package.json: devDependencies.lefthook must be a ">=" minimum with no upper bound, got "^2.3.3".',
+		],
+	],
+	[
+		'a tilde range',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text.replace('"bun-types": ">=1.4.5"', '"bun-types": "~1.4.5"'),
+			),
+		['package.json: overrides.bun-types must be a ">=" minimum with no upper bound, got "~1.4.5".'],
+	],
+	[
+		'a minimum with an upper bound',
+		(root: string) =>
+			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
+				text.replace(
+					'"@simplewebauthn/server": ">=14.2.1"',
+					'"@simplewebauthn/server": ">=14.2.1 <15.0.0"',
+				),
+			),
+		[
+			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a ">=" minimum with no upper bound, got ">=14.2.1 <15.0.0".',
+		],
+	],
+	[
+		'x and wildcard ranges',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text
+					.replace('"playwright": ">=1.66.1"', '"playwright": "1.x"')
+					.replace('"xml-crypto": ">=6.4.0"', '"xml-crypto": "*"'),
+			),
+		[
+			'package.json: devDependencies.playwright must be a ">=" minimum with no upper bound, got "1.x".',
+			'package.json: devDependencies.xml-crypto must be a ">=" minimum with no upper bound, got "*".',
+		],
+	],
+	[
+		'a minimum below or above the version bun.lock resolves',
+		async (root: string) => {
+			await edit(root, core, (text) =>
+				text.replace('"@node-saml/node-saml": ">=5.2.0"', '"@node-saml/node-saml": ">=5.1.0"'),
+			);
+			await edit(root, 'package.json', (text) =>
+				text.replace('"typescript": ">=7.1.2"', '"typescript": ">=7.2.0"'),
+			);
+		},
+		[
+			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got ">=5.1.0".',
+			'package.json: devDependencies.typescript must start at 7.1.2, the version bun.lock resolves, got ">=7.2.0".',
+		],
+	],
+	[
+		'an external dependency bun.lock does not resolve',
+		(root: string) =>
+			edit(root, 'package.json', (text) =>
+				text.replace('"lefthook": ">=2.3.3"', '"lefthook": ">=2.3.3",\n\t\t"left-pad": ">=1.3.0"'),
+			),
+		['package.json: devDependencies.left-pad is not resolved in bun.lock.'],
+	],
+	[
+		'a framework range that admits another major',
+		async (root: string) => {
+			await edit(root, 'packages/strata-bootstrap/package.json', (text) =>
+				text.replace('"@getstrata/core": "^7.0.0"', '"@getstrata/core": ">=7.0.0"'),
+			);
+			await edit(root, 'package.json', (text) =>
+				text.replace('"@getstrata/cli": "workspace:*"', '"@getstrata/cli": "^7.0.0"'),
+			);
+		},
+		[
+			'packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ^7.0.0; framework packages move together on one major.',
+			'package.json: dependencies.@getstrata/cli must be workspace:*; framework packages move together on one major.',
+		],
+	],
+	[
+		'tracked shims or build output in a package built from src',
 		async (root: string) => {
 			for (const file of [
 				'packages/strata-core/entries/database/model.d.ts',
-				'packages/strata-bootstrap/entries/index.d.ts',
+				'packages/strata-core/entries/README.md',
+				'packages/strata-core/index.ts',
+				'packages/strata-bootstrap/internal/ownedHttpRoute.ts',
+				'packages/strata-bootstrap/dist/index.js',
 			]) {
 				await mkdir(dirname(join(root, file)), { recursive: true });
 				await writeFile(join(root, file), 'export {};\n');
 			}
 
-			git(root, 'add', 'packages');
+			git(root, 'add', '-f', 'packages');
 		},
 		[
-			'packages/strata-bootstrap/entries/index.d.ts: declaration files must not be tracked under packages/*/entries.',
-			'packages/strata-core/entries/database/model.d.ts: declaration files must not be tracked under packages/*/entries.',
+			'packages/strata-bootstrap/dist/index.js: packages/strata-bootstrap is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-bootstrap/internal/ownedHttpRoute.ts: packages/strata-bootstrap is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-core/entries/README.md: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-core/entries/database/model.d.ts: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-core/index.ts: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
 		],
 	],
 ])('rejects %s', async (_name, change, expected) => {
@@ -165,18 +264,61 @@ test.each([
 	expect((await verifyPackageMetadata(root)).sort()).toEqual([...expected].sort());
 });
 
-test('declaration files that Git does not track, or that sit outside entries, pass', async () => {
+test("untracked build output, the declaration config and other packages' sources pass", async () => {
 	const root = await metadataCopy();
 
 	for (const file of [
-		'packages/strata-core/entries/untracked.d.ts',
-		'packages/strata-core/dist/index.d.ts',
-		'packages/strata-core/src/types.d.ts',
+		'packages/strata-core/dist/index.js',
+		'packages/strata-core/dist/framework/public-api.d.ts',
+		'packages/strata-core/tsconfig.types.json',
+		'packages/strata-bootstrap/tsconfig.types.json',
+		'packages/strata-cli/src/runCli.ts',
 	]) {
 		await mkdir(dirname(join(root, file)), { recursive: true });
 		await writeFile(join(root, file), 'export {};\n');
 	}
 
-	git(root, 'add', 'packages/strata-core/dist', 'packages/strata-core/src');
+	git(root, 'add', 'packages/*/tsconfig.types.json', 'packages/strata-cli/src');
 	expect(await verifyPackageMetadata(root)).toEqual([]);
+});
+
+test('the >= rule exempts framework packages and workspace links, which stay pinned together', () => {
+	const locked = new Map([['eslint', '10.16.0']]);
+
+	const caret = () => '^7.0.0';
+
+	// Published manifests: framework peers and dependencies on the release major, no >= needed.
+	expect(
+		checkDependencyRanges(
+			'packages/strata-cli/package.json',
+			{
+				peerDependencies: { '@getstrata/core': '^7.0.0', '@getstrata/bootstrap': '^7.0.0' },
+				dependencies: { 'create-strata': '^7.0.0' },
+				devDependencies: { eslint: '>=10.16.0' },
+			},
+			locked,
+			caret,
+		),
+	).toEqual([]);
+	// The workspace root links the framework packages.
+	expect(
+		checkDependencyRanges(
+			'package.json',
+			{ dependencies: { '@getstrata/core': 'workspace:*', eslint: '>=10.16.0' } },
+			locked,
+			() => 'workspace:*',
+		),
+	).toEqual([]);
+	// The same forms on a third-party package are refused.
+	expect(
+		checkDependencyRanges(
+			'package.json',
+			{ dependencies: { eslint: 'workspace:*' }, peerDependencies: { eslint: '^10.16.0' } },
+			locked,
+			() => 'workspace:*',
+		),
+	).toEqual([
+		'package.json: dependencies.eslint must be a ">=" minimum with no upper bound, got "workspace:*".',
+		'package.json: peerDependencies.eslint must be a ">=" minimum with no upper bound, got "^10.16.0".',
+	]);
 });

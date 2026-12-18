@@ -37,7 +37,7 @@ describe('DatabaseTokenGuard', () => {
 			resolveUserFromToken: async () => {
 				lookups++;
 
-				return { id: 1, abilities: [] };
+				return { isActive: true, authVersion: 0, id: 1, abilities: [] };
 			},
 		});
 
@@ -57,7 +57,7 @@ describe('DatabaseTokenGuard', () => {
 
 describe('CompositeGuard.resolve', () => {
 	test('returns the first non-absent guard user', async () => {
-		const user = { id: 9, abilities: ['read'] };
+		const user = { id: 9, abilities: ['read'], isActive: true, authVersion: 0 };
 
 		const composite = new CompositeGuard([
 			{ authenticate: () => authFixtureOutcome(null) },

@@ -1,8 +1,16 @@
 /** Every policy decision is awaited, including synchronous policies. */
 type PolicyDecision = boolean | Promise<boolean>;
 
+/**
+ * Deny-by-default resource decisions. `viewAny` and `create` decide before a record exists
+ * (collection and creation routes); `view`, `update` and `delete` decide for one loaded record.
+ */
 abstract class Policy {
-	view(_user?: unknown, _resource?: unknown): PolicyDecision {
+	viewAny(_user?: unknown): PolicyDecision {
+		return false;
+	}
+
+	view(_user: unknown, _resource: unknown): PolicyDecision {
 		return false;
 	}
 
@@ -10,11 +18,11 @@ abstract class Policy {
 		return false;
 	}
 
-	update(_user?: unknown, _resource?: unknown): PolicyDecision {
+	update(_user: unknown, _resource: unknown): PolicyDecision {
 		return false;
 	}
 
-	delete(_user?: unknown, _resource?: unknown): PolicyDecision {
+	delete(_user: unknown, _resource: unknown): PolicyDecision {
 		return false;
 	}
 }
@@ -33,6 +41,28 @@ type PolicyAction<T> = {
 	string;
 
 type PolicyArguments<T> = T extends (...args: infer Args) => PolicyDecision ? Args : never;
+
+/** Actions decided from the user alone, so a route can check them before loading a record. */
+type RoutePolicyAction<T> = {
+	[K in PolicyAction<T>]: T[K] extends (user: never) => PolicyDecision ? K : never;
+}[PolicyAction<T>];
+
+// Module-owned: this canonical subpath is the one copy, as it is for the Policy class.
+const ROUTE_POLICY: unique symbol = Symbol('strata.routePolicy');
+
+/** A route policy check built by `routePolicy`, against the application's own policy map. */
+interface CheckedRoutePolicy {
+	readonly resource: string;
+	readonly action: string;
+	readonly [ROUTE_POLICY]: true;
+}
+
+/**
+ * The `policy` option of a route. A literal names one of the base record-less actions
+ * (`viewAny`, `create`); `routePolicy()` admits an application's own record-less actions.
+ */
+type RoutePolicy =
+	{ readonly resource: string; readonly action: RoutePolicyAction<Policy> } | CheckedRoutePolicy;
 
 const BLOCKED_POLICY_ACTIONS = new Set([
 	...Object.getOwnPropertyNames(Object.prototype),
@@ -59,6 +89,37 @@ function policyResource<
 	}
 
 	return resource;
+}
+
+/** Check a route's record-less policy action against the application's policy map. */
+function routePolicy<
+	Policies extends { [K in keyof Policies]: Policy },
+	Resource extends keyof Policies & string,
+	Action extends RoutePolicyAction<Policies[Resource]>,
+>(policies: Policies, resource: Resource, action: Action): CheckedRoutePolicy {
+	if (!Object.hasOwn(policies, resource)) {
+		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
+	}
+
+	const policy: unknown = Reflect.get(policies, resource);
+
+	if (
+		typeof action !== 'string' ||
+		BLOCKED_POLICY_ACTIONS.has(action) ||
+		typeof policy !== 'object' ||
+		policy === null ||
+		typeof Reflect.get(policy, action) !== 'function'
+	) {
+		throw new TypeError(
+			`Unknown policy action ${JSON.stringify(String(action))} for ${JSON.stringify(resource)}.`,
+		);
+	}
+
+	return Object.freeze({ resource, action, [ROUTE_POLICY]: true as const });
+}
+
+function isCheckedRoutePolicy(policy: RoutePolicy): policy is CheckedRoutePolicy {
+	return Object.hasOwn(policy, ROUTE_POLICY);
 }
 
 /** Supply a policy map type (or constructor map) for typed custom actions and arguments. */
@@ -141,5 +202,22 @@ type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize'>;
 
 type PolicyRegistry = Pick<PolicyGate, 'register'>;
 
-export type { PolicyAction, PolicyAuthorizer, PolicyDecision, PolicyGateOptions, PolicyRegistry };
-export { definePolicies, Policy, PolicyDeniedError, PolicyGate, policyResource };
+export type {
+	CheckedRoutePolicy,
+	PolicyAction,
+	PolicyAuthorizer,
+	PolicyDecision,
+	PolicyGateOptions,
+	PolicyRegistry,
+	RoutePolicy,
+	RoutePolicyAction,
+};
+export {
+	definePolicies,
+	isCheckedRoutePolicy,
+	Policy,
+	PolicyDeniedError,
+	PolicyGate,
+	policyResource,
+	routePolicy,
+};

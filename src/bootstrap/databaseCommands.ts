@@ -1,11 +1,11 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE_PASSWORD,
+	type PostgresRuntimeGrants,
 } from '@getstrata/core/tenant/enableTenantRls';
 
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
@@ -15,18 +15,11 @@ export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-type Driver = DatabaseConnectionOptions['driver'];
-
 const POSTGRES_SCHEMES: readonly string[] = Object.freeze(['postgres', 'postgresql']);
-
-/** Recognised so that a SQLite URL left over from an older release is named in the error. */
-const KNOWN_SCHEMES: ReadonlySet<string> = new Set([...POSTGRES_SCHEMES, 'sqlite']);
-
-const SQLITE_REMOVED = 'SQLite is no longer supported; Strata requires PostgreSQL';
 
 /**
  * The URL's scheme, lowercased. A single letter is a Windows drive, and text before a colon
- * counts as a scheme only when it is a database scheme or `//` follows it, so a value such as
+ * counts as a scheme only when it is a PostgreSQL scheme or `//` follows it, so a value such as
  * `admin:password@host/app` is never reported back.
  */
 function urlScheme(url: string): string | undefined {
@@ -36,21 +29,13 @@ function urlScheme(url: string): string | undefined {
 
 	return scheme !== undefined &&
 		scheme.length > 1 &&
-		(match?.[2] !== undefined || KNOWN_SCHEMES.has(scheme))
+		(match?.[2] !== undefined || POSTGRES_SCHEMES.includes(scheme))
 		? scheme
 		: undefined;
 }
 
 function describeScheme(scheme: string | undefined): string {
 	return scheme === undefined ? 'is not a database URL' : `starts with "${scheme}:"`;
-}
-
-function assertNotSqlite(scheme: string | undefined, source: string): void {
-	if (scheme === 'sqlite') {
-		throw new TypeError(
-			`${source} is a sqlite: URL. ${SQLITE_REMOVED}: expected a postgres:// or postgresql:// URL.`,
-		);
-	}
 }
 
 /**
@@ -67,13 +52,11 @@ function assertCompleteServerUrl(url: string, scheme: string, source: string): v
 }
 
 /**
- * An assembly that declares no driver takes it from the URL, so the URL must name one and
- * be complete. As above, only a recognised scheme is reported.
+ * The configured database URL must be a complete PostgreSQL URL. As above, only a recognised
+ * scheme is reported.
  */
-export function assertDatabaseUrlNamesDriver(url: string, variable: string): void {
+export function assertPostgresDatabaseUrl(url: string, variable: string): void {
 	const scheme = urlScheme(url);
-
-	assertNotSqlite(scheme, variable);
 
 	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
 		throw new TypeError(
@@ -96,14 +79,8 @@ const databasePoolEnvSchema = defineEnvSchema({
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */
 export function resolveDatabaseOptions(
 	environment: Environment,
-	defaults: { driver: Driver; defaultUrl?: string },
+	defaults: { defaultUrl?: string } = {},
 ): DatabaseConnectionOptions {
-	if (defaults.driver !== 'pgsql') {
-		throw new TypeError(
-			`Unsupported database driver "${String(defaults.driver)}". ${SQLITE_REMOVED}.`,
-		);
-	}
-
 	const production = isProductionEnv(environment);
 
 	const variable = (['APP_DATABASE_URL', 'DATABASE_URL'] as const).find((name) =>
@@ -120,26 +97,13 @@ export function resolveDatabaseOptions(
 		throw new Error('DATABASE_URL or APP_DATABASE_URL is required in production/staging.');
 	}
 
-	const scheme = urlScheme(url);
-
-	const source = variable ?? "the application's default database URL";
-
-	assertNotSqlite(scheme, source);
-
 	// A URL for another database fails before anything opens. Only a recognised scheme is
 	// reported, so credentials in the URL never reach the message.
-	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
-		throw new TypeError(
-			`This application uses the pgsql driver, but ${source} ${describeScheme(scheme)}. Expected a postgres:// or postgresql:// URL.`,
-		);
-	}
-
-	assertCompleteServerUrl(url, scheme, source);
+	assertPostgresDatabaseUrl(url, variable ?? "the application's default database URL");
 
 	const pool = resolveEnv(databasePoolEnvSchema, environment);
 
 	return Object.freeze({
-		driver: 'pgsql',
 		url,
 		max: pool.DB_POOL_MAX,
 		idleTimeout: pool.DB_POOL_IDLE_TIMEOUT,
@@ -150,7 +114,6 @@ export function resolveDatabaseOptions(
 }
 
 interface ProvisionDatabaseOptions {
-	readonly driver: 'pgsql';
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
 	readonly password?: string;
@@ -158,6 +121,8 @@ interface ProvisionDatabaseOptions {
 	readonly provision?: boolean;
 	readonly rls?: boolean;
 	readonly operationsUrl?: string;
+	/** RLS: the runtime privileges of the application's own tables (see `withMigrationDatabase`). */
+	readonly runtimeGrants?: PostgresRuntimeGrants;
 }
 
 /** Resolve without provisioning unless the caller explicitly requests it. */
@@ -187,6 +152,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			migrationUrl: options.migrationUrl,
 			production: options.production,
 			rls: options.rls,
+			runtimeGrants: options.runtimeGrants,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		},
 		operations,
@@ -195,11 +161,21 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 	return options.runtimeUrl;
 }
 
-/** Schema commands own one connection, including dialect selection, grants and cleanup. */
+/**
+ * Schema commands own one connection, including grants and cleanup.
+ * `runtimeGrants` declares the runtime role's privileges on the application's own tables
+ * under `TENANCY_DRIVER=rls` where they differ from the tenant-owned default. Undeclared,
+ * a table with row security receives the default and a plain table keeps the grants its
+ * migrations write.
+ */
 export async function withMigrationDatabase<T>(
 	options: DatabaseConnectionOptions,
 	operation: (database: MigrationDatabase) => Promise<T>,
-	controls: { readonly environment?: Environment; readonly grantRuntimePrivileges?: boolean } = {},
+	controls: {
+		readonly environment?: Environment;
+		readonly grantRuntimePrivileges?: boolean;
+		readonly runtimeGrants?: PostgresRuntimeGrants;
+	} = {},
 ): Promise<T> {
 	const environment = Object.freeze({ ...(controls.environment ?? process.env) });
 
@@ -210,10 +186,16 @@ export async function withMigrationDatabase<T>(
 	});
 
 	try {
-		const result = await runWithSqlDialect(options.driver, () => operation(connection));
+		const result = await operation(connection);
 
 		if (controls.grantRuntimePrivileges !== false) {
-			await grantMigrationDatabaseRoles(connection, options.url, environment);
+			await grantMigrationDatabaseRoles(
+				connection,
+				options.url,
+				environment,
+				{},
+				controls.runtimeGrants,
+			);
 		}
 
 		return result;

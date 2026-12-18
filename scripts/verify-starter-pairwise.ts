@@ -78,7 +78,7 @@ const receipt = {
 		mailDelivery: false,
 		dockerStartup: false,
 		commandTimeoutMs: 90000,
-		secretOverrides: ['JWT_SECRET', 'TOKEN_HASH_PEPPER', 'KMS_ENCRYPTION_KEYRING'],
+		secretOverrides: ['TOKEN_HASH_PEPPER', 'KMS_ENCRYPTION_KEYRING'],
 		databaseIsolation: 'one owned empty database per profile',
 	},
 	archives: {} as unknown,
@@ -285,7 +285,7 @@ try {
 					let fixture: Awaited<ReturnType<typeof createStarterPairwiseDatabase>> | undefined;
 
 					try {
-						fixture = await createStarterPairwiseDatabase('postgres', item.profile.layers.tenancy);
+						fixture = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
 
 						for (const line of (await readFile(join(app, '.env.example'), 'utf8')).split('\n')) {
@@ -302,7 +302,6 @@ try {
 							OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 							REDIS_URL: process.env.REDIS_URL,
 							APP_KEY_PREFIX: `pairwise-${crypto.randomUUID()}`,
-							JWT_SECRET: 'pairwise-owned-jwt-secret-at-least-32',
 							TOKEN_HASH_PEPPER: 'pairwise-owned-token-pepper',
 							KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 							MAIL_HOST: '127.0.0.1',

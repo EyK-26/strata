@@ -16,6 +16,11 @@ import type {
 import type { Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 
+import {
+	availablePort,
+	createChildSupervisor,
+	throwFailures,
+} from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
@@ -77,30 +82,16 @@ const failures: unknown[] = [];
 
 let invoke: PersistenceInvocation | undefined;
 
-const termination = new AbortController();
-
-const terminationFailure = new Error('SMTP journey interrupted by SIGTERM');
+// SIGTERM lets the in-flight body unwind (including migration/stream settlement) before its
+// ordinary finally tears down owners. Never drop fixtures under live work.
+const supervisor = createChildSupervisor({
+	interruption: 'SMTP journey interrupted by SIGTERM',
+	failures,
+});
 
 let completedMessage: string | undefined;
 
-async function journeyFetch(input: Parameters<typeof fetch>[0], init: RequestInit = {}) {
-	termination.signal.throwIfAborted();
-
-	return globalThis.fetch(input, {
-		...init,
-		signal: AbortSignal.any([termination.signal, init.signal ?? AbortSignal.timeout(10000)]),
-	});
-}
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
+const journeyFetch = supervisor.fetch;
 
 async function closeApplication(): Promise<void> {
 	const close = stop;
@@ -123,31 +114,6 @@ async function all<T>(promises: readonly Promise<T>[]): Promise<T[]> {
 
 		return result.value;
 	});
-}
-
-async function availablePort(): Promise<number> {
-	const errors: unknown[] = [];
-
-	let probe: ReturnType<typeof Bun.serve> | undefined;
-
-	let port: number | undefined;
-
-	try {
-		probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-		port = probe.port;
-		assert.ok(port);
-	} catch (error) {
-		errors.push(error);
-	}
-	try {
-		await probe?.stop(true);
-	} catch (error) {
-		errors.push(error);
-	}
-	throwFailures(errors, 'Journey origin probe and cleanup failed.');
-	assert.ok(port);
-
-	return port;
 }
 
 function docker(args: string[]) {
@@ -210,14 +176,6 @@ function cleanup(): Promise<void> {
 	return cleanupPromise;
 }
 
-// Let the in-flight body unwind (including migration/stream settlement) before
-// its ordinary finally tears down owners. Never drop fixtures under live work.
-const terminate = () => {
-	termination.abort(terminationFailure);
-	process.exitCode = 143;
-};
-
-process.once('SIGTERM', terminate);
 try {
 	// Docker is authoritative about admission; created-but-unstarted containers
 	// are owned and cleaned before a narrow port-collision retry.
@@ -241,7 +199,7 @@ try {
 	}
 
 	assert.ok(ready, 'Owned Mailpit must become ready.');
-	const port = await availablePort();
+	const port = await availablePort('Journey origin probe and cleanup failed.');
 
 	const origin = `http://127.0.0.1:${port}`;
 
@@ -250,7 +208,6 @@ try {
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		DB_CONNECTION: 'pgsql',
 		APP_ENV: 'local',
 		APP_DEBUG: 'false',
 		APP_URL: origin,
@@ -279,7 +236,6 @@ try {
 		FEATURE_SAML: 'false',
 		FEATURE_SCIM: 'false',
 		SESSION_SECRET: 'qualification-session-secret-at-least-32-characters',
-		JWT_SECRET: 'qualification-jwt-secret-at-least-32-characters',
 		TOKEN_HASH_PEPPER: 'qualification-token-pepper',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
@@ -397,7 +353,7 @@ try {
 		services: readonly ServiceDeclaration[] = [],
 		effects: readonly RepositoryEffectsDeclaration[] = [],
 	) {
-		termination.signal.throwIfAborted();
+		supervisor.signal.throwIfAborted();
 		const boot = await bootstrapApp({
 			migrate: false,
 			mode: 'http',
@@ -469,7 +425,7 @@ try {
 	});
 
 	const run = <T>(work: (ports: ExecutionPersistence) => Promise<T>) => {
-		termination.signal.throwIfAborted();
+		supervisor.signal.throwIfAborted();
 		assert.ok(invoke);
 
 		return invoke(
@@ -610,7 +566,7 @@ try {
 					await Bun.sleep(50);
 				}
 			} catch (error) {
-				if (!signal.aborted || termination.signal.aborted) {
+				if (!signal.aborted || supervisor.signal.aborted) {
 					throw error;
 				}
 			}
@@ -771,11 +727,7 @@ try {
 		),
 		0,
 	);
-	const loginPath = browser
-		? '/login'
-		: profile.auth === 'jwt'
-			? '/api/auth/token'
-			: '/api/v1/auth/login';
+	const loginPath = browser ? '/login' : '/api/v1/auth/login';
 
 	const login = await request(loginPath, { email, password });
 
@@ -793,7 +745,7 @@ try {
 
 	const oldCookie = cookie;
 
-	const protectedPath = profile.auth === 'jwt' ? '/api/user' : '/api/v1/auth/me';
+	const protectedPath = '/api/v1/auth/me';
 
 	async function protectedStatus(expected: number) {
 		const response = await journeyFetch(origin + protectedPath, {
@@ -944,14 +896,13 @@ try {
 					cookie,
 					origin,
 					'x-csrf-token': csrf.token,
-					'HX-Request': 'true',
 					accept: 'text/html',
 					'content-type': 'application/json',
 				},
 				body: JSON.stringify({ secret: 'invalid', code: '000000' }),
 			}),
 			423,
-			'explicit API confirmation stays JSON for HTMX headers',
+			'explicit API confirmation stays JSON for an HTML Accept header',
 		);
 		await status(
 			await request('/api/v1/auth/mfa', { secret: 'invalid', code: '000000' }),
@@ -1419,14 +1370,7 @@ try {
 	} catch (error) {
 		failures.push(error);
 	}
-	process.removeListener('SIGTERM', terminate);
-
-	if (
-		termination.signal.aborted &&
-		!failures.some((error) => Object.is(error, terminationFailure))
-	) {
-		failures.push(terminationFailure);
-	}
+	supervisor.release();
 }
 throwFailures(failures, 'SMTP journey and owned cleanup failed.');
 assert.ok(completedMessage);

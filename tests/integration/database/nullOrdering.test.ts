@@ -4,7 +4,7 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import type { QueryOrder } from '@getstrata/core/database/types';
 
@@ -36,35 +36,34 @@ const receiptDefinition = defineModel({
 	construct: (state, binding) => new ReceiptModel(state, binding),
 });
 
-test('PostgreSQL keeps omitted placement, compiles explicit placement and rejects malformed options', () =>
-	(() => {
-		const reference = '"null_order_receipts"."attempted"';
+test('PostgreSQL keeps omitted placement, compiles explicit placement and rejects malformed options', () => {
+	const reference = '"null_order_receipts"."attempted"';
 
-		expect(
-			buildSelectQuery(dialectFor('pgsql'), table, { orderBy: { attempted: 'asc' } }).text,
-		).toEndWith(`${reference} ASC`);
-		for (const direction of ['ASC', 'DESC'] as const) {
-			for (const nulls of ['first', 'last'] as const) {
-				const query = buildSelectQuery(dialectFor('pgsql'), table, {
-					where: { id: { gt: 0 } },
-					orderBy: [{ column: 'attempted', direction, nulls }, { column: 'id' }],
-					limit: 2,
-				});
+	expect(
+		buildSelectQuery(postgresDialect, table, { orderBy: { attempted: 'asc' } }).text,
+	).toEndWith(`${reference} ASC`);
+	for (const direction of ['ASC', 'DESC'] as const) {
+		for (const nulls of ['first', 'last'] as const) {
+			const query = buildSelectQuery(postgresDialect, table, {
+				where: { id: { gt: 0 } },
+				orderBy: [{ column: 'attempted', direction, nulls }, { column: 'id' }],
+				limit: 2,
+			});
 
-				expect(query.text).toContain(`${reference} ${direction} NULLS ${nulls.toUpperCase()}`);
-				expect(query.text).toEndWith('"null_order_receipts"."id" ASC LIMIT 2');
-				expect(query.params).toEqual([0]);
-			}
+			expect(query.text).toContain(`${reference} ${direction} NULLS ${nulls.toUpperCase()}`);
+			expect(query.text).toEndWith('"null_order_receipts"."id" ASC LIMIT 2');
+			expect(query.params).toEqual([0]);
 		}
+	}
 
-		for (const nulls of [null, 'FIRST', 'last; DROP TABLE receipts', 1, {}]) {
-			expect(() =>
-				buildSelectQuery(dialectFor('pgsql'), table, {
-					orderBy: JSON.parse(JSON.stringify({ column: 'attempted', nulls })),
-				}),
-			).toThrow('null ordering');
-		}
-	})());
+	for (const nulls of [null, 'FIRST', 'last; DROP TABLE receipts', 1, {}]) {
+		expect(() =>
+			buildSelectQuery(postgresDialect, table, {
+				orderBy: JSON.parse(JSON.stringify({ column: 'attempted', nulls })),
+			}),
+		).toThrow('null ordering');
+	}
+});
 
 // Database rows deliberately arrive out of order; ties must retain secondary ordering.
 const fixtures =
@@ -138,7 +137,7 @@ test('Postgres executes nullable ordering on a transaction-owned connection', as
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'pgsql', url } },
+				connections: { test: { url } },
 				repositories: [repositoryDefinition],
 				models: [receiptDefinition],
 			},

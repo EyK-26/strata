@@ -13,6 +13,7 @@ test('credential epochs must be non-negative safe integers', () => {
 
 	expect(matchesAuthVersion(2, 2)).toBe(true);
 	expect(matchesAuthVersion(1, 2)).toBe(false);
-	expect(matchesAuthVersion(undefined, undefined)).toBe(true);
+	expect(matchesAuthVersion(undefined, undefined)).toBe(false);
+	expect(matchesAuthVersion(2, undefined)).toBe(false);
 	expect(matchesAuthVersion(-1, -1)).toBe(false);
 });

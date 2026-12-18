@@ -56,7 +56,7 @@ type FixtureRow = {
 	email_verified_at: string | null;
 	consumed_at: string | null;
 	auth_version: number;
-	is_active: boolean | number;
+	is_active: boolean;
 	[key: string]: unknown;
 };
 
@@ -84,6 +84,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import { SQL } from 'bun';
 
 import {
 	generateProject,
@@ -271,7 +273,6 @@ async function installPackedGeneratedApp(app: string): Promise<void> {
 /** Security workflows and explicit route wrappers are emitted into their app-owned files. */
 async function generatedAuthSource(app: string): Promise<string> {
 	const files = [
-		'src/http/auth/account.ts',
 		'src/http/controllers/AuthController.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',
@@ -414,11 +415,9 @@ describe('create-strata args', () => {
 	});
 
 	test.each(['--no-mfa', '--no-email-verification'])(
-		'rejects unusable administrator configuration %s',
+		'refuses the retired %s option as unknown',
 		(flag) => {
-			expect(() => parseCreateStrataArgs(['demo', flag])).toThrow(
-				'Administrator access requires both',
-			);
+			expect(() => parseCreateStrataArgs(['demo', flag])).toThrow(`Unknown option ${flag}.`);
 		},
 	);
 	test('interactive public signup is a separate choice', async () => {
@@ -453,25 +452,33 @@ describe('create-strata args', () => {
 		expect(plan.layers.frontend).toBe('api');
 	});
 
-	test('rejects both spellings of the old selector with migration guidance', () => {
+	test('rejects both spellings of the retired --auth selector as unknown options', () => {
 		for (const args of [['--auth=headers'], ['--auth', 'cookie'], ['--auth=jwt']]) {
-			expect(() => parseCreateStrataArgs(args)).toThrow(/--frontend=api.*--api-tokens/);
+			expect(() => parseCreateStrataArgs(args)).toThrow(`Unknown option ${args[0]}.`);
 		}
 	});
 
 	test('published smoke tests use real starter choices and refuse unsupported profiles', () => {
-		const flags = ['--frontend=react', '--auth=cookie-token-jwt'];
+		const flags = ['--frontend=api', '--auth=cookie'];
 
-		expect(publishedStarterArgs(flags, '6.0.0')).toEqual(['--database=postgres', ...flags]);
-		expect(() => publishedStarterArgs(flags, '7.0.0')).toThrow('react/cookie-token-jwt');
-		expect(publishedStarterArgs([...flags, '--auth', 'cookie-token'], '7.0.0')).toEqual([
+		expect(() => publishedStarterArgs(flags)).toThrow('api/cookie');
+		expect(publishedStarterArgs(['--frontend=react', '--auth', 'cookie-token'])).toEqual([
 			'--frontend=react',
 			'--api-tokens',
 		]);
-		expect(publishedStarterArgs(['--frontend=api', '--auth=token'], '7.0.0')).toEqual([
-			'--frontend=api',
+		expect(publishedStarterArgs(['--frontend=api', '--auth=token'])).toEqual(['--frontend=api']);
+		// The fixture selection replaces a public `--api-tokens` given before it.
+		expect(publishedStarterArgs(['--frontend=react', '--api-tokens', '--auth=cookie'])).toEqual([
+			'--frontend=react',
 		]);
 	});
+
+	test.each(['headers', 'jwt', 'cookie-token-jwt'])(
+		'fixtures refuse the removed %s auth stack',
+		(auth) => {
+			expect(() => parseFixtureArgs([`--auth=${auth}`])).toThrow(`Invalid fixture auth: ${auth}.`);
+		},
+	);
 
 	test.each(['server-htmx', 'spa-react', 'hybrid'])('rejects removed frontend %s', (frontend) => {
 		expect(() => parseCreateStrataArgs(['demo', `--frontend=${frontend}`])).toThrow(
@@ -551,7 +558,7 @@ describe('create-strata generate', () => {
 	test('all auth choices omit bundled Notes and retain only selected auth models', async () => {
 		const root = await tempDir();
 
-		for (const auth of ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt']) {
+		for (const auth of ['cookie', 'token', 'cookie-token']) {
 			const app = generateFromArgs(root, [`minimal-${auth}`, `--auth=${auth}`, '--yes']);
 
 			for (const path of [
@@ -569,7 +576,7 @@ describe('create-strata generate', () => {
 
 			expect(register).not.toContain('Note');
 			expect(schema).not.toContain('notes');
-			expect(existsSync(join(app, 'src/models/User.ts'))).toBe(auth !== 'headers');
+			expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
 			expect(schema.includes('CREATE TABLE IF NOT EXISTS sessions')).toBe(auth.includes('cookie'));
 			expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(auth.includes('token'));
 			expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(true);
@@ -615,14 +622,13 @@ describe('create-strata generate', () => {
 
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
-		expect(manifest.dependencies.eta).toBeUndefined();
 		expect(manifest.scripts['frontend:build']).toBeUndefined();
 	});
 
-	test('the header guard fixture runs without accounts or docker compose', async () => {
+	test('the API starter runs without docker compose', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['hobby-app', '--frontend=api', '--auth=headers', '--yes']);
+		const app = generateFromArgs(root, ['hobby-app', '--frontend=api', '--yes']);
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
@@ -630,7 +636,7 @@ describe('create-strata generate', () => {
 		expect(env).toMatch(
 			/^DATABASE_URL=postgresql:\/\/strata_app:dev-strata-app-change-me@localhost:5432\/hobby_app$/m,
 		);
-		expect(env).toContain('AUTH_DEV_HEADERS=true');
+		expect(env).toContain('AUTH_DEV_HEADERS=false');
 		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
 
 		const layers = JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8')) as {
@@ -652,7 +658,9 @@ describe('create-strata generate', () => {
 
 		const modelsRegister = await readFile(join(app, 'src/models/register.ts'), 'utf8');
 
-		expect(modelsRegister).toContain('export const modelDefinitions = Object.freeze([])');
+		expect(modelsRegister).toContain(
+			'export const modelDefinitions = Object.freeze([User, AuthOneTimeToken, ApiToken])',
+		);
 		expect(modelsRegister).not.toContain('repositoryDefinitions');
 		expect(modelsRegister).not.toContain('\nimport { registerModelClass }');
 		expect(modelsRegister).not.toContain('void registerModelClass;');
@@ -672,13 +680,14 @@ describe('create-strata generate', () => {
 		expect(appConfig.metrics).toBe(false);
 		const authProvider = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authProvider).toContain('createGuestServices(options,');
+		expect(authProvider).toContain('createAccountServices(options,');
 		expect(authProvider).not.toContain('AUTH_DEV_HEADERS === "false"');
 		expect(readme).not.toContain('GET /metrics');
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
 
-		expect(database).toContain('driver: "pgsql"');
+		expect(database).toContain('resolveDatabaseOptions(databaseEnvironment(environment))');
+		expect(database).not.toContain('driver');
 		expect(database).not.toContain('from "@getstrata/core"');
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
@@ -687,7 +696,6 @@ describe('create-strata generate', () => {
 		};
 
 		expect(pkg.dependencies['@getstrata/core']).toBe('^7.0.0');
-		expect(pkg.dependencies.eta).toBeUndefined();
 		expect(pkg.scripts.dev).toBe('strata dev');
 		expect(pkg.scripts['queue:work']).toBe('strata queue:work');
 		expect(existsSync(join(app, 'src/cli/register.ts'))).toBe(true);
@@ -699,8 +707,8 @@ describe('create-strata generate', () => {
 
 		expect(existsSync(join(app, 'src/models/Note.ts'))).toBe(false);
 		expect(existsSync(join(app, 'src/models/register.ts'))).toBe(true);
-		expect(existsSync(join(app, 'src/models/User.ts'))).toBe(false);
-		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(false);
+		expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
+		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(true);
 		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
 
 		expect(migrate).not.toContain('INSERT INTO notes');
@@ -731,62 +739,13 @@ describe('create-strata generate', () => {
 		expect(api).not.toContain('/billing');
 	});
 
-	test('in-repo sibling README is not dogfood copy', async () => {
-		const root = await tempDir();
-
-		const name = 'strata-hobby';
-
-		generateProject({
-			projectName: name,
-			targetDir: join(root, name),
-			layers: exampleAppLayers('strata-hobby'),
-			templateRoot: resolveTemplateRoot(),
-			inRepoExample: true,
-		});
-		const readme = await readFile(join(root, name, 'README.md'), 'utf8');
-
-		expect(readme).toContain('generated sibling layer map');
-		expect(readme).toContain('not CI dogfood');
-		expect(readme).toContain('Framework CI generates disposable acceptance fixtures');
-		expect(readme).not.toMatch(LEGACY_APP_NAME);
-		expect(readme).not.toContain('Strata dogfood for internal end-to-end testing');
-		expect(readme).not.toContain('Laravel');
-		expect(readme).not.toContain('WorkHub');
-		expect(readme).not.toContain('—');
-	});
-
-	test('legacy dogfood option labels a generated acceptance fixture', async () => {
-		const root = await tempDir();
-
-		const name = 'strata-enterprise';
-
-		generateProject({
-			projectName: name,
-			targetDir: join(root, name),
-			layers: exampleAppLayers('strata-enterprise'),
-			templateRoot: resolveTemplateRoot(),
-			inRepoExample: true,
-			dogfood: true,
-		});
-		const readme = await readFile(join(root, name, 'README.md'), 'utf8');
-
-		expect(readme).toContain('internal acceptance fixture');
-		expect(readme).toContain('separate strata-shop repository');
-		expect(readme).not.toMatch(LEGACY_APP_NAME);
-		expect(readme).toContain('bunx create-strata');
-		expect(readme).not.toContain('Strata app generated by `create-strata`.');
-		expect(readme).not.toContain('Laravel');
-		expect(readme).not.toContain('WorkHub');
-		expect(readme).not.toContain('—');
-	});
-
 	test('postgres HTML with docker writes postgres, redis, and mailpit', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'ent-app',
 			'--frontend=react',
-			'--auth=cookie-token-jwt',
+			'--auth=cookie-token',
 			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
@@ -863,7 +822,9 @@ describe('create-strata generate', () => {
 		expect(auth).not.toContain('createCookieSessionAuthManager');
 		expect(auth).not.toContain('createPersistentAuthManager');
 		expect(auth).toContain('createAccountServices(options, { ...authConfig');
-		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('"jwt"');
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain(
+			'guards: ["api","session"]',
+		);
 	});
 
 	test('postgres --no-docker skips compose and documents local installs', async () => {
@@ -985,7 +946,7 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'acme',
 			'--frontend=react',
-			'--auth=cookie-token-jwt',
+			'--auth=cookie-token',
 			'--tenancy=rls',
 			'--saml',
 			'--yes',
@@ -1023,22 +984,17 @@ describe('create-strata generate', () => {
 		);
 		const authModule = await generatedAuthSource(app);
 
-		expect(authModule).toContain('authenticatePasswordAccount(user, password, mfaCode');
+		// Password checks, admission, locks, token grants and account writes are workflows.
 		expect(authModule).toMatch(
-			/loginWithToken[\s\S]*?reserveCredential\(authServices, request, email\)/,
+			/loginWithToken[\s\S]*?authServices\.workflows\.issueToken\(_ports, request, credentials\)/,
 		);
-		expect(authModule).toMatch(
-			/loginWithJwt[\s\S]*?reserveCredential\(authServices, request, email\)/,
-		);
-		expect(authModule).toContain('withAuthIdentifier');
-		expect(authModule).toContain('runAuthWrite');
+		expect(authModule).toContain('authServices.workflows.signIn(_ports, request, credentials)');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('grantTokenAbilities(abilities, grants)');
-		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
-		expect(authModule).toContain('const signing = authServices.config.jwt;');
-		expect(authModule).toContain('ports.database.model(User).create({');
-		expect(authModule).toContain('database.model(ApiToken).create({');
+		expect(authModule).not.toMatch(
+			/authenticatePasswordAccount|reserveCredential|runAuthWrite|grantTokenAbilities|\.model\(/,
+		);
+		expect(authModule).not.toContain('signJwt');
 		expect(authModule).not.toContain('FROM users');
 		expect(authModule).not.toContain('INTO users');
 		expect(authModule).not.toContain('INTO api_tokens');
@@ -1076,7 +1032,6 @@ describe('create-strata generate', () => {
 		const selectedUrl = 'postgresql://runtime:fixture@127.0.0.1:1/explicit_runtime';
 
 		expect(databaseOptions({ APP_ENV: 'production', DATABASE_URL: selectedUrl })).toMatchObject({
-			driver: 'pgsql',
 			url: selectedUrl,
 		});
 		expect(
@@ -1085,7 +1040,7 @@ describe('create-strata generate', () => {
 				DATABASE_URL: 'postgresql://runtime:fixture@127.0.0.1:1/other_database',
 				APP_DATABASE_URL: selectedUrl,
 			}),
-		).toMatchObject({ driver: 'pgsql', url: selectedUrl });
+		).toMatchObject({ url: selectedUrl });
 		expect(ensure).not.toContain('acme_test');
 		expect(ensure).not.toMatch(/url\.pathname\s*=/);
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
@@ -1176,7 +1131,8 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('mfa_enabled');
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/MfaChallenge.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/VerifyEmail.tsx'))).toBe(true);
-		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(true);
+		// The account workflows own the pending MFA proof; the app no longer carries a helper.
+		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(false);
 		const scim = await generatedScimSource(app);
 
 		expect(scim).toContain('/scim/v2/Users');
@@ -1188,12 +1144,11 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/register');
 		expect(auth).toContain('/forgot-password');
 		expect(auth).toContain('/email/verify');
-		expect(auth).toContain('if (mfaResult.error === "mfa_required")');
-		expect(auth).toContain(
-			'authServices.pendingMfa.setCookie(mfaResult.user.id, mfaResult.user.auth_version)',
-		);
-		expect(auth).toContain('authServices.events.record("login", "challenge", "password")');
-		expect(auth).toContain('await revokeUserSessions(ports, Number(user.id))');
+		// The browser workflow answers an MFA account with the challenge redirect and its proof.
+		expect(auth).toContain('authServices.workflows.signInBrowser(_ports, request, {');
+		expect(auth).toContain('authServices.workflows.completeMfaChallenge(_ports, request, ');
+		expect(auth).toContain('authServices.workflows.enrollMfa(_ports, request, user, {');
+		expect(auth).not.toMatch(/pendingMfa|revokeUserSessions|events\.record\(/);
 		expect(auth).toContain(
 			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
 		);
@@ -1252,13 +1207,13 @@ describe('create-strata generate', () => {
 
 		const auth = await generatedAuthSource(app);
 
-		expect(auth).toContain('ports.database.model(User).create({');
-		expect(auth).toContain('database.model(ApiToken).create({');
-		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain(
-			'authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record)',
+		// Account, token and one-time token rows are written by the package workflows.
+		expect(auth).not.toMatch(/\.model\((?:User|ApiToken|AuthOneTimeToken)\)/);
+		expect(auth).toMatch(
+			/loginWithToken[\s\S]*?authServices\.workflows\.issueToken\(_ports, request, credentials\)/,
 		);
-		expect(auth).toContain('grantTokenAbilities(abilities, grants)');
+		expect(auth).toContain('outcome.status === "membership-required"');
+		expect(auth).toContain('authServices.workflows.register(_ports, { name, email, password }');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');
@@ -1744,7 +1699,7 @@ describe('create-strata CLI', () => {
 		const app = generateFromArgs(root, [
 			'probe-providers',
 			'--frontend=api',
-			'--auth=headers',
+			'--auth=token',
 			'--yes',
 		]);
 
@@ -1869,7 +1824,7 @@ export default probeModule;
 		const app = generateFromArgs(root, [
 			'metrics-runtime-boot',
 			'--frontend=api',
-			'--auth=headers',
+			'--auth=token',
 			'--metrics',
 			'--yes',
 		]);
@@ -1955,7 +1910,7 @@ export default probeModule;
 	appTest('API app boots and answers GET /health', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--auth=headers', '--yes']);
+		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--auth=token', '--yes']);
 
 		const repo = repoRoot;
 
@@ -2028,8 +1983,20 @@ export default probeModule;
 
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe('ok');
-				await (await import(join(app, 'src/db/rollback.ts'))).rollback();
-				// Rollback invalidates schema readiness when the bounded probe cache expires.
+				// Every starter has encryption rotation checkpoints, so ordinary rollback is refused.
+				await expect((await import(join(app, 'src/db/rollback.ts'))).rollback()).rejects.toThrow(
+					'Encryption rotation checkpoints require explicit administrative archival.',
+				);
+				expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
+				const sql = new SQL(databaseUrl);
+
+				try {
+					await sql`DELETE FROM framework_migrations WHERE name = '0001_starter_schema'`;
+				} finally {
+					await sql.close();
+				}
+
+				// A missing schema record invalidates readiness when the bounded probe cache expires.
 				const rolledBack = await waitForHealthDegradation(`http://127.0.0.1:${server.port}/health`);
 
 				expect(rolledBack.status).toBe(503);
@@ -2046,12 +2013,12 @@ export default probeModule;
 	test('React generators use scoped renderers and serve complete pages', async () => {
 		const root = await tempDir();
 
-		for (const auth of ['cookie', 'headers', 'token', 'jwt']) {
+		for (const auth of ['cookie', 'cookie-token']) {
 			const app = generateFromArgs(root, [
 				`views-${auth}`,
 				'--frontend=react',
 				`--auth=${auth}`,
-				...(auth === 'headers' ? [] : ['--oidc']),
+				'--oidc',
 				'--yes',
 			]);
 
@@ -2097,7 +2064,7 @@ export default probeModule;
 		const app = generateFromArgs(root, [
 			'tenant-runtime',
 			'--frontend=api',
-			'--auth=cookie-token-jwt',
+			'--auth=cookie-token',
 			'--tenancy=rls',
 			'--scim',
 			'--yes',
@@ -2315,7 +2282,7 @@ export default probeModule;
 				const app = generateFromArgs(root, [
 					'scim-runtime',
 					'--frontend=api',
-					'--auth=cookie-token-jwt',
+					'--auth=cookie-token',
 					`--tenancy=${tenancy}`,
 					'--scim',
 					'--yes',
@@ -2718,7 +2685,7 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				'verify-runtime',
 				'--frontend=react',
-				'--auth=cookie-token-jwt',
+				'--auth=cookie-token',
 				'--email-verification',
 				'--yes',
 			]);
@@ -3144,7 +3111,7 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				'reset-runtime',
 				'--frontend=react',
-				'--auth=cookie-token-jwt',
+				'--auth=cookie-token',
 				'--yes',
 			]);
 
@@ -3306,29 +3273,13 @@ export default probeModule;
 
 					const token = loginBody.token;
 
-					const jwtResponse = await post('/api/auth/token', { email: user.get('email'), password });
-
-					expect(jwtResponse.status).toBe(200);
-					const jwtBody: unknown = await jwtResponse.json();
-
-					if (
-						typeof jwtBody !== 'object' ||
-						jwtBody === null ||
-						!('token' in jwtBody) ||
-						typeof jwtBody.token !== 'string'
-					) {
-						throw new Error('JWT missing.');
-					}
-
-					const jwt = jwtBody.token;
-
 					const credentialStatus = (bearer?: string) =>
 						fetch(`${origin}/api/user`, {
 							headers: bearer ? { authorization: `Bearer ${bearer}` } : { cookie },
 							redirect: 'manual',
 						}).then((response) => response.status);
 
-					for (const bearer of [undefined, token, jwt]) {
+					for (const bearer of [undefined, token]) {
 						expect(await credentialStatus(bearer)).toBe(200);
 					}
 
@@ -3477,7 +3428,7 @@ export default probeModule;
 								).get('password'),
 							),
 						).toBe(true);
-						for (const bearer of [undefined, token, jwt]) {
+						for (const bearer of [undefined, token]) {
 							expect(await credentialStatus(bearer)).toBe(200);
 						}
 					}
@@ -3494,7 +3445,7 @@ export default probeModule;
 							).get('password'),
 						),
 					).toBe(true);
-					for (const bearer of [undefined, token, jwt]) {
+					for (const bearer of [undefined, token]) {
 						expect(await credentialStatus(bearer)).toBe(401);
 					}
 
@@ -4052,7 +4003,7 @@ appTest(
 		const app = generateFromArgs(root, [
 			'policy-registry',
 			'--frontend=api',
-			'--auth=headers',
+			'--auth=token',
 			'--yes',
 		]);
 
@@ -4065,7 +4016,7 @@ appTest(
 		await writeFile(
 			registry,
 			`import {definePolicies,Policy} from "@getstrata/core/auth/policy";
-class InventoryPolicy extends Policy {override view(){return true;}}
+class InventoryPolicy extends Policy {override viewAny(){return true;}}
 export const policies=definePolicies({inventory:new InventoryPolicy()});
 `,
 		);
@@ -4080,7 +4031,7 @@ import {policies} from "../../policies/register.ts";
 const module:AppModule={name:"policy-fixture",routes(context){
   const resource=policyResource(policies,"inventory");
   return {
-    "/policy-fixture":context.kernel.route(async()=>new Response("allowed"),{policy:{resource,action:"view"}}),
+    "/policy-fixture":context.kernel.route(async()=>new Response("allowed"),{policy:{resource,action:"viewAny"}}),
     "/policy-denied":context.kernel.route(async()=>new Response("unreachable"),{policy:{resource,action:"create"}}),
   };
 }};

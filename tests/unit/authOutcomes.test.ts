@@ -34,13 +34,16 @@ const request = (authorization?: string) =>
 	});
 
 test('guards distinguish absent, invalid and authenticated proof with provenance', async () => {
-	const token = new ApiTokenGuard({ token: 'valid', user: { id: 'actor' } });
+	const token = new ApiTokenGuard({
+		token: 'valid',
+		user: { isActive: true, authVersion: 0, id: 'actor' },
+	});
 
 	expect(token.authenticate(request())).toEqual(absentAuth);
 	expect(token.authenticate(request('Bearer'))).toEqual(invalidAuth('bearer'));
 	expect(token.authenticate(request('Bearer invalid'))).toEqual(invalidAuth('bearer'));
 	expect(token.authenticate(request('Bearer valid'))).toEqual(
-		authenticatedAuth({ id: 'actor' }, 'bearer'),
+		authenticatedAuth({ isActive: true, authVersion: 0, id: 'actor' }, 'bearer'),
 	);
 	const auth = new AuthManager(
 		new GuestGuard(guestGuardOptions({ APP_ENV: 'local', AUTH_DEV_HEADERS: 'true' })),
@@ -71,7 +74,7 @@ test('composite stops on invalid/error outcomes and never consults a weaker guar
 				authenticate: () => {
 					later++;
 
-					return authenticatedAuth({ id: 'weaker' }, 'guest');
+					return authenticatedAuth({ isActive: true, authVersion: 0, id: 'weaker' }, 'guest');
 				},
 			},
 		]);
@@ -88,14 +91,17 @@ test('bearer dispatch skips the wrong bearer format but preserves invalid suppli
 
 	const jwt = new JwtGuard({
 		secret,
-		directory: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
+		directory: {
+			findByIdOrThrow: async (id) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
+		},
 	});
 
 	const auth = new AuthManager(new CompositeGuard([tokens, jwt]));
 
 	auth.registerGuard('api', tokens).registerGuard('jwt', jwt);
 	expect(
-		(await auth.authenticate(request(`Bearer ${signJwt({ sub: 1 }, { secret })}`))).status,
+		(await auth.authenticate(request(`Bearer ${signJwt({ sub: 1, authVersion: 0 }, { secret })}`)))
+			.status,
 	).toBe('authenticated');
 	expect(await auth.authenticate(request('Bearer invalid'))).toEqual(invalidAuth('bearer'));
 });
@@ -105,7 +111,7 @@ test('missing accounts deny while operational failures retain exact unknown erro
 
 	const session = {
 		hasCredential: () => true,
-		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 		abilities: () => [],
 		validity: null,
 	};
@@ -206,7 +212,7 @@ test('malformed custom outcomes cannot establish identity or advance a composite
 					authenticate: () => {
 						later++;
 
-						return authenticatedAuth({ id: 1 }, 'guest');
+						return authenticatedAuth({ isActive: true, authVersion: 0, id: 1 }, 'guest');
 					},
 				},
 			]),
@@ -256,11 +262,13 @@ test('malformed supplied browser cookies cannot downgrade to a development princ
 });
 
 test('session and recovery adapters must return exact true before authentication grants', async () => {
-	const accounts = { findByIdOrThrow: async () => ({ id: 1, role: 'member' }) };
+	const accounts = {
+		findByIdOrThrow: async () => ({ id: 1, role: 'member', is_active: true, auth_version: 0 }),
+	};
 
 	const session = new SessionGuard(accounts, {
 		hasCredential: () => true,
-		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+		read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 		abilities: () => [],
 		validity: { hasActiveBrowserSession: async () => 'false' as never },
 	});
@@ -277,6 +285,8 @@ test('session and recovery adapters must return exact true before authentication
 		tokenPepper: resolveTokenPepper(process.env),
 		accounts: {
 			findByIdOrThrow: async () => ({
+				is_active: true,
+				auth_version: 0,
 				id: 1,
 				role: 'member',
 				mfa_enabled: true,
@@ -286,7 +296,7 @@ test('session and recovery adapters must return exact true before authentication
 				]),
 			}),
 		},
-		credentials: { verifyCredentials: async () => ({ id: 1 }) },
+		credentials: { verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 1 }) },
 		persistRecovery: async () => 'true' as never,
 	});
 
@@ -307,7 +317,7 @@ test('JWT uses a complete safe numeric subject and the matching fresh account id
 			findByIdOrThrow: async (id) => {
 				lookups++;
 
-				return { id, role: 'member' };
+				return { id, role: 'member', is_active: true, auth_version: 0 };
 			},
 		},
 	});
@@ -331,13 +341,17 @@ test('JWT uses a complete safe numeric subject and the matching fresh account id
 	}
 
 	expect(lookups).toBe(0);
-	const valid = await guard.authenticate(request(`Bearer ${signJwt({ sub: '1' }, { secret })}`));
+	const valid = await guard.authenticate(
+		request(`Bearer ${signJwt({ sub: '1', authVersion: 0 }, { secret })}`),
+	);
 
 	expect(valid.status).toBe('authenticated');
 	expect(valid.user?.id).toBe(1);
 	const mismatched = new JwtGuard({
 		secret,
-		directory: { findByIdOrThrow: async () => ({ id: 2, role: 'admin' }) },
+		directory: {
+			findByIdOrThrow: async () => ({ id: 2, role: 'admin', is_active: true, auth_version: 0 }),
+		},
 	});
 
 	expect(
@@ -349,10 +363,10 @@ test('session account lookup must return the exact identity carried by the proof
 	let validityChecks = 0;
 
 	const guard = new SessionGuard(
-		{ findByIdOrThrow: async () => ({ id: 2, role: 'admin' }) },
+		{ findByIdOrThrow: async () => ({ id: 2, role: 'admin', is_active: true, auth_version: 0 }) },
 		{
 			hasCredential: () => true,
-			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 			abilities: () => [],
 			validity: {
 				hasActiveBrowserSession: async () => {
@@ -377,7 +391,7 @@ test('JWT guard rejects an explicitly empty bearer without consulting account st
 			findByIdOrThrow: async (id) => {
 				lookups++;
 
-				return { id, role: 'member' };
+				return { id, role: 'member', is_active: true, auth_version: 0 };
 			},
 		},
 	});

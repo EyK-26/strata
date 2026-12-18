@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 
 import { BasicAuthGuard, CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { AuthEvents, logSecurityEvent } from '@getstrata/core/security/securityEvents';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 test('auth events use the injected logger with only fixed labels', () => {
 	const info = mock((_message: string, _context?: Record<string, unknown>) => {});
@@ -15,17 +15,14 @@ test('auth events use the injected logger with only fixed labels', () => {
 
 	events.record('login', 'success', 'password');
 	Reflect.apply(events.record, events, ['login', 'denied', 'private@example.test']);
-	logSecurityEvent('invalid event', {}, logger);
-	logSecurityEvent(
-		'custom.audit',
-		{ user_id: 7, token: 'private', path: '/private/record' },
-		logger,
-	);
+	events.record('login', 'denied', 'password');
 
 	expect(info.mock.calls).toEqual([
 		['Security event', { event: 'auth.login', outcome: 'success', mechanism: 'password' }],
 	]);
-	expect(warn.mock.calls).toEqual([['Security event', { event: 'custom.audit' }]]);
+	expect(warn.mock.calls).toEqual([
+		['Security event', { event: 'auth.login', outcome: 'denied', mechanism: 'password' }],
+	]);
 });
 
 test('one Basic credential attempt records one decision, even with multiple readers', async () => {
@@ -36,8 +33,12 @@ test('one Basic credential attempt records one decision, even with multiple read
 	const events = new AuthEvents({ info, warn });
 
 	const guard = new BasicAuthGuard({
-		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
-		credentials: { verifyCredentials: async () => ({ id: 7, role: 'member' }) },
+		accounts: {
+			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
+		},
+		credentials: {
+			verifyCredentials: async () => ({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
+		},
 		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,
 		authEvents: events,
@@ -63,7 +64,9 @@ test('a failed logging sink cannot replace an authentication outcome', async () 
 	};
 
 	const guard = new BasicAuthGuard({
-		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
+		accounts: {
+			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
+		},
 		credentials: { verifyCredentials: async () => null },
 		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,
@@ -89,7 +92,9 @@ test('Basic logging distinguishes a rejected quota from unavailable authenticati
 	});
 
 	const guard = new BasicAuthGuard({
-		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
+		accounts: {
+			findByIdOrThrow: async () => ({ id: 7, role: 'member', is_active: true, auth_version: 0 }),
+		},
 		credentials: { verifyCredentials },
 		mfaSecrets: createMfaSecretCodec({ FEATURE_MFA: 'false' }),
 		persistRecovery: async () => true,

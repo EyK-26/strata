@@ -18,7 +18,6 @@ import {
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
@@ -101,8 +100,8 @@ async function fixture(
 			async (database) => {
 				const db = sessionSql(database);
 
-				await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
-				await Schema.run(db, 'pgsql', (schema) => {
+				await createFieldEncryptionRotationMigration('rotation').up(db);
+				await Schema.run(db, (schema) => {
 					schema.create(table.name, (t) => {
 						t.id();
 						t.text('email').nullable();
@@ -500,9 +499,9 @@ test('option, schema, plaintext and identity validation fails closed', async () 
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, repository: unbound }),
 		).rejects.toThrow(failure);
-		await expect(
-			createFieldEncryptionRotationMigration('fixture', 'pgsql').down(db),
-		).rejects.toThrow('administrative archival');
+		await expect(createFieldEncryptionRotationMigration('fixture').down(db)).rejects.toThrow(
+			'administrative archival',
+		);
 		for (const mutation of [{ email: 'plaintext' }, { email: 12 }, { email: null }]) {
 			await repo.updateWhere(mutation as Partial<Row>, { where: { id: 1 } });
 			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
@@ -557,7 +556,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 			const { RLS_HELPER_SQL } = await import('@getstrata/core/tenant/enableTenantRls');
 
 			await tx.unsafe(RLS_HELPER_SQL);
-			await createFieldEncryptionRotationMigration('rotation', 'pgsql', { rls: true }).up(
+			await createFieldEncryptionRotationMigration('rotation', { rls: true }).up(
 				tx as unknown as import('../../src/core/database/connectionContracts').DatabaseConnection,
 			);
 			await tx.unsafe(
@@ -579,7 +578,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 		});
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url, max: 3 } },
+			connections: { test: { url, max: 3 } },
 			repositories: [rotationRepository, fieldEncryptionRotationRepository],
 		});
 		const [role] = await native.run((database) =>
@@ -666,179 +665,171 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 });
 
 test('Postgres published entrypoints resume and serialize maintenance batches across three processes', async () => {
-	return runWithSqlDialect('pgsql', async () => {
-		const admin = process.env.MIGRATION_DATABASE_URL;
+	const admin = process.env.MIGRATION_DATABASE_URL;
 
-		if (!admin) {
-			throw new Error('Postgres qualification fixture required');
-		}
+	if (!admin) {
+		throw new Error('Postgres qualification fixture required');
+	}
 
-		const { SQL } = await import('bun');
+	const { SQL } = await import('bun');
 
-		const { resolve } = await import('node:path');
+	const { resolve } = await import('node:path');
 
-		const root = new SQL(postgresUrlOptions(admin));
+	const root = new SQL(postgresUrlOptions(admin));
 
-		const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-published-consumer-'));
+	const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-published-consumer-'));
 
-		const consumerTsconfig = join(consumerDirectory, 'tsconfig.json');
+	const consumerTsconfig = join(consumerDirectory, 'tsconfig.json');
 
-		await writeFile(consumerTsconfig, JSON.stringify({ compilerOptions: {} }));
-		const database = `rotate_${crypto.randomUUID().replaceAll('-', '')}`;
+	await writeFile(consumerTsconfig, JSON.stringify({ compilerOptions: {} }));
+	const database = `rotate_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const url = new URL(admin);
+	const url = new URL(admin);
 
-		url.pathname = `/${database}`;
-		let db: InstanceType<typeof SQL> | undefined;
+	url.pathname = `/${database}`;
+	let db: InstanceType<typeof SQL> | undefined;
 
-		try {
-			await root.unsafe(`CREATE DATABASE ${database}`);
-			db = new SQL(postgresUrlOptions(url.toString()));
-			await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
-			await Schema.run(db, 'pgsql', (schema) => {
-				schema.create(table.name, (t) => {
-					t.id();
-					t.text('email').nullable();
-					t.string('lookup', 64).nullable().unique();
-					t.text('mfa').nullable();
-					t.text('deleted_at').nullable();
-				});
+	try {
+		await root.unsafe(`CREATE DATABASE ${database}`);
+		db = new SQL(postgresUrlOptions(url.toString()));
+		await createFieldEncryptionRotationMigration('rotation').up(db);
+		await Schema.run(db, (schema) => {
+			schema.create(table.name, (t) => {
+				t.id();
+				t.text('email').nullable();
+				t.string('lookup', 64).nullable().unique();
+				t.text('mfa').nullable();
+				t.text('deleted_at').nullable();
 			});
-			await withBoundDatabase(
-				{
-					definition: {
-						default: 'test',
-						connections: { test: { driver: 'pgsql', url: url.toString() } },
-						repositories: [rotationRepository, fieldEncryptionRotationRepository],
-					},
+		});
+		await withBoundDatabase(
+			{
+				definition: {
+					default: 'test',
+					connections: { test: { url: url.toString() } },
+					repositories: [rotationRepository, fieldEncryptionRotationRepository],
 				},
-				async (selected) => {
-					const repo = selected.repository(rotationRepository);
+			},
+			async (selected) => {
+				const repo = selected.repository(rotationRepository);
 
-					for (let id = 1; id <= 4; id++) {
-						const email = `user${id}@example.test`;
+				for (let id = 1; id <= 4; id++) {
+					const email = `user${id}@example.test`;
 
-						await repo.create({
-							id,
-							email: source.encrypt(email, 'email'),
-							lookup: source.lookup(email),
-							mfa: null,
-							deleted_at: null,
-						});
-					}
-
-					const options: FieldEncryptionRotationOptions<Row, 'id'> = {
-						session: selected,
-						tenantId: null,
-						repository: rotationRepository,
-						runId: 'pgsql',
-						scopeId: 'global',
-						maintenanceMode: true,
-						source,
-						target,
-						fields: [{ column: 'email', purpose: 'email', lookupColumn: 'lookup' }],
-						batchSize: 1,
-					};
-
-					expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
-					// A runner that loses the checkpoint claim fails closed and reruns from the
-					// persisted checkpoint; every successful batch must still advance it exactly once.
-					const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{driver:'pgsql',url:process.env.ROTATION_DATABASE_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
-
-					const actors = await Promise.all(
-						Array.from({ length: 3 }, async () => {
-							const actor = Bun.spawn(
-								[
-									process.execPath,
-									'--no-env-file',
-									'--config=/dev/null',
-									`--tsconfig-override=${consumerTsconfig}`,
-									'-e',
-									program,
-								],
-								{
-									cwd: consumerDirectory,
-									env: { PATH: process.env.PATH, ROTATION_DATABASE_URL: url.toString() },
-									stdout: 'pipe',
-									stderr: 'pipe',
-								},
-							);
-
-							const [body, errors, exit] = await Promise.all([
-								new Response(actor.stdout).text(),
-								new Response(actor.stderr).text(),
-								actor.exited,
-							]);
-
-							return { body, errors, exit };
-						}),
-					);
-
-					const results = actors.map(({ body, errors, exit }) => {
-						expect(exit, errors).toBe(0);
-
-						return JSON.parse(body);
+					await repo.create({
+						id,
+						email: source.encrypt(email, 'email'),
+						lookup: source.lookup(email),
+						mfa: null,
+						deleted_at: null,
 					});
+				}
 
-					expect(results.reduce((sum, row) => sum + row.changed, 0)).toBe(3);
-					expect(results.filter((row) => row.completed).length).toBe(1);
-					const audit = await runFieldEncryptionRotationBatch({
-						...options,
-						runId: 'pgsql_audit',
-						mode: 'audit',
-						batchSize: 5,
-					});
+				const options: FieldEncryptionRotationOptions<Row, 'id'> = {
+					session: selected,
+					tenantId: null,
+					repository: rotationRepository,
+					runId: 'pgsql',
+					scopeId: 'global',
+					maintenanceMode: true,
+					source,
+					target,
+					fields: [{ column: 'email', purpose: 'email', lookupColumn: 'lookup' }],
+					batchSize: 1,
+				};
 
-					expect(audit).toEqual({ processed: 4, changed: 0, completed: true });
-				},
-			);
-		} finally {
-			await db?.close();
-			await root.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
-			await root.close();
-			await rm(consumerDirectory, { recursive: true, force: true });
-		}
-	});
+				expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
+				// A runner that loses the checkpoint claim fails closed and reruns from the
+				// persisted checkpoint; every successful batch must still advance it exactly once.
+				const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{url:process.env.ROTATION_DATABASE_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
+
+				const actors = await Promise.all(
+					Array.from({ length: 3 }, async () => {
+						const actor = Bun.spawn(
+							[
+								process.execPath,
+								'--no-env-file',
+								'--config=/dev/null',
+								`--tsconfig-override=${consumerTsconfig}`,
+								'-e',
+								program,
+							],
+							{
+								cwd: consumerDirectory,
+								env: { PATH: process.env.PATH, ROTATION_DATABASE_URL: url.toString() },
+								stdout: 'pipe',
+								stderr: 'pipe',
+							},
+						);
+
+						const [body, errors, exit] = await Promise.all([
+							new Response(actor.stdout).text(),
+							new Response(actor.stderr).text(),
+							actor.exited,
+						]);
+
+						return { body, errors, exit };
+					}),
+				);
+
+				const results = actors.map(({ body, errors, exit }) => {
+					expect(exit, errors).toBe(0);
+
+					return JSON.parse(body);
+				});
+
+				expect(results.reduce((sum, row) => sum + row.changed, 0)).toBe(3);
+				expect(results.filter((row) => row.completed).length).toBe(1);
+				const audit = await runFieldEncryptionRotationBatch({
+					...options,
+					runId: 'pgsql_audit',
+					mode: 'audit',
+					batchSize: 5,
+				});
+
+				expect(audit).toEqual({ processed: 4, changed: 0, completed: true });
+			},
+		);
+	} finally {
+		await db?.close();
+		await root.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+		await root.close();
+		await rm(consumerDirectory, { recursive: true, force: true });
+	}
 });
 
 test('explicit development fresh reset drops populated checkpoints while rollback remains protected', () =>
-	withIsolatedPostgres(
-		(isolated) =>
-			runWithSqlDialect('pgsql', async () => {
-				const { freshDatabase, migrateDatabase, rollbackDatabase } =
-					await import('@getstrata/core/database/migrations/runner');
+	withIsolatedPostgres(async (isolated) => {
+		const { freshDatabase, migrateDatabase, rollbackDatabase } =
+			await import('@getstrata/core/database/migrations/runner');
 
-				const db = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
-				const migration = createFieldEncryptionRotationMigration('rotation', 'pgsql');
+		const migration = createFieldEncryptionRotationMigration('rotation');
 
-				const count = async () =>
-					(
-						await db.unsafe<{ n: number }[]>(
-							'SELECT COUNT(*)::int AS n FROM strata_encryption_rotation',
-						)
-					)[0]?.n;
+		const count = async () =>
+			(
+				await db.unsafe<{ n: number }[]>(
+					'SELECT COUNT(*)::int AS n FROM strata_encryption_rotation',
+				)
+			)[0]?.n;
 
-				try {
-					await migrateDatabase(db, [migration]);
-					await db.unsafe(
-						'INSERT INTO strata_encryption_rotation (run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES ($1,$2,$3,$4,$5,$6)',
-						['fixture', 'hash', 'probe', 'lookup', 'claim', false],
-					);
-					await expect(rollbackDatabase(db, [migration])).rejects.toThrow(
-						'administrative archival',
-					);
-					await expect(freshDatabase(db, [migration])).rejects.toThrow('administrative archival');
-					expect(await count()).toBe(1);
-					await freshDatabase(db, [migration], { destructive: true });
-					expect(await count()).toBe(0);
-					await freshDatabase(db, [migration], { destructive: true });
-				} finally {
-					await db.close();
-				}
-			}),
-		'b2_rotation_fresh',
-	));
+		try {
+			await migrateDatabase(db, [migration]);
+			await db.unsafe(
+				'INSERT INTO strata_encryption_rotation (run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES ($1,$2,$3,$4,$5,$6)',
+				['fixture', 'hash', 'probe', 'lookup', 'claim', false],
+			);
+			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('administrative archival');
+			await expect(freshDatabase(db, [migration])).rejects.toThrow('administrative archival');
+			expect(await count()).toBe(1);
+			await freshDatabase(db, [migration], { destructive: true });
+			expect(await count()).toBe(0);
+			await freshDatabase(db, [migration], { destructive: true });
+		} finally {
+			await db.close();
+		}
+	}, 'b2_rotation_fresh'));
 
 test('Postgres encryption-key rotation preserves account lookups and MFA', async () => {
 	await fixture(async (repo, _db, options) => {
@@ -889,7 +880,7 @@ test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false d
 		const database = new SQL(postgresUrlOptions(fixture.url));
 
 		try {
-			await createFieldEncryptionRotationMigration('boolean-contract', 'pgsql').up(database);
+			await createFieldEncryptionRotationMigration('boolean-contract').up(database);
 			const [column] = await database.unsafe(
 				"SELECT a.atttypid::regtype::text AS type,a.attnotnull AS required FROM pg_attribute a WHERE a.attrelid='strata_encryption_rotation'::regclass AND a.attname='completed'",
 			);

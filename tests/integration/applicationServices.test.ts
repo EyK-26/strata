@@ -26,6 +26,7 @@ import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
 	APPLICATION_CACHE,
+	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_STORAGE,
 	APPLICATION_WEBHOOKS,
@@ -213,7 +214,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 				env,
 				auth,
 				cache: scope.resolve(APPLICATION_CACHE),
-				dispatchQueue: scope.resolve(CORE_QUEUE_TOKEN),
+				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 				billing: scope.resolve(APPLICATION_BILLING),
@@ -552,7 +553,7 @@ test('application view data renders established users, guest state and captured 
 				env,
 				auth,
 				cache: scope.resolve(APPLICATION_CACHE),
-				dispatchQueue: scope.resolve(CORE_QUEUE_TOKEN),
+				queue: scope.resolve(APPLICATION_QUEUE).capabilities,
 				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 				billing: scope.resolve(APPLICATION_BILLING),
@@ -577,8 +578,15 @@ test('application view data renders established users, guest state and captured 
 
 		for (const user of [
 			null,
-			{ id: '7' },
-			{ id: 9, name: 'Ada', email: 'ada@example.test', role: 'admin' },
+			{ id: '7', isActive: true, authVersion: 0 },
+			{
+				id: 9,
+				name: 'Ada',
+				email: 'ada@example.test',
+				role: 'admin',
+				isActive: true,
+				authVersion: 0,
+			},
 		]) {
 			const rendered = await runWithEstablishedAuth(
 				request,

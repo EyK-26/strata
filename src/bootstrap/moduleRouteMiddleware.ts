@@ -1,63 +1,66 @@
+import type {
+	AppRouteCallback,
+	AppRouteEntry,
+	AppRouteMap,
+	AppRouteMethod,
+} from '@getstrata/core/contracts/di';
+
 import type { BusinessRouteHandler } from './persistenceContracts';
 import { inheritRouteRequestPolicy } from './requestPolicy';
+import { classifyRouteValue, readCompiledRoutePlan } from './routeCompiler';
+import { isRouteCallback, isRouteMethod, isRouteMethodMap } from './routeValues';
 
-/** All three internal issuers provide the owned entry adapter; inert/native values stay intact. */
+/**
+ * All three internal issuers provide the owned entry adapter; inert/native values stay intact.
+ * A compiled map's values are already classified. Any other map's values are classified as the
+ * route compiler classifies them, so a value it would reject is rejected before any wrapping.
+ */
 function enterModuleRoutes(
-	routes: Record<string, unknown>,
-	enter: (callback: BusinessRouteHandler) => unknown,
-): Record<string, unknown> {
-	const wrapped: Record<string, unknown> = {};
+	routes: Readonly<Record<string, unknown>>,
+	enter: (callback: BusinessRouteHandler) => AppRouteCallback,
+): AppRouteMap {
+	const wrapped: Record<string, AppRouteEntry> = {};
 
 	/**
-	 * The one boundary between untyped route maps and business handlers; inert values pass
-	 * through unchanged. Module route maps are `AppRouteMap` values (user-authored and untyped):
-	 * the route compiler has already proven each executable entry is a function, but a function's
-	 * parameter contract cannot be checked at runtime, so the business-handler signature is taken
-	 * on trust here and enforced by `enter`.
-	 * Static `Response` routes also pass through: `instanceof Response` narrows to the Node lib's
-	 * `Response`, which the Bun `Response` in the handler signature does not accept.
+	 * The one boundary between route callbacks and business handlers. The classifier has proven
+	 * each executable entry is a function, but a function's parameter contract cannot be checked
+	 * at runtime, so the business-handler signature is taken on trust here and enforced by `enter`.
+	 * Static replies arrive as `() => response.clone()`, whose lib `Response` is not Bun's.
 	 */
-	const enterCallback = (callback: unknown): unknown =>
-		typeof callback === 'function'
-			? inheritRouteRequestPolicy(callback, enter(callback as BusinessRouteHandler))
-			: callback;
+	const enterCallback = (callback: unknown): AppRouteCallback =>
+		inheritRouteRequestPolicy(callback, enter(callback as BusinessRouteHandler));
 
-	for (const [path, value] of Object.entries(routes)) {
-		if (value instanceof Response) {
-			const methods: Record<string, unknown> = {};
+	const compiled = readCompiledRoutePlan(routes)?.routes;
 
-			for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
-				methods[method] = enterCallback(() => value.clone());
+	const entries: [string, AppRouteEntry][] = compiled
+		? Object.entries(compiled)
+		: Object.entries(routes).map(([path, value]) => [
+				path,
+				classifyRouteValue(value, path, path).handler,
+			]);
+
+	for (const [path, handler] of entries) {
+		if (isRouteCallback(handler)) {
+			wrapped[path] = enterCallback(handler);
+			continue;
+		}
+
+		if (isRouteMethodMap(handler)) {
+			const methods: { [Method in AppRouteMethod]?: AppRouteCallback } = {};
+
+			// Static replies become callbacks so every method enters the owned adapter.
+			for (const [method, entry] of Object.entries(handler)) {
+				if (isRouteMethod(method) && entry !== undefined) {
+					methods[method] = enterCallback(isRouteCallback(entry) ? entry : () => entry.clone());
+				}
 			}
 
 			wrapped[path] = methods;
 			continue;
 		}
 
-		if (typeof value === 'function') {
-			wrapped[path] = enterCallback(value);
-			continue;
-		}
-
-		if (value && typeof value === 'object' && !Array.isArray(value)) {
-			const entries = Object.entries(value);
-
-			if (
-				entries.some(([, handler]) => typeof handler === 'function' || handler instanceof Response)
-			) {
-				wrapped[path] = Object.fromEntries(
-					entries.map(([method, handler]) => {
-						const callback = handler instanceof Response ? () => handler.clone() : handler;
-
-						return [method, enterCallback(callback)];
-					}),
-				);
-				continue;
-			}
-		}
-
-		// Opaque native SDK values (files, HTML bundles and directory options) retain identity.
-		wrapped[path] = value;
+		// Opaque native SDK values (files, HTML bundles and directory options) and `false`.
+		wrapped[path] = handler;
 	}
 
 	return wrapped;

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { createServiceToken, ServiceContainer } from '../../src/core/contracts/container';
 import type { QueueIdentity } from '../../src/core/queue/createAppQueue';
 import { Job } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
@@ -43,6 +44,8 @@ const JOB = 'report';
 
 const PAYLOAD = { n: 1 };
 
+const JOB_ID = 'report-job';
+
 const SYSTEM = { kind: 'system' as const, policy: 'fixture.report' };
 
 const KEY = new Uint8Array(32).fill(41);
@@ -60,6 +63,8 @@ interface Scenario {
 	/** Execution starts that fail before the job is constructed (application not ready). */
 	readonly startFailures?: number;
 	readonly factoryFailure?: boolean;
+	/** The factory resolves an application service its container does not bind. */
+	readonly missingService?: boolean;
 	readonly terminalStorageFailure?: boolean;
 	readonly maxAttempts?: number;
 	readonly expected: {
@@ -77,6 +82,7 @@ const signed =
 	(handoff: QueueHandoff) =>
 		JSON.stringify({
 			name: JOB,
+			jobId: JOB_ID,
 			payload,
 			attempts: 0,
 			handoff: handoff.seal(JOB, payload, identity),
@@ -84,13 +90,24 @@ const signed =
 
 const tenantJob = signed({ actor: SYSTEM, tenant: { id: 2 } });
 
-const unsigned = (fields: object) => () => JSON.stringify({ attempts: 0, ...fields });
+const unsigned = (fields: object) => () =>
+	JSON.stringify({ jobId: JOB_ID, attempts: 0, ...fields });
+
+/** A signed message with `field` left out: the form a queue writer never produces. */
+const without =
+	(field: 'jobId' | 'attempts' | 'payload') =>
+	(handoff: QueueHandoff): string => {
+		const { [field]: _omitted, ...stored } = JSON.parse(signed({ actor: SYSTEM })(handoff));
+
+		return JSON.stringify(stored);
+	};
 
 const signedFor =
 	(name: string, identity: QueueIdentity) =>
 	(handoff: QueueHandoff): string =>
 		JSON.stringify({
 			name,
+			jobId: JOB_ID,
 			payload: PAYLOAD,
 			attempts: 0,
 			handoff: handoff.seal(name, PAYLOAD, identity),
@@ -103,9 +120,24 @@ const SCENARIOS: readonly Scenario[] = [
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
+		name: 'an envelope without a job id',
+		message: without('jobId'),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
+		name: 'an envelope without an attempt count',
+		message: without('attempts'),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
+		name: 'an envelope without a payload',
+		message: without('payload'),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
 		name: 'a payload nested beyond the snapshot limit',
 		message: () =>
-			`{"name":"report","payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
+			`{"name":"report","jobId":"${JOB_ID}","attempts":0,"payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
 		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
@@ -113,6 +145,16 @@ const SCENARIOS: readonly Scenario[] = [
 		message: signed({ actor: SYSTEM }),
 		factoryFailure: true,
 		expected: { outcome: 'recorded', failure: 'factory failed', lookups: 0 },
+	},
+	{
+		name: 'a factory whose application service is not bound',
+		message: signed({ actor: SYSTEM }),
+		missingService: true,
+		expected: {
+			outcome: 'recorded',
+			failure: 'Service "fixture.unbound" is not registered.',
+			lookups: 0,
+		},
 	},
 	{
 		name: 'a signed job without a tenant',
@@ -189,6 +231,7 @@ const SCENARIOS: readonly Scenario[] = [
 		message: (handoff) =>
 			JSON.stringify({
 				name: JOB,
+				jobId: JOB_ID,
 				payload: { n: 2 },
 				attempts: 0,
 				handoff: handoff.seal(JOB, PAYLOAD, { actor: SYSTEM }),
@@ -324,6 +367,8 @@ const SCENARIOS: readonly Scenario[] = [
 
 const VISIBILITY_MS = 300;
 
+const UNBOUND = createServiceToken<object>('fixture.unbound');
+
 async function admit(scenario: Scenario) {
 	const prefix = `strata:queue-admission:${crypto.randomUUID()}`;
 
@@ -368,6 +413,8 @@ async function admit(scenario: Scenario) {
 
 		const registry = new JobRegistry();
 
+		registry.attachServices(new ServiceContainer());
+
 		let factories = 0;
 
 		let handled = 0;
@@ -378,11 +425,15 @@ async function admit(scenario: Scenario) {
 			}
 		}
 
-		registry.register(JOB, () => {
+		registry.register(JOB, (services) => {
 			factories++;
 
 			if (scenario.factoryFailure) {
 				throw new Error('factory failed');
+			}
+
+			if (scenario.missingService) {
+				services.resolve(UNBOUND);
 			}
 
 			return new Report();
@@ -501,7 +552,7 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					expect(result.reasons).toEqual([]);
 					break;
 				case 'recorded':
-					expect(result.factories).toBe(scenario.factoryFailure ? 1 : 0);
+					expect(result.factories).toBe(scenario.factoryFailure || scenario.missingService ? 1 : 0);
 					expect(result.handled).toBe(0);
 					expect(result.failures).toHaveLength(1);
 					expect(result.failures[0]).toContain(failure ?? '');

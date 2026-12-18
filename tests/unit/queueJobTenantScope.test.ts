@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { Job, type JobContext, type Queue, SyncQueue } from '@getstrata/core/queue';
+import { Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import { createQueueServices, type QueueInvocation } from '@getstrata/core/queue/queueServices';
@@ -86,7 +86,7 @@ function registryWith(job: Job<{ value: string }>) {
 	return registry;
 }
 
-const envelope = { name: 'report', payload: { value: 'x' } };
+const envelope = { name: 'report', jobId: 'report-1', attempts: 0, payload: { value: 'x' } };
 
 describe('job tenantScope = database', () => {
 	test('runs the attempt in the tenant scope and exposes only the scoped transaction', async () => {
@@ -139,17 +139,5 @@ describe('job tenantScope = database', () => {
 		expect(job.seen?.policy).toBeDefined();
 		expect(job.seen?.withTenantDatabase).toBeFunction();
 		expect(job.seen?.tenantDatabase).toBeUndefined();
-	});
-
-	test('bare queues refuse scoped jobs instead of running them without a scope', async () => {
-		for (const queue of [new SyncQueue()] as Queue[]) {
-			const job = new ScopedReport();
-
-			await expect(queue.dispatch(job, { value: 'x' })).rejects.toThrow(
-				'A job with tenantScope requires an application queue.',
-			);
-			expect(job.seen).toBeUndefined();
-			await queue.close?.();
-		}
 	});
 });

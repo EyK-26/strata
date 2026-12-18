@@ -8,8 +8,12 @@ export {
 } from './htmlResponse';
 export type { PageRenderer, ViewEngine } from './viewEngine';
 export type {
+	NamespacedViewPages,
 	NamespacedViewRenderer,
 	ViewNamespaceOptions,
+	ViewPageName,
+	ViewPages,
+	ViewRenderArgs,
 	ViewResponseOptions,
 } from './viewRenderer';
 export { ViewRenderer } from './viewRenderer';

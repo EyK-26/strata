@@ -1,3 +1,5 @@
+import type { BunFile, HTMLBundle } from 'bun';
+
 import type { CacheLike } from '../../types/services';
 import type { Storage } from '../storage/storage';
 
@@ -10,8 +12,43 @@ import type {
 } from './container';
 import type { PersistenceInvocation } from './persistence';
 
-// biome-ignore lint/suspicious/noExplicitAny: matches Bun's Routes map expectations
-type AppRouteMap = Record<string, any>;
+/**
+ * A route callback: a handler from `kernel.route` (callable with the request alone, with its
+ * ports, or with Bun's server), or a native `(request, server)` handler. A native handler that
+ * upgrades the request to a WebSocket returns `undefined`, as Bun allows.
+ */
+type AppRouteCallback = (
+	request: never,
+	...rest: never[]
+) => Response | undefined | Promise<Response | undefined>;
+
+type AppRouteMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS';
+
+/** Per-method handlers; a `Response` is served as a static reply. */
+type AppRouteMethodMap = { readonly [Method in AppRouteMethod]?: AppRouteCallback | Response };
+
+/** Values Bun serves natively: an HTML bundle import, a file, or a directory. */
+type AppNativeRouteValue =
+	HTMLBundle | BunFile | { readonly dir: string; readonly statCache?: boolean };
+
+/** One route value the route compiler accepts; `false` leaves the path to the fallback. */
+type AppRouteValue = Response | AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
+
+/**
+ * A typed route declaration: what a module's `routes()` and `webRoutes()` hooks return and what
+ * the route compiler accepts. A value the compiler would reject at boot (an unknown method, a
+ * non-function handler) fails to compile; the compiler still checks every value at runtime.
+ */
+type AppRouteDeclarations = { readonly [path: string]: AppRouteValue };
+
+/** One entry of a compiled route map: the compiler serves a bare `Response` as a method map. */
+type AppRouteEntry = AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
+
+/**
+ * A compiled or composed route map, as the framework returns it. Read a handler back out of it
+ * with `routeHandler` from `@getstrata/bootstrap/testing`.
+ */
+type AppRouteMap = { readonly [path: string]: AppRouteEntry };
 
 type CachedJson = <T>(
 	cacheKey: string,
@@ -90,7 +127,14 @@ function resolveService<T>(dependencies: AppDependencies, token: ServiceToken<T>
 export type {
 	AppContext,
 	AppDependencies,
+	AppNativeRouteValue,
+	AppRouteCallback,
+	AppRouteDeclarations,
+	AppRouteEntry,
 	AppRouteMap,
+	AppRouteMethod,
+	AppRouteMethodMap,
+	AppRouteValue,
 	CachedJson,
 	MutableAppDependencies,
 	ProviderContext,

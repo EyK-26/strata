@@ -71,6 +71,7 @@ test('password workflows await TOTP persistence and preserve failures', async ()
 	const user = {
 		password: await hashPassword('fixture-password'),
 		is_active: true,
+		auth_version: 0,
 		mfa_enabled: true,
 		mfa_secret: mfaSecrets.protectMfaSecret(secret),
 	};
@@ -141,6 +142,8 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 		const record = {
 			id: 7,
 			role: 'member',
+			is_active: true,
+			auth_version: 0,
 			mfa_enabled: true,
 			mfa_secret: mfaSecrets.protectMfaSecret(secret),
 			password: directPassword ? password : undefined,
@@ -149,7 +152,9 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 		const base = {
 			mfaSecrets,
 			accounts: { findByIdOrThrow: async () => record },
-			credentials: { verifyCredentials: async () => ({ id: record.id }) },
+			credentials: {
+				verifyCredentials: async () => ({ id: record.id, isActive: true, authVersion: 0 }),
+			},
 			...(directPassword ? { emailLookup: { findByEmail: async () => record } } : {}),
 			persistRecovery: async () => {
 				throw new Error('unexpected recovery');

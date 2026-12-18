@@ -12,7 +12,9 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 
-const accounts = { findByIdOrThrow: async (id: number) => ({ id, role: 'member' }) };
+const accounts = {
+	findByIdOrThrow: async (id: number) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
+};
 
 const email = { findByEmail: async () => null };
 
@@ -103,12 +105,17 @@ describe('selected authentication capabilities', () => {
 			{},
 			{
 				...options(['session']),
-				sessionGuard: { authenticate: () => authFixtureOutcome({ id: 'custom-session' }) },
+				sessionGuard: {
+					authenticate: () =>
+						authFixtureOutcome({ isActive: true, authVersion: 0, id: 'custom-session' }),
+				},
 			},
 			recover,
 		);
 
 		expect(await custom.resolve(new Request('http://example.test/'))).toEqual({
+			isActive: true,
+			authVersion: 0,
 			id: 'custom-session',
 			abilities: [],
 		});
@@ -128,7 +135,7 @@ describe('selected authentication capabilities', () => {
 		class Tokens {
 			#token = 'opaque-fixture';
 			async resolveUserFromToken(token: string) {
-				return token === this.#token ? { id: 'token-actor', isActive: true } : null;
+				return token === this.#token ? { id: 'token-actor', isActive: true, authVersion: 0 } : null;
 			}
 		}
 
@@ -139,7 +146,7 @@ describe('selected authentication capabilities', () => {
 		});
 
 		expect(await auth.resolveWithSource(request)).toEqual({
-			user: { id: 'token-actor', isActive: true, abilities: [] },
+			user: { authVersion: 0, id: 'token-actor', isActive: true, abilities: [] },
 			credentialSource: 'bearer',
 		});
 	});
@@ -154,7 +161,7 @@ describe('selected authentication capabilities', () => {
 
 		const guard = new SessionGuard(accounts, {
 			...session,
-			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now() }),
+			read: () => ({ userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 }),
 			validity: new Registry(),
 		});
 
@@ -171,7 +178,7 @@ describe('selected authentication capabilities', () => {
 				readSession: () => {
 					sessionReads++;
 
-					return { userId: 1, role: 'member', issuedAt: Date.now() };
+					return { userId: 1, role: 'member', issuedAt: Date.now(), authVersion: 0 };
 				},
 			},
 			recover,
@@ -189,11 +196,13 @@ describe('selected authentication capabilities', () => {
 	test('Basic checks MFA only for the exact account authenticated by the verifier', async () => {
 		let consumed = 0;
 
-		const record = { id: 2, role: 'admin', mfa_enabled: false };
+		const record = { id: 2, role: 'admin', is_active: true, auth_version: 0, mfa_enabled: false };
 
 		const accounts = { findByIdOrThrow: async () => record };
 
-		const credentials = { verifyCredentials: async () => ({ id: 1, role: 'admin' }) };
+		const credentials = {
+			verifyCredentials: async () => ({ id: 1, role: 'admin', isActive: true, authVersion: 0 }),
+		};
 
 		const request = new Request('http://example.test/', {
 			headers: { authorization: `Basic ${btoa('user:password')}` },
@@ -235,7 +244,7 @@ describe('selected authentication capabilities', () => {
 						return record;
 					},
 				},
-				credentials: { verifyCredentials: async () => ({ id }) },
+				credentials: { verifyCredentials: async () => ({ isActive: true, authVersion: 0, id }) },
 				persistRecovery,
 			});
 

@@ -8,10 +8,7 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import {
-	allowMemberPolicy,
-	configureGeneratedModuleAbilities,
-} from '../helpers/generatedModuleAbilities';
+import { allowRolePolicy } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 test('installed generated modules enforce create policy and use their boot API prefix', async () => {
@@ -72,34 +69,34 @@ test('installed generated modules enforce create policy and use their boot API p
 	}
 
 	try {
-		await configureGeneratedModuleAbilities(fixture.app, [
-			'articles:create',
-			'articles:list',
-			'badges:list',
-			'articles:update',
-			'articles:delete',
-		]);
+		// Each generated module registers its model and grants its abilities to administrators in
+		// its own declaration. Only the policies are edited: the module declarations, the model
+		// registry and the auth composition stay as generated.
+		const generatedFiles = [
+			'src/models/register.ts',
+			'src/bootstrap/createApp.ts',
+			'src/modules/article/index.ts',
+			'src/modules/badge/index.ts',
+		].map((path) => join(fixture.app, path));
+
+		const centralBefore = await Promise.all(
+			generatedFiles.slice(0, 2).map((path) => readFile(path, 'utf8')),
+		);
+
 		await run(cli, 'migrate');
 		await run(cli, 'make:module', 'Article');
 		await run(cli, 'make:module', 'Badge', '--with-web');
-		const registry = join(fixture.app, 'src/models/register.ts');
+		const generated = await Promise.all(generatedFiles.map((path) => readFile(path, 'utf8')));
 
-		const registration = await readFile(registry, 'utf8');
-
-		await writeFile(
-			registry,
-			'import { Article } from "../modules/article/models/Article.ts";\n' +
-				'import { Badge } from "../modules/badge/models/Badge.ts";\n' +
-				registration.replace('Object.freeze([', 'Object.freeze([Article, Badge, '),
-		);
-		await allowMemberPolicy(fixture.app, 'Badge');
-		await allowMemberPolicy(fixture.app, 'Article');
+		expect(generated.slice(0, 2)).toEqual(centralBefore);
+		await allowRolePolicy(fixture.app, 'Badge', 'admin');
+		await allowRolePolicy(fixture.app, 'Article', 'admin');
 		const policyPath = join(fixture.app, 'src/modules/article/policies/ArticlePolicy.ts');
 
 		const policy = await readFile(policyPath, 'utf8');
 
 		const allow =
-			'override create(_user: AuthUser | null): boolean {\n    return _user?.role === "member";';
+			'override create(_user: AuthUser | null): boolean {\n    return _user?.role === "admin";';
 
 		expect(policy).toContain(allow);
 		const tokens: string[] = [];
@@ -125,15 +122,17 @@ test('installed generated modules enforce create policy and use their boot API p
 			`GRANT USAGE, SELECT ON SEQUENCE articles_id_seq, badges_id_seq TO "${runtimeRole}"`,
 		);
 
+		// Administrators hold the generated grants. The last account is a member whose token
+		// claims them and whom the policy would admit: only its role's abilities deny it.
 		for (const [name, permissions, isAdmin] of [
-			['Denied', ['articles:create'], false],
+			['Denied', ['articles:create'], true],
 			[
 				'Allowed',
 				['articles:create', 'articles:update', 'articles:delete', 'articles:list', 'badges:list'],
-				false,
+				true,
 			],
-			['Allowed', [], false],
-			['Allowed', ['articles:create', 'articles:update', 'articles:delete'], true],
+			['Allowed', [], true],
+			['Allowed', ['articles:create', 'articles:update', 'articles:delete'], false],
 		] as const) {
 			const token = crypto.randomUUID();
 
@@ -164,7 +163,7 @@ test('installed generated modules enforce create policy and use their boot API p
 			policy.replace(
 				allow,
 				allow.replace(
-					'_user?.role === "member";',
+					'_user?.role === "admin";',
 					`${JSON.stringify(allowedIds)}.includes(Number(_user?.id));`,
 				),
 			),
@@ -174,6 +173,9 @@ test('installed generated modules enforce create policy and use their boot API p
 			await readFile(new URL('../fixtures/generated-module.ts.template', import.meta.url), 'utf8'),
 		);
 		await run('src/generatedModuleProbe.ts', ...tokens);
+		expect(await Promise.all(generatedFiles.map((path) => readFile(path, 'utf8')))).toEqual(
+			generated,
+		);
 
 		expect([...(await admin.unsafe('SELECT name FROM articles'))]).toEqual([]);
 		expect([...(await admin.unsafe('SELECT name FROM article_writes'))]).toEqual([

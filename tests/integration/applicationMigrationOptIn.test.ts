@@ -69,6 +69,8 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',
+			MAIL_HOST: 'smtp.example.test',
+			MAIL_FROM: 'noreply@example.test',
 			OTEL_SDK_DISABLED: 'true',
 			AUTH_DEV_HEADERS: 'false',
 			TENANT_DEV_HEADERS: 'false',
@@ -150,7 +152,6 @@ test('database resolution never provisions implicitly and explicit production pr
 	for (const production of [false, true]) {
 		expect(
 			await ensureDatabase({
-				driver: 'pgsql',
 				runtimeUrl: UNOPENED_POSTGRES.url,
 				production,
 			}),
@@ -159,7 +160,6 @@ test('database resolution never provisions implicitly and explicit production pr
 
 	await expect(
 		ensureDatabase({
-			driver: 'pgsql',
 			runtimeUrl: UNOPENED_POSTGRES.url,
 			production: true,
 			provision: true,

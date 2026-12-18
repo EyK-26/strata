@@ -1,9 +1,15 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { createScheduleRunCommand } from '@getstrata/cli/schedule';
-import { Schedule, SchedulerRunError } from '@getstrata/core/scheduler/schedule';
+import {
+	RedisSchedulerLeaseStore,
+	Schedule,
+	SchedulerRunError,
+} from '@getstrata/core/scheduler/schedule';
 
 import { captureConsole } from './helpers';
+
+const local = { scheduler: { coordination: 'single-runner', namespace: 'test:schedule' } } as const;
 
 describe('scheduleRunCommand', () => {
 	test('prints a message when no tasks are due', async () => {
@@ -12,7 +18,7 @@ describe('scheduleRunCommand', () => {
 		const output = captureConsole();
 
 		try {
-			await createScheduleRunCommand(() => schedule)();
+			await createScheduleRunCommand(() => schedule, undefined, local)();
 		} finally {
 			output.restore();
 		}
@@ -29,7 +35,7 @@ describe('scheduleRunCommand', () => {
 		const output = captureConsole();
 
 		try {
-			await createScheduleRunCommand(() => schedule)();
+			await createScheduleRunCommand(() => schedule, undefined, local)();
 		} finally {
 			output.restore();
 		}
@@ -48,7 +54,7 @@ describe('scheduleRunCommand', () => {
 
 		const command = createScheduleRunCommand(() => schedule, undefined, {
 			scheduler: {
-				coordination: 'single-runner',
+				...local.scheduler,
 				onTaskStart: (task) => {
 					started.push(task.name);
 				},
@@ -64,6 +70,8 @@ describe('scheduleRunCommand', () => {
 			// Another runner holds every due task, so nothing starts here.
 			await createScheduleRunCommand(() => schedule, undefined, {
 				scheduler: {
+					coordination: 'redis',
+					namespace: 'test:schedule',
 					leaseStore: {
 						acquire: async () => false,
 						renew: async () => false,
@@ -85,6 +93,35 @@ describe('scheduleRunCommand', () => {
 		]);
 		expect(failure).toBeInstanceOf(SchedulerRunError);
 		expect((failure as Error).message).toBe('Scheduled tasks failed: export.');
+	});
+
+	test('Redis coordination opens a lease store from the settings and closes it after the run', async () => {
+		const schedule = new Schedule().command('* * * * *', 'heartbeat', () => {});
+
+		const redis = { coordination: 'redis', namespace: 'test:schedule' } as const;
+
+		const acquire = spyOn(RedisSchedulerLeaseStore.prototype, 'acquire').mockResolvedValue(false);
+
+		const close = spyOn(RedisSchedulerLeaseStore.prototype, 'close');
+
+		const output = captureConsole();
+
+		try {
+			await createScheduleRunCommand(() => schedule, undefined, {
+				scheduler: { ...redis, redisUrl: 'redis://127.0.0.1:1' },
+			})();
+			expect(acquire).toHaveBeenCalledTimes(1);
+			expect(close).toHaveBeenCalledTimes(1);
+			// Without a Redis URL nothing runs: there is no environment to fall back to.
+			await expect(
+				createScheduleRunCommand(() => schedule, undefined, { scheduler: redis })(),
+			).rejects.toThrow('Redis scheduler coordination requires REDIS_URL.');
+			expect(acquire).toHaveBeenCalledTimes(1);
+		} finally {
+			output.restore();
+			acquire.mockRestore();
+			close.mockRestore();
+		}
 	});
 });
 
@@ -123,6 +160,7 @@ describe('scheduled app startup', () => {
 			() => {
 				closed++;
 			},
+			local,
 		)();
 
 		await Promise.resolve();
@@ -140,6 +178,7 @@ describe('scheduled app startup', () => {
 				() => {
 					closed++;
 				},
+				local,
 			)(),
 		).rejects.toThrow('boot failed');
 		expect(ran).toBe(1);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { POSTGRES_SERVER_VERSION_SQL } from '../../src/core/database/postgresVersion.ts';
 import { ensurePostgresDatabaseAndAppRole as ensureFromEnableTenantRls } from '../../src/core/tenant/enableTenantRls.ts';
 import {
 	assertPostgresIdentifier,
@@ -28,6 +29,8 @@ import {
 } from '../../src/core/tenant/postgresAppRole.ts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
+const supportedVersion = { server_version_num: '190000' };
+
 const LOCAL = { production: false } as const;
 
 function createFakeCluster(existing: string[] = []) {
@@ -45,6 +48,10 @@ function createFakeCluster(existing: string[] = []) {
 
 			return {
 				async unsafe<T>(query: string, params?: readonly unknown[]) {
+					if (query === POSTGRES_SERVER_VERSION_SQL) {
+						return [supportedVersion] as T[];
+					}
+
 					calls.push(`${query} ${JSON.stringify(params ?? [])} @${new URL(url).pathname}`);
 
 					if (query === 'SELECT current_database() AS name') {
@@ -93,6 +100,10 @@ function fakeSql(
 ): PostgresSql {
 	return {
 		async unsafe<T>(query: string, params?: readonly unknown[]) {
+			if (query === POSTGRES_SERVER_VERSION_SQL) {
+				return [supportedVersion] as T[];
+			}
+
 			calls.push(`${query} ${JSON.stringify(params ?? [])}`);
 
 			if (!options.failPing && query === 'SELECT current_database() AS name') {
@@ -197,7 +208,6 @@ describe('postgresAppRole', () => {
 		expect(postgresAdminUrls({ ...LOCAL, runtimeUrl, migrationUrl })).toEqual([migrationUrl]);
 		expect(postgresAdminUrls({ ...LOCAL, runtimeUrl, migrationUrl: '  ' })).toEqual([
 			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
-			'postgresql://postgres:postgres@localhost:54329/strata_test',
 		]);
 		expect(POSTGRES_SUPERUSER_PASSWORD).toBe('dev-postgres-change-me');
 		expect(POSTGRES_APP_ROLE).toBe('strata_app');
@@ -211,7 +221,7 @@ describe('postgresAppRole', () => {
 
 		try {
 			process.env.APP_ENV = 'production';
-			expect(postgresAdminUrls({ runtimeUrl, production: false })).toHaveLength(2);
+			expect(postgresAdminUrls({ runtimeUrl, production: false })).toHaveLength(1);
 			process.env.APP_ENV = 'local';
 			expect(postgresAdminUrls({ runtimeUrl, production: true })).toEqual([]);
 		} finally {
@@ -350,16 +360,96 @@ describe('postgresAppRole', () => {
 		const checked = postgresAppRoleSql({
 			database: 'db',
 			rls: true,
+			runtimeGrants: {
+				event_ids: { privileges: ['INSERT'], shared: true },
+				ledger: { privileges: ['SELECT'], forced: true, shared: false },
+			},
 			unisolatedTables: { exempt: ['shared_lookup', "o'r"] },
 		});
 
 		expect(checked).toContain('RAISE EXCEPTION');
-		// Shared framework tables are exempt by construction, ahead of the configured ones.
-		expect(checked).toContain("c.relname NOT IN ('stripe_webhook_event', 'shared_lookup', 'o''r')");
+		// Tables declared shared are exempt by construction, ahead of the configured ones.
+		expect(checked).toContain("c.relname NOT IN ('event_ids', 'shared_lookup', 'o''r')");
+		expect(
+			postgresAppRoleSql({ database: 'db', rls: true, unisolatedTables: { exempt: [] } }),
+		).not.toContain('c.relname NOT IN');
 		expect(checked.indexOf('$strata_unisolated$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
 		);
 		expect(postgresUnisolatedTenantRelationsSql('strata_app', [])).not.toContain('NOT IN');
+	});
+
+	test('RLS grants manage framework tables and the tables the application declares', () => {
+		const framework = postgresAppRoleSql({ database: 'db', rls: true });
+
+		expect(framework).toContain("WHEN 'framework_migrations' THEN 'SELECT'");
+		expect(framework).toContain("WHEN 'tenant' THEN NULL");
+
+		// Starter tables are the application's to declare.
+		for (const table of ['users', 'subscription', 'webhooks', 'stripe_webhook_event']) {
+			expect(framework).not.toContain(`'${table}'`);
+		}
+
+		const declared = postgresAppRoleSql({
+			database: 'db',
+			rls: true,
+			runtimeGrants: {
+				subscription: { privileges: ['SELECT'], forced: true },
+				// Listed out of order and twice: rendered once, in canonical order.
+				ledger: { privileges: ['DELETE', 'SELECT', 'SELECT'] },
+				"o'r": null,
+			},
+		});
+
+		expect(declared).toContain(
+			"WHEN 'subscription' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT' END",
+		);
+		expect(declared).toContain("WHEN 'ledger' THEN 'SELECT, DELETE'");
+		expect(declared).toContain("WHEN 'o''r' THEN NULL");
+		expect(declared).toContain("'subscription', 'ledger', 'o''r') OR");
+
+		// Without RLS every table receives DML, so declarations do not apply.
+		expect(
+			postgresAppRoleSql({
+				database: 'db',
+				runtimeGrants: { ledger: { privileges: ['SELECT'] } },
+			}),
+		).not.toContain('ledger');
+	});
+
+	test('RLS grant declarations reject framework tables and malformed grants', () => {
+		const render = (runtimeGrants: unknown) =>
+			postgresAppRoleSql({
+				database: 'db',
+				rls: true,
+				runtimeGrants: Object(runtimeGrants),
+			});
+
+		expect(() => render({ framework_migrations: { privileges: ['SELECT'] } })).toThrow(
+			'Table "framework_migrations" is a framework table',
+		);
+		expect(() => render({ x$strata_runtime_grants$: null })).toThrow(
+			'Refusing runtime grant table name',
+		);
+		expect(() => render({ x$strata_unisolated$: null })).toThrow(
+			'Refusing runtime grant table name',
+		);
+		expect(() => render({ ['t'.repeat(64)]: null })).toThrow('63 bytes');
+
+		for (const grant of [
+			undefined,
+			'SELECT',
+			{},
+			{ privileges: 'SELECT' },
+			{ privileges: [] },
+			{ privileges: ['TRUNCATE'] },
+			{ privileges: ['SELECT'], forced: 'yes' },
+			{ privileges: ['SELECT'], shared: 1 },
+		]) {
+			expect(() => render({ ledger: grant })).toThrow(
+				'The runtime grant for table "ledger" must be null or { privileges, forced?, shared? }',
+			);
+		}
 	});
 
 	test('role warnings flag TEMPORARY without refusing startup', () => {
@@ -402,9 +492,9 @@ describe('postgresAppRole', () => {
 			...LOCAL,
 			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			connect: (url) => ({
+			connect: () => ({
 				async unsafe() {
-					throw url.includes(':postgres@') ? new Error('legacy refused') : 'not-an-error';
+					throw new Error('password authentication failed');
 				},
 			}),
 		});
@@ -413,12 +503,11 @@ describe('postgresAppRole', () => {
 		await expect(failure).rejects.toThrow(
 			[
 				'Could not open an administrative PostgreSQL connection. Tried:',
-				'- postgres@localhost/strata_db (the development superuser password): not-an-error',
-				'- postgres@localhost/strata_db (the legacy development superuser password): legacy refused',
+				'- postgres@localhost/strata_db (the development superuser password): password authentication failed',
 			].join('\n'),
 		);
 		await failure.catch((error: AggregateError) => {
-			expect(error.errors).toEqual(['not-an-error', new Error('legacy refused')]);
+			expect(error.errors).toEqual([new Error('password authentication failed')]);
 			expect(error.message).not.toContain('dev-postgres-change-me');
 			expect(error.message).not.toContain('secret');
 		});
@@ -755,6 +844,10 @@ describe('postgresAppRole', () => {
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
+					if (query === POSTGRES_SERVER_VERSION_SQL) {
+						return [supportedVersion] as T[];
+					}
+
 					if (query === 'SELECT current_database() AS name') {
 						return [{ name: 'strata_db' }] as T[];
 					}
@@ -768,36 +861,33 @@ describe('postgresAppRole', () => {
 		});
 	});
 
-	test('skips a failed ping candidate and uses the next admin URL', async () => {
-		let pings = 0;
+	test('a candidate whose ping fails is closed and reported, even when closing fails', async () => {
+		let closes = 0;
 
-		const sql = await openPostgresAdminConnection({
-			...LOCAL,
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			connect: () => ({
-				async unsafe<T>(query: string) {
-					if (query === 'SELECT current_database() AS name') {
-						pings += 1;
-
-						if (pings === 1) {
-							throw new Error('first ping failed');
+		await expect(
+			openPostgresAdminConnection({
+				...LOCAL,
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+				connect: () => ({
+					async unsafe<T>(query: string) {
+						if (query === POSTGRES_SERVER_VERSION_SQL) {
+							return [supportedVersion] as T[];
 						}
 
-						return [{ name: 'strata_db' }] as T[];
-					}
+						if (query === 'SELECT current_database() AS name') {
+							throw new Error('ping failed');
+						}
 
-					return [];
-				},
-				async close() {
-					if (pings === 1) {
+						return [];
+					},
+					async close() {
+						closes += 1;
 						throw new Error('close after failed ping');
-					}
-				},
+					},
+				}),
 			}),
-		});
-
-		expect(pings).toBe(2);
-		await sql.close?.();
+		).rejects.toThrow('(the development superuser password): ping failed');
+		expect(closes).toBe(1);
 	});
 
 	test('rewrites a postgres migration URL when the runtime URL is not Postgres', async () => {

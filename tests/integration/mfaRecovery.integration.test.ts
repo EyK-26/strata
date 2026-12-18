@@ -94,7 +94,7 @@ for (const driver of ['pgsql'] as const) {
 				url.pathname = `/${name}`;
 				const owner = await createNativePersistenceApplication({
 					default: 'main',
-					connections: { main: { driver, url: url.href, max: 2 } },
+					connections: { main: { url: url.href, max: 2 } },
 				});
 
 				close = owner.close;
@@ -143,7 +143,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 			admin = new SQL(postgresUrlOptions(a.href));
 			const owner = await createNativePersistenceApplication({
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url: r.href, max: 2 } },
+				connections: { main: { url: r.href, max: 2 } },
 			});
 
 			close = owner.close;
@@ -196,9 +196,18 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 						const guard = new BasicAuthGuard({
 							mfaSecrets,
 							tokenPepper: resolveTokenPepper(process.env),
-							accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
+							accounts: {
+								findByIdOrThrow: async (id) => ({
+									id,
+									role: 'member',
+									is_active: true,
+									auth_version: 0,
+								}),
+							},
 							emailLookup: {
 								findByEmail: async () => ({
+									is_active: true,
+									auth_version: 0,
 									id: 1,
 									role: 'member',
 									password,

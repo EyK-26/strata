@@ -1,8 +1,8 @@
-import type { AppModule, AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
+import type { AppModule, AppRouteDeclarations, AppRouteValue, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import { apiPrefix } from "@getstrata/core/runtime/appKeyPrefix";
 
-function routes({ cachedJson, dependencies }: ModuleRouteContext, mode: string): AppRouteMap {
-  const result: AppRouteMap = {};
+function routes({ cachedJson, dependencies }: ModuleRouteContext, mode: string): AppRouteDeclarations {
+  const result: { [path: string]: AppRouteValue } = {};
   const base = `${mode === "api" ? apiPrefix(process.env) : ""}/qualification-cache/${mode}`;
   for (const tagged of [false, true]) {
     let loads = 0;

@@ -51,7 +51,7 @@ function githubRoutes(exchange: (...args: unknown[]) => Promise<unknown>) {
 		'readOAuthPkceCookie',
 		'sealOAuthPkceCookie',
 		'privateJsonResponse',
-		'completeBrowserSsoLogin',
+		'ssoLoginResponse',
 		`${javascript}\nreturn getRoutes();`,
 	)(
 		{
@@ -62,6 +62,12 @@ function githubRoutes(exchange: (...args: unknown[]) => Promise<unknown>) {
 			},
 		},
 		{
+			workflows: {
+				completeSsoLogin: async () => ({
+					status: 'signed-in',
+					response: new Response('signed in', { status: 200 }),
+				}),
+			},
 			config: {
 				oauthEnabled: true,
 				oauth,
@@ -87,7 +93,7 @@ function githubRoutes(exchange: (...args: unknown[]) => Promise<unknown>) {
 		readOAuthPkceCookie,
 		sealOAuthPkceCookie,
 		privateJsonResponse,
-		async () => new Response('signed in', { status: 200 }),
+		(outcome: { response: Response }) => outcome.response,
 	) as Record<
 		'/auth/github' | '/auth/github/callback',
 		{ GET: (request: Request, ports: object) => Promise<Response> }

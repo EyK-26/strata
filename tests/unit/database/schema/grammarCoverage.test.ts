@@ -13,7 +13,7 @@ describe('PostgreSQL column types', () => {
 			return blueprint;
 		};
 
-		expect(compileBlueprint('pgsql', build())).toEqual([
+		expect(compileBlueprint(build())).toEqual([
 			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "total" BIGINT NOT NULL`,
 			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "payload" JSONB NOT NULL`,
 		]);
@@ -26,7 +26,7 @@ describe('PostgreSQL column types', () => {
 
 		(column as unknown as { kind: string }).kind = 'geometry';
 
-		expect(() => compileBlueprint('pgsql', blueprint)).toThrow('Unsupported column kind: geometry');
+		expect(() => compileBlueprint(blueprint)).toThrow('Unsupported column kind: geometry');
 	});
 });
 
@@ -36,7 +36,7 @@ describe('index compilation', () => {
 
 		blueprint.index(['published', 'created_at']);
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+		expect(compileBlueprint(blueprint)).toEqual([
 			`CREATE INDEX IF NOT EXISTS "idx_posts_published_created_at_index" ON "posts"("published", "created_at")`,
 		]);
 	});
@@ -46,7 +46,7 @@ describe('index compilation', () => {
 
 		blueprint.fullText('body');
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+		expect(compileBlueprint(blueprint)).toEqual([
 			`CREATE INDEX IF NOT EXISTS "idx_posts_body_fullText" ON "posts" USING GIN(to_tsvector('english', coalesce("body", '')))`,
 		]);
 	});
@@ -56,14 +56,12 @@ describe('index compilation', () => {
 
 		blueprint.indexes.push({ columns: ['body'], kind: 'spatial' as never });
 
-		expect(compileBlueprint('pgsql', blueprint)).toEqual([]);
+		expect(compileBlueprint(blueprint)).toEqual([]);
 	});
 });
 
 test('rejects an unknown blueprint action at runtime', () => {
 	const blueprint = new Blueprint('posts', 'truncate' as never);
 
-	expect(() => compileBlueprint('pgsql', blueprint)).toThrow(
-		'Unsupported blueprint action: truncate',
-	);
+	expect(() => compileBlueprint(blueprint)).toThrow('Unsupported blueprint action: truncate');
 });

@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import {
 	type AppDependencies,
+	type AppRouteDeclarations,
 	type AppRouteMap,
 	assertAppDependenciesComplete,
 	type ServiceProvider,
@@ -37,7 +38,7 @@ interface HttpAssemblyOptions {
 	serverOptions: BootstrapOptions['server'];
 	healthProbes: () => HealthProbeRuntime;
 	createMetrics?: () => MetricsRuntime;
-	buildRoutes: (dependencies: AppDependencies) => AppRouteMap;
+	buildRoutes: (dependencies: AppDependencies) => AppRouteDeclarations;
 }
 
 /** Assemble handlers during provider boot. Acquire the listener only in HTTP mode. */
@@ -112,7 +113,6 @@ export function createHttpAssembly({
 			// Provider boot assembles routes before any transport setup.
 			server = await scope.acquire(
 				webServerResource({
-					env,
 					logger,
 					port: serverOptions?.port ?? config.port,
 					requestDeadlineMs: serverOptions?.requestDeadlineMs,
@@ -121,7 +121,8 @@ export function createHttpAssembly({
 						...(config.hostname ? { hostname: config.hostname } : {}),
 						...serverOptions?.native,
 					},
-					cors: responsePolicy.cors,
+					// Resolved once at boot; the server reads no environment of its own.
+					responsePolicy,
 					routes,
 					errorView,
 					publicDir: join(root, 'public'),

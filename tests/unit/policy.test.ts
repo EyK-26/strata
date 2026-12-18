@@ -90,14 +90,36 @@ describe('PolicyGate', () => {
 		gate.register('base', new DefaultPolicy());
 		const basePolicy = new DefaultPolicy();
 
-		expect(await gate.allows('base', 'view', { id: 1 })).toBe(false);
+		const record = { id: 2 };
+
+		expect(await gate.allows('base', 'viewAny', { id: 1 })).toBe(false);
+		expect(await gate.allows('base', 'view', { id: 1 }, record)).toBe(false);
 		expect(await gate.allows('base', 'create', { id: 1 })).toBe(false);
-		expect(await gate.allows('base', 'update', { id: 1 })).toBe(false);
-		expect(await gate.allows('base', 'delete', { id: 1 })).toBe(false);
+		expect(await gate.allows('base', 'update', { id: 1 }, record)).toBe(false);
+		expect(await gate.allows('base', 'delete', { id: 1 }, record)).toBe(false);
+		expect(basePolicy.viewAny()).toBe(false);
 		expect(basePolicy.create()).toBe(false);
-		expect(basePolicy.view()).toBe(false);
-		expect(basePolicy.update()).toBe(false);
-		expect(basePolicy.delete()).toBe(false);
+		expect(basePolicy.view(null, record)).toBe(false);
+		expect(basePolicy.update(null, record)).toBe(false);
+		expect(basePolicy.delete(null, record)).toBe(false);
+	});
+
+	test('a list decision is viewAny alone: granting view grants no collection', async () => {
+		class RecordOnlyPolicy extends Policy {
+			override view(_user: unknown, _note: unknown): boolean {
+				return true;
+			}
+		}
+
+		const gate = new PolicyGate({ notes: new RecordOnlyPolicy() });
+
+		expect(await gate.allows('notes', 'view', { id: 1 }, { id: 2 })).toBe(true);
+		expect(await gate.allows('notes', 'viewAny', { id: 1 })).toBe(false);
+		// A structural policy object without viewAny also fails closed.
+		const structural = new PolicyGate();
+
+		structural.register('notes', { view: () => true } as never);
+		expect(await structural.allows('notes', 'viewAny', { id: 1 })).toBe(false);
 	});
 
 	test('passes explicit users and models to policy handlers', async () => {
@@ -121,7 +143,7 @@ describe('PolicyGate', () => {
 
 		gate.register('broken', { view: 'not-a-function' } as never);
 
-		expect(await gate.allows('broken', 'view', undefined)).toBe(false);
+		expect(await gate.allows('broken', 'view', undefined, {})).toBe(false);
 	});
 
 	test('authorize succeeds when policy allows the action', async () => {

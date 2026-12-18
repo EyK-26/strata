@@ -50,7 +50,7 @@ test('normalizes prefix, path and methods and merges disjoint operations in decl
 	);
 
 	expect(Object.keys(plan.routes)).toEqual(['/api/items']);
-	expect(Object.keys(plan.routes['/api/items'] as object)).toEqual(['GET', 'POST']);
+	expect(Object.keys(plan.routes['/api/items'] ?? {})).toEqual(['GET', 'POST']);
 	expect(plan.inventory.map(({ method }) => method)).toEqual(['GET', 'POST', 'HEAD']);
 });
 
@@ -135,7 +135,7 @@ test('classifies a route once across preparation, publishing and composition', (
 	expect(classifications).toBe(1);
 	expect(compiled).toBe(published);
 	expect(composeRouteMaps(merged)).toBe(merged);
-	expect(prefixed.routes['/api/bundle']).toBe(bundle);
+	expect<unknown>(prefixed.routes['/api/bundle']).toBe(bundle);
 	expect(prefixed.inventory.map(({ path, method }) => [path, method])).toEqual([
 		['/api/bundle', 'GET'],
 		['/api/bundle', 'HEAD'],

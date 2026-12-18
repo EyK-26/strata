@@ -1,10 +1,15 @@
 import { expect, test } from 'bun:test';
 
+import { createDeferredServices } from '@getstrata/core/contracts/container';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import type { JobContext } from '@getstrata/core/queue';
 
-const bareContext = (): JobContext => ({ jobId: 'job-1', signal: new AbortController().signal });
+const bareContext = (): JobContext => ({
+	jobId: 'job-1',
+	signal: new AbortController().signal,
+	services: createDeferredServices('unused').services,
+});
 
 test('audit export refuses to run without a constructor or invocation exporter', async () => {
 	const job = new ExportAuditLogsJob();

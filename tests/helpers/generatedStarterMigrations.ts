@@ -7,6 +7,7 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import type { Migration } from '../../src/core/database/migrations/types';
+import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';
 
 import { fixtureLayers, parseFixtureArgs } from './starterFixture.ts';
 
@@ -47,6 +48,15 @@ async function importMigration(file: string, root: string): Promise<Migration> {
 	return migration;
 }
 
+/** The runtime grants a generated RLS app declares (`src/db/runtimeGrants.ts`). */
+async function generatedRuntimeGrants(app: string): Promise<PostgresRuntimeGrants> {
+	const { runtimeGrants }: { runtimeGrants: PostgresRuntimeGrants } = await import(
+		join(app, 'src/db/runtimeGrants.ts')
+	);
+
+	return runtimeGrants;
+}
+
 /** Migrations rendered by a full-feature generated app, in their on-disk order. */
 async function withGeneratedStarterMigrations<T>(
 	tenancy: Tenancy,
@@ -80,21 +90,4 @@ async function withGeneratedStarterMigrations<T>(
 	}
 }
 
-/** Imports migration sources captured from an earlier release (`tests/fixtures/...`). */
-async function importMigrationSources(files: readonly string[]): Promise<Migration[]> {
-	const root = await mkdtemp(join(tmpdir(), 'strata-captured-migrations-'));
-
-	try {
-		const migrations: Migration[] = [];
-
-		for (const file of files) {
-			migrations.push(await importMigration(file, root));
-		}
-
-		return migrations;
-	} finally {
-		await rm(root, { force: true, recursive: true });
-	}
-}
-
-export { fullStarterArgs, importMigrationSources, withGeneratedStarterMigrations };
+export { fullStarterArgs, generatedRuntimeGrants, withGeneratedStarterMigrations };

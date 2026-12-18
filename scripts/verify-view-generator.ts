@@ -7,7 +7,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const fixture = await createGeneratedSecurityApp('none', [
 	'--frontend=react',
-	'--auth=headers',
+	'--auth=cookie',
 	'--tenancy=none',
 	'--cache=array',
 	'--queue=sync',
@@ -24,7 +24,6 @@ const env = {
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	TENANCY_DRIVER: 'none',
-	AUTH_DRIVER: 'headers',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',

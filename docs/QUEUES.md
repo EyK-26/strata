@@ -9,9 +9,14 @@ Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can impl
 For custom queue wiring, `createSystemQueueServices(invoke, options)` takes
 `jobContext`, `handoff`, a `systemJobs` allowlist, and `resolveTenant(id)`.
 `createQueueServices` takes the same tenant resolver option.
-`createQueueProvider(environment, { handoff, resolveTenant, operations })` takes
+`createQueueProvider(environment, { queueIdentity, resolveTenant, operations })` takes
 a resolver that receives the selected database and tenant ID. With RLS, pass
-the operations invocation for privileged tenant lookup and recovery.
+an operations invocation separate from the request invocation for privileged
+tenant lookup, recovery and audit export; without RLS, pass none. The provider
+builds its queue services from the same composition as `defineApp`, so both
+paths refuse the same operations wiring with the same `TypeError`, cancel audit
+exports with the job, and, with a handoff, admit unsigned work only for the
+framework's own jobs (`SYSTEM_JOB_NAMES`) plus `queueIdentity.systemJobs`.
 Applications composed via `defineApp` get this wiring at boot.
 
 ## Dispatch and transactions
@@ -43,9 +48,9 @@ Set `QUEUE_CONCURRENCY` to an integer from 1 to 256. Each process runs one job a
 
 ## Streams delivery contract
 
-Strata requires Redis 7.0 or newer: the cache reads with [`EVAL_RO`](https://redis.io/docs/latest/commands/eval_ro/), and Streams uses [`XAUTOCLAIM`](https://redis.io/docs/latest/commands/xautoclaim/). Boot refuses an older server named by `REDIS_URL`; when the version cannot be read at boot, it logs a warning and continues. Each existing priority namespace gets a `:stream` key and the framework's `strata-workers-v1` group. Producers use `XADD`. An idle worker promotes due retries, reclaims one pending entry, and reads one new entry for every priority inside a single script, still in high/default/low order. High priority can starve lower priority; bound high-priority traffic accordingly. Group creation starts at `0`, preserving entries produced before workers start.
+Strata requires Redis 8.12 or newer. The minimum is policy, the latest stable release, and every later release is accepted; the commands Strata depends on, such as [`EVAL_RO`](https://redis.io/docs/latest/commands/eval_ro/) for cache reads and [`XAUTOCLAIM`](https://redis.io/docs/latest/commands/xautoclaim/) for Streams, are part of it. Boot refuses an older server named by `REDIS_URL`; when the version cannot be read at boot, it logs a warning and continues. Each existing priority namespace gets a `:stream` key and the framework's `strata-workers-v1` group. Producers use `XADD`. An idle worker promotes due retries, reclaims one pending entry, and reads one new entry for every priority inside a single script, still in high/default/low order. High priority can starve lower priority; bound high-priority traffic accordingly. Group creation starts at `0`, preserving entries produced before workers start.
 
-A bounded `XAUTOCLAIM COUNT 1` scan retains its cursor across polls and recovers idle pending work. `QUEUE_VISIBILITY_MS` defaults to 60000 and must be an integer of at least 30; choose a value comfortably above Redis round-trip latency and expected event-loop stalls. A worker renews at approximately one third of that interval. An atomic owner-and-idle check fences renewal and acknowledgement, so an expired or replaced consumer cannot acknowledge work owned by its successor. Empty consumers are removed after polling, completion, and reclaim to avoid accumulating metadata after worker restarts.
+A bounded `XAUTOCLAIM COUNT 1` scan retains its cursor across polls and recovers idle pending work. `QUEUE_VISIBILITY_MS` defaults to 60000 and must be an integer of at least 30; choose a value comfortably above Redis round-trip latency and expected event-loop stalls. A worker renews at approximately one third of that interval, one renewal at a time; a renewal slower than that is followed at once by the next. If no renewal is confirmed within the visibility interval, measured from when the last confirmed renewal was sent, the worker treats the lease as expired, aborts the handler signal and stops renewing. An atomic owner-and-idle check fences renewal and acknowledgement, so an expired or replaced consumer cannot acknowledge work owned by its successor. Empty consumers are removed after polling, completion, and reclaim to avoid accumulating metadata after worker restarts.
 
 Streams workers renew ownership immediately before recording a terminal failure, including cancellation and deadline expiry. PostgreSQL enforces a unique `failed_job.delivery_key` derived from the stream, entry ID and logical job ID. If ownership changes during the SQL write, both writers converge on the first retained row. Replay creates a new entry, so it can fail independently even with the same logical job ID. This safeguard does not deduplicate handler side effects or survive deletion of the recovery row.
 
@@ -66,17 +71,36 @@ class Deliver extends Job<{ businessId: string }> {
 }
 ```
 
+### Application services in jobs
+
+A job reaches the application's services through its container, never through `process.env`. `context.services` is that container, read-only (`has` and `resolve`): the one HTTP route factories resolve from `dependencies.container`. It holds what the application's providers and modules bind there, such as `CORE_CACHE_TOKEN`, `CORE_QUEUE_TOKEN` and the auth services token, and every service-graph token the definition lists in `contextServices` (for example `CORE_MAIL_TOKEN` from `createMailBindings`). The worker also constructs each job with these services: a discovered job class receives them as its constructor argument, and a manifest factory `{ name, create(services) }` receives them as its argument. A producer's `dispatch(new SendWelcome(), payload)` only reads the instance's name and priority, so a constructor that resolves services takes them as an optional parameter.
+
+```ts
+import { Job, type JobContext } from '@getstrata/core/queue';
+
+import { NEWSLETTER } from '../services/tokens.ts';
+
+class SendWelcome extends Job<{ email: string }> {
+	static override jobName = 'application.send-welcome';
+	async handle(payload: { email: string }, context?: JobContext) {
+		await context?.services.resolve(NEWSLETTER).welcome(payload.email, context.signal);
+	}
+}
+```
+
+Construction and `handle` both run inside the attempt: after its identity is verified and its tenant resolved, inside that tenant's context and under the attempt's cancellation signal. A tenant-aware service, such as the tenant-scoped cache, therefore acts for the job's tenant. The container holds no database session, so database work stays on `context.database`, `context.withTenantDatabase` or `context.tenantDatabase`, with the job's tenant and RLS scope. A factory that throws, including one that resolves a service nothing bound, fails permanently: the failure is recorded once as a failed job and the job is not retried.
+
 `context.jobId` combines the queue namespace and a generated identity. Both inline and Streams producers use this format. Inline jobs need no Redis connection. The ID survives reclamation, automatic retries and manual replay. Ownership loss or forced close aborts the signal. Handlers must cooperate with cancellation. Graceful stop drains the admitted handler before closing.
 
 Redis persistence, replication/failover, memory, and eviction settings determine storage durability; configure queue Redis without eviction and alert on pending age, failed jobs, quarantine growth, and replication failures. Queue depth for Streams counts queued, **in-flight**, and scheduled retry entries; per-priority snapshots are atomic during transitions. Use a dedicated non-sharded Redis deployment; Redis Cluster is not qualified by this implementation's cross-key scripts. Streams retries persist the next attempt and its due time in a per-priority sorted set (`:stream:retries`), fenced against expired or replaced ownership, before acknowledging the current entry. Workers compute linear backoff from `backoffMs * nextAttempt`, and randomly select 75% to 100% of that delay, rounded down to whole milliseconds with a minimum of 1 ms when backoff is positive. A zero backoff remains immediate. Workers release ownership during the wait. Redis [server time](https://redis.io/docs/latest/commands/time/) sets the due time, so worker clock differences do not trigger early execution. Workers atomically promote at most 100 due retries per priority per poll, copying each envelope before removing its schedule. Promotion needs a running worker; downtime delays execution rather than resetting attempts. Job retry settings are read from the currently deployed handler on each attempt. Retry delays must be nonnegative safe-integer milliseconds, with room for the epoch timestamp; invalid values fail without acknowledging the source. Inline dispatch retries immediately inside the process. Redis Streams is the only Redis queue transport.
 
-Stop and drain older Streams workers before deploying this retry format: older workers ignore its logical identity and retry scheduling contract. New workers accept old producer envelopes. Do not revert workers while scheduled retries remain; older releases cannot promote them. Queue storage has no automatic expiry because it contains unfinished work; sorted-set entries are removed on promotion, leaving no separate payload metadata.
+Every stored message carries its job name, logical job ID, attempt count and payload object. A worker quarantines a message without one of them as `QUEUE_ENVELOPE_INVALID`; it never runs one with a guessed identity. Queue storage has no automatic expiry because it contains unfinished work; sorted-set entries are removed on promotion, leaving no separate payload metadata.
 
 A crash during handler execution still replays the admitted attempt. Terminal SQL recording and Redis acknowledgement remain separate. A crash between them can redeliver the attempt. The delivery key keeps repeated terminal writes for that stream entry in a single recovery row. Delivery remains at least once. Manual SQL replay preserves identity when one was captured, as described below.
 
 ## Total job deadlines
 
-A booted application's `queueControl` admits a job with a returned ID, a deadline or a cancellation request on the application's own queue keys (`APP_KEY_PREFIX`), the ones `queue:work` consumes. In a generated app, run this with `bun strata run scripts/deliver.ts` (the job class lives in `src/jobs`):
+A booted application's `queueCapabilities.controller` admits a job with a returned ID, a deadline or a cancellation request on the application's own queue keys (`APP_KEY_PREFIX`), the ones `queue:work` consumes. In a generated app, run this with `bun strata run scripts/deliver.ts` (the job class lives in `src/jobs`):
 
 ```ts
 import { bootstrapApp } from '../src/bootstrap/createApp.ts';
@@ -84,7 +108,9 @@ import Deliver from '../src/jobs/Deliver.ts';
 
 const app = await bootstrapApp({ mode: 'command' });
 try {
-	const jobId = await app.queueControl.enqueue(
+	const control = app.queueCapabilities.controller;
+	if (!control) throw new Error('Job deadlines need QUEUE_DRIVER=redis.');
+	const jobId = await control.enqueue(
 		new Deliver(),
 		{ businessId: 'delivery-123' },
 		{ timeoutMs: 120_000 },
@@ -95,7 +121,7 @@ try {
 }
 ```
 
-`timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. All queues offer `dispatch(job, payload)`. Only the Streams queue (`QUEUE_DRIVER=redis`) provides `enqueue`, durable deadlines and cancellation; with the sync driver `queueControl.enqueue` and `queueControl.cancel` reject with `Job deadlines and cancellation need QUEUE_DRIVER=redis.` Code that wires its own queue can call `enqueue` and `cancel` on a `RedisStreamsQueue` constructed with the application's queue keys (`resolveQueueRuntimeConfig(env).queueKeys`); without them it uses the `strata:queue:*` keys.
+`timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. `queueCapabilities` lists what the configured queue can do, and a capability it lacks is `undefined` rather than a member that rejects: `dispatcher` (every queue; the same object as `app.queue`), `controller` (`enqueue` and `cancel`: only the Streams queue, `QUEUE_DRIVER=redis`, so it is `undefined` with the sync driver) and `failedJobs` (the replay `queue:retry` uses; both framework drivers have it). Code that wires its own queue can call `enqueue` and `cancel` on a `RedisStreamsQueue` constructed with the application's queue keys (`resolveQueueRuntimeConfig(env).queueKeys`); without them it uses the `strata:queue:*` keys.
 
 Admission reads Redis server time and persists one absolute `deadlineAtMs` in the envelope. The lifetime starts at that clock read, includes admission latency, queue waiting, every handler attempt, and retry backoff, and never resets after recovery. Retry schedules are capped at the deadline so a long backoff cannot postpone expiry processing. The optional `JobContext.deadlineAtMs` exposes the same timestamp to handlers.
 
@@ -105,19 +131,20 @@ Before calling a handler, workers check Redis time: expired work is recorded as 
 
 Handlers must pass the signal to cancellable I/O and support replay. A deadline cannot undo an external side effect, interrupt blocking JavaScript, or terminate a handler that ignores its signal. Workers keep renewing ownership and wait for the handler to finish before recording deadline failure; they do not detach still-running work. Retrying a failed deadline job manually is a deliberate new execution with the same recorded identity and no inherited deadline.
 
-Drain older Streams workers before admitting deadline-bearing jobs. Older releases ignore this field, so a mixed worker rollout cannot enforce the contract. Caller-requested cancellation is described below.
+Caller-requested cancellation is described below.
 
 ## Durable cancellation requests
 
-Opt in when admitting through `queueControl`:
+Opt in when admitting through `queueCapabilities.controller`:
 
 ```ts
-const jobId = await app.queueControl.enqueue(new Deliver(), payload, {
+const control = app.queueCapabilities.controller; // undefined unless QUEUE_DRIVER=redis
+const jobId = await control.enqueue(new Deliver(), payload, {
 	cancellable: true,
 	timeoutMs: 120_000, // Optional; cancellation does not require a deadline.
 });
 // After application authorization verifies ownership of this tracked job:
-const accepted = await app.queueControl.cancel(jobId);
+const accepted = await control.cancel(jobId);
 ```
 
 `cancel` accepts a returned UUID identity in this queue's current namespace. It returns `true` when Redis retains the request, including repeated requests; `false` means there is no control record (completed, not opted in, or unknown). A namespace/identity mismatch throws. The framework supplies transport control, not tenant/shopper authorization: applications must authorize cancellation before calling it. An accepted request does not certify that external effects stopped or were undone. If the reply is lost, repeat the call with the same ID.
@@ -136,7 +163,7 @@ The Streams worker can quarantine an entry or record a failed job, depending on 
 
 | Message                                                                                               | Outcome                                                      |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Not a queue envelope: malformed JSON, unknown fields, wrong field types                               | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
+| Not a queue envelope: malformed JSON, unknown fields, missing or wrong field types                    | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
 | Handoff missing where required, tampered, from another key or audience, or present without a verifier | Quarantined, `QUEUE_HANDOFF_INVALID`                         |
 | Cancellable Streams job whose id cannot address its cancellation state                                | Quarantined, `QUEUE_CONTROL_INVALID`                         |
 | Job ran, but its failure or retry still could not be stored on the fifth Streams delivery             | Quarantined, `QUEUE_FAILURE_STORAGE_UNAVAILABLE`             |
@@ -189,7 +216,7 @@ through `REDIS_URL`; rows without a delivery key, such as inline failures, need 
 
 ## Failed-job identity and replay
 
-Deploy the `failed_job` schema before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The generated `0009_failed_job_storage` migration ensures the unique delivery key and the `failed_at` listing index. Framework schema changes are shipped as new versioned starter migrations. Add the corresponding migration to an existing app’s migration directory and apply it with `bun strata migrate` before starting the updated workers. Rollback of `0009` preserves recovery identities.
+Migrate the `failed_job` table before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The starter's `0001_starter_schema` creates the unique delivery key and the `failed_at` listing index.
 
 Run `bun strata queue:flush-failed --force` to delete every failed job.
 
@@ -199,11 +226,11 @@ unchanged to retry/delete, and keep large CLI IDs as text. Numeric inputs must b
 positive safe integers; canonical decimal strings may span the positive PostgreSQL BIGINT
 range through `9223372036854775807`. Do not convert a BIGINT identity with `Number`.
 
-Inline and Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. When switching from inline to Streams, keep the same `APP_KEY_PREFIX` so Streams can replay these jobs. Retry older inline rows that contain bare UUIDs with the inline driver before switching. Streams rejects unscoped IDs and IDs from other namespaces and leaves the record in SQL.
+Inline and Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. When switching from inline to Streams, keep the same `APP_KEY_PREFIX` so Streams can replay these jobs. Streams rejects unscoped IDs and IDs from other namespaces and leaves the record in SQL.
 
-On Streams, `queue:retry` calls `Queue.replay(job, payload, jobId)` to preserve that ID. It resets attempts to zero and clears deadlines and cancellation settings. Priority may change within a namespace. A queue without replay support leaves the record in SQL. Rows with a null ID use ordinary dispatch.
+`queue:retry` replays through the queue's `failedJobs` capability, `retryFailedJob(job, record)`. On Streams it admits the job again under the stored ID, resets attempts to zero and clears deadlines and cancellation settings; priority may change within a namespace, and a row with a null ID is dispatched with a new one. The sync driver runs the job inline under the stored ID and keeps the row, refreshed, when it fails again. An application that binds its own queue to `CORE_QUEUE_TOKEN` has this capability only if it also binds a replayer to `CORE_FAILED_JOB_REPLAYER_TOKEN`; without one, `queue:retry` says so and leaves the record in SQL, and never replays through the framework queue instead.
 
-Direct callers of `FailedJobService.retry(id, callback)` receive `record.job_id` and must pass it through a supporting queue's `replay` method when present. Admission must succeed before the SQL recovery row is deleted. Redis admission and SQL deletion remain separate: lost replies, deletion failures, and concurrent operators can admit duplicate copies with the same logical ID. This ID is a deduplication key for handlers, not an exactly-once guarantee or an admission lock. Authorize manual replay of cancelled jobs explicitly and make business effects replay-safe.
+Direct callers of `FailedJobService.retry(id, callback)` receive the record and should pass it to `queueCapabilities.failedJobs.retryFailedJob(job, record)`, which keeps `record.job_id` and the signed handoff. Admission must succeed before the SQL recovery row is deleted. Redis admission and SQL deletion remain separate: lost replies, deletion failures, and concurrent operators can admit duplicate copies with the same logical ID. This ID is a deduplication key for handlers, not an exactly-once guarantee or an admission lock. Authorize manual replay of cancelled jobs explicitly and make business effects replay-safe.
 
 ## Operational observations
 

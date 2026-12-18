@@ -1,5 +1,6 @@
 import { type FactoryServiceDeclaration, service } from '@getstrata/core/contracts/services';
 import {
+	assertStorageDriver,
 	CORE_STORAGE_TOKEN,
 	createStorageDriver,
 	snapshotStorageConfig,
@@ -22,6 +23,7 @@ function createStorageBindings(
 	if (config.driver === 'custom') {
 		const driver = config.storage;
 
+		// Custom drivers are checked at assembly, never initializing unused local/S3 configuration.
 		assertStorageDriver(driver);
 		create = () => driver;
 	} else {
@@ -37,16 +39,6 @@ function createStorageBindings(
 			create: () => new StorageManager(create()),
 		}),
 	]);
-}
-
-/** Custom capabilities remain explicit and never initialize unused local/S3 configuration. */
-function assertStorageDriver(driver: StorageDriver): void {
-	if (
-		!driver ||
-		[driver.put, driver.get, driver.delete].some((method) => typeof method !== 'function')
-	) {
-		throw new TypeError('Storage requires put, get, and delete capabilities.');
-	}
 }
 
 function createStorageProvider(driver: StorageDriver): ServiceProvider {

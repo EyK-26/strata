@@ -125,10 +125,6 @@ it can also run inside an application job with explicitly supplied input.
   and requested/computed output dimensions to 4096 per edge. Native decode limits
   apply before pixel decoding. Caller-provided input bytes are snapshotted.
 
-The existing `resizeImageContents(contents, width, mimeType)` remains available:
-its third argument selects output format and its width-only resize permits
-enlargement, as before. Prefer the options API for new application code.
-
 Crop, watermark, animation and format support beyond Bun's supported operations
 are not emulated. There is no additional image library or external service.
 Transforms intentionally decode bounded images in memory; concurrent workloads

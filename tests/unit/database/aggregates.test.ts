@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
@@ -59,9 +58,7 @@ describe('public aggregates', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([{ value: '150.75' }]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				expect(await repo.sum('total')).toBe('150.75');
-			});
+			expect(await repo.sum('total')).toBe('150.75');
 
 			expect(connection.calls[0]?.query).toContain('SUM');
 		});
@@ -71,9 +68,7 @@ describe('public aggregates', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([{ value: '2.4' }]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				expect(await repo.avg('total')).toBe('2.4');
-			});
+			expect(await repo.avg('total')).toBe('2.4');
 
 			expect(connection.calls[0]?.query).toContain('AVG');
 		});
@@ -84,10 +79,8 @@ describe('public aggregates', () => {
 			connection.queue([{ value: 1 }]);
 			connection.queue([{ value: 99 }]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				expect(await repo.min('total')).toBe(1);
-				expect(await repo.max('total')).toBe(99);
-			});
+			expect(await repo.min('total')).toBe(1);
+			expect(await repo.max('total')).toBe(99);
 
 			expect(connection.calls[0]?.query).toContain('MIN');
 			expect(connection.calls[1]?.query).toContain('MAX');
@@ -98,9 +91,7 @@ describe('public aggregates', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([{ value: 10 }]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				await repo.sum('total', { status: 'paid' });
-			});
+			await repo.sum('total', { status: 'paid' });
 
 			expect(connection.calls[0]?.query).toContain('WHERE');
 			expect(connection.calls[0]?.params).toEqual(['paid']);
@@ -111,9 +102,7 @@ describe('public aggregates', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				expect(await repo.sum('total')).toBe(0);
-			});
+			expect(await repo.sum('total')).toBe(0);
 		});
 	});
 
@@ -121,9 +110,7 @@ describe('public aggregates', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([{ value: 1 }]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				await repo.max('total');
-			});
+			await repo.max('total');
 
 			expect(connection.calls[0]?.query).toContain('"orders"."total"');
 		});
@@ -135,9 +122,7 @@ describe('query builder not-in sugar', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				await repo.query().whereNotIn('status', ['draft', 'void']).get();
-			});
+			await repo.query().whereNotIn('status', ['draft', 'void']).get();
 
 			expect(connection.calls[0]?.query).toContain('NOT IN');
 			expect(connection.calls[0]?.params).toEqual(['draft', 'void']);
@@ -148,9 +133,7 @@ describe('query builder not-in sugar', () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([]);
 
-			await runWithSqlDialect('pgsql', async () => {
-				await repo.query().whereNotNull('status').get();
-			});
+			await repo.query().whereNotNull('status').get();
 
 			expect(connection.calls[0]?.query).toContain('IS NOT NULL');
 		});

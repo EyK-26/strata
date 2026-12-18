@@ -13,11 +13,11 @@ test('schema creation rejects drift and concurrent indexes report conflicting de
 		try {
 			await db.unsafe('CREATE TABLE orders (id integer primary key, total integer)');
 			await expect(
-				Schema.run(db, 'pgsql', (schema) => {
+				Schema.run(db, (schema) => {
 					schema.create('orders', (table) => table.text('address'));
 				}),
 			).rejects.toThrow('already exists');
-			const index = Schema.builder('pgsql').table('orders', (table) => {
+			const index = Schema.builder().table('orders', (table) => {
 				table.index('total', { name: 'orders_total', concurrently: true, order: 'desc' });
 			});
 

@@ -23,6 +23,9 @@ function dependencies(): ServiceProvider {
 					return null;
 				},
 				async delete() {},
+				async exists() {
+					return false;
+				},
 			};
 		},
 	};

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { createHmac } from 'node:crypto';
 
 import { type CredentialSource, runWithAuthContext } from '@getstrata/core/auth/authContext';
 import {
@@ -11,6 +12,8 @@ import {
 	passwordConfirmOptionsFromEnvironment,
 	passwordConfirmTtlSeconds,
 } from '@getstrata/core/auth/passwordConfirmCookie';
+
+import { purposeKey } from '../../src/core/security/purposeKey';
 
 describe('passwordConfirmCookie', () => {
 	test('mixed requests bind a confirmation only to the credential the guard selected', () => {
@@ -28,7 +31,7 @@ describe('passwordConfirmCookie', () => {
 			});
 
 		const selected = <Result>(source: CredentialSource, work: () => Result) =>
-			runWithAuthContext({ id: 42, authVersion: 3 }, source, work);
+			runWithAuthContext({ isActive: true, id: 42, authVersion: 3 }, source, work);
 
 		const browser = '__Host-session=first-browser-session';
 
@@ -158,154 +161,107 @@ describe('passwordConfirmCookie', () => {
 		}
 	});
 
-	test('creates and reads a signed confirmation cookie', () => {
-		const cookiePair =
-			createPasswordConfirmCookie(
-				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			).split(';')[0] ?? '';
+	test('creates and reads a signed confirmation cookie bound to the account epoch', () => {
+		const options = passwordConfirmOptionsFromEnvironment(process.env);
+
+		const cookiePair = createPasswordConfirmCookie(42, 3, options).split(';')[0] ?? '';
+
+		expect(cookiePair).toMatch(/^strata_password_confirmed=v2\.42\.\d+\.3\.[0-9a-f]{64}$/);
 
 		const request = new Request('http://example.test/account/export', {
 			headers: { cookie: cookiePair },
 		});
 
-		expect(
-			hasFreshPasswordConfirmation(
-				request,
-				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(true);
-		expect(
-			hasFreshPasswordConfirmation(
-				request,
-				7,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
+		expect(hasFreshPasswordConfirmation(request, 42, 3, options)).toBe(true);
+		expect(hasFreshPasswordConfirmation(request, 7, 3, options)).toBe(false);
+		// A stale epoch: the account was revoked or reactivated since the confirmation.
+		expect(hasFreshPasswordConfirmation(request, 42, 4, options)).toBe(false);
+		// A principal without an epoch, as JavaScript supplies it, has no confirmation.
+		expect(hasFreshPasswordConfirmation(request, 42, undefined as unknown as number, options)).toBe(
+			false,
+		);
 	});
 
-	test('rejects missing, malformed, expired, and tampered cookies', () => {
+	test('the writer refuses an account without a valid epoch', () => {
+		const options = passwordConfirmOptionsFromEnvironment(process.env);
+
+		for (const authVersion of [undefined, null, '3', -1, 0.5, Number.NaN, 2 ** 53]) {
+			expect(() =>
+				createPasswordConfirmCookie(42, authVersion as unknown as number, options),
+			).toThrow('Invalid authentication version.');
+		}
+	});
+
+	test('rejects every proof that is not a fresh, signed confirmation of this account epoch', () => {
+		const options = passwordConfirmOptionsFromEnvironment(process.env);
+
+		const signed = (payload: string) =>
+			`${payload}.${createHmac('sha256', purposeKey(options.secret, 'password-confirm'))
+				.update(`password-confirm:${payload}`)
+				.digest('hex')}`;
+
+		const fresh = (value: string | null, userId = 42) =>
+			hasFreshPasswordConfirmation(
+				new Request('http://example.test/account/export', {
+					headers: value === null ? {} : { cookie: value },
+				}),
+				userId,
+				3,
+				options,
+			);
+
+		const cookie = (value: string) => `strata_password_confirmed=${encodeURIComponent(value)}`;
+
+		const now = Date.now();
+
+		const valid = signed(`v2.42.${now}.3`);
+
+		expect(fresh(cookie(valid))).toBe(true);
+
+		const expiredAt = now - DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS * 1000 - 1_000;
+
+		const [, , , , signature = ''] = valid.split('.');
+
+		for (const [name, value] of [
+			['no cookie', null],
+			['a session cookie', `strata_session=${valid}`],
+			['an empty proof', cookie('')],
+			// The unversioned format, even correctly signed for this purpose, is not a confirmation.
+			['the unversioned userId.timestamp format', cookie(signed(`42.${now}`))],
+			['another format tag', cookie(signed(`v1.42.${now}.3`))],
+			['a proof without a signature', cookie(`v2.42.${now}.3`)],
+			['an empty signature', cookie(`v2.42.${now}.3.`)],
+			['an extra field', cookie(`${valid}.extra`)],
+			['a non-numeric user', cookie(signed(`v2.abc.${now}.3`))],
+			['a non-canonical user', cookie(signed(`v2.042.${now}.3`))],
+			['a non-canonical timestamp', cookie(signed(`v2.42.0${now}.3`))],
+			['a non-numeric timestamp', cookie(signed('v2.42.abc.3'))],
+			['a non-canonical epoch', cookie(signed(`v2.42.${now}.03`))],
+			['a negative epoch', cookie(signed(`v2.42.${now}.-3`))],
+			['an unsafe user', cookie(signed(`v2.9007199254740993.${now}.3`))],
+			['an unsafe epoch', cookie(signed(`v2.42.${now}.9007199254740993`))],
+			['another user', cookie(signed(`v2.7.${now}.3`))],
+			['a stale epoch', cookie(signed(`v2.42.${now}.2`))],
+			['an expired proof', cookie(signed(`v2.42.${expiredAt}.3`))],
+			['a short signature', cookie(`v2.42.${now}.3.ab`)],
+			[
+				'a tampered signature',
+				cookie(`v2.42.${now}.3.${signature.slice(0, -1)}${signature.endsWith('a') ? 'b' : 'a'}`),
+			],
+			['a signature for another payload', cookie(`v2.42.${now + 1}.3.${signature}`)],
+		] as const) {
+			expect({ name, fresh: fresh(value) }).toEqual({ name, fresh: false });
+		}
+
+		// The user id zero never names an account, even when it is the principal's.
+		expect(fresh(cookie(signed(`v2.0.${now}.3`)), 0)).toBe(false);
+		// A principal without an epoch is never confirmed.
 		expect(
 			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export'),
+				new Request('http://example.test/account/export', { headers: { cookie: cookie(valid) } }),
 				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: { cookie: 'strata_session=1.2.deadbeef' },
-				}),
-				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: { cookie: 'strata_password_confirmed=1.2' },
-				}),
-				1,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: { cookie: 'strata_password_confirmed=0.123.deadbeef' },
-				}),
-				1,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: { cookie: 'strata_password_confirmed=1.abc.deadbeef' },
-				}),
-				1,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		const expiredConfirmedAt = Date.now() - DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS * 1000 - 1_000;
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: {
-						cookie: `strata_password_confirmed=${encodeURIComponent(`${42}.${expiredConfirmedAt}.deadbeef`)}`,
-					},
-				}),
-				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		const freshConfirmedAt = Date.now();
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: { cookie: `strata_password_confirmed=1.${freshConfirmedAt}.` },
-				}),
-				1,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		const validCookie =
-			createPasswordConfirmCookie(42, undefined, passwordConfirmOptionsFromEnvironment(process.env))
-				.split(';')[0]
-				?.split('=')[1] ?? '';
-
-		const decoded = decodeURIComponent(validCookie);
-
-		const [userIdRaw, confirmedAtRaw, signature] = decoded.split('.');
-
-		const shortSignature = 'ab';
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: {
-						cookie: `strata_password_confirmed=${encodeURIComponent(`${userIdRaw}.${confirmedAtRaw}.${shortSignature}`)}`,
-					},
-				}),
-				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
-			),
-		).toBe(false);
-
-		const badSignature = `${signature?.slice(0, -1)}${signature?.slice(-1) === 'a' ? 'b' : 'a'}`;
-
-		expect(
-			hasFreshPasswordConfirmation(
-				new Request('http://example.test/account/export', {
-					headers: {
-						cookie: `strata_password_confirmed=${encodeURIComponent(`${userIdRaw}.${confirmedAtRaw}.${badSignature}`)}`,
-					},
-				}),
-				42,
-				undefined,
-				passwordConfirmOptionsFromEnvironment(process.env),
+				undefined as unknown as number,
+				options,
 			),
 		).toBe(false);
 	});
@@ -315,7 +271,7 @@ describe('passwordConfirmCookie', () => {
 		process.env.SESSION_SECRET = 'explicit-production-test-session-secret';
 
 		expect(
-			createPasswordConfirmCookie(1, undefined, passwordConfirmOptionsFromEnvironment(process.env)),
+			createPasswordConfirmCookie(1, 0, passwordConfirmOptionsFromEnvironment(process.env)),
 		).toContain('; Secure');
 		expect(
 			clearPasswordConfirmCookie(passwordConfirmOptionsFromEnvironment(process.env)),
@@ -328,7 +284,7 @@ describe('passwordConfirmCookie', () => {
 
 		const cookie = createPasswordConfirmCookie(
 			7,
-			undefined,
+			0,
 			passwordConfirmOptionsFromEnvironment(process.env),
 		);
 
@@ -336,7 +292,7 @@ describe('passwordConfirmCookie', () => {
 			hasFreshPasswordConfirmation(
 				new Request('http://example.test/', { headers: { cookie } }),
 				7,
-				undefined,
+				0,
 				passwordConfirmOptionsFromEnvironment(process.env),
 			),
 		).toBe(true);
@@ -344,7 +300,7 @@ describe('passwordConfirmCookie', () => {
 		delete process.env.OAUTH_STATE_SECRET;
 		const fallbackCookie = createPasswordConfirmCookie(
 			8,
-			undefined,
+			0,
 			passwordConfirmOptionsFromEnvironment(process.env),
 		);
 
@@ -352,7 +308,7 @@ describe('passwordConfirmCookie', () => {
 			hasFreshPasswordConfirmation(
 				new Request('http://example.test/', { headers: { cookie: fallbackCookie } }),
 				8,
-				undefined,
+				0,
 				passwordConfirmOptionsFromEnvironment(process.env),
 			),
 		).toBe(true);
@@ -364,7 +320,7 @@ describe('passwordConfirmCookie', () => {
 		expect(PASSWORD_CONFIRM_COOKIE).toBe('strata_password_confirmed');
 		expect(passwordConfirmCookieName(process.env)).toBe('strata_password_confirmed');
 		expect(
-			createPasswordConfirmCookie(1, undefined, passwordConfirmOptionsFromEnvironment(process.env)),
+			createPasswordConfirmCookie(1, 0, passwordConfirmOptionsFromEnvironment(process.env)),
 		).toContain('strata_password_confirmed=');
 		expect(
 			clearPasswordConfirmCookie(passwordConfirmOptionsFromEnvironment(process.env)),
@@ -380,7 +336,7 @@ describe('passwordConfirmCookie', () => {
 
 		const cookie = createPasswordConfirmCookie(
 			11,
-			undefined,
+			0,
 			passwordConfirmOptionsFromEnvironment(process.env),
 		);
 
@@ -394,7 +350,7 @@ describe('passwordConfirmCookie', () => {
 					headers: { cookie: cookie.split(';')[0] ?? '' },
 				}),
 				11,
-				undefined,
+				0,
 				passwordConfirmOptionsFromEnvironment(process.env),
 			),
 		).toBe(true);

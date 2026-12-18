@@ -23,6 +23,8 @@ import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { isUniqueConstraintError, PersistenceError } from '@getstrata/core/database/errors';
+import { ConflictError } from '@getstrata/core/errors/http';
 import { runWithLogger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
@@ -195,6 +197,57 @@ test('registration only neutralizes verified uniqueness races after transaction 
 	expect(order).toEqual(['rollback', 'readback']);
 });
 
+/** Registration as the account workflows compose it: the neutral classifier and a readback. */
+async function registerWithFailure(failure: unknown, accountExists: boolean) {
+	let readbacks = 0;
+
+	const outcome = await registerAccount({}, 'account@example.test', {
+		write: async (ports, _identifier, work) => work(ports),
+		transaction: async (ports, work) => work(ports),
+		create: async () => {
+			throw failure;
+		},
+		isUniqueViolation: isUniqueConstraintError,
+		accountExists: async (_ports, email) => {
+			expect(email).toBe('account@example.test');
+			readbacks++;
+
+			return accountExists;
+		},
+	}).then(
+		(value) => ({ ok: true as const, value }),
+		(error: unknown) => ({ ok: false as const, error }),
+	);
+
+	return { outcome, readbacks };
+}
+
+for (const accountExists of [true, false]) {
+	test(`signup neutralizes a unique failure only with account readback: ${accountExists}`, async () => {
+		const failure = new PersistenceError('DATABASE_UNIQUE_CONSTRAINT');
+
+		const { outcome, readbacks } = await registerWithFailure(failure, accountExists);
+
+		expect(readbacks).toBe(1);
+		expect(outcome).toEqual(
+			accountExists ? { ok: true, value: undefined } : { ok: false, error: failure },
+		);
+	});
+}
+
+for (const [name, failure] of [
+	['nonunique persistence', new PersistenceError('DATABASE_NOT_NULL_CONSTRAINT')],
+	['domain conflict', new ConflictError('Account conflict')],
+	['unrelated opaque', Symbol('unrelated')],
+] as const) {
+	test(`signup propagates ${name} failure without account readback`, async () => {
+		const { outcome, readbacks } = await registerWithFailure(failure, true);
+
+		expect(readbacks).toBe(0);
+		expect(outcome).toEqual({ ok: false, error: failure });
+	});
+}
+
 test('signed token action keeps consume and mutation in the same transaction scope', async () => {
 	const parent = { scope: 'parent' },
 		child = { scope: 'transaction' };
@@ -267,6 +320,7 @@ test('password account checks deny bad credentials and inactive accounts before 
 	const user = {
 		password,
 		is_active: true,
+		auth_version: 0,
 		mfa_enabled: false,
 		mfa_secret: null,
 		mfa_recovery_codes: null,
@@ -493,6 +547,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 		email: 'member@example.com',
 		password,
 		is_active: true,
+		auth_version: 0,
 		mfa_enabled: false,
 		mfa_secret: null,
 		mfa_recovery_codes: null,
@@ -541,7 +596,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 	const missing = await withLoginAccount(
 		{},
 		user.email,
-		() => ({ findByEmail: async () => null }),
+		() => ({ findByEmail: async (): Promise<typeof user | null> => null }),
 		// A decoy row under the missing-account lock id still yields invalid credentials.
 		async (_ports, id, work) => work({ ...user, id }, {}),
 		(record, _ports, verification) =>
@@ -621,7 +676,8 @@ test('mail admission precedes reset lookup and binds verification to current acc
 	current = { ...account, is_active: false };
 	await expect(send(actor)).rejects.toThrow('Account changed');
 	current = account;
-	await expect(send({ id: 7 })).rejects.toThrow('Account changed');
+	// A principal without an epoch, as JavaScript or a resolver that projects none supplies it.
+	await expect(send({ id: 7 } as Parameters<typeof send>[0])).rejects.toThrow('Account changed');
 	await expect(send({ ...actor, authVersion: 2 })).rejects.toThrow('Account changed');
 	current = { ...account, email_verified_at: '2026-01-01' };
 	expect(await send(actor)).toBeUndefined();

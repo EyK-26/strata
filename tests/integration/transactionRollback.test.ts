@@ -17,7 +17,7 @@ import type {
 	SqlStatement,
 	Terminal,
 } from '../../src/core/database/driverPorts';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { defaultTestTenant } from '../unit/testHelpers';
 
@@ -99,9 +99,8 @@ async function fixture(
 	};
 
 	const pool: RawPool = {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: {
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: options.savepoints !== false,
 			rowLocks: true,

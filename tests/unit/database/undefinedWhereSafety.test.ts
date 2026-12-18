@@ -5,7 +5,7 @@ import {
 	buildSelectQuery,
 	buildWhereClause,
 } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import { WhereBuilder } from '@getstrata/core/database/whereBuilder';
 
@@ -17,7 +17,7 @@ const table = defineTable<Row, 'id'>({
 	columns: ['id', 'name'],
 });
 
-const dialect = dialectFor('pgsql');
+const dialect = postgresDialect;
 
 for (const value of [
 	{},

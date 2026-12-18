@@ -1,3 +1,4 @@
+import { isValidAuthVersion } from '@getstrata/core/auth/accountState';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { verifyAccountPassword } from '@getstrata/core/auth/password';
 import { hashApiToken, readApiToken } from '@getstrata/core/auth/tokenHash';
@@ -21,35 +22,56 @@ interface AccountColumns {
 	name: string;
 	email: string;
 	email_lookup?: string | null;
-	is_admin: boolean | number;
-	is_active: boolean | number;
+	is_admin: boolean;
+	is_active: boolean;
 	auth_version: number;
 	password: string;
 	email_verified_at: Stamp;
 	session_valid_after: Stamp;
-	mfa_enabled?: boolean | number;
+	mfa_enabled?: boolean;
 	mfa_secret?: string | null;
 	mfa_recovery_codes?: string | null;
+	mfa_last_totp_step?: string | null;
+	tenant_id?: number;
 }
 
 interface TokenColumns {
 	id: number;
 	user_id: number;
+	tenant_id?: number;
+	name?: string;
 	token_hash: string;
 	last_used_at: Stamp;
 	expires_at: Stamp;
 	abilities: string;
 }
 
+interface OneTimeTokenColumns {
+	id: number;
+	purpose: string;
+	user_id: number;
+	token_hash: string;
+	expires_at: Stamp;
+	consumed_at: Stamp;
+}
+
 export interface AccountModels {
 	readonly model: AccountModel<AccountColumns>;
 	readonly tokenModel?: AccountModel<TokenColumns>;
+	/** Signed-link proofs for email verification and password reset (`auth_one_time_tokens`). */
+	readonly oneTimeTokenModel: AccountModel<OneTimeTokenColumns>;
 	readonly rls: boolean;
 	/**
 	 * The users table has an `email_lookup` column: account lookups, uniqueness and the RLS
 	 * identifier use it, and field encryption can store `email` as ciphertext.
 	 */
 	readonly emailLookup?: boolean;
+	/** The users table has the MFA columns (`mfa_secret`, `mfa_enabled`, ...). */
+	readonly mfa?: boolean;
+	/** The users table has a `tenant_id` column that new accounts take from the request. */
+	readonly tenantColumn?: boolean;
+	/** The passkey tables exist; a password reset or account claim removes the passkeys. */
+	readonly passkeys?: boolean;
 }
 
 /** The stored form of an email: ciphertext and its lookup, or the normalized plaintext alone. */
@@ -102,32 +124,30 @@ function asNullableString(value: unknown): string | null {
 
 export type AccountRecord = AuthUserRecord & { is_active: boolean; auth_version: number };
 
-function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord {
-	const active = user.get('is_active');
+/** The epoch of a row whose stored epoch is missing or invalid: it never matches a credential. */
+const INVALID_AUTH_VERSION = -1;
 
+/**
+ * A row whose stored state is missing or of another type reads as an inactive account, so
+ * every path denies it exactly as it denies a deactivated one: sign-in reports
+ * `account_inactive`, guards authenticate no one and nothing is issued. Its epoch is kept when
+ * valid and otherwise is -1, which no credential carries.
+ */
+function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord {
 	const version = user.get('auth_version');
 
-	if (
-		(active !== true && active !== false && active !== 0 && active !== 1) ||
-		typeof version !== 'number' ||
-		!Number.isSafeInteger(version) ||
-		version < 0
-	) {
-		throw new Error(
-			'Account state missing or invalid. Apply the account-state migration before deploying auth readers.',
-		);
-	}
+	const epoch = isValidAuthVersion(version) ? version : INVALID_AUTH_VERSION;
 
 	return {
-		is_active: active === true || active === 1,
-		auth_version: version,
+		is_active: user.get('is_active') === true && epoch !== INVALID_AUTH_VERSION,
+		auth_version: epoch,
 		id: Number(user.get('id')),
 		name: String(user.get('name') ?? ''),
 		email: emails.revealEmail(String(user.get('email') ?? '')),
 		role: accountRole(user.get('is_admin'), user.get('mfa_enabled'), user.get('email_verified_at')),
 		email_verified_at: asTimestamp(user.get('email_verified_at')),
 		password: String(user.get('password') ?? ''),
-		mfa_enabled: user.get('mfa_enabled') === true || user.get('mfa_enabled') === 1,
+		mfa_enabled: user.get('mfa_enabled') === true,
 		mfa_secret: asNullableString(user.get('mfa_secret')),
 		mfa_recovery_codes: asNullableString(user.get('mfa_recovery_codes')),
 		session_valid_after: asTimestamp(user.get('session_valid_after')),
@@ -142,9 +162,21 @@ export interface AccountPersistence {
 export function defineAccountDirectory({
 	model: User,
 	tokenModel: ApiToken,
+	oneTimeTokenModel: OneTimeToken,
 	rls,
 	emailLookup = false,
+	mfa = false,
+	tenantColumn = false,
+	passkeys = false,
 }: AccountModels) {
+	// Account workflows store reset, verification and other one-time proofs through this model;
+	// a directory without it would fail on the first account action instead of at boot.
+	const oneTimeTokenModel: unknown = OneTimeToken;
+
+	if (typeof oneTimeTokenModel !== 'function') {
+		throw new TypeError('defineAccountDirectory requires oneTimeTokenModel.');
+	}
+
 	function withAuthIdentifier<T>(
 		ports: AccountPersistence,
 		identifier: string | number,
@@ -186,7 +218,7 @@ export function defineAccountDirectory({
 
 	function createAccountDirectory(
 		ports: AccountPersistence,
-		tokenPepper: string | undefined,
+		tokenPepper: string,
 		emails: AccountEmailCodec,
 	) {
 		async function findUserById(id: number) {
@@ -215,7 +247,7 @@ export function defineAccountDirectory({
 					return null;
 				}
 
-				const hashed = hashApiToken(token, tokenPepper ?? '');
+				const hashed = hashApiToken(token, tokenPepper);
 
 				const tokenRow = await withAuthIdentifier(ports, hashed, async (database) => {
 					return await database.model(ApiToken).where({ token_hash: hashed }).first();
@@ -334,13 +366,6 @@ export function defineAccountDirectory({
 		}
 
 		return Object.freeze({
-			createAccountDirectory: (ports: AccountPersistence, tokenPepper?: string) =>
-				createAccountDirectory(ports, tokenPepper, emails),
-			runWithLockedAuthUser: <T>(
-				ports: AccountPersistence,
-				id: number,
-				operation: (record: AccountRecord | null, child: AccountPersistence) => Promise<T>,
-			) => runWithLockedAuthUser(ports, id, operation, emails),
 			/** Values for the email columns of a users insert or update. */
 			emailColumns: (email: string) => emailColumns(email, emails),
 			/** A `where` predicate that finds an account by email. */
@@ -352,13 +377,45 @@ export function defineAccountDirectory({
 		});
 	}
 
+	/**
+	 * The account store of the account services: the email codec and the token pepper bound once,
+	 * so there is one directory and no reader can hash a credential with a missing pepper.
+	 */
+	function bindAccounts(emails: AccountEmailCodec, tokenPepper: string) {
+		if (typeof tokenPepper !== 'string' || !tokenPepper.trim()) {
+			throw new TypeError('Account services require the token pepper (TOKEN_HASH_PEPPER).');
+		}
+
+		const columns = bindEmails(emails);
+
+		return Object.freeze({
+			...columns,
+			/** The account directory of these ports: lookups, token resolution and credentials. */
+			directory: (ports: AccountPersistence) => createAccountDirectory(ports, tokenPepper, emails),
+			withAuthIdentifier,
+			runWithLockedAuthUser: <T>(
+				ports: AccountPersistence,
+				id: number,
+				operation: (record: AccountRecord | null, child: AccountPersistence) => Promise<T>,
+			) => runWithLockedAuthUser(ports, id, operation, emails),
+		});
+	}
+
 	// Account reads and writes exist only bound to an email codec, so no reader can mistake
 	// stored ciphertext for an address.
 	return Object.freeze({
 		withAuthIdentifier,
 		bindEmails,
+		bindAccounts,
 		rls,
 		emailLookup,
 		hasTokens: !!ApiToken,
+		schema: Object.freeze({ mfa, tenantColumn, passkeys }),
+		models: Object.freeze({ user: User, apiToken: ApiToken, oneTimeToken: OneTimeToken }),
 	});
 }
+
+export type AccountDirectoryDefinition = ReturnType<typeof defineAccountDirectory>;
+
+/** The account store the account services bind: one directory, its locks and its email columns. */
+export type AccountStore = ReturnType<AccountDirectoryDefinition['bindAccounts']>;

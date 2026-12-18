@@ -6,6 +6,7 @@ import {
 	getRouteInventory,
 	type RegisteredRoute,
 } from '@getstrata/bootstrap/routePlan';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import {
 	generateOpenApiSpec,
 	type OpenApiConfig,
@@ -18,7 +19,7 @@ import { withCommandCleanup } from './commandCleanup.ts';
 
 type AppCleanup = () => void | Promise<void>;
 
-type AppBootstrap = () => Promise<{ routes: Record<string, unknown> }>;
+type AppBootstrap = () => Promise<{ routes: AppRouteDeclarations }>;
 
 async function registerAppOpenApiRoutes(
 	bootstrap: AppBootstrap,

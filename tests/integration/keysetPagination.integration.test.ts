@@ -52,7 +52,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 			native = await createNativePersistenceApplication(
 				{
 					default: 'test',
-					connections: { test: { driver: 'pgsql', url: defined(runtimeUrl), max: 5 } },
+					connections: { test: { url: defined(runtimeUrl), max: 5 } },
 					repositories: [repositoryDefinition],
 				},
 				(statement) => captured.push(statement),

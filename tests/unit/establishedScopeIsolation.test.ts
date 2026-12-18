@@ -14,7 +14,7 @@ test('established authentication outcomes retain the installed request and never
 
 	const other = new Request('http://scope.test/');
 
-	const user = { id: 19, role: 'viewer' };
+	const user = { id: 19, role: 'viewer', isActive: true, authVersion: 0 };
 
 	await expect(establishedAuthReader.authenticate(request)).rejects.toThrow('scope mismatch');
 	await runWithEstablishedAuth(request, { user, credentialSource: 'bearer' }, async () => {

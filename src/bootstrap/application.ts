@@ -6,7 +6,11 @@ import {
 	passwordResetMaxPending,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
-import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
+import type {
+	AppRouteDeclarations,
+	AppRouteMap,
+	ServiceProvider,
+} from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
 import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import {
@@ -45,8 +49,10 @@ import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware
 import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
+import { createDeferredServices } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_LOGGER_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
@@ -66,19 +72,25 @@ import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import {
-	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
+	type OutboxWorkerTransport,
 	type SqlOutbox,
 } from '@getstrata/core/events/outbox';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithLogger } from '@getstrata/core/logging/logger';
-import type { Queue, QueueController, QueueDispatcher } from '@getstrata/core/queue';
+import type { MailSender } from '@getstrata/core/mail/mailer';
+import type {
+	ApplicationQueue,
+	FailedJobReplayer,
+	QueueCapabilities,
+	QueueDispatcher,
+} from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
+import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
@@ -100,8 +112,14 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import {
+	type ApplicationDriverFactories,
+	createApplicationDriverProvider,
+	resolveApplicationDrivers,
+} from './application/drivers';
 import { createHttpAssembly } from './application/http';
 import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
+import { bootProfile } from './application/profiles';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
@@ -119,6 +137,12 @@ import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
+import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
+import {
+	composeModuleAbilities,
+	composeModuleModels,
+	withModuleAbilities,
+} from './moduleComposition';
 import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
@@ -140,7 +164,8 @@ export interface BootstrapOptions {
 		import('@getstrata/core/database/bindings').DatabaseDefinition,
 		'repositories' | 'models' | 'repositoryEffects'
 	>;
-	mode?: 'http' | 'command' | 'worker' | 'outbox-worker';
+	/** Which transports the boot starts and which fields it returns; defaults to command. */
+	mode?: BootMode;
 	server?: { port?: number; native?: NativeServerOptions; requestDeadlineMs?: number | false };
 	onConstructed?: (application: Application) => undefined;
 	/** Optional structured sink for this application's authentication events. */
@@ -151,33 +176,81 @@ export interface BootstrapOptions {
 	};
 }
 
-export interface BootstrappedApp {
+export type BootMode = 'http' | 'command' | 'worker' | 'outbox-worker';
+
+/** What every boot returns, whatever its mode. */
+export interface BootstrappedAppFields {
 	application: Application;
 	auditExport: AuditExporter;
 	invoke: PersistenceInvocation;
-	/** Separately validated operations authority, available only in command boots. */
-	readonly operations?: PersistenceInvocation;
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
-	/** Failed delivery inspection and replay are available only in command boots. */
-	readonly outboxOperations?: OutboxCommandOperations;
 	context: InitializedAppContext;
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
 	queue: QueueDispatcher;
 	/**
-	 * Job IDs, deadlines and cancellation on the application's own queue keys, the ones
-	 * `queue:work` consumes. Needs QUEUE_DRIVER=redis; with the sync driver both reject.
+	 * What the configured queue can do; an absent capability is `undefined`. `dispatcher` is
+	 * `queue`. `controller` (job IDs, deadlines and cancellation) works on the application's own
+	 * queue keys, the ones `queue:work` consumes, and exists only with QUEUE_DRIVER=redis.
+	 * `failedJobs` replays recorded failures through `queue`: a replacement bound to
+	 * CORE_QUEUE_TOKEN has it only if it also binds CORE_FAILED_JOB_REPLAYER_TOKEN.
 	 */
-	queueControl: QueueController;
-	/** Bound replay operation for the configured queue in command boots. */
-	readonly queueReplay?: NonNullable<Queue['replay']>;
-	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
+	readonly queueCapabilities: QueueCapabilities;
 	queueServices: import('@getstrata/core/queue/createAppQueue').QueueServices;
 	registry: JobRegistry;
-	server?: Server<unknown>;
-	worker?: ReturnType<typeof createQueueWorkerTransport>;
-	outboxWorker?: ReturnType<typeof createOutboxWorkerTransport>;
 }
+
+/** The fields only one mode carries; on every other mode they are absent. */
+type ModeOnlyField = 'server' | 'worker' | 'outboxWorker' | 'outboxOperations' | 'operations';
+
+type AbsentExcept<K extends ModeOnlyField> = {
+	readonly [P in Exclude<ModeOnlyField, K>]?: undefined;
+};
+
+/** `mode: 'http'` (`createAppServer`): the server is listening once the boot resolves. */
+export interface HttpBootstrappedApp extends BootstrappedAppFields, AbsentExcept<'server'> {
+	readonly mode: 'http';
+	readonly server: Server<unknown>;
+}
+
+/** `mode: 'command'`, the default: operator surfaces, and no transport of its own. */
+export interface CommandBootstrappedApp
+	extends BootstrappedAppFields, AbsentExcept<'outboxOperations' | 'operations'> {
+	readonly mode: 'command';
+	/** Failed delivery inspection and replay. */
+	readonly outboxOperations: OutboxCommandOperations;
+	/** The separately validated operations authority; present only with one (RLS). */
+	readonly operations?: PersistenceInvocation;
+}
+
+/** `mode: 'worker'` (`queue:work`): the Redis worker transport is acquired, not yet polling. */
+export interface WorkerBootstrappedApp extends BootstrappedAppFields, AbsentExcept<'worker'> {
+	readonly mode: 'worker';
+	readonly worker: QueueWorkerTransport;
+}
+
+/** `mode: 'outbox-worker'` (`outbox:work`): the outbox transport is acquired, not yet polling. */
+export interface OutboxWorkerBootstrappedApp
+	extends BootstrappedAppFields, AbsentExcept<'outboxWorker'> {
+	readonly mode: 'outbox-worker';
+	readonly outboxWorker: OutboxWorkerTransport;
+}
+
+/** A booted application; narrow it by `mode` to reach that mode's own fields. */
+export type BootstrappedApp =
+	| HttpBootstrappedApp
+	| CommandBootstrappedApp
+	| WorkerBootstrappedApp
+	| OutboxWorkerBootstrappedApp;
+
+/** Boot options that select `mode`. */
+export type BootOptionsFor<M extends BootMode> = BootstrapOptions & { readonly mode: M };
+
+/** Boot options of a command boot, the mode an omitted `mode` selects. */
+export type CommandBootOptions = BootstrapOptions & { readonly mode?: 'command' };
+
+/** The result of a boot in `mode`; a union when the mode is known only as a union. */
+export type BootstrappedAppFor<M extends BootMode> = Extract<BootstrappedApp, { readonly mode: M }>;
 
 /** Application-owned choices. Pools, transports and lifecycle assembly stay in the package. */
 export interface ApplicationAuthServices {
@@ -199,6 +272,18 @@ export type ApplicationAuthOptions = Omit<
 	readonly signatureSecret?: string;
 	readonly resolveTenant?: MetadataPorts['tenant'];
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** The application's mail sender, also bound to `CORE_MAIL_TOKEN`. */
+	readonly mail: MailSender;
+	/**
+	 * The workspace grants the application's modules declare. `createAccountServices` adds them
+	 * to the configuration's workspace grants; a custom factory must do the same or refuse them.
+	 */
+	readonly moduleWorkspaceGrants?: ModuleWorkspaceGrants;
+	/**
+	 * The modules' platform `admin` grants, by module. `createAccountServices` refuses them when
+	 * the application uses workspace grants, where no request carries the platform role's grants.
+	 */
+	readonly moduleAdminGrants?: ModuleAdminGrants;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -213,7 +298,9 @@ export type OutboxCommandOperations = Readonly<
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
-export interface AppDefinition<A extends ApplicationAuthServices> {
+export interface AppDefinition<
+	A extends ApplicationAuthServices,
+> extends ApplicationDriverFactories {
 	readonly root: string;
 	/** Opt into signed principal jobs. Only explicitly named system jobs may omit the signature. */
 	readonly queueIdentity?: ApplicationQueueIdentity;
@@ -221,7 +308,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		env: Readonly<Record<string, string | undefined>>,
 	) => DatabaseConnectionOptions;
 	readonly auth: {
-		readonly create: (options: ApplicationAuthOptions) => A;
+		/** The token alone determines the services type; `create` must return a value of that type. */
+		readonly create: (options: ApplicationAuthOptions) => NoInfer<A>;
 		readonly token: ServiceToken<A>;
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 	};
@@ -248,7 +336,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		dependencies: import('./contracts').AppDependencies,
 		modules: readonly AppModule[],
 		options: { frontend: FrontendMode },
-	) => AppRouteMap;
+	) => AppRouteDeclarations;
 	readonly outbox: {
 		readonly listeners: readonly DurableListener[];
 		readonly token?: ServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>;
@@ -374,7 +462,10 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	const config = loadApplicationConfig(env);
 
+	const drivers = resolveApplicationDrivers(env, definition);
+
 	return {
+		drivers,
 		production,
 		env,
 		frontendMode,
@@ -392,13 +483,17 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 function createBootAuth<A extends ApplicationAuthServices>(
 	definition: AppDefinition<A>,
 	{
+		modules,
 		env,
 		production,
 		authEvents,
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
+		mail,
 	}: {
+		modules: readonly AppModule[];
+		mail: MailSender;
 		env: NonNullable<BootstrapOptions['environment']>;
 		production: boolean;
 		authEvents: AuthEvents;
@@ -409,10 +504,16 @@ function createBootAuth<A extends ApplicationAuthServices>(
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
 
+	const roleAbilities = definition.auth.roleAbilities ?? resolveAbilitiesForRole;
+
+	// Module grants join the application's; an ability granted twice is refused here, and the
+	// account services refuse a workspace grant the application's workspace grants also hold.
+	const grants = composeModuleAbilities(modules, roleAbilities, definition.tenancy);
+
 	const abilities = Object.freeze({
-		admin: ADMIN_ABILITIES,
-		member: MEMBER_ABILITIES,
-		resolveForRole: definition.auth.roleAbilities ?? resolveAbilitiesForRole,
+		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),
+		member: Object.freeze([...MEMBER_ABILITIES, ...grants.member]),
+		resolveForRole: withModuleAbilities(roleAbilities, grants),
 	});
 
 	return definition.auth.create({
@@ -421,6 +522,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
+		mail,
 		production,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
@@ -434,6 +536,8 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		readSession: () => null,
 		abilities,
 		roleAbilities: abilities.resolveForRole,
+		moduleWorkspaceGrants: grants.workspace,
+		moduleAdminGrants: grants.adminByModule,
 	});
 }
 
@@ -502,12 +606,22 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const databaseOptions = definition.database;
 
+	/** Boots the application in `options.mode` (command when omitted) and returns that mode's result. */
+	function bootstrapApp(options: BootOptionsFor<'http'>): Promise<HttpBootstrappedApp>;
+	function bootstrapApp(options: BootOptionsFor<'worker'>): Promise<WorkerBootstrappedApp>;
 	function bootstrapApp(
-		options: BootstrapOptions & { mode: 'outbox-worker' },
-	): Promise<BootstrappedApp & { outboxWorker: ReturnType<typeof createOutboxWorkerTransport> }>;
+		options: BootOptionsFor<'outbox-worker'>,
+	): Promise<OutboxWorkerBootstrappedApp>;
+	function bootstrapApp(options?: CommandBootOptions): Promise<CommandBootstrappedApp>;
+	function bootstrapApp<M extends BootMode>(
+		options: BootOptionsFor<M>,
+	): Promise<BootstrappedAppFor<M>>;
 	function bootstrapApp(options?: BootstrapOptions): Promise<BootstrappedApp>;
 	async function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
+		const profile = bootProfile(options.mode ?? 'command');
+
 		const {
+			drivers,
 			production,
 			env,
 			frontendMode,
@@ -586,17 +700,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
 			: undefined;
 
-		const mode = options.mode ?? 'command';
-
-		let workerRedisUrl = '';
-
-		if (mode === 'worker') {
-			if (!env.REDIS_URL) {
-				throw new Error('queue:work requires REDIS_URL.');
-			}
-
-			workerRedisUrl = env.REDIS_URL;
-		}
+		const assembleMode = profile.prepare(env);
 
 		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
 
@@ -622,7 +726,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							createOwnedReadOnlyObservation(
 								handle.application,
 								isolated?.connection ?? 'main',
-								privileged ?? dbOptions,
 								isolated ? { session: isolated.token } : undefined,
 							);
 
@@ -637,13 +740,24 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				: undefined,
 		});
 
+		// Modules load before auth: their abilities join the role abilities auth is created with,
+		// and their models are composed before any connection, provisioning or migration.
+		const modules = await ensureModulesLoaded({
+			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			manifest: definition.discovery.modules,
+		});
+
+		const models = composeModuleModels(modelDefinitions, modules);
+
 		const auth = createBootAuth(definition, {
+			modules,
 			env,
 			production,
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
 			resolveTenant: requestTenantResolver,
 			dispatchPasswordReset: passwordResets,
+			mail: drivers.mail,
 		});
 
 		const redisUrl = env.REDIS_URL?.trim();
@@ -664,11 +778,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await assertOperationsDatabase(privileged, undefined, dbOptions);
 		}
 
-		const modules = await ensureModulesLoaded({
-			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
-			manifest: definition.discovery.modules,
-		});
-
 		const listenerDeclarations = await discoverListeners({
 			directory: join(definition.root, 'src/listeners'),
 			manifest: definition.discovery.listeners,
@@ -682,16 +791,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							repositoryDefinitions,
 							modules,
 							{ cache: APPLICATION_CACHE, queue: APPLICATION_QUEUE },
-							modelDefinitions,
+							models,
 						),
 						...listenerDeclarations,
 					];
 
 		let auditExport!: AuditExporter;
 
-		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
-
-		let queueControl!: QueueController;
+		let frameworkQueue!: ApplicationQueue;
 
 		let readyQueueServices!: QueueServices;
 
@@ -709,37 +816,41 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};
 
+		// Listeners resolve from the application container, bound when providers register.
+		const listenerServices = createDeferredServices(
+			'Durable listener services are unavailable until the application registers its providers.',
+		);
+
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
 			operations: isolated && { connection: isolated.connection, invoke: operations },
 			connection: 'main',
 			tenancy: definition.tenancy,
 			listeners: durableListeners,
+			services: listenerServices.services,
 			resolveTenant: tenantResolver,
 		});
 
 		const { token: publisherToken } = definition.outbox;
 
-		const operationsToken = mode === 'command' ? definition.outbox.operationsToken : undefined;
+		const operationsToken = profile.operator ? definition.outbox.operationsToken : undefined;
 
 		let publisher!: BootstrappedApp['outbox'];
 
-		let outboxOperations: OutboxCommandOperations | undefined;
+		let coordinator!: SqlOutbox;
 
-		const worker =
-			mode === 'worker'
-				? createQueueWorkerTransport({
-						redisUrl: workerRedisUrl,
-						queueServices,
-						registry: () => readyRegistry,
-						runtime: queueRuntime,
-						retryPolicy,
-						logger,
-					})
-				: undefined;
-
-		const outboxWorker =
-			mode === 'outbox-worker' ? createOutboxWorkerTransport(outbox.token, { logger }) : undefined;
+		const modeAssembly = assembleMode({
+			logger,
+			http,
+			outboxToken: outbox.token,
+			queueWorker: {
+				queueServices,
+				registry: () => readyRegistry,
+				runtime: queueRuntime,
+				retryPolicy,
+				logger,
+			},
+		});
 
 		const handle = createApplicationContext([], {
 			logger,
@@ -806,27 +917,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				readyRegistry = scope.resolve(QUEUE_JOB_REGISTRY_TOKEN);
 				auditExport = scope.resolve(APPLICATION_AUDIT_EXPORT);
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
-				const dispatcher = scope.resolve(CORE_QUEUE_TOKEN);
+				frameworkQueue = scope.resolve(APPLICATION_QUEUE);
 
-				const frameworkQueue = scope.resolve(APPLICATION_QUEUE);
-
-				queueControl = queueController(frameworkQueue);
-
-				if (mode === 'command') {
-					commandQueue = { dispatcher, owner: frameworkQueue };
-				}
-
-				const coordinator = scope.resolve(outbox.token);
+				coordinator = scope.resolve(outbox.token);
 
 				const publish = coordinator.publish;
-
-				if (mode === 'command') {
-					outboxOperations = Object.freeze({
-						listFailed: coordinator.listFailed.bind(coordinator),
-						replay: coordinator.replay.bind(coordinator),
-						pruneCompleted: coordinator.pruneCompleted.bind(coordinator),
-					});
-				}
 
 				publisher = Object.freeze({
 					publish: (...args: Parameters<SqlOutbox['publish']>) =>
@@ -834,12 +929,18 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				});
 
 				return [
+					{
+						name: 'app.listener-services',
+						register({ container }) {
+							listenerServices.attach(container);
+						},
+					},
 					...createApplicationProviders({
 						definition,
 						env,
 						auth,
 						cache: scope.resolve(APPLICATION_CACHE),
-						dispatchQueue: dispatcher,
+						queue: frameworkQueue.capabilities,
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 						events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 						billing: scope.resolve(APPLICATION_BILLING),
@@ -850,6 +951,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						publicTenancy: tenantHosts,
 						serviceConfig,
 						logger,
+					}),
+					createApplicationDriverProvider({
+						mail: drivers.mail,
+						storage: scope.resolve(APPLICATION_STORAGE),
 					}),
 					{
 						name: 'application.http-metrics',
@@ -944,6 +1049,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								resolveTenant: tenantResolver,
 								config: serviceConfig,
 								logging,
+								storage: drivers.storage,
 							}),
 							...createHealthProbeBindings({
 								invoke: run,
@@ -977,7 +1083,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									failedJobRepository,
 									...(options.persistence?.repositories ?? []),
 								],
-								models: [...modelDefinitions, ...(options.persistence?.models ?? [])],
+								models: [...models, ...(options.persistence?.models ?? [])],
 								repositoryEffects: [
 									...catalog.flatMap((declaration) => declaration.repositoryEffects),
 									...(options.persistence?.repositoryEffects ?? []),
@@ -986,12 +1092,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						],
 					}),
 				],
-				transports: [
-					...(options.transports ?? []),
-					...(worker ? [worker.transport] : []),
-					...(outboxWorker ? [outboxWorker.transport] : []),
-					...(mode === 'http' ? [http.transport] : []),
-				],
+				transports: [...(options.transports ?? []), ...modeAssembly.transports],
 			},
 		});
 
@@ -999,38 +1100,31 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {
-			const queue: Queue = context.container.resolve(CORE_QUEUE_TOKEN);
+			const queue = context.container.resolve(CORE_QUEUE_TOKEN);
 
-			let queueReplay: BootstrappedApp['queueReplay'];
-
-			let queueRetryFailedJob: BootstrappedApp['queueRetryFailedJob'];
-
-			if (commandQueue) {
-				const replayOwner = queue === commandQueue.dispatcher ? commandQueue.owner : queue;
-
-				queueReplay = replayOwner.replay?.bind(replayOwner);
-				queueRetryFailedJob = replayOwner.retryFailedJob?.bind(replayOwner);
-			}
+			// The framework binds its replayer; a provider that replaces the queue may rebind it.
+			const queueCapabilities = effectiveQueueCapabilities(
+				frameworkQueue,
+				queue,
+				context.container.resolve(CORE_FAILED_JOB_REPLAYER_TOKEN),
+			);
 
 			return {
 				application: handle.application,
 				auditExport,
 				invoke: handle.invoke,
-				...(isolated && mode === 'command' ? { operations } : {}),
 				outbox: publisher,
-				...(outboxOperations ? { outboxOperations } : {}),
 				context,
 				routes: http.routes,
 				config,
 				queue,
-				queueControl,
-				...(queueReplay ? { queueReplay } : {}),
-				...(queueRetryFailedJob ? { queueRetryFailedJob } : {}),
+				queueCapabilities,
 				queueServices: readyQueueServices,
 				registry: readyRegistry,
-				...(http.server ? { server: http.server } : {}),
-				...(worker ? { worker } : {}),
-				...(outboxWorker ? { outboxWorker } : {}),
+				...modeAssembly.fields({
+					outbox: coordinator,
+					operations: isolated ? operations : undefined,
+				}),
 			};
 		} catch (error) {
 			await handle.application.stop({ reason: 'STARTUP_FAILED' });
@@ -1038,29 +1132,51 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		}
 	}
 
-	function createApp(options: BootstrapOptions = {}) {
+	/** `bootstrapApp` without schema changes unless the options ask for them. */
+	function createApp(options: BootOptionsFor<'http'>): Promise<HttpBootstrappedApp>;
+	function createApp(options: BootOptionsFor<'worker'>): Promise<WorkerBootstrappedApp>;
+	function createApp(
+		options: BootOptionsFor<'outbox-worker'>,
+	): Promise<OutboxWorkerBootstrappedApp>;
+	function createApp(options?: CommandBootOptions): Promise<CommandBootstrappedApp>;
+	function createApp<M extends BootMode>(
+		options: BootOptionsFor<M>,
+	): Promise<BootstrappedAppFor<M>>;
+	function createApp(options?: BootstrapOptions): Promise<BootstrappedApp>;
+	function createApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
 		return bootstrapApp({ migrate: false, ...options });
 	}
 
 	/** HTTP acquisition is declared before startup, never added to an already ready application. */
-	function createAppServer(options: Omit<BootstrapOptions, 'mode'> = {}) {
+	function createAppServer(
+		options: Omit<BootstrapOptions, 'mode'> = {},
+	): Promise<HttpBootstrappedApp> {
 		return bootstrapApp({ ...options, mode: 'http' });
 	}
 
 	return Object.freeze({ bootstrapApp, createApp, createAppServer });
 }
 
-/** The framework queue's controls, or a refusal that names the driver they need. */
-function queueController(queue: Queue): QueueController {
-	const enqueue = queue.enqueue?.bind(queue);
+/**
+ * The capabilities of the queue bound to CORE_QUEUE_TOKEN. Job control stays on the framework
+ * queue, whose keys `queue:work` consumes. Failed jobs replay through the bound queue only: a
+ * replacement that left the framework's replayer in place gets none rather than a replay that
+ * bypasses it.
+ */
+function effectiveQueueCapabilities(
+	framework: ApplicationQueue,
+	dispatcher: QueueDispatcher,
+	replayer: FailedJobReplayer,
+): QueueCapabilities {
+	const own = framework.capabilities;
 
-	const cancel = queue.cancel?.bind(queue);
+	const replaced = dispatcher !== own.dispatcher && dispatcher !== framework;
 
-	const unsupported = async (): Promise<never> => {
-		throw new Error('Job deadlines and cancellation need QUEUE_DRIVER=redis.');
-	};
-
-	return Object.freeze({ enqueue: enqueue ?? unsupported, cancel: cancel ?? unsupported });
+	return Object.freeze({
+		dispatcher,
+		controller: own.controller,
+		failedJobs: replaced && replayer === own.failedJobs ? undefined : replayer,
+	});
 }
 
 /** The executable entrypoint owns signal wiring; applications declare only their server. */
@@ -1092,16 +1208,18 @@ interface ServeApplicationOptions {
 export async function serveApplication(
 	start: () => Promise<BootstrappedApp>,
 	options: ServeApplicationOptions = {},
-): Promise<BootstrappedApp> {
-	let app: BootstrappedApp;
+): Promise<HttpBootstrappedApp> {
+	let app: HttpBootstrappedApp;
 
 	try {
-		app = await start();
+		const started = await start();
 
-		if (!app.server) {
-			await app.application.stop({ reason: 'HTTP_STARTUP_FAILED' });
+		if (!started.server) {
+			await started.application.stop({ reason: 'HTTP_STARTUP_FAILED' });
 			throw new Error('HTTP transport did not start.');
 		}
+
+		app = started;
 	} catch (error) {
 		if (options.exitOnFailure !== true) {
 			throw error;

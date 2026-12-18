@@ -13,14 +13,12 @@ import {
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
-import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
 	ShutdownPhase,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
@@ -28,10 +26,11 @@ import type { Serve, Server } from 'bun';
 
 import { dispatchOwnedRoute } from '#strata-http-route';
 
-import type { AppRouteMap } from '../contracts.ts';
+import type { AppRouteDeclarations } from '../contracts.ts';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { resolveHttpResponsePolicy } from '../providers/config';
 import { compileRouteMap } from '../routePlan';
+import { isNativeRouteValue } from '../routeValues';
 
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
 import { staticFileResponse } from './staticFileResponse';
@@ -48,8 +47,16 @@ export interface WebServerOptions<T = unknown> {
 	logger?: LogWriter;
 	/** Default time to produce response headers. Defaults to 9 seconds. */
 	requestDeadlineMs?: number | false;
-	/** Environment adapter input captured before transport acquisition. */
+	/**
+	 * Settings the server resolves its response policy from when none is passed. Never the
+	 * live process environment: omitted, the framework defaults apply.
+	 */
 	env?: Readonly<Record<string, string | undefined>>;
+	/**
+	 * A policy the owner already resolved, such as boot's. The server then reads no
+	 * environment: CORS, body and upload limits, proxy trust and the production flag come from it.
+	 */
+	responsePolicy?: WebServerResponsePolicy;
 	enter?: (request: Request, handler: BusinessRouteHandler) => Promise<Response>;
 	/** Response policy for public assets and transport responses. */
 	respond?: (request: Request, handler: () => Response | Promise<Response>) => Promise<Response>;
@@ -61,18 +68,22 @@ export interface WebServerOptions<T = unknown> {
 	/** Bun transport options. Framework dispatch and route composition remain owned here. */
 	native?: NativeServerOptions<T>;
 	lifecycle?: Pick<LifecycleCoordinator, 'isShuttingDown' | 'register'>;
-	routes?: AppRouteMap;
+	routes?: AppRouteDeclarations;
 	publicDir?: string;
 	/** Owned renderer for transport fallbacks, including missing public assets. */
 	errorView?: WebErrorView;
-	/** Additional approved headers for synthesized route preflights; origins still use framework policy. */
-	cors?: CorsOptions;
 	onRequest?: (
 		request: Request,
 		server: Server<T>,
 		ports?: BusinessRequestPorts,
 	) => Promise<RequestInterception> | RequestInterception;
 }
+
+/** What the server takes from a resolved HTTP response policy. */
+export type WebServerResponsePolicy = Pick<
+	ReturnType<typeof resolveHttpResponsePolicy>,
+	'cors' | 'maxBodyBytes' | 'maxUploadBytes' | 'proxyTrust' | 'securityHeaders'
+>;
 
 /** What openWebServer needs from an owner: it registers hooks and never unregisters them. */
 type LifecycleHooks = {
@@ -241,7 +252,7 @@ function wrapRouteHandler<T>(
 }
 
 function convertAppRoutesToBunRoutes<T = unknown>(
-	routes: AppRouteMap,
+	routes: Readonly<Record<string, unknown>>,
 	cors: CorsOptions = {},
 	onRequest?: WebServerOptions<T>['onRequest'],
 	track?: TrackRequest,
@@ -402,28 +413,19 @@ function openWebServer<T>(
 		}
 	}
 
-	const environment = Object.freeze({ ...(options.env ?? process.env) });
+	const responsePolicy =
+		options.responsePolicy ?? resolveHttpResponsePolicy(Object.freeze({ ...options.env }));
 
-	const responsePolicy = resolveHttpResponsePolicy(environment);
-
-	if (options.cors) {
-		resolveCorsConfig(options.cors);
+	// Resolution validated its own CORS settings; a supplied policy may come from untyped code.
+	if (options.responsePolicy) {
+		resolveCorsConfig(options.responsePolicy.cors);
 	}
 
-	const cors: CorsOptions = {
-		...responsePolicy.cors,
-		...options.cors,
-		additionalAllowedHeaders: [
-			...(responsePolicy.cors?.additionalAllowedHeaders ?? []),
-			...(options.cors?.additionalAllowedHeaders ?? []),
-		],
-	};
+	const cors = responsePolicy.cors;
 
 	const budgets = createRequestBudgets({
 		maxBodyBytes: responsePolicy.maxBodyBytes,
-		maxUploadBytes: resolveMaxUploadBytes(
-			environment.MAX_UPLOAD_BYTES?.trim() || environment.MAX_REQUEST_BODY_BYTES?.trim(),
-		),
+		maxUploadBytes: responsePolicy.maxUploadBytes,
 		nativeMaxBodyBytes: options.native?.maxRequestBodySize,
 		nativeIdleTimeoutSeconds: options.native?.idleTimeout,
 		deadlineMs: options.requestDeadlineMs,
@@ -483,7 +485,7 @@ function openWebServer<T>(
 
 	const configuration = {
 		// Bun otherwise derives this from NODE_ENV, which production images often leave unset.
-		development: !isProductionEnv(environment),
+		development: !responsePolicy.securityHeaders.production,
 		...native,
 		error: native.error ?? ((error: Error) => unhandledErrorResponse(error, options.logger)),
 		maxRequestBodySize: budgets.maxRequestBodySize(),
@@ -750,20 +752,14 @@ export function webServerResource<T = unknown>(
  * File, directory, HTML bundle, WebSocket and server-dependent callbacks need native HTTP tests.
  */
 export function createInProcessHandler(options: {
-	readonly routes: AppRouteMap;
+	readonly routes: AppRouteDeclarations;
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly requestDeadlineMs?: number | false;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
 
 	for (const [path, value] of Object.entries(declarations)) {
-		if (
-			value instanceof Blob ||
-			(value &&
-				typeof value === 'object' &&
-				!(value instanceof Response) &&
-				('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
-		) {
+		if (isNativeRouteValue(value)) {
 			throw new TypeError('In-process requests do not support native asset routes: ' + path);
 		}
 	}
@@ -782,10 +778,7 @@ export function createInProcessHandler(options: {
 
 	const budgets = createRequestBudgets({
 		maxBodyBytes: policy.maxBodyBytes,
-		maxUploadBytes: resolveMaxUploadBytes(
-			options.environment.MAX_UPLOAD_BYTES?.trim() ||
-				options.environment.MAX_REQUEST_BODY_BYTES?.trim(),
-		),
+		maxUploadBytes: policy.maxUploadBytes,
 		deadlineMs: options.requestDeadlineMs,
 	});
 

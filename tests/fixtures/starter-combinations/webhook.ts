@@ -18,7 +18,7 @@ const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 const { default: Dispatch } = await import(resolve('src/jobs/dispatchOutboundWebhookJob.ts'));
 const { dispatchWebhook } = await import(resolve('src/webhooks/dispatchWebhook.ts'));
-type Hook = { id: number; url: string; secret: string; events: string; active: boolean | number };
+type Hook = { id: number; url: string; secret: string; events: string; active: boolean };
 type Delivery = {
 	id: number;
 	webhook_id: number;
@@ -207,25 +207,24 @@ try {
 	);
 	assert.equal(received.filter((row) => row.path === '/removed').length, 0);
 	assert.equal((await failed.listRecent()).length, 3);
-	// A message queued by 7.0 carried url and secret. Both are ignored: the stored subscription
-	// decides where the delivery goes and which secret signs it.
-	const legacyHook = await subscribe(`${ownedReceiver.url}legacy`, 'legacy');
+	// A message without a delivery id (the 7.0 form, which also carried url and secret) is
+	// refused: nothing is delivered, no delivery row is written and the job is a failed job.
+	const unversionedHook = await subscribe(`${ownedReceiver.url}unversioned`, 'unversioned');
 	await queue.dispatch(new Dispatch(), {
-		webhookId: legacyHook.id,
-		event: 'legacy',
-		url: `${ownedReceiver.url}legacy-payload-url`,
-		secret: 'legacy-payload-secret',
-		body: JSON.stringify({ event: 'legacy' }),
+		webhookId: unversionedHook.id,
+		event: 'unversioned',
+		url: `${ownedReceiver.url}unversioned-payload-url`,
+		secret: 'unversioned-payload-secret',
+		body: JSON.stringify({ event: 'unversioned' }),
 		allowPrivate: webhookOptions.allowPrivate,
 		signatureHeader: webhookOptions.signatureHeader,
 	} as never);
 	await drain();
-	const legacy = received.filter((row) => row.event === 'legacy');
-	assert.deepEqual(
-		legacy.map((row) => row.path),
-		['/legacy'],
-	);
-	assert.match(legacy[0]?.deliveryId ?? '', /^legacy-[0-9a-f]{32}$/);
+	assert.equal(received.filter((row) => row.event === 'unversioned').length, 0);
+	assert.deepEqual(await deliveriesFor('unversioned'), []);
+	const refused = (await failed.listRecent()).filter((row) => row.payload.event === 'unversioned');
+	assert.equal(refused.length, 1);
+	assert.ok(refused[0]?.exception.includes('Invalid webhook.dispatch payload.'));
 	for (const [name, events, active] of [
 		['wildcard', '*', true],
 		['matching', 'notes.created', true],

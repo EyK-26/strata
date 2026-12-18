@@ -15,11 +15,12 @@ import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import { type Queue, SyncQueue } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import type { CacheLike } from '../../src/types/services';
+import { inlineQueue } from '../helpers/inlineQueue';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -42,7 +43,7 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const declarations = createModelCacheInvalidationEffects([definition], modules, {
 			cache: createServiceToken<CacheLike>('cache'),
-			queue: createServiceToken<Queue>('queue'),
+			queue: createServiceToken<QueueDispatcher>('queue'),
 		});
 
 		const events = declarations.repositoryEffects.flatMap((value) =>
@@ -65,7 +66,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			modules,
 			{
 				cache: createServiceToken<CacheLike>('class-cache'),
-				queue: createServiceToken<Queue>('class-queue'),
+				queue: createServiceToken<QueueDispatcher>('class-queue'),
 			},
 			[Organization],
 		);
@@ -91,7 +92,7 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const tokens = {
 			cache: createServiceToken<CacheLike>('owned-cache'),
-			queue: createServiceToken<Queue>('owned-queue'),
+			queue: createServiceToken<QueueDispatcher>('owned-queue'),
 		};
 
 		const effects = createModelCacheInvalidationEffects([], modules, tokens, [Organization]);
@@ -102,7 +103,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			providers: [isolatedPostgresProvider(isolated)],
 			services: [
 				valueService(tokens.cache, cache),
-				valueService(tokens.queue, new SyncQueue()),
+				valueService(tokens.queue, inlineQueue()),
 				...effects.services,
 				...createDatabaseBindings({
 					default: 'main',
@@ -158,11 +159,11 @@ describe('createModelCacheInvalidationEffects', () => {
 			dispatch: async (_job: unknown, payload: unknown) => {
 				dispatched.push(payload);
 			},
-		} as unknown as Queue;
+		} as unknown as QueueDispatcher;
 
 		const tokens = {
 			cache: createServiceToken<CacheLike>('scoped-cache'),
-			queue: createServiceToken<Queue>('scoped-queue'),
+			queue: createServiceToken<QueueDispatcher>('scoped-queue'),
 		};
 
 		const effects = createModelCacheInvalidationEffects([], modules, tokens, [Organization]);

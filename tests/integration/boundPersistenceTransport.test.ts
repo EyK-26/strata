@@ -70,7 +70,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 
 				return {
 					status: 'authenticated',
-					user: { id: 1, role: 'admin' },
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
 					credentialSource: 'session',
 				};
 			},

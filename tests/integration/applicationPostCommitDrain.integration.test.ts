@@ -59,7 +59,7 @@ test('restricted native Postgres request COMMIT and observers finish before appl
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'pgsql', url: url.href } },
+				connections: { main: { url: url.href } },
 				models: [DrainItem],
 			}),
 		});

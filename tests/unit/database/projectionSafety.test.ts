@@ -5,7 +5,7 @@ import {
 	buildProjectionQuery,
 	qualifyColumn,
 } from '@getstrata/core/database/query';
-import { dialectFor, type SqlDriver } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 type Invoice = { id: number; amount: number };
@@ -16,44 +16,40 @@ const invoiceTable = defineTable<Invoice, 'id'>({
 	columns: ['id', 'amount'],
 });
 
-const drivers: readonly SqlDriver[] = ['pgsql'];
-
 describe('projection expression safety', () => {
-	for (const driver of drivers) {
-		test(`${driver} accepts the aggregates the repository compiles for it`, () => {
-			const dialect = dialectFor(driver);
+	test('PostgreSQL accepts the aggregates the repository compiles for it', () => {
+		const dialect = postgresDialect;
 
-			const column = qualifyColumn(dialect, invoiceTable.name, 'amount');
+		const column = qualifyColumn(dialect, invoiceTable.name, 'amount');
 
-			for (const fn of ['SUM', 'AVG', 'MIN', 'MAX'] as const) {
-				const { text } = buildProjectionQuery(dialect, invoiceTable, `${fn}(${column})`, 'value');
+		for (const fn of ['SUM', 'AVG', 'MIN', 'MAX'] as const) {
+			const { text } = buildProjectionQuery(dialect, invoiceTable, `${fn}(${column})`, 'value');
 
-				expect(text).toContain(`${fn}(${column})`);
-			}
+			expect(text).toContain(`${fn}(${column})`);
+		}
 
-			expect(() => assertSafeProjectionExpression('COUNT(*)', dialect)).not.toThrow();
-			expect(() =>
-				assertSafeProjectionExpression(dialect.quoteIdentifier('amount'), dialect),
-			).not.toThrow();
-		});
+		expect(() => assertSafeProjectionExpression('COUNT(*)', dialect)).not.toThrow();
+		expect(() =>
+			assertSafeProjectionExpression(dialect.quoteIdentifier('amount'), dialect),
+		).not.toThrow();
+	});
 
-		test(`${driver} rejects injected or foreign-quoted projections`, () => {
-			const dialect = dialectFor(driver);
+	test('PostgreSQL rejects injected or foreign-quoted projections', () => {
+		const dialect = postgresDialect;
 
-			const foreign = '`invoices`.`amount`';
+		const foreign = '`invoices`.`amount`';
 
-			for (const expression of [
-				'AVG(amount); DROP TABLE invoices;',
-				`SUM(${foreign})`,
-				'SUM(1)',
-				`${dialect.quoteIdentifier('amount')} OR 1=1`,
-			]) {
-				expect(() => buildProjectionQuery(dialect, invoiceTable, expression, 'value')).toThrow(
-					'Unsafe projection expression',
-				);
-			}
-		});
-	}
+		for (const expression of [
+			'AVG(amount); DROP TABLE invoices;',
+			`SUM(${foreign})`,
+			'SUM(1)',
+			`${dialect.quoteIdentifier('amount')} OR 1=1`,
+		]) {
+			expect(() => buildProjectionQuery(dialect, invoiceTable, expression, 'value')).toThrow(
+				'Unsafe projection expression',
+			);
+		}
+	});
 
 	test('defaults to PostgreSQL quoting when no dialect is supplied', () => {
 		expect(() => assertSafeProjectionExpression('SUM("invoices"."amount")')).not.toThrow();

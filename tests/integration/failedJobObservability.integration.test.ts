@@ -10,7 +10,7 @@ import {
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseSession } from '@getstrata/core/database/session';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { createOutboxMetricsCollector, createOutboxMigration } from '@getstrata/core/events/outbox';
 import {
 	createFailedJobMetricsCollector,
@@ -79,7 +79,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		expect(role.rolsuper).toBe(false);
 		expect(role.rolbypassrls).toBe(false);
-		await Schema.run(admin, 'pgsql', (schema) => {
+		await Schema.run(admin, (schema) => {
 			schema.create('failed_job', (table) => {
 				table.id();
 				table.string('job_name');
@@ -90,17 +90,17 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			});
 		});
 		await admin.unsafe(`GRANT SELECT ON failed_job TO "${role.role}"`);
-		const configured = { driver: 'pgsql' as const, url: workerUrl, max: 2 };
+		const configured = { url: workerUrl, max: 2 };
 
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: {
 				test: configured,
-				operations: { driver: 'pgsql', url: operations.url, max: 2 },
+				operations: { url: operations.url, max: 2 },
 			},
 			isolated: { connection: 'operations', token: operationsSession },
 		});
-		observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test', configured);
+		observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test');
 	});
 	afterAll(async () => {
 		await native?.close();
@@ -122,7 +122,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			expect(await collector.collect()).toEqual({ sampleLimit: 2, count: 0, capped: false });
 			// Large performance fixture only: ordinary collection itself uses the repository projection.
 			await admin.unsafe(
-				"INSERT INTO failed_job(job_name,payload,exception) SELECT 'private-job', '{\"secret\":\"private-payload\"}'::jsonb, 'private-exception' FROM generate_series(1,20000)",
+				"INSERT INTO failed_job(job_name,job_id,payload,exception) SELECT 'private-job', 'private-' || n, '{\"secret\":\"private-payload\"}'::jsonb, 'private-exception' FROM generate_series(1,20000) AS n",
 			);
 			await admin.unsafe('ANALYZE failed_job');
 			const snapshot = await collector.collect();
@@ -138,7 +138,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			);
 
 			expect(source?.count).toBe(20000);
-			const query = buildSelectQuery(dialectFor('pgsql'), failedJobTable, {
+			const query = buildSelectQuery(postgresDialect, failedJobTable, {
 				limit: 3,
 				orderBy: { column: 'id', direction: 'ASC' },
 				select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
@@ -586,9 +586,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		}
 
 		await admin.unsafe(
-			"INSERT INTO failed_job(job_name,payload,exception) VALUES ('private','{}','private')",
+			"INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES ('private','private-1','{}','private')",
 		);
-		const child = `import{createApplication}from '@getstrata/core/runtime/application';import{createDatabaseBindings}from '@getstrata/core/database/bindings';import{createOwnedReadOnlyObservation}from '@getstrata/core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '@getstrata/core/queue/queueMetrics';const configured={driver:'pgsql',url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:configured}})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app,'main',configured);const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
+		const child = `import{createApplication}from '@getstrata/core/runtime/application';import{createDatabaseBindings}from '@getstrata/core/database/bindings';import{createOwnedReadOnlyObservation}from '@getstrata/core/database/ownedReadOnlyObservation';import{createFailedJobMetricsCollector}from '@getstrata/core/queue/queueMetrics';const configured={url:process.env.FAILED_METRICS_URL};const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:configured}})});await app.start();const observeReadOnly=createOwnedReadOnlyObservation(app,'main');const collector=createFailedJobMetricsCollector({observeReadOnly});try{console.log(JSON.stringify(await collector.collect()));}finally{await collector.close();const result=await app.stop();if(!result.successful)throw Error('Application cleanup not confirmed');}`;
 
 		const snapshots = await Promise.all(
 			Array.from({ length: 3 }, async () => {
@@ -618,7 +618,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 				admin.unsafe<R[]>(text, [...params]),
 		};
 
-		await createOutboxMigration('observation-policy', 'pgsql', { rls: true }).up(owner);
+		await createOutboxMigration('observation-policy', { rls: true }).up(owner);
 		const [role] = await pool.unsafe<{ role: string }[]>('SELECT current_user AS role');
 
 		if (!role || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(role.role)) {
@@ -631,12 +631,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		await admin.unsafe(
 			"INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
 		);
-		const platform = createOwnedReadOnlyObservation(
-			native.application,
-			'operations',
-			{ driver: 'pgsql', url: operations.url, max: 2 },
-			{ session: operationsSession },
-		);
+		const platform = createOwnedReadOnlyObservation(native.application, 'operations', {
+			session: operationsSession,
+		});
 
 		const collector = createOutboxMetricsCollector({ observeReadOnly: platform });
 

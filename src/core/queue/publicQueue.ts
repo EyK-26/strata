@@ -3,7 +3,7 @@ import FailedJobRepository from '@getstrata/core/queue/failedJobRepository';
 import { deferUntilCommit } from '../database/transactionSession';
 
 import FailedJobService from './failedJobService.ts';
-import type { Job, Queue } from './index.ts';
+import type { Job } from './index.ts';
 import type { JobRegistry } from './jobRegistry.ts';
 import { runQueueJob } from './jobRunner.ts';
 import {
@@ -33,16 +33,25 @@ function createTrackedJob<TPayload extends object>(
 	return registry.track(name, job);
 }
 
+interface ProductionQueueOptions {
+	redisUrl?: string;
+	failedJobs: QueueServices;
+	registry: JobRegistry;
+	retryPolicy?: QueueRetryPolicy;
+	runtime?: QueueRuntimeConfig;
+}
+
+/** The application queue for QUEUE_DRIVER: Redis Streams, or the inline sync driver. */
+function createProductionQueue(driver: 'redis', options: ProductionQueueOptions): RedisStreamsQueue;
+function createProductionQueue(driver: 'sync', options: ProductionQueueOptions): ResilientQueue;
 function createProductionQueue(
 	driver: 'sync' | 'redis',
-	options: {
-		redisUrl?: string;
-		failedJobs: QueueServices;
-		registry: JobRegistry;
-		retryPolicy?: QueueRetryPolicy;
-		runtime?: QueueRuntimeConfig;
-	},
-): Queue {
+	options: ProductionQueueOptions,
+): RedisStreamsQueue | ResilientQueue;
+function createProductionQueue(
+	driver: 'sync' | 'redis',
+	options: ProductionQueueOptions,
+): RedisStreamsQueue | ResilientQueue {
 	const failedJobs = options.failedJobs;
 
 	if (driver === 'redis') {

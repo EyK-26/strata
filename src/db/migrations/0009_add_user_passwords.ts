@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0009_add_user_passwords',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table.string('password_hash').nullable();
 			});
@@ -27,7 +27,7 @@ const migration: Migration = {
 		);
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('users', (table) => {
 				table.dropColumn('password_hash');
 			});

@@ -88,7 +88,7 @@ function toScimUser(services: StarterAuthServices, user: ScimUser) {
 
   const id = String(user.get("id"));
 
-  const active = user.get("is_active") === true || user.get("is_active") === 1;
+  const active = user.get("is_active") === true;
 
   const representation = { id, userName: email, name, active };
 
@@ -298,7 +298,7 @@ function readPaging(url: URL): { startIndex: number; count: number } | Response 
 }
 
 async function applyAccountUpdate(ports:BusinessRequestPorts, services: StarterAuthServices, user: User, name: string, email: string, active?: boolean) {
-  const wasActive = user.get("is_active") === true || user.get("is_active") === 1;
+  const wasActive = user.get("is_active") === true;
 
   const previousEmail = services.accounts.revealEmail(String(user.get("email") ?? ""));
 
@@ -316,7 +316,7 @@ async function applyAccountUpdate(ports:BusinessRequestPorts, services: StarterA
   const transition = active !== undefined && active !== wasActive;
 
   if (transition || emailChanged) {
-    await revokeUserSessions(ports.database, Number(user.get("id")), { incrementAuthVersion: true });
+    await revokeUserSessions(ports.database, Number(user.get("id")));
   }
 
   if (emailChanged) {
@@ -370,7 +370,7 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
 	const routes = `${
 		actions
-			? `export function scimApiRoutes(context: ModuleRouteContext): AppRouteMap {
+			? `export function scimApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
     const services = dependencies.container.resolve(STARTER_AUTH_SERVICES);

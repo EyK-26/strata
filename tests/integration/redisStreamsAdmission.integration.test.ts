@@ -141,7 +141,14 @@ async function fixture(
 					streamQueueKey(key),
 					'*',
 					'payload',
-					typeof value === 'string' ? value : JSON.stringify(value),
+					// Stored messages carry a job id and attempt count unless the test overrides them.
+					typeof value === 'string'
+						? value
+						: JSON.stringify({
+								jobId: `${streamQueueKey(key)}/${crypto.randomUUID()}`,
+								attempts: 0,
+								...value,
+							}),
 				]);
 			},
 			counts: () => ({ verifications, invocations }),
@@ -298,8 +305,8 @@ redisTest('malformed execution data is quarantined before factories or execution
 		});
 		const deep = `${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}`;
 
-		await f.push(`{"name":"malformed","payload":${deep}}`);
-		await f.push('{"name":"malformed","payload":{"n":1e400}}');
+		await f.push(`{"name":"malformed","jobId":"malformed-1","attempts":0,"payload":${deep}}`);
+		await f.push('{"name":"malformed","jobId":"malformed-2","attempts":0,"payload":{"n":1e400}}');
 
 		for (let index = 0; index < 3; index++) {
 			expect(await f.worker.processNext()).toBe(true);

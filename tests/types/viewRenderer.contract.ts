@@ -27,4 +27,43 @@ function viewContract(container: ServiceContainer, renderer: ViewRenderer): void
 	renderer.render('orders', {}, { layout: true });
 }
 
+interface OrderProps {
+	readonly order: { readonly id: string };
+}
+
+type AppPages = {
+	'orders/index': { readonly orders: readonly OrderProps['order'][] };
+	'orders/show': OrderProps;
+	'orders/empty': { readonly notice?: string };
+	dashboard: Record<never, never>;
+};
+
+function typedPagesContract(renderer: ViewRenderer): void {
+	const pages = renderer.withPages<AppPages>();
+
+	void pages.render('orders/show', { order: { id: '7' } }, { status: 200 });
+	void pages.render('orders/empty');
+	void pages.render('dashboard');
+	// @ts-expect-error A typed page map rejects unlisted page names.
+	void pages.render('orders/missing', {});
+	// @ts-expect-error A page whose props have required fields needs its data.
+	void pages.render('orders/show');
+	// @ts-expect-error Props are checked against the page's declared type.
+	void pages.render('orders/show', { order: { id: 7 } });
+
+	const orders = pages.namespace('orders');
+
+	void orders.render('show', { order: { id: '7' } });
+	void orders.render('empty', {}, { layout: false });
+	// @ts-expect-error A namespace narrows names to the pages under its prefix.
+	void orders.render('dashboard');
+	// @ts-expect-error Namespaced props stay checked.
+	void orders.render('index', { orders: [{ id: 1 }] });
+
+	// The default map stays open: any name, optional props.
+	void renderer.namespace('anything').render('page');
+	void renderer.render('page', { anything: true });
+}
+
 void viewContract;
+void typedPagesContract;

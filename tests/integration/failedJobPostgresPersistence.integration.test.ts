@@ -8,7 +8,7 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-test('native PostgreSQL retains JSONB object storage, restricted-role replay and legacy string recovery', async () => {
+test('native PostgreSQL retains JSONB object storage, and restricted-role replay', async () => {
 	const restrictedUrl =
 		process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL ?? process.env.DATABASE_URL;
 
@@ -45,7 +45,7 @@ test('native PostgreSQL retains JSONB object storage, restricted-role replay and
 		runtimeUrl.pathname = `/${database}`;
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url: runtimeUrl.href, max: 1 } },
+			connections: { test: { url: runtimeUrl.href, max: 1 } },
 			repositories: [failedJobRepository],
 		});
 		const [identity] = await native.run((database) =>
@@ -91,27 +91,18 @@ test('native PostgreSQL retains JSONB object storage, restricted-role replay and
 			});
 
 			expect(JSON.stringify(aliases)).toBe(JSON.stringify([{ payload: 'not JSON' }]));
-			const [legacy] = await ownerConnection.unsafe<{ id: number }[]>(
-				"INSERT INTO failed_job(job_name,payload,exception,failed_at) VALUES ('legacy',to_jsonb($1::text),'old failure',NOW()) RETURNING id",
-				[JSON.stringify(payload)],
-			);
-
-			expect(legacy?.id).toBeNumber();
-
-			if (!legacy) {
-				throw new Error('Legacy fixture insert did not return its identity.');
-			}
-
-			expect((await repository.findByIdOrThrow(legacy.id)).payload).toEqual(payload);
 			await service.retry(record.id, async (recovered) => {
 				expect(recovered.job_id).toBe('stable-logical-id');
 				expect(recovered.payload).toEqual(payload);
 				expect((await service.listRecent()).some((item) => item.id === record.id)).toBe(true);
 			});
 			expect((await service.listRecent()).some((item) => item.id === record.id)).toBe(false);
-			expect((await repository.findByIdOrThrow(legacy.id)).payload).toEqual(payload);
 			// Partial repository writes must leave omitted values to database defaults.
-			const defaulted = await repository.create({ job_name: 'defaulted', exception: 'failure' });
+			const defaulted = await repository.create({
+				job_name: 'defaulted',
+				job_id: 'defaulted-1',
+				exception: 'failure',
+			});
 
 			expect(defaulted.payload).toEqual({});
 			expect(defaulted.failed_at).toBeInstanceOf(Date);

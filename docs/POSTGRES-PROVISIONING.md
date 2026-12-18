@@ -12,7 +12,7 @@ Role creation/rotation takes `LOCK TABLE pg_catalog.pg_authid IN SHARE ROW EXCLU
 
 ### Administrative connection
 
-When `MIGRATION_DATABASE_URL` is set, provisioning and migrations use exactly that credential. If it cannot connect, the command fails and names it (user, host and database, never the password); it does not retry with another account. Only development and test environments without `MIGRATION_DATABASE_URL` try the `postgres` superuser on the runtime host, first with the generated development password (`dev-postgres-change-me`) and then with the legacy `postgres` password, and print a warning naming the account that succeeded. Production and staging never try those passwords: set `MIGRATION_DATABASE_URL`, or pass `superuserPassword` to the provisioning helpers. When every candidate fails the error lists each attempt with its reason.
+When `MIGRATION_DATABASE_URL` is set, provisioning and migrations use exactly that credential. If it cannot connect, the command fails and names it (user, host and database, never the password); it does not retry with another account. Only development and test environments without `MIGRATION_DATABASE_URL` try the `postgres` superuser on the runtime host, with the generated development password (`dev-postgres-change-me`), and print a warning naming the account that succeeded. Production and staging never try that password: set `MIGRATION_DATABASE_URL`, or pass `superuserPassword` to the provisioning helpers. When every candidate fails the error lists each attempt with its reason.
 
 ### Names
 
@@ -29,7 +29,6 @@ An administrator or the provider may create the database and roles separately. G
 ```typescript
 import { join } from 'node:path';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { loadMigrationsFromDirectory, migrateDatabase } from '@getstrata/core/database/migrations';
 import {
 	grantPostgresAppRolePrivileges,
@@ -46,9 +45,7 @@ if (postgresDatabaseNameFromUrl(ownerUrl) !== postgresDatabaseNameFromUrl(runtim
 const owner = new SQL({ url: ownerUrl, max: 1 });
 try {
 	const migrations = await loadMigrationsFromDirectory(join(import.meta.dir, 'migrations'));
-	await runWithSqlDialect('pgsql', () =>
-		migrateDatabase(owner, migrations, { advisoryLock: true }),
-	);
+	await migrateDatabase(owner, migrations, { advisoryLock: true });
 	await grantPostgresAppRolePrivileges(owner, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
 		role: decodeURIComponent(new URL(runtimeUrl).username),
@@ -75,11 +72,9 @@ The shared grant renderer grants `USAGE` on `public`, without adding `CREATE`. O
 
 Review existing ownership, role memberships and grants to PUBLIC separately. These can confer schema creation privileges even when the application login has no direct grant.
 
-Fresh PostgreSQL 14 clusters normally grant schema `CREATE` to PUBLIC; fresh PostgreSQL 15+ databases normally do not and use `pg_database_owner` as the `public` schema owner. Upgrades/restores may retain the old ACL/ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
+Fresh databases on PostgreSQL 19 or newer (the versions Strata accepts) do not grant schema `CREATE` to PUBLIC and use `pg_database_owner` as the `public` schema owner. A database upgraded or restored from PostgreSQL 14 or earlier may retain the old ACL and ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
 
-### Existing applications and adoption
-
-Installing a corrected package or rerunning grants does not revoke an older `CREATE` grant. Generated init SQL is an application file and only runs automatically for an empty database volume; package installation does not rewrite it or alter an existing volume. Adopt the corrected generated SQL for future provisioning, and review existing databases explicitly before tightening permissions.
+### Inspect the runtime connection
 
 Inspect the live **runtime connection**, not just the configured username:
 
@@ -98,19 +93,9 @@ SELECT pg_get_userbyid(roleid) AS parent_role, pg_get_userbyid(member) AS member
 FROM pg_auth_members;
 ```
 
-Inspect inherited memberships recursively and, on PostgreSQL 16+, `inherit_option` and `set_option`. Schema ACL entries for PUBLIC, owners and parent roles matter as well as the runtime role's direct entry. Migration and runtime identities must be different if runtime DDL is to be denied.
+Inspect inherited memberships recursively, including `inherit_option` and `set_option`. Schema ACL entries for PUBLIC, owners and parent roles matter as well as the runtime role's direct entry. Migration and runtime identities must be different if runtime DDL is to be denied. If the runtime role owns the database or schema, move ownership to the migration identity: revoking a grant alone does not establish a non-owning boundary.
 
-After confirming no runtime feature/custom extension performs DDL, an authorized administrator/schema owner can remove an old direct grant:
-
-```sql
-REVOKE CREATE ON SCHEMA public FROM strata_app;
-```
-
-Where PUBLIC still has `CREATE`, separately assess the other users of that schema before revoking it from PUBLIC. If runtime owns the database/schema, first plan ownership transfer to the migration identity, including any runtime-owned objects; revocation alone does not establish a durable non-owning boundary. Address inherited/assumable roles explicitly. Do not automatically strip shared grants or memberships from a library helper.
-
-Recheck effective privileges on a fresh runtime login. Verify that runtime `CREATE TABLE` fails with `42501`, migration DDL succeeds under the owner, sequence-backed inserts/read/update/delete and applicable queue/outbox operations still work, and cross-tenant reads/writes remain denied. Existing apps using a schema-only migration command still need that adaptation when cluster provisioning is unavailable; the schema-grant correction does not change the catalog-administration requirement.
-
-For rollback, restore only the specific grant or membership actually removed, under administrator control. Reinstalling an older package does not undo a revocation. Restoring runtime schema `CREATE` deliberately restores its ability to create objects and should not be necessary for the framework operations above.
+Recheck effective privileges on a fresh runtime login. Verify that runtime `CREATE TABLE` fails with `42501`, migration DDL succeeds under the owner, sequence-backed inserts/read/update/delete and applicable queue/outbox operations still work, and cross-tenant reads/writes remain denied.
 
 ## Runtime table and sequence privileges
 
@@ -122,11 +107,12 @@ table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`, including
 the executing migration owner's default ACLs for future objects.
 
 For RLS applications, the renderer applies grants after each migration run and
-manages only the tables it knows: the framework tables below and every tenant-owned
-table, which is any table with row security enabled or with at least one policy. It
-revokes all runtime privileges on those tables and on the sequences their columns own,
-then grants them again. A tenant-owned table that forces RLS receives ordinary DML,
-subject to its policies. One that does not force RLS receives nothing: after
+manages only the tables it knows: the framework tables below, the tables the
+application declares, and every tenant-owned table, which is any table with row
+security enabled or with at least one policy. It revokes all runtime privileges on
+those tables and on the sequences their columns own, then grants them again. A
+tenant-owned table that forces RLS receives ordinary DML, subject to its policies.
+One that does not force RLS receives nothing: after
 `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY`, or `DISABLE ROW LEVEL SECURITY` while a
 policy remains, the next grant run removes the runtime role's access, including grants
 your own migrations wrote. Run `ALTER TABLE ... FORCE ROW LEVEL SECURITY` (and
@@ -135,21 +121,44 @@ tables have narrower access:
 
 | Table                                                                     | Runtime privileges       |
 | ------------------------------------------------------------------------- | ------------------------ |
-| `tenant`, `failed_job`, `initial_admin_provisioning`                      | None                     |
-| `framework_migrations`, `webhooks`                                        | `SELECT`                 |
+| `tenant`, `failed_job`, `strata_encryption_rotation`                      | None                     |
+| `framework_migrations`                                                    | `SELECT`                 |
 | `auth_saml_assertions`                                                    | `SELECT, INSERT, DELETE` |
-| `webhook_deliveries`, `stripe_webhook_event`                              | `INSERT`                 |
-| `subscription` (forced RLS)                                               | `SELECT`                 |
 | `audit_log`, `strata_outbox_event`, `strata_outbox_delivery` (forced RLS) | `SELECT, INSERT`         |
 
-The listed tables and `api_tokens`, `auth_one_time_tokens`, `auth_passkeys`,
-`auth_passkey_challenges`, `sessions`, `users` and `workspace_memberships` are
-framework tables too: they receive DML only while they force RLS. Runtime
-sequence permissions cover sequences owned by columns on managed tables where
-runtime can insert.
+`api_tokens`, `auth_one_time_tokens` and `sessions` are framework tables too: they
+receive DML only while they force RLS. Runtime sequence permissions cover sequences
+owned by columns on managed tables where runtime can insert.
 
-Every other table, with no row security and no policy, belongs to the application.
-The renderer neither grants nor revokes its row privileges, and the RLS profile
+### Application runtime grants
+
+An application declares the runtime privileges of its own tables when they differ
+from the default, and passes the declaration as `runtimeGrants` to `ensureDatabase`
+and `withMigrationDatabase` (`@getstrata/bootstrap/databaseCommands`). A generated
+RLS app keeps it in `src/db/runtimeGrants.ts`:
+
+```ts
+import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
+
+export const runtimeGrants: PostgresRuntimeGrants = {
+	initial_admin_provisioning: null,
+	stripe_webhook_event: { privileges: ['INSERT'], shared: true },
+	subscription: { privileges: ['SELECT'], forced: true },
+	webhook_deliveries: { privileges: ['INSERT'] },
+	webhooks: { privileges: ['SELECT'] },
+};
+```
+
+Each entry lists privileges from `SELECT`, `INSERT`, `UPDATE` and `DELETE`. `forced`
+grants them only while the table forces RLS. `shared` marks a table every tenant may
+reach by design, which the isolation check below does not refuse. `null` keeps the
+table behind the operations or migration connection. A declared table is managed
+like a framework table: its runtime privileges are revoked and granted again on
+every run. Framework tables cannot be declared. Declarations apply only to RLS
+databases; without RLS every table receives DML.
+
+Every other table, with no row security, no policy and no declaration, belongs to the
+application. The renderer neither grants nor revokes its row privileges, and the RLS profile
 grants no default table or sequence privileges, so a new application table starts
 without runtime access. Grant what a custom platform-wide table needs (a lookup
 or reference table, for example) in the migration that creates it; the grant
@@ -164,24 +173,19 @@ Use the runtime role your deployment provisions. A tenant-owned table needs a
 policy and forced RLS instead; the renderer then manages its grants and replaces
 any grant your migration writes for it. The renderer keeps the row privileges
 (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) of application tables as your
-migrations wrote them, so a table that an earlier release granted to the runtime
-role (such as `ALL TABLES` grants or default privileges from an older
-provisioning script) keeps those row privileges.
-Revoke them in a migration if the table should not be reachable at runtime.
+migrations wrote them, including grants from `ALL TABLES` statements or default
+privileges. Revoke them in a migration if the table should not be reachable at runtime.
 
 Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
 the grant-only helper and generated init and repeatable SQL use these rules.
 
-The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, PostgreSQL 17+ `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
+The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
 
-### Adopt the object-grant correction deliberately
+### Verify effective privileges
 
-1. Package installation alone does not update live ACLs or rewrite application-owned SQL files. Replace older `db/ensure-postgres-app-role.sql` and `docker/postgres-init/01-strata-app-role.sql` with the corrected generated policy, retaining your reviewed database/role/credential configuration. Old SQL or old helper versions can restore the unsafe `ALL` grants. Docker init SQL only runs automatically for an empty volume.
-2. As the authorized migration/object owner, run the corrected grant-only helper shown above after migrations, or apply the reviewed corrected SQL explicitly. Generated CLI migration commands also reapply grants, but still require full role-provisioning privileges. Externally provisioned deployments should retain their explicit schema-only migration command and invoke the grant-only helper if they want this policy; the catalog-administration constraint has not changed.
-3. Apply future-object policy for **each actual object creator**. Per-schema defaults add to global defaults: revoking a per-schema grant cannot cancel a global default grant. Review global/default ACLs separately before tightening them. This helper intentionally does not rewrite another creator's defaults, PUBLIC, memberships, ownership or shared policies. Dependent onward grants may cause revocation to fail; there is no silent skip or `CASCADE` removal.
-4. Verify effective privileges using a fresh runtime login, then run real application/worker CRUD and sequence inserts. Check both existing tables and a table created later by the actual migration identity. Verify tenant isolation, denied maintenance, and migration/admin operations separately.
+Verify effective privileges using a fresh runtime login, then run real application/worker CRUD and sequence inserts. Check both existing tables and a table created later by the actual migration identity. Apply future-object policy for **each actual object creator**: per-schema defaults add to global defaults, so revoking a per-schema grant cannot cancel a global default grant. The grant helper does not rewrite another creator's defaults, PUBLIC, memberships, ownership or shared policies.
 
-For an app with user accounts, inspect the effective rights on the `users` table and its ID sequence. Substitute the table and sequence names from your schema if they differ. PostgreSQL 17 and later also support the `MAINTAIN` privilege.
+For an app with user accounts, inspect the effective rights on the `users` table and its ID sequence. Substitute the table and sequence names from your schema if they differ. Check `MAINTAIN` as well (`has_table_privilege(current_user, 'users', 'MAINTAIN')`).
 
 ```sql
 SELECT current_user, session_user,
@@ -201,8 +205,6 @@ FROM pg_default_acl;
 
 A surviving maintenance right may come from PUBLIC, inherited/assumable roles, ownership or global defaults rather than the helper's direct grant. Use the membership/ownership inspection above and inspect table ACLs (`pg_class.relacl`) and schema ACLs as well. A runtime owner, superuser or BYPASSRLS identity is not repaired into a non-owning role merely by changing object grants.
 
-The installed generated-app acceptance exercises fresh grants, CLI repair without a pending migration, and the emitted init/repeatable SQL against installed candidate packages. It boots without runtime administrator credentials, uses generated models for tenant CRUD and verifies failed-job persistence through the operations connection. Managed-provider behavior, including Neon, remains unverified. Existing apps' explicit migration adaptation remains necessary where cluster provisioning is unavailable.
-
-For rollback, separate application rollback from ACL rollback. Installing an older release does not restore revoked privileges, but rerunning its old provisioning helper/SQL will reintroduce broad grants. Keep the corrected ACL policy in administrative tooling when rolling back application code. If a custom maintenance operation fails, grant only its reviewed requirement to a separate maintenance identity; do not blindly restore runtime `ALL`.
+The installed generated-app acceptance exercises fresh grants, CLI repair without a pending migration, and the emitted init/repeatable SQL against installed candidate packages. It boots without runtime administrator credentials, uses generated models for tenant CRUD and verifies failed-job persistence through the operations connection. Managed-provider behavior, including Neon, remains unverified.
 
 PostgreSQL references: [table locks](https://www.postgresql.org/docs/17/sql-lock.html), [PostgreSQL 15 public schema changes](https://www.postgresql.org/docs/15/release-15.html), [role membership](https://www.postgresql.org/docs/17/role-membership.html), [RLS scope](https://www.postgresql.org/docs/17/ddl-rowsecurity.html), [table/sequence privileges](https://www.postgresql.org/docs/17/sql-grant.html), [default ACL scope](https://www.postgresql.org/docs/17/sql-alterdefaultprivileges.html).

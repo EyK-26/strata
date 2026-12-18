@@ -1,7 +1,4 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { queueFailedCommand } from '@getstrata/cli/queueFailed';
 import type { Migration } from '@getstrata/core/database/migrations/types';
@@ -10,9 +7,13 @@ import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
 import { RedisStreamsWorker } from '@getstrata/core/queue/redisQueue';
 import { SQL } from 'bun';
 
-import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
+import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
+import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
+import createFailedJobs from '../../src/db/migrations/0008_create_failed_jobs';
+import addFailedJobIdentity from '../../src/db/migrations/0038_add_failed_job_identity';
 import indexMigration from '../../src/db/migrations/0042_index_failed_job_failed_at';
+import requireFailedJobIdentity from '../../src/db/migrations/0044_require_failed_job_identity';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
@@ -31,10 +32,10 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 						application,
 						invoke,
 						queueServices: services,
-						queue: { dispatch: async () => {} },
+						queueCapabilities: { failedJobs: undefined },
 						registry,
 					})),
-				).rejects.toThrow('apply the failed_job delivery_key migration');
+				).rejects.toThrow('migrate the failed_job table');
 
 				return;
 			}
@@ -44,7 +45,7 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 			const worker = new RedisStreamsWorker(server.url, services, registry, 0, ['unmigrated']);
 
 			try {
-				await expect(worker.run()).rejects.toThrow('apply the failed_job delivery_key migration');
+				await expect(worker.run()).rejects.toThrow('migrate the failed_job table');
 				expect(server.commands).toEqual([]);
 			} finally {
 				worker.close();
@@ -54,14 +55,14 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 	});
 }
 
-test('queue metrics count a bounded sample without reading or hydrating failed-job payloads', async () => {
+test('queue metrics count a bounded sample without reading failed-job payloads', async () => {
 	await withQueuePersistence(async ({ run, services }) => {
 		expect((await collectQueueMetrics(services)).failedCount).toBe(0);
 		await run((database) =>
 			database.execute({
-				text: `INSERT INTO failed_job (job_name, payload, exception)
-					SELECT 'metric job', to_jsonb('encoded string'::text), 'private'
-					FROM generate_series(1, 1001)`,
+				text: `INSERT INTO failed_job (job_name, job_id, payload, exception)
+					SELECT 'metric job', 'metric-' || n, to_jsonb('encoded string'::text), 'private'
+					FROM generate_series(1, 1001) AS n`,
 				params: [],
 			}),
 		);
@@ -69,73 +70,74 @@ test('queue metrics count a bounded sample without reading or hydrating failed-j
 	});
 });
 
-test('generated failed-job migration supports databases both with and without the delivery key', async () => {
-	const root = mkdtempSync(join(tmpdir(), 'strata-failed-job-migration-'));
+test('the starter schema and the fixture migration index failed jobs by failure time', async () => {
+	const transpiled = new Bun.Transpiler({ loader: 'ts' }).transformSync(
+		renderStarterSchemaMigration(compileStarterFeatures(defaultLayers())),
+	);
 
-	try {
-		const targetDir = join(root, 'generated');
+	const { default: starter }: { default: Migration } = await import(
+		`data:text/javascript;base64,${Buffer.from(transpiled).toString('base64')}`
+	);
 
-		const plan = generateProject({
-			projectName: 'generated',
-			targetDir,
-			layers: defaultLayers(),
-			templateRoot: resolveTemplateRoot(),
-		});
+	await withIsolatedPostgres(async ({ url }) => {
+		const sql = new SQL(url);
 
-		const revision = 'src/db/migrations/0009_failed_job_storage.ts';
+		const newestFirst = async () =>
+			(
+				await sql.begin(async (transaction) => {
+					await transaction.unsafe('SET LOCAL enable_seqscan = off');
 
-		expect(plan.artifacts).toContain(revision);
-		const { default: storage }: { default: Migration } = await import(join(targetDir, revision));
-
-		await withIsolatedPostgres(async ({ url }) => {
-			const sql = new SQL(url);
-
-			try {
-				await sql.unsafe(
-					'CREATE TABLE failed_job (id BIGSERIAL PRIMARY KEY, failed_at TIMESTAMPTZ NOT NULL)',
-				);
-				await sql.unsafe(
-					"INSERT INTO failed_job (failed_at) VALUES ('2000-01-01'), ('2000-01-02')",
-				);
-				await storage.up(sql);
-				await sql.unsafe("UPDATE failed_job SET delivery_key = 'stable' WHERE id = 1");
-				await expect(
-					sql.unsafe("UPDATE failed_job SET delivery_key = 'stable' WHERE id = 2"),
-				).rejects.toThrow('unique constraint');
-				await storage.down(sql);
-				await storage.up(sql);
-				expect(await sql.unsafe('SELECT delivery_key FROM failed_job WHERE id = 1')).toEqual([
-					{ delivery_key: 'stable' },
-				]);
-				expect(
-					await sql.unsafe(
-						"SELECT indexname FROM pg_indexes WHERE tablename = 'failed_job' AND indexdef LIKE '%(delivery_key)'",
-					),
-				).toEqual([{ indexname: 'failed_job_delivery_key_key' }]);
-
-				for (const migration of [storage, indexMigration]) {
-					await migration.up(sql);
-					const plan = await sql.begin(async (transaction) => {
-						await transaction.unsafe('SET LOCAL enable_seqscan = off');
-
-						return transaction.unsafe<Array<{ 'QUERY PLAN': string }>>(
-							'EXPLAIN SELECT * FROM failed_job ORDER BY failed_at DESC LIMIT 1',
-						);
-					});
-
-					expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(
-						'idx_failed_job_failed_at',
+					return transaction.unsafe<Array<{ 'QUERY PLAN': string }>>(
+						'EXPLAIN SELECT * FROM failed_job ORDER BY failed_at DESC LIMIT 1',
 					);
-					await migration.down(sql);
-					expect(
-						await sql.unsafe("SELECT to_regclass('idx_failed_job_failed_at') AS storage_index"),
-					).toEqual([{ storage_index: null }]);
-				}
-			} finally {
-				await sql.close();
-			}
-		}, 'queue_storage_migration');
-	} finally {
-		rmSync(root, { force: true, recursive: true });
-	}
+				})
+			)
+				.map((row) => row['QUERY PLAN'])
+				.join('\n');
+
+		try {
+			await starter.up(sql);
+			expect(await newestFirst()).toContain('idx_failed_job_failed_at');
+			await sql.unsafe(
+				`INSERT INTO failed_job (job_name, job_id, payload, exception, delivery_key)
+					VALUES ('job', 'first', '{}', 'failed', 'stable')`,
+			);
+			await expect(
+				sql.unsafe(
+					`INSERT INTO failed_job (job_name, job_id, payload, exception, delivery_key)
+						VALUES ('job', 'second', '{}', 'failed', 'stable')`,
+				),
+			).rejects.toThrow('unique constraint');
+			await indexMigration.down(sql);
+			expect(
+				await sql.unsafe("SELECT to_regclass('idx_failed_job_failed_at') AS storage_index"),
+			).toEqual([{ storage_index: null }]);
+			await indexMigration.up(sql);
+			expect(await newestFirst()).toContain('idx_failed_job_failed_at');
+		} finally {
+			await sql.close();
+		}
+	}, 'queue_storage_migration');
+});
+
+test('the fixture migrations require a job id on every failed job', async () => {
+	await withIsolatedPostgres(async ({ url }) => {
+		const sql = new SQL(url);
+
+		const anonymous = () =>
+			sql.unsafe(
+				"INSERT INTO failed_job (job_name, payload, exception) VALUES ('job', '{}', 'failed')",
+			);
+
+		try {
+			await createFailedJobs.up(sql);
+			await addFailedJobIdentity.up(sql);
+			await requireFailedJobIdentity.up(sql);
+			await expect(anonymous()).rejects.toThrow('job_id');
+			await requireFailedJobIdentity.down(sql);
+			await anonymous();
+		} finally {
+			await sql.close();
+		}
+	}, 'queue_storage_identity');
 });

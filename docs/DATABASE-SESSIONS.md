@@ -15,7 +15,7 @@ const app = createApplication({
 	services: createDatabaseBindings({
 		default: 'primary',
 		connections: {
-			primary: { driver: 'pgsql', url: 'postgresql://app@localhost:5432/app' },
+			primary: { url: 'postgresql://app@localhost:5432/app' },
 		},
 	}),
 });
@@ -40,8 +40,8 @@ try {
 }
 ```
 
-PostgreSQL uses `{ driver: "pgsql", url }` and accepts a positive integer `max`
-pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
+A connection is `{ url }` with a `postgres://` or `postgresql://` URL (there is no
+`driver` key) and accepts a positive integer `max` pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
 `connectionTimeout` durations in seconds. Defaults follow the native adapters.
 Select another configured connection with `db.connection(name)` before entering a
 transaction. A transaction cannot switch pools.
@@ -175,8 +175,8 @@ Defaults apply to new backend sessions; recycle pools through their normal drain
 shutdown path. statement_timeout covers server statement execution, including lock
 waits, rather than the client's pool queue. lock_timeout limits lock acquisition and is
 usually shorter. idle_in_transaction_session_timeout terminates sessions left idle
-inside a transaction. PostgreSQL 17+ also supports transaction_timeout for a whole
-transaction; check your server version and provider policy before setting it.
+inside a transaction. transaction_timeout limits a whole transaction; check your
+provider's policy before setting it.
 
 A transaction can set a more specific budget without leaving session state for another
 borrower:

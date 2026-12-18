@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
-import { runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
+import { createSchedulerLeaseStore, runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
 import { generateTotp } from '@getstrata/core/security/totp';
 
 import { accounts } from '../src/bootstrap/authDirectory.ts';
@@ -228,18 +228,24 @@ test('workspace storefront and account recovery', async () => {
 		const enqueue = registerReceipts(app, process.env);
 		const schedule = receiptSchedule(app, 1, enqueue);
 		const now = new Date();
-		const config = {
+		const settings = {
 			coordination: 'redis' as const,
-			namespace: process.env.APP_KEY_PREFIX,
+			namespace: process.env.APP_KEY_PREFIX ?? '',
 			redisUrl: process.env.REDIS_URL,
 		};
-		assert.equal(await runDueScheduledTasks(schedule, now, config), 1);
-		assert.equal(await runDueScheduledTasks(schedule, now, config), 0);
-		assert.deepEqual(
-			Array.from(await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL`),
-			[{ tenant_id: 1 }],
-		);
-		assert.equal(await runDueScheduledTasks(receiptSchedule(app, 2, enqueue), now, config), 1);
+		const leaseStore = createSchedulerLeaseStore(settings);
+		const config = { ...settings, leaseStore };
+		try {
+			assert.equal(await runDueScheduledTasks(schedule, now, config), 1);
+			assert.equal(await runDueScheduledTasks(schedule, now, config), 0);
+			assert.deepEqual(
+				Array.from(await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL`),
+				[{ tenant_id: 1 }],
+			);
+			assert.equal(await runDueScheduledTasks(receiptSchedule(app, 2, enqueue), now, config), 1);
+		} finally {
+			leaseStore?.close();
+		}
 		assert.ok(worker.worker);
 		// Credential writes can enqueue cache invalidation ahead of the receipt.
 		let drained = 0;

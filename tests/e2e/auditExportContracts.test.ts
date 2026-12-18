@@ -25,6 +25,6 @@ test('installed Postgres audit exporter releases only its own SQL scope before H
 	]);
 
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
-	expect(stdout).toContain('PASS installed repository binding pgsql');
+	expect(stdout).toContain('PASS installed repository binding: private state');
 	expect(stdout).toContain('PASS installed audit exporter SQL scope');
 }, 130000);

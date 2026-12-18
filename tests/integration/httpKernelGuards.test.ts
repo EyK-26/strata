@@ -225,7 +225,7 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 		const cookie = createPasswordConfirmCookie(
 			9,
-			undefined,
+			0,
 			passwordConfirmOptionsFromEnvironment(process.env),
 		);
 

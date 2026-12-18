@@ -1,4 +1,8 @@
-import { type AppContextOptions, createAppContext } from '@getstrata/bootstrap/context';
+import {
+	type AppContextOptions,
+	collectProviders,
+	createAppContext,
+} from '@getstrata/bootstrap/context';
 import {
 	type AppDependencies,
 	type AppRouteMap,
@@ -39,7 +43,7 @@ function defaultApplication(databaseUrl: string | undefined): AppContextOptions 
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'test',
-				connections: { test: { driver: 'pgsql', url: databaseUrl } },
+				connections: { test: { url: databaseUrl } },
 			}),
 		},
 		http: {
@@ -73,7 +77,7 @@ async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestAp
 		},
 	};
 
-	const context = await createAppContext(undefined, {
+	const context = await createAppContext(collectProviders([], process.env), {
 		...configured,
 		providersFromScope: (scope) => [...(configured.providersFromScope?.(scope) ?? []), assemble],
 		definition: {

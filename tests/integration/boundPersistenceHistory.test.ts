@@ -16,7 +16,7 @@ import type {
 	Terminal,
 } from '@getstrata/core/database/driverPorts';
 import { Model } from '@getstrata/core/database/model';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -158,9 +158,8 @@ function fixture(
 	};
 
 	const pool: RawPool = {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,

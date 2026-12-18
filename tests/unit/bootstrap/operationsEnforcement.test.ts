@@ -31,7 +31,7 @@ function fixture(
 		tenancy,
 		models: [],
 		repositories: [],
-		database: (env) => ({ driver: 'pgsql', url: env.APP_DATABASE_URL ?? runtimeUrl }),
+		database: (env) => ({ url: env.APP_DATABASE_URL ?? runtimeUrl }),
 		ensureDatabase: async () => {
 			effects.provision++;
 		},
@@ -59,6 +59,8 @@ function environment(APP_ENV: string) {
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'smtp',
+		MAIL_HOST: 'smtp.example.test',
+		MAIL_FROM: 'noreply@example.test',
 		OTEL_SDK_DISABLED: 'true',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',

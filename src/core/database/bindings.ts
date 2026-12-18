@@ -92,32 +92,18 @@ function duration(value: unknown): number | undefined {
 	return value;
 }
 
+/** Only these keys make a connection; any other key, such as `driver`, is refused. */
+const CONNECTION_KEYS: readonly string[] = Object.freeze([
+	'url',
+	'max',
+	'idleTimeout',
+	'maxLifetime',
+	'connectionTimeout',
+	'poolTimeout',
+]);
+
 function connectionOptions(input: unknown): DatabaseConnectionOptions {
-	const all = record(input);
-
-	if (all.driver === 'sqlite') {
-		throw new PersistenceError('DATABASE_CONFIG_INVALID', {
-			cause: new TypeError('SQLite is no longer supported; Strata requires PostgreSQL.'),
-		});
-	}
-
-	if (all.driver !== 'pgsql') {
-		return invalid();
-	}
-
-	const allowed = [
-		'driver',
-		'url',
-		'max',
-		'idleTimeout',
-		'maxLifetime',
-		'connectionTimeout',
-		'poolTimeout',
-	];
-
-	if (Object.keys(all).some((key) => !allowed.includes(key))) {
-		invalid();
-	}
+	const all = record(input, CONNECTION_KEYS);
 
 	const { url } = all;
 
@@ -150,7 +136,6 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 	}
 
 	return {
-		driver: 'pgsql',
 		...pool,
 		...(idleTimeout === undefined ? {} : { idleTimeout }),
 		...(maxLifetime === undefined ? {} : { maxLifetime }),

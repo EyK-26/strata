@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 import { isProductionEnv } from '../runtime/appEnv';
-import { namespacedRedisKey } from '../runtime/appKeyPrefix';
+import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 
 import { SchedulerRunError } from './failures';
 
@@ -30,15 +30,26 @@ type ScheduledTask = {
 	run: (context: ScheduledTaskContext) => void | Promise<void>;
 };
 
+type SchedulerCoordination = 'redis' | 'single-runner';
+
+/**
+ * What one run needs. The runner reads no environment and opens no connection: the caller
+ * passes the coordination it chose and, for Redis, the lease store
+ * (`createSchedulerLeaseStore`), which it closes when it is done.
+ */
 type SchedulerRunOptions = {
 	signal?: AbortSignal;
-	coordination?: 'redis' | 'single-runner';
-	redisUrl?: string;
-	namespace?: string;
+	/** `redis` coordinates replicas through `leaseStore`; `single-runner` trusts one process. */
+	coordination: SchedulerCoordination;
+	/** Scopes occurrence IDs; use the namespace the lease store was built with. */
+	namespace: string;
+	/**
+	 * Required for `redis` coordination. A single runner without one keeps its leases in
+	 * memory, one store per schedule.
+	 */
 	leaseStore?: SchedulerLeaseStore;
 	leaseMs?: number;
 	renewalMs?: number;
-	commandTimeoutMs?: number;
 	/** How long completed and failed records stay, so peers skip the occurrence. */
 	completedRetentionMs?: number;
 	/**
@@ -51,6 +62,17 @@ type SchedulerRunOptions = {
 	 * that task like a handler error.
 	 */
 	onTaskStart?: (task: { readonly name: string; readonly scheduledAt: Date }) => void;
+};
+
+/** What a caller reads from its environment to build the lease store a run uses. */
+type SchedulerCoordinationSettings = {
+	readonly coordination: SchedulerCoordination;
+	readonly namespace: string;
+	/** The coordination Redis; required for `redis` coordination. */
+	readonly redisUrl?: string;
+	/** The lease the runs will use, which bounds the command timeout. */
+	readonly leaseMs?: number;
+	readonly commandTimeoutMs?: number;
 };
 
 class SchedulerLeaseLostError extends Error {
@@ -99,6 +121,18 @@ class Schedule {
 
 const localStores = new WeakMap<Schedule, SingleRunnerLeaseStore>();
 
+/** One in-memory store per schedule, so runs of the same schedule exclude each other. */
+function singleRunnerStore(schedule: Schedule): SingleRunnerLeaseStore {
+	let local = localStores.get(schedule);
+
+	if (!local) {
+		local = new SingleRunnerLeaseStore();
+		localStores.set(schedule, local);
+	}
+
+	return local;
+}
+
 function bounded(value: number, min: number, max: number, name: string): number {
 	if (!Number.isSafeInteger(value) || value < min || value > max) {
 		throw new RangeError(`Invalid scheduler ${name}.`);
@@ -117,17 +151,70 @@ const schedulerEnvSchema = defineEnvSchema({
 /** Redis leases in production, one runner elsewhere, unless SCHEDULER_COORDINATION says. */
 function schedulerCoordination(
 	env: Readonly<Record<string, string | undefined>>,
-): (typeof SCHEDULER_COORDINATIONS)[number] {
+): SchedulerCoordination {
 	return (
 		resolveEnv(schedulerEnvSchema, env).SCHEDULER_COORDINATION ??
 		(isProductionEnv(env) ? 'redis' : 'single-runner')
 	);
 }
 
+function assertCoordination(coordination: unknown): asserts coordination is SchedulerCoordination {
+	if (!SCHEDULER_COORDINATIONS.some((supported) => supported === coordination)) {
+		throw new TypeError('Unsupported scheduler coordination.');
+	}
+}
+
+function schedulerNamespace(namespace: unknown): string {
+	const trimmed = typeof namespace === 'string' ? namespace.trim() : '';
+
+	if (!trimmed || trimmed.length > 512) {
+		throw new TypeError('Invalid scheduler namespace.');
+	}
+
+	return trimmed;
+}
+
+function leaseDuration(leaseMs: number | undefined): number {
+	return bounded(leaseMs ?? 30_000, 100, 3_600_000, 'leaseMs');
+}
+
+/**
+ * The lease store the settings call for: a Redis store, which the caller closes after its
+ * runs, or undefined for a single runner. Its command timeout defaults to a quarter of the
+ * lease, at most one second, and may not exceed a third of the lease.
+ */
+function createSchedulerLeaseStore(
+	settings: SchedulerCoordinationSettings,
+): RedisSchedulerLeaseStore | undefined {
+	assertCoordination(settings.coordination);
+	const namespace = schedulerNamespace(settings.namespace);
+
+	if (settings.coordination !== 'redis') {
+		return undefined;
+	}
+
+	const leaseMs = leaseDuration(settings.leaseMs);
+
+	const commandTimeoutMs = bounded(
+		settings.commandTimeoutMs ?? Math.min(1000, Math.floor(leaseMs / 4)),
+		1,
+		Math.floor(leaseMs / 3),
+		'commandTimeoutMs',
+	);
+
+	const redisUrl = settings.redisUrl?.trim();
+
+	if (!redisUrl) {
+		throw new Error('Redis scheduler coordination requires REDIS_URL.');
+	}
+
+	return new RedisSchedulerLeaseStore({ redisUrl, namespace, commandTimeoutMs });
+}
+
 async function runDueScheduledTasks(
 	schedule: Schedule,
-	now = new Date(),
-	options: SchedulerRunOptions = {},
+	now: Date,
+	options: SchedulerRunOptions,
 ): Promise<number> {
 	const timestamp = now.getTime();
 
@@ -135,32 +222,25 @@ async function runDueScheduledTasks(
 		throw new TypeError('Invalid scheduler date.');
 	}
 
-	const due = schedule.dueTasks(now);
+	// Settings are checked even when nothing is due, so a misconfigured runner fails at once.
+	const coordination: unknown = options?.coordination;
 
-	if (!due.length || options.signal?.aborted) {
-		return 0;
+	assertCoordination(coordination);
+	const namespace = schedulerNamespace(options.namespace);
+
+	if (coordination === 'redis' && !options.leaseStore) {
+		throw new TypeError(
+			'Redis scheduler coordination requires a lease store (see createSchedulerLeaseStore).',
+		);
 	}
 
-	const coordination = options.coordination ?? schedulerCoordination(process.env);
-
-	if (coordination !== 'redis' && coordination !== 'single-runner') {
-		throw new TypeError('Unsupported scheduler coordination.');
-	}
-
-	const leaseMs = bounded(options.leaseMs ?? 30_000, 100, 3_600_000, 'leaseMs');
+	const leaseMs = leaseDuration(options.leaseMs);
 
 	const renewalMs = bounded(
 		options.renewalMs ?? Math.floor(leaseMs / 3),
 		1,
 		Math.floor(leaseMs / 3),
 		'renewalMs',
-	);
-
-	const timeoutMs = bounded(
-		options.commandTimeoutMs ?? Math.min(1000, Math.floor(leaseMs / 4)),
-		1,
-		Math.floor(leaseMs / 3),
-		'commandTimeoutMs',
 	);
 
 	const retention = bounded(
@@ -170,41 +250,13 @@ async function runDueScheduledTasks(
 		'completedRetentionMs',
 	);
 
-	const namespace = (options.namespace ?? namespacedRedisKey('schedule')).trim();
+	const due = schedule.dueTasks(now);
 
-	if (!namespace || namespace.length > 512) {
-		throw new TypeError('Invalid scheduler namespace.');
+	if (!due.length || options.signal?.aborted) {
+		return 0;
 	}
 
-	let owned: RedisSchedulerLeaseStore | undefined;
-
-	let store = options.leaseStore;
-
-	if (!store && coordination === 'redis') {
-		const redisUrl = options.redisUrl ?? process.env.REDIS_URL?.trim();
-
-		if (!redisUrl) {
-			throw new Error('Redis scheduler coordination requires REDIS_URL.');
-		}
-
-		owned = new RedisSchedulerLeaseStore({
-			redisUrl,
-			namespace,
-			commandTimeoutMs: timeoutMs,
-		});
-		store = owned;
-	}
-
-	if (!store) {
-		let local = localStores.get(schedule);
-
-		if (!local) {
-			local = new SingleRunnerLeaseStore();
-			localStores.set(schedule, local);
-		}
-
-		store = local;
-	}
+	const store = options.leaseStore ?? singleRunnerStore(schedule);
 
 	const occurrenceId = String(Math.floor(timestamp / 60_000) * 60_000);
 
@@ -219,123 +271,105 @@ async function runDueScheduledTasks(
 		errors.push(error);
 	};
 
-	try {
-		for (const task of due) {
+	for (const task of due) {
+		if (options.signal?.aborted) {
+			break;
+		}
+
+		try {
+			const lease = { taskId: task.name, occurrenceId, token: crypto.randomUUID() };
+
+			if (!(await store.acquire(lease, leaseMs, { retryFailed: options.retryFailed === true }))) {
+				continue;
+			}
+
 			if (options.signal?.aborted) {
+				await store.release(lease);
 				break;
 			}
 
+			const controller = new AbortController();
+
+			let lost: SchedulerLeaseLostError | undefined;
+
+			const lose = (cause?: unknown) => {
+				lost ??= new SchedulerLeaseLostError(task.name, { cause });
+				controller.abort(lost);
+
+				return lost;
+			};
+
+			const heartbeat = runLeaseHeartbeat({
+				leaseMs,
+				intervalMs: renewalMs,
+				renew: () => store.renew(lease, leaseMs),
+				onLost: (loss) =>
+					lose(
+						loss.reason === 'failed'
+							? loss.error
+							: loss.reason === 'expired'
+								? new Error('No renewal confirmed the scheduler lease in time.')
+								: undefined,
+					),
+			});
+
 			try {
-				const lease = { taskId: task.name, occurrenceId, token: crypto.randomUUID() };
-
-				if (!(await store.acquire(lease, leaseMs, { retryFailed: options.retryFailed === true }))) {
-					continue;
-				}
-
-				if (options.signal?.aborted) {
-					await store.release(lease);
-					break;
-				}
-
-				const controller = new AbortController();
-
-				let lost: SchedulerLeaseLostError | undefined;
-
-				const lose = (cause?: unknown) => {
-					lost ??= new SchedulerLeaseLostError(task.name, { cause });
-					controller.abort(lost);
-
-					return lost;
-				};
-
-				let timer: ReturnType<typeof setTimeout> | undefined;
-
-				let renewal: Promise<void> | undefined;
-
-				let stopped = false;
-
-				const renew = async () => {
-					try {
-						if (!(await store.renew(lease, leaseMs))) {
-							throw lose();
+				options.onTaskStart?.({ name: task.name, scheduledAt: new Date(Number(occurrenceId)) });
+				await task.run({
+					taskName: task.name,
+					occurrenceId: createHash('sha256')
+						.update(JSON.stringify([namespace, task.name, occurrenceId]))
+						.digest('hex'),
+					scheduledAt: new Date(Number(occurrenceId)),
+					signal: controller.signal,
+					async assertOwnership() {
+						// Serialized behind any heartbeat renewal, so the answer is never stale.
+						if (lost || !(await heartbeat.confirm())) {
+							throw lost ?? lose();
 						}
-					} catch (error) {
-						throw lose(error);
-					}
-				};
+					},
+				});
+				await heartbeat.stop();
 
-				const tick = () => {
-					renewal = renew()
-						.catch(() => {})
-						.finally(() => {
-							if (!stopped && !lost) {
-								timer = setTimeout(tick, renewalMs);
-							}
-						});
-				};
-
-				timer = setTimeout(tick, renewalMs);
-				try {
-					options.onTaskStart?.({ name: task.name, scheduledAt: new Date(Number(occurrenceId)) });
-					await task.run({
-						taskName: task.name,
-						occurrenceId: createHash('sha256')
-							.update(JSON.stringify([namespace, task.name, occurrenceId]))
-							.digest('hex'),
-						scheduledAt: new Date(Number(occurrenceId)),
-						signal: controller.signal,
-						async assertOwnership() {
-							if (lost) {
-								throw lost;
-							}
-
-							await renew();
-						},
-					});
-					stopped = true;
-					clearTimeout(timer);
-					await renewal;
-
-					if (lost || !(await store.complete(lease, retention))) {
-						throw lost ?? lose();
-					}
-
-					completed++;
-				} catch (error) {
-					stopped = true;
-					clearTimeout(timer);
-					await renewal;
-					recordFailure(task, error);
-					// The occurrence was attempted. Record it so no runner starts it again
-					// (a failure that releases it would let each replica retry it in turn).
-					try {
-						await store.fail(lease, retention);
-					} catch (recordError) {
-						recordFailure(task, recordError);
-					}
-				} finally {
-					stopped = true;
-					clearTimeout(timer);
+				if (lost || !(await store.complete(lease, retention))) {
+					throw lost ?? lose();
 				}
+
+				completed++;
 			} catch (error) {
+				await heartbeat.stop();
 				recordFailure(task, error);
+				// The occurrence was attempted. Record it so no runner starts it again
+				// (a failure that releases it would let each replica retry it in turn).
+				try {
+					await store.fail(lease, retention);
+				} catch (recordError) {
+					recordFailure(task, recordError);
+				}
 			}
+		} catch (error) {
+			recordFailure(task, error);
 		}
-
-		if (errors.length > 0) {
-			// Keep original failure identities (including secondary release errors) for callers.
-			throw new SchedulerRunError(errors, failedTasks);
-		}
-
-		return completed;
-	} finally {
-		owned?.close();
 	}
+
+	if (errors.length > 0) {
+		// Keep original failure identities (including secondary release errors) for callers.
+		throw new SchedulerRunError(errors, failedTasks);
+	}
+
+	return completed;
 }
 
 export type { SchedulerAcquireOptions, SchedulerLease, SchedulerLeaseStore } from './leases';
-export type { ScheduledTask, ScheduledTaskContext, SchedulerRunOptions };
+export type {
+	ScheduledTask,
+	ScheduledTaskContext,
+	SchedulerCoordination,
+	SchedulerCoordinationSettings,
+	SchedulerRunOptions,
+};
 export {
+	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	SCHEDULER_COORDINATIONS,

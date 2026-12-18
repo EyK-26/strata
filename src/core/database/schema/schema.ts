@@ -1,26 +1,20 @@
-import { currentSqlDialect } from '../dialect.ts';
 import type { MigrationDatabase } from '../migrations/types.ts';
 
 import { Blueprint } from './blueprint.ts';
-import type { DatabaseDriver } from './driver.ts';
-import { resolveDatabaseDriver } from './driver.ts';
-import { grammarForDriver } from './grammars/index.ts';
+import { PostgresGrammar } from './grammars/postgresGrammar.ts';
 
 type BlueprintCallback = (table: Blueprint) => void;
 
-class SchemaBuilder {
-	readonly #driver: DatabaseDriver;
-	readonly #statements: string[] = [];
+type SchemaCallback = (schema: SchemaBuilder) => void | Promise<void>;
 
-	constructor(driver: DatabaseDriver) {
-		this.#driver = driver;
-	}
+class SchemaBuilder {
+	readonly #statements: string[] = [];
 
 	create(table: string, callback: BlueprintCallback): this {
 		const blueprint = new Blueprint(table, 'create');
 
 		callback(blueprint);
-		this.#statements.push(...grammarForDriver(this.#driver).compile(blueprint));
+		this.#statements.push(...PostgresGrammar.compile(blueprint));
 
 		return this;
 	}
@@ -29,7 +23,7 @@ class SchemaBuilder {
 		const blueprint = new Blueprint(table, 'alter');
 
 		callback(blueprint);
-		this.#statements.push(...grammarForDriver(this.#driver).compile(blueprint));
+		this.#statements.push(...PostgresGrammar.compile(blueprint));
 
 		return this;
 	}
@@ -37,7 +31,7 @@ class SchemaBuilder {
 	drop(table: string): this {
 		const blueprint = new Blueprint(table, 'drop');
 
-		this.#statements.push(...grammarForDriver(this.#driver).compile(blueprint));
+		this.#statements.push(...PostgresGrammar.compile(blueprint));
 
 		return this;
 	}
@@ -55,27 +49,24 @@ class SchemaBuilder {
 
 // biome-ignore lint/complexity/noStaticOnlyClass: public facade; migrations call Schema.run() and Schema.builder().
 class Schema {
-	static builder(driver?: DatabaseDriver): SchemaBuilder {
-		return new SchemaBuilder(driver ?? currentSqlDialect().driver);
+	static builder(): SchemaBuilder {
+		return new SchemaBuilder();
 	}
 
-	static async run(
-		db: MigrationDatabase,
-		driver: DatabaseDriver,
-		callback: (schema: SchemaBuilder) => void | Promise<void>,
-	): Promise<void> {
-		const schema = Schema.builder(driver);
+	static async run(db: MigrationDatabase, callback: SchemaCallback): Promise<void> {
+		if (typeof callback !== 'function') {
+			throw new TypeError('Schema.run() needs a callback that receives the schema builder.');
+		}
+
+		const schema = new SchemaBuilder();
 
 		await callback(schema);
 		await schema.execute(db);
 	}
 }
 
-function createSchemaBuilder(
-	db: MigrationDatabase,
-	driver?: DatabaseDriver,
-): SchemaBuilder & { commit(): Promise<void> } {
-	const builder = Schema.builder(driver);
+function createSchemaBuilder(db: MigrationDatabase): SchemaBuilder & { commit(): Promise<void> } {
+	const builder = Schema.builder();
 
 	return Object.assign(builder, {
 		async commit(): Promise<void> {
@@ -84,5 +75,5 @@ function createSchemaBuilder(
 	});
 }
 
-export type { BlueprintCallback };
-export { createSchemaBuilder, resolveDatabaseDriver, Schema, SchemaBuilder };
+export type { BlueprintCallback, SchemaCallback };
+export { createSchemaBuilder, Schema, SchemaBuilder };

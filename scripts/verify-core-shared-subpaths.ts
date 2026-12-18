@@ -24,7 +24,7 @@ const sharedSubpathSet = new Set<string>(CORE_SHARED_SUBPATHS);
 
 /** Runtime names that must exist on the published JS entry even without a sibling checkout. */
 const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
-	'auth/policy': ['definePolicies', 'policyResource'],
+	'auth/policy': ['definePolicies', 'policyResource', 'routePolicy'],
 	'lifecycle/gracefulShutdown': ['resolveShutdownTimeoutMs', 'shutdownTimeoutWithMargin'],
 	'auth/membershipContext': [
 		'loadMembershipSnapshot',
@@ -39,6 +39,7 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 	'scheduler/schedule': [
 		'Schedule',
 		'runDueScheduledTasks',
+		'createSchedulerLeaseStore',
 		'RedisSchedulerLeaseStore',
 		'SchedulerLeaseLostError',
 		'SchedulerRunError',
@@ -58,7 +59,7 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 		'hasActiveDatabaseConnection',
 		'runWithDatabaseConnection',
 	],
-	'database/dialect': ['currentSqlDialect', 'runWithSqlDialect'],
+	'database/dialect': ['currentSqlDialect'],
 	'http/loginThrottleMiddleware': [
 		'createLoginAdmission',
 		'resolveLoginEmail',
@@ -271,13 +272,17 @@ try {
 		);
 	}
 
-	// Legacy barrel compatibility belongs in the package verifier; application
-	// consumers keep using granular imports as required by the import gate.
+	// The published database barrel re-exports ModelQuery; it must be the same class as the
+	// granular subpath's. Application code uses granular imports, as the import gate requires.
 	const { ModelQuery } = await import(join(ENTRIES_DIR, 'database/model.js'));
 
 	const { ModelQuery: DatabaseModelQuery } = await import(join(ENTRIES_DIR, 'database.js'));
 
-	assert.equal(ModelQuery, DatabaseModelQuery, 'ModelQuery must retain legacy database identity.');
+	assert.equal(
+		ModelQuery,
+		DatabaseModelQuery,
+		'ModelQuery must keep one identity across the database barrel.',
+	);
 	assert.equal(ModelQuery, barrel.ModelQuery, 'ModelQuery must retain root bundle identity.');
 } catch (error) {
 	errors.push(

@@ -12,7 +12,6 @@ import type { AuthUser } from './authContext';
 import type { AuthGuard } from './guard';
 import { type JwtPayload, validateJwtOptions, verifyJwt, type VerifyJwtOptions } from './jwt';
 import { requireAuthCapability } from './requireAuthCapability';
-import { isSessionInvalidated } from './sessionCookie';
 import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
 
 interface JwtGuardOptions extends VerifyJwtOptions {
@@ -24,7 +23,9 @@ interface JwtGuardOptions extends VerifyJwtOptions {
 	abilities?: RoleAbilityResolver;
 }
 
-function authUserFromJwt(payload: JwtPayload): AuthUser {
+type JwtClaims = Omit<AuthUser, 'isActive' | 'authVersion'>;
+
+function authUserFromJwt(payload: JwtPayload): JwtClaims {
 	return {
 		id: payload.sub,
 		...(payload.role ? { role: String(payload.role) } : {}),
@@ -100,14 +101,8 @@ class JwtGuard implements AuthGuard {
 			return null;
 		}
 
+		// A record without a valid status and epoch is refused before the epoch comparison.
 		if (!isAccountActive(record) || !matchesAuthVersion(payload.authVersion, record.auth_version)) {
-			return null;
-		}
-
-		if (
-			record.auth_version === undefined &&
-			isSessionInvalidated(payload.iat * 1000, record.session_valid_after)
-		) {
 			return null;
 		}
 
@@ -118,7 +113,7 @@ class JwtGuard implements AuthGuard {
 	 * The token proves identity; the account record stays authoritative for role and
 	 * verification state, so demotions and revocations apply without waiting for `exp`.
 	 */
-	private projectAccount(claims: AuthUser, record: AuthUserRecord): AuthUser {
+	private projectAccount(claims: JwtClaims, record: AuthUserRecord): AuthUser {
 		const { abilities: claimed, ...identity } = claims;
 
 		const resolveAbilities = this.options.abilities;
@@ -136,7 +131,8 @@ class JwtGuard implements AuthGuard {
 			...(record.email_verified_at !== undefined
 				? { emailVerifiedAt: record.email_verified_at }
 				: {}),
-			...(record.auth_version !== undefined ? { authVersion: record.auth_version } : {}),
+			isActive: true,
+			authVersion: record.auth_version,
 		};
 	}
 }

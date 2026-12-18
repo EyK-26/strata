@@ -121,6 +121,8 @@ function spawn(
 	delay = 0,
 	blocked = false,
 	coordination: RedisCacheOptions = options,
+	/** Label each loader run (`value-1`, `value-2`) so a refill is told from the first fill. */
+	labelRuns = false,
 ) {
 	const script = `
 import { RedisClient } from 'bun';
@@ -133,15 +135,17 @@ const store = new RedisCacheStore(
 	{ ...JSON.parse(process.env.CACHE_OPTIONS), maxConcurrentLoads: 10 },
 	process.env.CACHE_NAMESPACE,
 );
+let runs = 0;
 try {
   await redis.incr(control + ':ready');
   while (!(await redis.get(control + ':start'))) await Bun.sleep(10);
   const value = await store.getOrSetTagged('catalog?user=1', async () => {
+    runs++;
     await redis.incr(control + ':started');
     await redis.set(control + ':owner', String(process.pid));
     if (process.env.CACHE_BLOCKED === 'true') while (!(await redis.get(control + ':release'))) await Bun.sleep(10);
     await Bun.sleep(Number(process.env.CACHE_DELAY));
-    return process.env.CACHE_VALUE;
+    return process.env.CACHE_LABEL_RUNS === 'true' ? process.env.CACHE_VALUE + '-' + runs : process.env.CACHE_VALUE;
   }, ['catalog']);
   console.log(JSON.stringify(value));
 } finally { store.close(); redis.close(); }
@@ -156,6 +160,7 @@ try {
 			CACHE_VALUE: value,
 			CACHE_DELAY: String(delay),
 			CACHE_BLOCKED: String(blocked),
+			CACHE_LABEL_RUNS: String(labelRuns),
 		},
 		stdout: 'pipe',
 		stderr: 'pipe',
@@ -376,19 +381,23 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		const f = fixture();
 
 		try {
-			const owner = spawn(f.prefix, f.control, 'old', 0, true);
+			const owner = spawn(f.prefix, f.control, 'owner', 0, true, options, true);
 
 			f.children.push(owner);
 			await f.client.set(`${f.control}:start`, '1');
 			await until(async () => (await f.client.get(`${f.control}:owner`)) === String(owner.pid));
 			await f.stores[0].flushTags(['catalog']);
-			const fresh = Array.from({ length: 2 }, () => spawn(f.prefix, f.control, 'fresh', 100));
+			// The flush takes the owner's lease: its next renewal aborts the first fill, and the
+			// owner claims again and refills before any other process asks.
+			await until(async () => Number(await f.client.get(`${f.control}:started`)) === 2);
+			const waiters = Array.from({ length: 2 }, () => spawn(f.prefix, f.control, 'waiter', 100));
 
-			f.children.push(...fresh);
-			expect(await Promise.all(fresh.map(result))).toEqual(['fresh', 'fresh']);
+			f.children.push(...waiters);
 			await f.client.set(`${f.control}:release`, '1');
-			expect(await result(owner)).toBe('old');
-			expect(await f.stores[1].get<string>('catalog?user=1')).toBe('fresh');
+			// Only the refill, which held its lease, publishes; the first fill's result never does.
+			expect(await result(owner)).toBe('owner-2');
+			expect(await Promise.all(waiters.map(result))).toEqual(['owner-2', 'owner-2']);
+			expect(await f.stores[1].get<string>('catalog?user=1')).toBe('owner-2');
 			expect(await f.client.get(`${f.control}:started`)).toBe('2');
 		} finally {
 			await f.close();
@@ -434,7 +443,8 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			await until(async () => Number(await f.client.get(`${f.control}:started`)) === 2);
 			await f.client.set(`${f.control}:release`, '1');
 			process.kill(owner.pid, 'SIGCONT');
-			expect(await result(owner)).toBe('old');
+			// The paused owner's lease ran out: it gives up its fill and reads its successor's value.
+			expect(await result(owner)).toBe('fresh');
 			expect(await Promise.all(fresh.map(result))).toEqual(['fresh', 'fresh']);
 			expect(await f.client.get(`${f.control}:started`)).toBe('2');
 			expect(await f.stores[0].get<string>('catalog?user=1')).toBe('fresh');

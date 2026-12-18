@@ -309,7 +309,7 @@ it compiles to `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id
 row can only reference a parent of its own tenant, a foreign id fails like a missing one,
 and a delete cascades only within the tenant. `nullOnDelete()` clears only the reference
 column (`ON DELETE SET NULL (task_id)`). The parent needs `unique(['tenant_id', 'id'])`;
-`make:model --rls` and `make:module --rls` tables have that key.
+tables from `make:model -m` in an RLS application and from `make:module --rls` have that key.
 
 Table methods include `unique(columns, name?)`,
 `index(columns, { name?, order?, concurrently? })`,
@@ -320,7 +320,7 @@ Table methods include `unique(columns, name?)`,
 Use `dropColumn`, `dropIndex`, `dropSoftDeletes` in alter plans.
 `schema.create`, `schema.table`, `schema.drop` enqueue table operations.
 Drop uses CASCADE. Review dependent data before rollback. Unsupported alteration
-plans reject. For raw DDL, await `Schema.run(db, 'pgsql', callback)` before data
+plans reject. For raw DDL, await `Schema.run(db, callback)` before data
 changes that depend on the new schema.
 
 ## Factories

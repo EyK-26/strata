@@ -106,6 +106,34 @@ describe('in-process cron resource', () => {
 	});
 });
 
+test('Redis coordination without a Redis URL or a lease store fails when the cron is built', () => {
+	for (const redisUrl of ['', '   ']) {
+		expect(() =>
+			createInProcessCronResource(new Schedule(), {
+				coordination: 'redis',
+				redisUrl,
+				namespace: 'test:schedule',
+			}),
+		).toThrow('Redis scheduler coordination requires REDIS_URL.');
+	}
+
+	// A lease store the caller owns needs no URL.
+	expect(
+		createInProcessCronResource(new Schedule(), {
+			coordination: 'redis',
+			redisUrl: '',
+			namespace: 'test:schedule',
+			leaseStore: {
+				acquire: async () => false,
+				renew: async () => false,
+				complete: async () => false,
+				fail: async () => false,
+				release: async () => {},
+			},
+		}).name,
+	).toBe('scheduler.cron');
+});
+
 test('owned Redis lease store persists across idle ticks and closes on drain', async () => {
 	const native = captureNativeCron();
 

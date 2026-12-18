@@ -109,7 +109,14 @@ describe('JWT time and signing key selection', () => {
 				() =>
 					new JwtGuard({
 						secret,
-						directory: { findByIdOrThrow: async () => ({ id: 1, role: 'member' }) },
+						directory: {
+							findByIdOrThrow: async () => ({
+								id: 1,
+								role: 'member',
+								is_active: true,
+								auth_version: 0,
+							}),
+						},
 					}),
 			).toThrow();
 		}
@@ -224,7 +231,7 @@ describe('JWT time and signing key selection', () => {
 				async findByIdOrThrow(id) {
 					lookups += 1;
 
-					return { id, role: 'member' };
+					return { id, role: 'member', is_active: true, auth_version: 0 };
 				},
 			},
 		});
@@ -243,7 +250,7 @@ describe('JWT time and signing key selection', () => {
 
 			expect(lookups).toBe(0);
 			keys.previous = active;
-			const rotated = token({ sub: 7, exp: now + 3600, iat: now }, previous, {
+			const rotated = token({ sub: 7, authVersion: 0, exp: now + 3600, iat: now }, previous, {
 				alg: 'HS256',
 				kid: 'previous',
 			});

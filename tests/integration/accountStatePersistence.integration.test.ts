@@ -4,7 +4,6 @@ import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMi
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
-import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -13,10 +12,9 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 
 async function qualify(
 	db: MigrationDatabase,
-	driver: DatabaseDriver,
 	owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>,
 ) {
-	await Schema.run(db, driver, (schema) => {
+	await Schema.run(db, (schema) => {
 		schema.create('users', (table) => {
 			table.integer('id').primary();
 			table.text('name');
@@ -30,13 +28,13 @@ async function qualify(
 		}
 	});
 	await db.unsafe("INSERT INTO users (id,name) VALUES (1,'existing')");
-	const migration = createAccountStateMigration('account_state', driver, { sessions: true });
+	const migration = createAccountStateMigration('account_state', { sessions: true });
 
 	expect(migration.name).toBe('account_state');
 	await migration.up(db);
 	await db.unsafe("INSERT INTO users (id,name) VALUES (2,'old writer')");
 	const read = () =>
-		db.unsafe<{ id: number; is_active: boolean | number; auth_version: number }>(
+		db.unsafe<{ id: number; is_active: boolean; auth_version: number }>(
 			'SELECT id,is_active,auth_version FROM users ORDER BY id',
 		);
 
@@ -67,8 +65,8 @@ async function qualify(
 	}
 
 	await owner.run(async (database) => {
-		await revokeUserSessions(database, 1, { incrementAuthVersion: true });
-		await revokeUserSessions(database, 1, { incrementAuthVersion: true });
+		await revokeUserSessions(database, 1);
+		await revokeUserSessions(database, 1);
 	});
 	expect((await read()).map((row) => [row.id, Boolean(row.is_active), row.auth_version])).toEqual([
 		[1, false, 2],
@@ -84,7 +82,7 @@ async function qualify(
 		await owner.run((database) =>
 			database.transaction(async (child) => {
 				await child.execute({ text: 'UPDATE users SET is_active=TRUE WHERE id=1', params: [] });
-				await revokeUserSessions(child, 1, { incrementAuthVersion: true });
+				await revokeUserSessions(child, 1);
 				await child.execute({ text: 'INSERT INTO sessions (id,user_id) VALUES (2,1)', params: [] });
 				throw new Error('Expected duplicate primary key failure');
 			}),
@@ -101,17 +99,13 @@ async function qualify(
 	// A cookie-only installation has no API-token table. Missing optional storage
 	// must not silently abort the surrounding Postgres account transaction.
 	await db.unsafe('DROP TABLE api_tokens');
-	await owner.run((database) =>
-		database.transaction((child) => revokeUserSessions(child, 1, { incrementAuthVersion: true })),
-	);
+	await owner.run((database) => database.transaction((child) => revokeUserSessions(child, 1)));
 	expect((await read())[0]?.auth_version).toBe(3);
 	expect(await db.unsafe('SELECT user_id FROM sessions WHERE id=3')).toEqual([]);
 	await db.unsafe('DROP TABLE sessions');
-	await owner.run((database) =>
-		database.transaction((child) => revokeUserSessions(child, 1, { incrementAuthVersion: true })),
-	);
+	await owner.run((database) => database.transaction((child) => revokeUserSessions(child, 1)));
 	expect((await read())[0]?.auth_version).toBe(4);
-	await Schema.run(db, driver, (schema) => {
+	await Schema.run(db, (schema) => {
 		schema.create('sessions', (table) => {
 			table.integer('id').primary();
 			table.integer('auth_version').default(0);
@@ -149,11 +143,11 @@ test('account-state additive migration and transactional revocation on Postgres'
 		connection = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 		const owner = await createNativePersistenceApplication({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: target.href, max: 1 } },
+			connections: { main: { url: target.href, max: 1 } },
 		});
 
 		close = owner.close;
-		await qualify(connection, 'pgsql', owner);
+		await qualify(connection, owner);
 	} finally {
 		await close();
 		await connection?.close();
@@ -168,7 +162,7 @@ test('account-state migration defaults do not require cookie storage', () =>
 
 		try {
 			await connection.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-			const migration = createAccountStateMigration('users_only', 'pgsql');
+			const migration = createAccountStateMigration('users_only');
 
 			await migration.up(connection);
 			await connection.unsafe('INSERT INTO users (id) VALUES (1)');

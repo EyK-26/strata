@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { dialectFor } from '@getstrata/core/database/dialect';
 import { Model } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import { WhereBuilder } from '@getstrata/core/database/whereBuilder';
 
@@ -52,7 +52,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 
 		try {
 			await owner.run(async (selected) => {
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.create('documents', (columns) => {
 						columns.id();
 						columns.text('title').nullable();
@@ -73,7 +73,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					await selected.repository(documents).create({ title, body });
 				}
 
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.table('documents', (columns) =>
 						columns.fullText(['title', 'body'], {
 							name: 'documents_simple',
@@ -82,7 +82,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 						}),
 					);
 				});
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.table('documents', (columns) =>
 						columns.fullText(['title', 'body'], 'documents_english'),
 					);
@@ -151,7 +151,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					await transaction.execute({ text: 'SET LOCAL enable_seqscan = off', params: [] });
 					const where = new WhereBuilder<Row>().whereFullText(['title', 'body'], 'running');
 
-					const query = buildSelectQuery(dialectFor('pgsql'), table, { orderBy: [] }, where.nodes);
+					const query = buildSelectQuery(postgresDialect, table, { orderBy: [] }, where.nodes);
 
 					const plan = await transaction.execute({
 						text: `EXPLAIN (FORMAT JSON) ${query.text}`,
@@ -160,7 +160,7 @@ test('native fullText indexes match nullable text queries, language and cursor s
 
 					expect(JSON.stringify(plan)).toContain('documents_english');
 				});
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+				await Schema.run(sessionSql(selected), (schema) => {
 					schema.table('documents', (columns) => columns.dropIndex('documents_simple'));
 				});
 				const indexes = await selected.execute<{ name: string }>({
@@ -199,7 +199,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 					columns: ['id', 'vector'],
 				});
 
-				const query = buildSelectQuery(dialectFor('pgsql'), stored, {
+				const query = buildSelectQuery(postgresDialect, stored, {
 					select: [
 						{
 							kind: 'tsRank',
@@ -218,7 +218,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 				expect(ranked?.rank).toBeGreaterThan(0);
 				expect(
 					await selected.execute(
-						buildSelectQuery(dialectFor('pgsql'), stored, {
+						buildSelectQuery(postgresDialect, stored, {
 							where: { vector: { tsMatch: 'the' } },
 						}),
 					),

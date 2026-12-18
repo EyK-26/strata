@@ -1,4 +1,8 @@
-import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
+import {
+	createSchedulerLeaseStore,
+	runDueScheduledTasks,
+	Schedule,
+} from '@getstrata/core/scheduler/schedule';
 import { RedisClient } from 'bun';
 
 const [namespace, date, mode] = process.argv.slice(2);
@@ -22,16 +26,23 @@ const schedule = new Schedule().command(
 		else if (mode === 'once') await Bun.sleep(900);
 	},
 );
+const settings = {
+	coordination: 'redis',
+	namespace,
+	redisUrl: process.env.REDIS_URL,
+	leaseMs: 300,
+	commandTimeoutMs: 75,
+} as const;
+const leaseStore = createSchedulerLeaseStore(settings);
 try {
 	const completed = await runDueScheduledTasks(schedule, new Date(date), {
-		coordination: 'redis',
-		namespace,
-		leaseMs: 300,
+		...settings,
+		leaseStore,
 		renewalMs: 70,
-		commandTimeoutMs: 75,
 		completedRetentionMs: 2000,
 	});
 	console.log(JSON.stringify({ completed }));
 } finally {
+	leaseStore?.close();
 	client.close();
 }

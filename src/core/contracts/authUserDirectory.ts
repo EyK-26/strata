@@ -5,10 +5,16 @@ interface AuthUserRecord {
 	name?: string | null;
 	email?: string | null;
 	role: string;
-	/** Optional account-status contract; missing preserves legacy behavior. */
-	is_active?: boolean;
-	/** Optional non-negative safe-integer credential epoch; never reset on reactivation. */
-	auth_version?: number;
+	/**
+	 * Required account status. Only `true` admits; a record without it, or with any other
+	 * value, is refused by every sign-in and session path.
+	 */
+	is_active: boolean;
+	/**
+	 * Required credential epoch: a non-negative safe integer, advanced by every security
+	 * revocation and never reset on reactivation. A record without a valid one is refused.
+	 */
+	auth_version: number;
 	email_verified_at?: Date | string | null;
 	session_valid_after?: Date | string | null;
 	password?: string | null;
@@ -31,7 +37,10 @@ interface AuthAccountLookup {
 }
 
 interface AuthBearerResolver {
-	/** Participating resolvers must project fresh account status as AuthUser.isActive. */
+	/**
+	 * Project the account's live state as `isActive` and `authVersion`; a principal without
+	 * `isActive === true` and a valid epoch is refused.
+	 */
 	resolveUserFromToken(token: string): Promise<AuthUser | null>;
 }
 

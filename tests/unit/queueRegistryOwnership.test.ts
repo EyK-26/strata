@@ -7,10 +7,13 @@ import { parseQueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRun
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
 
-const admitted: Pick<QueueServices, 'runAttempt' | 'recordFailure'> = {
+const admitted: Pick<QueueServices, 'runAttempt' | 'recordFailure' | 'recordRetryFailure'> = {
 	runAttempt: (_envelope, context, work) => work(context),
 	recordFailure: async () => {
 		throw new Error('Unexpected business failure');
+	},
+	recordRetryFailure: async () => {
+		throw new Error('Unexpected retry failure');
 	},
 };
 
@@ -91,18 +94,18 @@ test('validation never invokes factories; admitted execution creates exactly onc
 			},
 		};
 	});
+	const stored = { name: 'owned', jobId: 'owned-1', attempts: 0, payload: {} };
+
 	for (const extra of [
 		{ attempts: -1 },
 		{ payload: [] },
-		{ cancellable: true },
+		{ cancellable: 'yes' },
 		{ deadlineAtMs: 0 },
 	]) {
-		expect(
-			parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {}, ...extra })),
-		).toBeNull();
+		expect(parseQueueJobEnvelope(JSON.stringify({ ...stored, ...extra }))).toBeNull();
 	}
 
-	const envelope = parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {} }));
+	const envelope = parseQueueJobEnvelope(JSON.stringify(stored));
 
 	expect(envelope).not.toBeNull();
 

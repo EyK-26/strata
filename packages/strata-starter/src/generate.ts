@@ -17,12 +17,7 @@ import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import {
-	renderAuthConfig,
-	renderAuthDirectory,
-	renderAuthProvider,
-	renderPendingMfaTs,
-} from './renderAuth.ts';
+import { renderAuthConfig, renderAuthDirectory, renderAuthProvider } from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,
@@ -34,16 +29,8 @@ import {
 	renderStrataConfigTs,
 } from './renderBootstrap.ts';
 import { renderCliRegisterTs } from './renderCli.ts';
-import {
-	credentialIntegrityMigrationName,
-	renderCredentialIntegrityMigration,
-} from './renderCredentialIntegrityMigration.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
-import {
-	emailLookupMigrationName,
-	renderEmailLookupMigration,
-} from './renderEmailLookupMigration.ts';
 import {
 	encryptionRotationMigrationName,
 	renderEncryptionRotationCommand,
@@ -58,10 +45,6 @@ import {
 	renderPostgresAppRoleInitSql,
 	renderReadme,
 } from './renderEnv.ts';
-import {
-	failedJobStorageMigrationName,
-	renderFailedJobStorageMigration,
-} from './renderFailedJobStorageMigration.ts';
 import { renderHttpFiles } from './renderHttp.ts';
 import { renderInitialAdminCommand, renderInitialAdminMigration } from './renderInitialAdmin.ts';
 import {
@@ -93,12 +76,7 @@ import {
 	renderUserModel,
 } from './renderModels.ts';
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
-import {
-	auditWidthMigrationName,
-	outboxRetentionMigrationName,
-	renderAuditWidthMigration,
-	renderOutboxRetentionMigration,
-} from './renderStorageMigrations.ts';
+import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
 import {
 	renderWorkTrackerDomain,
@@ -167,13 +145,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
 	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, { ...options, plan }));
-	writeText(
-		join(targetDir, 'README.md'),
-		renderReadme(projectName, plan, {
-			inRepoExample: options.inRepoExample,
-			dogfood: options.dogfood,
-		}),
-	);
+	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan));
 
 	if (decisions.apiDocs) {
 		writeText(join(targetDir, 'docs/API.md'), renderApiDocs(projectName, plan));
@@ -228,33 +200,18 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
 	}
 
-	const encryptionRotationCommand = renderEncryptionRotationCommand(plan);
-
-	const encryptionRotationMigration = renderEncryptionRotationMigration(plan);
-
-	if (encryptionRotationCommand && encryptionRotationMigration) {
-		writeText(join(src, 'cli/encryptionRotation.ts'), encryptionRotationCommand);
-		writeText(
-			join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
-			encryptionRotationMigration,
-		);
-	} else {
-		removeIfExists(join(src, 'cli/encryptionRotation.ts'));
-		removeIfExists(join(src, `db/migrations/${encryptionRotationMigrationName}.ts`));
-	}
+	writeText(join(src, 'cli/encryptionRotation.ts'), renderEncryptionRotationCommand(plan));
+	writeText(
+		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
+		renderEncryptionRotationMigration(plan),
+	);
 
 	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
-	if (decisions.users) {
-		writeText(join(src, 'models/User.ts'), renderUserModel(plan));
-		writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
-		writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel());
-	} else {
-		removeIfExists(join(src, 'models/User.ts'));
-		removeIfExists(join(src, 'db/factories/UserFactory.ts'));
-		removeIfExists(join(src, 'models/AuthOneTimeToken.ts'));
-	}
+	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
+	writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
+	writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel());
 
 	if (decisions.token) {
 		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel(plan));
@@ -266,42 +223,22 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'models/register.ts'), renderModelsRegister(plan));
 	writeText(join(src, 'db/migrate.ts'), renderMigrateTs(plan));
 	writeText(join(src, 'db/migrationRuntime.ts'), renderMigrationRuntimeTs(plan));
-	writeText(join(src, 'db/migrations/0001_starter_schema.ts'), renderStarterSchemaMigration(plan));
-	writeText(join(src, 'db/migrations/0005_outbox.ts'), renderOutboxMigration(plan));
-	writeText(
-		join(src, `db/migrations/${failedJobStorageMigrationName}.ts`),
-		renderFailedJobStorageMigration(),
-	);
-	writeText(join(src, `db/migrations/${auditWidthMigrationName}.ts`), renderAuditWidthMigration());
-	writeText(
-		join(src, `db/migrations/${outboxRetentionMigrationName}.ts`),
-		renderOutboxRetentionMigration(),
-	);
 
-	if (decisions.users) {
-		writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
-		writeText(
-			join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
-			renderAuthCredentialIndexesMigration(plan),
-		);
-		writeText(
-			join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
-			renderCredentialIntegrityMigration(plan),
-		);
-		writeText(
-			join(src, `db/migrations/${emailLookupMigrationName}.ts`),
-			renderEmailLookupMigration(plan),
-		);
+	if (decisions.rls) {
+		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs(plan));
 	} else {
-		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
-		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
-		removeIfExists(join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`));
-		removeIfExists(join(src, `db/migrations/${emailLookupMigrationName}.ts`));
+		removeIfExists(join(src, 'db/runtimeGrants.ts'));
 	}
 
-	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));
-	removeIfExists(join(src, 'db/migrations/0002_billing_schema.ts'));
-	removeIfExists(join(src, 'db/migrations/0003_billing_schema.ts'));
+	writeText(join(src, 'db/migrations/0001_starter_schema.ts'), renderStarterSchemaMigration(plan));
+	writeText(join(src, 'db/migrations/0005_outbox.ts'), renderOutboxMigration(plan));
+
+	writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
+	writeText(
+		join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
+		renderAuthCredentialIndexesMigration(plan),
+	);
+
 	const webhooksMigration = renderWebhooksMigration(plan);
 
 	const webhooksName = webhookMigrationName(plan);
@@ -326,11 +263,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, path), source);
 	}
 
-	const directory = renderAuthDirectory(plan);
-
-	if (directory) {
-		writeText(join(src, 'bootstrap/authDirectory.ts'), directory);
-	}
+	writeText(join(src, 'bootstrap/authDirectory.ts'), renderAuthDirectory(plan));
 
 	if (layers.extras.billing) {
 		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook());
@@ -344,12 +277,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	} else {
 		removeIfExists(join(src, 'jobs/dispatchOutboundWebhookJob.ts'));
 		removeIfExists(join(src, 'webhooks/dispatchWebhook.ts'));
-	}
-
-	if (decisions.pendingMfa) {
-		writeText(join(src, 'bootstrap/pendingMfa.ts'), renderPendingMfaTs());
-	} else {
-		removeIfExists(join(src, 'bootstrap/pendingMfa.ts'));
 	}
 
 	if (decisions.serverViews) {

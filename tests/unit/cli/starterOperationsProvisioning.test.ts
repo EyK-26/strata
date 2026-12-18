@@ -40,7 +40,6 @@ for (const tenancy of ['rls', 'none'] as const) {
 					'local-ops',
 					'--yes',
 					`--tenancy=${tenancy}`,
-					'--auth=headers',
 					'--frontend=api',
 					'--docker-services=postgres',
 				]),
@@ -67,13 +66,24 @@ for (const tenancy of ['rls', 'none'] as const) {
 			const url = defaultOperationsDatabaseUrl('local-ops');
 
 			expect(env).toContain(`OPERATIONS_DATABASE_URL=${url}`);
-			expect(helper).toContain('rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL');
+			expect(helper).toContain(
+				'rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL, runtimeGrants,',
+			);
+			expect(helper).toContain('import { runtimeGrants } from "../db/runtimeGrants.ts";');
+			// The repeatable role script manages the app's declared tables like the migrations.
+			expect(sql).toContain("WHEN 'initial_admin_provisioning' THEN NULL");
+			expect(await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8')).toContain(
+				'{ ...controls, environment, runtimeGrants }',
+			);
 			expect(sql).toContain(`CREATE ROLE "${operationsRoleName('local-ops')}"`);
 			expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS');
 			expect(sql).not.toContain(`ALTER ROLE "${operationsRoleName('local-ops')}"`);
 		} else {
 			expect(env).not.toContain('OPERATIONS_DATABASE_URL');
 			expect(helper).not.toContain('operationsUrl');
+			expect(helper).not.toContain('runtimeGrants');
+			expect(sql).not.toContain('initial_admin_provisioning');
+			expect(await Bun.file(join(app, 'src/db/runtimeGrants.ts')).exists()).toBe(false);
 			expect(database).not.toContain('OPERATIONS_DATABASE_URL');
 			expect(sql).not.toContain('NOINHERIT BYPASSRLS');
 		}

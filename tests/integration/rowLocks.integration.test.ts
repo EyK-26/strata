@@ -64,7 +64,7 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 		owner = new SQL(postgresUrlOptions(defined(adminUrl)));
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url: defined(url), max: 5 } },
+			connections: { test: { url: defined(url), max: 5 } },
 			repositories: [repositoryDefinition],
 			models: [stockDefinition],
 		});

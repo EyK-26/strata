@@ -20,7 +20,6 @@ import {
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import {
 	renderAuthConfig,
-	renderAuthModule,
 	renderAuthProvider,
 } from '../../../packages/strata-starter/src/renderAuth.ts';
 import {
@@ -31,6 +30,7 @@ import {
 	renderEnvExample,
 	renderPackageJson,
 } from '../../../packages/strata-starter/src/renderEnv.ts';
+import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
 import {
 	renderAuthCredentialIndexesMigration,
 	renderStarterSchemaMigration,
@@ -65,8 +65,6 @@ describe('starter feature compilation', () => {
 
 		const rls = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
 
-		const guest = compileStarterFeatures({ ...defaultLayers(), auth: 'headers', frontend: 'api' });
-
 		expect(renderScheduleTs(cookie)).toContain(
 			'authCredentialPruning: { invoke: app.invoke, tables: ["auth_one_time_tokens","sessions"] }',
 		);
@@ -81,8 +79,6 @@ describe('starter feature compilation', () => {
 		expect(indexed).toContain('ON api_tokens (expires_at, id) WHERE expires_at IS NOT NULL');
 		expect(indexed).toContain('DROP INDEX IF EXISTS idx_auth_one_time_tokens_user_id');
 		expect(rls.artifacts).toContain('src/db/migrations/0008_auth_credential_indexes.ts');
-		expect(renderScheduleTs(guest)).not.toContain('authCredentialPruning');
-		expect(guest.artifacts).not.toContain('src/db/migrations/0008_auth_credential_indexes.ts');
 	});
 
 	test('freezes an independent snapshot and derives capabilities and requirements', () => {
@@ -91,14 +87,14 @@ describe('starter feature compilation', () => {
 		const plan = compileStarterFeatures(input);
 
 		expect(plan.decisions).toMatchObject({
-			users: true,
 			cookie: true,
 			tenantTable: true,
 			pendingMfa: true,
 		});
 		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:users' });
 		expect(plan.conflicts).toEqual([]);
-		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
+		// Pending MFA proofs are package-provided; the starter no longer emits a module for them.
+		expect(plan.artifacts).not.toContain('src/bootstrap/pendingMfa.ts');
 		input.extras.mfa = false;
 		input.docker.services.postgres = false;
 		expect(plan.layers.extras.mfa).toBe(true);
@@ -130,7 +126,9 @@ describe('starter feature compilation', () => {
 		{ extras: { ...defaultLayers().extras, mfa: 'true' } },
 		{ docker: { ...defaultLayers().docker, enabled: 1 } },
 		{ registration: 'false' },
-		{ auth: 'headers', extras: { ...defaultLayers().extras, mfa: true } },
+		{ auth: 'headers' },
+		{ auth: 'jwt' },
+		{ auth: 'cookie-token-jwt' },
 	])('rejects invalid inputs before acquiring output: %j', (invalid) => {
 		const options = fixture();
 
@@ -147,12 +145,12 @@ describe('starter feature compilation', () => {
 
 		expect(plan.decisions).toMatchObject({
 			jsonCookieAccounts: true,
-			jsonAccounts: true,
 			pendingMfa: true,
 			htmlAuth: false,
 			serverViews: false,
 		});
-		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
+		// Pending MFA proofs are package-provided; the starter no longer emits a module for them.
+		expect(plan.artifacts).not.toContain('src/bootstrap/pendingMfa.ts');
 		expect(plan.artifacts).not.toContain('src/http/controllers/AuthWebController.ts');
 		for (const extra of ['oauthGithub', 'oidc', 'saml'] as const) {
 			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
@@ -244,7 +242,6 @@ describe('starter feature compilation', () => {
 
 			// The manifest also records the database, which is always PostgreSQL.
 			expect(recorded.layers).toEqual({ ...plan.layers, database: 'postgres' });
-			expect(plan.decisions.users).toBe(true);
 		},
 	);
 });
@@ -260,17 +257,13 @@ describe('compiled decision consumption', () => {
 			const plan = compileStarterFeatures(options.layers);
 
 			// Mutating the caller's selections cannot change any renderer's decisions.
-			options.layers.auth = 'headers';
+			options.layers.auth = 'token';
 			options.layers.extras.mfa = false;
 			const models = renderModelsRegister(plan);
 
 			const migration = renderStarterSchemaMigration(plan);
 
-			const auth = renderAuthModule(plan);
-
-			if (!auth) {
-				throw new Error('Compiled account capability did not render auth routes.');
-			}
+			const auth = Object.values(renderHttpFiles(plan)).join('\n');
 
 			const provider = renderAuthProvider(plan);
 
@@ -283,10 +276,10 @@ describe('compiled decision consumption', () => {
 			expect(migration).toContain('CREATE TABLE IF NOT EXISTS users');
 			expect(provider).toContain('createAccountServices(options, { ...authConfig');
 			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
-			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
+			expect(auth).toContain('"/api/v1/auth/register"');
 			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
-			expect(env.includes('\nCSRF_SECRET=')).toBe(plan.decisions.users && !plan.decisions.cookie);
+			expect(env.includes('\nCSRF_SECRET=')).toBe(!plan.decisions.cookie);
 			expect(manifest.scripts['frontend:build']).toBeUndefined();
 			expect(plan.decisions.pendingMfa).toBe(true);
 			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');
@@ -296,91 +289,70 @@ describe('compiled decision consumption', () => {
 		},
 	);
 
-	test.each(['token', 'jwt'] as const)(
-		'%s API account flows receive a dedicated signed URL secret',
-		async (auth) => {
-			const layers = { ...defaultLayers(), frontend: 'api' as const, auth };
+	test('token API account flows receive a dedicated signed URL secret', async () => {
+		const layers = { ...defaultLayers(), frontend: 'api' as const, auth: 'token' as const };
 
-			layers.extras.emailVerification = true;
-			layers.extras.scim = true;
-			const plan = compileStarterFeatures(layers);
+		layers.extras.emailVerification = true;
+		layers.extras.scim = true;
+		const plan = compileStarterFeatures(layers);
 
-			const env = renderEnvExample('app', plan);
+		const env = renderEnvExample('app', plan);
 
-			expect(plan.requirements).toContainEqual({
-				feature: 'auth:accounts',
-				capability: 'config:signed-urls',
-			});
-			expect(plan.decisions.dedicatedSigningSecret).toBe(true);
-			expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
-			expect(env).not.toContain('\nSESSION_SECRET=');
-			expect(env).toContain('\nCSRF_SECRET=');
-			expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
-			const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
-
-			const features = {
-				users: true,
-				cookie: false,
-				token: auth === 'token',
-				jwt: auth === 'jwt',
-				signedUrls: true,
-			};
-
-			const options = {
-				environment: {
-					APP_ENV: 'production',
-					API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
-					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
-				},
-				production: true,
-				jwtSecret: 'production-jwt-secret-dedicated-fixture',
-			};
-
-			expect(() => createAuthRuntimeConfig(options, features)).toThrow('SIGNED_URL_SECRET');
-			const configured = createAuthRuntimeConfig(
-				{ ...options, signatureSecret: 'configured-dedicated-signing-secret' },
-				features,
-			);
-
-			expect(configured.signatureSecret).toBe('configured-dedicated-signing-secret');
-		},
-	);
-
-	test('header-only API omits account, session, bearer and frontend capabilities', () => {
-		const plan = compileStarterFeatures({ ...defaultLayers(), frontend: 'api', auth: 'headers' });
-
-		expect(plan.decisions).toMatchObject({
-			users: false,
-			cookie: false,
-			token: false,
-			jwt: false,
-			signedUrls: false,
-			dedicatedSigningSecret: false,
-			serverViews: false,
-			htmlAuth: false,
+		expect(plan.requirements).toContainEqual({
+			feature: 'auth:accounts',
+			capability: 'config:signed-urls',
 		});
-		expect(renderAuthModule(plan)).toBeNull();
-		expect(renderModelsRegister(plan)).not.toContain('UserRepository');
-		expect(renderStarterSchemaMigration(plan)).not.toContain('CREATE TABLE IF NOT EXISTS users');
-		expect(renderEnvExample('app', plan)).not.toContain('\nSIGNED_URL_SECRET=');
-		expect(
-			JSON.parse(renderPackageJson('app', { plan })).scripts['frontend:build'],
-		).toBeUndefined();
+		expect(plan.decisions.dedicatedSigningSecret).toBe(true);
+		expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
+		expect(env).not.toContain('\nSESSION_SECRET=');
+		expect(env).toContain('\nCSRF_SECRET=');
+		expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
+		const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
+
+		const features = {
+			users: true,
+			cookie: false,
+			token: true,
+			jwt: false,
+			signedUrls: true,
+		};
+
+		const options = {
+			environment: {
+				APP_ENV: 'production',
+				API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
+				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+			},
+			production: true,
+			jwtSecret: 'production-jwt-secret-dedicated-fixture',
+		};
+
+		expect(() => createAuthRuntimeConfig(options, features)).toThrow('SIGNED_URL_SECRET');
+		const configured = createAuthRuntimeConfig(
+			{ ...options, signatureSecret: 'configured-dedicated-signing-secret' },
+			features,
+		);
+
+		expect(configured.signatureSecret).toBe('configured-dedicated-signing-secret');
 	});
 
-	test.each(['mfa', 'oauthGithub', 'oidc', 'saml', 'emailVerification', 'scim'] as const)(
+	// Auth stacks the starter no longer offers are refused like any unknown value.
+	test.each(['headers', 'jwt', 'cookie-token-jwt'])('refuses the %s auth stack', (auth) => {
+		const layers = Object.assign(defaultLayers(), { frontend: 'api', auth });
+
+		expect(() => compileStarterFeatures(layers)).toThrow('Invalid starter auth.');
+	});
+
+	test.each(['oauthGithub', 'oidc', 'saml'] as const)(
 		'rejects unsupported %s before creating even the output parent',
 		(extra) => {
 			const options = fixture();
 
 			options.targetDir = join(options.targetDir, 'missing', 'app');
-			options.layers.auth = 'headers';
+			options.layers.frontend = 'api';
+			options.layers.auth = 'token';
 			options.layers.extras[extra] = true;
-			expect(() => generateProject(options)).toThrow(
-				extra === 'oauthGithub' || extra === 'oidc' || extra === 'saml'
-					? 'requires React with cookie authentication'
-					: 'unsupported with headers',
-			);
+			expect(() => generateProject(options)).toThrow('requires React with cookie authentication');
 			expect(existsSync(join(options.targetDir, '..'))).toBe(false);
 		},
 	);
@@ -392,7 +364,7 @@ test.each([false, true])(
 		const options = fixture();
 
 		options.layers.frontend = views ? 'react' : 'api';
-		options.layers.auth = 'headers';
+		options.layers.auth = views ? 'cookie' : 'token';
 		generateProject(options);
 		const moduleDirectory = join(options.targetDir, 'src/modules/owned');
 

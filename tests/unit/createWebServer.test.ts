@@ -4,6 +4,9 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { Logger } from '@getstrata/core/logging/logger';
 
+/** A JavaScript route handler that resolves null, which the route map type rejects. */
+const resolvesNull = (async () => null) as never;
+
 describe('createWebServer', () => {
 	test('unknown routes return styled HTML 404', async () => {
 		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' } });
@@ -26,7 +29,7 @@ describe('createWebServer', () => {
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			routes: {
-				'/gone': async () => null,
+				'/gone': resolvesNull,
 			},
 		});
 
@@ -45,7 +48,7 @@ describe('createWebServer', () => {
 		const negotiated = createWebServer({
 			port: 0,
 			native: { hostname: '127.0.0.1' },
-			routes: { '/gone': async () => null },
+			routes: { '/gone': resolvesNull },
 		});
 
 		// An API-only application's response policy marks views disabled for every request.
@@ -54,7 +57,7 @@ describe('createWebServer', () => {
 			native: { hostname: '127.0.0.1' },
 			respond: async (_request, work) =>
 				await runWithRequestMeta({ ...currentRequestMeta(), viewsEnabled: false }, work),
-			routes: { '/gone': async () => null },
+			routes: { '/gone': resolvesNull },
 		});
 
 		const probe = async (

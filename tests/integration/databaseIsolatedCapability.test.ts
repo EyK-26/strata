@@ -106,12 +106,9 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 		const name = entry.token.name;
 
 		const pool: RawPool = {
-			...syntheticRepositoryPool(
-				{
-					unsafe: async <T>() => [{ pool: name }] as T[],
-				},
-				'pgsql',
-			),
+			...syntheticRepositoryPool({
+				unsafe: async <T>() => [{ pool: name }] as T[],
+			}),
 			close: () => {
 				closes.push(name);
 			},
@@ -215,7 +212,7 @@ test('ordinary and isolated managers reject a shared raw pool', async () => {
 		isolated: { connection: 'operations', token },
 	});
 
-	const pool = syntheticRepositoryPool({ unsafe: async () => [] }, 'pgsql');
+	const pool = syntheticRepositoryPool({ unsafe: async () => [] });
 
 	let closes = 0;
 

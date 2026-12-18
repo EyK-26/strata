@@ -7,94 +7,13 @@ import {
 	printCommandHelp,
 	validateCommandArguments,
 } from './commandArguments.ts';
-import { devCommand } from './commands/dev.ts';
+import { cliCommands, commandDefinition } from './commandDefinitions.ts';
 import { printHelp } from './commands/help.ts';
-import { migrateCommand, migrateFreshCommand } from './commands/migrate.ts';
-import { runCommand } from './commands/run.ts';
-import { secretsCheckCommand } from './commands/secretsCheck.ts';
-import { startCommand } from './commands/start.ts';
 import { loadAppCommands, resolveApp } from './resolveApp.ts';
 import { scaffoldCommands } from './scaffold/index.ts';
-import type { RunCliOptions, StrataAppConfig, StrataCommandMap } from './types.ts';
+import type { RunCliOptions, StrataCommandMap } from './types.ts';
 
 const HELP_FLAGS = new Set(['--help', '-h']);
-
-function builtinCommands(app: StrataAppConfig): StrataCommandMap {
-	const commands: StrataCommandMap = {
-		dev:
-			async () =>
-			async (...args: string[]) => {
-				await devCommand(app, args);
-			},
-		start:
-			async () =>
-			async (...args: string[]) => {
-				await startCommand(app, args);
-			},
-		run:
-			async () =>
-			async (...args: string[]) => {
-				await runCommand(app, args);
-			},
-		'secrets:check': async () => async () => {
-			await secretsCheckCommand(Object.freeze({ ...process.env }));
-		},
-	};
-
-	if (app.migrate) {
-		commands.migrate =
-			async () =>
-			async (...args: string[]) => {
-				await migrateCommand(app, args);
-			};
-	}
-
-	if (app.fresh) {
-		commands['migrate:fresh'] =
-			async () =>
-			async (...args: string[]) => {
-				await migrateFreshCommand(app, args);
-			};
-	}
-
-	for (const [name, path, exported] of [
-		['migrate:status', app.migrateStatus, 'status'],
-		['migrate:rollback', app.rollback, 'rollback'],
-	] as const) {
-		if (path) {
-			commands[name] =
-				async () =>
-				async (...args: string[]) => {
-					if (args.some((arg) => name !== 'migrate:rollback' || arg !== '--force')) {
-						throw new Error(
-							`${name} takes no arguments${name === 'migrate:rollback' ? ' other than --force' : ''}.`,
-						);
-					}
-
-					const entry = await import(pathToFileURL(path).href);
-
-					if (typeof entry[exported] !== 'function') {
-						throw new Error(`${path} must export ${exported}().`);
-					}
-
-					// The arguments were validated against this environment: --force is confirmed.
-					const environment = Object.freeze({ ...process.env });
-
-					try {
-						await (exported === 'rollback'
-							? entry.rollback(environment, { force: args.includes('--force') })
-							: entry[exported](environment));
-					} finally {
-						if (typeof entry.close === 'function') {
-							await entry.close();
-						}
-					}
-				};
-		}
-	}
-
-	return commands;
-}
 
 async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	const exitProcess = options.exitProcess ?? true;
@@ -112,7 +31,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	const appCommands = options.commands ?? (await loadAppCommands(app));
 
 	const registry: StrataCommandMap = {
-		...builtinCommands(app),
+		...cliCommands(app),
 		...(app.application ? (await import('./applicationCommands')).applicationCommands(app) : {}),
 		...scaffoldCommands,
 		...appCommands,
@@ -140,6 +59,8 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const loadHandler = Object.hasOwn(registry, command) ? registry[command] : undefined;
 
+	const listsCommands = commandDefinition(command)?.mode === 'help';
+
 	const fail = (code: number): number => {
 		if (exitProcess) {
 			process.exit(code);
@@ -157,7 +78,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	try {
 		if (help) {
-			if (command === 'help') {
+			if (listsCommands) {
 				printHelp(commandNames, contracts);
 			} else {
 				printCommandHelp(command, contracts);
@@ -168,7 +89,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 		validateCommandArguments(command, args, literalArgs.length, process.env, contracts);
 
-		if (command !== 'help' && !options.skipBoot && app.preload) {
+		if (!listsCommands && !options.skipBoot && app.preload) {
 			await import(pathToFileURL(app.preload).href);
 		}
 

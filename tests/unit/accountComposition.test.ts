@@ -11,12 +11,21 @@ import { hashPassword } from '@getstrata/core/auth/password';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
+import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 const secret = 'synthetic-key-for-account-bootstrap-tests';
+
+const sent: MailMessage[] = [];
+
+const mail: MailSender = {
+	send: async (message) => {
+		sent.push(message);
+	},
+};
 
 const options: AccountServicesOptions = {
 	environment: {
@@ -32,6 +41,8 @@ const options: AccountServicesOptions = {
 	readSession: () => null,
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: () => ['read'],
+	mail,
+	dispatchPasswordReset: () => {},
 };
 
 const config = {
@@ -53,6 +64,7 @@ function fixture(rls = true, emailLookup = false) {
 	const accounts = defineAccountDirectory({
 		model: model as never,
 		tokenModel: tokenModel as never,
+		oneTimeTokenModel: class AuthOneTimeToken {} as never,
 		rls,
 		emailLookup,
 	});
@@ -144,9 +156,9 @@ function fixture(rls = true, emailLookup = false) {
 test('administrators require both assurance factors, and password checks cannot bypass enrollment', async () => {
 	const { ports, accounts, account, child, writes } = fixture(false);
 
-	const plaintext = accounts.bindEmails(createFieldEncryptionCodec({}));
+	const plaintext = accounts.bindAccounts(createFieldEncryptionCodec({}), secret);
 
-	const directory = plaintext.createAccountDirectory(ports);
+	const directory = plaintext.directory(ports);
 
 	account.password = await hashPassword('test-password');
 	for (const mfa of [false, true]) {
@@ -170,8 +182,29 @@ test('administrators require both assurance factors, and password checks cannot 
 		expect(user?.id).toBe(7);
 	});
 	expect(writes).toEqual(['lock']);
-	account.auth_version = -1;
-	await expect(directory.findByIdOrThrow(7)).rejects.toThrow('Account state');
+	// A stored state that is missing or of another type reads as an inactive account, never a throw.
+	for (const version of [-1, null, undefined, '2', 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		account.auth_version = version;
+		expect(await directory.findByIdOrThrow(7)).toMatchObject({
+			is_active: false,
+			auth_version: -1,
+		});
+	}
+
+	account.auth_version = 2;
+	expect(await directory.findByIdOrThrow(7)).toMatchObject({ is_active: true, auth_version: 2 });
+	// PostgreSQL returns BOOLEAN columns as booleans; the numeric forms of removed drivers fail closed.
+	for (const active of [1, 0, '1', null, undefined]) {
+		account.is_active = active;
+		expect(await directory.findByIdOrThrow(7)).toMatchObject({
+			is_active: false,
+			auth_version: 2,
+		});
+	}
+
+	account.is_active = true;
+	account.mfa_enabled = 1;
+	expect((await directory.findByIdOrThrow(7)).mfa_enabled).toBe(false);
 	for (const id of [0, ' ']) {
 		expect(() => accounts.withAuthIdentifier(ports, id, () => null)).toThrow('identifier');
 	}
@@ -186,7 +219,7 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 
 	const { ports, accounts, account, scopes } = fixture(true, true);
 
-	const emails = accounts.bindEmails(codec);
+	const emails = accounts.bindAccounts(codec, secret);
 
 	const stored = emails.emailColumns(' P@Example.test ');
 
@@ -199,7 +232,7 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 	expect(emails.revealEmail(stored.email)).toBe('p@example.test');
 	Object.assign(account, stored);
 
-	const found = await emails.createAccountDirectory(ports).findByEmail(' P@EXAMPLE.test');
+	const found = await emails.directory(ports).findByEmail(' P@EXAMPLE.test');
 
 	expect(found?.email).toBe('p@example.test');
 	expect(scopes).toContainEqual({ kind: 'identifier', identifier: lookup });
@@ -209,8 +242,8 @@ test('bound account emails store ciphertext beside a lookup and never leave it e
 	// Bound without the keyring, the directory refuses ciphertext instead of returning it as an address.
 	await expect(
 		accounts
-			.bindEmails(createFieldEncryptionCodec({}))
-			.createAccountDirectory(ports)
+			.bindAccounts(createFieldEncryptionCodec({}), secret)
+			.directory(ports)
 			.findByIdOrThrow(7),
 	).rejects.toThrow('Encrypted fields require KMS_ENCRYPTION_KEYRING.');
 });
@@ -236,9 +269,7 @@ test('plaintext account emails are stored normalized, with or without a lookup c
 test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
 	const { ports, accounts, account, token, writes, scopes } = fixture();
 
-	const directory = accounts
-		.bindEmails(createFieldEncryptionCodec({}))
-		.createAccountDirectory(ports, secret);
+	const directory = accounts.bindAccounts(createFieldEncryptionCodec({}), secret).directory(ports);
 
 	expect(await directory.resolveUserFromToken('a.b.c')).toBeNull();
 	expect(scopes).toEqual([]);
@@ -293,11 +324,33 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 	);
 	const closed = createAccountServices(options, config, accounts);
 
-	expect('flash' in closed).toBe(false);
+	// Capabilities the guards did not select are absent, not members that throw when used.
+	for (const capability of ['flash', 'session', 'saml', 'oidc', 'workspace']) {
+		expect(capability in closed).toBe(false);
+	}
+
 	expect((await closed.credentialAdmission(request))?.status).toBe(503);
-	expect(() => closed.session(ports)).toThrow('SESSION_SECRET');
-	expect(() => closed.saml(ports)).toThrow('SAML');
-	expect(await closed.directory(ports).findByEmail('missing')).toBeNull();
+	expect(await closed.accounts.directory(ports).findByEmail('missing')).toBeNull();
+	// A selected cookie guard still requires its secret at composition.
+	expect(() =>
+		createAccountServices(
+			{ ...options, sessionSecret: ' ' },
+			{ ...config, cookie: true, guards: ['session', 'api'] },
+			accounts,
+		),
+	).toThrow('SESSION_SECRET');
+	// A selected SAML feature that FEATURE_SAML leaves off refuses to build a provider.
+	const saml = () => ({
+		idpIssuer: 'i',
+		idpCert: 'c',
+		idpSsoUrl: 'u',
+		spEntityId: 'a',
+		acsUrl: 'u',
+	});
+
+	expect(() => createAccountServices(options, { ...config, saml }, accounts).saml(ports)).toThrow(
+		'SAML is not configured.',
+	);
 	expect(() => createAccountServices(options, { ...config, token: false }, accounts)).toThrow(
 		'models',
 	);
@@ -391,7 +444,9 @@ test('guest and account metadata distinguish a default tenant from database sele
 		for (const meta of [guest.metadata(ports), app.metadata(ports)]) {
 			expect((await meta.authenticate(new Request('http://localhost'))).user).toBeNull();
 			expect(await meta.userTenantId(7)).toBe(1);
-			expect(await meta.memberships({ id: 7, role: 'member' })).toEqual([]);
+			expect(
+				await meta.memberships({ isActive: true, authVersion: 0, id: 7, role: 'member' }),
+			).toEqual([]);
 			expect(await meta.tenant(7)).toEqual(
 				tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
 			);
@@ -441,5 +496,235 @@ test('a configured OIDC provider is built once per application and shared by eve
 		).toBeNull();
 	}
 
-	expect(createAccountServices(options, config, accounts).oidc).toBeNull();
+	// Without the OIDC feature the services carry no provider member at all.
+	expect('oidc' in createAccountServices(options, config, accounts)).toBe(false);
+});
+
+test('account mail goes through the application sender, never a driver built from the environment', async () => {
+	const { accounts } = fixture(false);
+
+	// SMTP without a host would fail if the services built their own driver.
+	const environment = { ...options.environment, MAIL_DRIVER: 'smtp' };
+
+	const services = createAccountServices({ ...options, environment }, config, accounts);
+
+	expect(services.mail).toBe(mail);
+	sent.length = 0;
+	await services.mail.send({ to: 'p@example.test', subject: 'Verify', body: 'link' });
+	expect(sent).toEqual([{ to: 'p@example.test', subject: 'Verify', body: 'link' }]);
+
+	// Password reset dispatch is required where the generated bootstrap used to check it.
+	for (const dispatch of [undefined, 'later']) {
+		expect(() =>
+			createAccountServices(
+				{ ...options, dispatchPasswordReset: dispatch as never },
+				config,
+				accounts,
+			),
+		).toThrow('Account services require password reset dispatch.');
+	}
+
+	for (const missing of [undefined, null, {}, { send: 'not a function' }]) {
+		expect(() =>
+			createAccountServices({ ...options, mail: missing as never }, config, accounts),
+		).toThrow('application mail sender');
+	}
+});
+
+test('an account directory requires its one-time token model at definition', () => {
+	// A directory from before the account workflows (no one-time token model) fails at boot.
+	for (const oneTimeTokenModel of [undefined, null, {}]) {
+		expect(() =>
+			defineAccountDirectory({
+				model: class User {} as never,
+				tokenModel: class ApiToken {} as never,
+				oneTimeTokenModel: oneTimeTokenModel as never,
+				rls: false,
+			}),
+		).toThrow('defineAccountDirectory requires oneTimeTokenModel.');
+	}
+});
+
+test('the account store requires the token pepper for every directory it builds', () => {
+	const { accounts } = fixture(false);
+
+	const codec = createFieldEncryptionCodec({});
+
+	// Each input class the former `tokenPepper ?? ''` default accepted is now refused at composition.
+	for (const pepper of [undefined, null, '', '   ', 42]) {
+		expect(() => accounts.bindAccounts(codec, pepper as never)).toThrow('TOKEN_HASH_PEPPER');
+	}
+
+	expect(typeof accounts.bindAccounts(codec, secret).directory).toBe('function');
+});
+
+test('selected guards shape the account services type: present members need no assertion', () => {
+	const { accounts } = fixture(false);
+
+	const browser = createAccountServices(
+		options,
+		{
+			...config,
+			cookie: true,
+			serverViews: true,
+			guards: ['session', 'api'],
+			workspaceGrants: { owner: [], admin: [], member: [] },
+		},
+		accounts,
+	);
+
+	// Compile-time contract: these members are typed as present for this configuration.
+	const present: [unknown, unknown, unknown] = [
+		browser.session,
+		browser.flash.cookieName,
+		browser.workspace.credentialCeiling,
+	];
+
+	expect(present.every((member) => member !== undefined)).toBe(true);
+
+	const api = createAccountServices(options, config, accounts);
+
+	// @ts-expect-error A token-only application has no session capability to call.
+	expect(() => api.session()).toThrow();
+	expect(api.workflows).toBe(api.workflows);
+	expect(Object.isFrozen(api.workflows)).toBe(true);
+});
+
+test("module workspace grants join the configuration's and reach only the roles they name", () => {
+	const { accounts } = fixture();
+
+	const workspaceGrants = { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] };
+
+	const moduleWorkspaceGrants = {
+		admin: ['tickets:delete'],
+		owner: ['tickets:delete', 'tickets:transfer'],
+	};
+
+	const services = createAccountServices(
+		{ ...options, moduleWorkspaceGrants },
+		{ ...config, workspaceGrants },
+		accounts,
+	);
+
+	expect(services.workspace.abilities('member')).toEqual(['read']);
+	expect(services.workspace.abilities('admin')).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+	]);
+	expect(services.workspace.abilities('owner')).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+		'tickets:transfer',
+	]);
+	expect(services.workspace.credentialCeiling()).toEqual([
+		'read',
+		'workspace:manage',
+		'tickets:delete',
+		'tickets:transfer',
+	]);
+	// The configuration's own grants are not changed.
+	expect(workspaceGrants.admin).toEqual(['workspace:manage']);
+
+	// Without module grants, an application without workspaces keeps composing as before.
+	const none = { admin: [], owner: [] };
+
+	expect(
+		createAccountServices({ ...options, moduleWorkspaceGrants: none }, config, accounts).workspace,
+	).toBeUndefined();
+	expect(
+		createAccountServices(
+			{ ...options, moduleWorkspaceGrants: none },
+			{ ...config, workspaceGrants },
+			accounts,
+		).workspace.abilities('admin'),
+	).toEqual(['read', 'workspace:manage']);
+});
+
+test('module workspace grants are refused without workspace roles or when the configuration grants them', () => {
+	const { accounts } = fixture();
+
+	const workspaceGrants = { owner: [], admin: ['workspace:manage'], member: ['tickets:list'] };
+
+	const without =
+		'Modules grant workspace abilities, but the application defines no workspace grants';
+
+	for (const moduleWorkspaceGrants of [
+		{ admin: ['tickets:delete'], owner: ['tickets:delete'] },
+		{ admin: [], owner: ['tickets:transfer'] },
+	]) {
+		expect(() =>
+			createAccountServices({ ...options, moduleWorkspaceGrants }, config, accounts),
+		).toThrow(without);
+		// A guest application has no workspace roles either.
+		expect(() =>
+			createGuestServices(
+				{ ...options, moduleWorkspaceGrants },
+				{ ...config, users: false, token: false, guards: [] },
+			),
+		).toThrow(without);
+	}
+
+	for (const [ability, moduleWorkspaceGrants] of [
+		['workspace:manage', { admin: ['workspace:manage'], owner: ['workspace:manage'] }],
+		['tickets:list', { admin: [], owner: ['tickets:list'] }],
+	] as const) {
+		expect(() =>
+			createAccountServices(
+				{ ...options, moduleWorkspaceGrants },
+				{ ...config, workspaceGrants },
+				accounts,
+			),
+		).toThrow(
+			`Ability "${ability}" is granted by a module and by the application's workspace grants; declare it in one place.`,
+		);
+	}
+});
+
+test('module platform admin grants are refused with workspace grants and kept without them', () => {
+	const { accounts } = fixture();
+
+	const workspaceGrants = { owner: ['workspace:manage'], admin: ['workspace:manage'], member: [] };
+
+	const moduleAdminGrants = [
+		{ module: 'notes', abilities: [] },
+		{ module: 'tickets', abilities: ['tickets:purge', 'tickets:export'] },
+		{ module: 'billing', abilities: ['billing:refund'] },
+	];
+
+	// With workspace grants, a request carries a workspace role's grants: the first module whose
+	// admin grant would reach no one is named, with what to declare instead.
+	expect(() =>
+		createAccountServices(
+			{ ...options, moduleAdminGrants },
+			{ ...config, workspaceGrants },
+			accounts,
+		),
+	).toThrow(
+		'Module "tickets" grants "tickets:purge", "tickets:export" to the platform admin role, but the application uses workspace grants, so no workspace request carries them. Declare them under abilities.workspace.admin (workspace administrators and owners) or abilities.workspace.owner (owners only).',
+	);
+
+	// Without workspace grants the platform admin role takes effect, so the grant is kept.
+	const platform = createAccountServices({ ...options, moduleAdminGrants }, config, accounts);
+
+	expect(platform.workspace).toBeUndefined();
+
+	// Modules without admin grants, and a guest application, compose as before.
+	for (const none of [[], [{ module: 'notes', abilities: [] }]]) {
+		expect(
+			createAccountServices(
+				{ ...options, moduleAdminGrants: none },
+				{ ...config, workspaceGrants },
+				accounts,
+			).workspace.abilities('admin'),
+		).toEqual(['read', 'workspace:manage']);
+	}
+
+	expect(() =>
+		createGuestServices(
+			{ ...options, moduleAdminGrants },
+			{ ...config, users: false, token: false, guards: [] },
+		),
+	).not.toThrow();
 });

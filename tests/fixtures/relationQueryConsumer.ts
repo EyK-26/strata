@@ -108,9 +108,7 @@ const scopedDefinition = defineRepository({
 
 const url = process.env.DATABASE_URL;
 assert.ok(url);
-const driver = process.env.DB_CONNECTION;
-assert.ok(driver === 'pgsql');
-const connection: DatabaseConnectionOptions = { driver, url, max: 2 };
+const connection: DatabaseConnectionOptions = { url, max: 2 };
 const app = createApplication({
 	providers: [],
 	services: createDatabaseBindings({

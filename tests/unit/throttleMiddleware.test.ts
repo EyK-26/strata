@@ -1,13 +1,15 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
+import {
+	consumeRedisThrottle,
+	createRedisThrottleConsumer,
+	createRedisThrottleStore,
+} from '@getstrata/core/http/redisThrottleStore';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
-	consumeRedisThrottle,
 	createCredentialAdmission,
-	createRedisThrottleConsumer,
-	createRedisThrottleStore,
 	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,
@@ -18,15 +20,19 @@ import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 
 describe('resolveThrottleIdentity', () => {
 	test('prefers token id for bearer-authenticated requests', () => {
-		const identity = runWithAuthUser({ id: 1, role: 'admin', tokenId: 42 }, () =>
-			resolveThrottleIdentity(),
+		const identity = runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 1, role: 'admin', tokenId: 42 },
+			() => resolveThrottleIdentity(),
 		);
 
 		expect(identity).toBe('token:42');
 	});
 
 	test('falls back to user id when no token id is present', () => {
-		const identity = runWithAuthUser({ id: 7, role: 'member' }, () => resolveThrottleIdentity());
+		const identity = runWithAuthUser(
+			{ isActive: true, authVersion: 0, id: 7, role: 'member' },
+			() => resolveThrottleIdentity(),
+		);
 
 		expect(identity).toBe('user:7');
 	});
@@ -246,6 +252,12 @@ describe('distributed throttle failure boundaries', () => {
 	test('invalid deadlines/TTLs and invalid counters are rejected', async () => {
 		const client = { send: async () => 0 };
 
+		for (const commandTimeoutMs of [0, 1.5, 2_147_483_648]) {
+			expect(() => createRedisThrottleConsumer({ redisUrl: 'unused', commandTimeoutMs })).toThrow(
+				'Invalid throttle expiry or command timeout.',
+			);
+		}
+
 		await expect(consumeRedisThrottle(client, 'test', -1)).rejects.toThrow(
 			'Invalid throttle expiry',
 		);
@@ -304,17 +316,19 @@ describe('application-owned quota policy', () => {
 				const response = await runWithTenant(
 					{ id: 9, slug: 'acme', metadata: { entitlement } },
 					() =>
-						runWithAuthUser({ id: 1, role: 'member', tokenId: 42 }, () =>
-							runWithRequestMeta(
-								{ ipAddress: null, userAgent: null, routeTemplate: '/orders/:id' },
-								() =>
-									middleware(
-										new Request('http://example.test/orders/123', {
-											headers: { accept: 'application/json', 'x-plan': 'campus' },
-										}),
-										async () => new Response('ok'),
-									),
-							),
+						runWithAuthUser(
+							{ isActive: true, authVersion: 0, id: 1, role: 'member', tokenId: 42 },
+							() =>
+								runWithRequestMeta(
+									{ ipAddress: null, userAgent: null, routeTemplate: '/orders/:id' },
+									() =>
+										middleware(
+											new Request('http://example.test/orders/123', {
+												headers: { accept: 'application/json', 'x-plan': 'campus' },
+											}),
+											async () => new Response('ok'),
+										),
+								),
 						),
 				);
 
@@ -551,5 +565,33 @@ describe('Redis throttle ownership', () => {
 				controller.signal,
 			),
 		).rejects.toThrow('disposed');
+	});
+
+	test('aborting a consumption in flight rejects it and refuses the late reply', async () => {
+		const controller = new AbortController();
+
+		const reply = Promise.withResolvers<number>();
+
+		let sent = 0;
+
+		const pending = consumeRedisThrottle(
+			{
+				send: () => {
+					sent++;
+
+					return reply.promise;
+				},
+			},
+			'key',
+			60,
+			60_000,
+			controller.signal,
+		);
+
+		await Promise.resolve();
+		expect(sent).toBe(1);
+		controller.abort();
+		reply.resolve(1);
+		await expect(pending).rejects.toThrow('Throttle consumer is disposed.');
 	});
 });

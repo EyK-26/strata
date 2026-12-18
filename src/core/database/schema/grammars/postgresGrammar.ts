@@ -1,5 +1,12 @@
-import { createGrammar } from './createGrammar.ts';
+import type { Blueprint } from '../blueprint.ts';
 
-const PostgresGrammar = createGrammar('pgsql');
+import { compileBlueprint } from './compileStatements.ts';
+import type { Grammar } from './grammar.ts';
+
+const PostgresGrammar: Grammar = Object.freeze({
+	compile(blueprint: Blueprint): string[] {
+		return compileBlueprint(blueprint);
+	},
+});
 
 export { PostgresGrammar };

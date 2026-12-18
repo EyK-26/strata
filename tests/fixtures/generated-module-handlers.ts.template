@@ -3,31 +3,31 @@ import type { BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
 import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import type { CachedJson } from "@getstrata/core/contracts/di";
 import type { RouteRequest } from "@getstrata/core/http/route";
-import type { RouteModelBindingPorts } from "@getstrata/core/http/securedRouteModelBinding";
 import TargetController from "./http/controllers/TargetController";
 import { createTargetRoutes } from "./routes";
 
 export function generatedHandlerContracts(
-  database: BusinessRequestPorts["database"],
-  cachedJson: CachedJson,
-  binding: RouteModelBindingPorts,
   kernel: HttpKernel,
+  cachedJson: CachedJson,
+  ports: BusinessRequestPorts,
   plain: Request,
   item: RouteRequest<{ id: string }>,
   other: RouteRequest<{ slug: string }>,
 ): void {
-  const controller = new TargetController(database, cachedJson, binding);
+  const controller = new TargetController(kernel, cachedJson);
   // @ts-expect-error The generated index reads pagination from its request.
   controller.index();
+  // @ts-expect-error An application-lifetime action reads request state only from its ports.
   controller.index(plain);
-  controller.store(plain);
-  controller.show(item);
-  controller.update(item);
-  controller.destroy(item);
+  controller.index(plain, ports);
+  controller.store(plain, ports);
+  controller.show(item, ports);
+  controller.update(item, ports);
+  controller.destroy(item, ports);
   // @ts-expect-error A model-bound read requires an id, not an unrelated parameter.
-  controller.show(other);
+  controller.show(other, ports);
   // @ts-expect-error A model-bound delete requires the actual id parameter.
-  controller.destroy(other);
+  controller.destroy(other, ports);
   for (const route of Object.values(createTargetRoutes(cachedJson, kernel))) {
     if ("POST" in route && route.POST) {
       const response: Response | Promise<Response> = route.POST(plain);

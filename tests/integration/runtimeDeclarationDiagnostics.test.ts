@@ -71,6 +71,9 @@ test('every job admission path names unregistered jobs before business work', as
 			recordFailure: async () => {
 				throw new Error('Unexpected failure record');
 			},
+			recordRetryFailure: async () => {
+				throw new Error('Unexpected retry record');
+			},
 		},
 		registry,
 		{ maxAttempts: 1, backoffMs: 0 },
@@ -143,7 +146,6 @@ test('operations role errors name logins and retain redaction and cleanup', asyn
 
 	const failure = await assertOperationsDatabase(
 		{
-			driver: 'pgsql',
 			url: 'postgres://configured_ops:private-password@private-host/private-db',
 		},
 		() => ({

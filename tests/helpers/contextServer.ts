@@ -25,11 +25,13 @@ import { type NativeServerOptions, webServerResource } from '../../src/bootstrap
 
 export interface AppOptions extends AppContextOptions {
 	readonly providers?: readonly ServiceProvider[];
+	/** Environment for the core providers and route settings; defaults to the process environment. */
+	readonly environment?: Readonly<Record<string, string | undefined>>;
 	readonly port: number;
 	readonly native?: NativeServerOptions;
 	readonly cron?: Readonly<{
 		schedule: import('@getstrata/core/scheduler/schedule').Schedule;
-		options: import('@getstrata/core/scheduler/schedule').SchedulerRunOptions;
+		options: import('../../src/bootstrap/inProcessCron').InProcessCronSettings;
 	}>;
 	/** Clock for the signal handler's repeated-signal window. */
 	readonly signalClock?: () => number;
@@ -73,7 +75,6 @@ class App {
 
 		this.owner = createApplicationContext(options.providers ?? collectProviders([], environment), {
 			...options,
-			environment,
 			providersFromScope: (scope) => [...(fromScope?.(scope) ?? []), finalProvider],
 			definition: {
 				...options.definition,

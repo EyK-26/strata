@@ -1,16 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { selectAuthImports } from '../../../packages/strata-starter/src/auth/renderHttpImports.ts';
+import { renderAuthHttpImports } from '../../../packages/strata-starter/src/auth/renderHttpImports.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	renderAuthModule,
-	renderSiteModule,
-} from '../../../packages/strata-starter/src/renderAuthFlows.ts';
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
 import { renderBillingModule } from '../../../packages/strata-starter/src/renderIntegrations.ts';
 import { renderScimModule } from '../../../packages/strata-starter/src/renderScim.ts';
 import { renderWorkTrackerModule } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
 import profiles from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
+import { boundaryCounts, httpBoundaries } from '../../helpers/authRenderingCanonical.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 function controllerAction(source: string, method: string): string {
@@ -21,44 +18,35 @@ function controllerAction(source: string, method: string): string {
 	return action.split(/^ {2}readonly \w+: BusinessRouteHandler =/m)[0] ?? '';
 }
 
-function boundaries(source: string): string[] {
-	// Compare the number of guarded handlers and the effective policies preserved by extraction.
-	const calls = source.match(/\bkernel\.route\s*\(/g) ?? [];
+function sum(...counts: Record<string, number>[]): Record<string, number> {
+	const total: Record<string, number> = {};
 
-	const policies =
-		source.match(
-			/\b(?:identity|passwordConfirm|signed|admin):\s*true|\bcsrf:\s*["']exempt["']|\b(?:auth|surface|throttle):\s*["'](?:guest|required|verified|public-read|web|api|login|register)["']|\bkernel\.scimThrottle\(/g,
-		) ?? [];
+	for (const entry of counts) {
+		for (const [key, count] of Object.entries(entry)) {
+			total[key] = (total[key] ?? 0) + count;
+		}
+	}
 
-	expect(source).not.toMatch(/\bkernel\.wrap\w*\(/);
-
-	return [...calls, ...policies].map((entry) => entry.replace(/\s+/g, '')).sort();
+	return Object.fromEntries(Object.entries(total).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-for (const { name, args } of profiles) {
+for (const { name, args, boundaries } of profiles) {
 	test(`controller separation preserves every HTTP boundary: ${name}`, () => {
 		const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs(args)));
 
 		const files = renderHttpFiles(plan);
 
-		const aggregate = [
-			renderAuthModule(plan) ?? '',
-			...(plan.decisions.serverViews ? [renderSiteModule(plan)] : []),
-		].join('\n');
-
-		expect(boundaries(Object.values(files).join('\n'))).toEqual(boundaries(aggregate));
+		// Counts captured from the aggregate auth module before the controllers were extracted.
+		expect(httpBoundaries(Object.values(files).join('\n'))).toEqual(boundaryCounts(boundaries));
 		for (const [path, source] of Object.entries(files)) {
 			expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source), path).not.toThrow();
 
 			if (/\/Auth(?:Web)?Controller\.ts$/.test(path)) {
 				const signup = controllerAction(source, 'register');
 
-				const check = signup.indexOf('if (existing)');
-
-				expect(signup.match(/\bhashPassword\(/g) ?? [], path).toHaveLength(1);
-				expect(signup, path).toContain('const hashed = await hashPassword(password);');
-				expect(check, path).toBeGreaterThan(signup.indexOf('hashPassword('));
-				expect(signup, path).toContain('password: hashed');
+				// The workflow checks the address, hashes and stays neutral; the action maps input.
+				expect(signup.match(/\bworkflows\.register\(/g) ?? [], path).toHaveLength(1);
+				expect(signup, path).not.toMatch(/\bhashPassword\(|\bif \(existing\)/);
 			}
 
 			if (path.startsWith('routes/')) {
@@ -81,7 +69,7 @@ test('optional integration and work controllers retain their admission and trans
 		fixtureLayers(
 			parseFixtureArgs([
 				'--frontend=react',
-				'--auth=cookie-token-jwt',
+				'--api-tokens',
 				'--tenancy=rls',
 				'--scim',
 				'--billing',
@@ -94,15 +82,26 @@ test('optional integration and work controllers retain their admission and trans
 
 	const files = renderHttpFiles(plan);
 
-	const aggregate = [
-		renderAuthModule(plan),
-		renderSiteModule(plan),
-		renderScimModule(plan),
-		renderBillingModule(plan),
-		renderWorkTrackerModule(),
-	].join('\n');
+	// The same starter without the optional modules renders only the auth boundaries.
+	const authOnly = renderHttpFiles(
+		compileStarterFeatures(
+			fixtureLayers(
+				parseFixtureArgs([
+					'--frontend=react',
+					'--api-tokens',
+					'--tenancy=rls',
+					'--mfa',
+					'--email-verification',
+				]),
+			),
+		),
+	);
 
-	expect(boundaries(Object.values(files).join('\n'))).toEqual(boundaries(aggregate));
+	const aggregate = [renderScimModule(plan), renderBillingModule(plan), renderWorkTrackerModule()];
+
+	expect(httpBoundaries(Object.values(files).join('\n'))).toEqual(
+		sum(httpBoundaries(Object.values(authOnly).join('\n')), httpBoundaries(aggregate.join('\n'))),
+	);
 	expect(files['http/requests/WorkRequest.ts']).toContain('export async function readWorkFields');
 	for (const [path, source] of Object.entries(files)) {
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source), path).not.toThrow();
@@ -119,7 +118,7 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 			fixtureLayers(
 				parseFixtureArgs([
 					`--frontend=${frontend}`,
-					'--auth=cookie-token-jwt',
+					'--api-tokens',
 					'--tenancy=rls',
 					'--scim',
 					'--billing',
@@ -199,22 +198,17 @@ test('combined applications issue one credential per login route', () => {
 
 	expect(api).toContain('"/api/v1/auth/login"');
 	expect(api).toContain('"/api/v1/auth/tokens"');
-	expect(session).toContain('sessionAuth.signIn(');
-	expect(session).not.toContain('model(ApiToken)');
-	expect(token).toContain('model(ApiToken)');
-	expect(token).not.toContain('sessionAuth.signIn(');
+	expect(session).toContain('authServices.workflows.signIn(');
+	expect(session).not.toContain('issueToken(');
+	expect(token).toContain('authServices.workflows.issueToken(');
+	expect(token).not.toContain('signIn(');
 	expect(token).not.toContain('set-cookie');
 });
 
-test('generated credential checks share admission without a route-local login wrapper', () => {
+test('generated credential actions return the workflow refusal without a route-local admission', () => {
 	const plan = compileStarterFeatures(
 		fixtureLayers(
-			parseFixtureArgs([
-				'--frontend=react',
-				'--auth=cookie-token-jwt',
-				'--mfa',
-				'--email-verification',
-			]),
+			parseFixtureArgs(['--frontend=react', '--api-tokens', '--mfa', '--email-verification']),
 		),
 	);
 
@@ -229,58 +223,43 @@ test('generated credential checks share admission without a route-local login wr
 		[
 			'http/controllers/AuthController.ts',
 			[
-				['loginWithCookie', 'runWithLoginUser'],
-				['loginWithToken', 'runWithLoginUser'],
-				['loginWithJwt', 'runWithLoginUser'],
+				['loginWithCookie', 'signIn'],
+				['loginWithToken', 'issueToken'],
 				['forgotPassword', 'requestPasswordReset'],
-				['sendVerification', 'issueSignedAuthMail'],
-				['resetPassword', 'completeSignedPasswordReset'],
-				['confirmPassword', 'verifyPassword'],
-				['enrollMfa', 'findTotpStep'],
+				['sendVerification', 'sendVerification'],
+				['resetPassword', 'resetPassword'],
+				['confirmPassword', 'confirmPassword'],
+				['enrollMfa', 'enrollMfa'],
+				['manageCredentials', 'manageCredentials'],
 			],
 		],
 		[
 			'http/controllers/AuthWebController.ts',
 			[
-				['login', 'runWithLoginUser'],
-				['completeMfaChallenge', 'completePasswordLogin'],
+				['login', 'signInBrowser'],
+				['completeMfaChallenge', 'completeMfaChallenge'],
 				['forgotPassword', 'requestPasswordReset'],
-				['sendVerification', 'issueSignedAuthMail'],
-				['resetPassword', 'completeSignedPasswordReset'],
-				['confirmPassword', 'verifyPassword'],
-				['enrollMfa', 'findTotpStep'],
+				['sendVerification', 'sendVerification'],
+				['resetPassword', 'resetPassword'],
+				['confirmPassword', 'confirmPassword'],
+				['enrollMfa', 'enrollMfa'],
 			],
 		],
 	] as const) {
 		const source = files[file] ?? '';
 
-		for (const [method, operation] of methods) {
+		for (const [method, workflow] of methods) {
 			const action = controllerAction(source, method);
 
-			expect(action, method).toContain('if (refused)');
-
-			if (operation === 'requestPasswordReset') {
-				expect(action.match(/requestPasswordReset\(/g), method).toHaveLength(1);
-				expect(files['http/auth/account.ts']).toContain(
-					'await services.credentialAdmission(request, email, undefined, "recovery-request")',
-				);
-				continue;
-			}
-
-			if (operation === 'issueSignedAuthMail') {
-				expect(action.match(/issueSignedAuthMail\(/g), method).toHaveLength(1);
-				expect(action).toContain('authServices, request, ');
-				expect(files['http/auth/account.ts']).toContain('admit: services.credentialAdmission');
-				expect(action).not.toContain('credentialAdmission(');
-				continue;
-			}
-
+			// Admission runs once, inside the workflow; a refusal is its response unchanged.
+			expect(
+				action.match(new RegExp(`authServices\\.workflows\\.${workflow}\\(`, 'g')),
+				method,
+			).toHaveLength(1);
 			expect(action, method).toMatch(
-				new RegExp(
-					`(?:reserveCredential\\(authServices, request|credentialAdmission\\(request),[\\s\\S]*${operation}(?:\\?\\.)?\\(`,
-				),
+				/\breturn outcome\.response;|"refused" \? outcome\.response :/,
 			);
-			expect(action.match(/(?:credentialAdmission|reserveCredential)\(/g), method).toHaveLength(1);
+			expect(action, method).not.toMatch(/credentialAdmission|reserveCredential/);
 		}
 	}
 
@@ -288,8 +267,19 @@ test('generated credential checks share admission without a route-local login wr
 	expect(files['routes/web.ts']).not.toContain('throttle: "login"');
 });
 
-test('auth import selection rejects unrecognized syntax instead of dropping a dependency', () => {
-	expect(() => selectAuthImports(['import * as auth from "./auth";'], new Set(['auth']))).toThrow(
-		'Unsupported auth import declaration',
+test('controller imports name every catalogued binding the controller uses and nothing else', () => {
+	expect(
+		renderAuthHttpImports(
+			'const fields = await parseFormBody(request); throw new ConflictError("UnauthorizedError parseJsonBody");',
+		),
+	).toBe(
+		[
+			'import { parseFormBody } from "@getstrata/bootstrap/web/forms";',
+			'import { ConflictError } from "@getstrata/core/errors/http";',
+			'',
+		].join('\n'),
+	);
+	expect(renderAuthHttpImports('const handler: BusinessRouteHandler = run;')).toBe(
+		'import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";\n',
 	);
 });

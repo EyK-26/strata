@@ -176,7 +176,7 @@ test('the Redis suites run against the documented minimum Redis with the fixture
 		'docker compose --profile redis-minimum up -d postgres redis-minimum --wait',
 	);
 	expect(commands).toContain("sed -n 's/^redis_version://p'");
-	expect(commands).toContain('case "$version" in 7.0.*) ;; *) exit 1 ;; esac');
+	expect(commands).toContain('case "$version" in 8.12.0) ;; *) exit 1 ;; esac');
 	expect(commands).toContain('STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed');
 	expect(commands).toContain('scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run');
 	expect(commands).not.toMatch(/docker compose[^\n]* redis(?:\s|$)/);
@@ -195,17 +195,17 @@ test('the Redis suites run against the documented minimum Redis with the fixture
 
 	const minimum = compose.services['redis-minimum'];
 
-	// The same password, port and health check as the default Redis, on the oldest server.
+	// The same password, port and health check as the default Redis, on the exact minimum release.
 	expect(minimum).toEqual({
 		extends: { service: 'redis' },
-		image: 'redis:7.0-alpine',
+		image: 'redis:8.12.0-alpine',
 		container_name: 'strata-redis-minimum',
 		profiles: ['redis-minimum'],
 	});
 	expect(commands).toContain('docker exec strata-redis-minimum');
 
 	for (const doc of ['docs/QUEUES.md', 'docs/REDIS-CACHE.md', 'docs/PRODUCTION.md']) {
-		expect(await readFile(join(root, doc), 'utf8')).toContain('Redis 7.0 or newer');
+		expect(await readFile(join(root, doc), 'utf8')).toContain('Redis 8.12 or newer');
 	}
 });
 

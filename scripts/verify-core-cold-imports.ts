@@ -141,7 +141,7 @@ assert.equal(typeof root.SchedulerRunError, 'function');
 assert.strictEqual(root.SchedulerRunError, scheduler.SchedulerRunError);
 const due = new scheduler.Schedule().command('* * * * *', 'failing task', () => { throw Error('task failure'); });
 await assert.rejects(
- () => root.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner' }),
+ () => root.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner', namespace: 'cold:schedule' }),
  error => error instanceof scheduler.SchedulerRunError && error.failedTasks[0] === 'failing task',
 );
 const mediaApi = await import('@getstrata/core/media/imageTransform');
@@ -260,7 +260,7 @@ assert.strictEqual(definitions.defineModel,root.defineModel);
 // Exercise construction too: identical class exports alone cannot detect duplicated definition brands.
 const bindings = await import('@getstrata/core/database/bindings');
 class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.field.number(),body:model.field.string()}}) {}
-assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{driver:'pgsql',url:'postgres://strata@127.0.0.1:1/unopened'}},models:[ColdModel]}));
+assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened'}},models:[ColdModel]}));
 assert.strictEqual(model.defineRepository,definitions.defineRepository);
 assert.ok(jobs.FailedJobRepository.prototype instanceof base.BaseRepository);
 // Queue services and job runners ship in separate bundles; the runner classifies the services'
@@ -297,7 +297,7 @@ for(const servicesEntry of ['@getstrata/core/queue/createAppQueue','@getstrata/c
   let recorded=0;
   const registry=new JobRegistry();
   registry.register('cold.job',()=>({handle:async()=>{}}));
-  await assert.rejects(()=>runQueueJob({name:'cold.job',payload:{}},{runAttempt:services.runAttempt.bind(services),recordFailure:async()=>{recorded++;}},registry,{retryPolicy:{maxAttempts:3,backoffMs:0}}),error=>{
+  await assert.rejects(()=>runQueueJob({name:'cold.job',jobId:'cold-job',attempts:0,payload:{}},{runAttempt:services.runAttempt.bind(services),recordFailure:async()=>{recorded++;}},registry,{retryPolicy:{maxAttempts:3,backoffMs:0}}),error=>{
    assert.ok(error instanceof root.QueueJobTenantError,servicesEntry+' with '+runnerEntry+' must raise the canonical tenant error.');
    assert.equal(error.permanent,true);return true;
   });

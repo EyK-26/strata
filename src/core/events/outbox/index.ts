@@ -11,6 +11,7 @@ export { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox } from './sqlOutbox';
 export type {
 	DurableEvent,
 	DurableListener,
+	DurableListenerContext,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,

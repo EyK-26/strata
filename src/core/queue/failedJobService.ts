@@ -25,7 +25,7 @@ class FailedJobService {
 
 	async recordFailure(input: {
 		jobName: string;
-		jobId?: string;
+		jobId: string;
 		handoff?: string;
 		/** Stable across reclaims of the same transport entry only. */
 		deliveryKey?: string;
@@ -34,7 +34,7 @@ class FailedJobService {
 	}): Promise<FailedJobRecord> {
 		return await this.repository.create({
 			job_name: input.jobName,
-			job_id: input.jobId ?? null,
+			job_id: input.jobId,
 			...(input.handoff === undefined ? {} : { handoff: input.handoff }),
 			...(input.deliveryKey === undefined ? {} : { delivery_key: input.deliveryKey }),
 			payload: input.payload,
@@ -51,7 +51,7 @@ class FailedJobService {
 		assertFailedJobId(id);
 
 		return this.repository.updateByIdOrThrow(id, {
-			...(input.jobId === undefined ? {} : { job_id: input.jobId }),
+			job_id: input.jobId,
 			exception: input.exception,
 			failed_at: new Date(),
 		});

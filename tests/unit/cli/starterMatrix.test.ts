@@ -20,7 +20,7 @@ function envAssignments(text: string): Record<string, string> {
 	);
 }
 
-test('384 renderer fixtures produce consistent, parseable output', async () => {
+test('192 renderer fixtures produce consistent, parseable output', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-sanity-matrix-')),
 		app = join(root, 'app');
 
@@ -43,14 +43,7 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 
 	try {
 		for (const frontend of ['react', 'api']) {
-			for (const auth of [
-				'headers',
-				'cookie',
-				'token',
-				'jwt',
-				'cookie-token',
-				'cookie-token-jwt',
-			]) {
+			for (const auth of ['cookie', 'token', 'cookie-token']) {
 				for (const tenancy of ['none', 'rls']) {
 					for (const extras of [false, true]) {
 						for (const cache of ['array', 'redis']) {
@@ -118,10 +111,9 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 										expect(await readFile(join(app, 'src/config/app.ts'), 'utf8')).toContain(
 											`"tenancy": "${tenancy}"`,
 										);
-										const cookie = auth.startsWith('cookie'),
-											users = auth !== 'headers';
+										const cookie = auth.startsWith('cookie');
 
-										expect(existsSync(join(app, 'src/models/User.ts'))).toBe(users);
+										expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
 										expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(
 											auth.includes('token'),
 										);
@@ -132,11 +124,9 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 										expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
 											frontend === 'react' && cookie,
 										);
-										expect(envAssignments(env).FEATURE_MFA).toBe(
-											extras && (cookie || auth === 'token') ? 'true' : undefined,
-										);
+										expect(envAssignments(env).FEATURE_MFA).toBe(extras ? 'true' : undefined);
 										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION).toBe(
-											extras && users ? 'true' : undefined,
+											extras ? 'true' : undefined,
 										);
 										// The framework enforces both unless "false"; the config every
 										// environment reads, a container included, states the app's choice.
@@ -145,8 +135,8 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 										);
 
 										expect(config.defaults).toMatchObject({
-											FEATURE_MFA: String(extras && (cookie || auth === 'token')),
-											FEATURE_EMAIL_VERIFICATION: String(extras && users),
+											FEATURE_MFA: String(extras),
+											FEATURE_EMAIL_VERIFICATION: String(extras),
 										});
 
 										// Parse representative generated source per distinct core/extras shape. Infrastructure cross-product still checks env/Compose consistency.
@@ -210,7 +200,7 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 		}
 
 		expect(failures).toEqual([]);
-		expect(cases).toBe(384);
+		expect(cases).toBe(192);
 		expect(parsed).toBeGreaterThan(0);
 	} finally {
 		await rm(root, { recursive: true, force: true });

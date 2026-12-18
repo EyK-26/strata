@@ -1,18 +1,28 @@
+import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
 import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import { Schema } from '../database/schema';
-import type { DatabaseDriver } from '../database/schema/driver';
 
-/** Explicit additive adoption for the standard users table; never runs during authentication. */
+interface AccountStateMigrationOptions {
+	sessions?: boolean;
+}
+
+/**
+ * Adds account state (`is_active`, `auth_version`) to the standard users table, and to sessions
+ * when asked; a migration, never run during authentication.
+ */
 function createAccountStateMigration(
 	name: string,
-	driver: DatabaseDriver,
-	options: { sessions?: boolean } = {},
+	accountStateOptions?: AccountStateMigrationOptions,
 ): Migration {
+	const options = migrationFactoryOptions('createAccountStateMigration', accountStateOptions, [
+		'sessions',
+	]);
+
 	return {
 		name,
 		async up(db) {
-			await Schema.run(db, driver, (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('users', (table) => {
 					table.boolean('is_active').default(true);
 					table.integer('auth_version').default(0).check('auth_version >= 0');
@@ -31,7 +41,7 @@ function createAccountStateMigration(
 				message:
 					'Removing account state requires an explicit administrative credential-reset procedure.',
 			});
-			await Schema.run(db, driver, (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('users', (table) => {
 					table.dropColumn('auth_version');
 					table.dropColumn('is_active');
@@ -45,4 +55,5 @@ function createAccountStateMigration(
 	};
 }
 
+export type { AccountStateMigrationOptions };
 export { createAccountStateMigration };

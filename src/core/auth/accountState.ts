@@ -2,14 +2,22 @@ import type { AuthUserRecord } from '../contracts/authUserDirectory';
 
 import type { AuthUser } from './authContext';
 
-/** Absence preserves legacy directories; an explicit non-true value fails closed. */
-function isAccountActive(record: Pick<AuthUserRecord, 'is_active'>): boolean {
-	return record.is_active === undefined || record.is_active === true;
+/**
+ * A directory record admits only with `is_active === true` and a valid credential epoch. The
+ * type requires both, but a custom directory is checked at runtime: a record without them, or
+ * with values of another type, fails closed.
+ */
+function isAccountActive(record: Pick<AuthUserRecord, 'is_active' | 'auth_version'>): boolean {
+	return record.is_active === true && isValidAuthVersion(record.auth_version);
 }
 
-/** Custom/token directories must project current account state into their principal. */
-function isAuthUserActive(user: AuthUser): boolean {
-	return user.isActive === undefined || user.isActive === true;
+/**
+ * A principal admits only with `isActive === true` and a valid credential epoch. Guards and
+ * resolvers must project both from the account's live state; a principal from a custom guard,
+ * resolver or credential verifier without them, or with values of another type, fails closed.
+ */
+function isAuthUserActive(user: Pick<AuthUser, 'isActive' | 'authVersion'>): boolean {
+	return user.isActive === true && isValidAuthVersion(user.authVersion);
 }
 
 /** A credential epoch is a non-negative safe integer. */
@@ -17,12 +25,12 @@ function isValidAuthVersion(version: unknown): version is number {
 	return typeof version === 'number' && Number.isSafeInteger(version) && version >= 0;
 }
 
-/** Opt-in epochs fence stateless credentials independently of wall-clock precision. */
-function matchesAuthVersion(issued: unknown, current: number | undefined): boolean {
-	if (current === undefined) {
-		return true;
-	}
-
+/**
+ * Epochs fence stateless credentials independently of wall-clock precision. A credential
+ * matches only when both it and the account carry the same valid epoch; one without an epoch,
+ * or with an invalid one, never matches.
+ */
+function matchesAuthVersion(issued: unknown, current: unknown): boolean {
 	return isValidAuthVersion(current) && isValidAuthVersion(issued) && issued === current;
 }
 

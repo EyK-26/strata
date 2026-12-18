@@ -1,6 +1,5 @@
 import { createPersistenceInvocation } from '../bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '../core/database/bindings';
-import { runWithSqlDialect } from '../core/database/dialect';
 import type { MigrationDatabase } from '../core/database/migrations/types';
 import { isProductionEnv } from '../core/runtime/appEnv';
 import { createApplication } from '../core/runtime/application';
@@ -205,7 +204,7 @@ export async function withFixtureSchema<T>(
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: target.url } },
+			connections: { main: { url: target.url } },
 		}),
 	});
 
@@ -217,26 +216,24 @@ export async function withFixtureSchema<T>(
 
 	try {
 		await application.start();
-		result = await runWithSqlDialect('pgsql', () =>
-			invoke(
-				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.schema-command' } },
-				({ database }) =>
-					database.transaction(async (selected) => {
-						await selected.execute({
-							text: 'SELECT pg_advisory_xact_lock($1)',
-							params: [FIXTURE_SCHEMA_LOCK_KEY],
-						});
-						await assertConnectedTo(selected, target.database);
-						const executor = (current: typeof selected): MigrationDatabase => ({
-							unsafe: async <Row>(text: string, params: readonly unknown[] = []) => [
-								...(await current.execute<Row>({ text, params })),
-							],
-							begin: (body) => current.transaction((child) => body(executor(child))),
-						});
+		result = await invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'fixture.schema-command' } },
+			({ database }) =>
+				database.transaction(async (selected) => {
+					await selected.execute({
+						text: 'SELECT pg_advisory_xact_lock($1)',
+						params: [FIXTURE_SCHEMA_LOCK_KEY],
+					});
+					await assertConnectedTo(selected, target.database);
+					const executor = (current: typeof selected): MigrationDatabase => ({
+						unsafe: async <Row>(text: string, params: readonly unknown[] = []) => [
+							...(await current.execute<Row>({ text, params })),
+						],
+						begin: (body) => current.transaction((child) => body(executor(child))),
+					});
 
-						return work(executor(selected));
-					}),
-			),
+					return work(executor(selected));
+				}),
 		);
 	} catch (error) {
 		failures.push(error);

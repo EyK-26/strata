@@ -9,6 +9,7 @@ export {
 	createWebServer,
 	type NativeServerOptions,
 	type WebServerOptions,
+	type WebServerResponsePolicy,
 } from './server.ts';
 export {
 	CookieSessionAuthManager,

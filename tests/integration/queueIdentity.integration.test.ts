@@ -47,7 +47,7 @@ integration(
 				providers: [],
 				services: createDatabaseBindings({
 					default: 'queue',
-					connections: { queue: { driver: 'pgsql', url: url.href, max: 2 } },
+					connections: { queue: { url: url.href, max: 2 } },
 					repositories: [failedJobRepository],
 				}),
 			});

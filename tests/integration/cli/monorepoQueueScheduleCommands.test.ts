@@ -66,7 +66,6 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		DATABASE_URL: runtimeUrl.href,
 		APP_DATABASE_URL: runtimeUrl.href,
 		OPERATIONS_DATABASE_URL: undefined,
-		DB_CONNECTION: 'pgsql',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		APP_KEY_PREFIX: `monorepo-cli-${crypto.randomUUID()}`,
@@ -171,7 +170,7 @@ describe('monorepo queue:failed commands', () => {
 		expect((await captured(() => queueFailedCommand())).logs).toEqual(['No failed jobs.']);
 
 		await db.exec(
-			"INSERT INTO failed_job(job_name,payload,exception,failed_at) VALUES ('missing.job','{}','boom','2026-01-02T03:04:05.000Z')",
+			"INSERT INTO failed_job(job_name,job_id,payload,exception,failed_at) VALUES ('missing.job','missing-1','{}','boom','2026-01-02T03:04:05.000Z')",
 		);
 
 		const listed = await captured(() => queueFailedCommand());
@@ -197,7 +196,7 @@ describe('monorepo queue:work command', () => {
 	test('fails closed without REDIS_URL before booting a worker', async () => {
 		await postgresWorkspace({ REDIS_URL: undefined });
 
-		await expect(queueWorkCommand()).rejects.toThrow('queue:work requires REDIS_URL to be set.');
+		await expect(queueWorkCommand()).rejects.toThrow('queue:work requires REDIS_URL.');
 	});
 });
 

@@ -3,8 +3,8 @@
 This checkout develops the Strata framework (a Laravel-inspired, multi-tenant TypeScript
 framework on Bun; version in `.bun-version`). Framework code lives in `src/core` and
 `src/bootstrap`; `src/framework/public-api.ts` is the root `@getstrata/core` export. The
-core and bootstrap packages build `src` from their `entries/` files, each package in one
-splitting build (bootstrap through `scripts/build-bootstrap.ts`), so every module ships once.
+core and bootstrap builds (`scripts/build-core.ts`, `scripts/build-bootstrap.ts`) render each
+export from `src` and bundle it in one splitting build per package, so every module ships once.
 The CLI ships `packages/strata-cli/cli.ts`, its own `src` TypeScript for Bun and declarations
 built from it; starter and create-strata build the generator under `packages/strata-starter`.
 Read each package’s manifest for its build and shipped files.
@@ -72,8 +72,8 @@ never pipe a check through `grep` in the same command that commits.
 
 ## Package rules
 
-`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists, their
-`entries/` files and the package export maps. `scripts/core-shared-subpaths.ts` lists the core
+`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists and
+the package export maps. `scripts/core-shared-subpaths.ts` lists the core
 entries that bootstrap reaches as external edges. Synchronize after changing that contract with
 `bun scripts/sync-package-subpaths.ts`, build, and run export verification.
 The package manifests are the published import maps. Regenerate their consumer
@@ -107,10 +107,12 @@ Check these invariants before handing a change over.
    `tests/integration/queueAdmissionFailures.integration.test.ts`.
 2. **Cover every throwing step in an error boundary**, not just the obvious call: property
    reads, `structuredClone`, `JSON.parse`, resolver output normalisation.
-3. **List the stored formats a change touches**: Redis queue messages and handoffs, cache
-   keys and namespaces, `failed_job` and outbox rows, cookies, signed URLs and tokens,
-   encrypted fields. From the first 7.0 release onward, prove that data written by the
-   previous release still works. For a cache key layout change, move the cache namespace version.
+3. **List the stored formats a change touches**: Redis queue messages and handoffs, cache keys and
+   namespaces, `failed_job` and outbox rows, cookies, signed URLs and tokens, encrypted fields.
+   Strata has no deployed consumers or stored data yet, so a change may drop an old format instead
+   of keeping a reader for it. List it as a breaking change, and make sure data in the old format
+   is rejected with a clear error, never misread. For a cache key layout change, move the cache
+   namespace version.
 4. **Keep namespaces disjoint by construction** (reserved prefixes), and extend
    `tests/integration/cacheNamespaceIsolation.test.ts` when adding one.
 5. **Pin invariants with tests before refactoring**: frozen or detached copies, ordering,

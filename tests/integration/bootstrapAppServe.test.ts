@@ -132,7 +132,7 @@ describe('bootstrap App', () => {
 		const app = track(
 			new App(
 				appOptions(port, {
-					providers: [...collectProviders(), marker('explicit')],
+					providers: [...collectProviders([], process.env), marker('explicit')],
 					providersFromScope: () => [marker('scoped')],
 				}),
 			),
@@ -194,7 +194,7 @@ describe('bootstrap App', () => {
 
 				const app = new App(
 					appOptions(port, {
-						providers: [...collectProviders(), failing],
+						providers: [...collectProviders([], process.env), failing],
 						signalClock: () => clock,
 					}),
 				);

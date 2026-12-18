@@ -83,7 +83,7 @@ export async function createGeneratedSecurityApp(
 	const flags = [
 		'--frontend=react',
 		`--tenancy=${tenancy}`,
-		'--auth=cookie-token-jwt',
+		'--api-tokens',
 		'--mfa',
 		...(!options.publishedVersion ? ['--saml'] : []),
 		'--email-verification',
@@ -93,7 +93,7 @@ export async function createGeneratedSecurityApp(
 		'--yes',
 	];
 
-	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags, '7.0.0') : flags;
+	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags) : flags;
 
 	const layers = fixtureLayers(parseFixtureArgs(['security-acceptance', ...candidateFlags]));
 
@@ -133,7 +133,7 @@ export async function createGeneratedSecurityApp(
 					'--bun',
 					`create-strata@${options.publishedVersion}`,
 					'app',
-					...publishedStarterArgs(flags, options.publishedVersion),
+					...publishedStarterArgs(flags),
 				],
 				root,
 				60000,

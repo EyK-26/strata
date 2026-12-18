@@ -33,12 +33,14 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 		);
 		const first = await fixture.services.recordFailure({
 			jobName: 'large.first',
+			jobId: 'large-first',
 			payload: { marker: 'first' },
 			exception: 'failed',
 		});
 
 		const second = await fixture.services.recordFailure({
 			jobName: 'large.second',
+			jobId: 'large-second',
 			payload: { marker: 'second' },
 			exception: 'failed',
 		});
@@ -99,6 +101,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			database.repository(failedJobRepository).create({
 				id: maximum,
 				job_name: 'large.maximum',
+				job_id: 'large-maximum',
 				payload: {},
 				exception: 'failed',
 				failed_at: new Date(),
@@ -112,7 +115,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			application: fixture.application,
 			invoke: fixture.invoke,
 			queueServices: fixture.services,
-			queue: { dispatch: async () => {} },
+			queueCapabilities: { failedJobs: undefined },
 			registry: new JobRegistry(),
 		});
 
@@ -178,15 +181,16 @@ test('CLI retries the exact BIGINT row, admits its logical identity and retains 
 					return result;
 				},
 			},
-			queue: {
-				dispatch: async () => {
-					throw new Error('Stored logical identity must be replayed');
-				},
-				replay: async (_job, payload, logicalId) => {
-					expect<unknown>(payload).toEqual({ marker: 'second' });
-					expect(logicalId).toBe('logical-second');
-					expect(await fixture.services.listRecent()).toHaveLength(2);
-					replays++;
+			queueCapabilities: {
+				failedJobs: {
+					retryFailedJob: async (_job, record) => {
+						expect<unknown>(record.payload).toEqual({ marker: 'second' });
+						expect(record.job_id).toBe('logical-second');
+						expect(await fixture.services.listRecent()).toHaveLength(2);
+						replays++;
+
+						return true;
+					},
 				},
 			},
 		}));

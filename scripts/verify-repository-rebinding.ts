@@ -6,12 +6,9 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const phaseAdmission = process.argv.includes('--provider-phase-admission');
@@ -39,7 +36,6 @@ const fixture = await createGeneratedSecurityApp(
 	auditExportContracts ? 'rls' : 'none',
 	[
 		'--frontend=api',
-		'--auth=headers',
 		auditExportContracts ? '--tenancy=rls' : '--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
@@ -60,7 +56,6 @@ const env = {
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
-	DB_CONNECTION: 'pgsql',
 	APP_ENV: 'local',
 	APP_URL: 'http://127.0.0.1:3000',
 	AUTH_DEV_HEADERS: 'true',
@@ -69,6 +64,11 @@ const env = {
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',
 	OTEL_SDK_DISABLED: 'true',
+	// The generated app has accounts: sessions, signed links and API tokens need their
+	// secrets, and MFA (on by default) needs a keyring.
+	SESSION_SECRET: 'rebinding-session-secret-0f3e5d9b14c2a7bd',
+	TOKEN_HASH_PEPPER: 'rebinding-token-pepper-7a29c0f3e5d9',
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 	STRATA_QUALIFY_MODEL_WRITE_HOOKS: String(modelWriteHooks),
 };
 
@@ -161,12 +161,11 @@ try {
 	await writeFile(
 		join(fixture.app, 'src/db/migrations/9999_rebinding_items.ts'),
 		`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { currentSqlDialect } from "@getstrata/core/database/dialect";
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
   name: "9999_rebinding_items",
-  async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.create("rebinding_items", table => { table.id(); table.string("scope"); table.string("label"); }); }); },
-  async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.drop("rebinding_items"); }); },
+  async up(db) { await Schema.run(db, schema => { schema.create("rebinding_items", table => { table.id(); table.string("scope"); table.string("label"); }); }); },
+  async down(db) { await Schema.run(db, schema => { schema.drop("rebinding_items"); }); },
 };
 export default migration;
 `,
@@ -190,16 +189,15 @@ export default migration;
 		await writeFile(
 			join(fixture.app, 'src/db/migrations/9998_relation_queries.ts'),
 			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { currentSqlDialect } from "@getstrata/core/database/dialect";
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
   name: "9998_relation_queries",
-  async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => {
+  async up(db) { await Schema.run(db, schema => {
     schema.create("relation_bridges", table => { table.id(); table.integer("parent_id"); });
     schema.create("relation_far", table => { table.id(); table.integer("bridge_id"); table.integer("tenant_id"); table.string("name"); table.softDeletes(); });
     schema.create("relation_pivot", table => { table.id(); table.integer("parent_id"); table.integer("far_id"); });
   }); },
-  async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => {
+  async down(db) { await Schema.run(db, schema => {
     schema.drop("relation_pivot"); schema.drop("relation_far"); schema.drop("relation_bridges");
   }); },
 };

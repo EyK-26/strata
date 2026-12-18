@@ -61,7 +61,7 @@ async function withCommandFixture(
 
 			const definition: AppDefinition<ApplicationAuthServices> = {
 				root,
-				database: () => ({ driver: 'pgsql', url: runtime.href, max: 3 }),
+				database: () => ({ url: runtime.href, max: 3 }),
 				frontend: 'api',
 				tenancy: 'rls',
 				models: [],

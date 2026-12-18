@@ -4,11 +4,15 @@ import type { AbilityChecker } from '../auth/abilityChecker';
 import type { AuthReader } from '../auth/authReader';
 import type { PolicyAuthorizer, PolicyRegistry } from '../auth/policy';
 import type { EventDispatcher } from '../events/eventBusClass';
-import type { ThrottleQuotaPolicy, ThrottleStore } from '../http/throttleMiddleware';
+import type {
+	NamedThrottles,
+	ThrottleQuotaPolicy,
+	ThrottleStore,
+} from '../http/throttleMiddleware';
 import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
 import type { PrometheusRegistry } from '../metrics/prometheus';
-import type { QueueDispatcher } from '../queue/index';
+import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
 import type { PublicTenancyOptions, TenantResolver } from '../tenant/tenantMiddleware';
@@ -38,6 +42,9 @@ interface SharedThrottleStore {
 const CORE_HTTP_THROTTLE_STORE_TOKEN =
 	createServiceToken<SharedThrottleStore>('core.httpThrottleStore');
 
+/** The application's named route throttles; bind the result of `defineThrottles`. */
+const CORE_HTTP_THROTTLES_TOKEN = createServiceToken<NamedThrottles>('core.httpThrottles');
+
 const CORE_TRACING_RUNTIME_TOKEN = createServiceToken<TracingRuntime>('core.tracingRuntime');
 
 const CORE_HTTP_METRICS_TOKEN = createServiceToken<PrometheusRegistry>('core.httpMetrics');
@@ -56,6 +63,14 @@ const CORE_CONFIG_TOKEN = createServiceToken<ConfigStoreLike>('core.config');
 const FAILED_JOB_SERVICE_TOKEN = createServiceToken<QueueServices>('core.failedJobs');
 
 const CORE_QUEUE_TOKEN = createServiceToken<QueueDispatcher>('core.queue');
+
+/**
+ * Failed-job replay for the queue bound to CORE_QUEUE_TOKEN. A provider that replaces that queue
+ * binds its replayer here too; without one, replay through the replacement is unavailable.
+ */
+const CORE_FAILED_JOB_REPLAYER_TOKEN = createServiceToken<FailedJobReplayer>(
+	'core.queue.failedJobReplayer',
+);
 
 const CORE_EVENT_BUS_TOKEN = createServiceToken<EventDispatcher>('core.eventBus');
 
@@ -116,9 +131,11 @@ export {
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_LOGGER_TOKEN,
 	CORE_MAIL_TOKEN,

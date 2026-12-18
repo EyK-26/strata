@@ -63,6 +63,7 @@ describe('FailedJobService', () => {
 				{
 					id: 1,
 					job_name: 'older',
+					job_id: 'older-1',
 					payload: {},
 					exception: 'boom',
 					failed_at: new Date('2026-01-01T00:00:00.000Z'),
@@ -81,6 +82,7 @@ describe('FailedJobService', () => {
 			{
 				id: 4,
 				job_name: 'test.retry',
+				job_id: 'test.retry-1',
 				payload: { marker: 'x' },
 				exception: 'boom',
 				failed_at: new Date(),
@@ -104,7 +106,14 @@ describe('FailedJobService', () => {
 
 	test('failed admission and unknown handlers retain recovery records', async () => {
 		const repository = createRepositoryStub([
-			{ id: 5, job_name: 'retained', payload: {}, exception: 'boom', failed_at: new Date() },
+			{
+				id: 5,
+				job_name: 'retained',
+				job_id: 'retained-1',
+				payload: {},
+				exception: 'boom',
+				failed_at: new Date(),
+			},
 		]);
 
 		const service = new FailedJobService(repository as never);
@@ -121,7 +130,14 @@ describe('FailedJobService', () => {
 
 	test('recovery-record deletion failure happens after admission and leaves replay available', async () => {
 		const repository = createRepositoryStub([
-			{ id: 6, job_name: 'retained', payload: {}, exception: 'boom', failed_at: new Date() },
+			{
+				id: 6,
+				job_name: 'retained',
+				job_id: 'retained-1',
+				payload: {},
+				exception: 'boom',
+				failed_at: new Date(),
+			},
 		]);
 
 		let admitted = 0;
@@ -154,6 +170,7 @@ describe('FailedJobService', () => {
 			{
 				id: 1,
 				job_name: 'one',
+				job_id: 'one-1',
 				payload: {},
 				exception: 'boom',
 				failed_at: new Date(),
@@ -161,6 +178,7 @@ describe('FailedJobService', () => {
 			{
 				id: 2,
 				job_name: 'two',
+				job_id: 'two-1',
 				payload: {},
 				exception: 'boom',
 				failed_at: new Date(),
@@ -178,6 +196,7 @@ describe('FailedJobService', () => {
 			{
 				id: 3,
 				job_name: 'delete.me',
+				job_id: 'delete.me-1',
 				payload: {},
 				exception: 'boom',
 				failed_at: new Date(),
@@ -196,6 +215,7 @@ describe('FailedJobService', () => {
 				{
 					id: 1,
 					job_name: 'one',
+					job_id: 'one-1',
 					payload: {},
 					exception: 'boom',
 					failed_at: new Date(),

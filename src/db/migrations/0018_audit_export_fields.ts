@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0018_audit_export_fields',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('audit_log', (table) => {
 				table.integer('tenant_id').nullable();
 				table.string('trace_id').nullable();
@@ -16,7 +16,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('audit_log', (table) => {
 				table.dropIndex('idx_audit_log_exported_at');
 				table.dropColumn('exported_at');

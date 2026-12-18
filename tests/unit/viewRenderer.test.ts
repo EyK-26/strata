@@ -49,6 +49,34 @@ test('template failures propagate instead of producing a successful blank page',
 	await expect(renderer.render('missing')).rejects.toThrow();
 });
 
+test('a typed page map keeps the engine, layout and data of the renderer it came from', async () => {
+	const calls: unknown[] = [];
+
+	const renderer = new ViewRenderer(
+		{
+			async render(name, data, options) {
+				calls.push([name, data, options?.layout]);
+
+				return '<p>typed</p>';
+			},
+		},
+		'admin',
+	);
+
+	const data = { title: 'Order 7' };
+
+	const typed = renderer.withPages<{ 'orders/show': { title: string } }>();
+
+	expect(typed).toBeInstanceOf(ViewRenderer);
+	expect(await (await typed.render('orders/show', data)).text()).toBe('<p>typed</p>');
+	await typed.namespace('orders').render('show', data);
+	expect(calls).toEqual([
+		['orders/show', data, 'admin'],
+		['orders/show', data, 'admin'],
+	]);
+	expect(calls[0]).toContain(data);
+});
+
 test('two app providers and interleaved requests retain isolated shared data', async () => {
 	const env = { APP_ENV: 'test', FRONTEND_MODE: 'react' };
 

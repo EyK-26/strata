@@ -55,7 +55,7 @@ function isModelField(value: unknown): value is ModelField<unknown> {
 const field = Object.freeze({
 	string: () => modelField<string>(),
 	number: () => modelField<number>(),
-	boolean: () => modelField<boolean | number>(),
+	boolean: () => modelField<boolean>(),
 	nullable: <T>(value: ModelField<T>): ModelField<T | null> => value.nullable(),
 	timestamp: () => modelField<Date | string>(),
 	date: () => modelField<Date | string>(),

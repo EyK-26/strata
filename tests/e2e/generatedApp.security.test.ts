@@ -927,7 +927,7 @@ describe('Generated application security', () => {
 			false,
 		);
 
-		const jwtBlocked = await fetch(`${origin}/api/auth/token`, {
+		const tokenBlocked = await fetch(`${origin}/api/v1/auth/tokens`, {
 			method: 'POST',
 			headers: {
 				...csrf.headers,
@@ -936,7 +936,7 @@ describe('Generated application security', () => {
 			body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
 		});
 
-		expect(jwtBlocked.status).toBe(403);
+		expect(tokenBlocked.status).toBe(403);
 	});
 
 	test('cookie JSON login without Origin is 403', async () => {
@@ -959,13 +959,13 @@ describe('Generated application security', () => {
 			false,
 		);
 
-		const jwt = await fetch(`${origin}/api/auth/token`, {
+		const token = await fetch(`${origin}/api/v1/auth/tokens`, {
 			method: 'POST',
 			headers: withoutOrigin,
 			body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
 		});
 
-		expect(jwt.status).toBe(403);
+		expect(token.status).toBe(403);
 	});
 
 	// Response identity headers only. This e2e is APP_ENV=local and is not a
@@ -1423,7 +1423,6 @@ describe('Generated application security', () => {
 					TOKEN_HASH_PEPPER: 'security-owned-pepper-7a29c-0f3e5d9b14c2',
 					KMS_ENCRYPTION_KEYRING: encryptionKeyring(Buffer.alloc(32, 29).toString('base64')),
 					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
-					JWT_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451b',
 					OAUTH_STATE_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451c',
 					SCIM_BEARER_TOKEN: 'security-owned-scim-7a29c-rotated-fixture',
 				},
@@ -1733,8 +1732,8 @@ describe('Generated application security', () => {
 		);
 	});
 
-	test('JWT mint requires CSRF', async () => {
-		const blocked = await fetch(`${origin}/api/auth/token`, {
+	test('API token issuance requires CSRF and the JWT mint route is gone', async () => {
+		const blocked = await fetch(`${origin}/api/v1/auth/tokens`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
@@ -1744,7 +1743,7 @@ describe('Generated application security', () => {
 
 		const csrf = await jsonCsrfHeaders(origin);
 
-		const minted = await fetch(`${origin}/api/auth/token`, {
+		const minted = await fetch(`${origin}/api/v1/auth/tokens`, {
 			method: 'POST',
 			headers: csrf.headers,
 			body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
@@ -1753,7 +1752,16 @@ describe('Generated application security', () => {
 		expect(minted.status).toBe(200);
 		const body = (await minted.json()) as { token: string };
 
-		expect(body.token.split('.').length).toBe(3);
+		expect(body.token.startsWith('strp_')).toBe(true);
+
+		// Starters no longer generate the JWT mint route.
+		const removed = await fetch(`${origin}/api/auth/token`, {
+			method: 'POST',
+			headers: csrf.headers,
+			body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
+		});
+
+		expect(removed.status).toBe(404);
 	});
 
 	test('cookie login still works for a user in another tenant', async () => {

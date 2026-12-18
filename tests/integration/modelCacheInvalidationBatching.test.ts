@@ -14,7 +14,7 @@ import type {
 	InvalidateCacheTagsJob,
 	InvalidateCacheTagsPayload,
 } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { Queue } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
@@ -60,11 +60,11 @@ async function withInvalidation(
 
 			await job.handle(payload);
 		},
-	} as unknown as Queue;
+	} as unknown as QueueDispatcher;
 
 	const tokens = {
 		cache: createServiceToken<CacheRepository>('batch-cache'),
-		queue: createServiceToken<Queue>('batch-queue'),
+		queue: createServiceToken<QueueDispatcher>('batch-queue'),
 	};
 
 	const effects = createModelCacheInvalidationEffects(
@@ -407,7 +407,7 @@ test('cache effects declare post-commit work without requiring transactional pre
 		[],
 		{
 			cache: createServiceToken<CacheRepository>('postcommit-cache'),
-			queue: createServiceToken<Queue>('postcommit-queue'),
+			queue: createServiceToken<QueueDispatcher>('postcommit-queue'),
 		},
 		[Organization],
 	);

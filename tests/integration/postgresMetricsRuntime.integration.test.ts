@@ -28,13 +28,9 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 		let runtime: ReturnType<typeof createMetricsRuntime> | undefined;
 
 		try {
-			const observeReadOnly = createOwnedReadOnlyObservation(
-				native.application,
-				'test',
-				configured,
-			);
+			const observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test');
 
-			await Schema.run(admin, 'pgsql', (schema) => {
+			await Schema.run(admin, (schema) => {
 				schema.create('failed_job', (table) => {
 					table.id();
 					table.string('job_name');
@@ -44,7 +40,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 					table.timestamp('failed_at').defaultRaw('CURRENT_TIMESTAMP');
 				});
 			});
-			await createOutboxMigration('fixture', 'pgsql').up(admin);
+			await createOutboxMigration('fixture').up(admin);
 			runtime = createMetricsRuntime({
 				failedJobs: { observeReadOnly },
 				outbox: { observeReadOnly },

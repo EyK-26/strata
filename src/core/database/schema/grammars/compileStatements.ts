@@ -1,13 +1,12 @@
-import { dialectFor } from '../../dialect.ts';
 import { fullTextVector } from '../../fullText.ts';
+import { postgresDialect } from '../../sqlDialects.ts';
 import type { Blueprint, IndexDefinition } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
-import type { DatabaseDriver } from '../driver.ts';
 
 import { compileColumnType } from './grammar.ts';
 
-function compileTableConstraints(driver: DatabaseDriver, blueprint: Blueprint): string[] {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileTableConstraints(blueprint: Blueprint): string[] {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
 	const named = (name?: string) => (name ? `CONSTRAINT ${quoteIdentifier(name)} ` : '');
 
@@ -45,12 +44,12 @@ function compileTableConstraints(driver: DatabaseDriver, blueprint: Blueprint): 
 	];
 }
 
-function compileCreateTable(driver: DatabaseDriver, blueprint: Blueprint): string[] {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileCreateTable(blueprint: Blueprint): string[] {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
 	const table = quoteIdentifier(blueprint.table);
 
-	const parts = blueprint.columns.map((column) => compileColumn(driver, column, 'create'));
+	const parts = blueprint.columns.map((column) => compileColumn(column, 'create'));
 
 	for (const index of blueprint.indexes) {
 		if (index.kind === 'unique') {
@@ -62,7 +61,7 @@ function compileCreateTable(driver: DatabaseDriver, blueprint: Blueprint): strin
 		}
 	}
 
-	parts.push(...compileTableConstraints(driver, blueprint));
+	parts.push(...compileTableConstraints(blueprint));
 
 	const statements = [`CREATE TABLE ${table} (\n  ${parts.join(',\n  ')}\n)`];
 
@@ -72,22 +71,22 @@ function compileCreateTable(driver: DatabaseDriver, blueprint: Blueprint): strin
 		}
 
 		if (index.kind === 'index') {
-			statements.push(compileIndex(driver, blueprint.table, index));
+			statements.push(compileIndex(blueprint.table, index));
 		} else if (
 			index.kind === 'partial' ||
 			index.kind === 'uniquePartial' ||
 			index.kind === 'gin' ||
 			index.kind === 'fullText'
 		) {
-			statements.push(...compileSpecialIndex(driver, blueprint.table, index));
+			statements.push(...compileSpecialIndex(blueprint.table, index));
 		}
 	}
 
 	return statements;
 }
 
-function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string[] {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileAlterTable(blueprint: Blueprint): string[] {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
 	const statements: string[] = [];
 
@@ -95,11 +94,11 @@ function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string
 
 	for (const column of blueprint.columns) {
 		statements.push(
-			`ALTER TABLE ${table}\nADD COLUMN IF NOT EXISTS ${compileColumn(driver, column, 'alter')}`,
+			`ALTER TABLE ${table}\nADD COLUMN IF NOT EXISTS ${compileColumn(column, 'alter')}`,
 		);
 	}
 
-	for (const constraint of compileTableConstraints(driver, blueprint)) {
+	for (const constraint of compileTableConstraints(blueprint)) {
 		statements.push(`ALTER TABLE ${table} ADD ${constraint}`);
 	}
 
@@ -108,34 +107,30 @@ function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string
 	}
 
 	for (const indexName of blueprint.droppedIndexes) {
-		statements.push(compileDropIndex(driver, blueprint.table, indexName));
+		statements.push(compileDropIndex(blueprint.table, indexName));
 	}
 
 	for (const index of blueprint.indexes) {
 		if (index.kind === 'index' || index.kind === 'unique') {
-			statements.push(compileIndex(driver, blueprint.table, index));
+			statements.push(compileIndex(blueprint.table, index));
 		} else {
-			statements.push(...compileSpecialIndex(driver, blueprint.table, index));
+			statements.push(...compileSpecialIndex(blueprint.table, index));
 		}
 	}
 
 	return statements;
 }
 
-function compileDropTable(driver: DatabaseDriver, tableName: string): string[] {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileDropTable(tableName: string): string[] {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
 	return [`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)} CASCADE`];
 }
 
-function compileColumn(
-	driver: DatabaseDriver,
-	column: ColumnDefinition,
-	mode: 'create' | 'alter',
-): string {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): string {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
-	const parts = [quoteIdentifier(column.name), compileColumnType(driver, column)];
+	const parts = [quoteIdentifier(column.name), compileColumnType(column)];
 
 	if (column.isPrimary && mode === 'create') {
 		parts.push('PRIMARY KEY');
@@ -176,8 +171,8 @@ function compileColumn(
 	return parts.join(' ');
 }
 
-function compileIndex(driver: DatabaseDriver, tableName: string, index: IndexDefinition): string {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileIndex(tableName: string, index: IndexDefinition): string {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
 	const indexName = indexIdentifier(
 		index.name ??
@@ -204,12 +199,8 @@ function compileIndex(driver: DatabaseDriver, tableName: string, index: IndexDef
 	return `CREATE ${unique}INDEX ${mode} ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
 }
 
-function compileSpecialIndex(
-	driver: DatabaseDriver,
-	tableName: string,
-	index: IndexDefinition,
-): string[] {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
+function compileSpecialIndex(tableName: string, index: IndexDefinition): string[] {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
 	const indexName = indexIdentifier(
 		index.name ?? defaultIndexBaseName(tableName, index.columns, index.kind),
@@ -277,85 +268,25 @@ function defaultIndexName(tableName: string, columns: string[], kind: string): s
 	return indexIdentifier(defaultIndexBaseName(tableName, columns, kind));
 }
 
-function sqlLiteral(value: string): string {
-	return `'${value.replaceAll("'", "''")}'`;
-}
+/** Drops the index created under `name`; a name over 63 bytes resolves to its hashed identifier. */
+function compileDropIndex(tableName: string, name: string): string {
+	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
-/**
- * Drops the index created under `name`. A name over 63 bytes resolves to its hashed
- * identifier. A database migrated before index names were hashed holds the name
- * PostgreSQL truncated instead: that index is dropped only when its own columns and kind
- * produce `name`. A truncated index produced by a different default name is left alone,
- * and one that cannot be verified is reported rather than dropped.
- */
-function compileDropIndex(driver: DatabaseDriver, tableName: string, name: string): string {
-	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
-
-	// Validates both identifiers: only ASCII letters, digits and underscores reach the SQL below.
-	const quoted = quoteIdentifier(name);
-
+	// Validates both identifiers, so a name the create path would refuse is refused here too.
+	quoteIdentifier(name);
 	quoteIdentifier(tableName);
-	const bytes = new TextEncoder().encode(name);
 
-	if (bytes.length <= MAX_IDENTIFIER_BYTES) {
-		return `DROP INDEX IF EXISTS ${quoted}`;
-	}
-
-	const truncated = clipIdentifier(bytes, MAX_IDENTIFIER_BYTES);
-
-	const body = `DECLARE
-  target_table regclass := to_regclass(quote_ident(${sqlLiteral(tableName)}));
-  stored regclass;
-  derived text;
-  derivable boolean;
-BEGIN
-  SELECT i.indexrelid::regclass INTO stored FROM pg_index i
-  WHERE i.indexrelid = to_regclass(quote_ident(${sqlLiteral(indexIdentifier(name))})) AND i.indrelid = target_table;
-  IF stored IS NOT NULL THEN
-    EXECUTE format('DROP INDEX %s', stored);
-    RETURN;
-  END IF;
-  SELECT i.indexrelid::regclass INTO stored FROM pg_index i
-  WHERE i.indexrelid = to_regclass(quote_ident(${sqlLiteral(truncated)})) AND i.indrelid = target_table;
-  IF stored IS NULL THEN
-    RETURN;
-  END IF;
-  SELECT bool_and(k.attnum > 0),
-    'idx_' || ${sqlLiteral(tableName)} || '_' || string_agg(a.attname, '_' ORDER BY k.ord) || '_' ||
-    CASE
-      WHEN am.amname = 'gin' THEN 'gin'
-      WHEN i.indpred IS NOT NULL AND i.indisunique THEN 'uniquePartial'
-      WHEN i.indpred IS NOT NULL THEN 'partial'
-      WHEN i.indisunique THEN 'unique'
-      ELSE 'index'
-    END
-  INTO derivable, derived
-  FROM pg_index i
-  JOIN pg_class c ON c.oid = i.indexrelid
-  JOIN pg_am am ON am.oid = c.relam
-  CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
-  LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-  WHERE i.indexrelid = stored
-  GROUP BY am.amname, i.indpred IS NOT NULL, i.indisunique;
-  IF derivable AND derived = ${sqlLiteral(name)} THEN
-    EXECUTE format('DROP INDEX %s', stored);
-  ELSIF NOT derivable OR octet_length(derived) <= ${MAX_IDENTIFIER_BYTES} OR derived::name::text <> ${sqlLiteral(truncated)} THEN
-    RAISE EXCEPTION 'dropIndex(%) found index % on %, created before long index names were hashed, and cannot verify it is the same index. Drop it by its stored name.',
-      ${sqlLiteral(name)}, stored, target_table;
-  END IF;
-END`;
-
-	return `DO $strata_drop_index$\n${body}\n$strata_drop_index$`;
+	return `DROP INDEX IF EXISTS ${quoteIdentifier(indexIdentifier(name))}`;
 }
 
-function compileBlueprint(driver: DatabaseDriver, blueprint: Blueprint): string[] {
+function compileBlueprint(blueprint: Blueprint): string[] {
 	switch (blueprint.action) {
 		case 'create':
-			return compileCreateTable(driver, blueprint);
+			return compileCreateTable(blueprint);
 		case 'alter':
-			return compileAlterTable(driver, blueprint);
+			return compileAlterTable(blueprint);
 		case 'drop':
-			return compileDropTable(driver, blueprint.table);
+			return compileDropTable(blueprint.table);
 		default:
 			throw new Error(`Unsupported blueprint action: ${blueprint.action satisfies never}`);
 	}

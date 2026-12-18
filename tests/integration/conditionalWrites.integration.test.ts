@@ -67,7 +67,7 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 		owner = new SQL(postgresUrlOptions(defined(adminUrl)));
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url: defined(url), max: 5 } },
+			connections: { test: { url: defined(url), max: 5 } },
 			repositories: [repositoryDefinition, softRepositoryDefinition],
 		});
 		const [role] = await native.run((database) =>

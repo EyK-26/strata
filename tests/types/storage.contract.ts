@@ -1,5 +1,12 @@
-import type { Storage, StorageDriver, StorageManager } from '@getstrata/core/storage/storage';
-import { requireStreamingStorage } from '@getstrata/core/storage/storage';
+import type {
+	LocalStorageDriver,
+	S3StorageDriver,
+	Storage,
+	StorageDriver,
+	StorageManager,
+	TemporaryUrlStorage,
+} from '@getstrata/core/storage/storage';
+import { requireStreamingStorage, temporaryUrlStorage } from '@getstrata/core/storage/storage';
 
 /** Compiled only: every storage implementation exposes the same idempotent delete result. */
 export function storageContracts(driver: StorageDriver, storage: StorageManager): void {
@@ -23,6 +30,9 @@ export function consumerStorageContract(storage: Storage): void {
 			return path;
 		},
 		async delete() {},
+		async exists() {
+			return false;
+		},
 	};
 
 	const streaming = requireStreamingStorage(storage);
@@ -34,17 +44,45 @@ export function consumerStorageContract(storage: Storage): void {
 	void [adapter, read, write];
 }
 
-/** Optional capabilities preserve small custom adapters and retain typed operation options. */
-export function additionalStorageContracts(storage: Storage, manager: StorageManager): void {
+/** Every driver streams; temporary URLs are a separate capability with a typed absence. */
+export function additionalStorageContracts(
+	storage: Storage,
+	manager: StorageManager,
+	local: LocalStorageDriver,
+	s3: S3StorageDriver,
+): void {
 	const options = { signal: new AbortController().signal };
 
 	const read: Promise<Uint8Array | null> = manager.get('file', options);
 
 	const exists: Promise<boolean> = manager.exists('file', options);
 
-	const url: Promise<string> = manager.temporaryUrl('file', { ...options, expiresIn: 60 });
+	const consumerExists: Promise<boolean> = storage.exists('file', options);
 
-	storage.exists?.('file', options);
-	storage.temporaryUrl?.('file', { ...options, expiresIn: 60 });
-	void [read, exists, url];
+	const signer: TemporaryUrlStorage | null = temporaryUrlStorage(storage);
+
+	const managed: TemporaryUrlStorage | null = manager.temporaryUrls();
+
+	const url: Promise<string> | undefined = signer?.temporaryUrl('file', {
+		...options,
+		expiresIn: 60,
+	});
+
+	const signed: Promise<string> = s3.temporaryUrl('file', { expiresIn: 60 });
+
+	const driver: StorageDriver = local;
+
+	// @ts-expect-error Local storage cannot be asked for a temporary URL.
+	void local.temporaryUrl('file');
+
+	// @ts-expect-error The manager exposes signing only through its capability.
+	void manager.temporaryUrl('file');
+
+	// @ts-expect-error The consumer port has no temporary URL member.
+	void storage.temporaryUrl?.('file');
+
+	// @ts-expect-error A driver must implement streaming and existence checks.
+	const buffered: StorageDriver = { put: local.put, get: local.get, delete: local.delete };
+
+	void [read, exists, consumerExists, managed, url, signed, driver, buffered];
 }

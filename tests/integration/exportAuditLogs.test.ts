@@ -136,7 +136,7 @@ describe('createAuditExporter', () => {
 
 		owner = await createNativePersistenceApplication({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: databaseUrl, max: 1 } },
+			connections: { main: { url: databaseUrl, max: 1 } },
 		});
 		const invoke = createPersistenceInvocation(owner.application, 'main');
 

@@ -3,8 +3,10 @@ import {
 	LifecycleCoordinator,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import {
+	createSchedulerLeaseStore,
 	runDueScheduledTasks,
 	type Schedule,
+	type SchedulerCoordinationSettings,
 	type SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
 
@@ -12,14 +14,21 @@ type LoadAppSchedule = () => Schedule | Promise<Schedule>;
 
 type CloseScheduledApp = () => void | Promise<void>;
 
+/**
+ * The coordination the command runs under, read by the caller from its environment. Without a
+ * `leaseStore`, Redis coordination opens one from `redisUrl` for the run and closes it after.
+ */
+type ScheduleRunSettings = SchedulerCoordinationSettings &
+	Omit<SchedulerRunOptions, 'signal' | 'coordination' | 'namespace'>;
+
 function createScheduleRunCommand(
 	loadSchedule: LoadAppSchedule,
-	close?: CloseScheduledApp,
+	close: CloseScheduledApp | undefined,
 	options: {
 		lifecycle?: LifecycleCoordinator;
 		timeoutMs?: number;
 		ownerTimeoutMs?: () => number | undefined;
-		scheduler?: SchedulerRunOptions;
+		scheduler: ScheduleRunSettings;
 		flush?: CloseScheduledApp;
 		drain?: CloseScheduledApp;
 		/**
@@ -27,7 +36,7 @@ function createScheduleRunCommand(
 		 * normally the package runner that started it (`resolveSupervisorPid`).
 		 */
 		supervisorPid?: number;
-	} = {},
+	},
 ) {
 	return async function scheduleRunCommand(): Promise<void> {
 		const lifecycle =
@@ -110,19 +119,26 @@ function createScheduleRunCommand(
 
 				let started = 0;
 
+				const { scheduler } = options;
+
+				const owned = scheduler.leaseStore ? undefined : createSchedulerLeaseStore(scheduler);
+
 				try {
 					await runDueScheduledTasks(schedule, now, {
-						...options.scheduler,
+						...scheduler,
+						leaseStore: scheduler.leaseStore ?? owned,
 						signal: admission.signal,
 						// Only tasks this process claimed: another runner, an overlapping run or
 						// an earlier attempt owns the rest.
 						onTaskStart: (task) => {
 							started++;
-							options.scheduler?.onTaskStart?.(task);
+							scheduler.onTaskStart?.(task);
 							console.log(`Running scheduled task: ${task.name}`);
 						},
 					});
 				} finally {
+					owned?.close();
+
 					if (started === 0) {
 						console.log(
 							'No scheduled task started here: each due task already ran or is running elsewhere.',
@@ -154,5 +170,5 @@ function createScheduleRunCommand(
 	};
 }
 
-export type { CloseScheduledApp, LoadAppSchedule };
+export type { CloseScheduledApp, LoadAppSchedule, ScheduleRunSettings };
 export { createScheduleRunCommand };

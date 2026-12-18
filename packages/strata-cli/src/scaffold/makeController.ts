@@ -66,7 +66,7 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 	console.log(`Created controller: ${appRelativePath(path)}`);
 	console.log('Register its methods in src/routes/web.ts or src/routes/api.ts.');
 	console.log(
-		'Inject dependencies through the constructor; keep request-scoped instances inside the route callback.',
+		'Construct it once in the route file with its stable services; each action receives the request and its ports.',
 	);
 }
 

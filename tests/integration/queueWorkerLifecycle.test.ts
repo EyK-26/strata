@@ -116,6 +116,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 			'*',
 			'payload',
 			JSON.stringify({
+				jobId: crypto.randomUUID(),
 				name: 'test.redis.echo',
 				payload: { message: 'from-redis' },
 				attempts: 0,
@@ -169,14 +170,14 @@ describe('RedisStreamsWorker lifecycle', () => {
 
 			clients.push(client);
 			await clearQueueKeys();
-			const reservationId = await client.send('XADD', [
+			const jobId = `${streamQueueKey(keys[0])}/${crypto.randomUUID()}`;
+
+			await client.send('XADD', [
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
-				JSON.stringify({ name: 'test.redis.fail', payload: {}, attempts: 0 }),
+				JSON.stringify({ jobId, name: 'test.redis.fail', payload: {}, attempts: 0 }),
 			]);
-
-			const jobId = `${streamQueueKey(keys[0])}/${String(reservationId)}`;
 
 			const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
 
@@ -227,7 +228,12 @@ describe('RedisStreamsWorker lifecycle', () => {
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
-				JSON.stringify({ name: 'missing.job', payload: { n: 1 }, attempts: 0 }),
+				JSON.stringify({
+					jobId: crypto.randomUUID(),
+					name: 'missing.job',
+					payload: { n: 1 },
+					attempts: 0,
+				}),
 			]);
 
 			const before = (await persistence.services.listRecent()).length;
@@ -260,7 +266,12 @@ describe('RedisStreamsWorker lifecycle', () => {
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
-				JSON.stringify({ name: 'missing.job', payload: {}, attempts: 0 }),
+				JSON.stringify({
+					jobId: crypto.randomUUID(),
+					name: 'missing.job',
+					payload: {},
+					attempts: 0,
+				}),
 			]);
 			const { reservation } = await reserveStreamJob(client, keys[0], 'first', '0-0', 60_000);
 

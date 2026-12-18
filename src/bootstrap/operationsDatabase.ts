@@ -93,10 +93,6 @@ export function resolveOperationsDatabase(
 		throw new TypeError('RLS applications require an explicit OPERATIONS_DATABASE_URL.');
 	}
 
-	if (main.driver !== 'pgsql') {
-		throw new TypeError('Operations database configuration requires the pgsql driver.');
-	}
-
 	const runtime = connectionIdentity(main.url);
 
 	const operations = connectionIdentity(url);
@@ -180,10 +176,6 @@ export async function assertOperationsDatabase(
 	connect: ConnectOperationsDatabase = connectOperationsDatabase,
 	main?: DatabaseConnectionOptions,
 ): Promise<void> {
-	if (options.driver !== 'pgsql') {
-		throw new TypeError('Operations database configuration requires the pgsql driver.');
-	}
-
 	const expected = connectionIdentity(options.url);
 
 	if (main) {

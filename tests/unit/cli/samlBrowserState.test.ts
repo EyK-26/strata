@@ -57,7 +57,7 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 		'verifySamlState',
 		'clearSamlStateCookie',
 		'privateJsonResponse',
-		'completeBrowserSsoLogin',
+		'ssoLoginResponse',
 		`${javascript}\nreturn getRoutes();`,
 	)(
 		{
@@ -68,6 +68,16 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 			},
 		},
 		{
+			workflows: {
+				completeSsoLogin: async (
+					_ports: unknown,
+					_request: unknown,
+					profile: { email: string },
+				) => ({
+					status: 'signed-in',
+					response: new Response(`signed in ${profile.email}`),
+				}),
+			},
 			config: {
 				samlEnabled: true,
 				oauth: { secret: 'generated-saml-browser-state-secret', production: true },
@@ -85,8 +95,7 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 		stateHelpers.verifySamlState,
 		stateHelpers.clearSamlStateCookie,
 		privateJsonResponse,
-		async (_ports: unknown, _services: unknown, profile: { email: string }) =>
-			new Response(`signed in ${profile.email}`),
+		(outcome: { response: Response }) => outcome.response,
 	) as {
 		'/auth/saml': { GET: (request: Request, ports: object) => Promise<Response> };
 		'/auth/saml/acs': { POST: (request: Request, ports: object) => Promise<Response> };

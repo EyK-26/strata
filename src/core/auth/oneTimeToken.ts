@@ -69,19 +69,15 @@ async function consumeOneTimeToken(
 async function revokeUserSessions(
 	sql: SqlClient,
 	userId: number,
-	options: {
-		revokeApiTokens?: boolean;
-		/** Requires the account-state migration. Call within the account mutation transaction. */
-		incrementAuthVersion?: boolean;
-	} = {},
+	options: { revokeApiTokens?: boolean } = {},
 ): Promise<void> {
 	const dialect = sql.dialect;
 
-	const versionUpdate = options.incrementAuthVersion ? ', auth_version = auth_version + 1' : '';
-
+	// The epoch is what every reader compares, so each revocation advances it. Requires the
+	// account-state migration; call within the account mutation transaction.
 	await executeRows(
 		sql,
-		`UPDATE users SET session_valid_after = ${dialect.placeholder(1)}${versionUpdate} WHERE id = ${dialect.placeholder(2)}`,
+		`UPDATE users SET session_valid_after = ${dialect.placeholder(1)}, auth_version = auth_version + 1 WHERE id = ${dialect.placeholder(2)}`,
 		[dialect.timestampValue(new Date()), userId],
 	);
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { currentSqlDialect, dialectFor, runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { currentSqlDialect } from '@getstrata/core/database/dialect';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { SQL } from 'bun';
 
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -9,31 +10,22 @@ const SAMPLE = new Date('2026-09-20T18:41:51.597Z');
 
 describe('dialect timestampValue', () => {
 	test('postgres keeps ISO-8601 because TIMESTAMPTZ parses it', () => {
-		expect(dialectFor('pgsql').timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
+		expect(postgresDialect.timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
 	});
 });
 
 describe('currentSqlDialect', () => {
-	test('requires an explicit context', () => {
-		expect(() => currentSqlDialect().timestampValue(SAMPLE)).toThrow(
-			'SQL dialect context is required',
-		);
-	});
-	test('follows the active dialect', () => {
-		runWithSqlDialect('pgsql', () => {
-			expect(currentSqlDialect().timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
-		});
+	test('is the PostgreSQL dialect without any context', () => {
+		expect(currentSqlDialect().timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
 	});
 
 	test('renders the current time', () => {
-		runWithSqlDialect('pgsql', () => {
-			const before = Date.now();
+		const before = Date.now();
 
-			const rendered = currentSqlDialect().timestampValue(new Date());
+		const rendered = currentSqlDialect().timestampValue(new Date());
 
-			expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-			expect(new Date(rendered).getTime()).toBeGreaterThanOrEqual(before);
-		});
+		expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+		expect(new Date(rendered).getTime()).toBeGreaterThanOrEqual(before);
 	});
 });
 
@@ -44,7 +36,7 @@ describe('postgres nowExpression matches timestampValue', () => {
 
 			try {
 				const [row] = await sql.unsafe(
-					`SELECT to_char(${dialectFor('pgsql').nowExpression()} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
+					`SELECT to_char(${postgresDialect.nowExpression()} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS now`,
 				);
 
 				expect(row.now).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
@@ -60,7 +52,7 @@ describe('postgres nowExpression matches timestampValue', () => {
 			const sql = new SQL({ url: database.url, database: database.name, max: 1 });
 
 			try {
-				const dialect = dialectFor('pgsql');
+				const dialect = postgresDialect;
 
 				const expired = dialect.timestampValue(new Date(Date.now() - 60 * 60 * 1000));
 

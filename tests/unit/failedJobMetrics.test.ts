@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test';
 
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import type { FailedJobObservation } from '@getstrata/core/queue/failedJobMetrics';
 import {
 	createFailedJobMetricsCollector,
@@ -26,7 +26,7 @@ beforeEach(() => {
 
 		return work(
 			{
-				dialect: dialectFor('pgsql'),
+				dialect: postgresDialect,
 				execute: async <T>({
 					text,
 					params,
@@ -167,7 +167,7 @@ test('close drains late rollback/release after a response deadline and does not 
 
 			return await work(
 				{
-					dialect: dialectFor('pgsql'),
+					dialect: postgresDialect,
 					execute: async <T>({
 						text,
 					}: import('@getstrata/core/database/driverPorts').SqlStatement) =>

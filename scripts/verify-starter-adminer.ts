@@ -15,10 +15,6 @@ if (published && !/^\d+\.\d+\.\d+$/.test(published)) {
 	throw new Error('Exact published version required.');
 }
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 const database = 'postgres';
 
 const projects: Array<{ name: string; app: string }> = [];
@@ -134,8 +130,6 @@ try {
 
 	const flags = [
 		projectName,
-		// Generators before 7.0 need PostgreSQL selected explicitly.
-		...(published && Number(published.split('.')[0]) < 7 ? ['--database=postgres'] : []),
 		`--docker-services=${database},adminer`,
 		'--cache=array',
 		'--queue=sync',

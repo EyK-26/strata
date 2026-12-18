@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { BootstrapOptions } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
-import { runWithLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -35,7 +35,7 @@ async function liveWorkspace(
 		database: IsolatedPostgres;
 		prefix: string;
 		hooks: { registers: number; boots: number; closes: number };
-		boot(worker?: boolean): Promise<LiveApplication>;
+		boot(worker?: boolean, logging?: BootstrapOptions['logging']): Promise<LiveApplication>;
 	}) => Promise<void>,
 	backend: LiveDatabase = 'isolated',
 ) {
@@ -48,8 +48,8 @@ async function liveWorkspace(
 	const isolated = backend === 'isolated' ? await createIsolatedPostgres('b5_queue') : undefined;
 
 	const urls = {
-		isolated: { DATABASE_URL: isolated?.url, DB_CONNECTION: 'pgsql' },
-		unopened: { DATABASE_URL: UNOPENED_POSTGRES.url, DB_CONNECTION: 'pgsql' },
+		isolated: { DATABASE_URL: isolated?.url },
+		unopened: { DATABASE_URL: UNOPENED_POSTGRES.url },
 	}[backend];
 
 	const changes: Record<string, string | undefined> = {
@@ -121,8 +121,8 @@ async function liveWorkspace(
 			},
 			prefix,
 			hooks,
-			boot: async (worker = false) => {
-				const application = await bootQueueApplication(worker, { modules });
+			boot: async (worker = false, logging) => {
+				const application = await bootQueueApplication(worker, { modules, logging });
 
 				applications.push(application);
 
@@ -225,7 +225,7 @@ function liveJob(name: string, contexts: JobContext[], registry: JobRegistry) {
 	return CompositionJob;
 }
 
-for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-redis'] as const) {
+for (const mode of ['missing-database', 'non-postgres-url', 'missing-worker-redis'] as const) {
 	test(`live queue assembly rejects ${mode} before provider/native acquisition`, async () => {
 		// The database URL is unreachable: acquiring it would fail with a connection error instead of
 		// the configuration error asserted here.
@@ -234,8 +234,8 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 				delete process.env.DATABASE_URL;
 			}
 
-			if (mode === 'unsupported-driver') {
-				process.env.DB_CONNECTION = 'unsupported';
+			if (mode === 'non-postgres-url') {
+				process.env.DATABASE_URL = 'sqlite://./storage/app.sqlite';
 			}
 
 			if (mode === 'missing-worker-redis') {
@@ -245,9 +245,9 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 			await expect(boot(mode === 'missing-worker-redis')).rejects.toThrow(
 				mode === 'missing-database'
 					? 'Queue commands require DATABASE_URL.'
-					: mode === 'unsupported-driver'
-						? 'Unsupported queue database driver.'
-						: 'queue:work requires REDIS_URL to be set.',
+					: mode === 'non-postgres-url'
+						? 'Queue commands require DATABASE_URL to be a postgres:// or postgresql:// URL.'
+						: 'queue:work requires REDIS_URL.',
 			);
 			expect(hooks).toEqual({ registers: 0, boots: 0, closes: 0 });
 		}, 'unopened');
@@ -288,7 +288,7 @@ test('the queue entrypoint gives post-commit observers its configured budget', a
 		} finally {
 			clock.mockRestore();
 		}
-	}, 'unopened');
+	});
 });
 
 test('the queue:work transport exposes its worker Redis outage metrics', async () => {
@@ -308,33 +308,30 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 		process.env.REDIS_URL = `redis://127.0.0.1:${peer.port}`;
 
 		try {
-			const application = await boot(true);
+			const lost = Promise.withResolvers<unknown>();
+
+			let transport: QueueWorkerTransport | undefined;
+
+			// The worker logs through the application's own logger.
+			const application = await boot(true, {
+				sink: {
+					write(line) {
+						if (transport && line.includes('"message":"Queue Redis connection lost"')) {
+							lost.resolve(transport.connectionMetrics());
+						}
+					},
+				},
+			});
 
 			await schema(application);
-			const transport = application.worker;
+			transport = application.worker;
 
 			if (!transport) {
 				throw new Error('queue:work boot did not configure its worker transport');
 			}
 
 			expect(transport.connectionMetrics()).toEqual({ outages: 0, unavailable: false });
-			const lost = Promise.withResolvers<unknown>();
-
-			const ignore = () => {};
-
-			const running = runWithLogger(
-				{
-					debug: ignore,
-					info: ignore,
-					error: ignore,
-					warn(message) {
-						if (message === 'Queue Redis connection lost') {
-							lost.resolve(transport.connectionMetrics());
-						}
-					},
-				},
-				() => transport.start(),
-			);
+			const running = transport.start();
 
 			expect(await bounded(lost.promise, 'worker reports the Redis outage')).toEqual({
 				outages: 1,
@@ -352,7 +349,6 @@ test('the queue:work transport exposes its worker Redis outage metrics', async (
 
 test('live PostgreSQL queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
 	await liveWorkspace(async ({ boot, hooks, database, prefix }) => {
-		delete process.env.DB_CONNECTION; // Exercise the actual URL inference, not a test-selected pool.
 		const app = await boot();
 
 		expect(app.application).toBe(app.context.application);
@@ -367,6 +363,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 
 		const failed = await app.queueServices.recordFailure({
 			jobName: CompositionJob.jobName,
+			jobId: 'composition-7',
 			payload: { id: 7 },
 			exception: 'recorded fixture failure',
 		});
@@ -396,6 +393,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 		).rejects.toThrow();
 		const held = await app.queueServices.recordFailure({
 			jobName: CompositionJob.jobName,
+			jobId: 'composition-8',
 			payload: { id: 8 },
 			exception: 'retain until admission',
 		});
@@ -413,6 +411,7 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 		for (const id of [9, 10]) {
 			await app.queueServices.recordFailure({
 				jobName: CompositionJob.jobName,
+				jobId: `composition-${id}`,
 				payload: { id },
 				exception: 'flush fixture',
 			});
@@ -501,7 +500,12 @@ redisTest(
 					foreign,
 					'*',
 					'payload',
-					JSON.stringify({ name: CompositionJob.jobName, payload: { id: 99 }, attempts: 0 }),
+					JSON.stringify({
+						name: CompositionJob.jobName,
+						jobId: `${foreign}/${crypto.randomUUID()}`,
+						payload: { id: 99 },
+						attempts: 0,
+					}),
 				]);
 				await app.queue.dispatch(new CompositionJob(), { id: 1 });
 				expect(await bounded(worker.processNext(), 'native bounded Redis job')).toBe(true);
@@ -520,19 +524,15 @@ redisTest(
 				expect(failed.exception).toContain('queue composition failure sentinel');
 				expect(failed.payload).toEqual({ id: 2, fail: true });
 				expect(failed.job_id.startsWith(`${prefix}:queue:default:stream/`)).toBe(true);
-				const queue = app.queue;
+				const replayer = app.queueCapabilities.failedJobs;
 
-				if (!queue.replay) {
-					throw new Error('Actual Streams queue lacks identity replay');
+				if (!replayer) {
+					throw new Error('Actual Streams queue lacks failed-job replay');
 				}
-
-				const replay = queue.replay.bind(queue);
-
-				const identity = failed.job_id;
 
 				await app.queueServices.retry(failed.id, async (row) => {
 					expect(row.job_id).toBe(failed.job_id);
-					await replay(new CompositionJob(), { id: 2 }, identity);
+					await replayer.retryFailedJob(new CompositionJob(), { ...row, payload: { id: 2 } });
 				});
 				expect(await bounded(worker.processNext(), 'native recovered Redis job')).toBe(true);
 				expect(await app.queueServices.listRecent()).toEqual([]);
@@ -552,6 +552,7 @@ redisTest(
 						name: CompositionJob.jobName,
 						payload: { id: 3 },
 						jobId: expiredId,
+						attempts: 0,
 						deadlineAtMs: 1,
 					}),
 				]);
@@ -620,15 +621,14 @@ redisTest(
 	},
 );
 
-for (const alias of ['postgresql', 'postgres', 'pgsql']) {
-	test(`live queue assembly boots its original native pool for the ${alias} driver alias, read-only selection and owned stop`, async () => {
+for (const scheme of ['postgresql', 'postgres']) {
+	test(`live queue assembly boots its original native pool for a ${scheme}:// URL, read-only selection and owned stop`, async () => {
 		await liveWorkspace(async ({ boot, hooks }) => {
-			process.env.DB_CONNECTION = alias;
+			process.env.DATABASE_URL = process.env.DATABASE_URL?.replace(/^[a-z]+:/i, `${scheme}:`);
 			const app = await boot();
 
 			expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
 			const result = await app.invoke({ kind: 'command' }, async ({ database }) => ({
-				driver: database.dialect.driver,
 				rows: await database.execute<{ value: number }>({
 					text: 'SELECT 1 AS value',
 					params: [],
@@ -636,7 +636,6 @@ for (const alias of ['postgresql', 'postgres', 'pgsql']) {
 			}));
 
 			expect(result).toEqual({
-				driver: 'pgsql',
 				rows: [{ value: 1 }],
 			});
 			const stopped = await app.application.stop();

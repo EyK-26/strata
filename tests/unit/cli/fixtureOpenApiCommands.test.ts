@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import { generateOpenApiSpec, renderOpenApiDocument } from '@getstrata/core/openapi/generator';
 
-import type { AppRouteMap } from '../../../src/bootstrap/contracts';
 import { createWebServer } from '../../../src/bootstrap/web/server';
 import { openapiCheckCommand } from '../../../src/cli/commands/openapiCheck';
 import { openapiValidateCommand } from '../../../src/cli/commands/openapiValidate';
@@ -70,7 +69,7 @@ describe('fixture route handlers', () => {
 	test('serve the documented fixture responses over HTTP', async () => {
 		const { routes } = await bootstrapFixtureRoutes();
 
-		const server = createWebServer({ port: 0, routes: routes as AppRouteMap });
+		const server = createWebServer({ port: 0, routes });
 
 		try {
 			const health = await fetch(new URL('/health', server.url));

@@ -219,7 +219,7 @@ test('real kernel rejects original malformed handlers before configuration, serv
 			'policy service',
 			() =>
 				kernel.route(new Response('invalid') as never, {
-					policy: { resource: 'notes', action: 'view' },
+					policy: { resource: 'notes', action: 'viewAny' },
 				}),
 		],
 		['login throttle', () => kernel.route(0 as never, { throttle: 'login' })],

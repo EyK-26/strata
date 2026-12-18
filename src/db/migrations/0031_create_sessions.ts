@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0031_create_sessions',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.create('sessions', (table) => {
 				table.string('id').primary();
 				table.foreignId('user_id', 'integer').constrained('users').cascadeOnDelete();
@@ -16,7 +16,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.drop('sessions');
 		});
 	},

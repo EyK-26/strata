@@ -215,8 +215,9 @@ async function useTarballs(appDir: string, tarballs: Record<string, string>): Pr
 	await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-// Match the public core/bootstrap peer contract, including declarations emitted by TS 7.
-const TYPESCRIPT_VERSIONS = ['5.9.3', '6.0.3', '7.0.2'] as const;
+// The latest release of each supported TypeScript major. The 7.x entry is the minimum generated
+// apps declare (GENERATED_DEPENDENCY_MINIMUMS), so their default compiler is always covered.
+const TYPESCRIPT_VERSIONS = ['5.9.3', '6.0.3', '7.1.2'] as const;
 
 // Narrow local acceptance runs keep the default published-package matrix intact.
 const selectedCase = process.argv.find((arg) => arg.startsWith('--case='))?.slice(7);
@@ -375,8 +376,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			await readFile(join(ROOT, 'tests/types/transactionAcquisition.contract.ts'), 'utf8'),
 		);
 		await writeFile(
-			join(appDir, 'src/legacy-public-retirement.contract.ts'),
-			await readFile(join(ROOT, 'tests/types/legacyPublicRetirement.contract.ts'), 'utf8'),
+			join(appDir, 'src/public-ownership.contract.ts'),
+			await readFile(join(ROOT, 'tests/types/publicOwnership.contract.ts'), 'utf8'),
 		);
 
 		await writeFile(
@@ -646,7 +647,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       }
       // The neutral definitions bind in a real owned app on a throwaway PostgreSQL database.
       const application = createApplication({providers:[],services:createDatabaseBindings({
-        default:"main",connections:{main:{driver:"pgsql",url:process.env.PROBE_DATABASE_URL}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
+        default:"main",connections:{main:{url:process.env.PROBE_DATABASE_URL}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
       })});
       const probeFailures = [];
       try {

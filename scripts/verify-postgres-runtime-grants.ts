@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
+import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
@@ -61,54 +62,12 @@ const env = {
 
 const failures: unknown[] = [];
 
-let activeChild: ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>> | undefined;
+const supervisor = createChildSupervisor({
+	interruption: 'Native credential verification interrupted by SIGTERM.',
+	failures,
+	killAfterMs: 5000,
+});
 
-let terminationTimer: ReturnType<typeof setTimeout> | undefined;
-
-let interrupted = false;
-
-const interruption = new Error('Native credential verification interrupted by SIGTERM.');
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
-function checkInterrupted(): void {
-	if (interrupted) {
-		throw interruption;
-	}
-}
-
-const terminate = () => {
-	interrupted = true;
-	process.exitCode = 143;
-
-	// The body still owns cleanup. Abort and join its child before releasing the fixture.
-	if (activeChild?.exitCode === null) {
-		try {
-			activeChild.kill('SIGTERM');
-		} catch (error) {
-			failures.push(error);
-		}
-		terminationTimer ??= setTimeout(() => {
-			try {
-				if (activeChild?.exitCode === null) {
-					activeChild.kill('SIGKILL');
-				}
-			} catch (error) {
-				failures.push(error);
-			}
-		}, 5000);
-	}
-};
-
-process.once('SIGTERM', terminate);
 async function run(args: string[], runtimeOnly = false) {
 	const childEnv: Record<string, string | undefined> = { ...env };
 
@@ -142,56 +101,14 @@ async function run(args: string[], runtimeOnly = false) {
 		childEnv.MAIL_ALLOW_LOG_IN_PRODUCTION = 'true';
 	}
 
-	checkInterrupted();
-	const child = Bun.spawn([process.execPath, ...args], {
+	const { output } = await supervisor.run([process.execPath, ...args], {
 		cwd: fixture.app,
 		env: childEnv,
-		stdin: 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
-		timeout: 60000,
-		killSignal: 'SIGKILL',
+		expectCode: 0,
+		failure: 'Native credential child exit/output collection failed.',
 	});
 
-	activeChild = child;
-	try {
-		const results = await Promise.allSettled([
-			child.exited,
-			new Response(child.stdout).text(),
-			new Response(child.stderr).text(),
-		] as const);
-
-		const errors = results.flatMap((result) =>
-			result.status === 'rejected' ? [result.reason] : [],
-		);
-
-		const [terminal, out, err] = results;
-
-		const output = `${out.status === 'fulfilled' ? out.value : ''}${err.status === 'fulfilled' ? err.value : ''}`;
-
-		if (terminal.status === 'fulfilled') {
-			try {
-				assert.equal(terminal.value, 0, output);
-			} catch (error) {
-				errors.push(error);
-			}
-		}
-
-		if (interrupted) {
-			errors.push(interruption);
-		}
-
-		throwFailures(errors, 'Native credential child exit/output collection failed.');
-
-		return output;
-	} finally {
-		if (terminationTimer) {
-			clearTimeout(terminationTimer);
-		}
-
-		terminationTimer = undefined;
-		activeChild = undefined;
-	}
+	return output;
 }
 
 const contract = `import assert from "node:assert/strict";
@@ -324,7 +241,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 `;
 
 try {
-	checkInterrupted();
+	supervisor.check();
 	admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
 	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
@@ -346,9 +263,9 @@ try {
 import { Schema } from "@getstrata/core/database/schema";
 import { enableTenantRlsSql } from "@getstrata/core/tenant/enableTenantRls";
 const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async up(db) {
-  await Schema.run(db,"pgsql",schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});
+  await Schema.run(db,schema=>{schema.create("acl_future_notes",table=>{table.id();table.integer("tenant_id");table.string("body");});});
   await db.unsafe(enableTenantRlsSql("acl_future_notes"));
-}, async down(db) { await Schema.run(db,"pgsql",schema=>{schema.drop("acl_future_notes");}); } }; export default migration;
+}, async down(db) { await Schema.run(db,schema=>{schema.drop("acl_future_notes");}); } }; export default migration;
 `,
 	);
 	await run([cli, 'migrate']);
@@ -409,7 +326,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	}
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
 	await run(['run', 'check']);
-	checkInterrupted();
+	supervisor.check();
 } catch (error) {
 	failures.push(error);
 } finally {
@@ -464,11 +381,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		failures.push(error);
 	}
 
-	if (interrupted) {
-		failures.push(interruption);
-	}
-
-	process.removeListener('SIGTERM', terminate);
+	supervisor.release();
 }
 throwFailures(failures, 'Postgres runtime grants verification and cleanup failed.');
 console.log(

@@ -3,12 +3,9 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
 const databases = ['postgres'] as const;
 
 const passed: string[] = [];
@@ -16,7 +13,7 @@ const passed: string[] = [];
 for (const database of databases) {
 	const fixture = await createGeneratedSecurityApp('none', [
 		'--frontend=react',
-		'--auth=headers',
+		'--auth=cookie',
 		'--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
@@ -38,7 +35,6 @@ for (const database of databases) {
 		MIGRATION_DATABASE_URL: '',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		TENANCY_DRIVER: 'none',
-		AUTH_DRIVER: 'headers',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -55,106 +51,22 @@ for (const database of databases) {
 
 	const failures: unknown[] = [];
 
-	let activeChild: ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>> | undefined;
+	const supervisor = createChildSupervisor({
+		interruption: 'Installed model verification interrupted by SIGTERM.',
+		failures,
+		killAfterMs: 5000,
+	});
 
-	let terminationTimer: ReturnType<typeof setTimeout> | undefined;
-
-	let interrupted = false;
-
-	const interruption = new Error('Installed model verification interrupted by SIGTERM.');
-
-	function throwFailures(errors: unknown[], message: string): void {
-		if (errors.length === 1) {
-			throw errors[0];
-		}
-
-		if (errors.length > 1) {
-			throw new AggregateError(errors, message);
-		}
-	}
-
-	function checkInterrupted(): void {
-		if (interrupted) {
-			throw interruption;
-		}
-	}
-
-	const terminate = () => {
-		interrupted = true;
-		process.exitCode = 143;
-
-		if (activeChild?.exitCode === null) {
-			try {
-				activeChild.kill('SIGTERM');
-			} catch (error) {
-				failures.push(error);
-			}
-			terminationTimer ??= setTimeout(() => {
-				try {
-					if (activeChild?.exitCode === null) {
-						activeChild.kill('SIGKILL');
-					}
-				} catch (error) {
-					failures.push(error);
-				}
-			}, 5000);
-		}
-	};
-
-	process.once('SIGTERM', terminate);
 	async function run(args: string[], expected = 0, migration = false): Promise<string> {
-		checkInterrupted();
-		const child = Bun.spawn([process.execPath, ...args], {
+		const { output } = await supervisor.run([process.execPath, ...args], {
 			cwd: fixture.app,
 			env: { ...env, MIGRATION_DATABASE_URL: migration ? fixture.migrationUrl : '' },
-			stdin: 'ignore',
-			stdout: 'pipe',
-			stderr: 'pipe',
-			timeout: 60000,
-			killSignal: 'SIGKILL',
+			expectCode: expected,
+			exitMessage: (text) => `${database}: ${args.join(' ')}\n${text}`,
+			failure: 'Installed model child exit/output collection failed.',
 		});
 
-		activeChild = child;
-		try {
-			const results = await Promise.allSettled([
-				child.exited,
-				new Response(child.stdout).text(),
-				new Response(child.stderr).text(),
-			] as const);
-
-			const errors = results.flatMap((result) =>
-				result.status === 'rejected' ? [result.reason] : [],
-			);
-
-			const [terminal, out, err] = results;
-
-			const output =
-				(out.status === 'fulfilled' ? out.value : '') +
-				(err.status === 'fulfilled' ? err.value : '');
-
-			if (terminal.status === 'fulfilled') {
-				try {
-					assert.equal(terminal.value, expected, `${database}: ${args.join(' ')}\n${output}`);
-				} catch (error) {
-					errors.push(error);
-				}
-			}
-
-			if (interrupted) {
-				errors.push(interruption);
-			}
-
-			throwFailures(errors, 'Installed model child exit/output collection failed.');
-
-			return output;
-		} finally {
-			if (terminationTimer) {
-				clearTimeout(terminationTimer);
-			}
-
-			terminationTimer = undefined;
-			activeChild = undefined;
-		}
+		return output;
 	}
 
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
@@ -349,12 +261,12 @@ console.log('installed inflection contract passed');
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
   name: "${migrationName.slice(0, -3)}",
-  up: (db) => Schema.run(db, "pgsql", (schema) => {
+  up: (db) => Schema.run(db, (schema) => {
     schema.create("native_records", (table) => { table.uuid("id").primary(); });
     schema.create("counters", (table) => { table.id(); });
     schema.create("workflow_contacts", (table) => { table.uuid("id").primary(); table.string("name"); });
   }),
-  down: (db) => Schema.run(db, "pgsql", (schema) => {
+  down: (db) => Schema.run(db, (schema) => {
     schema.drop("workflow_contacts"); schema.drop("counters"); schema.drop("native_records");
   }),
 };
@@ -506,7 +418,7 @@ export { sku, edit };
 `,
 		);
 		await run(['run', 'check']);
-		checkInterrupted();
+		supervisor.check();
 	} catch (error) {
 		failures.push(error);
 	} finally {
@@ -516,11 +428,7 @@ export { sku, edit };
 			failures.push(error);
 		}
 
-		if (interrupted) {
-			failures.push(interruption);
-		}
-
-		process.removeListener('SIGTERM', terminate);
+		supervisor.release();
 	}
 	throwFailures(failures, 'Installed model verification and cleanup failed.');
 	passed.push(database);

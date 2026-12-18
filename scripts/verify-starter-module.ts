@@ -6,8 +6,14 @@ import { join } from 'node:path';
 import { RedisClient } from 'bun';
 
 import {
-	allowMemberPolicy,
-	configureGeneratedModuleAbilities,
+	availablePort,
+	createChildSupervisor,
+	type ObservedChild,
+	throwFailures,
+} from '../tests/helpers/childSupervisor';
+import {
+	allowRolePolicy,
+	grantModuleAbilitiesToMembers,
 } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
@@ -65,8 +71,6 @@ const fixture = await createGeneratedSecurityApp(
 	{ publishedVersion, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
 );
 
-let reservation: ReturnType<typeof Bun.serve> | undefined;
-
 let origin = '';
 
 const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
@@ -83,7 +87,6 @@ const env = {
 	MIGRATION_DATABASE_URL: '',
 	APP_ENV: 'local',
 	APP_DEBUG: process.argv.includes('--diagnostic') ? 'true' : 'false',
-	DB_CONNECTION: 'pgsql',
 	APP_URL: origin,
 	PORT: '0',
 	HOST: '127.0.0.1',
@@ -100,7 +103,6 @@ const env = {
 	FEATURE_SAML: 'false',
 	FEATURE_OAUTH: 'false',
 	SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
-	JWT_SECRET: 'owned-module-jwt-secret-at-least-32-characters',
 	TOKEN_HASH_PEPPER: 'owned-module-pepper',
 	KMS_ENCRYPTION_KEYRING: JSON.stringify({
 		version: 2,
@@ -121,20 +123,14 @@ const env = {
 
 const failures: unknown[] = [];
 
-type PipedChild = ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>;
+const supervisor = createChildSupervisor({
+	interruption: 'Installed module verification interrupted by SIGTERM.',
+	failures,
+});
 
-const activeCommands = new Set<PipedChild>();
+const request = supervisor.fetch;
 
-let server: PipedChild | undefined, worker: PipedChild | undefined;
-
-let serverObservation: Promise<PromiseSettledResult<unknown>[]> | undefined;
-
-let workerObservation: Promise<PromiseSettledResult<unknown>[]> | undefined;
-
-let serverOutput = '',
-	serverError = '',
-	workerOutput = '',
-	workerError = '';
+let server: ObservedChild | undefined, worker: ObservedChild | undefined;
 
 let redis: RedisClient | undefined;
 
@@ -147,136 +143,14 @@ let redisReceipt:
 
 const ownedRedisPrefix = env.APP_KEY_PREFIX;
 
-let interrupted = false;
-
-const interruption = new Error('Installed module verification interrupted by SIGTERM.');
-
-const cancellation = new AbortController();
-
-let terminationTimer: ReturnType<typeof setTimeout> | undefined;
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
-function checkInterrupted(): void {
-	if (interrupted) {
-		throw interruption;
-	}
-}
-
-const terminate = () => {
-	interrupted = true;
-	process.exitCode = 143;
-	cancellation.abort(interruption);
-	for (const child of [server, worker, ...activeCommands]) {
-		try {
-			if (child?.exitCode === null) {
-				child.kill('SIGTERM');
-			}
-		} catch (error) {
-			failures.push(error);
-		}
-	}
-
-	terminationTimer ??= setTimeout(() => {
-		for (const child of [server, worker, ...activeCommands]) {
-			try {
-				if (child?.exitCode === null) {
-					child.kill('SIGKILL');
-				}
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	}, 10000);
-};
-
-process.once('SIGTERM', terminate);
-function request(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
-	checkInterrupted();
-
-	return fetch(input, {
-		...init,
-		signal: AbortSignal.any([cancellation.signal, init.signal ?? AbortSignal.timeout(10000)]),
-	});
-}
-
-async function capture(
-	stream: ReadableStream<Uint8Array>,
-	append: (value: string) => void,
-): Promise<void> {
-	const reader = stream.getReader(),
-		decoder = new TextDecoder();
-
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-
-			if (done) {
-				break;
-			}
-
-			append(decoder.decode(value, { stream: true }));
-		}
-
-		append(decoder.decode());
-	} finally {
-		reader.releaseLock();
-	}
-}
-
 async function run(args: string[], extra: Record<string, string | undefined> = {}): Promise<void> {
-	checkInterrupted();
-	const child = Bun.spawn([process.execPath, ...args], {
+	await supervisor.run([process.execPath, ...args], {
 		cwd: fixture.app,
 		env: { ...env, ...extra },
-		stdin: 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
-		timeout: 60000,
-		killSignal: 'SIGKILL',
+		expectCode: 0,
+		exitMessage: (output) => `Installed child ${args[0]} failed:\n${output}`,
+		failure: 'Installed module child exit/output collection failed.',
 	});
-
-	activeCommands.add(child);
-	try {
-		const results = await Promise.allSettled([
-			child.exited,
-			new Response(child.stdout).text(),
-			new Response(child.stderr).text(),
-		] as const);
-
-		const errors = results.flatMap((result) =>
-			result.status === 'rejected' ? [result.reason] : [],
-		);
-
-		const [terminal, out, err] = results;
-
-		const output =
-			(out.status === 'fulfilled' ? out.value : '') + (err.status === 'fulfilled' ? err.value : '');
-
-		if (terminal.status === 'fulfilled') {
-			try {
-				assert.equal(terminal.value, 0, `Installed child ${args[0]} failed:\n${output}`);
-			} catch (error) {
-				errors.push(error);
-			}
-		}
-
-		if (interrupted) {
-			errors.push(interruption);
-		}
-
-		throwFailures(errors, 'Installed module child exit/output collection failed.');
-	} finally {
-		activeCommands.delete(child);
-	}
 }
 
 async function command(args: string[], migration = false): Promise<void> {
@@ -292,62 +166,22 @@ async function command(args: string[], migration = false): Promise<void> {
 	);
 }
 
-async function stopChild(
-	child: PipedChild | undefined,
-	observation: Promise<PromiseSettledResult<unknown>[]> | undefined,
-	label: string,
-): Promise<void> {
-	if (!child) {
+async function stopChild(owner: ObservedChild | undefined, label: string): Promise<void> {
+	if (!owner) {
 		return;
 	}
 
-	try {
-		if (child.exitCode === null) {
-			child.kill('SIGTERM');
-		}
-	} catch (error) {
-		failures.push(error);
-	}
-	let forced = false;
+	const { errors, terminal, forced } = await supervisor.stop(owner);
 
-	const timer = setTimeout(() => {
+	failures.push(...errors);
+
+	if (terminal?.status === 'fulfilled') {
 		try {
-			if (child.exitCode === null) {
-				forced = true;
-				child.kill('SIGKILL');
-			}
+			assert.equal(forced, false, `${label} must stop after SIGTERM.`);
+			assert.equal(terminal.value, 0, `${label} must drain and exit successfully.`);
 		} catch (error) {
 			failures.push(error);
 		}
-	}, 10000);
-
-	try {
-		if (!observation) {
-			failures.push(new Error(`${label} observation was not registered.`));
-		}
-
-		const results = await (observation ?? Promise.allSettled([child.exited]));
-
-		for (const result of results) {
-			if (result.status === 'rejected') {
-				failures.push(result.reason);
-			}
-		}
-
-		const terminal = results[0];
-
-		if (terminal?.status === 'fulfilled') {
-			try {
-				assert.equal(forced, false, `${label} must stop after SIGTERM.`);
-				assert.equal(terminal.value, 0, `${label} must drain and exit successfully.`);
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	} catch (error) {
-		failures.push(error);
-	} finally {
-		clearTimeout(timer);
 	}
 }
 
@@ -385,13 +219,9 @@ async function redisKeys(): Promise<string[]> {
 }
 
 try {
-	checkInterrupted();
-	reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
-	const port = reservation.port;
+	supervisor.check();
+	const port = await availablePort();
 
-	assert.ok(port);
-	await reservation.stop(true);
-	reservation = undefined;
 	origin = `http://127.0.0.1:${port}`;
 	env.APP_URL = origin;
 	env.PORT = String(port);
@@ -421,25 +251,15 @@ try {
 			'MIGRATION_DATABASE_URL=',
 		),
 	);
-	const registerPath = join(fixture.app, 'src/models/register.ts');
+	// The module registers its own model and grants its own abilities: the application's model
+	// registry and auth composition stay as generated through the whole run.
+	const centralFiles = ['src/models/register.ts', 'src/bootstrap/createApp.ts'].map((path) =>
+		join(fixture.app, path),
+	);
 
-	const registerBefore = await readFile(registerPath, 'utf8');
+	const centralBefore = await Promise.all(centralFiles.map((path) => readFile(path, 'utf8')));
 
 	await command(['make:module', 'target', ...(withWeb ? ['--with-web'] : [])]);
-	assert.equal(
-		await readFile(registerPath, 'utf8'),
-		registerBefore,
-		'Scaffolding must leave application repository registration unchanged.',
-	);
-	// Class registration derives its repository for the same invocation-scoped database.
-	const models = 'export const modelDefinitions = Object.freeze([';
-
-	assert.equal(registerBefore.split(models).length, 2);
-	await writeFile(
-		registerPath,
-		"import { Target } from '../modules/target/models/Target.ts';\n" +
-			registerBefore.replace(models, `${models}Target, `),
-	);
 
 	if (process.argv.includes('--typed-handlers')) {
 		await writeFile(
@@ -461,12 +281,11 @@ try {
 		await writeFile(
 			join(directory, file),
 			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { currentSqlDialect } from "@getstrata/core/database/dialect";
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
  name: ${JSON.stringify(file.slice(0, -3))},
- async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.create("targets", table => { table.id(); table.string("name"); }); }); },
- async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.drop("targets"); }); },
+ async up(db) { await Schema.run(db, schema => { schema.create("targets", table => { table.id(); table.string("name"); }); }); },
+ async down(db) { await Schema.run(db, schema => { schema.drop("targets"); }); },
 };
 export default migration;
 `,
@@ -488,16 +307,22 @@ export default migration;
 
 	if (listGrantOnly) {
 		// This identity has the list ability. Collection routes must still consult the untouched policy.
-		await configureGeneratedModuleAbilities(fixture.app, ['targets:list']);
+		await grantModuleAbilitiesToMembers(fixture.app, 'target', ['targets:list']);
 	}
 
 	if (configured) {
-		await allowMemberPolicy(fixture.app, 'Target');
-		await configureGeneratedModuleAbilities(fixture.app, [
+		await allowRolePolicy(fixture.app, 'Target', 'member');
+		await grantModuleAbilitiesToMembers(fixture.app, 'target', [
 			'targets:list',
 			...(crud ? ['targets:view', 'targets:create', 'targets:update', 'targets:delete'] : []),
 		]);
 	}
+
+	assert.deepEqual(
+		await Promise.all(centralFiles.map((path) => readFile(path, 'utf8'))),
+		centralBefore,
+		'A generated module needs no edit to the model registry or the auth composition.',
+	);
 
 	await command(['migrate', '--seed'], true);
 	await run(['run', 'check']);
@@ -520,24 +345,19 @@ export default migration;
 		);
 	}
 
-	checkInterrupted();
-	server = Bun.spawn([process.execPath, cli, dev ? 'dev' : 'start'], {
-		cwd: fixture.app,
-		// Local start/dev owns schema setup before runtime; its runtime URLs stay restricted.
-		env: { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl },
-		stdin: 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
-	});
-	serverObservation = Promise.allSettled([
-		server.exited,
-		capture(server.stdout, (value) => {
-			serverOutput = (serverOutput + value).slice(-32768);
+	supervisor.check();
+	const httpOwner = supervisor.observe(
+		Bun.spawn([process.execPath, cli, dev ? 'dev' : 'start'], {
+			cwd: fixture.app,
+			// Local start/dev owns schema setup before runtime; its runtime URLs stay restricted.
+			env: { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl },
+			stdin: 'ignore',
+			stdout: 'pipe',
+			stderr: 'pipe',
 		}),
-		capture(server.stderr, (value) => {
-			serverError = (serverError + value).slice(-32768);
-		}),
-	]);
+	);
+
+	server = httpOwner;
 	let ready = false;
 
 	let health = 'No HTTP response';
@@ -552,7 +372,7 @@ export default migration;
 			health = error instanceof Error ? error.message : String(error);
 		}
 
-		if (ready || server.exitCode !== null) {
+		if (ready || httpOwner.child.exitCode !== null) {
 			break;
 		}
 
@@ -564,7 +384,7 @@ export default migration;
 		`Scaffolded ${auth} app must boot (${health}; readiness ${await request(`${origin}/ready`).then(
 			(response) => response.text(),
 			() => 'unavailable',
-		)}):\n${serverOutput}\n${serverError}`,
+		)}):\n${httpOwner.output}\n${httpOwner.error}`,
 	);
 	const csrf = await jsonCsrfHeaders(origin);
 
@@ -593,23 +413,16 @@ export default migration;
 	await mutate({}, 401);
 
 	if (crud && redisServices) {
-		checkInterrupted();
-		worker = Bun.spawn([process.execPath, cli, 'queue:work'], {
-			cwd: fixture.app,
-			env,
-			stdin: 'ignore',
-			stdout: 'pipe',
-			stderr: 'pipe',
-		});
-		workerObservation = Promise.allSettled([
-			worker.exited,
-			capture(worker.stdout, (value) => {
-				workerOutput = (workerOutput + value).slice(-32768);
+		supervisor.check();
+		worker = supervisor.observe(
+			Bun.spawn([process.execPath, cli, 'queue:work'], {
+				cwd: fixture.app,
+				env,
+				stdin: 'ignore',
+				stdout: 'pipe',
+				stderr: 'pipe',
 			}),
-			capture(worker.stderr, (value) => {
-				workerError = (workerError + value).slice(-32768);
-			}),
-		]);
+		);
 	}
 
 	let identity: Record<string, string>;
@@ -777,12 +590,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	if (tokenCrud) {
 		assert.ok(issuedToken);
-		// The same claims must fail while the current account role lacks module grants.
-		await run([grantFile], {
-			MODULE_QUALIFICATION_TOKEN: issuedToken,
-			MODULE_QUALIFICATION_ROLE: 'admin',
-		});
-		await mutate(identity, 403);
+		// Restore the narrowed token's claims for the account's member role.
 		await run([grantFile], {
 			MODULE_QUALIFICATION_TOKEN: issuedToken,
 			MODULE_QUALIFICATION_ROLE: 'member',
@@ -813,6 +621,42 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 		assert.equal(read.status, 200, await read.clone().text());
 		assert.deepEqual(await read.json(), record);
+
+		if (tokenCrud) {
+			assert.ok(issuedToken);
+			// The same claims must fail, on an existing record too, while the current account role is
+			// one the module policy denies. The module's member grants also reach administrators, so
+			// the route abilities admit them and the policy refuses each write.
+			await run([grantFile], {
+				MODULE_QUALIFICATION_TOKEN: issuedToken,
+				MODULE_QUALIFICATION_ROLE: 'admin',
+			});
+			for (const [method, path] of [
+				['POST', apiBase],
+				['PATCH', detail],
+				['DELETE', detail],
+			] as const) {
+				const denied = await call(
+					path,
+					method,
+					method === 'DELETE' ? undefined : { name: 'Not admitted' },
+					method !== 'POST',
+				);
+
+				assert.equal(
+					denied.status,
+					403,
+					`${auth} administrator ${method} ${path}: ${await denied.text()}`,
+				);
+			}
+
+			await run([grantFile], {
+				MODULE_QUALIFICATION_TOKEN: issuedToken,
+				MODULE_QUALIFICATION_ROLE: 'member',
+			});
+			assert.deepEqual(await (await call(detail)).json(), record);
+		}
+
 		async function visible(name: string | null) {
 			let matched = false;
 
@@ -877,21 +721,21 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await assertModuleCachedJson(origin, apiPrefix, identity);
 	}
 
-	checkInterrupted();
+	supervisor.check();
 } catch (error) {
 	failures.push(error);
 
 	if (server) {
-		console.error(`${serverOutput}\n${serverError}`);
+		console.error(`${server.output}\n${server.error}`);
 	}
 
 	if (worker) {
-		console.error(`${workerOutput}\n${workerError}`);
+		console.error(`${worker.output}\n${worker.error}`);
 	}
 } finally {
 	// The body has joined every short child; stop each long owner independently.
-	await stopChild(server, serverObservation, 'Official HTTP CLI');
-	await stopChild(worker, workerObservation, 'Official queue worker');
+	await stopChild(server, 'Official HTTP CLI');
+	await stopChild(worker, 'Official queue worker');
 
 	if (server) {
 		try {
@@ -899,14 +743,6 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 				() => fetch(`${origin}/health`, { signal: AbortSignal.timeout(2000) }),
 				'The owned HTTP listener must stop before its database is removed.',
 			);
-		} catch (error) {
-			failures.push(error);
-		}
-	}
-
-	if (reservation) {
-		try {
-			await reservation.stop(true);
 		} catch (error) {
 			failures.push(error);
 		}
@@ -948,15 +784,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		failures.push(error);
 	}
 
-	if (terminationTimer) {
-		clearTimeout(terminationTimer);
-	}
-
-	if (interrupted) {
-		failures.push(interruption);
-	}
-
-	process.removeListener('SIGTERM', terminate);
+	supervisor.release();
 }
 
 // This records only confirmed Redis cleanup, even if another owner or the body failed.
@@ -966,5 +794,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, application grants and shutdown`,
+	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: module-declared model and grants, CLI module discovery, API-only OpenAPI, guest 401, module grants and shutdown`,
 );

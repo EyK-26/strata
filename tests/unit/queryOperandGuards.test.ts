@@ -7,9 +7,9 @@ import {
 	buildWhereClause,
 	remapExistsSql,
 } from '../../src/core/database/queryWhere';
-import { dialectFor } from '../../src/core/database/sqlDialects';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 
-const dialect = dialectFor('pgsql');
+const dialect = postgresDialect;
 
 describe('ordering directions', () => {
 	test.each(['asc', 'ASC', 'Asc', 'desc', 'DESC', 'dEsC'])('accepts %p', (direction) => {

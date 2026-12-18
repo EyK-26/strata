@@ -14,7 +14,7 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 		try {
 			await admin.unsafe('CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL)');
 			await admin.unsafe(generatedRlsBootstrapSql(['notes']));
-			await createOutboxMigration('tenant-policy-probe', 'pgsql', { rls: true }).up(admin);
+			await createOutboxMigration('tenant-policy-probe', { rls: true }).up(admin);
 			await admin.unsafe('INSERT INTO notes VALUES (1, 10), (2, 20)');
 			await admin.unsafe(`
 				INSERT INTO strata_outbox_event

@@ -7,11 +7,6 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const version = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
-assert.ok(
-	!process.argv.some((arg) => arg.startsWith('--database')),
-	'PostgreSQL is the only database; drop the --database argument.',
-);
-
 const outputArgument = process.argv.find((arg) => arg.startsWith('--evidence='))?.slice(11);
 
 assert.ok(outputArgument);
@@ -38,7 +33,6 @@ const fixture = await createGeneratedSecurityApp(
 	'none',
 	[
 		'--frontend=api',
-		'--auth=headers',
 		'--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
@@ -104,7 +98,6 @@ try {
 		),
 		QUALIFICATION_DATABASE: 'postgres',
 		DATABASE_URL: fixture.runtimeUrl,
-		DB_CONNECTION: 'pgsql',
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	};

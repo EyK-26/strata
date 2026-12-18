@@ -8,10 +8,11 @@ import {
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { createDeferredServices } from '@getstrata/core/contracts/container';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import type { Queue } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import type { CacheLike } from '../../src/types/services';
 
@@ -35,7 +36,7 @@ describe('model cache invalidation tag guards', () => {
 
 		const declarations = createModelCacheInvalidationEffects([definition], modules, {
 			cache: createServiceToken<CacheLike>('guard-cache'),
-			queue: createServiceToken<Queue>('guard-queue'),
+			queue: createServiceToken<QueueDispatcher>('guard-queue'),
 		});
 
 		expect(
@@ -51,6 +52,8 @@ describe('model cache invalidation tag guards', () => {
 		const listener = createModelCacheInvalidationListener(cache);
 
 		const signal = new AbortController().signal;
+
+		const services = createDeferredServices('unused').services;
 
 		const event = (version: number, payload: unknown) => ({
 			id: 'evt-1',
@@ -70,13 +73,17 @@ describe('model cache invalidation tag guards', () => {
 			event(1, { tags: ['x'.repeat(257)] }),
 			event(1, { tags: [42] }),
 		]) {
-			await expect(listener.handle(invalid, { signal, database: {} as never })).rejects.toThrow(
-				new Error('Invalid durable cache invalidation payload.'),
-			);
+			await expect(
+				listener.handle(invalid, { signal, database: {} as never, services }),
+			).rejects.toThrow(new Error('Invalid durable cache invalidation payload.'));
 		}
 
 		expect(await cache.get('orders:list')).toBe('cached');
-		await listener.handle(event(1, { tags: ['orders'] }), { signal, database: {} as never });
+		await listener.handle(event(1, { tags: ['orders'] }), {
+			signal,
+			database: {} as never,
+			services,
+		});
 		expect(await cache.get('orders:list')).toBeUndefined();
 	});
 });

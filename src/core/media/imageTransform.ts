@@ -282,27 +282,11 @@ async function transformImageContents(
 	return { body, contentType: CONTENT_TYPES[format], width: source.width, height: source.height };
 }
 
-/** Compatibility helper: mimeType selects output; width-only resizing retains upscaling. */
-async function resizeImageContents(
-	contents: Uint8Array,
-	width: number,
-	mimeType: string,
-): Promise<{ body: Uint8Array; contentType: string }> {
-	const normalized = normalizeMimeType(mimeType);
-
-	return transformImageContents(contents, {
-		width,
-		format: normalized === 'image/png' ? 'png' : normalized === 'image/webp' ? 'webp' : 'jpeg',
-		withoutEnlargement: false,
-	});
-}
-
 export type { ImageOutputFormat, ImageTransformOptions, ImageTransformResult };
 export {
 	IMAGE_MIME_TYPES,
 	isImageMimeType,
 	normalizeMimeType,
 	parseThumbnailWidth,
-	resizeImageContents,
 	transformImageContents,
 };

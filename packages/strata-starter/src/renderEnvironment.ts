@@ -12,6 +12,7 @@ import {
 	operationsRoleName,
 } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
+import { starterRuntimeGrants } from './renderRuntimeGrants.ts';
 
 function envFlag(value: boolean): string {
 	return value ? 'true' : 'false';
@@ -44,6 +45,7 @@ ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
 	role: GENERATED_POSTGRES_APP_ROLE,
 	rls: plan?.decisions.rls,
+	runtimeGrants: plan?.decisions.rls ? starterRuntimeGrants(plan) : undefined,
 	password: GENERATED_POSTGRES_APP_PASSWORD,
 })}${operations}COMMIT;
 `;
@@ -75,16 +77,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
 		`MAIL_DRIVER=${layers.mail}`,
-		`AUTH_DEV_HEADERS=${envFlag(!decisions.users)}`,
+		'AUTH_DEV_HEADERS=false',
 		'FEATURE_PUBLIC_READS=false',
 		'# kernel.route(handler, { auth: "public-read" }) defaults to requiring login.',
 		'TENANT_DEV_HEADERS=false',
 		'TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch',
+		`FEATURE_REGISTRATION=${envFlag(layers.registration === true)}`,
 	];
-
-	if (decisions.users) {
-		lines.push(`FEATURE_REGISTRATION=${envFlag(layers.registration === true)}`);
-	}
 
 	if (decisions.bearerApi) {
 		lines.push('# HTTP Basic is opt-in and requires HTTPS.', 'AUTH_BASIC_ENABLED=false');
@@ -151,14 +150,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 
 	if (decisions.dedicatedSigningSecret) {
 		lines.push('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
-	}
-
-	if (decisions.jwt) {
-		lines.push(
-			'JWT_SECRET=dev-jwt-secret-change-me-please-32chars',
-			'JWT_TTL_SECONDS=3600',
-			'JWT_KEY_ID=default',
-		);
 	}
 
 	if (decisions.token) {

@@ -136,11 +136,15 @@ test('database sessions rotate, isolate devices and never renew past either dead
 			await invoke({ kind: 'command' }, async ({ database, policy }) => {
 				const sql = (text: string, ...params: unknown[]) => database.execute({ text, params });
 
-				await sql('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)');
+				// The account-state columns, as the account-state migration adds them.
+				await sql(
+					'CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, is_active BOOLEAN NOT NULL DEFAULT TRUE, auth_version INTEGER NOT NULL DEFAULT 0)',
+				);
 				await sql("INSERT INTO users VALUES (1, 'user@example.test'), (2, 'other@example.test')");
 				await sql(`CREATE TABLE sessions (
 					id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, user_agent TEXT, ip_address TEXT,
-					last_active_at TIMESTAMPTZ, created_at TIMESTAMPTZ, expires_at TIMESTAMPTZ
+					last_active_at TIMESTAMPTZ, created_at TIMESTAMPTZ, expires_at TIMESTAMPTZ,
+					auth_version INTEGER NOT NULL DEFAULT 0
 				)`);
 
 				const config = { production: true, rls: false };
@@ -154,7 +158,13 @@ test('database sessions rotate, isolate devices and never renew past either dead
 
 				const auth = new CookieSessionAuthManager(store);
 
-				const user = { id: 1, name: 'User', email: 'user@example.test' };
+				const user = {
+					id: 1,
+					name: 'User',
+					email: 'user@example.test',
+					is_active: true,
+					auth_version: 0,
+				};
 
 				const browser = (cookie: string) =>
 					new Request('https://example.test', { headers: { cookie: cookie.split(';')[0] ?? '' } });

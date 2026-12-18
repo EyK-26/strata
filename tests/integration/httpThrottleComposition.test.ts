@@ -12,6 +12,7 @@ import { createApplicationContext } from '@getstrata/bootstrap/context';
 import type { AppModule, ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -38,11 +39,11 @@ import {
 	createThrottleMiddleware,
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
-import { SyncQueue } from '@getstrata/core/queue';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -63,7 +64,7 @@ function throttledDependencies(container = new ServiceContainer(), phases: Phase
 	container.set(CORE_CONFIG_TOKEN, config);
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	container.set(CORE_QUEUE_TOKEN, new SyncQueue());
+	container.set(CORE_QUEUE_TOKEN, inlineQueue());
 	container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,
@@ -128,6 +129,9 @@ function fixtureDependencies(): ServiceProvider {
 					return null;
 				},
 				async delete() {},
+				async exists() {
+					return false;
+				},
 			};
 		},
 	};
@@ -194,15 +198,7 @@ describe('API throttle composition', () => {
 
 		const routes = buildModuleRoutes(dependencies, { modules: [reports] });
 
-		const route = (path: string) => {
-			const entry = routes[path];
-
-			if (typeof entry !== 'function') {
-				throw new Error(`Missing route ${path}`);
-			}
-
-			return (request: Request) => Promise.resolve(entry(request));
-		};
+		const route = (path: string) => routeHandler(routes, path);
 
 		expect(await statuses(route('/reports/wrapped'), 3, '203.0.113.41')).toEqual([200, 200, 429]);
 		// A module route without its own API wrapper is still throttled.
@@ -217,16 +213,9 @@ describe('API throttle composition', () => {
 				'/mfa/status': { GET: async () => Response.json({ ok: true }) },
 			});
 
-			const methods = routes['/mfa/status'];
-
-			const route =
-				methods && typeof methods === 'object' ? Reflect.get(methods, 'GET') : undefined;
-
-			if (typeof route !== 'function') {
-				throw new Error('Missing route map handler');
-			}
-
-			expect(await statuses(route, 3, '203.0.113.43')).toEqual([200, 200, 429]);
+			expect(await statuses(routeHandler(routes, '/mfa/status'), 3, '203.0.113.43')).toEqual([
+				200, 200, 429,
+			]);
 		} finally {
 			kernel.dispose();
 		}

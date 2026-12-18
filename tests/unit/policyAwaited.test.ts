@@ -36,10 +36,10 @@ describe('awaited policy decisions', () => {
 		const gate = new PolicyGate();
 
 		for (const result of [1, 'true', {}, [], null, undefined]) {
-			gate.register('records', { view: () => result } as never);
-			expect(await gate.allows('records', 'view', null)).toBe(false);
-			gate.register('records', { view: async () => result } as never);
-			await expect(gate.authorize('records', 'view', null)).rejects.toBeInstanceOf(
+			gate.register('records', { viewAny: () => result } as never);
+			expect(await gate.allows('records', 'viewAny', null)).toBe(false);
+			gate.register('records', { viewAny: async () => result } as never);
+			await expect(gate.authorize('records', 'viewAny', null)).rejects.toBeInstanceOf(
 				PolicyDeniedError,
 			);
 		}
@@ -51,19 +51,19 @@ describe('awaited policy decisions', () => {
 		gate.register(
 			'records',
 			new (class extends Policy {
-				override view() {
+				override viewAny() {
 					return true;
 				}
 			})(),
 		);
-		expect(await gate.allows('records', 'view', null)).toBe(true);
+		expect(await gate.allows('records', 'viewAny', null)).toBe(true);
 		for (const action of [
 			null,
 			undefined,
 			1,
 			{},
-			{ toString: () => 'view' },
-			Symbol('view'),
+			{ toString: () => 'viewAny' },
+			Symbol('viewAny'),
 			'missing',
 			'constructor',
 			'toString',
@@ -71,10 +71,10 @@ describe('awaited policy decisions', () => {
 			'__lookupGetter__',
 		]) {
 			// Exercise untrusted runtime input which TypeScript rejects for callers.
-			expect(await gate.allows('records', action as 'view', null)).toBe(false);
+			expect(await gate.allows('records', action as 'viewAny', null)).toBe(false);
 		}
 
-		expect(await gate.allows('missing', 'view', null)).toBe(false);
+		expect(await gate.allows('missing', 'viewAny', null)).toBe(false);
 	});
 
 	test('propagates synchronous and asynchronous operational errors without granting', async () => {
@@ -90,9 +90,9 @@ describe('awaited policy decisions', () => {
 		]) {
 			const gate = new PolicyGate();
 
-			gate.register('records', { view } as never);
-			await expect(gate.allows('records', 'view', null)).rejects.toBe(failure);
-			await expect(gate.authorize('records', 'view', null)).rejects.toBe(failure);
+			gate.register('records', { viewAny: view } as never);
+			await expect(gate.allows('records', 'viewAny', null)).rejects.toBe(failure);
+			await expect(gate.authorize('records', 'viewAny', null)).rejects.toBe(failure);
 		}
 	});
 
@@ -104,7 +104,7 @@ describe('awaited policy decisions', () => {
 			const entered = deferred();
 
 			class PendingPolicy extends Policy {
-				override async view() {
+				override async viewAny() {
 					entered.resolve();
 
 					return decision.promise;
@@ -120,7 +120,7 @@ describe('awaited policy decisions', () => {
 				gate,
 				guest,
 				'records',
-				'view',
+				'viewAny',
 			)(request(), async () => {
 				handled = true;
 
@@ -137,7 +137,7 @@ describe('awaited policy decisions', () => {
 
 	test('HTTP maps an async policy exception to an internal error and never invokes downstream', async () => {
 		class BrokenPolicy extends Policy {
-			override async view(): Promise<boolean> {
+			override async viewAny(): Promise<boolean> {
 				throw new Error('policy database unavailable');
 			}
 		}
@@ -147,7 +147,7 @@ describe('awaited policy decisions', () => {
 		gate.register('records', new BrokenPolicy());
 		let handled = false;
 
-		const middleware = createAuthorizeMiddleware(gate, guest, 'records', 'view');
+		const middleware = createAuthorizeMiddleware(gate, guest, 'records', 'viewAny');
 
 		const response = await withJsonErrorHandling((request: Request) =>
 			middleware(request, async () => {
@@ -196,7 +196,7 @@ describe('awaited policy decisions', () => {
 		const seen: unknown[] = [];
 
 		class ActorPolicy extends Policy {
-			override async view(user: unknown) {
+			override async viewAny(user: unknown) {
 				await Promise.resolve();
 				seen.push(user);
 
@@ -211,10 +211,10 @@ describe('awaited policy decisions', () => {
 
 		await Promise.all(
 			actors.map((actor) =>
-				runWithAuthUser({ id: 'ambient' }, async () => {
-					expect(await gate.allows('records', 'view', actor)).toBe(true);
-					expect(await gate.allows('records', 'view', undefined)).toBe(false);
-					expect(await gate.allows('records', 'view', null)).toBe(false);
+				runWithAuthUser({ isActive: true, authVersion: 0, id: 'ambient' }, async () => {
+					expect(await gate.allows('records', 'viewAny', actor)).toBe(true);
+					expect(await gate.allows('records', 'viewAny', undefined)).toBe(false);
+					expect(await gate.allows('records', 'viewAny', null)).toBe(false);
 				}),
 			),
 		);
@@ -234,34 +234,37 @@ describe('awaited policy decisions', () => {
 
 		await app.start();
 		try {
-			await runWithAuthUser({ id: 'http-admin', role: 'admin' }, async () => {
-				await app.run(
-					{ kind: 'job', actor: { kind: 'principal', claims: { id: 'job-actor' } } },
-					async (scope) => {
-						const actor = scope.context.actor;
+			await runWithAuthUser(
+				{ isActive: true, authVersion: 0, id: 'http-admin', role: 'admin' },
+				async () => {
+					await app.run(
+						{ kind: 'job', actor: { kind: 'principal', claims: { id: 'job-actor' } } },
+						async (scope) => {
+							const actor = scope.context.actor;
 
-						if (!actor) {
-							throw new Error('Job actor missing');
-						}
+							if (!actor) {
+								throw new Error('Job actor missing');
+							}
 
-						await gate.authorize('jobs', 'execute', actor);
-					},
-				);
-				await app.run(
-					{ kind: 'job', actor: { kind: 'system', policy: 'cleanup' } },
-					async (scope) => {
-						const actor = scope.context.actor;
+							await gate.authorize('jobs', 'execute', actor);
+						},
+					);
+					await app.run(
+						{ kind: 'job', actor: { kind: 'system', policy: 'cleanup' } },
+						async (scope) => {
+							const actor = scope.context.actor;
 
-						if (!actor) {
-							throw new Error('Job actor missing');
-						}
+							if (!actor) {
+								throw new Error('Job actor missing');
+							}
 
-						await expect(gate.authorize('jobs', 'execute', actor)).rejects.toBeInstanceOf(
-							PolicyDeniedError,
-						);
-					},
-				);
-			});
+							await expect(gate.authorize('jobs', 'execute', actor)).rejects.toBeInstanceOf(
+								PolicyDeniedError,
+							);
+						},
+					);
+				},
+			);
 		} finally {
 			await app.stop();
 		}

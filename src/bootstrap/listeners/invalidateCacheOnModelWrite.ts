@@ -17,7 +17,7 @@ import {
 import { type AnyModelClass, modelEffects, modelTable } from '@getstrata/core/database/model';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
-import type { Queue } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import { cacheTagsForModelWrite } from '../cache/modelCacheTags';
 import type { AppModule } from '../contracts';
@@ -28,10 +28,13 @@ const ACTIONS = ['created', 'updated', 'deleted', 'restored', 'force-deleted'] a
 const CACHE_EVENT = 'strata.cache.invalidate-tags';
 
 /** Immutable effect graph; declared dependencies prepare before database pool effects. */
-export function createModelCacheInvalidationEffects<C extends CacheLike>(
+export function createModelCacheInvalidationEffects<
+	C extends CacheLike,
+	Q extends QueueDispatcher = QueueDispatcher,
+>(
 	repositories: readonly AnyRepositoryDefinition[],
 	modules: readonly AppModule[],
-	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Queue> },
+	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Q> },
 	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
 ): ListenerDeclarations {
 	const services: ServiceDeclaration[] = [];
@@ -80,7 +83,7 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 
 			const name = `cache.${table.name}.${action}`;
 
-			const invalidate = (cache: C, queue: Queue) => ({
+			const invalidate = (cache: C, queue: Q) => ({
 				register(_row: Readonly<object>, schedule: AfterCommitRepositoryScheduler) {
 					const scope = resolveTenantCacheScope();
 

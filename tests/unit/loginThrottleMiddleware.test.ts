@@ -7,7 +7,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
 import { createMemoryLoginThrottleMiddleware, resolveLoginEmail } from '../helpers/loginThrottle';
 
-const generated = createGeneratedSourceApps({ rlsAuth: 'cookie-token-jwt' });
+const generated = createGeneratedSourceApps();
 
 afterAll(generated.close);
 
@@ -89,7 +89,7 @@ describe('createMemoryLoginThrottleMiddleware', () => {
 });
 
 describe('shared credential admission', () => {
-	test('generated RLS login and JWT actions use the same application limiter', async () => {
+	test('generated RLS session and token login actions use the same application limiter', async () => {
 		const routes = await readFile(join(generated.rls, 'src/routes/api.ts'), 'utf8');
 
 		const auth = await readFile(
@@ -99,28 +99,34 @@ describe('shared credential admission', () => {
 
 		expect(routes).toContain('"/api/v1/auth/login"');
 		expect(routes).toContain('"/api/v1/auth/tokens"');
-		expect(routes).toContain('"/api/auth/token"');
 		expect(routes).not.toContain('wrapLogin(');
-		for (const name of ['loginWithCookie', 'loginWithToken', 'loginWithJwt']) {
+		// Both workflows reserve through the services' one credential admission before lookup;
+		// tests/integration/accountFlows.integration.test.ts pins the order.
+		for (const [name, workflow] of [
+			['loginWithCookie', 'signIn'],
+			['loginWithToken', 'issueToken'],
+		]) {
 			const action = auth.split(`${name}: BusinessRouteHandler =`)[1]?.split(/^ {2}\w+:/m)[0];
 
-			expect(action).toMatch(
-				/reserveCredential\(authServices, request, email\)[\s\S]*runWithLoginUser\(/,
-			);
+			expect(action).toContain(`authServices.workflows.${workflow}(_ports, request, credentials)`);
+			expect(action).toMatch(/if \(outcome\.status === "refused"\) \{\s*return outcome\.response;/);
+			expect(action).not.toMatch(/reserveCredential|credentialAdmission|runWithLoginUser/);
 		}
 	});
 
-	test('all generated API login variants admit the credential before lookup', async () => {
+	test('all generated API login variants delegate admission to the workflows', async () => {
 		const rendered = await readFile(
 			join(repoRoot, 'packages/strata-starter/src/auth/renderApiRoutes.ts'),
 			'utf8',
 		);
 
-		for (const name of ['loginWithToken', 'loginWithJwt', 'loginWithCookie']) {
-			const action = rendered.split(`'${name}'`)[1]?.split('return runWithLoginUser')[0];
+		for (const name of ['loginWithToken', 'loginWithCookie']) {
+			const action = rendered.split(`'${name}'`)[1]?.split('actions')[0];
 
-			expect(action).toContain('reserveCredential(authServices, request, email)');
-			expect(action).toContain('if (refused)');
+			expect(action).toMatch(
+				/authServices\.workflows\.(?:signIn|issueToken)\(_ports, request, credentials\)/,
+			);
+			expect(action).toContain('if (outcome.status === "refused")');
 		}
 	});
 });

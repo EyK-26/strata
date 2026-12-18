@@ -6,9 +6,15 @@ compiled SQL and native adapters remain available for specialized data access.
 
 ## The engine
 
-Strata supports PostgreSQL 16 and later, through Bun's native `SQL` client (application
-driver `pgsql`). Development Compose files and generated apps pin the
-`postgres:19.0` image used in CI. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
+Strata requires PostgreSQL 19 or newer and talks to it through Bun's native `SQL`
+client. PostgreSQL 19 is a minimum, not an upper bound:
+every later 19.x release and every later major (PostgreSQL 20 and on) is accepted.
+Development Compose files and generated apps use the `postgres:19.0` image that CI
+qualifies, the oldest supported release; a Compose image tag names one release, so raise
+it deliberately. Startup readiness and every administrative database command
+(provisioning, migrations, grants) read `server_version_num` first and refuse a major
+older than 19, or a server that does not report a readable version, before running
+anything else. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
 row locks are available everywhere.
 
 A generated application's definition captures connection configuration from the
@@ -16,8 +22,8 @@ environment; framework bindings receive explicit configuration rather than readi
 `.env`. Choose one primary database for a feature. Named connections can support
 separate stores, but a transaction cannot atomically commit across them.
 
-Connections use `{ driver: "pgsql", url }` with a `postgres://` or `postgresql://`
-URL. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
+PostgreSQL is the only engine, so a connection names no driver: it is `{ url }` with a
+`postgres://` or `postgresql://` URL, and any other key is refused. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
 in seconds. See [session configuration](DATABASE-SESSIONS.md).
 
 Use explicit database paths and separate migration, runtime and operations logins.
@@ -78,8 +84,8 @@ record interface, repository export or construction callback is required.
 
 The primary key defaults to `id`; set `primaryKey` for another declared field.
 `field.string()`, `number()`, `binary()` and `json<T>()` describe attributes;
-`field.nullable(field.string())` permits nulls. Boolean fields retain the native
-`boolean | number` representation, and timestamps/dates retain `Date | string`.
+`field.nullable(field.string())` permits nulls. Boolean fields are `boolean`,
+as PostgreSQL returns them, and timestamps/dates retain `Date | string`.
 JSON fields apply JSON casts. Add explicit casts or domain conversion when needed.
 These declarations neither create columns nor validate HTTP input.
 
@@ -473,8 +479,8 @@ for connection limits, deadlines, ownership and metric definitions.
 Named connections provide explicit read-replica selection:
 
     const connections = {
-        primary: { driver: 'pgsql' as const, url: primaryUrl, max: 5 },
-        read: { driver: 'pgsql' as const, url: replicaUrl, max: 5 },
+        primary: { url: primaryUrl, max: 5 },
+        read: { url: replicaUrl, max: 5 },
     };
 
     // Declare both in createDatabaseBindings, with default: 'primary'.

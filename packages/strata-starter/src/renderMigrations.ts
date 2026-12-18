@@ -126,15 +126,16 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	statements.push(`CREATE TABLE IF NOT EXISTS failed_job (
     id ${d.id},
     job_name ${d.keyText} NOT NULL,
-    job_id ${d.text},
+    job_id ${d.text} NOT NULL,
     handoff ${d.text},
     delivery_key ${d.text} UNIQUE,
     payload ${payloadType},
     exception ${d.text} NOT NULL,
     failed_at ${d.timestamp}
   )`);
+	statements.push('CREATE INDEX IF NOT EXISTS idx_failed_job_failed_at ON failed_job (failed_at)');
 
-	statements.push(...auditLogStatements(false, 'integer'));
+	statements.push(...auditLogStatements(false));
 
 	if (plan.decisions.schemaTenants) {
 		statements.push(tenantTable());
@@ -145,16 +146,15 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		}
 	}
 
-	if (plan.decisions.users) {
-		const tenantColumn = plan.decisions.schemaTenants
-			? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE NO ACTION,'
-			: '';
+	const tenantColumn = plan.decisions.schemaTenants
+		? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE NO ACTION,'
+		: '';
 
-		const mfaColumns = mfaOn
-			? `\n    mfa_secret ${d.text},\n    mfa_enabled ${d.bool},\n    mfa_recovery_codes ${d.text},\n    mfa_last_totp_step BIGINT,`
-			: '';
+	const mfaColumns = mfaOn
+		? `\n    mfa_secret ${d.text},\n    mfa_enabled ${d.bool},\n    mfa_recovery_codes ${d.text},\n    mfa_last_totp_step BIGINT,`
+		: '';
 
-		statements.push(`CREATE TABLE IF NOT EXISTS users (
+	statements.push(`CREATE TABLE IF NOT EXISTS users (
     id ${d.id},
     name ${d.text} NOT NULL,
     email ${d.keyText} NOT NULL UNIQUE,
@@ -166,8 +166,8 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     created_at ${d.timestamp},
     updated_at ${d.timestamp}
   )`);
-		statements.push(...USERS_UPDATED_AT_TRIGGER);
-		statements.push(`CREATE TABLE IF NOT EXISTS auth_one_time_tokens (
+	statements.push(...USERS_UPDATED_AT_TRIGGER);
+	statements.push(`CREATE TABLE IF NOT EXISTS auth_one_time_tokens (
     id ${d.id},
     purpose ${d.keyText} NOT NULL,
     user_id INTEGER NOT NULL${userReference},
@@ -175,7 +175,6 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     expires_at ${d.timestamp},
     consumed_at ${d.timestampNull}
   )`);
-	}
 
 	if (plan.decisions.cookie) {
 		statements.push(`CREATE TABLE IF NOT EXISTS sessions (
@@ -187,10 +186,6 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     last_active_at ${d.timestamp},
     created_at ${d.timestamp}
   )`);
-
-		statements.push(
-			'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-		);
 	}
 
 	if (plan.decisions.saml) {
@@ -207,18 +202,15 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		statements.push(
 			'CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
 		);
-		const rlsTables = ['audit_log', ...(plan.decisions.users ? ['users'] : [])];
+		const rlsTables = ['audit_log', 'users'];
 
-		const userOwnedTables: string[] = [];
+		const userOwnedTables: string[] = ['auth_one_time_tokens'];
 
-		if (plan.decisions.users) {
-			statements.push(
-				'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id,id)',
-				'CREATE INDEX IF NOT EXISTS idx_users_identifier ON users((id::text))',
-				`CREATE ${CREDENTIAL_HOME_TENANT_FUNCTION}`,
-			);
-			userOwnedTables.push('auth_one_time_tokens');
-		}
+		statements.push(
+			'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id,id)',
+			'CREATE INDEX IF NOT EXISTS idx_users_identifier ON users((id::text))',
+			`CREATE ${CREDENTIAL_HOME_TENANT_FUNCTION}`,
+		);
 
 		if (plan.decisions.cookie) {
 			userOwnedTables.push('sessions');
@@ -234,33 +226,32 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 			statements.push(...credentialHomeTenantSql(table));
 		}
 
-		if (plan.decisions.users) {
-			statements.push(
-				`CREATE TABLE IF NOT EXISTS workspace_memberships (
+		statements.push(
+			`CREATE TABLE IF NOT EXISTS workspace_memberships (
     tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'suspended')),
     PRIMARY KEY (tenant_id, user_id)
   )`,
-				'CREATE INDEX IF NOT EXISTS workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
-				'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
-				'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
-				'DROP POLICY IF EXISTS workspace_tenant ON workspace_memberships',
-				'DROP POLICY IF EXISTS workspace_account ON workspace_memberships',
-				'DROP POLICY IF EXISTS workspace_initial ON workspace_memberships',
-				`CREATE POLICY workspace_tenant ON workspace_memberships
+			'CREATE INDEX IF NOT EXISTS workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
+			'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
+			'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
+			'DROP POLICY IF EXISTS workspace_tenant ON workspace_memberships',
+			'DROP POLICY IF EXISTS workspace_account ON workspace_memberships',
+			'DROP POLICY IF EXISTS workspace_initial ON workspace_memberships',
+			`CREATE POLICY workspace_tenant ON workspace_memberships
     USING (tenant_id = app_current_tenant_id())
     WITH CHECK (tenant_id = app_current_tenant_id())`,
-				`CREATE POLICY workspace_account ON workspace_memberships FOR SELECT
+			`CREATE POLICY workspace_account ON workspace_memberships FOR SELECT
     USING (user_id::text = app_bypass_identifier())`,
-				`CREATE POLICY workspace_initial ON workspace_memberships FOR INSERT
+			`CREATE POLICY workspace_initial ON workspace_memberships FOR INSERT
     WITH CHECK (role = 'member' AND status = 'active' AND EXISTS (
       SELECT 1 FROM users u WHERE u.id = workspace_memberships.user_id
       AND u.tenant_id = workspace_memberships.tenant_id
       AND u.email_lookup = app_bypass_identifier()
     ))`,
-				`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
+			`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
     LANGUAGE plpgsql AS $$
     BEGIN
       INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
@@ -268,14 +259,13 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
       RETURN NEW;
     END;
     $$`,
-				'DROP TRIGGER IF EXISTS strata_initial_membership ON users',
-				`CREATE TRIGGER strata_initial_membership AFTER INSERT ON users
+			'DROP TRIGGER IF EXISTS strata_initial_membership ON users',
+			`CREATE TRIGGER strata_initial_membership AFTER INSERT ON users
     FOR EACH ROW EXECUTE FUNCTION strata_initial_membership()`,
-			);
+		);
 
-			if (plan.decisions.token) {
-				statements.push(...tokenPolicies());
-			}
+		if (plan.decisions.token) {
+			statements.push(...tokenPolicies());
 		}
 	}
 
@@ -323,7 +313,8 @@ ${upCalls}
   },
 
   async down(db) {
-${downCalls}${plan.decisions.users ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");' : ''}${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
+${downCalls}
+    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
   },
 };
 
@@ -336,7 +327,7 @@ function renderMigrationRuntimeTs(plan: StarterFeaturePlan): string {
 import { loadMigrationsFromDirectory } from "@getstrata/core/database/migrations";
 import type { MigrationDatabase } from "@getstrata/core/database/migrations/types";
 import { withMigrationDatabase as runMigrationDatabase } from "@getstrata/bootstrap/databaseCommands";
-import { databaseOptions, databaseEnvironment } from "../bootstrap/database.ts";
+import { databaseOptions, databaseEnvironment } from "../bootstrap/database.ts";${plan.decisions.rls ? '\nimport { runtimeGrants } from "./runtimeGrants.ts";' : ''}
 
 export function loadStarterMigrations() {
   return loadMigrationsFromDirectory(join(import.meta.dir, "migrations"));
@@ -345,25 +336,21 @@ export function loadStarterMigrations() {
 export function withMigrationDatabase<T>(operation: (db: MigrationDatabase) => Promise<T>, controls: { grantRuntimePrivileges?: boolean; environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<T> {
   const environment = { ...databaseEnvironment(controls.environment ?? process.env), TENANCY_DRIVER: "${plan.layers.tenancy}" };
 
-  return runMigrationDatabase(databaseOptions(environment), operation, { ...controls, environment });
+  return runMigrationDatabase(databaseOptions(environment), operation, { ...controls, environment${plan.decisions.rls ? ', runtimeGrants' : ''} });
 }
 `;
 }
 
 function renderMigrateTs(plan: StarterFeaturePlan): string {
-	const usersOn = plan.decisions.users;
-
 	const verifyOn = plan.decisions.emailVerification;
 
 	const rlsOn = plan.decisions.rls;
 
-	const imports = usersOn
-		? `import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
+	const imports = `import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
 import { createUserFactory } from "./factories/UserFactory.ts";
 import { accounts } from "../bootstrap/authDirectory.ts";
 import { User } from "../models/User.ts";
-`
-		: '';
+`;
 
 	const tenant = plan.decisions.schemaTenants
 		? `
@@ -379,8 +366,7 @@ import { User } from "../models/User.ts";
     }`
 		: '';
 
-	const users = usersOn
-		? `
+	const users = `
 
     const users = selected.model(User);
 
@@ -392,8 +378,7 @@ import { User } from "../models/User.ts";
 
       await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
       await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
-    }`
-		: '';
+    }`;
 
 	// Seeders run in the application itself: every registered model, repository and provider
 	// service (model observers included) is available to them.
@@ -444,7 +429,7 @@ ${ensureCall()}${openApplication}
 ${invocation}
 
     await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database}) => {
-      const writeSeed = async (${usersOn || plan.decisions.schemaTenants ? 'selected' : '_selected'}: DatabaseSession | TransactionSession) => {${tenant}${users}
+      const writeSeed = async (selected: DatabaseSession | TransactionSession) => {${tenant}${users}
       };
 
       return database.transaction(writeSeed);
@@ -486,15 +471,13 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 		ordered.push('auth_saml_assertions');
 	}
 
-	if (plan.decisions.users) {
-		ordered.push('auth_one_time_tokens');
+	ordered.push('auth_one_time_tokens');
 
-		if (plan.decisions.rls) {
-			ordered.push('workspace_memberships');
-		}
-
-		ordered.push('users');
+	if (plan.decisions.rls) {
+		ordered.push('workspace_memberships');
 	}
+
+	ordered.push('users');
 
 	if (plan.decisions.schemaTenants) {
 		ordered.push('tenant');
@@ -617,7 +600,7 @@ if (import.meta.main) {
 function renderAccountStateMigration(plan: StarterFeaturePlan): string {
 	return `import { createAccountStateMigration } from "@getstrata/core/auth/accountStateMigration";
 
-export default createAccountStateMigration("0006_account_state", "pgsql", { sessions: ${plan.decisions.cookie} });
+export default createAccountStateMigration("0006_account_state", { sessions: ${plan.decisions.cookie} });
 `;
 }
 
@@ -734,14 +717,11 @@ function renderOutboxMigration(plan: StarterFeaturePlan): string {
 
 	return `import { createOutboxMigration } from "@getstrata/core/events/outbox";
 
-export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
+export default createOutboxMigration("0005_outbox", { rls: ${rls} });
 `;
 }
 
 export {
-	CREDENTIAL_HOME_TENANT_FUNCTION,
-	USERS_UPDATED_AT_TRIGGER,
-	credentialHomeTenantSql,
 	SQL_COLUMNS,
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,

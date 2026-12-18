@@ -297,3 +297,55 @@ test('recognized options and arguments owned by the command reach its handler', 
 		await rm(root, { force: true, recursive: true });
 	}
 });
+
+test('a caller contract can declare short flag groups, a pass-through script and an option hint', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-command-contract-fields-'));
+
+	const calls: string[][] = [];
+
+	const captured = captureConsole();
+
+	const handler =
+		async () =>
+		(...args: string[]) => {
+			calls.push(args);
+		};
+
+	const contracts = {
+		'custom:build': {
+			description: 'Build with short flags',
+			shortFlags: 'ab',
+			optionHint: 'custom:build supports only -a and -b.',
+		},
+		'custom:exec': { description: 'Run a script', maxPositionals: 1, passThrough: true },
+	};
+
+	const commands = { 'custom:build': handler, 'custom:exec': handler };
+
+	const invoke = (argv: string[]) =>
+		runCli({ cwd: root, commands, contracts, argv, exitProcess: false });
+
+	try {
+		expect(await invoke(['custom:build', '-ab', '-b'])).toBe(0);
+		expect(await invoke(['custom:exec', 'task.ts', '--flag', '--help'])).toBe(0);
+		expect(calls).toEqual([
+			['-ab', '-b'],
+			['task.ts', '--flag', '--help'],
+		]);
+
+		for (const option of ['-abc', '-', '--a']) {
+			expect(await invoke(['custom:build', option]), option).toBe(1);
+			expect(captured.errors.at(-1)).toBe(
+				`Unknown option for custom:build: ${option}. custom:build supports only -a and -b. Use --help for usage.`,
+			);
+		}
+
+		expect(await invoke(['custom:exec', '--flag', 'task.ts'])).toBe(1);
+		expect(captured.errors.at(-1)).toBe(
+			'Unknown option for custom:exec: --flag. Use --help for usage.',
+		);
+	} finally {
+		captured.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});

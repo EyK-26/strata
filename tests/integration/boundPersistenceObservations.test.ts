@@ -22,7 +22,6 @@ import {
 	isolatedConnection,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
-	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
 /** PostgreSQL results are arrays with result metadata; compare only the rows. */
@@ -54,10 +53,7 @@ const observe = <T>(promise: Promise<T>) =>
 test('read-only observation rejects an empty connection name during assembly', () => {
 	const app = createApplication({ providers: [] });
 
-	assert.throws(
-		() => createOwnedReadOnlyObservation(app, ' ', UNOPENED_POSTGRES),
-		/needs a connection name/,
-	);
+	assert.throws(() => createOwnedReadOnlyObservation(app, ' '), /needs a connection name/);
 });
 
 test('BP8 read-only collector times out its waiter while actual callback keeps application cleanup joined', async () => {
@@ -110,7 +106,7 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 			await db.execute({ text: 'CREATE TABLE failed_job (id INTEGER PRIMARY KEY)', params: [] });
 			await db.execute({ text: 'INSERT INTO failed_job VALUES (37)', params: [] });
 		});
-		const collect = createOwnedReadOnlyObservation(app, 'main', options);
+		const collect = createOwnedReadOnlyObservation(app, 'main');
 
 		collector = createFailedJobMetricsCollector({
 			timeoutMs: 1500,
@@ -185,11 +181,11 @@ test('owned read-only observations reject only the same live application connect
 
 	const foreign = createApplication({ providers: [], services });
 
-	const own = createOwnedReadOnlyObservation(app, 'main', main);
+	const own = createOwnedReadOnlyObservation(app, 'main');
 
-	const otherPool = createOwnedReadOnlyObservation(app, 'other', other);
+	const otherPool = createOwnedReadOnlyObservation(app, 'other');
 
-	const foreignApp = createOwnedReadOnlyObservation(foreign, 'main', main);
+	const foreignApp = createOwnedReadOnlyObservation(foreign, 'main');
 
 	const gate = deferred();
 
@@ -279,7 +275,7 @@ test('owned read-only observations reject only the same live application connect
 		);
 		await assert.rejects(refuseWrite(own), WRITE_REFUSED);
 		assert.equal(await read(own), 'observed', 'A refused write leaves no residue');
-		const invalid = createOwnedReadOnlyObservation(app, 'missing', main);
+		const invalid = createOwnedReadOnlyObservation(app, 'missing');
 
 		await assert.rejects(read(invalid), /Unknown read-only observation connection/);
 	} finally {
@@ -316,7 +312,7 @@ test('read-only observation validates public admission and expires its real isol
 		services: createDatabaseBindings({ default: 'main', connections: { main: options } }),
 	});
 
-	const read = createOwnedReadOnlyObservation(app, 'main', options, {
+	const read = createOwnedReadOnlyObservation(app, 'main', {
 		postgresPolicy: 'bypass',
 	} as never);
 
@@ -340,12 +336,10 @@ test('read-only observation validates public admission and expires its real isol
 			await db.execute({ text: 'INSERT INTO observation_admission VALUES (67)', params: [] });
 		});
 		// Both declarations and observer captured this original config, not its later mutations.
-		Reflect.set(options, 'driver', 'unsupported');
 		options.url = 'postgres://unused.invalid/no-connection-allowed';
 		await read(1000, async (database) => {
 			callbacks++;
 			captured = database;
-			assert.equal(database.dialect.driver, 'pgsql');
 			assert.deepEqual(
 				await rowsOf(
 					database.execute({

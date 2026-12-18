@@ -1,6 +1,7 @@
 import { join, resolve } from 'node:path';
 
-import { Job } from '@getstrata/core/queue';
+import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
+import { Job, type JobFactory } from '@getstrata/core/queue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 import {
@@ -10,9 +11,10 @@ import {
 	infrastructureManifest,
 } from './infrastructureDiscovery';
 
-type DiscoveredJobClass = (new () => Job) & { jobName: string };
+/** A job class; each attempt constructs it with the application's read-only services. */
+type DiscoveredJobClass = (new (services: ServiceContainerLike) => Job) & { jobName: string };
 
-type JobManifestEntry = DiscoveredJobClass | { name: string; create: () => Job };
+type JobManifestEntry = DiscoveredJobClass | { name: string; create: JobFactory };
 
 type DiscoverJobsOptions = InfrastructureDiscoveryOptions<JobManifestEntry>;
 
@@ -37,11 +39,11 @@ async function load(
 	options: DiscoverJobsOptions,
 	current: () => boolean,
 ): Promise<string[]> {
-	const jobs = new Map<string, { identity: unknown; create: () => Job; location: string }>();
+	const jobs = new Map<string, { identity: unknown; create: JobFactory; location: string }>();
 
 	const manifest = infrastructureManifest(options);
 
-	const add = (name: string, identity: unknown, create: () => Job, location: string) => {
+	const add = (name: string, identity: unknown, create: JobFactory, location: string) => {
 		const previous = jobs.get(name);
 
 		if (previous && previous.identity !== identity) {
@@ -61,7 +63,7 @@ async function load(
 
 			if (typeof entry === 'function') {
 				validateClass(entry, location);
-				add(entry.jobName, entry, () => new entry(), location);
+				add(entry.jobName, entry, (services) => new entry(services), location);
 			} else {
 				if (
 					!entry ||
@@ -106,7 +108,7 @@ async function load(
 
 				validateClass(value, `${file}:${name}`);
 				found = true;
-				add(value.jobName, value, () => new value(), `${file}:${name}`);
+				add(value.jobName, value, (services) => new value(services), `${file}:${name}`);
 			}
 
 			if (!found) {

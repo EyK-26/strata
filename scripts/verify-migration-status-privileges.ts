@@ -12,7 +12,6 @@ const fixture = await createGeneratedSecurityApp(
 	'rls',
 	[
 		'--frontend=api',
-		'--auth=headers',
 		'--tenancy=rls',
 		'--cache=array',
 		'--queue=sync',
@@ -46,9 +45,7 @@ const env = {
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
-	DB_CONNECTION: 'pgsql',
 	TENANCY_DRIVER: 'rls',
-	AUTH_DRIVER: 'headers',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',
@@ -130,8 +127,13 @@ async function check(name: string, operation: () => Promise<void>) {
 }
 
 try {
+	// The starter schema includes encryption rotation checkpoints, which ordinary rollback
+	// refuses; migrating the notes in their own batch keeps them the rollback target.
+	assert.equal((await migrate()).exit, 0, 'Explicit starter migration failed');
 	await installQualificationNotes(fixture.app, 'rls');
-	assert.equal((await migrate()).exit, 0, 'Explicit fixture migration failed');
+	const notes = await migrate();
+
+	assert.equal(notes.exit, 0, `Explicit fixture migration failed: ${notes.stderr}`);
 	await admin.unsafe(
 		"INSERT INTO tenant(slug) VALUES ('status-fixture'); INSERT INTO notes(body,tenant_id) VALUES ('Příliš žluťoučký',1); CREATE TABLE operator_keep(id INT PRIMARY KEY,body TEXT); INSERT INTO operator_keep VALUES(1,'operator-owned')",
 	);

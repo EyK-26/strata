@@ -21,7 +21,7 @@ import { serveApplication } from '@getstrata/bootstrap/application';
 
 import { createAppServer } from './createApp.ts';
 
-await serveApplication(createAppServer);
+await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailure: true });
 ```
 
 Application paths and middleware belong in `src/routes/web.ts` and `src/routes/api.ts`. Named actions live in `src/http/controllers`; constructors receive concrete capabilities, while each action receives Bun's native `Request` and its execution ports. `BusinessRouteHandler` is exported from `@getstrata/bootstrap/persistenceContracts`, and `ModuleRouteContext` from `@getstrata/bootstrap/contracts` describes route composition.

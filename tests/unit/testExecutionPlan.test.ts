@@ -31,7 +31,7 @@ describe('test execution harness contracts', () => {
 	test('implicit child environments and cluster-role rotation remain serial', () => {
 		const files = [
 			'formMultiplicity',
-			'generatedGuestTenancy',
+			'generatedOutbox',
 			'generatedReactAuth',
 			'mailDriverExtension',
 			'modelGenerator',

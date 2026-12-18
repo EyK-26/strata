@@ -9,7 +9,7 @@ test('json columns are required by default and compile to PostgreSQL JSON storag
 
 	expect(meta.kind).toBe('json');
 	expect(meta.isNullable).toBe(false);
-	expect(compileBlueprint('pgsql', table)[0]).toContain('"meta" JSONB NOT NULL');
+	expect(compileBlueprint(table)[0]).toContain('"meta" JSONB NOT NULL');
 });
 
 test('constrained foreign ids infer the referenced table from the _id suffix', () => {
@@ -18,7 +18,7 @@ test('constrained foreign ids infer the referenced table from the _id suffix', (
 	table.foreignId('author_id').constrained().cascadeOnDelete();
 	table.foreignId('editor_id', 'integer').nullable().constrained('users').nullOnDelete();
 
-	const [statement] = compileBlueprint('pgsql', table);
+	const [statement] = compileBlueprint(table);
 
 	expect(statement).toContain(
 		'"author_id" BIGINT NOT NULL REFERENCES "author"("id") ON DELETE CASCADE',
@@ -59,7 +59,7 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 	table.foreignId('reply_to_id').nullable().constrainedToTenant('comments').nullOnDelete();
 	table.foreignId('owner_id').constrainedToTenant('people', 'workspace_id');
 
-	const [statement] = compileBlueprint('pgsql', table);
+	const [statement] = compileBlueprint(table);
 
 	// The columns themselves carry no single-column reference.
 	expect(statement).toContain('"task_id" BIGINT NOT NULL,');
@@ -79,7 +79,7 @@ test('tenant-scoped foreign ids compile to a composite key on the tenant column'
 	const alter = new Blueprint('comments', 'alter');
 
 	alter.foreignId('task_id').constrainedToTenant('tasks');
-	expect(compileBlueprint('pgsql', alter)).toEqual([
+	expect(compileBlueprint(alter)).toEqual([
 		'ALTER TABLE "comments"\nADD COLUMN IF NOT EXISTS "task_id" BIGINT NOT NULL',
 		'ALTER TABLE "comments" ADD FOREIGN KEY ("tenant_id", "task_id") REFERENCES "tasks"("tenant_id", "id")',
 	]);

@@ -231,7 +231,7 @@ describe('Streams protocol boundaries', () => {
 					replies([]) as never,
 					'key',
 					{ id: '1-0', owner: 'owner', payload: '{}' },
-					{ name: 'job', payload: {} },
+					{ name: 'job', jobId: 'job-1', attempts: 0, payload: {} },
 					delay,
 				),
 			).rejects.toThrow('Invalid Streams retry delay');

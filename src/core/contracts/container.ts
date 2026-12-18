@@ -236,6 +236,40 @@ class ServiceContainer implements ServiceContainerLike {
 	}
 }
 
+/**
+ * Read-only application services that a composition root binds once its container exists.
+ * Jobs and durable listeners receive `services`: before `attach`, `has` answers false and
+ * `resolve` throws `unavailable`. A view is attached to one container only.
+ */
+function createDeferredServices(unavailable: string): Readonly<{
+	services: ServiceContainerLike;
+	attach(container: ServiceContainerLike): void;
+}> {
+	let bound: ServiceContainerLike | undefined;
+
+	const services: ServiceContainerLike = Object.freeze({
+		has: (key: ServiceKey) => bound?.has(key) ?? false,
+		resolve<T>(key: ServiceToken<T>): T {
+			if (!bound) {
+				throw new Error(unavailable);
+			}
+
+			return bound.resolve(key);
+		},
+	});
+
+	return Object.freeze({
+		services,
+		attach(container: ServiceContainerLike) {
+			if (bound) {
+				throw new Error('These services are already attached to an application container.');
+			}
+
+			bound = container;
+		},
+	});
+}
+
 interface ConfigStoreLike {
 	get<T>(key: string): T | undefined;
 	getRequired<T>(key: string): T;
@@ -270,4 +304,4 @@ class ConfigStore implements ConfigStoreLike {
 }
 
 export type { ConfigStoreLike, ServiceContainerLike, ServiceFactory, ServiceToken };
-export { ConfigStore, createServiceToken, ServiceContainer };
+export { ConfigStore, createDeferredServices, createServiceToken, ServiceContainer };

@@ -69,12 +69,16 @@ describe('HttpKernel', () => {
 		for (const [option, field] of [
 			['auth', 'authentication'],
 			['csrf', 'CSRF'],
-			['throttle', 'throttle'],
 		] as const) {
 			expect(() => kernel.route(handler, { [option]: 'unknown' })).toThrow(
 				`Invalid route ${field}`,
 			);
 		}
+
+		// Throttle names are open to application registrations; an unregistered name still fails.
+		expect(() => kernel.route(handler, { throttle: 'unknown' })).toThrow(
+			'Unknown route throttle "unknown".',
+		);
 	});
 	let previousHeaders: string | undefined;
 
@@ -300,14 +304,17 @@ describe('HttpKernel', () => {
 
 				return {
 					status: 'authenticated',
-					user: { id: 1, role: 'admin' },
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
 					credentialSource: 'session',
 				};
 			},
 			resolveWithSource: async () => {
 				calls++;
 
-				return { user: { id: 1, role: 'admin' }, credentialSource: 'session' };
+				return {
+					user: { isActive: true, authVersion: 0, id: 1, role: 'admin' },
+					credentialSource: 'session',
+				};
 			},
 		});
 		const kernel = createHttpKernel(dependencies);
@@ -893,7 +900,7 @@ describe('HttpKernel', () => {
 						'x-authenticated-user-id': '1',
 						cookie: createPasswordConfirmCookie(
 							1,
-							undefined,
+							0,
 							passwordConfirmOptionsFromEnvironment(process.env),
 						),
 					},

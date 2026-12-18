@@ -6,10 +6,10 @@ import {
 	createMemoryThrottleStore,
 	type DisposableMemoryThrottle,
 } from '@getstrata/core/http/memoryThrottleMiddleware';
+import { createRedisThrottleStore } from '@getstrata/core/http/redisThrottleStore';
 import {
 	admissionMiddleware,
 	assertThrottlePolicy,
-	createRedisThrottleStore,
 	type DisposableThrottle,
 } from '@getstrata/core/http/throttleMiddleware';
 

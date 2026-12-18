@@ -67,12 +67,7 @@ test('core retires test-state modules while bootstrap keeps application testing 
 		expect(Object.hasOwn(config.compilerOptions.paths, '#strata-test-state')).toBe(false);
 	}
 
-	for (const path of [
-		'../../src/core/testing.ts',
-		'../../src/core/testingState.ts',
-		'../../packages/strata-core/entries/testing.ts',
-		'../../packages/strata-core/internal/testingState.ts',
-	]) {
+	for (const path of ['../../src/core/testing.ts', '../../src/core/testingState.ts']) {
 		expect(await Bun.file(new URL(path, import.meta.url)).exists()).toBe(false);
 	}
 });
@@ -89,13 +84,7 @@ test('adapter internals remain available only on their dedicated subpaths', asyn
 		[await import('@getstrata/core/auth/scimAuthMiddleware'), ['createScimAuthMiddleware']],
 		[
 			await import('@getstrata/core/runtime/appKeyPrefix'),
-			[
-				'namespacedRedisKey',
-				'otelServiceName',
-				'sdkClientClassName',
-				'siemEventType',
-				'smtpEhloHost',
-			],
+			['otelServiceName', 'sdkClientClassName', 'siemEventType', 'smtpEhloHost'],
 		],
 		[
 			await import('@getstrata/core/database/query'),

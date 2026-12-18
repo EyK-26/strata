@@ -1,22 +1,22 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
-function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
-		return null;
-	}
+function renderAuthDirectory(plan: StarterFeaturePlan): string {
+	const d = plan.decisions;
 
 	return `import { defineAccountDirectory, type AccountRecord } from "@getstrata/bootstrap/auth/accounts";
 import { User } from "../models/User.ts";
-${plan.decisions.token ? 'import { ApiToken } from "../models/ApiToken.ts";' : ''}
+import { AuthOneTimeToken } from "../models/AuthOneTimeToken.ts";
+${d.token ? 'import { ApiToken } from "../models/ApiToken.ts";' : ''}
 
 export type StarterAuthUserRecord = AccountRecord;
 
 // Read and write account emails through the account services (\`services.accounts\`), which
-// bind the application's field-encryption keyring to this directory.
+// bind the application's field-encryption keyring and token pepper to this directory.
 export const accounts = defineAccountDirectory({
-  model: User,${plan.decisions.token ? '\n  tokenModel: ApiToken,' : ''}
-  rls: ${plan.decisions.rls},
-  emailLookup: true,
+  model: User,${d.token ? '\n  tokenModel: ApiToken,' : ''}
+  oneTimeTokenModel: AuthOneTimeToken,
+  rls: ${d.rls},
+  emailLookup: true,${d.mfa ? '\n  mfa: true,' : ''}${d.schemaTenants ? '\n  tenantColumn: true,' : ''}${plan.layers.passkeys ? '\n  passkeys: true,' : ''}
 });
 
 export const { withAuthIdentifier } = accounts;
@@ -37,39 +37,15 @@ export default defineAuth({
 function renderAuthProvider(plan: StarterFeaturePlan): string {
 	const d = plan.decisions;
 
-	if (d.users) {
-		return `import { createAccountServices } from "@getstrata/bootstrap/auth/accounts";
+	return `import { createAccountServices } from "@getstrata/bootstrap/auth/accounts";
 import type { ApplicationAuthOptions } from "@getstrata/bootstrap/application";
 import { createServiceToken } from "@getstrata/core/contracts/token";
 import authConfig${d.tenantUsers ? ', { workspaceGrants }' : ''} from "../config/auth.ts";
 import { accounts } from "./authDirectory.ts";
-${d.pendingMfa ? 'import { createPendingMfaHelpers } from "./pendingMfa.ts";' : ''}
 
+// The selected guards shape the services: a capability the configuration selects is present.
 export function createStarterAuthServices(options: ApplicationAuthOptions) {
-  if (typeof options.dispatchPasswordReset !== "function") {
-    throw new TypeError("Account services require password reset dispatch.");
-  }
-
-  const services = createAccountServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''}${d.htmlAuth && d.mfa ? ' passwordConfirmFallbackPath: "/account/mfa",' : ''} }, accounts);
-
-  return Object.freeze({
-    ...services,
-    dispatchPasswordReset: options.dispatchPasswordReset,${d.serverViews ? '\n    flash: services.flash!,' : ''}${d.tenantUsers ? '\n    workspace: services.workspace!,' : ''}${d.pendingMfa ? '\n    pendingMfa: createPendingMfaHelpers({secret: options.sessionSecret!, production: options.production, environment: options.environment}),' : ''}
-  });
-}
-
-export type StarterAuthServices = ReturnType<typeof createStarterAuthServices>;
-
-export const STARTER_AUTH_SERVICES = createServiceToken<StarterAuthServices>("starter.auth.services");
-`;
-	}
-
-	return `import { createGuestServices, type AccountServicesOptions } from "@getstrata/bootstrap/auth/accounts";
-import { createServiceToken } from "@getstrata/core/contracts/token";
-import authConfig from "../config/auth.ts";
-
-export function createStarterAuthServices(options: AccountServicesOptions) {
-  return createGuestServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable} });
+  return createAccountServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable},${d.tenantUsers ? ' workspaceGrants,' : ''}${d.htmlAuth && d.mfa ? ' passwordConfirmFallbackPath: "/account/mfa",' : ''} }, accounts);
 }
 
 export type StarterAuthServices = ReturnType<typeof createStarterAuthServices>;
@@ -78,6 +54,6 @@ export const STARTER_AUTH_SERVICES = createServiceToken<StarterAuthServices>("st
 `;
 }
 
-export { renderAuthModule, renderPendingMfaTs, renderSiteModule } from './renderAuthFlows.ts';
+export { renderSiteModule } from './renderAuthFlows.ts';
 export { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 export { renderAuthConfig, renderAuthDirectory, renderAuthProvider };

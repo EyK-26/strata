@@ -36,7 +36,7 @@ for (const [mode, flag, user, source, allowed] of [
 			const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
 
 			const response = () =>
-				runWithAuthContext(user ? { id: 42 } : null, source, () =>
+				runWithAuthContext(user ? { isActive: true, authVersion: 0, id: 42 } : null, source, () =>
 					middleware(
 						new Request('https://app.example.test/api/notes', {
 							method: 'POST',

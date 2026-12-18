@@ -19,7 +19,6 @@ import { SQL } from 'bun';
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
-import { renderAuditWidthMigration } from '../../packages/strata-starter/src/renderStorageMigrations';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -75,7 +74,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				runtime.username = credentials.username;
 				runtime.password = credentials.password;
-				const connection = { driver: 'pgsql' as const, url: runtime.href, max: 1 };
+				const connection = { url: runtime.href, max: 1 };
 
 				const controls = {
 					environment: { APP_ENV: 'test', MIGRATION_DATABASE_URL: database.url },
@@ -85,33 +84,44 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const plan = compileStarterFeatures({
 					...defaultLayers(),
 					frontend: 'api',
-					auth: 'headers',
+					auth: 'token',
 					tenancy,
 				});
 
 				const generated = await loadGeneratedMigration(renderStarterSchemaMigration(plan));
-
-				const widened = await loadGeneratedMigration(renderAuditWidthMigration());
 
 				operations = await createOperationsRole(database.url);
 				await withMigrationDatabase(
 					connection,
 					async (selected) => {
 						await generated.up(selected);
-						await selected.unsafe(
-							"INSERT INTO audit_log (action, subject_type) VALUES ('legacy','task')",
+						// The starter creates 64-bit audit identifiers.
+						expect(
+							Array.from(
+								await selected.unsafe(
+									`SELECT column_name, data_type FROM information_schema.columns
+										WHERE table_name = 'audit_log' AND column_name IN ('id', 'user_id', 'subject_id')
+										ORDER BY column_name`,
+								),
+							),
+						).toEqual(
+							['id', 'subject_id', 'user_id'].map((column_name) => ({
+								column_name,
+								data_type: 'bigint',
+							})),
 						);
-						await widened.up(selected);
-						await widened.down(selected);
-						await widenRootAudit.up(selected);
+						await selected.unsafe(
+							"INSERT INTO audit_log (action, subject_type) VALUES ('first','task')",
+						);
+						// The repository fixture's widening migration rolls back and forward on a populated table.
 						await widenRootAudit.down(selected);
-						await widened.up(selected);
-						const [legacy] = await selected.unsafe<{ id: string }>(
-							"SELECT id::text AS id FROM audit_log WHERE action='legacy'",
+						await widenRootAudit.up(selected);
+						const [first] = await selected.unsafe<{ id: string }>(
+							"SELECT id::text AS id FROM audit_log WHERE action='first'",
 						);
 
-						expect(legacy).toEqual({ id: '1' });
-						await selected.unsafe("DELETE FROM audit_log WHERE action='legacy'");
+						expect(first).toEqual({ id: '1' });
+						await selected.unsafe("DELETE FROM audit_log WHERE action='first'");
 						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
 						await createAuditLogMigration('fixture_audit', { rls: tenancy === 'rls' }).up(selected);
 						await grantPostgresAppRolePrivileges(selected, {
@@ -135,7 +145,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 						default: 'main',
 						connections: {
 							main: connection,
-							operations: { driver: 'pgsql', url: operations.url, max: 1 },
+							operations: { url: operations.url, max: 1 },
 						},
 					},
 					(statement) => {
@@ -210,7 +220,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const ids: number[] = [];
 
 				ids.push(
-					await runWithAuthUser({ id: '2147483648' }, () =>
+					await runWithAuthUser({ isActive: true, authVersion: 0, id: '2147483648' }, () =>
 						runWithTenant({ id: 1, slug: 'first' }, () =>
 							runWithRequestMeta({ ipAddress: '127.0.0.1', userAgent: 'Audit fixture' }, () =>
 								runWithTraceContext({ traceId: 'trace-one', spanId: 'span-one' }, () =>

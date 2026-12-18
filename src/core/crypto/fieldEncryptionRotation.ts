@@ -4,9 +4,10 @@ import { defineRepository, type RepositoryDefinition } from '@getstrata/core/dat
 
 import { BaseRepository } from '#strata-orm-runtime';
 
+import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
 import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
-import { type DatabaseDriver, Schema } from '../database/schema';
+import { Schema } from '../database/schema';
 import type { DatabaseSession, TransactionSession } from '../database/session';
 import { defineTable } from '../database/table';
 import type { QueryWhere, UpdateValues } from '../database/types';
@@ -47,15 +48,24 @@ const fieldEncryptionRotationRepository = defineRepository({
 	create: (binding) => new BaseRepository(binding),
 });
 
+interface FieldEncryptionRotationMigrationOptions {
+	rls?: boolean;
+}
+
 function createFieldEncryptionRotationMigration(
 	name: string,
-	driver: DatabaseDriver,
-	options: { rls?: boolean } = {},
+	rotationOptions?: FieldEncryptionRotationMigrationOptions,
 ): Migration {
+	const options = migrationFactoryOptions(
+		'createFieldEncryptionRotationMigration',
+		rotationOptions,
+		['rls'],
+	);
+
 	return {
 		name,
 		async up(db) {
-			await Schema.run(db, driver, (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create(checkpointTable.name, (table) => {
 					table.string('run_id', 64).primary();
 					table.bigInteger('tenant_id').nullable();
@@ -78,7 +88,7 @@ function createFieldEncryptionRotationMigration(
 				hasHistory: () => true,
 				message: 'Encryption rotation checkpoints require explicit administrative archival.',
 			});
-			await Schema.run(db, driver, (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.drop(checkpointTable.name);
 			});
 		},
@@ -423,7 +433,11 @@ async function runFieldEncryptionRotationBatch<
 	}
 }
 
-export type { FieldEncryptionRotationBatch, FieldEncryptionRotationOptions };
+export type {
+	FieldEncryptionRotationBatch,
+	FieldEncryptionRotationMigrationOptions,
+	FieldEncryptionRotationOptions,
+};
 export {
 	createFieldEncryptionRotationMigration,
 	fieldEncryptionRotationRepository,

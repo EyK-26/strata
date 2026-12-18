@@ -72,7 +72,7 @@ export {
 } from './connectionContext.ts';
 export type { DatabaseConnection } from './connectionContracts.ts';
 export type { SqlDialect } from './dialect.ts';
-export { currentSqlDialect, dialectFor, runWithSqlDialect } from './dialect.ts';
+export { currentSqlDialect } from './dialect.ts';
 export { foreignKeyFromTable, pivotTableName, pluralize, singularize } from './inflection.ts';
 export type { CastType } from './model.ts';
 export {
@@ -135,12 +135,10 @@ export type {
 	BlueprintAction,
 	BlueprintCallback,
 	ColumnKind,
-	DatabaseDriver,
 	ForeignKeyOptions,
 	Grammar,
 	IndexDefinition,
 	IndexKind,
-	ResolveDatabaseDriverOptions,
 	SchemaBuilder,
 } from './schema/index.ts';
 export {
@@ -149,10 +147,8 @@ export {
 	compileBlueprint,
 	createSchemaBuilder,
 	ForeignIdColumnDefinition,
-	grammarForDriver,
 	inferReferencedTable,
 	PostgresGrammar,
-	resolveDatabaseDriver,
 	Schema,
 	UnsupportedSchemaFeatureError,
 } from './schema/index.ts';

@@ -127,6 +127,9 @@ function generatedRlsBootstrapSql(
 
 export {
 	type LivePostgresRole,
+	type PostgresRuntimeGrants,
+	type PostgresRuntimePrivilege,
+	type PostgresRuntimeTableGrant,
 	assertPostgresRoleCannotBypassRls,
 	dropPostgresTablesAsAdmin,
 	ensurePostgresAppRole,
@@ -148,3 +151,9 @@ export {
 	quoteSqlLiteral,
 } from './postgresAppRole';
 export { enableTenantRlsSql, enableUserOwnedRlsSql, generatedRlsBootstrapSql, RLS_HELPER_SQL };
+export {
+	assertSupportedPostgresVersion,
+	MINIMUM_POSTGRES_MAJOR,
+	POSTGRES_SERVER_VERSION_SQL,
+	type PostgresServerVersionRow,
+} from '../database/postgresVersion';

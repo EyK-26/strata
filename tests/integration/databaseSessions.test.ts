@@ -20,7 +20,7 @@ import type {
 } from '@getstrata/core/database/driverPorts';
 import { PersistenceError } from '@getstrata/core/database/errors';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { TransactionRuntime } from '@getstrata/core/database/transactionSession';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -148,7 +148,6 @@ test('database named bindings copy explicit config and isolate pools between app
 		assert.deepEqual(one.other, [{ value: 9 }]);
 		assert.deepEqual(two, []);
 		assert.equal(one.invalid.ok, false);
-		assert.equal(one.capabilities.driver, 'pgsql');
 		assert.equal(Object.isFrozen(one.dialect), true);
 		assert.equal(Object.isFrozen(one.capabilities), true);
 	} finally {
@@ -163,11 +162,11 @@ test('database config rejects unsupported drivers fields names and inherited def
 		{ default: 'missing', connections: { main: UNOPENED_POSTGRES } },
 		{ default: 'main', connections: { main: { driver: 'other', filename: ':memory:' } } },
 		{ default: 'main', connections: { main: { ...UNOPENED_POSTGRES, filename: ':memory:' } } },
-		{ default: 'main', connections: { main: { driver: 'pgsql', url: '', max: 1 } } },
+		{ default: 'main', connections: { main: { url: '', max: 1 } } },
 		{
 			default: 'main',
 			connections: {
-				main: { driver: 'pgsql', url: 'postgres://secret@example.invalid/db', max: 0 },
+				main: { url: 'postgres://secret@example.invalid/db', max: 0 },
 			},
 		},
 		Object.assign(Object.create({ default: 'main' }), {
@@ -468,9 +467,8 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 	};
 
 	const pool: RawPool = {
-		dialect: dialectFor('pgsql'),
+		dialect: postgresDialect,
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,
@@ -1305,18 +1303,25 @@ test('invalid statements and transaction settings reject before effects without 
 
 test('configuration rejects malformed native options without native effects and accepts explicit finite settings', () => {
 	const invalidConnections: unknown[] = [
-		{ driver: 'pgsql', url: 'https://secret.invalid/db' },
+		{},
+		{ url: 'https://secret.invalid/db' },
 		{ driver: 'mysql', url: 'mysql://secret.invalid/db' },
-		{ driver: 'pgsql', url: 'malformed' },
-		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', max: 1.5 },
-		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', idleTimeout: -1 },
-		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', maxLifetime: Number.POSITIVE_INFINITY },
-		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', connectionTimeout: '10' },
+		// PostgreSQL is the only engine: a connection names no driver, and one that does,
+		// even 'pgsql', is an unknown shape rather than a silently ignored key.
+		{ driver: 'pgsql', url: 'postgres://secret.invalid/db' },
+		{ driver: 'sqlite', filename: ':memory:' },
+		{ url: 'malformed' },
+		{ url: 'postgres://secret.invalid/db', max: 1.5 },
+		{ url: 'postgres://secret.invalid/db', idleTimeout: -1 },
+		{ url: 'postgres://secret.invalid/db', maxLifetime: Number.POSITIVE_INFINITY },
+		{ url: 'postgres://secret.invalid/db', connectionTimeout: '10' },
 	];
 
 	for (const connection of invalidConnections) {
-		assert.throws(() =>
-			createDatabaseBindings({ default: 'main', connections: { main: connection as never } }),
+		assert.throws(
+			() => createDatabaseBindings({ default: 'main', connections: { main: connection as never } }),
+			(error: unknown) =>
+				error instanceof PersistenceError && error.code === 'DATABASE_CONFIG_INVALID',
 		);
 	}
 
@@ -1324,7 +1329,6 @@ test('configuration rejects malformed native options without native effects and 
 		default: 'pg',
 		connections: {
 			pg: {
-				driver: 'pgsql',
 				url: 'postgres://explicit.invalid/db',
 				max: 1,
 				idleTimeout: 0,
@@ -1377,7 +1381,6 @@ test('synthetic checkout options require genuine signals and advertised signal/m
 
 	const enabled = syntheticPool({
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,
@@ -1445,7 +1448,6 @@ test('synthetic acquisition cancellation after checkout but before callback admi
 	const fixture = syntheticPool(
 		{
 			capabilities: Object.freeze({
-				driver: 'pgsql',
 				transactions: true,
 				savepoints: true,
 				rowLocks: false,
@@ -2125,7 +2127,6 @@ for (const nativeEvidence of [
 test('synthetic unsupported savepoints and invalid callbacks reject before native effects while parent can commit', async () => {
 	const fixture = syntheticPool({
 		capabilities: Object.freeze({
-			driver: 'pgsql',
 			transactions: true,
 			savepoints: false,
 			rowLocks: false,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job, type QueueDispatcher, SyncQueue } from '@getstrata/core/queue';
+import { Job, type QueueDispatcher } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { RedisStreamsQueue, streamQueueKey } from '@getstrata/core/queue/redisQueue';
@@ -93,6 +93,7 @@ function registryWith(job: PayloadJob): JobRegistry {
 
 const unusedServices = {
 	recordFailure: () => Promise.reject(new Error('A rejected payload never runs.')),
+	recordRetryFailure: () => Promise.reject(new Error('A rejected payload never runs.')),
 	runAttempt: () => Promise.reject(new Error('A rejected payload never runs.')),
 };
 
@@ -125,11 +126,6 @@ const drivers: Record<string, (job: PayloadJob) => Driver> = {
 
 		return { queue, published: async () => job.seen, close: () => queue.close() };
 	},
-	'sync (bare)': (job) => ({
-		queue: new SyncQueue(),
-		published: async () => job.seen,
-		close: async () => {},
-	}),
 	'identity queue': (job) => {
 		const registry = registryWith(job);
 

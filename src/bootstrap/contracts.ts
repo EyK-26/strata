@@ -9,7 +9,14 @@ export {
 export type {
 	AppContext,
 	AppDependencies,
+	AppNativeRouteValue,
+	AppRouteCallback,
+	AppRouteDeclarations,
+	AppRouteEntry,
 	AppRouteMap,
+	AppRouteMethod,
+	AppRouteMethodMap,
+	AppRouteValue,
 	CachedJson,
 	MutableAppDependencies,
 	ProviderContext,
@@ -24,7 +31,7 @@ export {
 
 import type {
 	AppDependencies,
-	AppRouteMap,
+	AppRouteDeclarations,
 	CachedJson,
 	ServiceProvider,
 } from '@getstrata/core/contracts/di';
@@ -48,6 +55,30 @@ interface ModuleRouteContext {
 
 import type { OpenApiRouteMap } from '@getstrata/core/openapi/registeredRoute';
 
+/**
+ * Abilities a module grants to workspace roles in an RLS application with workspace accounts.
+ * A grant names the least role that receives it: `admin` abilities go to workspace
+ * administrators and owners, `owner` abilities to owners only. Every workspace role already
+ * receives the module's `member` abilities, so there is no `member` entry here.
+ */
+interface ModuleWorkspaceAbilities {
+	readonly owner?: readonly string[];
+	readonly admin?: readonly string[];
+}
+
+/**
+ * Abilities a module grants. `member` abilities go to every signed-in member and to
+ * administrators; `admin` abilities go to platform administrators only, and boot refuses them
+ * in an application with workspace grants, whose requests carry workspace roles' grants instead;
+ * `workspace` abilities go to workspace roles, and boot refuses them in an application without
+ * workspaces. Each ability belongs to one owner: the application or one module.
+ */
+interface ModuleAbilities {
+	readonly admin?: readonly string[];
+	readonly member?: readonly string[];
+	readonly workspace?: ModuleWorkspaceAbilities;
+}
+
 interface AppModule {
 	/** Paths match this module's API route map before apiPrefix is applied. */
 	openApi?: OpenApiRouteMap;
@@ -58,8 +89,12 @@ interface AppModule {
 	cacheDeleteExtraTags?: readonly string[];
 	providers?: ServiceProvider[];
 	policies?: Readonly<Record<string, import('@getstrata/core/auth/policy').Policy>>;
-	routes?(context: ModuleRouteContext): AppRouteMap;
-	webRoutes?(context: ModuleRouteContext): AppRouteMap;
+	/** Models this module owns, registered after the application's own `models`. */
+	models?: NonNullable<import('@getstrata/core/database/bindings').DatabaseDefinition['models']>;
+	/** Abilities this module grants, added to the application's role abilities. */
+	abilities?: ModuleAbilities;
+	routes?(context: ModuleRouteContext): AppRouteDeclarations;
+	webRoutes?(context: ModuleRouteContext): AppRouteDeclarations;
 }
 
 export type {
@@ -72,4 +107,10 @@ export type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 } from './persistenceContracts';
-export type { AppModule, ModuleRouteContext, ModuleServices };
+export type {
+	AppModule,
+	ModuleAbilities,
+	ModuleRouteContext,
+	ModuleServices,
+	ModuleWorkspaceAbilities,
+};

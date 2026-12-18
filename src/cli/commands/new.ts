@@ -121,8 +121,6 @@ async function copyTemplateTree(sourceRoot: string, targetRoot: string): Promise
 function firstPositional(args: string[]): string | undefined {
 	const valueFlags = new Set([
 		'--frontend',
-		'--database',
-		'--auth',
 		'--tenancy',
 		'--cache',
 		'--queue',

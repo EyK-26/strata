@@ -13,11 +13,9 @@ export {
 	ForeignIdColumnDefinition,
 	inferReferencedTable,
 } from './columnDefinition.ts';
-export type { DatabaseDriver, ResolveDatabaseDriverOptions } from './driver.ts';
-export { resolveDatabaseDriver } from './driver.ts';
 export { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
 export { compileBlueprint } from './grammars/compileStatements.ts';
 export type { Grammar } from './grammars/grammar.ts';
-export { grammarForDriver, PostgresGrammar } from './grammars/index.ts';
-export type { BlueprintCallback } from './schema.ts';
+export { PostgresGrammar } from './grammars/index.ts';
+export type { BlueprintCallback, SchemaCallback } from './schema.ts';
 export { createSchemaBuilder, Schema, SchemaBuilder } from './schema.ts';

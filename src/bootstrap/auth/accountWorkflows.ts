@@ -165,7 +165,7 @@ export type PasswordAccountResult<User> =
 export async function authenticatePasswordAccount<
 	User extends Pick<
 		AuthUserRecord,
-		'is_active' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'
+		'is_active' | 'auth_version' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'
 	> & { password?: string | null },
 >(
 	user: User | null,
@@ -429,7 +429,7 @@ export function createPasswordResetDispatcher(
  */
 export async function requestAccountMail<Ports>(
 	request: Request,
-	target: string | { id: number | string; authVersion?: number },
+	target: string | { id: number | string; authVersion: number },
 	options: {
 		admit: (request: Request, email: string) => Promise<Response | undefined>;
 		lookup: (email: string) => Promise<{ id: number } | null>;
@@ -466,12 +466,7 @@ export async function requestAccountMail<Ports>(
 				return undefined;
 			}
 		} else {
-			if (
-				!account?.is_active ||
-				!account.email ||
-				target.authVersion === undefined ||
-				account.auth_version !== target.authVersion
-			) {
+			if (!account?.is_active || !account.email || account.auth_version !== target.authVersion) {
 				throw new ConflictError('Account changed. Sign in again.');
 			}
 

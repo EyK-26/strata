@@ -6,7 +6,6 @@ import {
 	createSessionCookie,
 	createSessionCookieDetails,
 	createSessionReader,
-	isSessionInvalidated,
 	readSession,
 	readSessionUserId,
 	SESSION_COOKIE,
@@ -86,10 +85,17 @@ describe('sessionCookie', () => {
 		}
 	});
 
-	test('creates and reads a signed session cookie', () => {
+	test('creates and reads a signed session cookie bound to the account epoch', () => {
 		const cookiePair =
-			createSessionCookie(42, {}, sessionCookieOptionsFromEnvironment(process.env)).split(';')[0] ??
-			'';
+			createSessionCookie(
+				42,
+				{ authVersion: 3 },
+				sessionCookieOptionsFromEnvironment(process.env),
+			).split(';')[0] ?? '';
+
+		expect(decodeURIComponent(cookiePair)).toMatch(
+			new RegExp(`=v2\\.42\\.\\d+\\.${SESSION_TTL_SECONDS}\\.3\\.[0-9a-f]{64}$`),
+		);
 
 		const request = new Request('http://example.test/login', {
 			headers: {
@@ -102,12 +108,13 @@ describe('sessionCookie', () => {
 
 		expect(session?.userId).toBe(42);
 		expect(session?.issuedAt).toBeGreaterThan(0);
+		expect(session?.authVersion).toBe(3);
 	});
 
-	test('createSessionCookieDetails exposes issuedAt and ttl', () => {
+	test('createSessionCookieDetails exposes issuedAt, ttl and epoch', () => {
 		const details = createSessionCookieDetails(
 			11,
-			{},
+			{ authVersion: 0 },
 			sessionCookieOptionsFromEnvironment(process.env),
 		);
 
@@ -119,106 +126,104 @@ describe('sessionCookie', () => {
 		);
 
 		expect(details.userId).toBe(11);
+		expect(details.authVersion).toBe(0);
 		expect(details.ttlSeconds).toBe(sessionTtlSeconds(process.env));
-		expect(session?.issuedAt).toBe(details.issuedAt);
+		expect(session).toEqual({ userId: 11, issuedAt: details.issuedAt, authVersion: 0 });
 
 		const remembered = createSessionCookieDetails(
 			11,
-			{ remember: true },
+			{ remember: true, authVersion: 0 },
 			sessionCookieOptionsFromEnvironment(process.env),
 		);
 
 		expect(remembered.ttlSeconds).toBe(sessionRememberTtlSeconds(process.env));
 	});
 
-	test('rejects tampered session cookies', () => {
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/login'),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
+	test('the writer refuses a session without a valid epoch', () => {
+		const options = sessionCookieOptionsFromEnvironment(process.env);
 
-		const request = new Request('http://example.test/login', {
-			headers: {
-				cookie: 'strata_session=999.123.deadbeef',
-			},
-		});
+		for (const authVersion of [undefined, null, '1', -1, 1.5, Number.NaN, 2 ** 53]) {
+			expect(() =>
+				createSessionCookie(1, { authVersion } as unknown as { authVersion: number }, options),
+			).toThrow('authVersion must be a non-negative safe integer.');
+		}
 
-		expect(readSessionUserId(request, sessionCookieOptionsFromEnvironment(process.env))).toBeNull();
+		expect(() =>
+			createSessionCookieDetails(1, undefined as unknown as { authVersion: number }, options),
+		).toThrow('authVersion must be a non-negative safe integer.');
 	});
 
-	test('rejects malformed, expired, and invalid signature cookies', () => {
-		expect(
-			readSessionUserId(
+	test('rejects every cookie that is not a current, signed session', () => {
+		const options = sessionCookieOptionsFromEnvironment(process.env);
+
+		const signed = (payload: string) =>
+			`${payload}.${createHmac('sha256', purposeKey(options.secret, 'session'))
+				.update(payload)
+				.digest('hex')}`;
+
+		const read = (cookie: string | null) =>
+			readSession(
 				new Request('http://example.test/', {
-					headers: { cookie: 'strata_session=1.2' },
+					headers: cookie === null ? {} : { cookie },
 				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
+				options,
+			);
 
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: { cookie: 'strata_session=0.123.sig' },
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
+		const cookie = (value: string) => `strata_session=${encodeURIComponent(value)}`;
 
-		const expiredIssuedAt = Date.now() - SESSION_TTL_SECONDS * 1000 - 1_000;
+		const now = Date.now();
 
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`42.${expiredIssuedAt}.deadbeef`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
+		const ttl = SESSION_TTL_SECONDS;
 
-		const validCookie =
-			createSessionCookie(42, {}, sessionCookieOptionsFromEnvironment(process.env))
-				.split(';')[0]
-				?.split('=')[1] ?? '';
+		const valid = signed(`v2.42.${now}.${ttl}.3`);
 
-		const decoded = decodeURIComponent(validCookie);
+		expect(read(cookie(valid))).toEqual({ userId: 42, issuedAt: now, authVersion: 3 });
 
-		const [userIdRaw, issuedAtRaw] = decoded.split('.');
+		const [, , , , , signature = ''] = valid.split('.');
 
-		const tampered = `${userIdRaw}.${issuedAtRaw}.short`;
+		const expiredAt = now - ttl * 1000 - 1_000;
 
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: { cookie: `strata_session=${encodeURIComponent(tampered)}` },
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`${userIdRaw}.${issuedAtRaw}.`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
+		for (const [name, value] of [
+			['no cookie', null],
+			['another cookie name', `strata_other=${encodeURIComponent(valid)}`],
+			['an empty value', cookie('')],
+			// The unversioned formats, even correctly signed for this purpose, are not sessions.
+			['the unversioned userId.issuedAt format', cookie(signed(`42.${now}`))],
+			['the unversioned remember-me format', cookie(signed(`42.${now}.${ttl}`))],
+			['another format tag', cookie(signed(`v1.42.${now}.${ttl}.3`))],
+			['a cookie without a signature', cookie(`v2.42.${now}.${ttl}.3`)],
+			['an empty signature', cookie(`v2.42.${now}.${ttl}.3.`)],
+			['an extra field', cookie(`${valid}.extra`)],
+			['a non-numeric user', cookie(signed(`v2.abc.${now}.${ttl}.3`))],
+			['a non-canonical user', cookie(signed(`v2.042.${now}.${ttl}.3`))],
+			['the user zero', cookie(signed(`v2.0.${now}.${ttl}.3`))],
+			['an unsafe user', cookie(signed(`v2.9007199254740993.${now}.${ttl}.3`))],
+			['a non-canonical issue time', cookie(signed(`v2.42.0${now}.${ttl}.3`))],
+			['a non-numeric ttl', cookie(signed(`v2.42.${now}.abc.3`))],
+			['a zero ttl', cookie(signed(`v2.42.${now}.0.3`))],
+			['a non-canonical epoch', cookie(signed(`v2.42.${now}.${ttl}.03`))],
+			['a negative epoch', cookie(signed(`v2.42.${now}.${ttl}.-3`))],
+			['an expired session', cookie(signed(`v2.42.${expiredAt}.${ttl}.3`))],
+			['a short signature', cookie(`v2.42.${now}.${ttl}.3.ab`)],
+			[
+				'a tampered signature',
+				cookie(
+					`v2.42.${now}.${ttl}.3.${signature.slice(0, -1)}${signature.endsWith('a') ? 'b' : 'a'}`,
+				),
+			],
+			['a signature for another payload', cookie(`v2.42.${now}.${ttl}.4.${signature}`)],
+		] as const) {
+			expect({ name, session: read(value) }).toEqual({ name, session: null });
+		}
 	});
 
 	test('adds secure cookie flags in production', () => {
 		process.env.APP_ENV = 'production';
 		process.env.SESSION_SECRET = 'explicit-production-test-session-secret';
 
-		expect(createSessionCookie(1, {}, sessionCookieOptionsFromEnvironment(process.env))).toContain(
-			'; Secure',
-		);
+		expect(
+			createSessionCookie(1, { authVersion: 0 }, sessionCookieOptionsFromEnvironment(process.env)),
+		).toContain('; Secure');
 		expect(clearSessionCookie(sessionCookieOptionsFromEnvironment(process.env))).toContain(
 			'; Secure',
 		);
@@ -228,7 +233,11 @@ describe('sessionCookie', () => {
 		delete process.env.SESSION_SECRET;
 		process.env.OAUTH_STATE_SECRET = 'oauth-secret';
 
-		const cookie = createSessionCookie(7, {}, sessionCookieOptionsFromEnvironment(process.env));
+		const cookie = createSessionCookie(
+			7,
+			{ authVersion: 0 },
+			sessionCookieOptionsFromEnvironment(process.env),
+		);
 
 		expect(
 			readSessionUserId(
@@ -242,7 +251,7 @@ describe('sessionCookie', () => {
 
 		const fallbackCookie = createSessionCookie(
 			8,
-			{},
+			{ authVersion: 0 },
 			sessionCookieOptionsFromEnvironment(process.env),
 		);
 
@@ -256,8 +265,11 @@ describe('sessionCookie', () => {
 
 	test('reads cookie values that contain equals signs and rejects equal-length bad signatures', () => {
 		const cookiePair =
-			createSessionCookie(42, {}, sessionCookieOptionsFromEnvironment(process.env)).split(';')[0] ??
-			'';
+			createSessionCookie(
+				42,
+				{ authVersion: 0 },
+				sessionCookieOptionsFromEnvironment(process.env),
+			).split(';')[0] ?? '';
 
 		const encoded = cookiePair.split('=')[1] ?? '';
 
@@ -269,15 +281,17 @@ describe('sessionCookie', () => {
 
 		const decoded = decodeURIComponent(encoded);
 
-		const [userIdRaw, issuedAtRaw, signature] = decoded.split('.');
+		const payload = decoded.slice(0, decoded.lastIndexOf('.'));
 
-		const badSignature = `${signature?.slice(0, -1)}${signature?.slice(-1) === 'a' ? 'b' : 'a'}`;
+		const signature = decoded.slice(decoded.lastIndexOf('.') + 1);
+
+		const badSignature = `${signature.slice(0, -1)}${signature.slice(-1) === 'a' ? 'b' : 'a'}`;
 
 		expect(
 			readSessionUserId(
 				new Request('http://example.test/', {
 					headers: {
-						cookie: `${sessionCookieName(process.env)}=${encodeURIComponent(`${userIdRaw}.${issuedAtRaw}.${badSignature}`)}`,
+						cookie: `${sessionCookieName(process.env)}=${encodeURIComponent(`${payload}.${badSignature}`)}`,
 					},
 				}),
 				sessionCookieOptionsFromEnvironment(process.env),
@@ -290,9 +304,9 @@ describe('sessionCookie', () => {
 
 		expect(SESSION_COOKIE).toBe(appCookieName('session'));
 		expect(sessionCookieName(process.env)).toBe(appCookieName('session'));
-		expect(createSessionCookie(1, {}, sessionCookieOptionsFromEnvironment(process.env))).toContain(
-			`${appCookieName('session')}=`,
-		);
+		expect(
+			createSessionCookie(1, { authVersion: 0 }, sessionCookieOptionsFromEnvironment(process.env)),
+		).toContain(`${appCookieName('session')}=`);
 		expect(clearSessionCookie(sessionCookieOptionsFromEnvironment(process.env))).toContain(
 			`${appCookieName('session')}=`,
 		);
@@ -307,7 +321,11 @@ describe('sessionCookie', () => {
 		try {
 			expect(sessionCookieName(process.env)).toBe('forum_session');
 			expect(
-				createSessionCookie(11, {}, sessionCookieOptionsFromEnvironment(process.env)),
+				createSessionCookie(
+					11,
+					{ authVersion: 0 },
+					sessionCookieOptionsFromEnvironment(process.env),
+				),
 			).toContain('forum_session=');
 		} finally {
 			if (previousPrefix === undefined) {
@@ -323,7 +341,11 @@ describe('sessionCookie', () => {
 
 		expect(sessionCookieName(process.env)).toBe('hiring_session');
 
-		const cookie = createSessionCookie(11, {}, sessionCookieOptionsFromEnvironment(process.env));
+		const cookie = createSessionCookie(
+			11,
+			{ authVersion: 0 },
+			sessionCookieOptionsFromEnvironment(process.env),
+		);
 
 		expect(cookie).toContain('hiring_session=');
 		expect(cookie).not.toContain(`${appCookieName('session')}=`);
@@ -353,7 +375,7 @@ describe('sessionCookie', () => {
 	test('creates a longer remember-me cookie that stays valid past the session TTL', () => {
 		const cookie = createSessionCookie(
 			42,
-			{ remember: true },
+			{ remember: true, authVersion: 0 },
 			sessionCookieOptionsFromEnvironment(process.env),
 		);
 
@@ -371,100 +393,8 @@ describe('sessionCookie', () => {
 
 		const parts = decoded.split('.');
 
-		expect(parts).toHaveLength(4);
-		expect(parts[2]).toBe(String(SESSION_REMEMBER_TTL_SECONDS));
-	});
-
-	test('rejects malformed, expired, and invalid remember-me cookies', () => {
-		const now = Date.now();
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: { cookie: `strata_session=${encodeURIComponent(`42.${now}.0.deadbeef`)}` },
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: { cookie: `strata_session=${encodeURIComponent(`42.${now}.abc.deadbeef`)}` },
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		const expiredIssuedAt = now - SESSION_REMEMBER_TTL_SECONDS * 1000 - 1_000;
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`${42}.${expiredIssuedAt}.${SESSION_REMEMBER_TTL_SECONDS}.deadbeef`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`42.${now}.${SESSION_REMEMBER_TTL_SECONDS}.`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		const validCookie =
-			createSessionCookie(42, { remember: true }, sessionCookieOptionsFromEnvironment(process.env))
-				.split(';')[0]
-				?.split('=')[1] ?? '';
-
-		const decoded = decodeURIComponent(validCookie);
-
-		const [userIdRaw, issuedAtRaw, ttlRaw, signature] = decoded.split('.');
-
-		const shortSignature = 'ab';
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`${userIdRaw}.${issuedAtRaw}.${ttlRaw}.${shortSignature}`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		const badSignature = `${signature?.slice(0, -1)}${signature?.slice(-1) === 'a' ? 'b' : 'a'}`;
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`${userIdRaw}.${issuedAtRaw}.${ttlRaw}.${badSignature}`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
-
-		expect(
-			readSessionUserId(
-				new Request('http://example.test/', {
-					headers: {
-						cookie: `strata_session=${encodeURIComponent(`0.${now}.${SESSION_REMEMBER_TTL_SECONDS}.deadbeef`)}`,
-					},
-				}),
-				sessionCookieOptionsFromEnvironment(process.env),
-			),
-		).toBeNull();
+		expect(parts).toHaveLength(6);
+		expect(parts[3]).toBe(String(SESSION_REMEMBER_TTL_SECONDS));
 	});
 
 	test('overrides session and remember TTLs from the environment', () => {
@@ -473,11 +403,15 @@ describe('sessionCookie', () => {
 
 		expect(sessionTtlSeconds(process.env)).toBe(120);
 		expect(sessionRememberTtlSeconds(process.env)).toBe(3600);
-		expect(createSessionCookie(3, {}, sessionCookieOptionsFromEnvironment(process.env))).toContain(
-			'Max-Age=120',
-		);
 		expect(
-			createSessionCookie(3, { remember: true }, sessionCookieOptionsFromEnvironment(process.env)),
+			createSessionCookie(3, { authVersion: 0 }, sessionCookieOptionsFromEnvironment(process.env)),
+		).toContain('Max-Age=120');
+		expect(
+			createSessionCookie(
+				3,
+				{ remember: true, authVersion: 0 },
+				sessionCookieOptionsFromEnvironment(process.env),
+			),
 		).toContain('Max-Age=3600');
 
 		process.env.SESSION_TTL_SECONDS = '0';
@@ -485,37 +419,27 @@ describe('sessionCookie', () => {
 		expect(() => sessionTtlSeconds(process.env)).toThrow('SESSION_TTL_SECONDS');
 		expect(() => sessionRememberTtlSeconds(process.env)).toThrow('SESSION_REMEMBER_TTL_SECONDS');
 	});
-
-	test('isSessionInvalidated compares issuedAt against session_valid_after', () => {
-		expect(isSessionInvalidated(100, null)).toBe(false);
-		expect(isSessionInvalidated(100, undefined)).toBe(false);
-		expect(isSessionInvalidated(100, 'not-a-date')).toBe(false);
-		expect(isSessionInvalidated(200, new Date(100))).toBe(false);
-		expect(isSessionInvalidated(100, new Date(200))).toBe(true);
-		expect(isSessionInvalidated(100, new Date(100).toISOString())).toBe(false);
-		expect(isSessionInvalidated(99, new Date(100).toISOString())).toBe(true);
-	});
 });
 
-test('session reader rejects invalid captured TTL and preserves valid configuration before decoding', () => {
+test('session reader rejects invalid configuration and preserves the captured one before decoding', () => {
 	const secret = 'explicit-reader-fixture-secret';
 
-	for (const ttlSeconds of [0, -1, 0.5, Number.NaN]) {
-		expect(() =>
-			createSessionReader({ cookieName: 'captured_session', secret, ttlSeconds }),
-		).toThrow('Invalid session reader configuration');
+	for (const invalid of [
+		{ cookieName: '', secret },
+		{ cookieName: 'captured_session', secret: '' },
+	]) {
+		expect(() => createSessionReader(invalid)).toThrow('Invalid session reader configuration');
 	}
 
-	const configuration = { cookieName: 'captured_session', secret, ttlSeconds: 60 };
+	const configuration = { cookieName: 'captured_session', secret };
 
 	const reader = createSessionReader(configuration);
 
-	configuration.ttlSeconds = 0;
 	configuration.cookieName = 'changed_session';
 	configuration.secret = 'changed-secret';
 	const issuedAt = Date.now() - 1000;
 
-	const payload = `42.${issuedAt}`;
+	const payload = `v2.42.${issuedAt}.60.5`;
 
 	const signature = createHmac('sha256', purposeKey(secret, 'session'))
 		.update(payload)
@@ -527,7 +451,7 @@ test('session reader rejects invalid captured TTL and preserves valid configurat
 		reader(
 			new Request('http://example.test', { headers: { cookie: `captured_session=${encoded}` } }),
 		),
-	).toEqual({ userId: 42, issuedAt });
+	).toEqual({ userId: 42, issuedAt, authVersion: 5 });
 	expect(
 		reader(
 			new Request('http://example.test', { headers: { cookie: `changed_session=${encoded}` } }),

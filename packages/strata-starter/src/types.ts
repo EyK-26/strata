@@ -1,13 +1,6 @@
 const FRONTENDS = ['react', 'api'] as const;
 
-const AUTH_STACKS = [
-	'headers',
-	'cookie',
-	'token',
-	'jwt',
-	'cookie-token',
-	'cookie-token-jwt',
-] as const;
+const AUTH_STACKS = ['cookie', 'token', 'cookie-token'] as const;
 
 const TENANCY_DRIVERS = ['none', 'rls'] as const;
 
@@ -89,26 +82,14 @@ interface GenerateOptions {
 	/** Optional reference commercial domain, shared by browser and API examples. */
 	reference?: 'work-tracker';
 	workspaceDependencies?: boolean;
-	/** Compatibility README label for generated example profiles; not a repository path. */
-	inRepoExample?: boolean;
-	/** Compatibility README label for an internal acceptance fixture. Product scaffolds stay unset. */
-	dogfood?: boolean;
 }
 
 function authUsesCookie(auth: AuthStack): boolean {
-	return auth === 'cookie' || auth.startsWith('cookie-');
+	return auth === 'cookie' || auth === 'cookie-token';
 }
 
 function authUsesToken(auth: AuthStack): boolean {
-	return auth === 'token' || auth.includes('token');
-}
-
-function authUsesJwt(auth: AuthStack): boolean {
-	return auth === 'jwt' || auth.endsWith('jwt');
-}
-
-function authNeedsUsers(auth: AuthStack): boolean {
-	return auth !== 'headers';
+	return auth === 'token' || auth === 'cookie-token';
 }
 
 function usesTenantTable(tenancy: TenancyLayer): boolean {
@@ -124,19 +105,11 @@ function extraApplies(
 	auth: AuthStack,
 	frontend: FrontendMode = 'react',
 ): boolean {
-	if (extra === 'metrics' || extra === 'billing' || extra === 'webhooks') {
-		return true;
-	}
-
 	if (extra === 'oauthGithub' || extra === 'oidc' || extra === 'saml') {
 		return htmlAuthKit(auth, frontend);
 	}
 
-	if (extra === 'mfa') {
-		return authUsesCookie(auth) || authUsesToken(auth);
-	}
-
-	return authNeedsUsers(auth);
+	return true;
 }
 
 function needsRedis(layers: Pick<StarterLayers, 'cache' | 'queue'>): boolean {
@@ -233,9 +206,7 @@ export type {
 };
 export {
 	AUTH_STACKS,
-	authNeedsUsers,
 	authUsesCookie,
-	authUsesJwt,
 	authUsesToken,
 	CACHE_DRIVERS,
 	DOCKER_SERVICE_LABELS,

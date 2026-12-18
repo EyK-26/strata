@@ -40,7 +40,7 @@ describe('membershipContext', () => {
 			},
 		};
 
-		await runWithAuthUser({ id: 2, role: 'member' }, async () => {
+		await runWithAuthUser({ isActive: true, authVersion: 0, id: 2, role: 'member' }, async () => {
 			await runWithMembershipContext(lookup, currentAuthUser(), () => {
 				expect(currentOrganizationIds()).toEqual([5, 6]);
 				expect(currentOrgRole(5)).toBe('admin');
@@ -52,12 +52,16 @@ describe('membershipContext', () => {
 			});
 		});
 
-		await runWithMembershipContext(lookup, { id: 2, role: 'admin' }, () => {
-			expect(currentOrganizationIds()).toEqual([5, 6]);
-			expect(currentOrgRole(6)).toBe('member');
-			expect(hasMinimumOrgRole(6, 'admin')).toBe(false);
-			expect(hasOrgMembership(9)).toBe(false);
-		});
+		await runWithMembershipContext(
+			lookup,
+			{ isActive: true, authVersion: 0, id: 2, role: 'admin' },
+			() => {
+				expect(currentOrganizationIds()).toEqual([5, 6]);
+				expect(currentOrgRole(6)).toBe('member');
+				expect(hasMinimumOrgRole(6, 'admin')).toBe(false);
+				expect(hasOrgMembership(9)).toBe(false);
+			},
+		);
 		await runWithMembershipContext(lookup, null, () => {
 			expect(currentOrganizationIds()).toEqual([]);
 		});

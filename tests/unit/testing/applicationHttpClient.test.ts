@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
+import type { AppRouteDeclarations } from '@getstrata/bootstrap/contracts';
 import { createTestApp, createTestClient } from '@getstrata/bootstrap/testing';
 import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
@@ -30,7 +31,7 @@ const session = {
 	production: true,
 };
 
-async function boot(routes: Record<string, unknown>, closed: () => void = () => {}) {
+async function boot(routes: AppRouteDeclarations, closed: () => void = () => {}) {
 	const application = createApplication({
 		providers: [
 			{
@@ -54,11 +55,14 @@ async function boot(routes: Record<string, unknown>, closed: () => void = () => 
 function authRoutes(bearer = 'synthetic-bearer') {
 	const auth = new AuthManager(
 		new CompositeGuard([
-			new ApiTokenGuard({ token: bearer, user: { id: 99, role: 'member' } }),
+			new ApiTokenGuard({
+				token: bearer,
+				user: { isActive: true, authVersion: 0, id: 99, role: 'member' },
+			}),
 			new SessionGuard(
 				{
 					async findByIdOrThrow(id) {
-						return { id, role: 'member', auth_version: 1 };
+						return { id, role: 'member', auth_version: 1, is_active: true };
 					},
 				},
 				{

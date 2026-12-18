@@ -75,20 +75,18 @@ if (process.argv[2] === 'execution') {
 		await app.stop();
 	}
 } else if (process.argv[2] === 'dialect') {
-	await core.runWithSqlDialect('pgsql', async () => {
-		const table = core.defineTable({
-			name: 'identity_rows',
-			primaryKey: 'id',
-			columns: ['id', 'label'],
-		});
-		const query = core.buildSelectQuery(core.currentSqlDialect(), table, { where: { id: 7 } });
-		assert.ok(query.text.includes('$1'), `Missing PostgreSQL placeholder: ${query.text}`);
-		assert.equal(query.text.includes('?'), false);
-		assert.deepEqual(query.params, [7]);
-		console.log(
-			JSON.stringify({ evidence: 'mixed-workspace-source-built', dialect: 'pgsql', query }),
-		);
+	const table = core.defineTable({
+		name: 'identity_rows',
+		primaryKey: 'id',
+		columns: ['id', 'label'],
 	});
+	const query = core.buildSelectQuery(core.currentSqlDialect(), table, { where: { id: 7 } });
+	assert.ok(query.text.includes('$1'), `Missing PostgreSQL placeholder: ${query.text}`);
+	assert.equal(query.text.includes('?'), false);
+	assert.deepEqual(query.params, [7]);
+	console.log(
+		JSON.stringify({ evidence: 'mixed-workspace-source-built', dialect: 'pgsql', query }),
+	);
 } else {
 	const container = new ServiceContainer();
 	const config = new ConfigStore();

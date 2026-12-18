@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0007_extend_api_tokens',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('api_token', (table) => {
 				table.timestamp('expires_at').nullable();
 				table.jsonb('abilities').defaultRaw('\'["*"]\'::jsonb');
@@ -13,7 +13,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.table('api_token', (table) => {
 				table.dropColumn('expires_at');
 				table.dropColumn('abilities');

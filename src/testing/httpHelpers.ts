@@ -4,8 +4,11 @@ interface ActingAsOptions {
 	token?: string;
 }
 
+/** The identity the development headers carry; the guest guard projects the account state. */
+type ActingAsUser = Pick<AuthUser, 'id' | 'role'>;
+
 interface TestHttpState {
-	user: AuthUser | null;
+	user: ActingAsUser | null;
 	token: string | null;
 }
 
@@ -14,7 +17,7 @@ const state: TestHttpState = {
 	token: null,
 };
 
-function actingAs(user: AuthUser | null, options: ActingAsOptions = {}): void {
+function actingAs(user: ActingAsUser | null, options: ActingAsOptions = {}): void {
 	state.user = user;
 	state.token = options.token ?? null;
 }

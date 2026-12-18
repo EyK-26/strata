@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
+import { throwFailures } from '../tests/helpers/childSupervisor.ts';
 import {
 	verifyGeneratedAuthHttp,
 	verifyGeneratedScimHttp,
@@ -55,16 +56,6 @@ let serverObservation: Promise<PromiseSettledResult<unknown>[]> | undefined;
 
 let diagnostic = '';
 
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
 try {
 	const operationsUrl = fixture.operationsUrl;
 
@@ -106,7 +97,6 @@ try {
 		MAIL_DRIVER: 'log',
 		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		SESSION_SECRET: 'generated-runtime-fixture-session-secret-32-characters',
-		JWT_SECRET: 'generated-runtime-fixture-jwt-secret-32-characters',
 		TOKEN_HASH_PEPPER: 'generated-runtime-fixture-pepper',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
@@ -851,7 +841,7 @@ assert.equal(registry.getHttpRequestSummary().totalRequests,1);
 		}
 
 		console.log(
-			'Generated HTTP cookie/token/JWT admission, CSRF, provider gates and credential-specific logout passed.',
+			'Generated HTTP cookie/token admission, CSRF, provider gates and credential-specific logout passed.',
 		);
 
 		if (productionRls) {

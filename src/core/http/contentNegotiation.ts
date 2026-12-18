@@ -13,10 +13,6 @@ function requestPrefersJson(request?: Request): boolean {
 		return true;
 	}
 
-	if (request.headers.get('HX-Request') === 'true') {
-		return false;
-	}
-
 	if (pathname.startsWith('/api/')) {
 		return true;
 	}

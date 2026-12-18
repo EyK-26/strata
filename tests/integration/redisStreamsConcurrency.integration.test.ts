@@ -83,7 +83,13 @@ async function fixture(
 					streamQueueKey(keys[0]),
 					'*',
 					'payload',
-					JSON.stringify({ name: 'bounded', payload, attempts: 0, ...extra }),
+					JSON.stringify({
+						jobId: crypto.randomUUID(),
+						name: 'bounded',
+						payload,
+						attempts: 0,
+						...extra,
+					}),
 				]),
 		});
 	} finally {
@@ -366,7 +372,12 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 						}
 					})(),
 			);
-			const ids = [String(await add({})), String(await add({}))];
+			const jobIds: string[] = [crypto.randomUUID(), crypto.randomUUID()];
+
+			const ids = [
+				String(await add({}, { jobId: jobIds[0] })),
+				String(await add({}, { jobId: jobIds[1] })),
+			];
 
 			const run = worker.run();
 
@@ -413,7 +424,7 @@ return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[3], 0, ARGV[2], 'JUSTID')
 						() =>
 							new (class extends Job {
 								async handle(_payload: object, context?: JobContext) {
-									const id = context?.jobId.slice(stream.length + 1);
+									const id = context && ids[jobIds.indexOf(context.jobId)];
 
 									if (!id) {
 										throw new Error('Expected a claimed Streams entry');

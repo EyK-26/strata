@@ -234,7 +234,7 @@ test('all existing token requirements remain active with a configured target', a
 test('host admission still applies to verified credentials and exempt routes', async () => {
 	for (const source of ['bearer', 'basic'] as const) {
 		await expect(
-			runWithAuthContext({ id: 1 }, source, () =>
+			runWithAuthContext({ isActive: true, authVersion: 0, id: 1 }, source, () =>
 				createCsrfMiddleware({
 					...csrfMiddlewareOptionsFromEnvironment(process.env),
 					targetOrigin,

@@ -11,10 +11,7 @@ import type { SqlDialect } from './sqlDialects';
 
 type SqlStatement = Readonly<{ text: string; params: readonly unknown[] }>;
 
-type DatabaseDriver = 'pgsql';
-
 type DatabaseCapabilities = Readonly<{
-	driver: DatabaseDriver;
 	transactions: true;
 	savepoints: boolean;
 	rowLocks: boolean;
@@ -24,8 +21,8 @@ type DatabaseCapabilities = Readonly<{
 	isolatedDiscard: boolean;
 }>;
 
+/** PostgreSQL is the only engine, so a connection is its `postgres://` URL and pool settings. */
 type PostgresDatabaseOptions = Readonly<{
-	driver: 'pgsql';
 	url: string;
 	max?: number;
 	idleTimeout?: number;
@@ -147,7 +144,6 @@ export type {
 	DatabaseCapabilities,
 	DatabaseConnectionOptions,
 	DatabaseDefinition,
-	DatabaseDriver,
 	DataDisposition,
 	Decision,
 	DecisionStage,

@@ -9,13 +9,7 @@ class SamlProvider implements OAuthProvider {
 	readonly name = 'saml';
 	private readonly provider;
 
-	constructor(options: SamlServiceProviderOptions | string) {
-		if (typeof options === 'string') {
-			throw new Error(
-				'SamlProvider now requires IdP metadata (idpSsoUrl, idpCert, spEntityId, acsUrl, idpIssuer). The string constructor login stub has been removed.',
-			);
-		}
-
+	constructor(options: SamlServiceProviderOptions) {
 		this.provider = createSamlServiceProvider(options);
 	}
 

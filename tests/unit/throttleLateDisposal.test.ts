@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
 	createRedisThrottleConsumer,
-	createThrottleMiddleware,
-} from '@getstrata/core/http/throttleMiddleware';
+	createRedisThrottleStore,
+} from '@getstrata/core/http/redisThrottleStore';
+import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
+import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
+
+import { defined } from '../helpers/defined';
 
 /** Runs `action` after `depth` chained microtask hops, so disposal can land between any two awaits. */
 function afterMicrotasks(depth: number, action: () => void): void {
@@ -129,4 +132,41 @@ describe('throttle disposal racing a successful store reply', () => {
 			expect(statuses.slice(firstAdmitted).every((status) => status === 200)).toBe(true);
 		});
 	}
+
+	test('a store reservation is never handed back once disposal lands before it', async () => {
+		const outcomes: string[] = [];
+
+		for (let depth = 0; depth <= MAX_DEPTH; depth++) {
+			const store = createRedisThrottleStore({
+				redisUrl: 'unused',
+				commandTimeoutMs: 60_000,
+				redisClient: {
+					// The reservation script answers with the window it was handed.
+					send: async (_command, args) => {
+						afterMicrotasks(depth, () => {
+							store.dispose();
+						});
+
+						return args.at(-1);
+					},
+				},
+			});
+
+			const outcome = await defined(store.reserve)('key', {
+				scope: 'api',
+				maxAttempts: 5,
+				decaySeconds: 60,
+			});
+
+			outcomes.push(typeof outcome === 'function' ? 'reserved' : outcome);
+		}
+
+		const firstReserved = outcomes.indexOf('reserved');
+
+		expect(firstReserved).toBeGreaterThan(0);
+		expect(outcomes.slice(0, firstReserved)).toEqual(Array(firstReserved).fill('unavailable'));
+		expect(outcomes.slice(firstReserved)).toEqual(
+			Array(outcomes.length - firstReserved).fill('reserved'),
+		);
+	});
 });

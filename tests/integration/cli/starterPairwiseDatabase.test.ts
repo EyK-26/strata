@@ -31,7 +31,7 @@ test('qualification accepts only loopback fixture URLs with the selected protoco
 postgresAdminTest(
 	'RLS pairwise fixtures own a distinct operations login and migration default grants',
 	async () => {
-		const fixture = await createStarterPairwiseDatabase('postgres', 'rls');
+		const fixture = await createStarterPairwiseDatabase('rls');
 
 		expect(fixture.operationsUrl).toBeDefined();
 

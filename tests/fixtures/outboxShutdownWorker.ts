@@ -144,7 +144,7 @@ await runOutboxWorkerCommand({
 		const invoke = createPersistenceInvocation(app, 'main');
 		const outbox = await app.run((scope) => scope.resolve(bindings.token));
 		await invoke({ kind: 'command', tenant: { id: tenant.id } }, async ({ database, policy }) => {
-			await createOutboxMigration('outbox', 'pgsql').up({
+			await createOutboxMigration('outbox').up({
 				unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 					Array.from(await database.execute<T>({ text, params })),
 			});

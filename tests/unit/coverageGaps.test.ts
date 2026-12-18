@@ -18,7 +18,7 @@ import {
 } from '@getstrata/core/crypto/fieldEncryption';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
 import { buildWhereClause } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { EventBus } from '@getstrata/core/events';
 import { Job } from '@getstrata/core/queue';
 import { FailedJobService } from '@getstrata/core/queue/failedJobService';
@@ -31,7 +31,6 @@ import {
 import { guestCanViewResource, isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { assertSafeOutboundUrl, isBlockedHostname } from '@getstrata/core/security/safeUrl';
 import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
-import { logSecurityEvent } from '@getstrata/core/security/securityEvents';
 import { verifyStripeWebhookSignature } from '@getstrata/core/security/stripeWebhook';
 import {
 	emailRule,
@@ -95,12 +94,13 @@ describe('coverage gap helpers', () => {
 		gate.register('base', new DefaultPolicy());
 		const basePolicy = new DefaultPolicy();
 
-		expect(await gate.allows('base', 'view', undefined)).toBe(false);
+		expect(await gate.allows('base', 'viewAny', undefined)).toBe(false);
+		expect(await gate.allows('base', 'view', undefined, {})).toBe(false);
 		expect(await gate.allows('base', 'create', undefined)).toBe(false);
-		expect(await gate.allows('base', 'update', undefined)).toBe(false);
-		expect(await gate.allows('base', 'delete', undefined)).toBe(false);
+		expect(await gate.allows('base', 'update', undefined, {})).toBe(false);
+		expect(await gate.allows('base', 'delete', undefined, {})).toBe(false);
 		expect(basePolicy.create()).toBe(false);
-		expect(basePolicy.delete()).toBe(false);
+		expect(basePolicy.delete(null, {})).toBe(false);
 		expect(WidgetFactory().make({ name: 'custom' }).name).toBe('custom');
 		const missingPersistence = Factory.from(
 			defineFactory({
@@ -112,7 +112,11 @@ describe('coverage gap helpers', () => {
 	});
 
 	test('covers session cookie and oauth state edge branches', () => {
-		const cookie = createSessionCookie(5, {}, sessionCookieOptionsFromEnvironment(process.env));
+		const cookie = createSessionCookie(
+			5,
+			{ authVersion: 0 },
+			sessionCookieOptionsFromEnvironment(process.env),
+		);
 
 		const request = new Request('http://example.test/', {
 			headers: { cookie: cookie.split(';')[0] ?? '' },
@@ -211,13 +215,13 @@ describe('coverage gap helpers', () => {
 		expect(positiveIntegerRule()('count', '', {})).toBeUndefined();
 		expect(pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
 
-		const { clause: nullClause } = buildWhereClause(dialectFor('pgsql'), 'task', {
+		const { clause: nullClause } = buildWhereClause(postgresDialect, 'task', {
 			status: { eq: null },
 		});
 
 		expect(nullClause).toContain('IS NULL');
 
-		const { clause: valueClause } = buildWhereClause(dialectFor('pgsql'), 'task', {
+		const { clause: valueClause } = buildWhereClause(postgresDialect, 'task', {
 			status: { eq: 'active' },
 		});
 
@@ -300,11 +304,17 @@ describe('coverage gap helpers', () => {
 		} as never);
 
 		await expect(
-			failedService.recordFailure({ jobName: 'demo', payload: {}, exception: 'x' }),
+			failedService.recordFailure({
+				jobName: 'demo',
+				jobId: 'demo-1',
+				payload: {},
+				exception: 'x',
+			}),
 		).resolves.toMatchObject({ job_name: 'demo' });
 
-		expect(new DefaultPolicy().view()).toBe(false);
-		expect(new DefaultPolicy().update()).toBe(false);
+		expect(new DefaultPolicy().viewAny()).toBe(false);
+		expect(new DefaultPolicy().view(null, {})).toBe(false);
+		expect(new DefaultPolicy().update(null, {})).toBe(false);
 
 		expect(enumRule(['a'])('field', 1, {})).toContain('must be one of');
 		expect(enumRule(['a'])('field', 'a', {})).toBeUndefined();
@@ -322,7 +332,6 @@ describe('coverage gap helpers', () => {
 		});
 		expect(isPublicReadsEnabled()).toBeTypeOf('boolean');
 		expect(guestCanViewResource()).toBe(isPublicReadsEnabled());
-		logSecurityEvent('coverage.ping', { ok: true });
 
 		const hashed = await hashPassword('password');
 

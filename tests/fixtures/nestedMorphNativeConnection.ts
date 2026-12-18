@@ -48,7 +48,6 @@ export async function withIsolatedBoundDatabase<T>(
 ): Promise<T> {
 	const engine = process.env.QUALIFICATION_DATABASE;
 	assert.ok(engine === 'postgres');
-	const driver = 'pgsql';
 	const configured: {
 		databaseOptions(env: Readonly<Record<string, string | undefined>>): DatabaseConnectionOptions;
 	} = await import(new URL('./src/bootstrap/database.ts', import.meta.url).href);
@@ -59,8 +58,8 @@ export async function withIsolatedBoundDatabase<T>(
 			}) => Promise<T>,
 		): Promise<T>;
 	} = await import(new URL('./src/db/migrationRuntime.ts', import.meta.url).href);
-	const runSchema = (schema: Parameters<typeof Schema.run>[2]) =>
-		migration.withMigrationDatabase((connection) => Schema.run(connection, driver, schema));
+	const runSchema = (schema: Parameters<typeof Schema.run>[1]) =>
+		migration.withMigrationDatabase((connection) => Schema.run(connection, schema));
 	const declarations = createDatabaseBindings({
 		...fixture.definition,
 		connections: {

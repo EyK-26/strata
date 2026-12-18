@@ -5,7 +5,7 @@ import type { Migration } from './types';
 const migration: Migration = {
 	name: '0027_create_task_attachments',
 	async up(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.create('task_attachment', (table) => {
 				table.id();
 				table.foreignId('task_id', 'integer').constrained('task').cascadeOnDelete();
@@ -23,7 +23,7 @@ const migration: Migration = {
 		});
 	},
 	async down(db) {
-		await Schema.run(db, 'pgsql', (schema) => {
+		await Schema.run(db, (schema) => {
 			schema.drop('task_attachment');
 		});
 	},

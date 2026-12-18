@@ -35,6 +35,8 @@ describe('GuestGuard', () => {
 		);
 
 		expect(user).toEqual({
+			isActive: true,
+			authVersion: 0,
 			id: '7',
 			role: 'member',
 			abilities: [...MEMBER_ABILITIES],
@@ -48,7 +50,7 @@ describe('createAuthMiddleware', () => {
 		const auth = new AuthManager(
 			new ApiTokenGuard({
 				token: 'secret-token',
-				user: { id: 42, role: 'admin' },
+				user: { isActive: true, authVersion: 0, id: 42, role: 'admin' },
 			}),
 		);
 
@@ -77,7 +79,7 @@ test('authentication middleware accepts an authenticate-only adapter', async () 
 		authenticate: async (received) => {
 			expect(received).toBe(request);
 
-			return authenticatedAuth({ id: 'custom' }, 'session');
+			return authenticatedAuth({ isActive: true, authVersion: 0, id: 'custom' }, 'session');
 		},
 	});
 

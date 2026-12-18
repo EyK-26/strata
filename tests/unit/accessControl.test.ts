@@ -19,8 +19,8 @@ describe('accessControl', () => {
 
 	test('isGlobalAdmin detects admin role', () => {
 		expect(isGlobalAdmin(null)).toBe(false);
-		expect(isGlobalAdmin({ id: 1, role: 'member' })).toBe(false);
-		expect(isGlobalAdmin({ id: 1, role: 'admin' })).toBe(true);
+		expect(isGlobalAdmin({ isActive: true, authVersion: 0, id: 1, role: 'member' })).toBe(false);
+		expect(isGlobalAdmin({ isActive: true, authVersion: 0, id: 1, role: 'admin' })).toBe(true);
 	});
 
 	test('roleAllows compares organization role ranks', () => {
@@ -36,25 +36,32 @@ describe('accessControl', () => {
 		expect(() => requireAuthenticatedUser()).toThrow(ForbiddenError);
 		expect(() => requireAuthenticatedUser()).toThrow('Authentication required.');
 
-		runWithAuthUser({ id: 1, role: 'member' }, () => {
-			expect(requireAuthenticatedUser()).toEqual({ id: 1, role: 'member' });
+		runWithAuthUser({ isActive: true, authVersion: 0, id: 1, role: 'member' }, () => {
+			expect(requireAuthenticatedUser()).toEqual({
+				isActive: true,
+				authVersion: 0,
+				id: 1,
+				role: 'member',
+			});
 		});
 	});
 
 	test('resolveUserId validates numeric user ids', () => {
-		expect(resolveUserId({ id: 42, role: 'member' })).toBe(42);
-		expect(resolveUserId({ id: '7', role: 'member' })).toBe(7);
+		expect(resolveUserId({ isActive: true, authVersion: 0, id: 42, role: 'member' })).toBe(42);
+		expect(resolveUserId({ isActive: true, authVersion: 0, id: '7', role: 'member' })).toBe(7);
 
-		expect(() => resolveUserId({ id: 0, role: 'member' })).toThrow('Invalid authenticated user.');
-		expect(() => resolveUserId({ id: 'bad', role: 'member' })).toThrow(
+		expect(() => resolveUserId({ isActive: true, authVersion: 0, id: 0, role: 'member' })).toThrow(
 			'Invalid authenticated user.',
 		);
+		expect(() =>
+			resolveUserId({ isActive: true, authVersion: 0, id: 'bad', role: 'member' }),
+		).toThrow('Invalid authenticated user.');
 	});
 });
 
 test('numeric principal ids must be canonical positive safe integers', () => {
 	for (const id of [1, Number.MAX_SAFE_INTEGER, '1', String(Number.MAX_SAFE_INTEGER)]) {
-		expect(resolveUserId({ id })).toBe(Number(id));
+		expect(resolveUserId({ isActive: true, authVersion: 0, id })).toBe(Number(id));
 	}
 
 	for (const id of [
@@ -81,7 +88,7 @@ test('numeric principal ids must be canonical positive safe integers', () => {
 		Number.MAX_SAFE_INTEGER + 1,
 	]) {
 		try {
-			resolveUserId({ id });
+			resolveUserId({ isActive: true, authVersion: 0, id });
 			throw new Error('Malformed principal id was accepted');
 		} catch (error) {
 			expect(error).toBeInstanceOf(ForbiddenError);

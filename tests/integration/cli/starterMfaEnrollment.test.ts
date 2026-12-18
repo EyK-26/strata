@@ -45,7 +45,7 @@ type FixtureUserRow = Record<string, unknown> & {
 	password: string;
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
-	mfa_enabled: number | boolean;
+	mfa_enabled: boolean;
 	session_valid_after: Date | string | null;
 	tenant_id: number;
 };
@@ -112,7 +112,7 @@ async function withApp(
 			'app',
 			'--frontend=react',
 			`--tenancy=${tenancy}`,
-			'--auth=cookie-token-jwt',
+			'--api-tokens',
 			'--mfa',
 			'--email-verification',
 			'--yes',
@@ -272,20 +272,7 @@ async function client(
 		throw new Error('Missing API token');
 	}
 
-	const jwtResponse = await request('/api/auth/token', {
-		email,
-		password,
-		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
-	});
-
-	expect(jwtResponse.status).toBe(200);
-	const jwt: unknown = await jwtResponse.json();
-
-	if (!jwt || typeof jwt !== 'object' || !('token' in jwt) || typeof jwt.token !== 'string') {
-		throw new Error('Missing JWT');
-	}
-
-	const bearers = [token.token, jwt.token];
+	const bearers = [token.token];
 
 	const statuses = () =>
 		Promise.all([
@@ -433,8 +420,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 						expect(row.get(key)).toEqual(before.get(key));
 					}
 
-					expect(await actor.statuses()).toEqual([200, 200, 200]);
-					expect(await other.statuses()).toEqual([200, 200, 200]);
+					expect(await actor.statuses()).toEqual([200, 200]);
+					expect(await other.statuses()).toEqual([200, 200]);
 				}
 
 				let ready = () => {};
@@ -515,7 +502,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				expect(replay.status).toBe(401);
 				expect(replay.headers.get('location')).toBeNull();
-				expect(await actor.statuses()).toEqual([401, 401, 401]);
+				expect(await actor.statuses()).toEqual([401, 401]);
 				expect(await replay.text()).not.toContain('<h2>Recovery codes</h2>');
 				expect(
 					(await run(async (database) => selectedUsers(database).findOrFail(id))).get(
@@ -525,7 +512,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const fresh = await client(origin, 'mfa@example.test', password, [
 					generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
 					String(undeliveredCodes[0]),
-					String(undeliveredCodes[1]),
 				]);
 
 				expect((await fresh.confirm()).status).toBe(302);
@@ -545,12 +531,12 @@ test.skipIf(!adminSource || !runtimeSource)(
 					codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
 				);
 				expect(final.get('mfa_recovery_codes')).not.toBe(committed.get('mfa_recovery_codes'));
-				expect(await fresh.statuses()).toEqual([401, 401, 401]);
-				expect(await other.statuses()).toEqual([200, 200, 200]);
+				expect(await fresh.statuses()).toEqual([401, 401]);
+				expect(await other.statuses()).toEqual([200, 200]);
 				const renewed = await client(origin, 'mfa@example.test', password, codes);
 
 				expect((await renewed.request('/account/mfa')).status).toBe(200);
-				expect(await renewed.statuses()).toEqual([200, 200, 200]);
+				expect(await renewed.statuses()).toEqual([200, 200]);
 			} finally {
 				release();
 				abort?.abort();
@@ -789,13 +775,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 						codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
 					);
 					for (const actor of actors) {
-						expect(await actor.statuses()).toEqual([401, 401, 401]);
+						expect(await actor.statuses()).toEqual([401, 401]);
 					}
 
-					expect(await other.statuses()).toEqual([200, 200, 200]);
+					expect(await other.statuses()).toEqual([200, 200]);
 					const login = await client(origin, email, password, codes, tenant);
 
-					expect(await login.statuses()).toEqual([200, 200, 200]);
+					expect(await login.statuses()).toEqual([200, 200]);
 				}
 			} finally {
 				release();

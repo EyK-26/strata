@@ -13,8 +13,34 @@ interface ViewNamespaceOptions {
 	headers?: ConstructorParameters<typeof Headers>[0];
 }
 
-interface NamespacedViewRenderer {
-	render: ViewRenderer['render'];
+/**
+ * Page name → the props its template reads. The default accepts any name with any props; an
+ * app that passes its own map to `withPages` gets the names and props checked at each render.
+ */
+type ViewPages = Record<string, Record<string, unknown>>;
+
+/** The names a renderer accepts: any string for an open map, the listed names otherwise. */
+type ViewPageName<Pages> = string extends keyof Pages ? string : Extract<keyof Pages, string>;
+
+/** Props are optional only when the page needs none. */
+type ViewRenderArgs<Pages, Name extends string> = Name extends keyof Pages
+	? Partial<Pages[Name]> extends Pages[Name]
+		? [data?: Pages[Name] & object, options?: ViewResponseOptions]
+		: [data: Pages[Name] & object, options?: ViewResponseOptions]
+	: [data?: Record<string, unknown>, options?: ViewResponseOptions];
+
+/** The pages under `prefix/`, renamed without it; an open map stays open. */
+type NamespacedViewPages<Pages, Prefix extends string> = string extends keyof Pages
+	? Pages
+	: {
+			[Name in keyof Pages as Name extends `${Prefix}/${infer Rest}` ? Rest : never]: Pages[Name];
+		};
+
+interface NamespacedViewRenderer<Pages = ViewPages> {
+	render<Name extends ViewPageName<Pages>>(
+		name: Name,
+		...args: ViewRenderArgs<Pages, Name>
+	): Promise<Response>;
 }
 
 function validateRelativeViewName(name: string): void {
@@ -29,14 +55,25 @@ function validateRelativeViewName(name: string): void {
 }
 
 /** App-owned renderer; request data stays in the engine's async resolver. */
-class ViewRenderer {
+class ViewRenderer<Pages = ViewPages> {
 	constructor(
 		private readonly engine: ViewEngine,
 		private readonly defaultLayout?: string | false,
 	) {}
 
+	/**
+	 * The same engine and layout, with page names and props checked against `TypedPages`:
+	 * `views.withPages<{ "orders/show": { order: Order } }>()`. Types only; rendering is unchanged.
+	 */
+	withPages<TypedPages>(): ViewRenderer<TypedPages> {
+		return new ViewRenderer<TypedPages>(this.engine, this.defaultLayout);
+	}
+
 	/** Explicit template prefix; layout names and response contracts remain unchanged. */
-	namespace(prefix: string, defaults: ViewNamespaceOptions = {}): NamespacedViewRenderer {
+	namespace<Prefix extends string>(
+		prefix: Prefix,
+		defaults: ViewNamespaceOptions = {},
+	): NamespacedViewRenderer<NamespacedViewPages<Pages, Prefix>> {
 		validateRelativeViewName(prefix);
 		const defaultHeaders = new Headers(defaults.headers);
 
@@ -68,14 +105,22 @@ class ViewRenderer {
 		};
 
 		return {
-			render: async (name, data, options = {}) =>
-				this.render(qualify(name), data, { ...options, headers: responseHeaders(options.headers) }),
+			render: async (name: string, data?: object, options: ViewResponseOptions = {}) =>
+				this.page(qualify(name), data, { ...options, headers: responseHeaders(options.headers) }),
 		};
 	}
 
-	async render(
+	render<Name extends ViewPageName<Pages>>(
+		name: Name,
+		...args: ViewRenderArgs<Pages, Name>
+	): Promise<Response>;
+	render(name: string, data?: object, options?: ViewResponseOptions): Promise<Response> {
+		return this.page(name, data, options);
+	}
+
+	private async page(
 		name: string,
-		data: Record<string, unknown> = {},
+		data: object = {},
 		options: ViewResponseOptions = {},
 	): Promise<Response> {
 		const html = await this.engine.render(name, data, {
@@ -96,5 +141,13 @@ class ViewRenderer {
 }
 
 export { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
-export type { NamespacedViewRenderer, ViewNamespaceOptions, ViewResponseOptions };
+export type {
+	NamespacedViewPages,
+	NamespacedViewRenderer,
+	ViewNamespaceOptions,
+	ViewPageName,
+	ViewPages,
+	ViewRenderArgs,
+	ViewResponseOptions,
+};
 export { ViewRenderer };

@@ -35,7 +35,12 @@ describe('QueueWorker', () => {
 
 		try {
 			await runQueueJob(
-				{ name: 'test.echo', payload: { message: 'hello-worker' }, attempts: 0 },
+				{
+					name: 'test.echo',
+					payload: { message: 'hello-worker' },
+					attempts: 0,
+					jobId: 'echo-job',
+				},
 				fixture.services,
 				jobRegistry,
 			);

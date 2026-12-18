@@ -49,18 +49,35 @@ for (const { profile } of baselines) {
 				'utf8',
 			);
 
-			expect(controller).toContain(`this.database.model(${className})`);
+			expect(controller).toContain(`database.model(${className})`);
+			expect(controller).not.toContain('this.database');
 			expect(controller).toContain('securedBindRouteModel(');
-			expect(controller).toContain('record.update(body)');
+			expect(controller).toContain(`new Update${className}Request().validate(bound)`);
+			expect(controller).toContain(`new Store${className}Request().validate(request)`);
 			expect(controller).toContain('record.delete()');
 			const routes = await readFile(join(modulePath, 'routes.ts'), 'utf8');
 
-			expect(routes).toContain('kernel.route(');
-			expect(routes).toContain('auth: "required", ability:');
 			expect(routes).toContain(
-				`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "create" }`,
+				`const controller = new ${className}Controller(kernel, cachedJson);`,
 			);
-			expect(routes).toContain('ports.database');
+			expect(routes).toContain('kernel.route(controller.index, {');
+			// The map is checked against the route compiler's value types and keeps its inferred type.
+			expect(routes).toContain('} satisfies AppRouteDeclarations;');
+			for (const action of ['viewAny', 'create']) {
+				expect(routes).toContain(
+					`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "${action}" }`,
+				);
+			}
+
+			expect(routes).not.toContain('ports');
+			for (const request of ['Store', 'Update']) {
+				const source = await readFile(
+					join(modulePath, `http/requests/${request}${className}Request.ts`),
+					'utf8',
+				);
+
+				expect(source).toContain(`class ${request}${className}Request extends FormRequest<`);
+			}
 
 			if (profile.withWeb) {
 				const page = await readFile(
@@ -125,7 +142,22 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			await writeFile(join(directory, name), source);
 		}
 
-		const consumer = `import module from "./index";
+		const rls = renderRlsModuleScaffold(
+			{ moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' },
+			'0001_create_ticket',
+		);
+
+		for (const [name, source] of rls.files) {
+			await mkdir(dirname(join(directory, 'rls', name)), { recursive: true });
+			await writeFile(join(directory, 'rls', name), source);
+		}
+
+		const consumer = `import module, { Invoice } from "./index";
+import rlsModule from "./rls/index";
+import { Ticket } from "./rls/models/Ticket";
+if (rlsModule.name !== "ticket") throw new Error("Generated RLS module lost its name.");
+if (module.models?.[0] !== Invoice || rlsModule.models?.[0] !== Ticket) throw new Error("Generated module lost its model.");
+if (module.abilities?.admin?.length !== 5 || rlsModule.abilities?.workspace?.admin?.length !== 5) throw new Error("Generated module lost its abilities.");
 import InvoicePolicy from "./policies/InvoicePolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
@@ -133,7 +165,7 @@ const policy = module.policies?.invoice;
 if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
- if(await gate.allows("invoice","view",user)) throw new Error("Unexpected default collection grant");
+ if(await gate.allows("invoice","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
   if(await gate.allows("invoice",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
@@ -210,10 +242,24 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		expect(ordinary.files.get(`models/${moduleName}.ts`)).toContain(`table: "${table}"`);
 		expect(ordinary.files.get('index.ts')).toContain(`tableName: "${table}"`);
 		expect(ordinary.files.get('index.ts')).toContain(`cacheTags: ["${collection}"]`);
+		const granted = (indent: string) =>
+			['list', 'view', 'create', 'update', 'delete']
+				.map((action) => `\n${indent}"${collection}:${action}",`)
+				.join('');
+
+		// The module registers its model and grants its route abilities itself.
+		expect(ordinary.files.get('index.ts')).toContain(`models: [${moduleName}],`);
+		expect(ordinary.files.get('index.ts')).toContain(`admin: [${granted('      ')}\n    ],`);
+		expect(ordinary.files.get('index.ts')).not.toContain('workspace');
 
 		const rls = renderRlsModuleScaffold(options, '0001_fixture');
 
 		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
+		expect(rls.files.get('routes.ts')).toContain('} satisfies AppRouteDeclarations;');
+		expect(rls.files.get('index.ts')).toContain(`models: [${moduleName}],`);
+		expect(rls.files.get('index.ts')).toContain(
+			`workspace: {\n      admin: [${granted('        ')}\n      ],\n    },`,
+		);
 		expect(rls.files.get(`models/${moduleName}.ts`)).toContain(
 			`table: "module_${moduleSlug.replaceAll('-', '_')}"`,
 		);

@@ -13,7 +13,7 @@ test('PostgreSQL installs both unnamed unique indexes with a shared long name pr
 		const name = `invoices_${'a'.repeat(48)}`;
 
 		try {
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create(name, (table) => {
 					table.id();
 					table.string('external_invoice_first');
@@ -47,7 +47,7 @@ test('PostgreSQL applies column-level ALTER uniqueness together with the rest of
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create('invoices', (table) => {
 					table.id();
 					table.string('description');
@@ -57,7 +57,7 @@ test('PostgreSQL applies column-level ALTER uniqueness together with the rest of
 				'Příliš žluťoučký',
 				'Existing invoice',
 			]);
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create('created_with_plan', (table) => table.id());
 				schema.table('invoices', (table) => table.string('added_with_plan').nullable());
 				schema.table('invoices', (table) => table.uuid('external_id').nullable().unique());
@@ -88,7 +88,7 @@ test('explicit unique-index addition preserves populated rows, nullable identiti
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create('invoices', (table) => {
 					table.id();
 					table.string('description');
@@ -98,7 +98,7 @@ test('explicit unique-index addition preserves populated rows, nullable identiti
 				'Příliš žluťoučký',
 				'Existing invoice',
 			]);
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('invoices', (table) => {
 					table.uuid('external_id').nullable();
 					table.unique('external_id', 'invoice_external_identity');
@@ -132,7 +132,7 @@ test('explicit unique-index addition preserves populated rows, nullable identiti
 			expect(
 				(await db.unsafe<{ n: number }[]>('SELECT count(*)::int AS n FROM invoices'))[0]?.n,
 			).toBe(2);
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.table('invoices', (table) => table.dropIndex('invoice_external_identity'));
 				schema.table('invoices', (table) => table.dropColumn('external_id'));
 			});
@@ -150,7 +150,7 @@ test('CREATE retains column-level UUID uniqueness', () =>
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
-			await Schema.run(db, 'pgsql', (schema) => {
+			await Schema.run(db, (schema) => {
 				schema.create('invoices', (table) => {
 					table.id();
 					table.uuid('external_id').nullable().unique();

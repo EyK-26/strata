@@ -1,3 +1,0 @@
-import { createAccountStateMigration } from "@getstrata/core/auth/accountStateMigration";
-
-export default createAccountStateMigration("0006_account_state", "pgsql", { sessions: true });

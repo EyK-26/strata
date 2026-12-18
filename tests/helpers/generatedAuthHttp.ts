@@ -117,20 +117,15 @@ export async function verifyGeneratedAuthHttp(
 	await me({ cookie }, 200);
 	await me({ authorization: `Bearer ${body.token}` }, 200);
 	await me({ authorization: `Basic ${btoa(`${credentials.email}:${credentials.password}`)}` }, 200);
+	// Starters no longer generate the JWT mint route.
 	const minted = await request('/api/auth/token', {
 		method: 'POST',
 		headers: csrf.headers,
 		body: JSON.stringify(credentials),
 	});
 
-	assert.equal(minted.status, 200);
-	assert.equal(minted.headers.get('cache-control'), 'private, no-store');
-	const jwt = await minted.json();
-
-	assertObject(jwt);
-	assert.ok(typeof jwt.token === 'string');
-	assert.equal(jwt.token.split('.').length, 3);
-	await me({ authorization: `Bearer ${jwt.token}` }, 200);
+	assert.equal(minted.status, 404);
+	await minted.text();
 	await me({ authorization: 'Bearer invalid', cookie }, 401);
 
 	async function issue(email: string) {
@@ -155,7 +150,7 @@ export async function verifyGeneratedAuthHttp(
 	const other = await issue('admin@example.test');
 
 	// No successful authentication above may spend a slot in this failure budget.
-	const credentialForms = ['/api/v1/auth/login', '/api/v1/auth/tokens', '/api/auth/token'] as const;
+	const credentialForms = ['/api/v1/auth/login', '/api/v1/auth/tokens'] as const;
 
 	await me({ authorization: `Basic ${btoa(`${credentials.email}:Wrong!Password123`)}` }, 401);
 	for (let failures = 2; failures < credentialAttemptLimit; failures++) {
@@ -242,7 +237,6 @@ export async function verifyGeneratedAuthHttp(
 	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'member');
-	await me({ authorization: `Bearer ${jwt.token}` }, 200);
 
 	const replay = await request('/api/v1/auth/logout', {
 		method: 'POST',
@@ -273,7 +267,6 @@ export async function verifyGeneratedAuthHttp(
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	await me({ cookie: sibling.cookie }, 200);
 	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'member');
-	await me({ authorization: `Bearer ${jwt.token}` }, 200);
 	const browserLogout = await request('/logout', {
 		method: 'POST',
 		headers: { ...csrf.headers, cookie: sibling.cookie },

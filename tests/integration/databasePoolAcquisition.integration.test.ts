@@ -17,7 +17,6 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 test('exhausted checkouts time out without admitting late SQL or leaking slots', () =>
 	withIsolatedPostgres(async (database) => {
 		const pool = createRawPostgresPool({
-			driver: 'pgsql',
 			url: database.url,
 			max: 1,
 			poolTimeout: 0.25,
@@ -143,7 +142,7 @@ test('nested execution waits are bounded while the outer transaction remains usa
 			services: createDatabaseBindings({
 				default: 'main',
 				connections: {
-					main: { driver: 'pgsql', url: database.url, max: 1, poolTimeout: 0.1 },
+					main: { url: database.url, max: 1, poolTimeout: 0.1 },
 				},
 			}),
 		});
@@ -182,17 +181,14 @@ test('nested execution waits are bounded while the outer transaction remains usa
 
 test('DB_POOL_MAX and DATABASE_POOL_TIMEOUT govern the actual framework pool', () =>
 	withIsolatedPostgres(async (database) => {
-		const settings = resolveDatabaseOptions(
-			{
-				DATABASE_URL: database.url,
-				DB_POOL_MAX: '2',
-				DB_POOL_IDLE_TIMEOUT: '0',
-				DB_POOL_MAX_LIFETIME: '0',
-				DB_CONNECTION_TIMEOUT: '2',
-				DATABASE_POOL_TIMEOUT: '1',
-			},
-			{ driver: 'pgsql' },
-		);
+		const settings = resolveDatabaseOptions({
+			DATABASE_URL: database.url,
+			DB_POOL_MAX: '2',
+			DB_POOL_IDLE_TIMEOUT: '0',
+			DB_POOL_MAX_LIFETIME: '0',
+			DB_CONNECTION_TIMEOUT: '2',
+			DATABASE_POOL_TIMEOUT: '1',
+		});
 
 		const pool = createRawPostgresPool(settings);
 

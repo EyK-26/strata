@@ -1,14 +1,26 @@
 import type {
+	AppRouteCallback,
+	AppRouteEntry,
+	AppRouteMap,
+	AppRouteMethod,
+} from '@getstrata/core/contracts/di';
+import type {
 	OpenApiOperation,
 	OpenApiRouteMap,
 	RegisteredRoute,
 } from '@getstrata/core/openapi/registeredRoute';
 
 import { readHttpRoutePolicy } from './httpRoutePolicy';
-
-const ROUTE_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'] as const;
-
-const EXECUTABLE_METHODS = new Set<string>(ROUTE_METHODS);
+import {
+	isBunFile,
+	isDirectoryRoute,
+	isHtmlBundle,
+	isRouteCallback,
+	isRouteMethod,
+	isRouteMethodHandler,
+	isRouteMethodMap,
+	ROUTE_METHODS,
+} from './routeValues';
 
 const OPENAPI_METHODS = new Set<string>([...ROUTE_METHODS, 'TRACE']);
 
@@ -25,26 +37,45 @@ interface RouteMapIndex {
 	inventoryByPath: Readonly<Record<string, readonly RegisteredRoute[] | undefined>>;
 }
 
-function readRouteMapIndex(routes: object): RouteMapIndex | undefined {
-	return Object.getOwnPropertyDescriptor(routes, inventoryKey)?.value;
+/**
+ * An index as attached to one frozen map. `routes` is that map, typed: the compiler attaches an
+ * index only to a map whose values it has classified, so reading it back needs no second pass.
+ */
+interface AttachedRouteMapIndex extends RouteMapIndex {
+	routes: AppRouteMap;
 }
 
-function readCompiledRoutePlan(routes: Record<string, unknown>): CompiledRoutePlan | undefined {
+function readRouteMapIndex(routes: object): AttachedRouteMapIndex | undefined {
+	const index: AttachedRouteMapIndex | undefined = Object.getOwnPropertyDescriptor(
+		routes,
+		inventoryKey,
+	)?.value;
+
+	return index?.routes === routes ? index : undefined;
+}
+
+function readCompiledRoutePlan(routes: object): CompiledRoutePlan | undefined {
 	const index = readRouteMapIndex(routes);
 
-	return index && Object.freeze({ routes, inventory: index.inventory });
+	return index && Object.freeze({ routes: index.routes, inventory: index.inventory });
 }
 
 interface RouteSource {
 	name: string;
-	routes: Record<string, unknown>;
+	/** Checked value by value: module route hooks are user code, typed or not. */
+	routes: Readonly<Record<string, unknown>>;
 	metadata?: OpenApiRouteMap;
 	middleware?: string[];
 }
 
 interface CompiledRoutePlan {
-	routes: Record<string, unknown>;
+	routes: AppRouteMap;
 	inventory: readonly RegisteredRoute[];
+}
+
+interface ClassifiedRoute {
+	methods: readonly string[];
+	handler: AppRouteEntry;
 }
 
 /**
@@ -116,26 +147,29 @@ function isFallbackPath(path: string): boolean {
 	return path.endsWith('/*');
 }
 
-function routeMethods(
-	handler: unknown,
-	declaration: string,
-	path: string,
-): { methods: string[]; handler: unknown } {
+/**
+ * Validate one declared route value and return the methods it serves with its compiled entry. A
+ * bare `Response` becomes a method map; a method map's keys become uppercase executable methods.
+ */
+function routeMethods(handler: unknown, declaration: string, path: string): ClassifiedRoute {
 	if (handler === false) {
 		return { methods: [], handler };
 	}
 
 	if (handler instanceof Response) {
-		return {
-			methods: [...ROUTE_METHODS],
-			handler: Object.freeze(Object.fromEntries(ROUTE_METHODS.map((method) => [method, handler]))),
-		};
+		const methods: { [Method in AppRouteMethod]?: Response } = {};
+
+		for (const method of ROUTE_METHODS) {
+			methods[method] = handler;
+		}
+
+		return { methods: [...ROUTE_METHODS], handler: Object.freeze(methods) };
 	}
 
 	// A bare handler serves GET (and its implicit HEAD). Every other method, TRACE and
 	// extension methods included, gets 405; declare a method map to accept writes. Only a
 	// wildcard fallback, such as a catch-all 404, answers every method.
-	if (typeof handler === 'function') {
+	if (isRouteCallback(handler)) {
 		return { methods: isFallbackPath(path) ? ['*'] : ['GET'], handler };
 	}
 
@@ -146,17 +180,15 @@ function routeMethods(
 		if (
 			entries.some(
 				([method, value]) =>
-					OPENAPI_METHODS.has(method.toUpperCase()) ||
-					typeof value === 'function' ||
-					value instanceof Response,
+					OPENAPI_METHODS.has(method.toUpperCase()) || isRouteMethodHandler(value),
 			)
 		) {
-			const methods: Record<string, unknown> = {};
+			const methods: { [Method in AppRouteMethod]?: AppRouteCallback | Response } = {};
 
 			for (const [rawMethod, value] of entries) {
 				const method = rawMethod.toUpperCase();
 
-				if (!EXECUTABLE_METHODS.has(method)) {
+				if (!isRouteMethod(method)) {
 					throw new Error(`Unsupported route method: ${rawMethod} ${declaration}`);
 				}
 
@@ -164,7 +196,7 @@ function routeMethods(
 					throw new Error(`Duplicate route method: ${method} ${declaration}`);
 				}
 
-				if (typeof value !== 'function' && !(value instanceof Response)) {
+				if (!isRouteMethodHandler(value)) {
 					throw new Error(`Invalid route handler: ${method} ${declaration}`);
 				}
 
@@ -174,23 +206,15 @@ function routeMethods(
 			return { methods: Object.keys(methods), handler: Object.freeze(methods) };
 		}
 
-		if (Object.prototype.toString.call(handler) === '[object HTMLBundle]') {
+		if (isHtmlBundle(handler)) {
 			return { methods: ['GET', 'HEAD'], handler };
 		}
 
-		if (handler instanceof Blob && 'exists' in handler && typeof handler.exists === 'function') {
+		if (isBunFile(handler)) {
 			return { methods: ['*'], handler };
 		}
 
-		if (
-			Object.getPrototypeOf(handler) === Object.prototype &&
-			'dir' in handler &&
-			typeof handler.dir === 'string' &&
-			handler.dir.length > 0 &&
-			entries.every(
-				([key, value]) => key === 'dir' || (key === 'statCache' && typeof value === 'boolean'),
-			)
-		) {
+		if (isDirectoryRoute(handler)) {
 			return { methods: ['*'], handler: Object.freeze({ ...handler }) };
 		}
 
@@ -252,7 +276,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 		}
 	}
 
-	const routes: Record<string, unknown> = Object.create(null);
+	const routes: Record<string, AppRouteEntry> = Object.create(null);
 
 	const owners = new Map<string, Map<string, string>>();
 
@@ -280,20 +304,20 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 		for (const [rawPath, rawHandler] of Object.entries(source.routes)) {
 			const compiledMethods = index?.methodsByPath[rawPath];
 
+			// A compiled map's values were classified when it was compiled: read them back typed.
+			const compiledHandler = index?.routes[rawPath];
+
 			const path =
 				compiledMethods && !prefix ? rawPath : normalizeRoutePath(rawPath, prefix, source.name);
 
-			const { methods, handler } = compiledMethods
-				? { methods: compiledMethods, handler: rawHandler }
-				: routeMethods(rawHandler, `${path} (${source.name})`, path);
+			const declaration = `${path} (${source.name})`;
 
-			if (
-				!compiledMethods &&
-				handler &&
-				typeof handler === 'object' &&
-				'dir' in handler &&
-				!path.endsWith('/*')
-			) {
+			const { methods, handler } =
+				compiledMethods && compiledHandler !== undefined
+					? { methods: compiledMethods, handler: compiledHandler }
+					: routeMethods(rawHandler, declaration, path);
+
+			if (!compiledMethods && isDirectoryRoute(handler) && !isFallbackPath(path)) {
 				throw new Error(`Directory route must end in /*: ${path} (${source.name})`);
 			}
 
@@ -314,7 +338,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 
 			// Callable, file and directory routes own their path outright: they cannot be merged
 			// with a method map, so they conflict with any other declaration for the path.
-			const exclusive = methods.includes('*') || typeof handler === 'function';
+			const exclusive = methods.includes('*') || isRouteCallback(handler);
 
 			for (const method of methods) {
 				if (
@@ -418,16 +442,9 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			if (Object.hasOwn(routes, path)) {
 				const existing = routes[path];
 
-				// Only method maps reach a merge: callable, file and directory routes own their path,
-				// so the duplicate check above has already rejected them.
-				if (
-					typeof existing !== 'object' ||
-					existing === null ||
-					typeof handler !== 'object' ||
-					handler === null ||
-					Object.prototype.toString.call(existing) === '[object HTMLBundle]' ||
-					Object.prototype.toString.call(handler) === '[object HTMLBundle]'
-				) {
+				// Only method maps merge: callable, file and directory routes own their path, so the
+				// duplicate check above has already rejected them; HTML bundles and `false` cannot.
+				if (!isRouteMethodMap(existing) || !isRouteMethodMap(handler)) {
 					throw new Error(`Cannot merge native bundle route: ${path}`);
 				}
 
@@ -481,19 +498,20 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 	return Object.freeze({ routes: attachRouteMapIndex(routes, index), inventory: snapshot });
 }
 
-function attachRouteMapIndex(
-	routes: Record<string, unknown>,
-	index: RouteMapIndex,
-): Record<string, unknown> {
-	Object.defineProperty(routes, inventoryKey, { value: index, enumerable: false });
+function attachRouteMapIndex(routes: AppRouteMap, index: RouteMapIndex): AppRouteMap {
+	const attached: AttachedRouteMapIndex = Object.freeze({
+		inventory: index.inventory,
+		methodsByPath: index.methodsByPath,
+		inventoryByPath: index.inventoryByPath,
+		routes,
+	});
+
+	Object.defineProperty(routes, inventoryKey, { value: attached, enumerable: false });
 
 	return Object.freeze(routes);
 }
 
-function attachRouteInventory(
-	routes: Record<string, unknown>,
-	compiledRoutes: Record<string, unknown>,
-): Record<string, unknown> {
+function attachRouteInventory(routes: AppRouteMap, compiledRoutes: AppRouteMap): AppRouteMap {
 	if (routes === compiledRoutes) {
 		return routes;
 	}
@@ -507,11 +525,7 @@ function attachRouteInventory(
 	for (const [path, methods] of Object.entries(index.methodsByPath)) {
 		const value = routes[path];
 
-		if (
-			value &&
-			typeof value === 'object' &&
-			methods?.some((method) => EXECUTABLE_METHODS.has(method))
-		) {
+		if (typeof value === 'object' && methods?.some(isRouteMethod)) {
 			Object.freeze(value);
 		}
 	}
@@ -519,7 +533,7 @@ function attachRouteInventory(
 	return attachRouteMapIndex(routes, index);
 }
 
-function getRouteInventory(routes: Record<string, unknown>): readonly RegisteredRoute[] {
+function getRouteInventory(routes: object): readonly RegisteredRoute[] {
 	const index = readRouteMapIndex(routes);
 
 	if (!index) {
@@ -533,6 +547,7 @@ export type { CompiledRoutePlan, RouteSource };
 export {
 	attachRouteInventory,
 	compileRoutePlan,
+	routeMethods as classifyRouteValue,
 	getRouteInventory,
 	immutableCopy,
 	isFallbackPath,

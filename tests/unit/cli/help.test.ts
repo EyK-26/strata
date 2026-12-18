@@ -12,31 +12,38 @@ import {
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
-import { helpCommand } from '../../../src/cli/commands/help';
 import { commands, contracts } from '../../../src/cli/register';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 import { captureConsole } from './helpers';
 
-describe('helpCommand', () => {
-	test('prints available CLI commands', () => {
+describe('repository CLI help', () => {
+	test('lists the published commands with the repository ones', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-repository-help-'));
+
 		const output = captureConsole();
 
 		try {
-			helpCommand();
+			expect(
+				await runCli({ cwd: root, commands, contracts, argv: ['help'], exitProcess: false }),
+			).toBe(0);
 		} finally {
 			output.restore();
+			await rm(root, { force: true, recursive: true });
 		}
 
 		expect(output.logs).toHaveLength(1);
 		expect(output.logs[0]).toContain('Available commands:');
-		expect(output.logs[0]).toContain('dev');
-		expect(output.logs[0]).toContain('start');
-		expect(output.logs[0]).toContain('run <file>');
-		expect(output.logs[0]).toContain('route:list');
-		expect(output.logs[0]).toContain('openapi:check');
-		expect(output.logs[0]).toContain('migrate:status');
-		for (const command of Object.keys(scaffoldCommands)) {
+		for (const command of [
+			'dev',
+			'start',
+			'run',
+			'new',
+			'route:list',
+			'openapi:check',
+			'migrate:status',
+			...Object.keys(scaffoldCommands),
+		]) {
 			expect(output.logs[0]).toContain(`- ${command} —`);
 		}
 	});

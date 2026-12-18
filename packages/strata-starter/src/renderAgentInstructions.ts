@@ -1,4 +1,7 @@
+import { MINIMUM_POSTGRES_MAJOR } from '@getstrata/core/tenant/enableTenantRls';
+
 import type { StarterFeaturePlan } from './featurePlan.ts';
+import { GENERATED_REDIS_MINIMUM } from './renderDocumentation.ts';
 
 /** Consumer instructions follow the selected app, never the framework contributor workspace. */
 export function renderAgentInstructions(projectName: string, plan: StarterFeaturePlan): string {
@@ -27,6 +30,8 @@ from .env or commit credentials.
 Starting stack: frontend=${layers.frontend}; database=postgres; auth=${layers.auth};
 tenancy=${layers.tenancy}; cache=${layers.cache}; queue=${layers.queue}; mail=${layers.mail}.
 Selected extras: ${extras.join(', ') || 'none'}.
+Servers: PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer, and Redis ${GENERATED_REDIS_MINIMUM} or newer whenever REDIS_URL is set;
+boot refuses older servers.
 
 ## Where features belong
 
@@ -36,15 +41,16 @@ Selected extras: ${extras.join(', ') || 'none'}.
 - src/policies/: resource access rules when needed.
 - src/models/: model classes; add new classes to src/models/register.ts.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
-${decisions.users ? '- src/db/factories/UserFactory.ts: user test data with explicit credentials and invocation-owned persistence.\n' : ''}- src/db/seed.ts: explicit development-only seed entrypoint.
+- src/db/factories/UserFactory.ts: user test data with explicit credentials and invocation-owned persistence.
+- src/db/seed.ts: explicit development-only seed entrypoint.
 - src/config/app.ts and src/bootstrap/: configuration and dependency composition.
 ${decisions.serverViews ? '- resources/js/Pages/ contains the React pages rendered by Bun. Use the existing layout and pass props from a controller.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
-Generated policies deny access by default. For grouped CRUD with make:module, register the model,
-review the migration and implement the module policy. Grant the plural resource's list, view,
-create, update and delete abilities individually in ${plan.decisions.tenantTable ? 'src/config/auth.ts for the intended workspace role' : 'auth.roleAbilities in src/bootstrap/createApp.ts'}.
+Generated policies deny access by default. For grouped CRUD with make:module, review the
+migration and implement the module policy. The module registers its own model and grants the
+plural resource's list, view, create, update and delete abilities in its index.ts, to ${plan.decisions.tenantTable ? 'workspace administrators and owners under abilities.workspace' : 'administrators under abilities.admin'}; change them there.
 The view policy without a record controls the whole list. Test allowed and denied requests
 with each supported credential and keep token scopes narrow.
 
@@ -88,9 +94,12 @@ and image capabilities through Strata's APIs instead of adding duplicate framewo
 
 ## Access and the selected stack
 
-${decisions.users ? 'Check src/config/auth.ts for installed guards. Public registration follows FEATURE_REGISTRATION. Keep verification and MFA checks on privileged access.\nWrite and find users by email only through the account services (accounts.emailColumns, emailWhere, emailIdentifier): users.email may be ciphertext, and users.email_lookup is what lookups and uniqueness match.\n' : ''}${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls && decisions.users ? 'Define named workspace grants in src/config/auth.ts. Require an active membership on the selected host. Recheck permissions with runWorkspaceAction for jobs and commands. A home tenant or platform role grants no workspace access.\n' : ''}To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
+Check src/config/auth.ts for installed guards. Public registration follows FEATURE_REGISTRATION. Keep verification and MFA checks on privileged access.
+Write and find users by email only through the account services (accounts.emailColumns, emailWhere, emailIdentifier): users.email may be ciphertext, and users.email_lookup is what lookups and uniqueness match.
+${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls ? 'Define named workspace grants in src/config/auth.ts. Require an active membership on the selected host. Recheck permissions with runWorkspaceAction for jobs and commands. A home tenant or platform role grants no workspace access.\n' : ''}To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
 
-${layers.auth === 'headers' ? 'Development header auth is selected. It is not a production login mechanism; adopt an appropriate real guard before exposing private data.\n' : 'Keep the generated authentication and account-state checks. Authentication, abilities and resource policies are separate checks; do not bypass them in a new endpoint.\n'}${decisions.cookie ? 'Preserve the existing cookie/CSRF handshake and server-side session handling. Do not store session credentials in browser storage or mint cookies in controllers.\n' : ''}${decisions.token || decisions.jwt ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns, tenant-aware models and automatic ownership from the trusted current tenant. Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
+Keep the generated authentication and account-state checks. Authentication, abilities and resource policies are separate checks; do not bypass them in a new endpoint.
+${decisions.cookie ? 'Preserve the existing cookie/CSRF handshake and server-side session handling. Do not store session credentials in browser storage or mint cookies in controllers.\n' : ''}${decisions.token ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns, tenant-aware models and automatic ownership from the trusted current tenant. Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers. A new table forces RLS with a policy; declare narrower runtime access, or none, in src/db/runtimeGrants.ts.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
 ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail transport before relying on delivered account emails.\n' : 'SMTP is selected; use the configured transport and preserve failure/retry handling without logging credentials.\n'}
 ## Commands and validation
 
@@ -116,6 +125,8 @@ Keep changes small and inspect the diff. Avoid reading unrelated files or repeat
 running full suites. Recheck affected behavior after edits; report what ran and what
 remains unverified. Do not replace a failed check with a weaker assertion. Keep new
 dependencies, public APIs and infrastructure proportional to the product requirement.
+Declare a third-party dependency as a >= minimum at the release you tested, with no upper
+bound, and commit bun.lock. Keep the @getstrata packages together on one ^ major.
 
 ## Framework reference
 

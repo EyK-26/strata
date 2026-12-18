@@ -7,7 +7,6 @@ import {
 import type { DatabaseConnectionOptions } from '../../../src/core/database/session.ts';
 
 const main: DatabaseConnectionOptions = Object.freeze({
-	driver: 'pgsql',
 	url: 'postgres://runtime:runtime-secret@localhost/app',
 	max: 7,
 	idleTimeout: 11,
@@ -67,8 +66,8 @@ describe('operations database configuration', () => {
 					OPERATIONS_DATABASE_URL: 'postgresql://ops:secret@LOCALHOST:5432/a%70p',
 				},
 				main,
-			)?.driver,
-		).toBe('pgsql');
+			)?.url,
+		).toBe('postgresql://ops:secret@LOCALHOST:5432/a%70p');
 		expect(() =>
 			resolveOperationsDatabase(
 				{
@@ -129,12 +128,13 @@ describe('operations database configuration', () => {
 				},
 			),
 		).toThrow(TypeError);
+		// A runtime connection to another engine is refused like any non-PostgreSQL URL.
 		expect(() =>
-			resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, {
-				...main,
-				driver: 'sqlite',
-			} as unknown as DatabaseConnectionOptions),
-		).toThrow('pgsql');
+			resolveOperationsDatabase(
+				{ OPERATIONS_DATABASE_URL: url },
+				{ ...main, url: 'mysql://runtime:runtime-secret@localhost/app' },
+			),
+		).toThrow(TypeError);
 	});
 });
 
@@ -346,11 +346,11 @@ describe('operations database live role guard', () => {
 			assertOperationsDatabase(
 				{
 					...options,
-					driver: 'sqlite',
-				} as unknown as DatabaseConnectionOptions,
+					url: 'mysql://operations:operations-secret@localhost/app',
+				},
 				connect,
 			),
-		).rejects.toThrow('pgsql');
+		).rejects.toThrow(TypeError);
 		await expect(
 			assertOperationsDatabase(
 				{

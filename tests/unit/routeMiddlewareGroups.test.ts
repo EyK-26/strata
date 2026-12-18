@@ -9,7 +9,7 @@ import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
+import { definePolicies, Policy, PolicyGate, routePolicy } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -23,7 +23,7 @@ import {
 } from '../helpers/devAuthHeaders';
 
 class ProjectPolicy extends Policy {
-	override delete(user: { role?: string } | null): boolean {
+	archiveAll(user: { role?: string } | null): boolean {
 		return user?.role === 'member';
 	}
 }
@@ -60,9 +60,9 @@ describe('createAuthorizeMiddleware', () => {
 		const auth = new AuthManager(new GuestGuard(guestGuardOptions()));
 
 		gate.register('project', new ProjectPolicy());
-		const handler = composeMiddleware(createAuthorizeMiddleware(gate, auth, 'project', 'delete'))(
-			async () => Response.json({ ok: true }),
-		);
+		const handler = composeMiddleware(
+			createAuthorizeMiddleware(gate, auth, 'project', 'archiveAll'),
+		)(async () => Response.json({ ok: true }));
 
 		const response = await handler(new Request('http://example.test/projects/1'));
 
@@ -75,9 +75,9 @@ describe('createAuthorizeMiddleware', () => {
 		const auth = new AuthManager(new GuestGuard(guestGuardOptions()));
 
 		gate.register('project', new ProjectPolicy());
-		const handler = composeMiddleware(createAuthorizeMiddleware(gate, auth, 'project', 'delete'))(
-			async () => Response.json({ ok: true }),
-		);
+		const handler = composeMiddleware(
+			createAuthorizeMiddleware(gate, auth, 'project', 'archiveAll'),
+		)(async () => Response.json({ ok: true }));
 
 		const response = await handler(
 			new Request('http://example.test/projects/1', {
@@ -106,12 +106,14 @@ describe('HttpKernel policy routes', () => {
 
 		const gate = dependencies.container.resolve(CORE_POLICY_REGISTRY_TOKEN);
 
-		gate.register('project', new ProjectPolicy());
+		const policies = definePolicies({ project: new ProjectPolicy() });
+
+		gate.register('project', policies.project);
 
 		const kernel = createHttpKernel(dependencies);
 
 		const handler = kernel.route(async () => Response.json({ ok: true }), {
-			policy: { resource: 'project', action: 'delete' },
+			policy: routePolicy(policies, 'project', 'archiveAll'),
 		});
 
 		const response = await handler(

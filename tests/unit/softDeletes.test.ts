@@ -6,7 +6,7 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type { AfterCommitRepositoryListener } from '@getstrata/core/database/definitions';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { buildSelectQuery } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
+import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
@@ -52,19 +52,19 @@ const SoftRepositoryDefinition = defineRepository({
 
 describe('soft delete query scoping', () => {
 	test('excludes trashed rows by default', () => {
-		const { text } = buildSelectQuery(dialectFor('pgsql'), softTable);
+		const { text } = buildSelectQuery(postgresDialect, softTable);
 
 		expect(text).toContain('"soft_item"."deleted_at" IS NULL');
 	});
 
 	test('includes trashed rows when withTrashed is enabled', () => {
-		const { text } = buildSelectQuery(dialectFor('pgsql'), softTable, { withTrashed: true });
+		const { text } = buildSelectQuery(postgresDialect, softTable, { withTrashed: true });
 
 		expect(text).not.toContain('"soft_item"."deleted_at" IS NULL');
 	});
 
 	test('returns only trashed rows when onlyTrashed is enabled', () => {
-		const { text } = buildSelectQuery(dialectFor('pgsql'), softTable, { onlyTrashed: true });
+		const { text } = buildSelectQuery(postgresDialect, softTable, { onlyTrashed: true });
 
 		expect(text).toContain('"soft_item"."deleted_at" IS NOT NULL');
 	});
@@ -160,7 +160,6 @@ describe('soft delete repository', () => {
 				await repository.create({ id: 1, name: 'Alpha', deleted_at: null });
 				expect(events).toEqual(['created']);
 			},
-			'pgsql',
 			[
 				valueService(listener, () => {
 					events.push('created');

@@ -7,6 +7,13 @@ type ModuleRenderOptions = {
 	withWeb: boolean;
 };
 
+/** The abilities a module's routes require, one per action, as list items at `indent`. */
+function moduleAbilities(collection: string, indent: string): string {
+	return ['list', 'view', 'create', 'update', 'delete']
+		.map((action) => `\n${indent}"${collection}:${action}",`)
+		.join('');
+}
+
 /** Render module sources without consulting or changing the application filesystem. */
 function renderModuleScaffold({
 	moduleSlug,
@@ -47,8 +54,12 @@ import { Policy } from "@getstrata/core/auth/policy";
 import type { ${moduleName} } from "../models/${moduleName}";
 
 class ${moduleName}Policy extends Policy {
-  // Collections call view without a record. Define list and record access explicitly.
-  override view(_user: AuthUser | null, _resource?: ${moduleName}): boolean {
+  /** Collection routes: may this user list ${pluralSlug} at all? */
+  override viewAny(_user: AuthUser | null): boolean {
+    return false;
+  }
+
+  override view(_user: AuthUser | null, _resource: ${moduleName}): boolean {
     return false;
   }
 
@@ -69,82 +80,49 @@ export default ${moduleName}Policy;
 `,
 		],
 		[
-			`http/requests/${moduleName}Requests.ts`,
-			`import { parseJsonBody, parsePositiveIntParam } from "@getstrata/core/http/validation";
-import { parsePaginationQuery } from "@getstrata/core/http/pagination";
-import {
-  maxLength,
-  minLength,
-  required,
-  stringRule,
-  validateObject,
-} from "@getstrata/core/validation/rules";
+			`http/requests/Store${moduleName}Request.ts`,
+			`import { FormRequest } from "@getstrata/core/http/formRequest";
+import { maxLength, minLength, required, stringRule, validateObject } from "@getstrata/core/validation/rules";
 
-type ${moduleName}IdParams = { id: string };
-
-interface ${moduleName}ListQueryDto {
-  page: number;
-  perPage: number;
-}
-
-interface Create${moduleName}BodyDto {
+interface Store${moduleName}Data {
   name: string;
 }
 
-interface Update${moduleName}BodyDto {
-  name?: string;
-}
-
-function parse${moduleName}IdParams(params: ${moduleName}IdParams): { id: number } {
-  return {
-    id: parsePositiveIntParam(params.id, "${moduleSlug} id"),
-  };
-}
-
-function parse${moduleName}ListQuery(request?: Request): ${moduleName}ListQueryDto {
-  return parsePaginationQuery(request);
-}
-
-async function parseCreate${moduleName}Body(
-  request: Request,
-): Promise<Create${moduleName}BodyDto> {
-  return await parseJsonBody(request, (payload) => {
-    const body = validateObject(payload, {
+class Store${moduleName}Request extends FormRequest<Store${moduleName}Data> {
+  protected parse(payload: unknown): Store${moduleName}Data {
+    const data = validateObject(payload, {
       name: [required(), stringRule(), minLength(1), maxLength(120)],
     });
 
-    return {
-      name: body.name,
-    };
-  });
+    return { name: data.name };
+  }
 }
 
-async function parseUpdate${moduleName}Body(
-  request: Request,
-): Promise<Update${moduleName}BodyDto> {
-  return await parseJsonBody(request, (payload) => {
-    const body = validateObject(payload, {
+export default Store${moduleName}Request;
+export type { Store${moduleName}Data };
+`,
+		],
+		[
+			`http/requests/Update${moduleName}Request.ts`,
+			`import { FormRequest } from "@getstrata/core/http/formRequest";
+import { maxLength, minLength, stringRule, validateObject } from "@getstrata/core/validation/rules";
+
+interface Update${moduleName}Data {
+  name?: string;
+}
+
+class Update${moduleName}Request extends FormRequest<Update${moduleName}Data> {
+  protected parse(payload: unknown): Update${moduleName}Data {
+    const data = validateObject(payload, {
       name: [stringRule(), minLength(1), maxLength(120)],
     });
 
-    return {
-      ...(body.name === undefined ? {} : { name: body.name }),
-    };
-  });
+    return data.name === undefined ? {} : { name: data.name };
+  }
 }
 
-export {
-  parseCreate${moduleName}Body,
-  parse${moduleName}IdParams,
-  parse${moduleName}ListQuery,
-  parseUpdate${moduleName}Body,
-};
-export type {
-  Create${moduleName}BodyDto,
-  ${moduleName}IdParams,
-  ${moduleName}ListQueryDto,
-  Update${moduleName}BodyDto,
-};
+export default Update${moduleName}Request;
+export type { Update${moduleName}Data };
 `,
 		],
 		[
@@ -188,57 +166,41 @@ export type { ${moduleName}Resource };
 		],
 		[
 			`http/controllers/${moduleName}Controller.ts`,
-			`import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
+			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
+import type { BusinessRequestPorts, BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
 import type { CachedJson } from "@getstrata/core/contracts/di";
-import { buildRequestCacheKey } from "@getstrata/core/http/validation";
-import {type RouteModelBindingPorts, securedBindRouteModel } from "@getstrata/core/http/securedRouteModelBinding";
-import type { RouteRequest } from "@getstrata/core/http/route";
-import { createdResponse, jsonResponse, noContentResponse } from "@getstrata/core/http/response";
 import { NotFoundError } from "@getstrata/core/errors/http";
+import { parsePaginationQuery } from "@getstrata/core/http/pagination";
+import { createdResponse, jsonResponse, noContentResponse } from "@getstrata/core/http/response";
+import type { RouteRequest } from "@getstrata/core/http/route";
+import { securedBindRouteModel } from "@getstrata/core/http/securedRouteModelBinding";
+import { buildRequestCacheKey } from "@getstrata/core/http/validation";
 import { ${moduleName} } from "../../models/${moduleName}";
-import {
-  parseCreate${moduleName}Body,
-  parse${moduleName}ListQuery,
-  parseUpdate${moduleName}Body,
-  type ${moduleName}IdParams,
-} from "../requests/${moduleName}Requests";
 import {
   to${moduleName}PaginatedResourceCollection,
   to${moduleName}Resource,
 } from "../../resources";
+import Store${moduleName}Request from "../requests/Store${moduleName}Request";
+import Update${moduleName}Request from "../requests/Update${moduleName}Request";
+
+type ${moduleName}RecordRequest = RouteRequest<{ id: string }>;
 
 const ${moduleIdentifier.toUpperCase()}_CACHE_TAG = "${pluralSlug}";
 
+/** One controller per application. Request state arrives in each action's ports. */
 class ${moduleName}Controller {
   constructor(
-    private readonly database: BusinessRequestPorts["database"],
+    private readonly kernel: Pick<HttpKernel, "routeModelBindingPorts">,
     private readonly cachedJson: CachedJson,
-    private readonly binding: RouteModelBindingPorts,
   ) {}
 
-  readonly update = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
-    this.bindUpdate(this.binding)(request);
-
-  readonly destroy = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
-    this.bindDestroy(this.binding)(request);
-
-  private get records() {
-    return this.database.model(${moduleName});
-  }
-
-  private find(id: number) {
-    return this.records.findOrFail(id, () => new NotFoundError("${moduleName} not found."));
-  }
-
-  readonly index = async (request: Request): Promise<Response> => {
-    const query = parse${moduleName}ListQuery(request);
-
-    const cacheKey = buildRequestCacheKey("/${pluralSlug}", request);
+  readonly index: BusinessRouteHandler = async (request, { database }) => {
+    const page = parsePaginationQuery(request);
 
     return await this.cachedJson(
-      cacheKey,
+      buildRequestCacheKey("/${pluralSlug}", request),
       async () => {
-        const result = await this.records.query().paginate(query);
+        const result = await database.model(${moduleName}).query().paginate(page);
 
         return to${moduleName}PaginatedResourceCollection(result.data.map((record) => record.toObject()), result.meta);
       },
@@ -247,52 +209,43 @@ class ${moduleName}Controller {
     );
   };
 
-  readonly show = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
-    securedBindRouteModel(
-      "id",
-      (id) => this.find(id),
-      { resource: "${moduleSlug}", action: "view" },
-      async (_request: RouteRequest<${moduleName}IdParams>, record) => {
-        return jsonResponse(to${moduleName}Resource(record.toObject()));
-      },
-      this.binding,
-    )(request);
+  readonly store: BusinessRouteHandler = async (request, { database }) => {
+    const values = await new Store${moduleName}Request().validate(request);
 
-  readonly store = async (request: Request): Promise<Response> => {
-    const body = await parseCreate${moduleName}Body(request);
-
-    const record = await this.records.create(body);
+    const record = await database.model(${moduleName}).create(values);
 
     return createdResponse(to${moduleName}Resource(record.toObject()));
   };
 
-  private bindUpdate(binding: RouteModelBindingPorts) {
+  readonly show: BusinessRouteHandler<${moduleName}RecordRequest> = (request, ports) =>
+    this.bind(ports, "view", async (_request, record) => jsonResponse(to${moduleName}Resource(record.toObject())))(request);
+
+  readonly update: BusinessRouteHandler<${moduleName}RecordRequest> = (request, ports) =>
+    this.bind(ports, "update", async (bound, record) => {
+      const updated = await record.update(await new Update${moduleName}Request().validate(bound));
+
+      return jsonResponse(to${moduleName}Resource(updated.toObject()));
+    })(request);
+
+  readonly destroy: BusinessRouteHandler<${moduleName}RecordRequest> = (request, ports) =>
+    this.bind(ports, "delete", async (_request, record) => {
+      await record.delete();
+
+      return noContentResponse();
+    })(request);
+
+  /** Load the record with this request's database and authorize it before the action runs. */
+  private bind(
+    { database, auth }: BusinessRequestPorts,
+    action: "view" | "update" | "delete",
+    handler: (request: ${moduleName}RecordRequest, record: ${moduleName}) => Promise<Response>,
+  ) {
     return securedBindRouteModel(
       "id",
-      (id) => this.find(id),
-      { resource: "${moduleSlug}", action: "update" },
-      async (req: RouteRequest<${moduleName}IdParams>, record) => {
-        const body = await parseUpdate${moduleName}Body(req);
-
-        const updated = await record.update(body);
-
-        return jsonResponse(to${moduleName}Resource(updated.toObject()));
-      },
-      binding,
-    );
-  }
-
-  private bindDestroy(binding: RouteModelBindingPorts) {
-    return securedBindRouteModel(
-      "id",
-      (id) => this.find(id),
-      { resource: "${moduleSlug}", action: "delete" },
-      async (_request: RouteRequest<${moduleName}IdParams>, record) => {
-        await record.delete();
-
-        return noContentResponse();
-      },
-      binding,
+      (id) => database.model(${moduleName}).findOrFail(id, () => new NotFoundError("${moduleName} not found.")),
+      { resource: "${moduleSlug}", action },
+      handler,
+      this.kernel.routeModelBindingPorts(auth),
     );
   }
 }
@@ -303,29 +256,26 @@ export default ${moduleName}Controller;
 		[
 			'routes.ts',
 			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
-import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
-import type { RouteRequest } from "@getstrata/core/http/route";
-import type { ${moduleName}IdParams } from "./http/requests/${moduleName}Requests";
-import type { CachedJson } from "@getstrata/core/contracts/di";
+import type { AppRouteDeclarations, CachedJson } from "@getstrata/core/contracts/di";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller";
 
 function create${moduleName}Routes(
   cachedJson: CachedJson,
   kernel: HttpKernel,${withWeb ? '\n  apiPrefix = "/api/v1",' : ''}
 ) {
-  const controller = (ports: BusinessRequestPorts) => new ${moduleName}Controller(ports.database, cachedJson, kernel.routeModelBindingPorts(ports.auth));${withWeb ? `\n\n  const apiBase = \`\${apiPrefix}/${pluralSlug}\`;` : ''}
+  const controller = new ${moduleName}Controller(kernel, cachedJson);${withWeb ? `\n\n  const apiBase = \`\${apiPrefix}/${pluralSlug}\`;` : ''}
 
   return {
     ${withWeb ? '[apiBase]' : `"/${pluralSlug}"`}: {
-      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request), { auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
-      POST: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).store(request), { auth: "required", ability: "${pluralSlug}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
+      GET: kernel.route(controller.index, { auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "viewAny" } }),
+      POST: kernel.route(controller.store, { auth: "required", ability: "${pluralSlug}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
     },
     ${withWeb ? `[\`\${apiBase}/:id\`]` : `"/${pluralSlug}/:id"`}: {
-      GET: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).show(request), { auth: "required", ability: "${pluralSlug}:view" }),
-      PATCH: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).update(request), { auth: "required", ability: "${pluralSlug}:update" }),
-      DELETE: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).destroy(request), { auth: "required", ability: "${pluralSlug}:delete" }),
+      GET: kernel.route(controller.show, { auth: "required", ability: "${pluralSlug}:view" }),
+      PATCH: kernel.route(controller.update, { auth: "required", ability: "${pluralSlug}:update" }),
+      DELETE: kernel.route(controller.destroy, { auth: "required", ability: "${pluralSlug}:delete" }),
     },
-  };
+  } satisfies AppRouteDeclarations;
 }
 
 export { create${moduleName}Routes };
@@ -335,6 +285,7 @@ export { create${moduleName}Routes };
 			'index.ts',
 			`import { type AppModule } from "@getstrata/bootstrap/contracts";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller";
+import { ${moduleName} } from "./models/${moduleName}";
 import ${moduleName}Policy from "./policies/${moduleName}Policy";
 import { create${moduleName}Routes } from "./routes";${
 				withWeb
@@ -348,6 +299,13 @@ const ${moduleVariable}: AppModule = {
   order: 100,
   tableName: "${tableName}",
   cacheTags: ["${pluralSlug}"],
+  models: [${moduleName}],
+  // Administrators hold these abilities; ${moduleName}Policy still denies each action until
+  // you implement it.
+  abilities: {
+    admin: [${moduleAbilities(pluralSlug, '      ')}
+    ],
+  },
   policies: { "${moduleSlug}": new ${moduleName}Policy() },
   routes({ cachedJson, kernel${withWeb ? ', apiPrefix' : ''} }) {
     return create${moduleName}Routes(cachedJson, kernel${withWeb ? ', apiPrefix' : ''});
@@ -363,7 +321,8 @@ const ${moduleVariable}: AppModule = {
 
 export default ${moduleVariable};
 export { ${moduleName}Controller };
-export { parse${moduleName}IdParams, parse${moduleName}ListQuery } from "./http/requests/${moduleName}Requests";
+export { default as Store${moduleName}Request } from "./http/requests/Store${moduleName}Request";
+export { default as Update${moduleName}Request } from "./http/requests/Update${moduleName}Request";
 export {
   to${moduleName}PaginatedResourceCollection,
   to${moduleName}Resource,
@@ -412,22 +371,17 @@ export type { ${moduleName}Record } from "./models/${moduleName}";
 
 		webFiles.set(
 			`http/controllers/${moduleName}WebController.ts`,
-			`import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
+			`import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
+import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import type { NamespacedViewRenderer } from "@getstrata/core/view";
 import { ${moduleName} } from "../../models/${moduleName}";
-import { parse${moduleName}ListQuery } from "../requests/${moduleName}Requests";
 
+/** One controller per application. Request state arrives in each action's ports. */
 class ${moduleName}WebController {
-  constructor(private readonly views: NamespacedViewRenderer, private readonly database: BusinessRequestPorts["database"]) {}
+  constructor(private readonly views: NamespacedViewRenderer) {}
 
-  private get records() {
-    return this.database.model(${moduleName});
-  }
-
-  readonly index = async (request: Request): Promise<Response> => {
-    const query = parse${moduleName}ListQuery(request);
-
-    const result = await this.records.query().paginate(query);
+  readonly index: BusinessRouteHandler = async (request, { database }) => {
+    const result = await database.model(${moduleName}).query().paginate(parsePaginationQuery(request));
 
     return this.views.render("index", {
         layout: { title: "${moduleName}s" },
@@ -444,20 +398,19 @@ export default ${moduleName}WebController;
 
 		webFiles.set(
 			'webRoutes.ts',
-			`import { resolveService, type AppDependencies } from "@getstrata/core/contracts/di";
+			`import { resolveService, type AppDependencies, type AppRouteDeclarations } from "@getstrata/core/contracts/di";
 import { CORE_VIEW_RENDERER_TOKEN } from "@getstrata/core/view";
 import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
-import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
 import ${moduleName}WebController from "./http/controllers/${moduleName}WebController";
 
 function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: HttpKernel) {
-  const views = resolveService(dependencies, CORE_VIEW_RENDERER_TOKEN).namespace("${pluralSlug}");
+  const controller = new ${moduleName}WebController(resolveService(dependencies, CORE_VIEW_RENDERER_TOKEN).namespace("${pluralSlug}"));
 
   return {
     "/${pluralSlug}": {
-      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request), { surface: "web", auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
+      GET: kernel.route(controller.index, { surface: "web", auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "viewAny" } }),
     },
-  };
+  } satisfies AppRouteDeclarations;
 }
 
 export { create${moduleName}WebRoutes };
@@ -468,4 +421,4 @@ export { create${moduleName}WebRoutes };
 	return { files, webFiles, viewFiles, pluralSlug, tableName };
 }
 
-export { renderModuleScaffold };
+export { moduleAbilities, renderModuleScaffold };

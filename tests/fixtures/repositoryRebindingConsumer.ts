@@ -25,9 +25,7 @@ const table = defineTable<Item, 'id'>({
 });
 const url = process.env.DATABASE_URL;
 assert.ok(url, 'The generated fixture must provide its restricted runtime URL.');
-const driver = process.env.DB_CONNECTION;
-assert.ok(driver === 'pgsql');
-const connection: DatabaseConnectionOptions = { driver, url, max: 2 };
+const connection: DatabaseConnectionOptions = { url, max: 2 };
 class ScopedItems extends BaseRepository<Item, 'id'> {
 	readonly #scope: string;
 	readonly label = 'application-owned repository';
@@ -153,11 +151,11 @@ try {
 		if (process.env.STRATA_QUALIFY_MODEL_WRITE_HOOKS === 'true') {
 			await hooks.verify(primary);
 			console.log(
-				`PASS installed model write hooks ${driver}: sync/async dispatch, stale fields, failure and retry`,
+				`PASS installed model write hooks: sync/async dispatch, stale fields, failure and retry`,
 			);
 		}
 		console.log(
-			`PASS installed repository binding ${driver}: private state, independent bindings, rollback and commit events`,
+			`PASS installed repository binding: private state, independent bindings, rollback and commit events`,
 		);
 	});
 } finally {

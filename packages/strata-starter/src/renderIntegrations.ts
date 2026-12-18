@@ -39,7 +39,7 @@ function renderFileMigration(
 		: '';
 
 	const dropColumn = columnCleanup
-		? `\n    await Schema.run(db, "pgsql", schema => {
+		? `\n    await Schema.run(db, schema => {
       schema.table(${JSON.stringify(columnCleanup.table)}, table => {
         table.dropColumn(${JSON.stringify(columnCleanup.column)});
       });
@@ -159,8 +159,7 @@ function sqlParams(count: number): string {
 function renderDispatchOutboundWebhookJob(): string {
 	const values = sqlParams(6);
 
-	return `import { createHash } from "node:crypto";
-import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+	return `import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { Job, type JobContext } from "@getstrata/core/queue";
 import { safeFetch } from "@getstrata/core/security/safeFetch";
 import { webhookSignatureHeaderValue } from "@getstrata/core/security/webhookSignature";
@@ -185,14 +184,14 @@ type WebhookSession = <T>(work: (database: WebhookDatabase) => Promise<T>) => Pr
 
 type QueuedPayload = Readonly<Partial<Record<keyof DispatchOutboundWebhookPayload, unknown>>>;
 
-function readPayload(payload: QueuedPayload, jobId: string): DispatchOutboundWebhookPayload {
+function readPayload(payload: QueuedPayload): DispatchOutboundWebhookPayload {
   const { webhookId, event, body, deliveryId, allowPrivate, signatureHeader } = payload;
 
   if (
     typeof webhookId !== "number" || !Number.isSafeInteger(webhookId) || webhookId <= 0 ||
     typeof event !== "string" || !event ||
     typeof body !== "string" ||
-    (deliveryId !== undefined && typeof deliveryId !== "string") ||
+    typeof deliveryId !== "string" || !deliveryId ||
     typeof signatureHeader !== "string" || !signatureHeader
   ) {
     throw new TypeError("Invalid webhook.dispatch payload.");
@@ -202,9 +201,7 @@ function readPayload(payload: QueuedPayload, jobId: string): DispatchOutboundWeb
     webhookId,
     event,
     body,
-    // Messages queued before delivery ids existed (they also carried url and secret, which are
-    // ignored) get an id derived from the queue job id, which every retry of that job shares.
-    deliveryId: deliveryId ?? \`legacy-\${createHash("sha256").update(jobId).digest("hex").slice(0, 32)}\`,
+    deliveryId,
     allowPrivate: allowPrivate === true,
     signatureHeader,
   };
@@ -232,10 +229,10 @@ class DispatchOutboundWebhookJob extends Job<DispatchOutboundWebhookPayload> {
   override async handle(queued: DispatchOutboundWebhookPayload, context?: JobContext): Promise<void> {
     const session = webhookSession(context);
 
-    const payload = readPayload(queued, context?.jobId ?? "");
+    const payload = readPayload(queued);
 
     const [hook] = await session((database) =>
-      database.execute<{ url: string; secret: string; active: number | boolean }>({
+      database.execute<{ url: string; secret: string; active: boolean }>({
         text: "SELECT url, secret, active FROM webhooks WHERE id = $1",
         params: [payload.webhookId],
       }),
@@ -361,7 +358,7 @@ export async function dispatchWebhook({ database, queue, options }: WebhookPorts
 
   const hooks = await database.execute<{
     id: number;
-    active: number | boolean;
+    active: boolean;
     events: string;
   }>({ text: "SELECT id, active, events FROM webhooks", params: [] });
 
@@ -453,7 +450,7 @@ import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata
 
 	const routes = `${
 		actions
-			? `export function billingApiRoutes(context: ModuleRouteContext): AppRouteMap {
+			? `export function billingApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
     const { enabled, stripeSecret } = dependencies.container.get(STARTER_BILLING_OPTIONS_TOKEN);

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { MIGRATION_LOCK_KEY } from '@getstrata/core/database/migrations/advisoryLock';
 import {
 	freshDatabase,
@@ -67,31 +66,29 @@ test('advisory-locked migrate and fresh run every migration while holding the Po
 		await sql.unsafe(`CREATE SCHEMA ${schema}`);
 		await sql.unsafe(`SET search_path TO ${schema}`);
 
-		await runWithSqlDialect('pgsql', async () => {
-			const ran: string[] = [];
+		const ran: string[] = [];
 
-			expect(
-				await migrateDatabase(db, migrations, {
-					advisoryLock: true,
-					onMigration: (name) => ran.push(name),
-				}),
-			).toBe(1);
-			expect(observed).toEqual(['up:true']);
-			expect(await holdsLock()).toBe(false);
-
-			await db.unsafe('INSERT INTO ledger VALUES (1)');
-			await freshDatabase(db, migrations, {
+		expect(
+			await migrateDatabase(db, migrations, {
 				advisoryLock: true,
 				onMigration: (name) => ran.push(name),
-			});
-			expect(observed).toEqual(['up:true', 'down:true', 'up:true']);
-			expect(await holdsLock()).toBe(false);
-			expect(ran).toEqual(['0001_create_ledger', '0001_create_ledger', '0001_create_ledger']);
-			expect(await db.unsafe('SELECT id FROM ledger')).toEqual([]);
-			expect((await getAppliedMigrations(db)).map(({ name }) => name)).toEqual([
-				'0001_create_ledger',
-			]);
+			}),
+		).toBe(1);
+		expect(observed).toEqual(['up:true']);
+		expect(await holdsLock()).toBe(false);
+
+		await db.unsafe('INSERT INTO ledger VALUES (1)');
+		await freshDatabase(db, migrations, {
+			advisoryLock: true,
+			onMigration: (name) => ran.push(name),
 		});
+		expect(observed).toEqual(['up:true', 'down:true', 'up:true']);
+		expect(await holdsLock()).toBe(false);
+		expect(ran).toEqual(['0001_create_ledger', '0001_create_ledger', '0001_create_ledger']);
+		expect(await db.unsafe('SELECT id FROM ledger')).toEqual([]);
+		expect((await getAppliedMigrations(db)).map(({ name }) => name)).toEqual([
+			'0001_create_ledger',
+		]);
 	} finally {
 		try {
 			await sql.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);

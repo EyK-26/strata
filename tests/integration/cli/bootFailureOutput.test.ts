@@ -12,7 +12,7 @@ const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
 const bootstrap = join(import.meta.dir, '../../../src/bootstrap');
 
-const MESSAGE = 'The Redis server behind REDIS_URL is 6.2; Strata requires Redis 7.0 or newer.';
+const MESSAGE = 'The Redis server behind REDIS_URL is 6.2; Strata requires Redis 8.12 or newer.';
 
 async function run(
 	command: 'start' | 'outbox:work' | 'queue:work',

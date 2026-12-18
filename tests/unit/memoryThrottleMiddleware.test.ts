@@ -212,16 +212,18 @@ describe('bounded middleware admission', () => {
 			routeTemplate = '/items/:id',
 		) =>
 			runWithTenant({ id, slug: 'tenant' }, () =>
-				runWithAuthUser({ id: 1, role: 'member', tokenId: token }, () =>
-					runWithRequestMeta({ ipAddress: null, userAgent: null, routeTemplate }, () =>
-						middleware(
-							new Request(`https://example.test/items/${path}`, {
-								method,
-								headers: { accept: 'application/json' },
-							}),
-							next,
+				runWithAuthUser(
+					{ isActive: true, authVersion: 0, id: 1, role: 'member', tokenId: token },
+					() =>
+						runWithRequestMeta({ ipAddress: null, userAgent: null, routeTemplate }, () =>
+							middleware(
+								new Request(`https://example.test/items/${path}`, {
+									method,
+									headers: { accept: 'application/json' },
+								}),
+								next,
+							),
 						),
-					),
 				),
 			);
 
@@ -280,7 +282,10 @@ describe('bounded middleware admission', () => {
 		const next = async () => new Response('ok');
 
 		const asUser = (id: number) =>
-			runWithAuthUser({ id, role: 'member' }, async () => (await first(request, next)).status);
+			runWithAuthUser(
+				{ isActive: true, authVersion: 0, id, role: 'member' },
+				async () => (await first(request, next)).status,
+			);
 
 		expect((await first(request, next)).status).toBe(200);
 		// Later identities share one overflow bucket sized for two identities, never a 503.
