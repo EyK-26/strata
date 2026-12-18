@@ -3,7 +3,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { CORE_MAIL_TOKEN, Mailer } from '@getstrata/core/mail/mailer';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-import { createMailBindings } from '../../src/bootstrap/providers/mail';
+import { createMailBindings } from '../../src/bootstrap/bindings/mail';
 
 test('explicit log mail binding delivers through the owned service and redacts delivery links', async () => {
 	const log = spyOn(console, 'log').mockImplementation(() => {});

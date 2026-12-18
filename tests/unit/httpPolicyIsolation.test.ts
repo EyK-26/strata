@@ -14,7 +14,7 @@ import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddlewar
 import { isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 
 import { createMockDependencies } from './testHelpers';

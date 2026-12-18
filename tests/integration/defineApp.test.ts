@@ -10,7 +10,7 @@ import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
-import { createViewProvider } from '@getstrata/bootstrap/providers/view';
+import { createViewProvider } from '@getstrata/bootstrap/viewProvider';
 import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
 import { Policy, policyResource } from '@getstrata/core/auth/policy';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';

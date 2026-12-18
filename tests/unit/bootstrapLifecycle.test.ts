@@ -1,56 +1,13 @@
 import { expect, test } from 'bun:test';
 
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
-
-import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '../../src/bootstrap/config';
-import { ConfigStore, ServiceContainer } from '../../src/bootstrap/contracts';
+import { ServiceContainer } from '../../src/bootstrap/contracts';
 import {
 	createHealthProbeRuntime,
 	createHealthRoutes,
 	type HealthProbeRuntime,
 } from '../../src/bootstrap/health';
-import App from '../helpers/contextServer';
 
 import { createMockDependencies } from './testHelpers';
-
-test('a minimal application can serve and stop without a logger provider', async () => {
-	const app = new App({
-		connection: 'main',
-		port: 0,
-		native: { hostname: '127.0.0.1' },
-		definition: { providers: [] },
-		providers: [
-			{
-				name: 'minimal.dependencies',
-				register({ dependencies, container, onCleanup }) {
-					const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
-
-					dependencies.cache = cache;
-					dependencies.storage = new StorageManager(
-						createStorageDriver({ driver: 'local', rootDirectory: 'storage' }),
-					);
-					const config = new ConfigStore();
-
-					config.set(REDIS_URL_CONFIG_KEY, '');
-					container.set(CORE_CONFIG_TOKEN, config);
-					onCleanup(() => cache.close());
-				},
-			},
-		],
-	});
-
-	try {
-		const starting = app.serve();
-
-		await starting;
-		expect(app.serve()).toBe(starting);
-	} finally {
-		expect((await app.stop()).successful).toBe(true);
-	}
-});
 
 test('an already-aborted health waiter cannot expose healthy probe metadata', async () => {
 	let reads = 0;

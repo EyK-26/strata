@@ -1,4 +1,3 @@
-import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { BasicAuthGuard, type BasicAuthGuardOptions } from '@getstrata/core/auth/basicAuthGuard';
 import {
 	type AuthGuard,
@@ -29,9 +28,6 @@ import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
-
-import { CORE_AUTH_TOKEN } from '../config';
-import type { ServiceProvider } from '../contracts';
 
 export interface MetadataAuthOptions {
 	readonly mechanisms: readonly ('api' | 'jwt' | 'basic' | 'session')[];
@@ -206,15 +202,6 @@ export function createMetadataAuthManager(
 
 	return auth;
 }
-
-const authProvider: ServiceProvider = {
-	name: 'core.auth',
-	register({ container }) {
-		container.set(CORE_AUTH_TOKEN, establishedAuthReader);
-	},
-};
-
-export default authProvider;
 
 /** Keep the application's identifier scope around both one-time proof writes. */
 export function createPersistentAuthManager(

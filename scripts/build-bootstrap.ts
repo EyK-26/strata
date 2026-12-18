@@ -52,11 +52,7 @@ export function bootstrapSourceFor(
 		throw new Error(`Bootstrap imports an unexported bootstrap subpath: ${specifier}`);
 	}
 
-	return join(
-		repository,
-		'src/bootstrap',
-		subpath === 'providers' ? 'providers/index.ts' : `${subpath}.ts`,
-	);
+	return join(repository, 'src/bootstrap', `${subpath}.ts`);
 }
 
 /** Bootstrap reaches core only through its package specifiers, never a relative source path. */

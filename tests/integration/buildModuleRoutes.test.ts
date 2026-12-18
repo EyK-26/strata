@@ -7,10 +7,8 @@ import {
 	CORE_POLICY_GATE_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
-import { createAppContext } from '@getstrata/bootstrap/context';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createCoreProviders } from '@getstrata/bootstrap/providers';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { routeHandler } from '@getstrata/bootstrap/testing';
 import { registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
@@ -20,16 +18,15 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	csrfTokenOptionsFromEnvironment,
 	resolveCsrfTokenForRequest,
 } from '@getstrata/core/http/csrfToken';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
+import { defineTestApplication } from '../helpers/definedApplication';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -175,7 +172,7 @@ describe('buildModuleRoutes', () => {
 		['trailing slash', '/backend/', undefined, '/backend/badges'],
 		['surrounding whitespace', '  backend///  ', undefined, '/backend/badges'],
 		['explicit mount', '  /backend/  ', '/mounted', '/mounted/badges'],
-	] as const)('uses the core-provider prefix with %s', async (_label, configured, mount, path) => {
+	] as const)('uses the configured API prefix with %s', async (_label, configured, mount, path) => {
 		const module: AppModule = {
 			name: 'badges',
 			routes({ apiPrefix = '/api/v1' }) {
@@ -183,38 +180,13 @@ describe('buildModuleRoutes', () => {
 			},
 		};
 
-		const context = await createAppContext(
-			createCoreProviders({
-				APP_ENV: 'test',
-				API_PREFIX: configured,
-				DATABASE_URL: UNOPENED_POSTGRES.url,
-				CACHE_DRIVER: 'array',
-				QUEUE_DRIVER: 'sync',
-				OTEL_SDK_DISABLED: 'true',
-			}),
-			{
-				connection: 'main',
-				definition: {
-					providers: [],
-					services: createDatabaseBindings({
-						default: 'main',
-						connections: { main: UNOPENED_POSTGRES },
-					}),
-				},
-				http: {
-					tenancy: 'none',
-					production: false,
-					allowTenantDevHeaders: false,
-					csrf: { token: csrfTokenOptionsFromEnvironment({ APP_ENV: 'test' }) },
-					metadata: () => ({
-						authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
-						memberships: async () => [],
-						userTenantId: async () => 1,
-						tenant: async () => null,
-					}),
-				},
-			},
-		);
+		const fixture = await defineTestApplication({}, 'module_route_prefix');
+
+		const booted = await fixture.app.bootstrapApp({
+			environment: { ...fixture.environment, APP_ENV: 'test', API_PREFIX: configured },
+		});
+
+		const { context } = booted;
 
 		try {
 			const routes = buildModuleRoutes(context.dependencies, {
@@ -245,7 +217,8 @@ describe('buildModuleRoutes', () => {
 				await server.stop(true);
 			}
 		} finally {
-			await context.dispose();
+			await booted.application.stop();
+			await fixture.cleanup();
 		}
 	});
 

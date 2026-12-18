@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
+import { createPersistentAuthManager } from '@getstrata/bootstrap/auth/metadataAuthManager';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createPersistentAuthManager } from '@getstrata/bootstrap/providers/auth';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';

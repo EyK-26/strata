@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
-import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/providers';
+import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/httpResponsePolicy';
 import { completePasswordLogin } from '@getstrata/core/auth/passwordLogin';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';

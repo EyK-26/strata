@@ -1,8 +1,8 @@
 /** Installed public route collection and real HTTP precedence contract. */
 import assert from 'node:assert/strict';
 
+import type { InitializedAppContext } from '@getstrata/bootstrap';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
-import type { InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';

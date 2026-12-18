@@ -10,7 +10,6 @@ import {
 import { createHealthRoutes, type HealthProbeRuntime } from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createMetricsRoutes, type MetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
-import type { resolveHttpResponsePolicy } from '@getstrata/bootstrap/providers';
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { webServerResource } from '@getstrata/bootstrap/web/server';
 import type { TransportDefinition } from '@getstrata/core/contracts/application';
@@ -25,6 +24,7 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
 import type { BootstrapOptions } from '../application';
+import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 
 import type { ApplicationConfig } from './config';
 

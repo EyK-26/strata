@@ -1,25 +1,14 @@
 import { expect, test } from 'bun:test';
 
-import { createAppContext as createOwnedContext } from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
-import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
-const createAppContext = (providers: readonly ServiceProvider[]) =>
-	createOwnedContext(providers, { connection: 'main', definition: { providers: [] } });
+import { inMemoryDependencies, startProviderContext } from '../helpers/providerContext';
 
-const inMemoryDependencies: ServiceProvider = {
-	name: 'phase-test.dependencies',
-	register({ dependencies, onCleanup }) {
-		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache()));
-
-		dependencies.cache = cache;
-		dependencies.storage = new StorageManager(new LocalStorageDriver());
-		onCleanup(() => cache.close());
-	},
-};
+const startContext = (providers: readonly ServiceProvider[]) =>
+	startProviderContext([inMemoryDependencies(), ...providers], {
+		connection: 'main',
+		definition: { providers: [] },
+	});
 
 for (const phase of ['drain', 'flush'] as const) {
 	test(`${phase} rejects registering more work from its first running handler`, async () => {
@@ -27,8 +16,7 @@ for (const phase of ['drain', 'flush'] as const) {
 
 		let lateCalls = 0;
 
-		const context = await createAppContext([
-			inMemoryDependencies,
+		const context = await startContext([
 			{
 				name: 'phase-test.registration',
 				register({ onCleanup }) {
@@ -63,8 +51,7 @@ for (const phase of ['drain', 'flush'] as const) {
 test('an explicit drain can still acquire cleanup work for phases that have not started', async () => {
 	const order: string[] = [];
 
-	const context = await createAppContext([
-		inMemoryDependencies,
+	const context = await startContext([
 		{
 			name: 'phase-test.cross-phase',
 			register({ onCleanup }) {

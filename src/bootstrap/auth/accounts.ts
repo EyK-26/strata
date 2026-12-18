@@ -35,7 +35,6 @@ import {
 	workspaceMetadata,
 } from '../membershipService';
 import type { MetadataFactory, MetadataPorts } from '../persistenceContracts';
-import { createPersistentAuthManager, type MetadataAuthOptions } from '../providers/auth';
 import { type CookieSessionAuthManager, createCookieSessionAuthManager } from '../web/session';
 
 import {
@@ -46,6 +45,7 @@ import {
 } from './accountDirectory';
 import { type AccountFlows, createAccountFlows, type PendingMfaProof } from './accountFlows';
 import type { PasswordResetDispatcher } from './accountWorkflows';
+import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
 
 export type AccountServicesOptions = Omit<

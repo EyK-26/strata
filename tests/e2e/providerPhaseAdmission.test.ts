@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed provider context rejects stranded phase work and preserves later phases', async () => {
+test('an installed module provider cannot strand phase work and keeps later phases', async () => {
 	const child = Bun.spawn(
 		[
 			process.execPath,

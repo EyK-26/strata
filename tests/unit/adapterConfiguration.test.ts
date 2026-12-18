@@ -19,8 +19,8 @@ import {
 	snapshotStorageConfig,
 } from '@getstrata/core/storage/storage';
 
-import { createMailBindings } from '../../src/bootstrap/providers/mail';
-import { createStorageBindings } from '../../src/bootstrap/providers/storage';
+import { createMailBindings } from '../../src/bootstrap/bindings/mail';
+import { createStorageBindings } from '../../src/bootstrap/bindings/storage';
 import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 
 const message = { to: 'recipient@example.test', subject: 'fixture', body: 'fixture' };

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createMetadataAuthManager } from '@getstrata/bootstrap/providers/auth';
+import { createMetadataAuthManager } from '@getstrata/bootstrap/auth/metadataAuthManager';
 import { roleAllows } from '@getstrata/core/auth/accessControl';
 import {
 	absentAuth,

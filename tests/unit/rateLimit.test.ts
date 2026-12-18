@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import {
 	LOCAL_LOGIN_RATE_LIMIT,
 	PRODUCTION_LOGIN_RATE_LIMIT,

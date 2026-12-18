@@ -29,7 +29,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	configValidation: ['config/applicationConfig'],
 	cacheFactory: ['cache/createCacheStore'],
 	cacheRepository: ['cache/repository'],
-	cacheProvider: ['../bootstrap/providers/cache'],
+	cacheProvider: ['../bootstrap/bindings/cache'],
 	cachedResponse: ['../bootstrap/cachedJson'],
 	conditionalResponse: ['http/conditionalResponse'],
 	persistenceBinding: ['database/bindings'],

@@ -3,11 +3,8 @@ import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
 import { createCachedJson } from '@getstrata/bootstrap/cachedJson';
-import {
-	type CacheBindingOptions,
-	createCacheBindings,
-} from '@getstrata/bootstrap/providers/cache';
 import { CacheRepository, createGuardedCache } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -757,7 +754,7 @@ test('ignored CacheLike methods observe actual returned ordinary and stale rejec
 
 	const sourcePaths = [
 		'src/core/runtime/application.ts',
-		'src/bootstrap/providers/cache.ts',
+		'src/bootstrap/bindings/cache.ts',
 		'src/core/cache/tokens.ts',
 		'src/core/cache/repository.ts',
 	].map((path) => realpathSync(join(sourceRoot, path)));

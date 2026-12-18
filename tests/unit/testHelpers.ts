@@ -23,7 +23,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import type { DatabaseConnection } from '../../src/db/connection/createConnection';
 import type { CacheLike } from '../../src/types/services';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';

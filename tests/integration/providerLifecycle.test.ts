@@ -1,61 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	collectProviders,
-	createAppContext as createOwnedContext,
-	createApplicationContext,
-} from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import {
+	inMemoryDependencies,
+	providerContext,
+	startProviderContext,
+} from '../helpers/providerContext';
 
-const contextOptions = () => ({
-	connection: 'main',
-	definition: {
-		providers: [],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: UNOPENED_POSTGRES },
-		}),
-	},
-});
-
-const createAppContext = (providers: readonly ServiceProvider[]) =>
-	createOwnedContext(providers, contextOptions());
-
-const base = () =>
-	collectProviders([], process.env).filter((provider) =>
-		['core.config', 'core.cache', 'core.storage'].includes(provider.name),
-	);
+const base = () => [inMemoryDependencies()];
 
 describe('awaited provider lifecycle', () => {
-	test('module providers follow core providers in order without changing the boot defaults', () => {
-		const first = { name: 'first', register: () => undefined };
-
-		const second = { name: 'second', register: () => undefined };
-
-		const defaults = collectProviders([], process.env).map((provider) => provider.name);
-
-		const providers = collectProviders(
-			[
-				{ name: 'billing', providers: [first] },
-				{ name: 'pages' },
-				{ name: 'reports', providers: [second] },
-			],
-			process.env,
-		);
-
-		expect(providers.map((provider) => provider.name)).toEqual([...defaults, 'first', 'second']);
-		expect(collectProviders([], process.env).map((provider) => provider.name)).toEqual(defaults);
-	});
-
 	test('HTTP cleanup registration is scoped to each application context', async () => {
-		const first = await createAppContext(base());
+		const first = await startProviderContext(base());
 
-		const second = await createAppContext(base());
+		const second = await startProviderContext(base());
 
 		let a = 0;
 
@@ -116,7 +77,7 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		const owner = createApplicationContext([...base(), starter, module], contextOptions());
+		const owner = providerContext([...base(), starter, module]);
 
 		const pending = owner.start();
 
@@ -162,9 +123,11 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		await expect(createAppContext([...base(), first, failing])).rejects.toThrow('register failed');
+		await expect(startProviderContext([...base(), first, failing])).rejects.toThrow(
+			'register failed',
+		);
 		expect(order).toEqual(['failing.close', 'first.close']);
-		const retry = await createAppContext(base());
+		const retry = await startProviderContext(base());
 
 		await retry.dispose();
 	});
@@ -197,7 +160,7 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		await expect(createAppContext([...base(), first, second])).rejects.toThrow('boot failed');
+		await expect(startProviderContext([...base(), first, second])).rejects.toThrow('boot failed');
 		expect(order).toEqual(['second.close', 'first.close']);
 	});
 
@@ -218,7 +181,7 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		const context = await createAppContext([...base(), provider]);
+		const context = await startProviderContext([...base(), provider]);
 
 		const results = await Promise.allSettled([context.dispose(), context.dispose()]);
 
@@ -233,7 +196,7 @@ describe('awaited provider lifecycle', () => {
 			},
 		};
 
-		const owner = createApplicationContext([...base(), failure], contextOptions());
+		const owner = providerContext([...base(), failure]);
 
 		await expect(owner.start()).rejects.toBeInstanceOf(AggregateError);
 		await expect(owner.start()).rejects.toMatchObject({ cause: startupError });
@@ -261,7 +224,7 @@ describe('awaited provider lifecycle', () => {
 		let closed = 0;
 
 		await expect(
-			createAppContext([
+			startProviderContext([
 				{
 					name: 'incomplete',
 					register({ onCleanup }) {
@@ -273,9 +236,9 @@ describe('awaited provider lifecycle', () => {
 			]),
 		).rejects.toThrow('dependency "cache"');
 		expect(closed).toBe(1);
-		const first = await createAppContext(base());
+		const first = await startProviderContext(base());
 
-		const second = await createAppContext(base());
+		const second = await startProviderContext(base());
 
 		await first.dispose();
 		expect(second.application.state.phase).toBe('ready');
@@ -284,87 +247,10 @@ describe('awaited provider lifecycle', () => {
 	});
 });
 
-test('HTTP startup rejects a delayed provider before socket admission and cleans its resource', async () => {
-	const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises');
-
-	const { join } = await import('node:path');
-
-	const { tmpdir } = await import('node:os');
-
-	const root = await mkdtemp(join(tmpdir(), 'strata-provider-http-'));
-
-	const directory = join(root, 'probe');
-
-	await mkdir(directory);
-	await writeFile(
-		join(directory, 'index.ts'),
-		`export default {
-    name: "http-startup-probe",
-    providers: [{ name: "delayed-probe",
-      register({ onCleanup }) { globalThis.acquired++; onCleanup?.(() => { globalThis.closed++; }); },
-      async boot() { await Bun.sleep(5); throw new Error("provider probe failed"); }
-    }]
-  };`,
-	);
-	const repo = join(import.meta.dir, '../..');
-
-	const script = `
-    import App from ${JSON.stringify(join(repo, 'tests/helpers/contextServer.ts'))};
-    import { ensureModulesLoaded } from ${JSON.stringify(join(repo, 'src/bootstrap/discoverModules.ts'))};
-    import { collectProviders } from ${JSON.stringify(join(repo, 'src/bootstrap/context.ts'))};
-    import { createDatabaseBindings } from ${JSON.stringify(join(repo, 'src/core/database/bindings.ts'))};
-    globalThis.acquired = 0; globalThis.closed = 0;
-    let bound = 0;
-    Bun.serve = () => { bound++; throw new Error("unexpected socket admission"); };
-    const modules = await ensureModulesLoaded({directory:${JSON.stringify(root)}});
-    const app=new App({port:0,providers:collectProviders(modules,process.env),connection:"main",definition:{providers:[],services:createDatabaseBindings({default:"main",connections:{main:${JSON.stringify(UNOPENED_POSTGRES)}}})}});
-    let failure;
-    try { await app.serve(); } catch (error) { failure = error.message; }
-    await app.shutdown();
-    console.log(JSON.stringify({ bound, acquired: globalThis.acquired, closed: globalThis.closed, failure }));
-  `;
-
-	try {
-		const process = Bun.spawn(['bun', '-e', script], {
-			cwd: repo,
-			stdout: 'pipe',
-			stderr: 'pipe',
-			env: {
-				...Bun.env,
-				APP_ENV: 'local',
-				DATABASE_URL: UNOPENED_POSTGRES.url,
-				FRONTEND_MODE: 'api',
-				CACHE_DRIVER: 'array',
-				QUEUE_DRIVER: 'sync',
-				SCHEDULER_DRIVER: 'disabled',
-			},
-		});
-
-		const [output, errors, code] = await Promise.all([
-			new Response(process.stdout).text(),
-			new Response(process.stderr).text(),
-			process.exited,
-		]);
-
-		if (code !== 0) {
-			throw new Error(`Startup probe failed: ${errors}`);
-		}
-
-		expect(JSON.parse(output.trim())).toEqual({
-			bound: 0,
-			acquired: 1,
-			closed: 1,
-			failure: 'provider probe failed',
-		});
-	} finally {
-		await rm(root, { recursive: true });
-	}
-});
-
 test('provider flush completes once before any owned resource closes', async () => {
 	const order: string[] = [];
 
-	const context = await createAppContext([
+	const context = await startProviderContext([
 		...base(),
 		{
 			name: 'telemetry',
@@ -389,7 +275,7 @@ test('provider flush completes once before any owned resource closes', async () 
 test('provider disposal drains before flushing and closing, even when registered out of order', async () => {
 	const order: string[] = [];
 
-	const context = await createAppContext([
+	const context = await startProviderContext([
 		...base(),
 		{
 			name: 'runtime',
@@ -415,7 +301,7 @@ test('provider disposal drains before flushing and closing, even when registered
 test('concurrent explicit drains share cleanup with subsequent disposal', async () => {
 	let drains = 0;
 
-	const context = await createAppContext([
+	const context = await startProviderContext([
 		...base(),
 		{
 			name: 'drain',
@@ -436,7 +322,7 @@ test('concurrent explicit drains share cleanup with subsequent disposal', async 
 test('failed provider drain leaves infrastructure open instead of closing beneath live work', async () => {
 	let closed = false;
 
-	const context = await createAppContext([
+	const context = await startProviderContext([
 		...base(),
 		{
 			name: 'runtime',
@@ -469,7 +355,7 @@ test('direct disposal preserves application services until admitted work and tel
 
 	const reads: unknown[] = [];
 
-	const context = await createAppContext([
+	const context = await startProviderContext([
 		...base(),
 		{
 			name: 'runtime',

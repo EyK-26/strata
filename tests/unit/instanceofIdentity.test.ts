@@ -92,16 +92,16 @@ describe('module ownership check', () => {
 
 	test('a module inlined by two built files fails even when nothing exports its token', () => {
 		const files = [
-			file('index.js', `// ../../src/bootstrap/providers/events.ts\n${token}`),
+			file('index.js', `// ../../src/bootstrap/events.ts\n${token}`),
 			file(
-				'entries/providers/events.js',
-				`// ../../../src/bootstrap/providers/events.ts\n${token}export { APPLICATION_EVENT_BUS_TOKEN };\n`,
+				'entries/events.js',
+				`// ../../../src/bootstrap/events.ts\n${token}export { APPLICATION_EVENT_BUS_TOKEN };\n`,
 			),
 		];
 
-		expect(duplicatedModules(files).get('src/bootstrap/providers/events.ts')).toEqual([
+		expect(duplicatedModules(files).get('src/bootstrap/events.ts')).toEqual([
 			'index.js',
-			'entries/providers/events.js',
+			'entries/events.js',
 		]);
 	});
 

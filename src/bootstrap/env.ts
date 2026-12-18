@@ -19,11 +19,6 @@ import { tracingEnvSchema } from '@getstrata/core/tracing/tracingMiddleware';
 
 import { applicationEnvSchema } from './application/config';
 import { passwordResetEnvSchema } from './auth/accountWorkflows';
-import {
-	CACHE_MAX_ENTRIES_CONFIG_KEY,
-	CACHE_TTL_MS_CONFIG_KEY,
-	DATABASE_URL_CONFIG_KEY,
-} from './config';
 import { rateLimitEnvSchema } from './rateLimit';
 
 /**
@@ -87,11 +82,4 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	passwordResetEnvSchema,
 );
 
-const appConfigKeys = {
-	databaseUrl: DATABASE_URL_CONFIG_KEY,
-	port: 'app.port',
-	cacheTtlMs: CACHE_TTL_MS_CONFIG_KEY,
-	cacheMaxEntries: CACHE_MAX_ENTRIES_CONFIG_KEY,
-} as const;
-
-export { appConfigKeys, FRAMEWORK_FLAGS, frameworkEnvSchema };
+export { FRAMEWORK_FLAGS, frameworkEnvSchema };

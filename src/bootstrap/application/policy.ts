@@ -27,8 +27,4 @@ function createPolicyProvider(
 	};
 }
 
-// Standalone registration has no application environment, so diagnostics stay off.
-const policyProvider = createPolicyProvider({});
-
 export { createPolicyProvider };
-export default policyProvider;

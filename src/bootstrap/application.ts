@@ -5,7 +5,6 @@ import {
 	type PasswordResetDispatcher,
 	passwordResetMaxPending,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
-import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import type {
 	AppRouteDeclarations,
 	AppRouteMap,
@@ -18,6 +17,7 @@ import {
 	type ListenerDeclarations,
 } from '@getstrata/bootstrap/discoverListeners';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
+import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import {
 	createHealthProbeBindings,
 	HEALTH_PROBES_TOKEN,
@@ -28,8 +28,6 @@ import {
 	createMetricsRuntime,
 	type MetricsRuntimeOptions,
 } from '@getstrata/bootstrap/metricsRoutes';
-import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/providers';
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/events';
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
@@ -112,6 +110,7 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import { createApplicationContext, type InitializedAppContext } from './application/context';
 import {
 	type ApplicationDriverFactories,
 	createApplicationDriverProvider,
@@ -133,10 +132,12 @@ import {
 	createApplicationServices,
 	resolveApplicationServiceConfig,
 } from './application/services';
+import type { MetadataAuthOptions } from './auth/metadataAuthManager';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
+import { resolveHttpResponsePolicy } from './httpResponsePolicy';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import {
 	composeModuleAbilities,
@@ -146,7 +147,6 @@ import {
 import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
-import type { MetadataAuthOptions } from './providers/auth';
 import { assertRedisServerVersion } from './redisServerVersion';
 import { createPrivilegedTenantResolver } from './tenantResolution';
 
@@ -852,7 +852,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			},
 		});
 
-		const handle = createApplicationContext([], {
+		const handle = createApplicationContext({
 			logger,
 			connection: 'main',
 			http: {

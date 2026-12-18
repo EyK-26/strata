@@ -6,8 +6,8 @@ import * as BootstrapRoot from '@getstrata/bootstrap';
 import * as BootstrapConfig from '@getstrata/bootstrap/config';
 import { CORE_CACHE_TOKEN as bootstrapCacheToken } from '@getstrata/bootstrap/config';
 import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
-import * as ProviderView from '@getstrata/bootstrap/providers/view';
-import { createViewProvider as granularViewProvider } from '@getstrata/bootstrap/providers/view';
+import * as ProviderView from '@getstrata/bootstrap/viewProvider';
+import { createViewProvider as granularViewProvider } from '@getstrata/bootstrap/viewProvider';
 import * as Root from '@getstrata/core';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -150,57 +150,50 @@ if (manifest.exports?.['./view/tokens']) {
 	assert.equal(canonical.CORE_VIEW_RENDERER_TOKEN, Root.CORE_VIEW_RENDERER_TOKEN);
 }
 
-// Independent application renderers through fresh packed exports.
-const viewApplications: Awaited<ReturnType<typeof BootstrapRoot.createAppContext>>[] = [];
-try {
-	for (const label of ['packed-first', 'packed-second']) {
-		const app = await BootstrapRoot.createAppContext(
-			[
-				{
-					name: 'packed.view.dependencies',
-					register({ dependencies }) {
-						dependencies.cache = new Root.CacheRepository(new SimpleCacheStore(new SimpleCache()));
-						dependencies.storage = new Storage.StorageManager(memoryStorageDriver(new Map()));
-					},
-				},
-				granularViewProvider({
-					enabled: true,
-					env: { APP_ENV: 'test' },
-					renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
-					data: { extra: { label } },
-				}),
-			],
-			{ connection: 'main', definition: { services: [], providers: [] } },
-		);
-		viewApplications.push(app);
-		assert.equal(Root.CORE_WEB_ERROR_VIEW_TOKEN, Views.CORE_WEB_ERROR_VIEW_TOKEN);
-		assert.equal(Root.CORE_WEB_ERROR_VIEW_TOKEN, ViewTokens.CORE_WEB_ERROR_VIEW_TOKEN);
-	}
-	const results = await Promise.all(
-		Array.from({ length: 8 }, async (_, index) => {
-			const app = viewApplications[index % 2];
-			assert.ok(app);
-			const response = await Views.htmlErrorResponse(
-				{ status: 422, title: 'invalid', message: `message${index}` },
-				app.container.resolve(Root.CORE_WEB_ERROR_VIEW_TOKEN),
-			);
-			assert.equal(response.status, 422);
-			assert.equal(response.headers.get('cache-control'), 'no-store');
-			return response.text();
-		}),
-	);
-	results.forEach((html, index) => {
-		assert.equal(html, `<p>${index % 2 ? 'packed-second' : 'packed-first'}:message${index}</p>`);
+// Independent renderers: each provider instance owns its own error view, never a process global.
+const viewContainers: InstanceType<typeof Container.ServiceContainer>[] = [];
+for (const label of ['packed-first', 'packed-second']) {
+	const container = new Container.ServiceContainer();
+	await granularViewProvider({
+		enabled: true,
+		env: { APP_ENV: 'test' },
+		renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
+		data: { extra: { label } },
+	}).register?.({
+		container,
+		config: new Container.ConfigStore(),
+		dependencies: { container },
+		invoke: () => {
+			throw new Error('This structural provider test must not invoke persistence.');
+		},
+		onCleanup() {},
 	});
-	const safe = await Views.renderWebErrorHtml({ status: 422, title: 'safe', message: '<script>' });
-	assert.ok(safe.includes('&lt;script&gt;'));
-	assert.ok(!safe.includes('packed-first') && !safe.includes('packed-second'));
-	assert.equal('configureWebErrorView' in Views, false);
-	assert.equal('configureWebLayoutData' in Views, false);
-	assert.equal('viewProvider' in ProviderView, false);
-} finally {
-	await Promise.all(viewApplications.map((app) => app.dispose()));
+	viewContainers.push(container);
+	assert.equal(Root.CORE_WEB_ERROR_VIEW_TOKEN, Views.CORE_WEB_ERROR_VIEW_TOKEN);
+	assert.equal(Root.CORE_WEB_ERROR_VIEW_TOKEN, ViewTokens.CORE_WEB_ERROR_VIEW_TOKEN);
 }
+const results = await Promise.all(
+	Array.from({ length: 8 }, async (_, index) => {
+		const container = viewContainers[index % 2];
+		assert.ok(container);
+		const response = await Views.htmlErrorResponse(
+			{ status: 422, title: 'invalid', message: `message${index}` },
+			container.resolve(Root.CORE_WEB_ERROR_VIEW_TOKEN),
+		);
+		assert.equal(response.status, 422);
+		assert.equal(response.headers.get('cache-control'), 'no-store');
+		return response.text();
+	}),
+);
+results.forEach((html, index) => {
+	assert.equal(html, `<p>${index % 2 ? 'packed-second' : 'packed-first'}:message${index}</p>`);
+});
+const safe = await Views.renderWebErrorHtml({ status: 422, title: 'safe', message: '<script>' });
+assert.ok(safe.includes('&lt;script&gt;'));
+assert.ok(!safe.includes('packed-first') && !safe.includes('packed-second'));
+assert.equal('configureWebErrorView' in Views, false);
+assert.equal('configureWebLayoutData' in Views, false);
+assert.equal('viewProvider' in ProviderView, false);
 
 const paths = [];
 for (const entry of [

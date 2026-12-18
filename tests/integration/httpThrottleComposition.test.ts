@@ -8,7 +8,6 @@ import {
 	CORE_QUEUE_TOKEN,
 	REDIS_URL_CONFIG_KEY,
 } from '@getstrata/bootstrap/config';
-import { createApplicationContext } from '@getstrata/bootstrap/context';
 import type { AppModule, ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
@@ -41,11 +40,12 @@ import {
 } from '@getstrata/core/http/throttleMiddleware';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
+import { providerContext } from '../helpers/providerContext';
 import { createMockDependencies } from '../unit/testHelpers';
 
 type Phases = string[];
@@ -397,7 +397,7 @@ describe('API throttle composition', () => {
 	});
 
 	test('the application context shares one store and closes it with the application', async () => {
-		const handle = createApplicationContext([fixtureDependencies()], contextOptions());
+		const handle = providerContext([fixtureDependencies()], contextOptions());
 
 		const context = await handle.start();
 
@@ -425,7 +425,7 @@ describe('API throttle composition', () => {
 	});
 
 	test('a store created after the application closed is disposed, never leaked', async () => {
-		const handle = createApplicationContext([fixtureDependencies()], contextOptions());
+		const handle = providerContext([fixtureDependencies()], contextOptions());
 
 		const context = await handle.start();
 

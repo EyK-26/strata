@@ -83,6 +83,23 @@ describe('createRoutes not-found fallback', () => {
 		expect(response.headers.get('content-type')).toContain('application/json');
 		expect(await response.json()).toEqual({ error: 'Not Found' });
 	});
+	test('without HTTP persistence options, unknown API paths and pages answer JSON 404s', async () => {
+		const { cache, storage, invoke } = createTestDependencies();
+
+		const container = new ServiceContainer();
+
+		const routes = createRoutes({ container, cache, storage, invoke });
+
+		for (const [path, url] of [
+			['/api/*', 'http://localhost/api/no-such-route'],
+			['/*', 'http://localhost/no-such-page'],
+		] as const) {
+			const response = await routeHandler(routes, path)(new Request(url));
+
+			expect(response.status).toBe(404);
+			expect(await response.json()).toEqual({ error: 'Not Found' });
+		}
+	});
 });
 
 describe('createWebRoutes missing assets', () => {

@@ -75,11 +75,20 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		expect(Object.keys(routes)).not.toContain('inventory');
 	});
 
-	test('dependencies exports createAppDependencies', async () => {
-		const dependencies = await import(join(BOOTSTRAP_DIST, 'entries/dependencies.js'));
+	test('events and viewProvider export the bindings defineApp documents', async () => {
+		const events = await import(join(BOOTSTRAP_DIST, 'entries/events.js'));
 
-		expect(typeof dependencies.createAppDependencies).toBe('function');
-		expect(typeof dependencies.createAppContext).toBe('function');
+		const view = await import(join(BOOTSTRAP_DIST, 'entries/viewProvider.js'));
+
+		expect(events.APPLICATION_EVENT_BUS_TOKEN).toBeDefined();
+		expect(typeof events.createEventsProvider).toBe('function');
+		expect(typeof view.createViewProvider).toBe('function');
+	});
+
+	test('the provider-based startup subpaths are not shipped', async () => {
+		for (const removed of ['context', 'dependencies', 'providers']) {
+			expect(await Bun.file(join(BOOTSTRAP_DIST, `entries/${removed}.js`)).exists()).toBe(false);
+		}
 	});
 
 	test('secretsGuard exports assertProductionSecrets without app domain or config', async () => {

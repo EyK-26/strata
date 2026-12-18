@@ -27,7 +27,7 @@ export function corsContractFixtures(): void {
 	createCorsMiddleware({ additionalAllowedHeaders: null });
 }
 
-import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/providers';
+import { resolveHttpResponsePolicy } from '@getstrata/bootstrap';
 import type { WebServerOptions } from '@getstrata/bootstrap/web/server';
 
 export function nativeCorsContract(): WebServerOptions[] {

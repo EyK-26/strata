@@ -3,10 +3,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createApplicationContext } from '@getstrata/bootstrap/context';
 import type { ProviderContext } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/events';
+import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
@@ -37,6 +36,7 @@ import {
 } from '../../src/bootstrap/application/services';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { providerContext as adapterContext } from '../helpers/providerContext';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 const unusedInvoke: PersistenceInvocation = async () => {
@@ -205,7 +205,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 		logLevel: 'info' as const,
 	};
 
-	const handle = createApplicationContext([], {
+	const handle = adapterContext([], {
 		connection: 'main',
 		definition: { providers: [], services: createApplicationServices(env, unusedInvoke, root) },
 		providersFromScope(scope) {
@@ -544,7 +544,7 @@ test('application view data renders established users, guest state and captured 
 		SESSION_SECRET: 'fixture-session-secret-01234567890123456789',
 	};
 
-	const handle = createApplicationContext([], {
+	const handle = adapterContext([], {
 		connection: 'main',
 		definition: { providers: [], services: createApplicationServices(env, unusedInvoke, root) },
 		providersFromScope(scope) {

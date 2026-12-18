@@ -7,7 +7,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view';
 import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
-import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/providers/view';
+import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/viewProvider';
 
 function renderPage(_name: string, data: Record<string, unknown>): string {
 	const organizations = data.organizations as unknown[];

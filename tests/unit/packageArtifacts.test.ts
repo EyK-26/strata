@@ -82,17 +82,17 @@ describe('declaration specifier rewriting', () => {
 describe('bootstrap single-graph build', () => {
 	const repository = '/repo';
 
-	const exported = new Set(['providers', 'providers/events', 'web/session']);
+	const exported = new Set(['events', 'web/session']);
 
 	test('package specifiers resolve to the one source module', () => {
 		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap', exported)).toBe(
 			'/repo/src/bootstrap/public-api.ts',
 		);
-		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap/providers/events', exported)).toBe(
-			'/repo/src/bootstrap/providers/events.ts',
+		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap/events', exported)).toBe(
+			'/repo/src/bootstrap/events.ts',
 		);
-		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap/providers', exported)).toBe(
-			'/repo/src/bootstrap/providers/index.ts',
+		expect(bootstrapSourceFor(repository, '@getstrata/bootstrap/web/session', exported)).toBe(
+			'/repo/src/bootstrap/web/session.ts',
 		);
 		expect(bootstrapSourceFor(repository, '#strata-http-route', exported)).toBe(
 			'/repo/src/bootstrap/ownedHttpRoute.ts',
@@ -117,14 +117,14 @@ describe('bootstrap single-graph build', () => {
 		expect(() =>
 			assertBootstrapImport(
 				repository,
-				'/repo/src/bootstrap/providers/config.ts',
+				'/repo/src/bootstrap/httpResponsePolicy.ts',
 				'/repo/src/config/queue',
 			),
 		).toThrow('public @getstrata/core subpath');
 		expect(() =>
 			assertBootstrapImport(
 				repository,
-				'/repo/src/bootstrap/providers/config.ts',
+				'/repo/src/bootstrap/httpResponsePolicy.ts',
 				'/repo/src/bootstrap/application/config',
 			),
 		).not.toThrow();

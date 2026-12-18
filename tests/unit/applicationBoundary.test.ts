@@ -193,7 +193,7 @@ describe('M2.3 cache and operation boundaries', () => {
 			'import { CORE_EXECUTION_OPERATIONS_TOKEN } from "@getstrata/core/contracts/executionOperations";',
 		],
 		[
-			'src/bootstrap/providers/cache.ts',
+			'src/bootstrap/bindings/cache.ts',
 			'import { resourceService, service } from "@getstrata/core/contracts/services"; import { CORE_CACHE_TOKEN } from "@getstrata/core/cache/tokens";',
 		],
 	])('accepts the explicit ownership edge in %s', (file, source) => {
@@ -207,7 +207,7 @@ describe('M2.3 cache and operation boundaries', () => {
 			'src/core/runtime/application.ts',
 			'import { CORE_EXECUTION_OPERATIONS_TOKEN } from "../contracts/executionOperations";',
 		],
-		['src/bootstrap/providers/cache.ts', 'import { legacyCacheProvider } from "../legacyCache";'],
+		['src/bootstrap/bindings/cache.ts', 'import { legacyCacheProvider } from "../legacyCache";'],
 		[
 			'src/bootstrap/cachedJson.ts',
 			'import { resolveApplicationCache } from "./applicationRegistry";',
@@ -221,7 +221,7 @@ describe('M2.3 cache and operation boundaries', () => {
 	});
 
 	test.each([
-		['src/bootstrap/providers/cache.ts', 'const namespace = process.env.APP_KEY_PREFIX;'],
+		['src/bootstrap/bindings/cache.ts', 'const namespace = process.env.APP_KEY_PREFIX;'],
 		['src/core/http/conditionalResponse.ts', 'import { isEtagEnabled } from "./etag";'],
 		['src/core/contracts/executionOperations.ts', 'const token = Symbol.for("operations");'],
 	])('rejects mutable ambient policy in %s', (file, source) => {
@@ -788,7 +788,7 @@ describe('semantic neutral layers', () => {
 			'import { ServiceContainer } from "@getstrata/core/contracts/container";',
 		],
 		[
-			'src/bootstrap/providers/cache.ts',
+			'src/bootstrap/bindings/cache.ts',
 			'import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";',
 		],
 	])('rejects a deep join across authority or erased-port layers in %s', (file, source) => {

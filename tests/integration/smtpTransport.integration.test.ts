@@ -10,7 +10,7 @@ import {
 import { createApplication } from '@getstrata/core/runtime/application';
 import type { Socket, TLSOptions } from 'bun';
 
-import { createMailBindings } from '../../src/bootstrap/providers/mail';
+import { createMailBindings } from '../../src/bootstrap/bindings/mail';
 import { createSmtpCertificate } from '../helpers/smtpCertificate';
 
 type Mode =

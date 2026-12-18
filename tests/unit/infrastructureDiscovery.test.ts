@@ -360,13 +360,13 @@ test('a repaired module directory retries the same source after filesystem failu
 	expect((await discovery.load()).map((module) => module.name)).toEqual(['repaired']);
 });
 
-test('bundled explicit manifests load once and prepare listener services once with public bootstrap contracts', async () => {
+test('bundled explicit manifests load once, run no module provider and prepare listener services once', async () => {
 	const root = await fixture({
 		'entry.ts': `
 import {discoverJobs} from '@getstrata/bootstrap/discoverJobs';
 import {discoverListeners} from '@getstrata/bootstrap/discoverListeners';
 import {createModuleDiscovery} from '@getstrata/bootstrap/discoverModules';
-import {collectProviders,createAppContext} from '@getstrata/bootstrap/context';
+import {createApplication} from '@getstrata/core/runtime/application';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 const jobRegistry = new JobRegistry();
 import {service} from '@getstrata/core/contracts/services';
@@ -384,11 +384,11 @@ const discovery=createModuleDiscovery({manifest:[{name:'feature',providers:[{nam
 const [modules,again] = await Promise.all([discovery.load(),discovery.load()]);
 await Promise.all([discoverJobs(jobRegistry, {manifest:jobManifest}),discoverJobs(jobRegistry, {manifest:jobManifest})]);
 const before={boots,listeners};
-const providers=collectProviders(modules,process.env).filter(provider=>['core.config','core.cache','core.storage','feature.boot'].includes(provider.name));
 const declarations=await discoverListeners({manifest:listenerManifest});
-const context=await createAppContext(providers,{connection:'main',definition:{providers:[],services:[...declarations.flatMap(value=>value.services),...createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened_test'}},repositories:[repository],repositoryEffects:declarations.flatMap(value=>value.repositoryEffects)})]}});
+const application=createApplication({providers:[],services:[...declarations.flatMap(value=>value.services),...createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened_test'}},repositories:[repository],repositoryEffects:declarations.flatMap(value=>value.repositoryEffects)})]});
+await application.start();
 await jobRegistry.create('bundled-job').handle({});
-await context.dispose();
+if(!(await application.stop()).successful)throw new Error('Bundled application cleanup failed');
 console.log(JSON.stringify({same:modules===again,before,jobs,listeners,boots}));
 `,
 	});
@@ -446,7 +446,8 @@ console.log(JSON.stringify({same:modules===again,before,jobs,listeners,boots}));
 		before: { boots: 0, listeners: 0 },
 		jobs: 1,
 		listeners: 1,
-		boots: 1,
+		// Only an application boot runs module providers (defineAppDiscoveryBundle.test.ts).
+		boots: 0,
 	});
 });
 
