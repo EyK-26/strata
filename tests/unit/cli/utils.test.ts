@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { migrationDirectory, moduleDirectory } from '../../../src/cli/commands/utils';
+import { migrationDirectory, moduleDirectory } from '@getstrata/cli/scaffold';
 
 import { repoRoot } from './helpers';
 

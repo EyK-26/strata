@@ -944,14 +944,13 @@ try {
 					cookie,
 					origin,
 					'x-csrf-token': csrf.token,
-					'HX-Request': 'true',
 					accept: 'text/html',
 					'content-type': 'application/json',
 				},
 				body: JSON.stringify({ secret: 'invalid', code: '000000' }),
 			}),
 			423,
-			'explicit API confirmation stays JSON for HTMX headers',
+			'explicit API confirmation stays JSON for an HTML Accept header',
 		);
 		await status(
 			await request('/api/v1/auth/mfa', { secret: 'invalid', code: '000000' }),

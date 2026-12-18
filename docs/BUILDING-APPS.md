@@ -371,8 +371,11 @@ for server options, body limits, WebSockets and response streaming.
 
 ### Application events
 
-Register in-process listeners with `EventBus.listen(event, handler)` and
-publish with `await EventBus.dispatch(event, payload)`. Dispatch captures
+Each application owns one `EventBus` instance, registered under
+`APPLICATION_EVENT_BUS_TOKEN` from `@getstrata/bootstrap/providers/events`.
+Resolve it from the application's context, register in-process listeners with
+`events.listen(event, handler)` and publish with
+`await events.dispatch(event, payload)`. Dispatch captures
 the current listeners and awaits each in registration order. A failure leaves
 later listeners eligible and dispatch then rejects with `AggregateError`.
 Its `errors` array contains handler failures in order. Retrying dispatch can

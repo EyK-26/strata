@@ -4,7 +4,8 @@ Discovery loads trusted application code at startup. Jobs and listeners now use 
 
 ## Files and exports
 
-All discoverers accept an options object with `directory`, `exclude` and a typed `manifest`.
+Every discoverer accepts an options object with `directory`, `exclude` and a typed `manifest`;
+`discoverJobs` takes the job registry first (`discoverJobs(registry, options)`).
 An explicit list, including `[]`, takes precedence and disables filesystem scanning. Non-array
 manifests reject. Module discovery requires an explicit source; job, listener and low-level model
 helpers retain their documented default directories.

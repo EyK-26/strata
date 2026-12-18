@@ -32,24 +32,29 @@ documented aggregation semantics.
 
 ## Generated collector ownership
 
-The metrics extra now generates a typed `BootstrapOptions.runtimeMetrics` option. Defaults remain HTTP-only. In the generated HTTP entrypoint, opt in explicitly:
+The metrics extra now generates a typed `BootstrapOptions.runtimeMetrics` option. Defaults remain HTTP-only. In the generated HTTP entrypoint (`src/bootstrap/server.ts`), opt in explicitly:
 
 ```ts
 const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) throw new Error('REDIS_URL is required');
-const { routes, config, context } = await bootstrapApp({
-	runtimeMetrics: {
-		queue: { redisUrl, timeoutMs: 1000 },
-		// After explicitly deploying these schemas:
-		// outbox: { sampleLimit: 500, timeoutMs: 1000 },
-		// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
-	},
-});
+await serveApplication(
+	() =>
+		createAppServer({
+			migrate: false,
+			runtimeMetrics: {
+				queue: { redisUrl, timeoutMs: 1000 },
+				// After explicitly deploying these schemas:
+				// outbox: { sampleLimit: 500, timeoutMs: 1000 },
+				// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
+			},
+		}),
+	{ exitOnFailure: true },
+);
 ```
 
 `createMetricsRuntime(options)` is also available through the bootstrap root and `metricsRoutes` subpath. It creates lazy, owned SQL collectors and returns `options` for `createMetricsRoutes` plus an idempotent `close()`. No connection, schema, worker or tracing provider is created by this factory. The generated provider registers close in the context's drain phase; generated startup-failure cleanup also closes it before the database. Existing applications adopt the current generated `createApp.ts` shape explicitly. Preserve the official stop HTTP admission, drain HTTP/workers, drain providers, flush telemetry and close infrastructure order, under the lifecycle hard deadline. A Redis scrape owns its own short-lived connection and closes it when its existing deadline settles.
 
-Tracing and acquisition observers are borrowed: pass an already-owned tracing runtime or acquisition collector. Closing metrics does not flush/shut down tracing and does not change which transactions are instrumented. The generated worker/scheduler entrypoints use the same context drain path; they do not acquire new metrics settings from arbitrary environment flags. Configuration applies to the bootstrap invocation receiving the options. Disabled extras generate no metrics route or runtime ownership code. Enabling observations does not migrate an outbox, activate durable listeners or grant SQL privileges. Unsupported dialects and absent schemas report collector failures; there is no fallback query or process-local replacement.
+Tracing and acquisition observers are borrowed: pass an already-owned tracing runtime or acquisition collector. Closing metrics does not flush/shut down tracing and does not change which transactions are instrumented. The generated worker/scheduler entrypoints use the same context drain path; they do not acquire new metrics settings from arbitrary environment flags. Configuration applies to the bootstrap invocation receiving the options. Disabled extras generate no metrics route or runtime ownership code. Enabling observations does not migrate an outbox, activate durable listeners or grant SQL privileges. Absent schemas report collector failures; there is no fallback query or process-local replacement.
 
 ## Opt-in shared Redis queue observations
 
@@ -113,9 +118,14 @@ Enable it through the `runtimeMetrics` option of the application that `defineApp
 example in the generated `src/bootstrap/server.ts`:
 
 ```ts
-const app = await bootstrapApp({
-	runtimeMetrics: { outbox: { sampleLimit: 500, timeoutMs: 1000 } },
-});
+await serveApplication(
+	() =>
+		createAppServer({
+			migrate: false,
+			runtimeMetrics: { outbox: { sampleLimit: 500, timeoutMs: 1000 } },
+		}),
+	{ exitOnFailure: true },
+);
 // Queue and outbox options may be enabled together; their failures are independent.
 ```
 
@@ -128,7 +138,7 @@ This is an explicit **platform-wide** observation using the framework's existing
 
 `sampleLimit` is 1–1,000 (default 500). One SQL snapshot, using database wall-clock time, reads at most limit+1 records from each of six indexed state ranges. Completed history is excluded. Existing `(status,available_at,event_id,listener_name)` and `(status,lease_until,event_id,listener_name)` indexes are required; the standard outbox migration already creates them. No schema change is needed. Real restricted-role RLS `EXPLAIN ANALYZE` regressions with 20,000 completed and 1,000 pending deliveries verify index seeks and capped row reads. Keep database statistics current and measure the plan/scrape cost against your production distribution.
 
-- `strata_outbox_collector_success`: 1 on success; 0 on timeout, missing schema, unsupported dialect or collection failure. Failure omits all outbox observations, preserves HTTP and any successful queue observations, and logs no database error text.
+- `strata_outbox_collector_success`: 1 on success; 0 on timeout, missing schema or collection failure. Failure omits all outbox observations, preserves HTTP and any successful queue observations, and logs no database error text.
 - `strata_outbox_deliveries_sample{state}`: capped count for `pending_due`, `pending_waiting`, `processing_active`, `processing_expired`, `processing_unleased`, `failed`. Pending states split at `available_at <= database_now`; processing states split at `lease_until <= database_now`, with null leases reported separately. These are delivery counts, not unique events. Failed deliveries require explicit operator replay; they are not due jobs.
 - `strata_outbox_sample_capped{state}`: 1 when the count is a lower bound; 0 when that state's count is exact at the snapshot. Never sum capped values into an authoritative backlog total.
 - `strata_outbox_actionable_lateness_seconds{state}`: oldest due-time lateness for pending_due or lease-expiry lateness for processing_expired; 0 when empty. Indexed ascending selection retains the oldest boundary even when the count is capped. This is not original event age, execution duration, or the time a failed delivery entered terminal failure. Other states omit this measurement.
@@ -137,7 +147,7 @@ All values are shared-schema platform gauges: use one designated collector or `m
 
 A 1–5,000ms deadline (default 1,000ms) bounds the scrape result. Collection uses a read-only transaction with a transaction-local [Postgres statement timeout](https://www.postgresql.org/docs/16/runtime-config-client.html), restored automatically on transaction completion/rollback. The collector passes its deadline signal through the selected session transaction's native cancellable acquisition. A timed-out Bun pool wait is removed without admitting a later callback; unsupported checkout adapters fail collection explicitly. It still refuses another transaction while cancellation/rollback/release is settling. `close()` stops new collection and waits for release; integrate it before pool closure and within the application's hard shutdown deadline. Admission/SQL/rollback network operations can still outlast the response deadline; this is not a claim that every underlying resource is released at that instant. Native connection/network timeout and infrastructure supervision still matter during a server outage.
 
-Three independent restricted-role processes, SQL table-lock, saturated-pool, cancellation/rollback, scope restoration, read-only source state, recovery, unsupported-dialect and authenticated failure regressions accompany the collector. Deployment qualification remains open in #139.
+Three independent restricted-role processes, SQL table-lock, saturated-pool, cancellation/rollback, scope restoration, read-only source state, recovery and authenticated failure regressions accompany the collector. Deployment qualification remains open in #139.
 
 ## Opt-in tracing health
 
@@ -211,9 +221,14 @@ A snapshot that cannot be read sets `strata_password_reset_collector_success` to
 ## Opt-in SQL failed-job observations
 
 ```ts
-const app = await bootstrapApp({
-	runtimeMetrics: { failedJobs: { sampleLimit: 500, timeoutMs: 1000 } },
-});
+await serveApplication(
+	() =>
+		createAppServer({
+			migrate: false,
+			runtimeMetrics: { failedJobs: { sampleLimit: 500, timeoutMs: 1000 } },
+		}),
+	{ exitOnFailure: true },
+);
 ```
 
 As with outbox observations, the `defineApp` application supplies the read-only observation
@@ -223,7 +238,7 @@ explicit `observeReadOnly` runner.
 
 The collector observes retained records in the framework's **global** `failed_job` table, not pending retries, Redis quarantine, unique logical job IDs, or a cumulative failure counter. It reads only IDs with the official repository projection, ordering by the existing ID primary key and fetching at most `sampleLimit + 1` records. It never calls `listRecent`, loads payloads/exceptions, dispatches a retry, deletes a recovery record, or changes the legacy `collectQueueMetrics()` API. No migration or added index is required for the standard schema.
 
-- `strata_queue_failed_job_collector_success`: 1 on success; 0 on failure/timeout, missing table, unsupported dialect or incompatible schema. Failed observations are omitted, and HTTP/other successful observations remain available.
+- `strata_queue_failed_job_collector_success`: 1 on success; 0 on failure/timeout, missing table or incompatible schema. Failed observations are omitted, and HTTP/other successful observations remain available.
 - `strata_queue_failed_jobs_sample`: capped retained-record count; exact when the cap flag is 0, a lower bound when it is 1.
 - `strata_queue_failed_jobs_sample_capped`: whether more than the configured number of records were visible in the snapshot. The configured limit is 1–1,000 (default 500).
 

@@ -3,14 +3,14 @@
 export const redisConnectionClosed = 'ERR_REDIS_CONNECTION_CLOSED';
 
 /** Connecting and keeping a connection. */
-export const redisConnectionCodes = Object.freeze([
+const redisConnectionCodes = Object.freeze([
 	redisConnectionClosed,
 	'ERR_REDIS_CONNECTION_TIMEOUT',
 	'ERR_REDIS_IDLE_TIMEOUT',
 ]);
 
 /** Rejected or malformed credentials and database selection. */
-export const redisAuthenticationCodes = Object.freeze([
+const redisAuthenticationCodes = Object.freeze([
 	'ERR_REDIS_AUTHENTICATION_FAILED',
 	'ERR_REDIS_INVALID_DATABASE',
 	'ERR_REDIS_INVALID_PASSWORD',
@@ -18,7 +18,7 @@ export const redisAuthenticationCodes = Object.freeze([
 ]);
 
 /** TLS negotiation. */
-export const redisTlsCodes = Object.freeze([
+const redisTlsCodes = Object.freeze([
 	'ERR_REDIS_TLS_NOT_AVAILABLE',
 	'ERR_REDIS_TLS_UPGRADE_FAILED',
 ]);

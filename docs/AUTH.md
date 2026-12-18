@@ -73,19 +73,22 @@ must not change another application's authorization.
 
 Opaque API tokens still store their own ability list on the `api_tokens` row.
 
-On each request `AuthManager` looks at `Authorization`:
+On each request `AuthManager` reads the scheme of the `Authorization` header and tries only
+the guards that declare that scheme in `schemes`, in registration order, with the guard
+passed to the constructor last:
 
-- `Bearer` tries `api` / `access_token` / `token` / `jwt` in that order. Opaque tokens are skipped by the JWT guard (they are not three dotted parts). JWTs are skipped by the database token guard.
-- `Basic` tries `basic`.
-- Otherwise it tries `web` / `session` / `default` (cookies).
+- `Bearer` tries the guards that declare `bearer` (the opaque token guard and the JWT guard). A guard that does not recognise the credential's shape passes it on: opaque tokens are not three dotted parts, so the JWT guard skips them, and the database token guard skips JWTs.
+- `Basic` tries the guards that declare `basic`.
+- With no `Authorization` header it tries the guards that declare the empty scheme `''` (cookie sessions). A guard that declares no `schemes` takes part only in this case.
+- A header with any other scheme authenticates no one; it never falls back to the session.
 
-You can still call `auth.use("jwt")` when a route must accept only JWTs.
+Call `auth.use(name)` when a route must accept one registered guard only.
 
 ## CSRF
 
 Cookie sessions need CSRF on POST, PUT, PATCH, and DELETE. HTML forms send `_token`. JSON with a cookie sends `x-csrf-token`. No other field or header is read: a token in any other form field (such as `_csrf`) is refused.
 
-`Authorization: Bearer` and `Authorization: Basic` skip CSRF only after that guard actually authenticates. A garbage Bearer plus a session cookie is not CSRF-exempt. `tests/unit/csrf.test.ts` `failed Bearer header does not skip CSRF when credentialSource is null` is the Bearer header skip when `credentialSource` is null. `tests/unit/authGuard.test.ts` `failed bearer does not fall back to a session or guest guard` is failed Bearer not resolving a session or guest user. generated security E2E `cookie login requires CSRF and ignores garbage Bearer` is garbage Bearer still requiring CSRF on POST `/login`. Successful skip is `successful bearer or basic skips CSRF`.
+`Authorization: Bearer` and `Authorization: Basic` skip CSRF only after that guard actually authenticates. A garbage Bearer plus a session cookie is not CSRF-exempt. `tests/unit/csrf.test.ts` `failed Bearer header does not skip CSRF when credentialSource is null` is the Bearer header skip when `credentialSource` is null. `tests/unit/authGuard.test.ts` `failed bearer does not fall back to a session or guest guard` is failed Bearer not resolving a session or guest user. The generated security E2E `cookie login requires CSRF and rejects supplied invalid Bearer without downgrade` covers POST `/login`: without a token it is refused with 403, and with a valid token plus an invalid Bearer it is rejected with 401 and creates no session. Successful skip is `successful bearer or basic skips CSRF`.
 
 The API group runs CSRF on mutating anonymous and session requests. `POST /api/v1/auth/login` needs `GET /api/v1/auth/csrf` first. That GET Set-Cookies the HttpOnly CSRF cookie and returns the same token in JSON. Send it as `x-csrf-token` (or form `_token`). Bearer and Basic skip CSRF only after that guard authenticates. After cookie login, JSON logout and other session POSTs still need the token. JavaScript cannot read the CSRF cookie.
 

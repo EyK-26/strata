@@ -51,7 +51,7 @@ describe('discoverListeners', () => {
 		);
 
 		process.chdir(repoRoot);
-		await import('../../packages/strata-bootstrap/entries/discoverListeners.ts');
+		await import('../../src/bootstrap/discoverListeners.ts');
 
 		process.chdir(root);
 		const { discoverListeners } = await import('../../src/bootstrap/discoverListeners');

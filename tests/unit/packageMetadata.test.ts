@@ -141,21 +141,27 @@ test.each([
 		],
 	],
 	[
-		'tracked declaration files under entries',
+		'tracked shims or build output in a package built from src',
 		async (root: string) => {
 			for (const file of [
 				'packages/strata-core/entries/database/model.d.ts',
-				'packages/strata-bootstrap/entries/index.d.ts',
+				'packages/strata-core/entries/README.md',
+				'packages/strata-core/index.ts',
+				'packages/strata-bootstrap/internal/ownedHttpRoute.ts',
+				'packages/strata-bootstrap/dist/index.js',
 			]) {
 				await mkdir(dirname(join(root, file)), { recursive: true });
 				await writeFile(join(root, file), 'export {};\n');
 			}
 
-			git(root, 'add', 'packages');
+			git(root, 'add', '-f', 'packages');
 		},
 		[
-			'packages/strata-bootstrap/entries/index.d.ts: declaration files must not be tracked under packages/*/entries.',
-			'packages/strata-core/entries/database/model.d.ts: declaration files must not be tracked under packages/*/entries.',
+			'packages/strata-bootstrap/dist/index.js: packages/strata-bootstrap is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-bootstrap/internal/ownedHttpRoute.ts: packages/strata-bootstrap is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-core/entries/README.md: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-core/entries/database/model.d.ts: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
+			'packages/strata-core/index.ts: packages/strata-core is built from src; track only its manifest, documents and tsconfig.types.json.',
 		],
 	],
 ])('rejects %s', async (_name, change, expected) => {
@@ -165,18 +171,20 @@ test.each([
 	expect((await verifyPackageMetadata(root)).sort()).toEqual([...expected].sort());
 });
 
-test('declaration files that Git does not track, or that sit outside entries, pass', async () => {
+test("untracked build output, the declaration config and other packages' sources pass", async () => {
 	const root = await metadataCopy();
 
 	for (const file of [
-		'packages/strata-core/entries/untracked.d.ts',
-		'packages/strata-core/dist/index.d.ts',
-		'packages/strata-core/src/types.d.ts',
+		'packages/strata-core/dist/index.js',
+		'packages/strata-core/dist/framework/public-api.d.ts',
+		'packages/strata-core/tsconfig.types.json',
+		'packages/strata-bootstrap/tsconfig.types.json',
+		'packages/strata-cli/src/runCli.ts',
 	]) {
 		await mkdir(dirname(join(root, file)), { recursive: true });
 		await writeFile(join(root, file), 'export {};\n');
 	}
 
-	git(root, 'add', 'packages/strata-core/dist', 'packages/strata-core/src');
+	git(root, 'add', 'packages/*/tsconfig.types.json', 'packages/strata-cli/src');
 	expect(await verifyPackageMetadata(root)).toEqual([]);
 });

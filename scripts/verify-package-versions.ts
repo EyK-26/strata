@@ -28,6 +28,17 @@ const PACKAGE_DIRS: Record<string, string> = {
 	'create-strata': 'packages/create-strata/package.json',
 };
 
+/** Packages whose build reads src directly; their directories carry no source of their own. */
+const SOURCE_BUILT_PACKAGES = ['packages/strata-core', 'packages/strata-bootstrap'];
+
+const SOURCE_BUILT_PACKAGE_FILES: ReadonlySet<string> = new Set([
+	'package.json',
+	'README.md',
+	'LICENSE',
+	'CHANGELOG.md',
+	'tsconfig.types.json',
+]);
+
 /** Every mismatch between the publishable packages and the repository's metadata rules. */
 async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 	const mismatches: string[] = [];
@@ -137,19 +148,28 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 		}
 	}
 
-	// Entry shims are TypeScript sources; declarations come from the build, never from Git.
-	const tracked = Bun.spawnSync(['git', 'ls-files', '-z', '--', 'packages/*/entries/**.d.ts'], {
-		cwd: root,
-		stdout: 'pipe',
-		stderr: 'pipe',
-	});
+	// The core and bootstrap builds read src directly, so their package directories hold only the
+	// manifest, its documents and the declaration build config. Any other tracked file is a stale
+	// shim or a committed build output that nothing reads.
+	const tracked = Bun.spawnSync(
+		['git', 'ls-files', '-z', '--', ...SOURCE_BUILT_PACKAGES.map((directory) => `${directory}/`)],
+		{ cwd: root, stdout: 'pipe', stderr: 'pipe' },
+	);
 
 	if (tracked.exitCode !== 0) {
 		mismatches.push(`git ls-files failed: ${tracked.stderr.toString().trim()}`);
 	}
 
 	for (const file of tracked.stdout.toString().split('\0').filter(Boolean)) {
-		mismatches.push(`${file}: declaration files must not be tracked under packages/*/entries.`);
+		const directory = SOURCE_BUILT_PACKAGES.find((candidate) => file.startsWith(`${candidate}/`));
+
+		const name = directory ? file.slice(directory.length + 1) : file;
+
+		if (!directory || !SOURCE_BUILT_PACKAGE_FILES.has(name)) {
+			mismatches.push(
+				`${file}: ${directory} is built from src; track only its manifest, documents and tsconfig.types.json.`,
+			);
+		}
 	}
 
 	mismatches.push(...checkPackagePeerCompatibility(packages));

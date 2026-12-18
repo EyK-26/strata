@@ -20,11 +20,11 @@
 		"noUnusedParameters": true,
 		"noPropertyAccessFromIndexSignature": false,
 		"paths": {
-			"@getstrata/core": ["./packages/strata-core/index.ts"],
+			"@getstrata/core": ["./src/framework/public-api.ts"],
 			"@getstrata/core/database/migrations": ["./src/core/database/migrations/runner.ts"],
 			"@getstrata/core/database/seeders": ["./src/core/database/seeders/runner.ts"],
 			"@getstrata/core/*": ["./src/core/*"],
-			"@getstrata/bootstrap": ["./packages/strata-bootstrap/index.ts"],
+			"@getstrata/bootstrap": ["./src/bootstrap/public-api.ts"],
 			"@getstrata/bootstrap/*": ["./src/bootstrap/*"],
 			"@getstrata/cli": ["./packages/strata-cli/src/index.ts"],
 			"@getstrata/cli/queueWorker": ["./packages/strata-cli/src/queueWorker.ts"],

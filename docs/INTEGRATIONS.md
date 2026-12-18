@@ -207,7 +207,7 @@ In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstr
 
 `await operations.getDelivery(database, eventId, listenerName)` returns a plain readonly `{ status, attempts, maxAttempts }` snapshot, or `null` for missing or inaccessible deliveries. Status is `pending`, `processing`, `failed` or `completed`; counters are safe integers. Lookup uses the compound delivery primary key, two bound identifiers and one bounded read. It exposes no payload, tenant identity, owner token or provider error message, and does not change attempts, scheduling or ownership. Valid retired listener names can be inspected without being in the current listener registry.
 
-Inspection uses the supplied owned session and its tenant/RLS policy. An authorized platform operator must explicitly establish a bypass policy for cross-tenant inspection. On engines without RLS, applications remain responsible for establishing authorized access. Invalid identifiers and corrupt metadata cause inspection to reject.
+Inspection uses the supplied owned session and its tenant/RLS policy. An authorized platform operator must explicitly establish a bypass policy for cross-tenant inspection. In applications without RLS tenancy (`tenancy: 'none'`), the application remains responsible for establishing authorized access. Invalid identifiers and corrupt metadata cause inspection to reject.
 
 Observation is advisory and can become stale immediately. A completed listener handoff is distinct from completion of any downstream queue job. Read/decision concurrency is not a lock or an exactly-once guarantee.
 

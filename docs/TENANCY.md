@@ -24,7 +24,7 @@ Use separate logins for request traffic, cross-tenant operations and schema chan
 | `OPERATIONS_DATABASE_URL`            | Tenant discovery, outbox coordination, audit export and explicit operator commands. Use a distinct `NOSUPERUSER BYPASSRLS` login for the same database. |
 | `MIGRATION_DATABASE_URL`             | Schema creation, migrations and local provisioning. Keep this credential out of application processes.                                                  |
 
-RLS apps require the operations URL. Leave it unset for other tenancy modes.
+RLS apps require the operations URL. Leave it unset when tenancy is `none`.
 In development the generated Compose initializer creates the operations role.
 For other deployments, provision the roles before startup. Create the runtime
 login with SQL as `NOSUPERUSER NOBYPASSRLS`. Check the role memberships if
@@ -77,8 +77,8 @@ Policies filter what a query reads and writes. PostgreSQL does not apply them to
   the other tenant's `ON DELETE CASCADE`, or block that tenant's deletes. Use a
   tenant-scoped key, `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`:
   in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
-  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model --rls` and
-  `make:module --rls` have it. Pivot tables need the same key on both sides.
+  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model -m` in an RLS
+  application and from `make:module --rls` have it. Pivot tables need the same key on both sides.
 - **Views** run with their owner's rights unless they are created
   `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
   every tenant's rows.

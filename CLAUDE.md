@@ -3,8 +3,8 @@
 This checkout develops the Strata framework (a Laravel-inspired, multi-tenant TypeScript
 framework on Bun; version in `.bun-version`). Framework code lives in `src/core` and
 `src/bootstrap`; `src/framework/public-api.ts` is the root `@getstrata/core` export. The
-core and bootstrap packages build `src` from their `entries/` files, each package in one
-splitting build (bootstrap through `scripts/build-bootstrap.ts`), so every module ships once.
+core and bootstrap builds (`scripts/build-core.ts`, `scripts/build-bootstrap.ts`) render each
+export from `src` and bundle it in one splitting build per package, so every module ships once.
 The CLI ships `packages/strata-cli/cli.ts`, its own `src` TypeScript for Bun and declarations
 built from it; starter and create-strata build the generator under `packages/strata-starter`.
 Read each package’s manifest for its build and shipped files.
@@ -72,8 +72,8 @@ never pipe a check through `grep` in the same command that commits.
 
 ## Package rules
 
-`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists, their
-`entries/` files and the package export maps. `scripts/core-shared-subpaths.ts` lists the core
+`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists and
+the package export maps. `scripts/core-shared-subpaths.ts` lists the core
 entries that bootstrap reaches as external edges. Synchronize after changing that contract with
 `bun scripts/sync-package-subpaths.ts`, build, and run export verification.
 The package manifests are the published import maps. Regenerate their consumer

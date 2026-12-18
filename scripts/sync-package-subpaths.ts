@@ -1,14 +1,12 @@
 #!/usr/bin/env bun
 /**
- * Generates subpath entry files and package.json exports for @getstrata/core and @getstrata/bootstrap.
+ * Writes the package.json exports for @getstrata/core and @getstrata/bootstrap from the subpath lists.
+ * The builds (scripts/build-core.ts, scripts/build-bootstrap.ts) render each entry from src themselves.
  * Run: bun scripts/sync-package-subpaths.ts
  */
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
-
-import { CORE_SHARED_SUBPATH_SET } from './core-shared-subpaths.ts';
-import { renderSubpathEntry } from './subpath-entry.ts';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const ROOT = join(import.meta.dir, '..');
 
@@ -344,69 +342,6 @@ function buildExports(
 	return exports;
 }
 
-async function writeEntryFiles(
-	packageDir: string,
-	srcLayer: 'core' | 'bootstrap',
-	subpaths: readonly string[],
-): Promise<void> {
-	const entriesDir = join(packageDir, 'entries');
-
-	await mkdir(entriesDir, { recursive: true });
-
-	for (const subpath of subpaths) {
-		if (srcLayer === 'core' && CORE_SHARED_SUBPATH_SET.has(subpath)) {
-			if (
-				['database/baseRepository', 'database/model', 'database/repositoryQuery'].includes(subpath)
-			) {
-				await rm(join(entriesDir, `${subpath}.ts`), { force: true });
-			}
-
-			continue;
-		}
-
-		const entryPath = join(entriesDir, `${subpath}.ts`);
-
-		await mkdir(dirname(entryPath), { recursive: true });
-
-		const indexModules = new Set([
-			'database',
-			'database/schema',
-			'events',
-			'events/outbox',
-			'http',
-			'notifications',
-			'queue',
-			'view',
-			'providers',
-			'pagination',
-		]);
-
-		const sourcePath = indexModules.has(subpath)
-			? `${subpath}/index`
-			: subpath === 'database/seeders'
-				? 'database/seeders/runner'
-				: subpath === 'database/migrations'
-					? 'database/migrations/runner'
-					: subpath;
-
-		const srcPrefix = srcLayer === 'core' ? 'core' : 'bootstrap';
-
-		const sourceFile = join(ROOT, 'src', srcPrefix, `${sourcePath}.ts`);
-
-		let importPath = relative(dirname(entryPath), sourceFile).replace(/\\/g, '/');
-
-		if (!importPath.startsWith('.')) {
-			importPath = `./${importPath}`;
-		}
-
-		await writeFile(
-			entryPath,
-			renderSubpathEntry(await readFile(sourceFile, 'utf8'), importPath),
-			'utf8',
-		);
-	}
-}
-
 async function updatePackageJson(
 	packageDir: string,
 	exports: Record<string, { types: string; import: string; default: string }>,
@@ -480,15 +415,11 @@ async function main(): Promise<void> {
 
 	const bootstrapPackageDir = join(ROOT, 'packages/strata-bootstrap');
 
-	await writeEntryFiles(corePackageDir, 'core', CORE_SUBPATHS);
-	await writeEntryFiles(bootstrapPackageDir, 'bootstrap', BOOTSTRAP_SUBPATHS);
 	await updatePackageJson(corePackageDir, buildExports('core', CORE_SUBPATHS));
 	await updatePackageJson(bootstrapPackageDir, buildExports('bootstrap', BOOTSTRAP_SUBPATHS));
 
 	formatGeneratedFiles([
-		join(corePackageDir, 'entries'),
 		join(corePackageDir, 'package.json'),
-		join(bootstrapPackageDir, 'entries'),
 		join(bootstrapPackageDir, 'package.json'),
 	]);
 

@@ -80,13 +80,13 @@ and no `If-Match` checks.
 
 ## Request throttling
 
-`kernel.wrapApi()`, the API route map wrappers and generated module routes
-apply the API limit once per request. The limit is `RATE_LIMIT_PER_MINUTE`
-requests per API identity in each 60-second window: a positive integer, 120 when
-unset. An invalid value stops the application at boot. A route receives its throttle after
-authentication and tenant resolution, before business work starts. Use the
-API wrappers for routes that need this policy. `kernel.group('api')` supplies
-CSRF middleware for a manually composed chain.
+Routes declared with `kernel.route(handler)` or `kernel.routes(map)` on the default API
+surface, generated module routes included, apply the API limit once per request. The limit
+is `RATE_LIMIT_PER_MINUTE` requests per API identity in each 60-second window: a positive
+integer, 120 when unset. An invalid value stops the application at boot. A route receives
+its throttle after authentication and tenant resolution, before business work starts.
+Web-surface routes (`{ surface: 'web' }`) and routes with an explicit `throttle` option
+(`'login'` or `'register'`) do not take the API limit.
 
 The application owns the throttle store used by its kernels. With the memory
 store, new API identities can share an overflow bucket after the ordinary
@@ -124,7 +124,7 @@ not add a new realpath/symlink policy or a native-asset passthrough.
 
 ## Actual body limits
 
-The default transport ceiling is `MAX_REQUEST_BODY_BYTES`, or 1 MiB when unset/invalid, matching the framework middleware default. Explicit `native.maxRequestBodySize` overrides that transport ceiling and must be a positive safe integer. Unlike the previous server default, this ceiling applies to native routes, fallback and uploads, including streamed/chunked bodies without Content-Length. Configure a larger ceiling deliberately for large uploads, and set the applicable middleware/environment limit consistently. The smallest applicable limit wins.
+The default transport ceiling is `MAX_REQUEST_BODY_BYTES`, or 1 MiB when unset (an invalid value stops the application at boot), matching the framework middleware default. Explicit `native.maxRequestBodySize` overrides that transport ceiling and must be a positive safe integer. Unlike the previous server default, this ceiling applies to native routes, fallback and uploads, including streamed/chunked bodies without Content-Length. Configure a larger ceiling deliberately for large uploads, and set the applicable middleware/environment limit consistently. The smallest applicable limit wins.
 
 `createBodySizeLimitMiddleware(maxBytes)` keeps its JSON 413 contract, rejects excessive declared lengths early, and also counts actual UTF-8 bytes as the body is consumed. Missing or deceptive length headers do not bypass it. It delegates body reads through a bounded stream without collecting the whole body, preserving the original native request identity, params, cookies, signal, streaming and cancellation. Normal `text`, `json`, `formData`, `arrayBuffer`, `blob`, `bytes`, `textStream`, direct `body` readers and guarded clones share that limit. `bodyUsed` and clone-after-consumption behavior follow the bounded body. Multiple guards preserve the strictest limit.
 
@@ -134,11 +134,11 @@ Bun transport rejection uses Bun's own HTTP 413 response; callers must not requi
 
 Request cancellation remains the native `request.signal`; pass it to cancellable provider operations. Source cancellation and stream errors propagate through the guard. No eager whole-body buffering or implicit cancellation of a returned response stream is added. For coordinated draining and hard shutdown deadlines, pass a lifecycle coordinator; see [Lifecycle](LIFECYCLE.md).
 
-Runtime tests cover real native/fallback requests, chunked overflow, multipart, cloned JSON, cancellation, TLS and typed WebSocket upgrades on Bun 1.4.2. Linux CI additionally exercises two servers sharing a reusePort socket; this is not a cross-platform promise. Public type fixtures run against packed/generated applications on the existing TypeScript matrix. See [Bun server configuration](https://bun.sh/docs/runtime/http/server) and [WebSockets](https://bun.sh/docs/runtime/http/websockets) for native behavior.
+Runtime tests cover real native/fallback requests, chunked overflow, multipart, cloned JSON, cancellation, TLS and typed WebSocket upgrades on the Bun version in `.bun-version`. Linux CI additionally exercises two servers sharing a reusePort socket; this is not a cross-platform promise. Public type fixtures run against packed/generated applications on the existing TypeScript matrix. See [Bun server configuration](https://bun.sh/docs/runtime/http/server) and [WebSockets](https://bun.sh/docs/runtime/http/websockets) for native behavior.
 
 ## Generated listener options and owned test addresses
 
-The generated `createAppServer(routes, port, lifecycle?, native?)` forwards the typed native options of `createWebServer`. Existing three-argument calls retain their behavior. For example, an owned local test uses `{ hostname: "127.0.0.1" }` and requests paths against `server.url`; do not combine a numeric ephemeral port from an unspecified/wildcard listener with a guessed IPv4 authority. Different interfaces can host different services on the same numeric port. The native bind must reserve the exact address the client will contact. An existing listener on that exact address/port must cause admission failure, not a fallback request to another service.
+`createAppServer({ server: { port, native } })` forwards the typed native options to the web server. For example, an owned local test passes `server: { native: { hostname: "127.0.0.1" } }` and requests paths against `server.url`; do not combine a numeric ephemeral port from an unspecified/wildcard listener with a guessed IPv4 authority. Different interfaces can host different services on the same numeric port. The native bind must reserve the exact address the client will contact. An existing listener on that exact address/port must cause admission failure, not a fallback request to another service.
 
 Generated CLI startup accepts optional `HOST` as the TCP listen address and reports `server.url.origin`. It is independent of `APP_URL` and tenant-domain trust: binding to an interface never approves a request host. With `HOST` unset the existing Bun/default listen behavior remains. Production can deliberately choose `HOST=0.0.0.0`; local owned fixtures choose `HOST=127.0.0.1`. Port, request composition and lifecycle ownership stay with the framework. See [Bun's typed listener configuration](https://bun.sh/docs/runtime/http/server).
 

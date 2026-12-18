@@ -2,7 +2,7 @@ import { type ControllerActions, renderAction } from '../controllerActions.ts';
 
 import type { AuthRenderingContext } from './renderingContext.ts';
 
-export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
+function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 	return `        "/login/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
