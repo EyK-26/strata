@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
+import { throwFailures } from '../tests/helpers/childSupervisor.ts';
 import {
 	verifyGeneratedAuthHttp,
 	verifyGeneratedScimHttp,
@@ -54,16 +55,6 @@ let server: ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>> | undefined;
 let serverObservation: Promise<PromiseSettledResult<unknown>[]> | undefined;
 
 let diagnostic = '';
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
 
 try {
 	const operationsUrl = fixture.operationsUrl;

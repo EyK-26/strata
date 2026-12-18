@@ -6,6 +6,7 @@ import { inflateRawSync } from 'node:zlib';
 import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { Model } from '@getstrata/core/database/model';
 
+import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 import { createSignedSamlResponse } from '../tests/helpers/samlFixture.ts';
@@ -30,39 +31,6 @@ let stop: (() => Promise<void>) | undefined;
 let stopReadback: (() => Promise<void>) | undefined;
 
 const failures: unknown[] = [];
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
-async function availablePort(): Promise<number> {
-	const errors: unknown[] = [];
-
-	let probe: ReturnType<typeof Bun.serve> | undefined, port: number | undefined;
-
-	try {
-		probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-		port = probe.port;
-		assert.ok(port);
-	} catch (error) {
-		errors.push(error);
-	}
-	try {
-		await probe?.stop(true);
-	} catch (error) {
-		errors.push(error);
-	}
-	throwFailures(errors, 'Port probe and cleanup failed.');
-	assert.ok(port);
-
-	return port;
-}
 
 try {
 	const port = await availablePort();

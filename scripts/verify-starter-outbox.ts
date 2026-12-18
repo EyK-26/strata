@@ -1,8 +1,15 @@
 /** Installed PostgreSQL/RLS publisher and official outbox:work, using real leased SQL state. */
 import assert from 'node:assert/strict';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import {
+	createChildSupervisor,
+	type ObservedChild,
+	processGroupMembers,
+	type StopSignal,
+	throwFailures,
+} from '../tests/helpers/childSupervisor';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
@@ -46,29 +53,15 @@ const eventName = 'fixture.installed-outbox',
 const failures: unknown[] = [],
 	barrierFailures: unknown[] = [];
 
-const cancellation = new AbortController();
+let fixtureSafe = true;
 
-const interruption = new Error('Installed outbox verification interrupted by SIGTERM.');
-
-let interrupted = false,
-	fixtureSafe = true;
-
-type Child = ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>;
-
-interface Worker {
-	child: Child;
-	observation: Promise<PromiseSettledResult<unknown>[]>;
-	terminal?: PromiseSettledResult<number>;
+interface Worker extends ObservedChild {
 	pid?: number;
-	output: string;
-	error: string;
-	stopRequested: boolean;
 	closed: boolean;
 	forced: boolean;
 }
 
-const activeCommands = new Set<Child>(),
-	workers: Worker[] = [];
+const workers: Worker[] = [];
 
 let worker: Worker | undefined, barrier: ReturnType<typeof Bun.serve> | undefined;
 
@@ -86,28 +79,18 @@ const admissions: { id: string; pid: number; held: boolean }[] = [];
 
 const aborts: { id: string; pid: number }[] = [];
 
-let terminationTimer: ReturnType<typeof setTimeout> | undefined;
-
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
-function check(): void {
-	if (interrupted) {
-		throw interruption;
-	}
-}
-
 function release(): void {
 	released = true;
 	releaseHeld();
 }
+
+const supervisor = createChildSupervisor({
+	interruption: 'Installed outbox verification interrupted by SIGTERM.',
+	failures,
+	onTerminate: release,
+});
+
+const check = supervisor.check;
 
 function groupSignal(owner: Worker, signal: NodeJS.Signals): void {
 	try {
@@ -119,58 +102,24 @@ function groupSignal(owner: Worker, signal: NodeJS.Signals): void {
 	}
 }
 
-const terminate = () => {
-	interrupted = true;
-	process.exitCode = 143;
-	cancellation.abort(interruption);
-	release();
-	for (const owner of workers) {
+/** SIGTERM reaches the actual worker; SIGKILL reaches its whole process group. */
+function signalOnTermination(owner: Worker, signal: StopSignal): void {
+	if (signal === 'SIGTERM') {
 		if (!owner.closed && owner.terminal?.status !== 'fulfilled') {
-			try {
-				owner.stopRequested = true;
+			owner.stopRequested = true;
 
-				if (owner.pid) {
-					process.kill(owner.pid, 'SIGTERM');
-				} else {
-					owner.child.kill('SIGTERM');
-				}
-			} catch (error) {
-				failures.push(error);
+			if (owner.pid) {
+				process.kill(owner.pid, 'SIGTERM');
+			} else {
+				owner.child.kill('SIGTERM');
 			}
 		}
+	} else if (!owner.closed) {
+		owner.forced = true;
+		groupSignal(owner, 'SIGKILL');
 	}
+}
 
-	for (const child of activeCommands) {
-		try {
-			child.kill('SIGTERM');
-		} catch (error) {
-			failures.push(error);
-		}
-	}
-
-	terminationTimer ??= setTimeout(() => {
-		for (const owner of workers) {
-			if (!owner.closed) {
-				owner.forced = true;
-				try {
-					groupSignal(owner, 'SIGKILL');
-				} catch (error) {
-					failures.push(error);
-				}
-			}
-		}
-
-		for (const child of activeCommands) {
-			try {
-				child.kill('SIGKILL');
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	}, 10000);
-};
-
-process.once('SIGTERM', terminate);
 async function deadline<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -188,122 +137,16 @@ async function deadline<T>(promise: Promise<T>, ms: number, label: string): Prom
 	}
 }
 
-async function capture(
-	stream: ReadableStream<Uint8Array>,
-	append: (value: string) => void,
-): Promise<void> {
-	const reader = stream.getReader(),
-		decoder = new TextDecoder();
-
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-
-			if (done) {
-				break;
-			}
-
-			append(decoder.decode(value, { stream: true }));
-		}
-
-		append(decoder.decode());
-	} finally {
-		reader.releaseLock();
-	}
-}
-
 async function command(args: string[], extra: Record<string, string> = {}): Promise<string> {
-	check();
-	const child = Bun.spawn([process.execPath, ...args], {
+	const { stdout } = await supervisor.run([process.execPath, ...args], {
 		cwd: fixture.app,
 		env: { ...env, ...extra },
-		stdin: 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
-		timeout: 60000,
-		killSignal: 'SIGKILL',
+		expectCode: 0,
+		exitMessage: (output) => `Installed outbox command ${args[0]} failed:\n${output}`,
+		failure: 'Installed outbox command/stream collection failed.',
 	});
 
-	activeCommands.add(child);
-	let confirmed = false;
-
-	try {
-		const results = await Promise.allSettled([
-			child.exited,
-			new Response(child.stdout).text(),
-			new Response(child.stderr).text(),
-		] as const);
-
-		const errors = results.flatMap((result) =>
-			result.status === 'rejected' ? [result.reason] : [],
-		);
-
-		const [terminal, out, err] = results;
-
-		confirmed = terminal.status === 'fulfilled';
-		const output =
-			(out.status === 'fulfilled' ? out.value : '') + (err.status === 'fulfilled' ? err.value : '');
-
-		if (terminal.status === 'fulfilled') {
-			try {
-				assert.equal(terminal.value, 0, `Installed outbox command ${args[0]} failed:\n${output}`);
-			} catch (error) {
-				errors.push(error);
-			}
-		} else {
-			fixtureSafe = false;
-			try {
-				child.kill('SIGTERM');
-			} catch (error) {
-				errors.push(error);
-			}
-			errors.push(new Error(`Unconfirmed short child PID ${child.pid}; fixture retained.`));
-		}
-
-		if (interrupted) {
-			errors.push(interruption);
-		}
-
-		throwFailures(errors, 'Installed outbox command/stream collection failed.');
-
-		return out.status === 'fulfilled' ? out.value : '';
-	} finally {
-		if (confirmed) {
-			activeCommands.delete(child);
-		}
-	}
-}
-
-async function liveGroup(pid: number): Promise<number[]> {
-	const members: number[] = [];
-
-	for (const entry of await readdir('/proc')) {
-		if (!/^\d+$/.test(entry)) {
-			continue;
-		}
-
-		let stat: string;
-
-		try {
-			stat = await readFile(`/proc/${entry}/stat`, 'utf8');
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-				continue;
-			}
-
-			throw error;
-		}
-		const fields = stat
-			.slice(stat.lastIndexOf(')') + 1)
-			.trim()
-			.split(/\s+/);
-
-		if (Number(fields[2]) === pid && fields[0] !== 'Z' && fields[0] !== 'X') {
-			members.push(Number(entry));
-		}
-	}
-
-	return members;
+	return stdout;
 }
 
 async function startWorker(): Promise<Worker> {
@@ -318,58 +161,36 @@ async function startWorker(): Promise<Worker> {
 		stderr: 'pipe',
 	});
 
-	const owner: Worker = {
-		child,
-		observation: Promise.resolve([]),
-		output: '',
-		error: '',
-		stopRequested: false,
-		closed: false,
-		forced: false,
-	};
+	let pending = '';
+
+	const owner: Worker = Object.assign(
+		supervisor.observe(child, {
+			onStdout(value) {
+				pending += value;
+				let end = pending.indexOf('\n');
+
+				while (end >= 0) {
+					const line = pending.slice(0, end);
+
+					pending = pending.slice(end + 1);
+
+					if (line.startsWith('OUTBOX_ACCEPTANCE_PID ')) {
+						const pid = Number(line.slice('OUTBOX_ACCEPTANCE_PID '.length));
+
+						assert.ok(Number.isSafeInteger(pid) && pid > 0);
+						owner.pid = pid;
+					}
+
+					end = pending.indexOf('\n');
+				}
+			},
+			signal: (signal) => signalOnTermination(owner, signal),
+		}),
+		{ closed: false, forced: false },
+	);
 
 	worker = owner;
 	workers.push(owner);
-	let pending = '';
-
-	const exited = child.exited.then(
-		(code) => {
-			owner.terminal = { status: 'fulfilled', value: code };
-
-			return code;
-		},
-		(reason) => {
-			owner.terminal = { status: 'rejected', reason };
-			throw reason;
-		},
-	);
-
-	owner.observation = Promise.allSettled([
-		exited,
-		capture(child.stdout, (value) => {
-			owner.output = (owner.output + value).slice(-32768);
-			pending += value;
-			let end = pending.indexOf('\n');
-
-			while (end >= 0) {
-				const line = pending.slice(0, end);
-
-				pending = pending.slice(end + 1);
-
-				if (line.startsWith('OUTBOX_ACCEPTANCE_PID ')) {
-					const pid = Number(line.slice('OUTBOX_ACCEPTANCE_PID '.length));
-
-					assert.ok(Number.isSafeInteger(pid) && pid > 0);
-					owner.pid = pid;
-				}
-
-				end = pending.indexOf('\n');
-			}
-		}),
-		capture(child.stderr, (value) => {
-			owner.error = (owner.error + value).slice(-32768);
-		}),
-	]);
 	const until = Date.now() + 15000;
 
 	while (Date.now() < until) {
@@ -403,7 +224,7 @@ async function signalWorker(owner: Worker): Promise<void> {
 	);
 	assert.ok(owner.pid, 'The actual registry must identify its worker process.');
 	assert.ok(
-		(await liveGroup(owner.child.pid)).includes(owner.pid),
+		(await processGroupMembers(owner.child.pid)).includes(owner.pid),
 		"Signal only the actual worker in this owned command's process group.",
 	);
 	owner.stopRequested = true;
@@ -466,12 +287,12 @@ async function stopWorker(owner: Worker): Promise<void> {
 	let groupGone = false;
 
 	try {
-		members = await liveGroup(owner.child.pid);
+		members = await processGroupMembers(owner.child.pid);
 		const until = Date.now() + 2000;
 
 		while (members.length && Date.now() < until) {
 			await Bun.sleep(50);
-			members = await liveGroup(owner.child.pid);
+			members = await processGroupMembers(owner.child.pid);
 		}
 
 		assert.deepEqual(members, [], 'All descendants of the actual bun run command must stop.');
@@ -650,7 +471,7 @@ try {
 				assert.ok(Number.isSafeInteger(body.pid) && body.pid > 0);
 				assert.ok(worker);
 				assert.ok(
-					(await liveGroup(worker.child.pid)).includes(body.pid),
+					(await processGroupMembers(worker.child.pid)).includes(body.pid),
 					"Listener notification must come from the owned command's actual worker process.",
 				);
 
@@ -912,8 +733,8 @@ try {
 
 	failures.push(...barrierFailures);
 
-	if (activeCommands.size) {
-		for (const child of activeCommands) {
+	if (supervisor.retained.size) {
+		for (const child of supervisor.retained) {
 			try {
 				child.kill('SIGTERM');
 			} catch (error) {
@@ -939,15 +760,7 @@ try {
 		);
 	}
 
-	if (terminationTimer) {
-		clearTimeout(terminationTimer);
-	}
-
-	if (interrupted) {
-		failures.push(interruption);
-	}
-
-	process.removeListener('SIGTERM', terminate);
+	supervisor.release();
 }
 throwFailures(failures, 'Installed outbox verification and cleanup failed.');
 console.log(

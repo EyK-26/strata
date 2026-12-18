@@ -1,10 +1,16 @@
 /** Server-rendered React acceptance against real generated account endpoints. */
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Browser, Page, Response as BrowserResponse } from 'playwright';
 
+import {
+	availablePort,
+	createChildSupervisor,
+	type ObservedChild,
+	throwFailures,
+} from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import {
 	installQualificationNotes,
@@ -48,8 +54,6 @@ const fixture = await createGeneratedSecurityApp(
 	{ publishedVersion, publicProfile: true, runtimeRole: 'dedicated' },
 );
 
-let reserve: ReturnType<typeof Bun.serve> | undefined;
-
 let origin = '';
 
 const env = {
@@ -84,255 +88,56 @@ const env = {
 
 const failures: unknown[] = [];
 
-type PipedChild = ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>;
-
-interface OwnedChild {
-	child: PipedChild;
-	observation: Promise<PromiseSettledResult<unknown>[]>;
-	output: string;
-	error: string;
+interface OwnedServer extends ObservedChild {
 	label: string;
 	listener: string;
-	group: boolean;
-	stopRequested: boolean;
-	terminal?: PromiseSettledResult<number>;
 }
 
-const activeCommands = new Set<PipedChild>();
-
-let server: OwnedChild | undefined;
+let server: OwnedServer | undefined;
 
 let browser: Browser | undefined;
 
 let page: Page | undefined;
 
-let interrupted = false,
-	fixtureSafe = true;
+let fixtureSafe = true;
 
-const interruption = new Error('Server-rendered React verification interrupted by SIGTERM.');
+const supervisor = createChildSupervisor({
+	interruption: 'Server-rendered React verification interrupted by SIGTERM.',
+	failures,
+});
 
-const cancellation = new AbortController();
-
-let terminationTimer: ReturnType<typeof setTimeout> | undefined;
+const http = supervisor.fetch;
 
 const responseTasks = new Set<Promise<void>>();
 
 const responseFailures: unknown[] = [];
 
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
-function checkInterrupted(): void {
-	if (interrupted) {
-		throw interruption;
-	}
-}
-
-function hasExited(owner: OwnedChild): boolean {
+function hasExited(owner: OwnedServer): boolean {
 	return owner.terminal?.status === 'fulfilled' || owner.child.exitCode !== null;
-}
-
-function signalChild(owner: OwnedChild, signal: NodeJS.Signals): void {
-	try {
-		if (signal === 'SIGTERM' && !hasExited(owner)) {
-			owner.stopRequested = true;
-		}
-
-		if (owner.group) {
-			process.kill(-owner.child.pid, signal);
-		} else if (!hasExited(owner)) {
-			owner.child.kill(signal);
-		}
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
-			throw error;
-		}
-	}
-}
-
-const terminate = () => {
-	interrupted = true;
-	process.exitCode = 143;
-	cancellation.abort(interruption);
-	for (const owner of [server]) {
-		if (owner) {
-			try {
-				signalChild(owner, 'SIGTERM');
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	}
-
-	for (const child of activeCommands) {
-		try {
-			if (child.exitCode === null) {
-				child.kill('SIGTERM');
-			}
-		} catch (error) {
-			failures.push(error);
-		}
-	}
-
-	terminationTimer ??= setTimeout(() => {
-		for (const owner of [server]) {
-			if (owner) {
-				try {
-					signalChild(owner, 'SIGKILL');
-				} catch (error) {
-					failures.push(error);
-				}
-			}
-		}
-
-		for (const child of activeCommands) {
-			try {
-				if (child.exitCode === null) {
-					child.kill('SIGKILL');
-				}
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	}, 10000);
-};
-
-process.once('SIGTERM', terminate);
-function http(input: string, init: RequestInit = {}): Promise<Response> {
-	checkInterrupted();
-
-	return fetch(input, {
-		...init,
-		signal: AbortSignal.any([cancellation.signal, init.signal ?? AbortSignal.timeout(10000)]),
-	});
 }
 
 async function command(
 	args: string[],
 	commandEnv: Record<string, string | undefined> = env,
 ): Promise<void> {
-	checkInterrupted();
-	const child = Bun.spawn([process.execPath, ...args], {
+	await supervisor.run([process.execPath, ...args], {
 		cwd: fixture.app,
 		env: commandEnv,
-		stdin: 'ignore',
-		stdout: 'pipe',
-		stderr: 'pipe',
 		timeout: 90000,
-		killSignal: 'SIGKILL',
+		expectCode: 0,
+		exitMessage: (output) => `Installed React child ${args[0]} failed:\n${output}`,
+		failure: 'React child exit/output collection failed.',
 	});
-
-	activeCommands.add(child);
-	try {
-		const results = await Promise.allSettled([
-			child.exited,
-			new Response(child.stdout).text(),
-			new Response(child.stderr).text(),
-		] as const);
-
-		const errors = results.flatMap((result) =>
-			result.status === 'rejected' ? [result.reason] : [],
-		);
-
-		const [terminal, out, err] = results;
-
-		const output =
-			(out.status === 'fulfilled' ? out.value : '') + (err.status === 'fulfilled' ? err.value : '');
-
-		if (terminal.status === 'fulfilled') {
-			try {
-				assert.equal(terminal.value, 0, `Installed React child ${args[0]} failed:\n${output}`);
-			} catch (error) {
-				errors.push(error);
-			}
-		}
-
-		if (interrupted) {
-			errors.push(interruption);
-		}
-
-		throwFailures(errors, 'React child exit/output collection failed.');
-	} finally {
-		activeCommands.delete(child);
-	}
 }
 
-async function capture(
-	stream: ReadableStream<Uint8Array>,
-	append: (value: string) => void,
-): Promise<void> {
-	const reader = stream.getReader(),
-		decoder = new TextDecoder();
-
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-
-			if (done) {
-				break;
-			}
-
-			append(decoder.decode(value, { stream: true }));
-		}
-
-		append(decoder.decode());
-	} finally {
-		reader.releaseLock();
-	}
-}
-
-function observe(child: PipedChild, label: string, listener: string, group = false): OwnedChild {
-	const owner: OwnedChild = {
-		child,
-		label,
-		listener,
-		group,
-		stopRequested: false,
-		output: '',
-		error: '',
-		observation: Promise.resolve([]),
-	};
-
-	const exited = child.exited.then(
-		(code) => {
-			owner.terminal = { status: 'fulfilled', value: code };
-
-			return code;
-		},
-		(reason) => {
-			owner.terminal = { status: 'rejected', reason };
-			throw reason;
-		},
-	);
-
-	owner.observation = Promise.allSettled([
-		exited,
-		capture(child.stdout, (value) => {
-			owner.output = (owner.output + value).slice(-32768);
-		}),
-		capture(child.stderr, (value) => {
-			owner.error = (owner.error + value).slice(-32768);
-		}),
-	]);
-
-	return owner;
-}
-
-async function ready(owner: OwnedChild, path: string): Promise<void> {
+async function ready(owner: OwnedServer, path: string): Promise<void> {
 	let available = false,
 		status = 'No HTTP response';
 
 	const deadline = Date.now() + 15000;
 
 	while (Date.now() < deadline) {
-		checkInterrupted();
+		supervisor.check();
 		try {
 			const response = await http(owner.listener + path, { signal: AbortSignal.timeout(1000) });
 
@@ -349,7 +154,7 @@ async function ready(owner: OwnedChild, path: string): Promise<void> {
 		await Bun.sleep(100);
 	}
 
-	checkInterrupted();
+	supervisor.check();
 	assert.ok(
 		available && owner.terminal === undefined && !hasExited(owner),
 		`${owner.label} must become ready (${status}; exit ${owner.child.exitCode}):\n${owner.output}\n${owner.error}`,
@@ -359,115 +164,46 @@ async function ready(owner: OwnedChild, path: string): Promise<void> {
 const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
 
 async function start(overrides: Readonly<Record<string, string>> = {}): Promise<void> {
-	checkInterrupted();
+	supervisor.check();
 	assert.equal(server, undefined, 'Join the previous immutable backend before reboot.');
-	server = observe(
-		Bun.spawn([process.execPath, cli, 'start'], {
-			cwd: fixture.app,
-			// Official LOCAL start owns schema setup; runtime database URLs remain restricted.
-			env: { ...env, ...overrides, MIGRATION_DATABASE_URL: fixture.migrationUrl },
-			stdin: 'ignore',
-			stdout: 'pipe',
-			stderr: 'pipe',
-		}),
-		'Official backend CLI',
-		origin,
+	server = Object.assign(
+		supervisor.observe(
+			Bun.spawn([process.execPath, cli, 'start'], {
+				cwd: fixture.app,
+				// Official LOCAL start owns schema setup; runtime database URLs remain restricted.
+				env: { ...env, ...overrides, MIGRATION_DATABASE_URL: fixture.migrationUrl },
+				stdin: 'ignore',
+				stdout: 'pipe',
+				stderr: 'pipe',
+			}),
+		),
+		{ label: 'Official backend CLI', listener: origin },
 	);
 	await ready(server, '/health');
 }
 
-async function liveGroup(pid: number): Promise<number[]> {
-	const live: number[] = [];
-
-	for (const entry of await readdir('/proc')) {
-		if (!/^\d+$/.test(entry)) {
-			continue;
-		}
-
-		let stat: string;
-
-		try {
-			stat = await readFile(`/proc/${entry}/stat`, 'utf8');
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-				continue;
-			}
-
-			throw error;
-		}
-		const fields = stat
-			.slice(stat.lastIndexOf(')') + 1)
-			.trim()
-			.split(/\s+/);
-
-		if (Number(fields[2]) === pid && fields[0] !== 'Z' && fields[0] !== 'X') {
-			live.push(Number(entry));
-		}
-	}
-
-	return live;
-}
-
-async function stopChild(owner: OwnedChild | undefined): Promise<void> {
+async function stopChild(owner: OwnedServer | undefined): Promise<void> {
 	if (!owner) {
 		return;
 	}
 
 	const errors: unknown[] = [];
 
-	const requested = owner.stopRequested || !hasExited(owner);
-
-	let forced = false,
-		joined = false;
-
 	try {
-		signalChild(owner, 'SIGTERM');
-	} catch (error) {
-		errors.push(error);
-	}
-	const timer = setTimeout(() => {
-		if (joined) {
-			return;
-		}
+		const outcome = await supervisor.stop(owner);
 
-		forced = true;
-		try {
-			signalChild(owner, 'SIGKILL');
-		} catch (error) {
-			errors.push(error);
-		}
-	}, 10000);
-
-	try {
-		const results = await owner.observation;
-
-		joined = true;
-		for (const result of results) {
-			if (result.status === 'rejected') {
-				errors.push(result.reason);
-			}
-		}
-
-		const terminal = results[0];
+		errors.push(...outcome.errors);
+		const terminal = outcome.terminal;
 
 		if (terminal?.status === 'fulfilled') {
 			try {
-				assert.ok(requested, `${owner.label} exited before its owned stop request.`);
-				assert.equal(forced, false, `${owner.label} must stop without forced SIGKILL.`);
-
-				if (owner.group) {
-					assert.ok(
-						terminal.value === 0 || terminal.value === 143 || owner.child.signalCode === 'SIGTERM',
-						`${owner.label} unexpected exit ${terminal.value}/${owner.child.signalCode}`,
-					);
-				} else {
-					assert.equal(
-						terminal.value,
-						0,
-						`${owner.label} must drain and exit successfully:\n${owner.output}\n${owner.error}`,
-					);
-				}
-
+				assert.ok(outcome.requested, `${owner.label} exited before its owned stop request.`);
+				assert.equal(outcome.forced, false, `${owner.label} must stop without forced SIGKILL.`);
+				assert.equal(
+					terminal.value,
+					0,
+					`${owner.label} must drain and exit successfully:\n${owner.output}\n${owner.error}`,
+				);
 				console.log(
 					JSON.stringify({
 						reactOwnedShutdown: owner.label,
@@ -485,39 +221,9 @@ async function stopChild(owner: OwnedChild | undefined): Promise<void> {
 			fixtureSafe = false;
 			errors.push(new Error(`${owner.label} exit was not confirmed.`));
 		}
-
-		if (owner.group) {
-			let members = await liveGroup(owner.child.pid);
-
-			const deadline = Date.now() + 2000;
-
-			while (members.length && Date.now() < deadline) {
-				await Bun.sleep(100);
-				members = await liveGroup(owner.child.pid);
-			}
-
-			if (members.length) {
-				errors.push(
-					new Error(`${owner.label} retained live process-group members: ${members.join(',')}`),
-				);
-				signalChild(owner, 'SIGKILL');
-				const forcedDeadline = Date.now() + 2000;
-
-				while (members.length && Date.now() < forcedDeadline) {
-					await Bun.sleep(100);
-					members = await liveGroup(owner.child.pid);
-				}
-
-				if (members.length) {
-					fixtureSafe = false;
-				}
-			}
-		}
 	} catch (error) {
 		errors.push(error);
 		fixtureSafe = false;
-	} finally {
-		clearTimeout(timer);
 	}
 	try {
 		await assert.rejects(
@@ -579,13 +285,9 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 `;
 
 try {
-	checkInterrupted();
-	reserve = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
-	const port = reserve.port;
+	supervisor.check();
+	const port = await availablePort();
 
-	assert.ok(port);
-	await reserve.stop(true);
-	reserve = undefined;
 	origin = `http://127.0.0.1:${port}`;
 	env.APP_URL = origin;
 	env.PORT = String(port);
@@ -913,7 +615,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	assert.equal(refused.status(), 429, 'Browser and API logins share the account budget');
 	assert.equal(refused.headers()['retry-after'], '60');
 	assert.deepEqual(errors, [], 'React documents must work without client JavaScript');
-	checkInterrupted();
+	supervisor.check();
 } catch (error) {
 	failures.push(error);
 	for (const owner of [server]) {
@@ -990,17 +692,8 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	} catch (error) {
 		failures.push(error);
 	}
-	for (const reservation of [reserve]) {
-		if (reservation) {
-			try {
-				await reservation.stop(true);
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-	}
 
-	if (activeCommands.size) {
+	if (supervisor.retained.size) {
 		fixtureSafe = false;
 		failures.push(new Error('Short children remain active; fixture retained.'));
 	}
@@ -1015,15 +708,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		failures.push(new Error('Fixture retained because child/browser shutdown was not confirmed.'));
 	}
 
-	if (terminationTimer) {
-		clearTimeout(terminationTimer);
-	}
-
-	if (interrupted) {
-		failures.push(interruption);
-	}
-
-	process.removeListener('SIGTERM', terminate);
+	supervisor.release();
 }
 throwFailures(failures, 'Server-rendered React verification and cleanup failed.');
 console.log(

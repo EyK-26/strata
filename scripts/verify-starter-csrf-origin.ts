@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { Subprocess } from 'bun';
 import type { Browser } from 'playwright';
 
+import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 import { launchChromium } from './playwright-chromium';
@@ -52,25 +53,10 @@ const failures: unknown[] = [];
 
 let result: Record<string, unknown> | undefined;
 
-const termination = new AbortController();
-
-const interrupted = new Error('CSRF browser qualification interrupted by SIGTERM');
-
-const terminate = () => {
-	termination.abort(interrupted);
-	process.exitCode = 143;
-};
-
-process.once('SIGTERM', terminate);
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
+const supervisor = createChildSupervisor({
+	interruption: 'CSRF browser qualification interrupted by SIGTERM',
+	failures,
+});
 
 function observeChild(process: ProbeChild['process']): ProbeChild {
 	// Observe all streams immediately, including synchronous read failures, and
@@ -163,17 +149,7 @@ async function joinChild(
 	return { code, stdout, stderr };
 }
 
-async function ownedFetch(
-	input: Parameters<typeof fetch>[0],
-	init: RequestInit & { tls?: { ca: string } } = {},
-) {
-	termination.signal.throwIfAborted();
-
-	return fetch(input, {
-		...init,
-		signal: AbortSignal.any([termination.signal, init.signal ?? AbortSignal.timeout(10000)]),
-	});
-}
+const ownedFetch = supervisor.fetch;
 
 try {
 	const module = join(fixture.app, 'src/modules/proxy-form');
@@ -334,7 +310,7 @@ if(signalled){
 		notifyReady = resolve;
 	});
 
-	termination.signal.throwIfAborted();
+	supervisor.signal.throwIfAborted();
 	const child = observeChild(
 		Bun.spawn([process.execPath, probe], {
 			cwd: fixture.app,
@@ -362,9 +338,9 @@ if(signalled){
 		rejectInterrupted = reject;
 	});
 
-	const interruptReady = () => rejectInterrupted(interrupted);
+	const interruptReady = () => rejectInterrupted(supervisor.interruption);
 
-	termination.signal.addEventListener('abort', interruptReady, { once: true });
+	supervisor.signal.addEventListener('abort', interruptReady, { once: true });
 	let rejectTimeout: (reason: unknown) => void = () => {};
 
 	const expired = new Promise<never>((_resolve, reject) => {
@@ -402,10 +378,10 @@ if(signalled){
 				throw new Error('Unreachable readiness result');
 			}),
 		]);
-		termination.signal.throwIfAborted();
+		supervisor.signal.throwIfAborted();
 	} finally {
 		clearTimeout(timeout);
-		termination.signal.removeEventListener('abort', interruptReady);
+		supervisor.signal.removeEventListener('abort', interruptReady);
 	}
 	const host = new URL(endpoints.publicOrigin).host;
 
@@ -535,7 +511,7 @@ if(signalled){
 	const closed = await joinChild(child, 'ipc');
 
 	assert.equal(closed.code, 0, `Generated probe close: ${closed.stdout}${closed.stderr}`);
-	termination.signal.throwIfAborted();
+	supervisor.signal.throwIfAborted();
 	const invalid = observeChild(
 		Bun.spawn([process.execPath, probe], {
 			cwd: fixture.app,
@@ -612,11 +588,7 @@ if(signalled){
 	} catch (error) {
 		failures.push(error);
 	}
-	process.removeListener('SIGTERM', terminate);
-
-	if (termination.signal.aborted && !failures.some((error) => Object.is(error, interrupted))) {
-		failures.push(interrupted);
-	}
+	supervisor.release();
 }
 throwFailures(failures, 'CSRF browser qualification and owned cleanup failed.');
 assert.ok(result);

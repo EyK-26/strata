@@ -10,6 +10,7 @@ import type {
 import type { Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 
+import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
@@ -34,16 +35,6 @@ let protocolFailure: unknown;
 
 let protocolFailed = false;
 
-function throwFailures(errors: unknown[], message: string): void {
-	if (errors.length === 1) {
-		throw errors[0];
-	}
-
-	if (errors.length > 1) {
-		throw new AggregateError(errors, message);
-	}
-}
-
 function environment(values: Record<string, string | undefined>): void {
 	for (const [name, value] of Object.entries(values)) {
 		if (!previousEnvironment.has(name)) {
@@ -67,29 +58,6 @@ async function closeApplication(): Promise<void> {
 	if (close) {
 		await close();
 	}
-}
-
-async function availablePort(): Promise<number> {
-	let probe: ReturnType<typeof Bun.serve> | undefined, port: number | undefined;
-
-	const errors: unknown[] = [];
-
-	try {
-		probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-		port = probe.port;
-		assert.ok(port);
-	} catch (error) {
-		errors.push(error);
-	}
-	try {
-		await probe?.stop(true);
-	} catch (error) {
-		errors.push(error);
-	}
-	throwFailures(errors, 'OIDC port probe and cleanup failed.');
-	assert.ok(port);
-
-	return port;
 }
 
 try {
@@ -268,7 +236,7 @@ try {
 		},
 	});
 	issuer = `http://127.0.0.1:${idp.port}`;
-	const port = await availablePort();
+	const port = await availablePort('OIDC port probe and cleanup failed.');
 
 	origin = `http://127.0.0.1:${port}`;
 	environment({
