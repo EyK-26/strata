@@ -128,7 +128,7 @@ jobs:
           git diff --exit-code -- bun.lock
 
       - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-builds
           path: .ci-build
@@ -168,7 +168,7 @@ jobs:
           git diff --exit-code -- bun.lock
 
       - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-builds
           path: .ci-build
@@ -221,7 +221,7 @@ jobs:
           git diff --exit-code -- bun.lock
 
       - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-builds
           path: .ci-build
@@ -277,7 +277,7 @@ jobs:
           git diff --exit-code -- bun.lock
 
       - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-builds
           path: .ci-build
@@ -328,7 +328,7 @@ jobs:
           git diff --exit-code -- bun.lock
 
       - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-builds
           path: .ci-build
@@ -373,7 +373,7 @@ jobs:
           git diff --exit-code -- bun.lock
 
       - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: package-builds
           path: .ci-build
