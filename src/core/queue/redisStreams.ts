@@ -1,5 +1,8 @@
-import { RedisClient } from 'bun';
-
+import {
+	createRedisCommandChannel,
+	type RedisCommandChannel,
+	type RedisCommandClient,
+} from '../runtime/redisCommandChannel';
 import { currentTraceparent } from '../tracing/traceContext';
 
 import type { Job, Queue, QueueDispatchOptions } from './index';
@@ -19,68 +22,41 @@ import type { StreamsEnqueueOptions } from './redisStreamsProtocol';
 import { ENQUEUE_CONTROLLED } from './redisStreamsScripts.ts';
 
 class RedisStreamsQueue implements Queue {
-	private client?: RedisClient;
-	private closed = false;
-	private readonly commandTimeoutMs: number;
+	private readonly channel: RedisCommandChannel;
 	constructor(
-		private readonly redisUrl: string,
+		redisUrl: string,
 		private readonly registry: JobRegistry,
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
 		private readonly defer?: (work: () => Promise<void>) => boolean,
 		commandTimeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
 	) {
 		this.queueKeys = Object.freeze([...queueKeys]);
-		this.commandTimeoutMs = readQueueCommandTimeoutMs({
+		const timeoutMs = readQueueCommandTimeoutMs({
 			QUEUE_COMMAND_TIMEOUT_MS: String(commandTimeoutMs),
+		});
+
+		this.channel = createRedisCommandChannel({
+			redisUrl,
+			timeoutMs,
+			deadlineError: () =>
+				Object.assign(
+					new Error(
+						`Queue Redis call did not finish within ${timeoutMs} ms (QUEUE_COMMAND_TIMEOUT_MS). The job may still have been enqueued.`,
+					),
+					{ code: queueRedisDeadline },
+				),
+			closedError: () => new Error('Redis Streams queue is closed.'),
 		});
 	}
 	close(): void {
-		this.closed = true;
-		this.client?.close();
-		this.client = undefined;
+		this.channel.close();
 	}
 	/**
-	 * Runs one operation's Redis calls within the command timeout. A connection that missed the
-	 * deadline is closed and replaced, so a late reply can never be read as another call's.
+	 * Runs one operation's Redis calls within the command timeout. A connection whose call
+	 * failed is replaced, so a late reply can never be read as another call's.
 	 */
-	private async command<T>(work: (client: RedisClient) => Promise<T>): Promise<T> {
-		if (this.closed) {
-			throw new Error('Redis Streams queue is closed.');
-		}
-
-		// The deadline below bounds connecting too; one reconnect attempt keeps a refused
-		// connection failing fast.
-		this.client ??= new RedisClient(this.redisUrl, { maxRetries: 1 });
-
-		const client = this.client;
-
-		let timer: ReturnType<typeof setTimeout> | undefined;
-
-		const deadline = new Promise<never>((_, reject) => {
-			timer = setTimeout(() => {
-				// Reject first: closing the client also rejects the pending call, with a vaguer error.
-				reject(
-					Object.assign(
-						new Error(
-							`Queue Redis call did not finish within ${this.commandTimeoutMs} ms (QUEUE_COMMAND_TIMEOUT_MS). The job may still have been enqueued.`,
-						),
-						{ code: queueRedisDeadline },
-					),
-				);
-
-				if (this.client === client) {
-					this.client = undefined;
-				}
-
-				client.close();
-			}, this.commandTimeoutMs);
-		});
-
-		try {
-			return await Promise.race([work(client), deadline]);
-		} finally {
-			clearTimeout(timer);
-		}
+	private command<T>(work: (client: RedisCommandClient) => Promise<T>): Promise<T> {
+		return this.channel.run(work);
 	}
 	async dispatch<TPayload extends object>(
 		job: Job<TPayload>,

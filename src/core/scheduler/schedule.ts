@@ -4,6 +4,7 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 import { isProductionEnv } from '../runtime/appEnv';
 import { namespacedRedisKey } from '../runtime/appKeyPrefix';
+import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 
 import { SchedulerRunError } from './failures';
 
@@ -248,33 +249,20 @@ async function runDueScheduledTasks(
 					return lost;
 				};
 
-				let timer: ReturnType<typeof setTimeout> | undefined;
+				const heartbeat = runLeaseHeartbeat({
+					leaseMs,
+					intervalMs: renewalMs,
+					renew: () => store.renew(lease, leaseMs),
+					onLost: (loss) =>
+						lose(
+							loss.reason === 'failed'
+								? loss.error
+								: loss.reason === 'expired'
+									? new Error('No renewal confirmed the scheduler lease in time.')
+									: undefined,
+						),
+				});
 
-				let renewal: Promise<void> | undefined;
-
-				let stopped = false;
-
-				const renew = async () => {
-					try {
-						if (!(await store.renew(lease, leaseMs))) {
-							throw lose();
-						}
-					} catch (error) {
-						throw lose(error);
-					}
-				};
-
-				const tick = () => {
-					renewal = renew()
-						.catch(() => {})
-						.finally(() => {
-							if (!stopped && !lost) {
-								timer = setTimeout(tick, renewalMs);
-							}
-						});
-				};
-
-				timer = setTimeout(tick, renewalMs);
 				try {
 					options.onTaskStart?.({ name: task.name, scheduledAt: new Date(Number(occurrenceId)) });
 					await task.run({
@@ -285,16 +273,13 @@ async function runDueScheduledTasks(
 						scheduledAt: new Date(Number(occurrenceId)),
 						signal: controller.signal,
 						async assertOwnership() {
-							if (lost) {
-								throw lost;
+							// Serialized behind any heartbeat renewal, so the answer is never stale.
+							if (lost || !(await heartbeat.confirm())) {
+								throw lost ?? lose();
 							}
-
-							await renew();
 						},
 					});
-					stopped = true;
-					clearTimeout(timer);
-					await renewal;
+					await heartbeat.stop();
 
 					if (lost || !(await store.complete(lease, retention))) {
 						throw lost ?? lose();
@@ -302,9 +287,7 @@ async function runDueScheduledTasks(
 
 					completed++;
 				} catch (error) {
-					stopped = true;
-					clearTimeout(timer);
-					await renewal;
+					await heartbeat.stop();
 					recordFailure(task, error);
 					// The occurrence was attempted. Record it so no runner starts it again
 					// (a failure that releases it would let each replica retry it in turn).
@@ -313,9 +296,6 @@ async function runDueScheduledTasks(
 					} catch (recordError) {
 						recordFailure(task, recordError);
 					}
-				} finally {
-					stopped = true;
-					clearTimeout(timer);
 				}
 			} catch (error) {
 				recordFailure(task, error);

@@ -105,12 +105,13 @@ with `Cache keys and tags must be well-formed Unicode (no lone surrogates).` on 
 One application namespace shares a Redis hash slot for atomic generation checks. This does not
 qualify Redis Cluster throughput; measure representative payloads, tags and operation rates.
 
-If a loader finishes after losing its lease but before its deadline, the caller
-can receive the computed value without a cache write. This protects newer values.
-An immediate read can miss, so loaders must tolerate another execution.
+The fill renews its lease every third of `leaseMs`. A fill whose lease was taken, or not
+renewed within `leaseMs`, is aborted and never publishes; the call then claims again under a
+new owner within the same wait deadline, so it returns a value that a lease holder computed.
+Loaders must therefore tolerate another execution.
 
-Redis failures propagate without memory fallback. Command timeouts and transport failures
-retire the connection and abort local loaders. The failed command is not replayed; a later call
+Redis failures propagate without memory fallback. Command timeouts, transport failures,
+Redis error replies and malformed replies retire the connection and abort local loaders. The failed command is not replayed; a later call
 opens a new connection. Timed-out mutations may have applied before their reply was lost.
 Explicit `close()` permanently closes the store and aborts loaders and waiters.
 

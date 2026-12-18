@@ -6,6 +6,10 @@
 interface ScriptedRedisServer {
 	readonly url: string;
 	readonly commands: string[][];
+	/** Connections accepted so far, and how many of them have closed. */
+	readonly connections: { readonly opened: number; readonly closed: number };
+	/** Drops every open connection, as a crashed server or a cut network would. */
+	disconnect(): void;
 	stop(): void;
 }
 
@@ -60,12 +64,23 @@ function parseCommands(buffer: string): { commands: string[][]; rest: string } {
 function startScriptedRedis(reply: ScriptedReply): ScriptedRedisServer {
 	const commands: string[][] = [];
 
+	const connections = { opened: 0, closed: 0 };
+
+	const sockets = new Set<Bun.Socket<{ pending: string }>>();
+
 	const server = Bun.listen<{ pending: string }>({
 		hostname: '127.0.0.1',
 		port: 0,
 		socket: {
 			open(socket) {
 				socket.data = { pending: '' };
+				connections.opened++;
+				sockets.add(socket);
+			},
+			close(socket) {
+				if (sockets.delete(socket)) {
+					connections.closed++;
+				}
 			},
 			data(socket, data) {
 				const parsed = parseCommands(socket.data.pending + data.toString());
@@ -92,6 +107,12 @@ function startScriptedRedis(reply: ScriptedReply): ScriptedRedisServer {
 	return {
 		url: `redis://127.0.0.1:${server.port}`,
 		commands,
+		connections,
+		disconnect: () => {
+			for (const socket of sockets) {
+				socket.terminate();
+			}
+		},
 		stop: () => server.stop(true),
 	};
 }

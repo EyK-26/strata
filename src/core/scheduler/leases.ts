@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { RedisClient } from 'bun';
+import type { RedisClient } from 'bun';
+
+import {
+	createRedisCommandChannel,
+	type RedisCommandChannel,
+} from '../runtime/redisCommandChannel';
 
 import { LEASE_SCRIPT } from './leaseScript.ts';
 
@@ -33,15 +38,11 @@ interface SchedulerLeaseStore {
 // Lua errors do not roll back earlier commands. No keyspace scans are used.
 
 class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
-	private disposed = false;
 	get closed(): boolean {
-		return this.disposed;
+		return this.channel.closed;
 	}
-	private readonly borrowed?: Pick<RedisClient, 'send'>;
-	readonly #redisUrl: string;
-	private owned?: RedisClient;
+	private readonly channel: RedisCommandChannel;
 	private readonly namespace: string;
-	private readonly timeoutMs: number;
 	constructor(options: {
 		redisUrl: string;
 		namespace: string;
@@ -54,14 +55,19 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 			throw new TypeError('Invalid scheduler namespace.');
 		}
 
-		this.timeoutMs = options.commandTimeoutMs ?? 1000;
+		const timeoutMs = options.commandTimeoutMs ?? 1000;
 
-		if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 60_000) {
+		if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
 			throw new RangeError('Invalid scheduler command timeout.');
 		}
 
-		this.#redisUrl = options.redisUrl;
-		this.borrowed = options.client;
+		this.channel = createRedisCommandChannel({
+			redisUrl: options.redisUrl,
+			timeoutMs,
+			...(options.client === undefined ? {} : { client: options.client }),
+			deadlineError: () => new Error('Scheduler store deadline exceeded.'),
+			closedError: () => new Error('Scheduler lease store is closed.'),
+		});
 	}
 	private keys(lease: SchedulerLease): string[] {
 		const task = createHash('sha256')
@@ -83,35 +89,17 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 			throw new RangeError('Invalid scheduler TTL.');
 		}
 
-		if (this.disposed) {
-			throw new Error('Scheduler lease store is closed.');
-		}
+		const keys = this.keys(lease);
 
-		let client = this.borrowed ?? this.owned;
-
-		if (!client) {
-			this.owned = new RedisClient(this.#redisUrl, { autoReconnect: false, maxRetries: 0 });
-			client = this.owned;
-		}
-
-		let timer: ReturnType<typeof setTimeout> | undefined;
-
-		try {
-			const result = await Promise.race([
-				client.send('EVAL', [
-					LEASE_SCRIPT,
-					'3',
-					...this.keys(lease),
-					action,
-					lease.token,
-					String(ttl),
-				]),
-				new Promise<never>((_, reject) => {
-					timer = setTimeout(
-						() => reject(new Error('Scheduler store deadline exceeded.')),
-						this.timeoutMs,
-					);
-				}),
+		// A failed command may already have run: it is never replayed, and its connection retires.
+		return this.channel.run(async (client) => {
+			const result = await client.send('EVAL', [
+				LEASE_SCRIPT,
+				'3',
+				...keys,
+				action,
+				lease.token,
+				String(ttl),
 			]);
 
 			if (result !== 0 && result !== 1) {
@@ -119,18 +107,7 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 			}
 
 			return result === 1;
-		} catch (error) {
-			// The failed command may already have run. Never replay it. Retire only
-			// its connection so a late failure cannot close another tick's replacement.
-			if (this.owned === client) {
-				this.owned.close();
-				this.owned = undefined;
-			}
-
-			throw error;
-		} finally {
-			clearTimeout(timer);
-		}
+		});
 	}
 	acquire(lease: SchedulerLease, leaseMs: number, options: SchedulerAcquireOptions = {}) {
 		return this.execute(options.retryFailed === true ? 'retry' : 'acquire', lease, leaseMs);
@@ -148,9 +125,7 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 		await this.execute('release', lease, 1);
 	}
 	close(): void {
-		this.disposed = true;
-		this.owned?.close();
-		this.owned = undefined;
+		this.channel.close();
 	}
 }
 

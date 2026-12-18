@@ -2,6 +2,7 @@ import { RedisClient } from 'bun';
 
 import { appLogger } from '../logging/logger';
 import { failureDiagnostics } from '../logging/transportErrorCodes';
+import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 import { runWithTraceparent } from '../tracing/traceContext';
 
 import type { JobRegistry } from './jobRegistry';
@@ -319,8 +320,6 @@ class RedisStreamsWorker {
 
 		let ownershipLost = false;
 
-		let renewal: Promise<void> | undefined;
-
 		let deadlineExpired = remainingMs !== undefined && remainingMs <= 0;
 
 		let failureRecorded = false;
@@ -334,6 +333,8 @@ class RedisStreamsWorker {
 
 		const loseOwnership = (error: unknown) => {
 			ownershipLost = true;
+			// A holder that gave the lease up never renews it again.
+			void heartbeat.stop();
 			controller.abort(error);
 		};
 
@@ -351,8 +352,9 @@ class RedisStreamsWorker {
 						loseOwnership,
 					);
 
-		const renew = async (checkCancellation: boolean) => {
-			try {
+		const heartbeat = runLeaseHeartbeat({
+			leaseMs: this.visibilityMs,
+			renew: async (purpose) => {
 				if (
 					!(await updateStreamReservation(
 						this.client,
@@ -363,49 +365,46 @@ class RedisStreamsWorker {
 						this.visibilityMs,
 					))
 				) {
-					loseOwnership(new Error('Queue lease lost'));
-				} else if (
-					checkCancellation &&
+					return false;
+				}
+
+				if (
+					purpose === 'heartbeat' &&
 					controlKey &&
 					(await readStreamCancellation(this.client, controlKey))
 				) {
 					cancellationRequested = true;
 					controller.abort(cancellationError);
 				}
-			} catch (error) {
-				loseOwnership(error);
 
-				if (isRedisConnectionClosed(error)) {
+				return true;
+			},
+			onLost: (loss) => {
+				if (loss.reason !== 'failed') {
+					loseOwnership(
+						new Error(loss.reason === 'lost' ? 'Queue lease lost' : 'Queue lease expired'),
+					);
+
+					return;
+				}
+
+				loseOwnership(loss.error);
+
+				if (isRedisConnectionClosed(loss.error)) {
 					this.reportConnectionLoss();
 				} else {
 					appLogger.error('Queue lease renewal failed');
 				}
-			} finally {
-				renewal = undefined;
-			}
-		};
-
-		const heartbeat = setInterval(
-			() => {
-				if (renewal || ownershipLost || released) {
-					return;
-				}
-
-				renewal = renew(true);
 			},
-			Math.max(1, Math.floor(this.visibilityMs / 3)),
-		);
+		});
 
 		const jobId = envelope.jobId;
 
 		// A paused event loop can outlive a lease even with a successful heartbeat
 		// reply in flight. Serialize behind that reply and fence again in Redis.
 		const fenceFailure = async () => {
-			await renewal;
-
 			if (!ownershipLost && !this.closed && !this.runFailed) {
-				renewal = renew(false);
-				await renewal;
+				await heartbeat.confirm();
 			}
 
 			return !ownershipLost && !this.closed && !this.runFailed;
@@ -478,6 +477,7 @@ class RedisStreamsWorker {
 									this.visibilityMs,
 								);
 								released = true;
+								void heartbeat.stop();
 							},
 							onFailureRecorded: () => {
 								acknowledge = true;
@@ -550,8 +550,7 @@ class RedisStreamsWorker {
 			}
 		} finally {
 			stopDeadlineWatch?.();
-			clearInterval(heartbeat);
-			await renewal;
+			await heartbeat.stop();
 			this.active.delete(controller);
 		}
 

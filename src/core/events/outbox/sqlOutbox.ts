@@ -11,6 +11,7 @@ import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 import { appLogger } from '../../logging/logger';
 import { failureDiagnostics } from '../../logging/transportErrorCodes';
+import { runLeaseHeartbeat } from '../../runtime/leaseHeartbeat';
 import { resolveTenant } from '../../tenant/resolveTenant';
 import {
 	runWithTenant,
@@ -714,46 +715,30 @@ class SqlOutbox {
 			forward();
 		}
 
-		let renewal: Promise<void> | undefined;
-
 		let renewalFailure: { error: unknown } | undefined;
 
 		let diagnostic: DeliveryFailure | null = null;
 
-		const loseLease = (failure: DeliveryFailure) => {
-			diagnostic = failure;
-			controller.abort(new Error(failure.message));
-		};
-
-		let watchdog = setTimeout(() => loseLease(deliveryFailure('lease_expired')), this.leaseMs);
-
-		const heartbeat = setInterval(
-			() => {
-				if (renewal || controller.signal.aborted) {
-					return;
+		const heartbeat = runLeaseHeartbeat({
+			leaseMs: this.leaseMs,
+			renew: () => this.renew(claim),
+			onLost: (loss) => {
+				if (loss.reason === 'failed') {
+					renewalFailure = { error: loss.error };
 				}
 
-				renewal = (async () => {
-					try {
-						if (!(await this.renew(claim))) {
-							loseLease(deliveryFailure('lease_lost'));
-						} else {
-							clearTimeout(watchdog);
-							watchdog = setTimeout(
-								() => loseLease(deliveryFailure('lease_expired')),
-								this.leaseMs,
-							);
-						}
-					} catch (error) {
-						renewalFailure = { error };
-						loseLease(deliveryFailure('lease_renewal_failed'));
-					} finally {
-						renewal = undefined;
-					}
-				})();
+				const failure = deliveryFailure(
+					loss.reason === 'lost'
+						? 'lease_lost'
+						: loss.reason === 'expired'
+							? 'lease_expired'
+							: 'lease_renewal_failed',
+				);
+
+				diagnostic = failure;
+				controller.abort(new Error(failure.message));
 			},
-			Math.max(10, Math.floor(this.leaseMs / 3)),
-		);
+		});
 
 		let success = false;
 
@@ -862,9 +847,7 @@ class SqlOutbox {
 				permanentOutboxFailure(error) ?? diagnostic ?? deliveryFailure('listener_failed');
 			success = false;
 		} finally {
-			clearInterval(heartbeat);
-			await renewal;
-			clearTimeout(watchdog);
+			await heartbeat.stop();
 			options.signal?.removeEventListener('abort', forward);
 		}
 		const failures = options.signal.aborted

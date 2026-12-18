@@ -248,6 +248,12 @@ describe('distributed throttle failure boundaries', () => {
 	test('invalid deadlines/TTLs and invalid counters are rejected', async () => {
 		const client = { send: async () => 0 };
 
+		for (const commandTimeoutMs of [0, 1.5, 2_147_483_648]) {
+			expect(() => createRedisThrottleConsumer({ redisUrl: 'unused', commandTimeoutMs })).toThrow(
+				'Invalid throttle expiry or command timeout.',
+			);
+		}
+
 		await expect(consumeRedisThrottle(client, 'test', -1)).rejects.toThrow(
 			'Invalid throttle expiry',
 		);
@@ -553,5 +559,33 @@ describe('Redis throttle ownership', () => {
 				controller.signal,
 			),
 		).rejects.toThrow('disposed');
+	});
+
+	test('aborting a consumption in flight rejects it and refuses the late reply', async () => {
+		const controller = new AbortController();
+
+		const reply = Promise.withResolvers<number>();
+
+		let sent = 0;
+
+		const pending = consumeRedisThrottle(
+			{
+				send: () => {
+					sent++;
+
+					return reply.promise;
+				},
+			},
+			'key',
+			60,
+			60_000,
+			controller.signal,
+		);
+
+		await Promise.resolve();
+		expect(sent).toBe(1);
+		controller.abort();
+		reply.resolve(1);
+		await expect(pending).rejects.toThrow('Throttle consumer is disposed.');
 	});
 });

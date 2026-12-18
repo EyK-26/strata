@@ -1,4 +1,9 @@
-import { RedisClient } from 'bun';
+import type { RedisClient } from 'bun';
+
+import {
+	createRedisCommandChannel,
+	type RedisChannelConnection,
+} from '../runtime/redisCommandChannel';
 
 import type { ThrottleAttempt, ThrottleStore } from './throttleMiddleware';
 
@@ -56,65 +61,44 @@ const THROTTLE_WINDOW = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 type RedisReservation =
 	{ kind: 'reserve'; limit: number; window: string } | { kind: 'refund'; window: string };
 
-async function consumeRedisThrottle(
-	client: RedisThrottleClient,
+const disposedError = () => new Error('Throttle consumer is disposed.');
+
+const deadlineError = () => new Error('Throttle store deadline exceeded.');
+
+function validTimeout(timeoutMs: number): boolean {
+	return Number.isSafeInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 2_147_483_647;
+}
+
+/** Validates the arguments and returns the work that counts one attempt on a connection. */
+function throttleCommand(
 	key: string,
 	decaySeconds: number,
-	timeoutMs = 1000,
-	signal?: AbortSignal,
+	timeoutMs: number,
 	reservation?: RedisReservation,
-): Promise<number | string> {
+): (client: RedisThrottleClient) => Promise<number | string> {
 	const expiryMs = Math.max(1, Math.ceil(decaySeconds * 1000));
 
 	if (
 		!Number.isFinite(decaySeconds) ||
 		decaySeconds < 0 ||
 		!Number.isSafeInteger(expiryMs) ||
-		!Number.isSafeInteger(timeoutMs) ||
-		timeoutMs < 1
+		!validTimeout(timeoutMs)
 	) {
 		throw new Error('Invalid throttle expiry or command timeout.');
 	}
 
-	if (signal?.aborted) {
-		throw new Error('Throttle consumer is disposed.');
-	}
+	return async (client) => {
+		const args = [CONSUME_THROTTLE, '1', key, String(expiryMs)];
 
-	let onAbort: (() => void) | undefined;
+		if (reservation?.kind === 'reserve') {
+			args[0] = RESERVE_THROTTLE;
+			args.push(String(reservation.limit), reservation.window);
+		} else if (reservation?.kind === 'refund') {
+			args[0] = REFUND_THROTTLE;
+			args.push(reservation.window);
+		}
 
-	let timer: ReturnType<typeof setTimeout> | undefined;
-
-	try {
-		const cancelled = new Promise<never>((_resolve, reject) => {
-			onAbort = () => reject(new Error('Throttle consumer is disposed.'));
-			signal?.addEventListener('abort', onAbort, { once: true });
-		});
-
-		const command = Promise.resolve().then(() => {
-			if (signal?.aborted) {
-				throw new Error('Throttle consumer is disposed.');
-			}
-
-			const args = [CONSUME_THROTTLE, '1', key, String(expiryMs)];
-
-			if (reservation?.kind === 'reserve') {
-				args[0] = RESERVE_THROTTLE;
-				args.push(String(reservation.limit), reservation.window);
-			} else if (reservation?.kind === 'refund') {
-				args[0] = REFUND_THROTTLE;
-				args.push(reservation.window);
-			}
-
-			return client.send('EVAL', args);
-		});
-
-		const result = await Promise.race([
-			cancelled,
-			command,
-			new Promise<never>((_resolve, reject) => {
-				timer = setTimeout(() => reject(new Error('Throttle store deadline exceeded.')), timeoutMs);
-			}),
-		]);
+		const result = await client.send('EVAL', args);
 
 		if (reservation?.kind === 'reserve') {
 			// 0 refuses the attempt; anything else names the window it was counted in.
@@ -134,130 +118,81 @@ async function consumeRedisThrottle(
 		}
 
 		return count;
-	} finally {
-		clearTimeout(timer);
+	};
+}
 
-		if (onAbort) {
-			signal?.removeEventListener('abort', onAbort);
-		}
+/** One attempt on a borrowed client, bounded by `timeoutMs` and cancelled by `signal`. */
+async function consumeRedisThrottle(
+	client: RedisThrottleClient,
+	key: string,
+	decaySeconds: number,
+	timeoutMs = 1000,
+	signal?: AbortSignal,
+	reservation?: RedisReservation,
+): Promise<number | string> {
+	const work = throttleCommand(key, decaySeconds, timeoutMs, reservation);
+
+	if (signal?.aborted) {
+		throw disposedError();
+	}
+
+	const channel = createRedisCommandChannel({
+		redisUrl: '',
+		client,
+		timeoutMs,
+		deadlineError,
+		closedError: disposedError,
+	});
+
+	const abort = () => channel.close();
+
+	signal?.addEventListener('abort', abort, { once: true });
+
+	try {
+		return await channel.run(work);
+	} finally {
+		signal?.removeEventListener('abort', abort);
 	}
 }
 
-/** Reuse healthy connections; retiring one never cancels another admitted request. */
+/**
+ * Counts attempts over the shared Redis command channel: one healthy connection, replaced
+ * after a failure without cancelling another admitted request.
+ */
 function createRedisThrottleConsumer(
 	options: RedisThrottleStoreOptions,
-	connect: (url: string) => Pick<RedisClient, 'send' | 'close'> = (url) =>
-		new RedisClient(url, { autoReconnect: false, maxRetries: 0 }),
+	connect?: (url: string) => RedisChannelConnection,
 ) {
-	type OwnedConnection = {
-		client: Pick<RedisClient, 'send' | 'close'>;
-		active: number;
-		retired: boolean;
-		closed: boolean;
-	};
+	const timeoutMs = options.commandTimeoutMs ?? 1000;
 
-	let current: OwnedConnection | undefined;
+	if (!validTimeout(timeoutMs)) {
+		throw new RangeError('Invalid throttle expiry or command timeout.');
+	}
 
-	const owned = new Set<OwnedConnection>();
-
-	const controller = new AbortController();
-
-	const close = (connection: OwnedConnection) => {
-		if (connection.closed) {
-			return;
-		}
-
-		connection.closed = true;
-		owned.delete(connection);
-		connection.client.close();
-	};
-
-	const retire = (connection: OwnedConnection) => {
-		connection.retired = true;
-
-		if (current === connection) {
-			current = undefined;
-		}
-	};
-
-	const ownClient = (): OwnedConnection => {
-		if (!current) {
-			current = {
-				client: connect(options.redisUrl),
-				active: 0,
-				retired: false,
-				closed: false,
-			};
-			owned.add(current);
-		}
-
-		return current;
-	};
+	const channel = createRedisCommandChannel({
+		redisUrl: options.redisUrl,
+		timeoutMs,
+		...(options.redisClient === undefined ? {} : { client: options.redisClient }),
+		...(connect === undefined ? {} : { connect }),
+		deadlineError,
+		closedError: disposedError,
+	});
 
 	const consume = async (
 		key: string,
 		decaySeconds: number,
 		reservation?: RedisReservation,
 	): Promise<number | string> => {
-		if (controller.signal.aborted) {
-			throw new Error('Throttle consumer is disposed.');
+		if (channel.closed) {
+			throw disposedError();
 		}
 
-		let client = options.redisClient;
-
-		let connection: OwnedConnection | undefined;
-
-		if (!client) {
-			connection = ownClient();
-			connection.active++;
-			client = connection.client;
-		}
-
-		try {
-			const attempts = await consumeRedisThrottle(
-				client,
-				key,
-				decaySeconds,
-				options.commandTimeoutMs,
-				controller.signal,
-				reservation,
-			);
-
-			if (controller.signal.aborted) {
-				throw new Error('Throttle consumer is disposed.');
-			}
-
-			return attempts;
-		} catch (error) {
-			if (connection) {
-				retire(connection);
-			}
-
-			throw error;
-		} finally {
-			if (connection) {
-				connection.active--;
-
-				if (connection.retired && connection.active === 0) {
-					close(connection);
-				}
-			}
-		}
+		return await channel.run(throttleCommand(key, decaySeconds, timeoutMs, reservation));
 	};
 
 	return Object.assign(consume, {
-		isDisposed: () => controller.signal.aborted,
-		dispose() {
-			if (controller.signal.aborted) {
-				return;
-			}
-
-			controller.abort();
-			current = undefined;
-			for (const connection of [...owned]) {
-				close(connection);
-			}
-		},
+		isDisposed: () => channel.closed,
+		dispose: () => channel.close(),
 	});
 }
 

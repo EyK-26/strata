@@ -45,7 +45,11 @@ function streamControlKey(key: string, jobId: string): string {
 	return `${streamQueueKey(key)}:control:${jobId.slice(prefix.length)}`;
 }
 
-async function cancelStreamJob(client: RedisClient, key: string, jobId: string): Promise<boolean> {
+async function cancelStreamJob(
+	client: Pick<RedisClient, 'send'>,
+	key: string,
+	jobId: string,
+): Promise<boolean> {
 	return (
 		Number(
 			await client.send('EVAL', [
@@ -70,7 +74,7 @@ async function readStreamCancellation(client: RedisClient, controlKey: string): 
 
 const MAX_TIMER_MS = 2147483647;
 
-async function readStreamTime(client: RedisClient): Promise<number> {
+async function readStreamTime(client: Pick<RedisClient, 'send'>): Promise<number> {
 	const value = await client.send('TIME', []);
 
 	if (

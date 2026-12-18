@@ -1,6 +1,9 @@
-import { RedisClient } from 'bun';
-
 import { copyApplicationConfig } from '../config/configSnapshot';
+import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
+import {
+	createRedisCommandChannel,
+	type RedisCommandChannel,
+} from '../runtime/redisCommandChannel';
 
 import { CacheLoader } from './cacheLoader';
 import {
@@ -137,7 +140,7 @@ function parseScriptResult(raw: unknown): ScriptResult {
 }
 
 class RedisCacheStore implements CacheStore {
-	private client: RedisClient | undefined;
+	private readonly channel: RedisCommandChannel;
 	private readonly base: string;
 	private readonly loads: CacheLoader;
 	private readonly options: Readonly<Required<RedisCacheOptions>>;
@@ -145,7 +148,7 @@ class RedisCacheStore implements CacheStore {
 	private readonly closing = new AbortController();
 
 	constructor(
-		private readonly redisUrl: string,
+		redisUrl: string,
 		private readonly ttlMs: number | null,
 		options: RedisCacheOptions = {},
 		namespace = DEFAULT_CACHE_NAMESPACE,
@@ -160,13 +163,13 @@ class RedisCacheStore implements CacheStore {
 
 		this.base = `${namespace}{${slot}}:`;
 		this.loads = new CacheLoader(this.options.maxConcurrentLoads, this.options.fillTimeoutMs);
-		this.client = this.createClient();
-	}
-
-	private createClient(): RedisClient {
-		return new RedisClient(this.redisUrl, {
-			connectionTimeout: this.options.commandTimeoutMs,
-			maxRetries: 1,
+		this.channel = createRedisCommandChannel({
+			redisUrl,
+			timeoutMs: this.options.commandTimeoutMs,
+			deadlineError: () => new Error('Redis cache command deadline exceeded.'),
+			closedError: () => new Error('Redis cache store is closed.'),
+			// Running fills renew their leases over this connection; none outlives it.
+			onRetire: (reason) => this.loads.abort(reason),
 		});
 	}
 
@@ -174,9 +177,7 @@ class RedisCacheStore implements CacheStore {
 		this.closed = true;
 		this.closing.abort(new Error('Redis cache store is closed.'));
 		this.loads.close();
-
-		this.client?.close();
-		this.client = undefined;
+		this.channel.close();
 	}
 
 	async get<T>(key: string): Promise<T | undefined> {
@@ -209,7 +210,7 @@ class RedisCacheStore implements CacheStore {
 		tags: string[],
 		ttlMs?: number | null,
 	): Promise<T> {
-		const owner = crypto.randomUUID();
+		let owner = crypto.randomUUID();
 
 		const end = performance.now() + this.options.waitTimeoutMs;
 
@@ -225,7 +226,21 @@ class RedisCacheStore implements CacheStore {
 			}
 
 			if (claim.kind === 'owner') {
-				return this.fill(key, owner, loader, ttlMs);
+				const filled = await this.fill(key, owner, loader, ttlMs);
+
+				if (filled) {
+					return filled.value;
+				}
+
+				// The fill lost its lease and was aborted. Claim again under a new owner, within
+				// the same wait deadline: the next value comes from a fill that held its lease.
+				owner = crypto.randomUUID();
+
+				if (performance.now() >= end) {
+					throw new Error('Redis cache fill wait deadline exceeded.');
+				}
+
+				continue;
 			}
 
 			if (claim.kind === 'bypass') {
@@ -280,23 +295,24 @@ class RedisCacheStore implements CacheStore {
 		const pattern = `${this.base.replace(/[\\*?[\]]/g, (character) => `\\${character}`)}e:*`;
 
 		do {
-			const raw = await this.command('SCAN', [cursor, 'MATCH', pattern, 'COUNT', '100']);
+			const page = await this.channel.run(async (client) => {
+				const raw: unknown = await client.send('SCAN', [cursor, 'MATCH', pattern, 'COUNT', '100']);
 
-			if (
-				!Array.isArray(raw) ||
-				raw.length !== 2 ||
-				!Array.isArray(raw[1]) ||
-				typeof raw[0] !== 'string'
-			) {
-				throw new Error('Invalid Redis cache scan result.');
-			}
-
-			cursor = raw[0];
-			for (const entry of raw[1]) {
-				if (typeof entry !== 'string') {
+				if (
+					!Array.isArray(raw) ||
+					raw.length !== 2 ||
+					!Array.isArray(raw[1]) ||
+					typeof raw[0] !== 'string' ||
+					!raw[1].every((entry) => typeof entry === 'string')
+				) {
 					throw new Error('Invalid Redis cache scan result.');
 				}
 
+				return { cursor: raw[0], entries: raw[1].map(String) };
+			});
+
+			cursor = page.cursor;
+			for (const entry of page.entries) {
 				if ((await this.execute('get', '', { dataKey: entry })).kind === 'value') {
 					count++;
 				}
@@ -306,49 +322,39 @@ class RedisCacheStore implements CacheStore {
 		return count;
 	}
 
+	/** The filled value, or undefined when the fill lost its lease (taken or not renewed in time). */
 	private async fill<T>(
 		key: string,
 		owner: string,
 		loader: (signal?: AbortSignal) => Promise<T>,
 		ttlMs?: number | null,
-	): Promise<T> {
+	): Promise<{ readonly value: T } | undefined> {
+		let leaseLost = false;
+
 		try {
-			return await this.loads.runLoader(loader, async (controller, load) => {
+			const value = await this.loads.runLoader(loader, async (controller, load) => {
 				let done = false;
 
-				let renewing = false;
-
-				const renew = setInterval(
-					() => {
-						if (renewing || done) {
-							return;
+				// A fill that no longer holds its lease stops: another process may be filling.
+				const heartbeat = runLeaseHeartbeat({
+					leaseMs: this.options.leaseMs,
+					renew: async () => (await this.execute('renew', key, { owner })).owned === true,
+					// A failed renewal needs nothing here: it failed inside the command channel, which
+					// retired the connection and so already aborted this fill with the renewal's error.
+					onLost: (loss) => {
+						if (!done && loss.reason !== 'failed') {
+							leaseLost = true;
+							controller.abort(new Error(`Redis cache fill lease ${loss.reason}.`));
 						}
-
-						renewing = true;
-						void this.execute('renew', key, { owner })
-							.then((result) => {
-								if (!result.owned) {
-									clearInterval(renew);
-								}
-							})
-							.catch((error) => {
-								if (!done) {
-									controller.abort(error);
-								}
-							})
-							.finally(() => {
-								renewing = false;
-							});
 					},
-					Math.max(10, Math.floor(this.options.leaseMs / 3)),
-				);
+				});
 
 				try {
 					const value = await load();
 
 					controller.signal.throwIfAborted();
 					done = true;
-					clearInterval(renew);
+					await heartbeat.stop();
 					const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
 
 					await this.execute('publish', key, {
@@ -360,9 +366,17 @@ class RedisCacheStore implements CacheStore {
 					return value;
 				} finally {
 					done = true;
-					clearInterval(renew);
+					await heartbeat.stop();
 				}
 			});
+
+			return { value };
+		} catch (error) {
+			if (leaseLost && !this.closed) {
+				return undefined;
+			}
+
+			throw error;
 		} finally {
 			if (!this.closed) {
 				await this.execute('release', key, { owner }).catch(() => {});
@@ -431,94 +445,39 @@ class RedisCacheStore implements CacheStore {
 
 		const ttlMs = resolved === null ? this.options.generationRetentionMs : resolved;
 
-		const result = parseScriptResult(
-			await this.command(op === 'get' ? 'EVAL_RO' : 'EVAL', [
-				CACHE_SCRIPT,
-				String(keys.length),
-				...keys,
-				JSON.stringify({
-					op,
-					key,
-					owner: crypto.randomUUID(),
-					...this.options,
-					...extra,
-					tags,
-					scopes,
-					maxTags: CACHE_ENTRY_MAX_TAGS,
-					ttlMs,
-				}),
-			]),
-		);
+		const args = [
+			CACHE_SCRIPT,
+			String(keys.length),
+			...keys,
+			JSON.stringify({
+				op,
+				key,
+				owner: crypto.randomUUID(),
+				...this.options,
+				...extra,
+				tags,
+				scopes,
+				maxTags: CACHE_ENTRY_MAX_TAGS,
+				ttlMs,
+			}),
+		];
 
-		if (
-			(op === 'get' && result.kind !== 'value' && result.kind !== 'missing') ||
-			(op === 'claim' && !['value', 'owner', 'wait', 'bypass'].includes(result.kind ?? '')) ||
-			(result.kind === 'value' && typeof result.payload !== 'string') ||
-			(['renew', 'publish', 'release'].includes(op) && typeof result.owned !== 'boolean') ||
-			(op === 'invalidate' && result.removed !== 0 && result.removed !== 1)
-		) {
-			throw new Error('Invalid Redis cache script result.');
-		}
+		// The reply is checked on the connection that carried it: an off-contract reply retires it.
+		return this.channel.run(async (client) => {
+			const result = parseScriptResult(await client.send(op === 'get' ? 'EVAL_RO' : 'EVAL', args));
 
-		return result;
-	}
-
-	private async command(command: string, args: string[]): Promise<unknown> {
-		if (this.closed) {
-			throw new Error('Redis cache store is closed.');
-		}
-
-		if (!this.client) {
-			this.client = this.createClient();
-		}
-
-		const client = this.client;
-
-		const retire = (reason: unknown) => {
-			if (this.client !== client) {
-				return;
-			}
-
-			this.client = undefined;
-			this.loads.abort(reason);
-
-			client.close();
-		};
-
-		let timer: ReturnType<typeof setTimeout> | undefined;
-
-		const timeout = new Promise<never>((_, reject) => {
-			timer = setTimeout(() => {
-				const error = new Error('Redis cache command deadline exceeded.');
-
-				reject(error);
-				retire(error);
-			}, this.options.commandTimeoutMs);
-		});
-
-		try {
-			const raw = await Promise.race([client.send(command, args), timeout]);
-
-			if (this.closed || this.client !== client) {
-				throw new Error('Redis cache connection was retired.');
-			}
-
-			return raw;
-		} catch (error) {
 			if (
-				error &&
-				typeof error === 'object' &&
-				'code' in error &&
-				typeof error.code === 'string' &&
-				error.code.startsWith('ERR_REDIS_CONNECTION')
+				(op === 'get' && result.kind !== 'value' && result.kind !== 'missing') ||
+				(op === 'claim' && !['value', 'owner', 'wait', 'bypass'].includes(result.kind ?? '')) ||
+				(result.kind === 'value' && typeof result.payload !== 'string') ||
+				(['renew', 'publish', 'release'].includes(op) && typeof result.owned !== 'boolean') ||
+				(op === 'invalidate' && result.removed !== 0 && result.removed !== 1)
 			) {
-				retire(error);
+				throw new Error('Invalid Redis cache script result.');
 			}
 
-			throw error;
-		} finally {
-			clearTimeout(timer);
-		}
+			return result;
+		});
 	}
 }
 

@@ -9,6 +9,7 @@ import RedisCacheStore, {
 	type RedisCacheOptions,
 	validateCacheNamespace,
 } from '../../src/core/cache/redisCacheStore';
+import { defined } from '../helpers/defined';
 
 const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
 
@@ -279,50 +280,108 @@ describe('Redis cache fill waiting', () => {
 });
 
 describe('Redis cache lease renewal', () => {
-	test('a renewal that finds the lease invalidated stops renewing and cannot publish', async () => {
+	test('a renewal that finds the lease invalidated aborts the fill, which never publishes', async () => {
 		const [owner, other] = sharedStores(2, fast);
 
 		const started = gate();
 
 		const release = gate();
 
-		const filling = owner?.getOrSet('item', async () => {
+		const signals: AbortSignal[] = [];
+
+		const filling = owner?.getOrSet('item', async (signal) => {
+			signals.push(defined(signal));
 			started.open();
 			await release.opened;
+
+			return `run-${signals.length}`;
+		});
+
+		await started.opened;
+		await other?.invalidate('item');
+
+		// The next renewal finds the lease gone: the first run is aborted and the call claims again.
+		while (signals.length < 2) {
+			await Bun.sleep(1);
+		}
+
+		expect(signals[0]?.aborted).toBe(true);
+		expect(signals[0]?.reason).toEqual(new Error('Redis cache fill lease lost.'));
+		release.open();
+		expect(await filling).toBe('run-2');
+		expect(await other?.get('item')).toBe('run-2');
+	});
+
+	test('a fill that loses its lease after the wait deadline rejects instead of claiming again', async () => {
+		const [owner, other] = sharedStores(2, fast);
+
+		const started = gate();
+
+		const now = performance.now.bind(performance);
+
+		let skew = 0;
+
+		const clock = spyOn(performance, 'now').mockImplementation(() => now() + skew);
+
+		restores.push(() => clock.mockRestore());
+		let loads = 0;
+
+		const filling = owner?.getOrSet('item', async (signal) => {
+			loads++;
+			started.open();
+			await new Promise<void>((resolve) => {
+				// The wait deadline passes as the lease is lost.
+				defined(signal).addEventListener(
+					'abort',
+					() => {
+						skew = fast.waitTimeoutMs;
+						resolve();
+					},
+					{ once: true },
+				);
+			});
 
 			return 'stale';
 		});
 
 		await started.opened;
 		await other?.invalidate('item');
-		// Several renewal intervals pass after invalidation.
-		await Bun.sleep(60);
-		release.open();
-		expect(await filling).toBe('stale');
-		expect(await other?.get('item')).toBeUndefined();
+		await expect(filling).rejects.toThrow('Redis cache fill wait deadline exceeded.');
+		expect(loads).toBe(1);
 	});
 
-	test('an overlapping slow renewal is not duplicated', async () => {
-		const [owner] = sharedStores(1, fast);
+	test('a renewal slower than the interval is never overlapped by the next', async () => {
+		// Each renewal takes longer than the 40ms interval but well under half the lease.
+		const [owner] = sharedStores(1, { ...fast, leaseMs: 120 });
 
 		let renewals = 0;
 
+		let running = 0;
+
+		let overlapping = 0;
+
 		interceptOperation('renew', async (forward) => {
 			renewals += 1;
+			running += 1;
+			overlapping = Math.max(overlapping, running);
 			await Bun.sleep(45);
 
-			return forward();
+			try {
+				return await forward();
+			} finally {
+				running -= 1;
+			}
 		});
 
 		const result = await owner?.getOrSet('item', async () => {
-			await Bun.sleep(70);
+			await Bun.sleep(200);
 
 			return 'value';
 		});
 
 		expect(result).toBe('value');
-		// Without the in-flight guard a 10ms interval would start about seven renewals.
-		expect(renewals).toBeLessThanOrEqual(2);
+		expect(renewals).toBeGreaterThan(1);
+		expect(overlapping).toBe(1);
 	});
 
 	test('a failing renewal aborts the loader with the Redis error', async () => {
@@ -360,7 +419,8 @@ describe('Redis cache retirement', () => {
 			return reply;
 		});
 
-		await expect(store?.get('item')).rejects.toThrow('Redis cache connection was retired.');
+		// The store's closure error, not the reply: closing refuses every reply not yet handed back.
+		await expect(store?.get('item')).rejects.toThrow('Redis cache store is closed.');
 	});
 });
 

@@ -31,7 +31,7 @@ schedule.command('* * * * *', 'inventory-scan', async (context) => {
 });
 ```
 
-Context includes `taskName`, `occurrenceId`, the minute-normalized `scheduledAt`, an `AbortSignal` and `assertOwnership()`. IDs differ across tasks/namespaces and stay the same when replaying an occurrence. `assertOwnership` performs an ownership-checked renewal and rejects on loss or uncertainty. Failed renewal aborts the signal; handlers must stop cooperatively and await all their work. Completion is rejected after ownership loss. Redis command deadlines do not prove whether an unacknowledged mutation happened; lease expiry/completion lookup and replay remain authoritative.
+Context includes `taskName`, `occurrenceId`, the minute-normalized `scheduledAt`, an `AbortSignal` and `assertOwnership()`. IDs differ across tasks/namespaces and stay the same when replaying an occurrence. `assertOwnership` waits for any renewal in flight, then performs an ownership-checked renewal and rejects on loss or uncertainty. Failed renewal, or no renewal confirmed within `leaseMs` of being sent, aborts the signal; handlers must stop cooperatively and await all their work. Completion is rejected after ownership loss. Redis command deadlines do not prove whether an unacknowledged mutation happened; lease expiry/completion lookup and replay remain authoritative.
 
 Normal lifecycle stop ends admission; it does not cancel an already admitted handler's signal. Renewal continues while that work drains. Only lease loss/uncertainty aborts that signal. The lifecycle hard deadline remains the final process bound; process death leaves expiring leases, not completed records.
 
