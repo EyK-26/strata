@@ -12,7 +12,7 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
-import { createMailDriver, Mailer } from '@getstrata/core/mail/mailer';
+import type { MailSender } from '@getstrata/core/mail/mailer';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 
@@ -42,6 +42,8 @@ export type AccountServicesOptions = Omit<
 	readonly resolveTenant?: MetadataPorts['tenant'];
 	readonly oauthStateSecret?: string;
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
+	/** The application's mail sender: account mail goes through the application's driver. */
+	readonly mail: MailSender;
 };
 
 type AccountGuard = 'api' | 'jwt' | 'session';
@@ -84,7 +86,7 @@ export type AccountConfig = AuthRuntimeFeatures & {
 	readonly passwordConfirmFallbackPath?: string;
 };
 
-function runtime(options: AccountServicesOptions, authConfig: AccountConfig) {
+function runtime(options: Omit<AccountServicesOptions, 'mail'>, authConfig: AccountConfig) {
 	const env = Object.freeze({ ...options.environment });
 
 	if (!authConfig.saml && env.FEATURE_SAML === 'true') {
@@ -106,7 +108,10 @@ function runtime(options: AccountServicesOptions, authConfig: AccountConfig) {
 	return { env, events, snapshot, config };
 }
 
-export function createGuestServices(options: AccountServicesOptions, authConfig: AccountConfig) {
+export function createGuestServices(
+	options: Omit<AccountServicesOptions, 'mail'>,
+	authConfig: AccountConfig,
+) {
 	if (authConfig.users || authConfig.guards.length) {
 		throw new TypeError('Guest authentication requires an empty guard list.');
 	}
@@ -150,6 +155,12 @@ export function createAccountServices(
 
 	if (!authConfig.users || authConfig.token !== accounts.hasTokens) {
 		throw new TypeError('Account models must match the configured guards.');
+	}
+
+	const { mail } = options;
+
+	if (typeof mail?.send !== 'function') {
+		throw new TypeError('Account services require the application mail sender.');
 	}
 
 	const { env, events, snapshot, config } = runtime(options, authConfig);
@@ -261,7 +272,7 @@ export function createAccountServices(
 		fieldEncryption,
 		mfaSecrets,
 		credentialAdmission,
-		mail: new Mailer(createMailDriver(env)),
+		mail,
 		oidc,
 		saml: (ports: AccountPersistence) => {
 			if (!config.saml) {

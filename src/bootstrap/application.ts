@@ -76,6 +76,7 @@ import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken'
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithLogger } from '@getstrata/core/logging/logger';
+import type { MailSender } from '@getstrata/core/mail/mailer';
 import type {
 	ApplicationQueue,
 	FailedJobReplayer,
@@ -107,6 +108,11 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import {
+	type ApplicationDriverFactories,
+	createApplicationDriverProvider,
+	resolveApplicationDrivers,
+} from './application/drivers';
 import { createHttpAssembly } from './application/http';
 import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
 import { bootProfile } from './application/profiles';
@@ -261,6 +267,8 @@ export type ApplicationAuthOptions = Omit<
 	readonly signatureSecret?: string;
 	readonly resolveTenant?: MetadataPorts['tenant'];
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
+	/** The application's mail sender, also bound to `CORE_MAIL_TOKEN`. */
+	readonly mail: MailSender;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -275,7 +283,9 @@ export type OutboxCommandOperations = Readonly<
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
-export interface AppDefinition<A extends ApplicationAuthServices> {
+export interface AppDefinition<
+	A extends ApplicationAuthServices,
+> extends ApplicationDriverFactories {
 	readonly root: string;
 	/** Opt into signed principal jobs. Only explicitly named system jobs may omit the signature. */
 	readonly queueIdentity?: ApplicationQueueIdentity;
@@ -436,7 +446,10 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	const config = loadApplicationConfig(env);
 
+	const drivers = resolveApplicationDrivers(env, definition);
+
 	return {
+		drivers,
 		production,
 		env,
 		frontendMode,
@@ -461,8 +474,10 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
+		mail,
 	}: {
 		modules: readonly AppModule[];
+		mail: MailSender;
 		env: NonNullable<BootstrapOptions['environment']>;
 		production: boolean;
 		authEvents: AuthEvents;
@@ -490,6 +505,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
+		mail,
 		production,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
@@ -586,6 +602,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const profile = bootProfile(options.mode ?? 'command');
 
 		const {
+			drivers,
 			production,
 			env,
 			frontendMode,
@@ -722,6 +739,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			credentialAdmission: http.credentialAdmission,
 			resolveTenant: requestTenantResolver,
 			dispatchPasswordReset: passwordResets,
+			mail: drivers.mail,
 		});
 
 		const redisUrl = env.REDIS_URL?.trim();
@@ -916,6 +934,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						serviceConfig,
 						logger,
 					}),
+					createApplicationDriverProvider({
+						mail: drivers.mail,
+						storage: scope.resolve(APPLICATION_STORAGE),
+					}),
 					{
 						name: 'application.http-metrics',
 						register({ container }) {
@@ -1009,6 +1031,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								resolveTenant: tenantResolver,
 								config: serviceConfig,
 								logging,
+								storage: drivers.storage,
 							}),
 							...createHealthProbeBindings({
 								invoke: run,

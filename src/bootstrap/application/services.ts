@@ -40,6 +40,7 @@ import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontend
 import {
 	createStorageDriver,
 	resolveStorageConfig,
+	type StorageDriver,
 	StorageManager,
 } from '@getstrata/core/storage/storage';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
@@ -200,6 +201,8 @@ export function createApplicationServices(
 		/** Settings already resolved from the same environment; resolved here when absent. */
 		config?: ApplicationServiceConfig;
 		logging?: ReturnType<typeof createApplicationLogging>;
+		/** The application's storage driver; the configured local or S3 driver when absent. */
+		storage?: StorageDriver;
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
@@ -249,7 +252,7 @@ export function createApplicationServices(
 		service(APPLICATION_STORAGE, {
 			lifetime: 'application',
 			dependencies: [] as const,
-			create: () => new StorageManager(createStorageDriver(storageConfig)),
+			create: () => new StorageManager(options.storage ?? createStorageDriver(storageConfig)),
 		}),
 		valueService(
 			APPLICATION_BILLING,

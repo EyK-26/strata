@@ -69,6 +69,8 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',
+			MAIL_HOST: 'smtp.example.test',
+			MAIL_FROM: 'noreply@example.test',
 			OTEL_SDK_DISABLED: 'true',
 			AUTH_DEV_HEADERS: 'false',
 			TENANT_DEV_HEADERS: 'false',

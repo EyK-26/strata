@@ -4,13 +4,27 @@ For controller upload workflows, bounded multipart streams and native Bun image
 transforms, see [Uploads and images](MEDIA.md).
 
 Application dependencies and `CORE_STORAGE_TOKEN` expose the structural `Storage`
-consumer interface (`put`, `get`, `delete`, `exists`). Custom adapters need no manager
-internals. Missing reads return `null`; deletion is idempotent; other failures reject.
+consumer interface (`put`, `get`, `delete`, `exists`). `defineApp` binds both to the same
+storage in every boot mode. Custom adapters need no manager internals. Missing reads return
+`null`; deletion is idempotent; other failures reject.
+
+An application replaces the configured driver with a factory, which runs once per boot with
+that boot's environment, before migrations or any connection:
+
+```ts
+const app = defineApp({
+	// ...
+	storage: (environment) => createApplicationStorageDriver(environment),
+});
+```
+
+The production warning about local storage still reads `STORAGE_DRIVER`; set it to the
+backend the factory uses.
 
 ## Drivers
 
 Every `StorageDriver` implements `put`, `get`, `delete`, `exists`, `readStream` and
-`writeStream`. `StorageManager` and the custom bindings
+`writeStream`. `StorageManager`, the `defineApp` `storage` factory and the custom bindings
 (`createStorageBindings({ driver: 'custom', storage })`, `createStorageProvider`) reject a
 driver that lacks one of them when it is supplied, with
 `Storage requires put, get, delete, exists, readStream, and writeStream capabilities.`

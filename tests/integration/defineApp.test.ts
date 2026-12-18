@@ -143,6 +143,8 @@ const original = { ...process.env };
 const PRODUCTION_BASELINE = {
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
+	MAIL_HOST: 'smtp.example.test',
+	MAIL_FROM: 'noreply@example.test',
 	// The fixture applications have no MFA; MFA is on unless this says otherwise.
 	FEATURE_MFA: 'false',
 } as const;

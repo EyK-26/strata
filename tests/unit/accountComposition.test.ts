@@ -11,12 +11,21 @@ import { hashPassword } from '@getstrata/core/auth/password';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
+import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 const secret = 'synthetic-key-for-account-bootstrap-tests';
+
+const sent: MailMessage[] = [];
+
+const mail: MailSender = {
+	send: async (message) => {
+		sent.push(message);
+	},
+};
 
 const options: AccountServicesOptions = {
 	environment: {
@@ -32,6 +41,7 @@ const options: AccountServicesOptions = {
 	readSession: () => null,
 	abilities: { admin: ['*'], member: ['read'] },
 	roleAbilities: () => ['read'],
+	mail,
 };
 
 const config = {
@@ -452,4 +462,24 @@ test('a configured OIDC provider is built once per application and shared by eve
 	}
 
 	expect(createAccountServices(options, config, accounts).oidc).toBeNull();
+});
+
+test('account mail goes through the application sender, never a driver built from the environment', async () => {
+	const { accounts } = fixture(false);
+
+	// SMTP without a host would fail if the services built their own driver.
+	const environment = { ...options.environment, MAIL_DRIVER: 'smtp' };
+
+	const services = createAccountServices({ ...options, environment }, config, accounts);
+
+	expect(services.mail).toBe(mail);
+	sent.length = 0;
+	await services.mail.send({ to: 'p@example.test', subject: 'Verify', body: 'link' });
+	expect(sent).toEqual([{ to: 'p@example.test', subject: 'Verify', body: 'link' }]);
+
+	for (const missing of [undefined, null, {}, { send: 'not a function' }]) {
+		expect(() =>
+			createAccountServices({ ...options, mail: missing as never }, config, accounts),
+		).toThrow('application mail sender');
+	}
 });
