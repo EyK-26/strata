@@ -219,6 +219,20 @@ describe('postgresAppRole', () => {
 		}
 	});
 
+	test('a runtime URL that is not PostgreSQL yields no inferred admin candidate', () => {
+		for (const runtimeUrl of ['mysql://app:secret@localhost/app', 'not a url', '']) {
+			expect(postgresAdminUrls({ runtimeUrl, production: false })).toEqual([]);
+		}
+
+		expect(
+			postgresAdminUrls({
+				runtimeUrl: 'not a url',
+				migrationUrl: 'postgresql://migration:explicit@localhost/app',
+				production: false,
+			}),
+		).toEqual(['postgresql://migration:explicit@localhost/app']);
+	});
+
 	test('production never tries inferred development admin credentials', async () => {
 		const runtimeUrl = 'postgresql://strata_app:private@localhost/production';
 
