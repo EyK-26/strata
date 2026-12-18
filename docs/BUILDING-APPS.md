@@ -55,6 +55,20 @@ as the input. For production and staging, supply `APP_DATABASE_URL` or
 `defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
 environment if the app uses a separate migration connection.
 
+`mode` selects what a boot starts and what it returns; each mode has its own result
+type, and the shared fields (`application`, `invoke`, `queue`, `queueCapabilities`,
+`outbox` and the rest) are on all of them:
+
+| `mode`                             | Result type                   | Own fields                                                         |
+| ---------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| `'command'` (default; `createApp`) | `CommandBootstrappedApp`      | `outboxOperations`; `operations` with an operations database (RLS) |
+| `'http'` (`createAppServer`)       | `HttpBootstrappedApp`         | `server`, listening once the boot resolves                         |
+| `'worker'` (`queue:work`)          | `WorkerBootstrappedApp`       | `worker`, acquired and not yet polling; needs `REDIS_URL`          |
+| `'outbox-worker'` (`outbox:work`)  | `OutboxWorkerBootstrappedApp` | `outboxWorker`, acquired and not yet polling                       |
+
+A literal `mode` gives the matching type. A `BootstrappedApp` from a mode chosen at run
+time is their union: narrow it by `app.mode` to reach a mode's own fields.
+
 By default, `defineApp` invalidates configured cache tags after a registered
 model or repository publishes a row effect. Bulk inserts, conditional updates
 and deletes, pivot writes, raw SQL, repository upserts and direct repository

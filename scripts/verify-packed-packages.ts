@@ -149,6 +149,7 @@ export const DOCS_SAMPLE_FILES = ['docs/RUNTIME-METRICS.md'] as const;
 export const DOCS_SAMPLE_PRELUDE = `import {
 	type BootstrapOptions,
 	type BootstrappedApp,
+	type HttpBootstrappedApp,
 	serveApplication,
 } from '@getstrata/bootstrap/application';
 import type { DatabaseSession } from '@getstrata/core/database/session';
@@ -157,7 +158,7 @@ declare const environment: Readonly<Record<string, string | undefined>>;
 declare const database: DatabaseSession;
 declare const appContext: BootstrappedApp['context'];
 declare function bootstrapApp(options?: BootstrapOptions): Promise<BootstrappedApp>;
-declare function createAppServer(options?: Omit<BootstrapOptions, 'mode'>): Promise<BootstrappedApp>;
+declare function createAppServer(options?: Omit<BootstrapOptions, 'mode'>): Promise<HttpBootstrappedApp>;
 `;
 
 /** The `ts` and `typescript` fenced blocks of a Markdown document. */

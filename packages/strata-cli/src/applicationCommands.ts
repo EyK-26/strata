@@ -1,18 +1,21 @@
 import { pathToFileURL } from 'node:url';
 
 import type { OutboxCommandApplication } from './outboxFailed';
+import type { OutboxWorkerApplication } from './outboxWorker';
 import type { QueueCommandApplication } from './queueFailed';
 
+/** What a command boot gives the failed-job, outbox, OpenAPI and schedule commands. */
 interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
-	readonly outboxWorker: import('@getstrata/core/events/outbox').OutboxWorkerTransport;
 	readonly routes: Record<string, unknown>;
 	readonly context: { dispose(): Promise<void> };
 }
 
-type AppFactory = (options: {
-	migrate: false;
-	mode: 'command' | 'worker' | 'outbox-worker';
-}) => Promise<CommandApp>;
+/** The application's `bootstrapApp`/`createApp`: each mode returns the fields it requires. */
+interface AppFactory {
+	(options: { migrate: false; mode: 'command' }): Promise<CommandApp>;
+	(options: { migrate: false; mode: 'worker' }): Promise<QueueCommandApplication>;
+	(options: { migrate: false; mode: 'outbox-worker' }): Promise<OutboxWorkerApplication>;
+}
 
 import { createScheduleRunOptions } from '@getstrata/bootstrap/schedule';
 import {
@@ -73,7 +76,7 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		(factory: typeof createOpenApiGenerateCommand): StrataCommandLoader =>
 		async () =>
 		async () => {
-			let app: Awaited<ReturnType<AppFactory>> | undefined;
+			let app: CommandApp | undefined;
 
 			await factory(
 				async () => {
@@ -117,7 +120,7 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		scheduleRun: (schedulePath) => async () => async () => {
 			const environment = Object.freeze({ ...process.env });
 
-			let app: Awaited<ReturnType<AppFactory>> | undefined;
+			let app: CommandApp | undefined;
 
 			await createScheduleRunCommand(
 				async () => {

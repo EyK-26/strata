@@ -1,8 +1,9 @@
 import {
 	type ApplicationAuthServices,
 	type BootstrapOptions,
-	type BootstrappedApp,
+	type CommandBootstrappedApp,
 	defineApp,
+	type WorkerBootstrappedApp,
 } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
@@ -52,20 +53,34 @@ function referenceDatabase(
 	return { driver: 'pgsql', url };
 }
 
+interface QueueBootOptions {
+	readonly modules?: readonly AppModule[];
+	readonly environment?: Readonly<Record<string, string | undefined>>;
+	/** Where this boot's application log goes; standard output by default. */
+	readonly logging?: BootstrapOptions['logging'];
+}
+
 /**
  * The reference application's queue and command boot, through the same `defineApp`
  * composition as a generated application. Its process entrypoint captures the environment
  * once; pool ownership belongs to this one application.
  */
+function bootQueueApplication(
+	withWorker: true,
+	bootOptions?: QueueBootOptions,
+): Promise<WorkerBootstrappedApp>;
+function bootQueueApplication(
+	withWorker?: false,
+	bootOptions?: QueueBootOptions,
+): Promise<CommandBootstrappedApp>;
+function bootQueueApplication(
+	withWorker?: boolean,
+	bootOptions?: QueueBootOptions,
+): Promise<WorkerBootstrappedApp | CommandBootstrappedApp>;
 async function bootQueueApplication(
 	withWorker = false,
-	bootOptions: {
-		readonly modules?: readonly AppModule[];
-		readonly environment?: Readonly<Record<string, string | undefined>>;
-		/** Where this boot's application log goes; standard output by default. */
-		readonly logging?: BootstrapOptions['logging'];
-	} = {},
-): Promise<BootstrappedApp> {
+	bootOptions: QueueBootOptions = {},
+): Promise<WorkerBootstrappedApp | CommandBootstrappedApp> {
 	const environment = Object.freeze({ ...(bootOptions.environment ?? process.env) });
 
 	// Explicit keyring settings are validated in every environment, as before this boot.

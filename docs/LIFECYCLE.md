@@ -29,6 +29,14 @@ const uninstall = installGracefulShutdownSignals(undefined, lifecycle);
 // In tests or embedding: await lifecycle.shutdown("MANUAL"); uninstall();
 ```
 
+Every boot mode starts in the same order. Provider setup runs first: the definition's
+providers, then those passed to the boot, then the context providers. Provider boot hooks
+run next. Then the transports set up: those passed in `transports` first, then the mode's
+own (the HTTP server, the queue worker or the outbox worker; a command boot has none). The
+application turns ready, and `/ready` can report it ready, only after every transport has
+set up; `bootstrapApp` resolves then. On stop, every transport stops admitting work before
+any of them closes.
+
 The generated `webServerResource` transport stops admission before awaiting Bun's connection drain and tracks async handlers independently. A disconnected client can leave a business transaction running; that handler must complete before infrastructure closes. New framework dispatch is rejected with HTTP 503 during shutdown. Bun may reject connections before framework dispatch. Streaming responses and WebSockets can keep connections alive; close application-owned sockets cooperatively in a stop hook or the deadline forces transport closure. Pass native request cancellation to operations that support it. A forced socket close cannot cancel arbitrary JavaScript work.
 
 Providers register `onCleanup(handler, "drain" | "flush" | "close")`; omitted phase means close. Each provider phase runs once in reverse resource acquisition order. Application stop owns these phases and database closure; do not separately call `context.dispose()` and manually close its database. A failed drain prevents resource closure. Flush failure is reported but remaining cleanup proceeds. Generated and default core provider lists create an application-owned tracing runtime, which flushes in this phase and shuts down in close. Applications with an explicit custom telemetry runtime register its flush in the flush phase and shutdown in close. See [TRACING.md](TRACING.md).
