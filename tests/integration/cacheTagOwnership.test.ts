@@ -237,7 +237,14 @@ for (const driver of ['array', 'redis'] as const) {
 
 		test('an unscoped store refuses lone surrogates and keeps the full limits', async () => {
 			await usingStore(async (cache) => {
-				await expect(cache.set(`k${loneSurrogate}`, 1)).rejects.toThrow(malformed);
+				const key = `k${loneSurrogate}`;
+
+				await expect(cache.set(key, 1)).rejects.toThrow(malformed);
+				await expect(cache.get(key)).rejects.toThrow(malformed);
+				await expect(cache.getOrSet(key, async () => 1)).rejects.toThrow(malformed);
+				await expect(cache.getOrSetTagged(key, async () => 1, ['t'])).rejects.toThrow(malformed);
+				await expect(cache.invalidate(key)).rejects.toThrow(malformed);
+				await expect(cache.invalidateByPrefix(key)).rejects.toThrow(malformed);
 				await expect(cache.set('k', 1, null, [`t${loneSurrogate}`])).rejects.toThrow(malformed);
 				await expect(cache.flushTags([`t${loneSurrogate}`])).rejects.toThrow(malformed);
 				await cache.set('k', 1, null, ['t'.repeat(1024)]);

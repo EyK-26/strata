@@ -421,4 +421,4 @@ export type {
 	PrimaryFailure,
 	SignalHost,
 };
-export { bunExecutable, ChildSupervisorError, createBunChildSupervisor };
+export { bunExecutable, ChildSupervisorError, createBunChildSupervisor, defaultSupervision };

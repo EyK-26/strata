@@ -1,4 +1,4 @@
-import { test } from 'bun:test';
+import { jest, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import {
 	type ChildSignal,
 	ChildSupervisorError,
 	createBunChildSupervisor,
+	defaultSupervision,
 	type NativeChild,
 	type NativeSpawnOptions,
 	type ParentSignal,
@@ -234,6 +235,87 @@ test('the first signal drains, its repeated delivery is ignored, and a later sig
 	assert.equal(signals.count, 1);
 	assert.ok(signals.callbacks.SIGTERM.has(sentinel));
 	signals.recover();
+});
+
+test('a forced kill that throws is reported and still exits 1', async () => {
+	const signals = new Signals();
+
+	const child = new Child();
+
+	const marker = new Error('kill failed');
+
+	let now = 0;
+
+	const exits: number[] = [];
+
+	child.onKill = (signal) => {
+		if (signal === 'SIGKILL') {
+			throw marker;
+		}
+	};
+	const supervisor = createBunChildSupervisor({ root: process.cwd() }, [], {
+		signals,
+		spawn: () => child,
+		exit: (code) => {
+			exits.push(code);
+		},
+		now: () => now,
+	});
+
+	const failure = rejected(supervisor.run());
+
+	await bounded(signals.ready.promise);
+	signals.emit('SIGINT');
+	await pending(supervisor.application.completion);
+	assert.deepEqual(child.kills, ['SIGINT']);
+	now = 1_000;
+	signals.emit('SIGINT');
+	assert.deepEqual(child.kills, ['SIGINT', 'SIGKILL']);
+	assert.deepEqual(exits, [1]);
+	child.exit(7);
+	const error = await failure;
+
+	assert.ok(error instanceof ChildSupervisorError);
+	assert.equal(error.childExitCode, 7);
+	assert.deepEqual(error.relayErrors, [marker]);
+	assert.equal(signals.count, 0);
+});
+
+test('the default supervision watches the named supervisor and polls until stopped', () => {
+	const previous = process.env.STRATA_SUPERVISOR_PID;
+
+	process.env.STRATA_SUPERVISOR_PID = '4242';
+	jest.useFakeTimers();
+
+	try {
+		const supervision = defaultSupervision();
+
+		assert.equal(supervision.supervisorPid, 4242);
+		assert.equal(supervision.parentPid(), process.ppid);
+		let polls = 0;
+
+		const { every } = supervision;
+
+		const stop = every(() => {
+			polls++;
+		});
+
+		jest.advanceTimersByTime(250);
+		assert.equal(polls, 1);
+		jest.advanceTimersByTime(250);
+		assert.equal(polls, 2);
+		stop();
+		jest.advanceTimersByTime(1_000);
+		assert.equal(polls, 2);
+	} finally {
+		jest.useRealTimers();
+
+		if (previous === undefined) {
+			delete process.env.STRATA_SUPERVISOR_PID;
+		} else {
+			process.env.STRATA_SUPERVISOR_PID = previous;
+		}
+	}
 });
 
 test('signal during relay setup waits for its already-owned child despite cancelled startup', async () => {

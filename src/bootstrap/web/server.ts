@@ -257,8 +257,11 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 
 	for (const [path, handler] of Object.entries(routes)) {
 		const preflight = wrapRouteHandler<T>(
+			// The CORS middleware answers every OPTIONS request itself; the 404 is only its fallback.
 			(request) =>
-				budgets.present(request, () => middleware(request, () => missingRouteResponse(request))),
+				budgets.present(request, () =>
+					middleware(request, missingRouteResponse.bind(undefined, request)),
+				),
 			path,
 			defaultBudget,
 			onRequest,
