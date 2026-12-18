@@ -2598,6 +2598,124 @@ test('application auth factories receive no ambient session reader and role-scop
 	await boot.application.stop({ reason: 'TEST_DONE' });
 });
 
+test("module models and abilities join the application's without central edits", async () => {
+	class Note extends defineModel({
+		table: 'note',
+		fields: { id: field.number(), body: field.string() },
+	}) {
+		static $fillable = ['body'] as const;
+		static $timestamps = false;
+	}
+
+	const { definition, database } = await fixture({
+		discovery: {
+			modules: [
+				{
+					name: 'notes',
+					tableName: 'note',
+					cacheTags: ['notes'],
+					models: [Note],
+					abilities: { member: ['notes:list'], admin: ['notes:delete'] },
+				},
+			],
+		},
+	});
+
+	let captured: ApplicationAuthOptions | undefined;
+
+	const app = defineApp({
+		...definition,
+		auth: {
+			...definition.auth,
+			create: (options) => {
+				captured = options;
+
+				return definition.auth.create(options);
+			},
+		},
+	});
+
+	await connect(database).unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
+	const boot = await app.createApp({
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	// The module's model is registered, with the same cache invalidation as an application model.
+	const cache = boot.context.dependencies.cache.tags('notes');
+
+	expect(await cache.remember('recent', async () => 'cached', 60_000)).toBe('cached');
+	await boot.invoke(
+		{ kind: 'command', actor: { kind: 'system', policy: 'test.module-models' } },
+		({ database }) =>
+			database.transaction((selected) => selected.model(Note).create({ body: 'module' })),
+	);
+	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe('fresh');
+
+	// Member grants reach members and administrators; admin grants administrators only.
+	ok(captured);
+	expect(captured.roleAbilities('member')).toEqual([...MEMBER_ABILITIES, 'notes:list']);
+	expect(captured.roleAbilities('admin')).toEqual([
+		...ADMIN_ABILITIES,
+		'notes:list',
+		'notes:delete',
+	]);
+	expect(captured.roleAbilities('unknown-role')).toEqual([]);
+	expect(captured.abilities.member).toEqual([...MEMBER_ABILITIES, 'notes:list']);
+	expect(captured.abilities.admin).toEqual([...ADMIN_ABILITIES, 'notes:list', 'notes:delete']);
+});
+
+test.each([
+	[
+		'a model the application already registers',
+		'app-model',
+		'Model "Shared" is registered by the application and by module "first"; register it once.',
+	],
+	[
+		'a model two modules register',
+		'two-modules',
+		'Model "Shared" is registered by module "first" and by module "second"; register it once.',
+	],
+	[
+		'an ability the application already grants',
+		'app-ability',
+		'Ability "audit:read" of module "first" is already granted by the application\'s role abilities; declare it in one place.',
+	],
+	[
+		'an ability two modules declare',
+		'two-abilities',
+		'Ability "shared:list" is declared by module "first" and by module "second"; declare it in one place.',
+	],
+] as const)('a boot refuses %s before any migration', async (_label, conflict, message) => {
+	class Shared extends defineModel({ table: 'shared', fields: { id: field.number() } }) {}
+
+	const migrate = mock(async () => {});
+
+	const modules: AppModule[] = [
+		{
+			name: 'first',
+			...(conflict === 'app-model' || conflict === 'two-modules' ? { models: [Shared] } : {}),
+			...(conflict === 'app-ability' ? { abilities: { admin: ['audit:read'] } } : {}),
+			...(conflict === 'two-abilities' ? { abilities: { member: ['shared:list'] } } : {}),
+		},
+		{
+			name: 'second',
+			...(conflict === 'two-modules' ? { models: [Shared] } : {}),
+			...(conflict === 'two-abilities' ? { abilities: { admin: ['shared:list'] } } : {}),
+		},
+	];
+
+	const { app } = await fixture({
+		migrate,
+		models: conflict === 'app-model' ? [Shared] : [],
+		discovery: { modules },
+	});
+
+	await expect(app.bootstrapApp({ migrate: true })).rejects.toThrow(message);
+	expect(migrate).not.toHaveBeenCalled();
+});
+
 test('plain application route handlers run inside the HTTP kernel with request ports', async () => {
 	let received: BusinessRequestPorts | undefined;
 

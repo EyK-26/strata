@@ -127,6 +127,11 @@ import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
+import {
+	composeModuleAbilities,
+	composeModuleModels,
+	withModuleAbilities,
+} from './moduleComposition';
 import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
@@ -449,6 +454,7 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 function createBootAuth<A extends ApplicationAuthServices>(
 	definition: AppDefinition<A>,
 	{
+		modules,
 		env,
 		production,
 		authEvents,
@@ -456,6 +462,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		resolveTenant,
 		dispatchPasswordReset,
 	}: {
+		modules: readonly AppModule[];
 		env: NonNullable<BootstrapOptions['environment']>;
 		production: boolean;
 		authEvents: AuthEvents;
@@ -466,10 +473,15 @@ function createBootAuth<A extends ApplicationAuthServices>(
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
 
+	const roleAbilities = definition.auth.roleAbilities ?? resolveAbilitiesForRole;
+
+	// Module grants join the application's; an ability granted twice is refused here.
+	const grants = composeModuleAbilities(modules, roleAbilities);
+
 	const abilities = Object.freeze({
-		admin: ADMIN_ABILITIES,
-		member: MEMBER_ABILITIES,
-		resolveForRole: definition.auth.roleAbilities ?? resolveAbilitiesForRole,
+		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),
+		member: Object.freeze([...MEMBER_ABILITIES, ...grants.member]),
+		resolveForRole: withModuleAbilities(roleAbilities, grants),
 	});
 
 	return definition.auth.create({
@@ -693,7 +705,17 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				: undefined,
 		});
 
+		// Modules load before auth: their abilities join the role abilities auth is created with,
+		// and their models are composed before any connection, provisioning or migration.
+		const modules = await ensureModulesLoaded({
+			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			manifest: definition.discovery.modules,
+		});
+
+		const models = composeModuleModels(modelDefinitions, modules);
+
 		const auth = createBootAuth(definition, {
+			modules,
 			env,
 			production,
 			authEvents,
@@ -720,11 +742,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await assertOperationsDatabase(privileged, undefined, dbOptions);
 		}
 
-		const modules = await ensureModulesLoaded({
-			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
-			manifest: definition.discovery.modules,
-		});
-
 		const listenerDeclarations = await discoverListeners({
 			directory: join(definition.root, 'src/listeners'),
 			manifest: definition.discovery.listeners,
@@ -738,7 +755,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							repositoryDefinitions,
 							modules,
 							{ cache: APPLICATION_CACHE, queue: APPLICATION_QUEUE },
-							modelDefinitions,
+							models,
 						),
 						...listenerDeclarations,
 					];
@@ -1025,7 +1042,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									failedJobRepository,
 									...(options.persistence?.repositories ?? []),
 								],
-								models: [...modelDefinitions, ...(options.persistence?.models ?? [])],
+								models: [...models, ...(options.persistence?.models ?? [])],
 								repositoryEffects: [
 									...catalog.flatMap((declaration) => declaration.repositoryEffects),
 									...(options.persistence?.repositoryEffects ?? []),

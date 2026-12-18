@@ -48,6 +48,16 @@ interface ModuleRouteContext {
 
 import type { OpenApiRouteMap } from '@getstrata/core/openapi/registeredRoute';
 
+/**
+ * Abilities a module grants to the account roles. `member` abilities go to every signed-in
+ * member and to administrators; `admin` abilities go to administrators only. Each ability
+ * belongs to one owner: the application or one module.
+ */
+interface ModuleAbilities {
+	readonly admin?: readonly string[];
+	readonly member?: readonly string[];
+}
+
 interface AppModule {
 	/** Paths match this module's API route map before apiPrefix is applied. */
 	openApi?: OpenApiRouteMap;
@@ -58,6 +68,10 @@ interface AppModule {
 	cacheDeleteExtraTags?: readonly string[];
 	providers?: ServiceProvider[];
 	policies?: Readonly<Record<string, import('@getstrata/core/auth/policy').Policy>>;
+	/** Models this module owns, registered after the application's own `models`. */
+	models?: NonNullable<import('@getstrata/core/database/bindings').DatabaseDefinition['models']>;
+	/** Abilities this module grants, added to the application's role abilities. */
+	abilities?: ModuleAbilities;
 	routes?(context: ModuleRouteContext): AppRouteMap;
 	webRoutes?(context: ModuleRouteContext): AppRouteMap;
 }
@@ -72,4 +86,4 @@ export type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 } from './persistenceContracts';
-export type { AppModule, ModuleRouteContext, ModuleServices };
+export type { AppModule, ModuleAbilities, ModuleRouteContext, ModuleServices };

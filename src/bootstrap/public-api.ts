@@ -75,6 +75,7 @@ export type {
 	AppRouteMap,
 	CachedJson,
 	ConfigStore,
+	ModuleAbilities,
 	ModuleRouteContext,
 	ModuleServices,
 	MutableAppDependencies,

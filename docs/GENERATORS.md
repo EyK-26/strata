@@ -81,10 +81,36 @@ starts with `module_`, so no other generator can produce a colliding table.
 ## Enable module access
 
 `bun strata make:module Product` registers a deny-by-default policy. After registering
-the model and migrating the table, enable each action in **both** places below.
+the model (in `src/models/register.ts`, or in the module's own `models` list) and migrating
+the table, enable each action in **both** places below.
 Standalone `make:policy` files also deny by default and need explicit registration.
 
-1. For a non-tenanted app, add `roleAbilities` to the existing `auth` object in
+1. For a non-tenanted app, declare the grants on the module itself, so the module needs
+   no edit to a central file:
+
+   ```ts
+   export default {
+   	name: 'product',
+   	models: [Product],
+   	abilities: {
+   		admin: [
+   			'products:list',
+   			'products:view',
+   			'products:create',
+   			'products:update',
+   			'products:delete',
+   		],
+   	},
+   	// policies, routes, ...
+   } satisfies AppModule;
+   ```
+
+   `admin` abilities go to administrators; `member` abilities go to every member and to
+   administrators. Each ability has one owner: boot refuses an ability that two modules
+   declare or that the application's `roleAbilities` already grants, and a model that two
+   modules, or a module and the application, register.
+
+   Alternatively, add `roleAbilities` to the existing `auth` object in
    `src/bootstrap/createApp.ts`. Import `resolveAbilitiesForRole` from
    `@getstrata/core/auth/abilityCatalog`. This example grants product management
    only to administrators and retains the standard grants for known roles.
@@ -100,8 +126,11 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    ```
 
    With `make:module Product --rls`, grant those abilities to the intended workspace
-   role in `src/config/auth.ts` instead. A platform administrator still needs
-   workspace access. API tokens must also include the required scopes.
+   role in `src/config/auth.ts` instead. A module's `member` abilities reach every
+   workspace role, since workspace grants extend the member abilities; its `admin`
+   abilities go to platform administrators, not to workspace administrators or owners.
+   A platform administrator still needs workspace access. API tokens must also include
+   the required scopes.
 
 2. Implement the corresponding methods in `src/modules/product/policies/ProductPolicy.ts`.
    For example, in the non-tenanted app above, `create(user: AuthUser | null)`

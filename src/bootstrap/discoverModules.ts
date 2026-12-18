@@ -9,6 +9,7 @@ import {
 	infrastructureManifest,
 	isSystemError,
 } from './infrastructureDiscovery';
+import { assertModuleDeclarations } from './moduleComposition';
 
 type DiscoverModulesOptions = InfrastructureDiscoveryOptions<AppModule>;
 
@@ -60,6 +61,8 @@ function validateModule(value: unknown, location: string): asserts value is AppM
 			}
 		}
 	}
+
+	assertModuleDeclarations(value, location);
 }
 
 async function load(options: DiscoverModulesOptions): Promise<readonly AppModule[]> {

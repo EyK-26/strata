@@ -274,7 +274,7 @@ function snapshotRegistry(
 		definitions.add(definition);
 		for (const name of [definition.name, ...definition.aliases]) {
 			if (names.has(name)) {
-				throw new TypeError('Duplicate model alias.');
+				throw new TypeError(`Duplicate model alias "${name}".`);
 			}
 
 			names.add(name);
