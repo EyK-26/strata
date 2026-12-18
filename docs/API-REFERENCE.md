@@ -191,6 +191,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/http/parseFormBody`
 - `@getstrata/core/http/parseMultipartUpload`
 - `@getstrata/core/http/proxyTrust`
+- `@getstrata/core/http/redisThrottleStore`
 - `@getstrata/core/http/requestMetaContext`
 - `@getstrata/core/http/requireAbilityMiddleware`
 - `@getstrata/core/http/requireAuthMiddleware`

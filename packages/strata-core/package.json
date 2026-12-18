@@ -614,6 +614,11 @@
 			"import": "./dist/entries/http/proxyTrust.js",
 			"default": "./dist/entries/http/proxyTrust.js"
 		},
+		"./http/redisThrottleStore": {
+			"types": "./dist/core/http/redisThrottleStore.d.ts",
+			"import": "./dist/entries/http/redisThrottleStore.js",
+			"default": "./dist/entries/http/redisThrottleStore.js"
+		},
 		"./http/requireAbilityMiddleware": {
 			"types": "./dist/core/http/requireAbilityMiddleware.d.ts",
 			"import": "./dist/entries/http/requireAbilityMiddleware.js",

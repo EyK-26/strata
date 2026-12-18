@@ -127,6 +127,7 @@ const CORE_SUBPATHS = [
 	'http/parseFormBody',
 	'http/parseMultipartUpload',
 	'http/proxyTrust',
+	'http/redisThrottleStore',
 	'http/requireAbilityMiddleware',
 	'http/requireAuthMiddleware',
 	'http/requireGlobalAdminMiddleware',

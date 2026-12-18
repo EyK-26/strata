@@ -5,6 +5,7 @@ import {
 	createMemoryThrottleStore,
 } from '@getstrata/core/http/memoryThrottleMiddleware';
 import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
+import { selectThrottleStore } from '@getstrata/core/http/redisThrottleStore';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import {
 	createScimThrottleMiddleware,
@@ -15,7 +16,6 @@ import {
 	admissionMiddleware,
 	assertThrottlePolicy,
 	createCredentialAdmission,
-	createRedisThrottleStore,
 	createThrottleAdmission,
 	createThrottleMiddleware,
 	type CredentialAdmission,
@@ -198,9 +198,9 @@ class HttpKernel {
 			: '';
 
 		const create = () =>
-			redisUrl
-				? createRedisThrottleStore({ redisUrl })
-				: createMemoryThrottleStore(this.responsePolicy.memoryThrottle);
+			selectThrottleStore({ redisUrl }, () =>
+				createMemoryThrottleStore(this.responsePolicy.memoryThrottle),
+			).store;
 
 		if (container.has(CORE_HTTP_THROTTLE_STORE_TOKEN)) {
 			this.store = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN).resolve(create);

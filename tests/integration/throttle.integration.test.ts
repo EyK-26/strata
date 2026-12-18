@@ -1,14 +1,16 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
+import {
+	consumeRedisThrottle,
+	createRedisThrottleConsumer,
+	createRedisThrottleStore,
+} from '@getstrata/core/http/redisThrottleStore';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
 	createScimThrottleMiddleware,
 	resolveScimIdentity,
 } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
-	consumeRedisThrottle,
-	createRedisThrottleConsumer,
-	createRedisThrottleStore,
 	createThrottleMiddleware,
 	redisThrottleKey,
 } from '@getstrata/core/http/throttleMiddleware';

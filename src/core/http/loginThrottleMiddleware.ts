@@ -1,9 +1,9 @@
 import { readClientIp, throttleAddressIdentity } from './clientIp';
 import type { MemoryThrottleStoreOptions } from './memoryThrottleMiddleware';
+import type { RedisThrottleClient } from './redisThrottleStore';
 import {
 	assertThrottlePolicy,
 	attemptOrUnavailable,
-	type RedisThrottleClient,
 	redisThrottleKey,
 	type ThrottleAdmission,
 	type ThrottleIdentityPolicy,

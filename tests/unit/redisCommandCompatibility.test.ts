@@ -89,7 +89,7 @@ test('every Lua script and client command exists in the documented minimum Redis
 	// The scan must keep finding the scripts it guards.
 	expect(used.get('XAUTOCLAIM')?.size).toBeGreaterThan(0);
 	expect(used.get('EVAL_RO')?.size).toBeGreaterThan(0);
-	expect(used.get('HINCRBY')?.has('src/core/http/throttleMiddleware.ts')).toBe(true);
+	expect(used.get('HINCRBY')?.has('src/core/http/redisThrottleStore.ts')).toBe(true);
 
 	const unknown = [...used.keys()].filter((command) => !(command in introducedIn));
 

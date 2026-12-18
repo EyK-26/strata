@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
+import { createRedisThrottleConsumer } from '@getstrata/core/http/redisThrottleStore';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
-import {
-	createRedisThrottleConsumer,
-	createThrottleMiddleware,
-} from '@getstrata/core/http/throttleMiddleware';
+import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
 
 /** Runs `action` after `depth` chained microtask hops, so disposal can land between any two awaits. */
 function afterMicrotasks(depth: number, action: () => void): void {

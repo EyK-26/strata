@@ -1,13 +1,15 @@
 import { describe, expect, mock, test } from 'bun:test';
 
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
+import {
+	consumeRedisThrottle,
+	createRedisThrottleConsumer,
+	createRedisThrottleStore,
+} from '@getstrata/core/http/redisThrottleStore';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
-	consumeRedisThrottle,
 	createCredentialAdmission,
-	createRedisThrottleConsumer,
-	createRedisThrottleStore,
 	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,

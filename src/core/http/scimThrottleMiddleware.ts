@@ -6,11 +6,10 @@ import {
 	type MemoryThrottleStoreOptions,
 } from './memoryThrottleMiddleware';
 import type { Middleware } from './middleware';
+import { type RedisThrottleClient, selectThrottleStore } from './redisThrottleStore';
 import {
 	assertThrottlePolicy,
 	attemptOrUnavailable,
-	createRedisThrottleStore,
-	type RedisThrottleClient,
 	redisThrottleKey,
 	type ThrottleIdentityPolicy,
 	type ThrottleStore,
@@ -68,13 +67,14 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 	}
 
 	assertThrottlePolicy(options);
-	const redisUrl = options.redisUrl?.trim() ?? '';
 
-	const distributed = Boolean(redisUrl || options.redisClient);
+	let memory: ReturnType<typeof createMemoryThrottleStore> | undefined;
 
-	const memory = !options.store && !distributed ? createMemoryThrottleStore(options) : undefined;
+	const { store, owned } = selectThrottleStore(options, () => {
+		memory = createMemoryThrottleStore(options);
 
-	const store = options.store ?? memory ?? createRedisThrottleStore({ ...options, redisUrl });
+		return memory;
+	});
 
 	const prefix = options.keyPrefix ?? 'scim-throttle';
 
@@ -123,7 +123,7 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 			disposed = true;
 
-			if (!options.store) {
+			if (owned) {
 				store.dispose();
 			}
 		},
