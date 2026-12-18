@@ -60,7 +60,7 @@ Each guard receives its declared capability options: `DatabaseTokenGuard` receiv
 its token resolver, `JwtGuard` receives its account directory and signing secret,
 and `BasicAuthGuard` receives account lookup, credential verification and recovery
 persistence. Generated `src/bootstrap/auth.ts` composes those dependencies;
-passing a container in place of those options is no longer supported.
+a guard does not accept a container in place of those options.
 
 Generated apps select guards in `src/config/auth.ts` and compose them in `src/bootstrap/auth.ts`. Register JWT explicitly with a directory and signing key when an integration requires it.
 
@@ -90,9 +90,8 @@ application files. The building blocks the starter's passkey controller composes
 `persistSecondFactor`, `startSession`, `createApiToken`, `recordSuccess`) are part of the
 same object.
 
-Default role abilities remain available as immutable declarations from
-`@getstrata/core/auth/abilityCatalog`. The process-wide `configureAbilityCatalog`
-and `abilityCatalog` accessors are removed. Supply application-specific ability
+Default role abilities are immutable declarations from
+`@getstrata/core/auth/abilityCatalog`; the catalog has no process-wide state. Supply application-specific ability
 resolution through the owning auth directory/guard and `CORE_ABILITY_CHECKER_TOKEN`;
 register policies through that application's policy gate. One application's choices
 must not change another application's authorization.
@@ -196,21 +195,21 @@ changes; the user then requests a new one.
 Declare these requirements through `kernel.route(handler, options)`. Cookie apps with email verification enabled ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Every generated app with email verification also gets `POST /api/v1/auth/verify-email`.
 
 - Email verification is on unless `FEATURE_EMAIL_VERIFICATION=false`. While it is on, `{ surface: "web", auth: "verified" }` sends HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
-- `GET /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification now put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens retain the existing JSON 403 or HTML flash/redirect behavior. Signature and CSRF admission are unchanged. External mail delivery and link-scanner behavior depend on deployment.
+- `GET /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens get a JSON 403 or an HTML flash and redirect. The signed-route and CSRF checks still apply. External mail delivery and link-scanner behavior depend on deployment.
 - Password reset updates the hash, advances `users.auth_version` (and sets `users.session_valid_after`), deletes `sessions` rows, and deletes `api_tokens` for that user. JWTs and signed or database cookie sessions issued under the previous epoch are refused. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply.
 - Sensitive HTML actions can require a fresh password-confirm cookie with `{ surface: "web", auth: "verified", passwordConfirm: true }`. MFA enroll requires that cookie.
 
 SAML start issues a dedicated HttpOnly `saml_state` cookie (`__Host-saml_state` in production). RelayState uses a SAML-specific signing key distinct from OAuth state. ACS requires it to match that browser cookie before verifying the assertion. The cookie uses `SameSite=None; Secure` for cross-site IdP POSTs, so browser SAML login requires HTTPS even in development. ACS clears the cookie on success or rejection. Replay stores assertion IDs in `auth_saml_assertions` by default (SQL unique insert). Tests may use an in-memory store. Both drop IDs after one hour. ACS requires each matching bearer confirmation to expire within that hour, including the five-second clock allowance. ACS also checks `profile.issuer` against `SAML_IDP_ISSUER`. Signed responses are required in production (`SAML_WANT_RESPONSE_SIGNED=false` is rejected at boot). `SAML_IDP_ISSUER` is required. JIT is skipped when `FEATURE_REGISTRATION=false`. New users and SAML JIT use the established tenant from the explicit request ports. If the account already has MFA enrolled, ACS redirects to `/login/mfa` instead of creating a session.
 
-Browser state lasts ten minutes, validates canonical encodings and rejects issuance more than sixty seconds in the future. OIDC PKCE encrypts the bound state, nonce and verifier together with issuance/expiry timestamps under a separate purpose key and fresh nonce. Production issue/read/clear helpers use the same host-only cookie names without unprefixed fallback. Pass the application’s OAuth options to `clearSamlStateCookie(options)` as well as issue/verify. No previous signed-JSON PKCE format is accepted.
+Browser state lasts ten minutes, validates canonical encodings and rejects issuance more than sixty seconds in the future. OIDC PKCE encrypts the bound state, nonce and verifier together with issuance/expiry timestamps under a separate purpose key and fresh nonce. Production issue/read/clear helpers use the same host-only cookie names; a cookie under the unprefixed name is ignored. Pass the application’s OAuth options to `clearSamlStateCookie(options)` as well as issue/verify. The encrypted state is the only PKCE format read.
 
 ## Single-use MFA recovery codes
 
-`completePasswordLogin` validates the submitted TOTP/recovery code against a user snapshot. When it returns `consumedRecoveryHash`, await `persistConsumedRecoveryHash` before creating a session/token or accepting the request. The persistence helper conditionally updates the exact validated recovery-code snapshot and requires one affected row. Stale, missing or inaccessible rows reject with the existing `UnprocessableEntityError(422, "mfa_invalid")`; database failures propagate. The helper keeps its `Promise<void>` contract, so existing awaited callers fail closed without adding a new boolean check.
+`completePasswordLogin` validates the submitted TOTP/recovery code against a user snapshot. When it returns `consumedRecoveryHash`, await `persistConsumedRecoveryHash` before creating a session/token or accepting the request. The persistence helper conditionally updates the exact validated recovery-code snapshot and requires one affected row. Stale, missing or inaccessible rows reject with `UnprocessableEntityError(422, "mfa_invalid")`; database failures propagate. The helper returns `Promise<void>`, so an awaited call fails closed without a boolean check.
 
 Only the winning request may proceed. A competing request, including one using another code from a now-stale snapshot, must reload/authenticate again; the helper does not retry stale decisions. A rejected stale write cannot reintroduce previously consumed hashes. Hashes and plaintext recovery codes are never included in rejection details. Ordinary TOTP and non-MFA logins perform no recovery-code write. Basic authentication maps rejected claims to no authenticated user and uses the verified user identifier's RLS scope, restoring the caller's scope afterwards.
 
-This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Published callers should retain the generated await-before-issuance ordering. TOTP replay prevention is enforced with `users.mfa_last_totp_step`; a previously accepted time step cannot be accepted again. Recovery-code generation and cryptography are unchanged.
+This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Custom callers keep the generated order: await the claim, then issue. TOTP replay prevention is enforced with `users.mfa_last_totp_step`; a previously accepted time step cannot be accepted again.
 
 ## Basic authentication within one HTTP request
 
@@ -218,11 +217,11 @@ In generated apps with bearer authentication, HTTP Basic is disabled by default.
 
 `AuthManager` reuses Basic credential resolution for the same native `Request` while its Authorization and `x-mfa-code` headers remain unchanged. Middleware and controller calls to `user`, `check`, `requireUser` or `resolveWithSource` therefore do not consume a recovery proof repeatedly. Concurrent lookups on that request share the in-flight resolution. A later HTTP request always authenticates again, even with identical headers; spent recovery codes remain rejected.
 
-Results use weak Request keys rather than a credential/global-user cache. Changing either credential header, switching authorization schemes or registering a guard invalidates reuse. Infrastructure errors are not retained, and an older failed resolution cannot remove a newer credential result. Bearer/session behavior and the `request`-omitted auth-context lookup remain unchanged. Treat an admitted Basic principal as that request's authentication snapshot; this is not cross-request caching or a revocation bypass for later requests.
+Results use weak Request keys rather than a credential/global-user cache. Changing either credential header, switching authorization schemes or registering a guard invalidates reuse. Infrastructure errors are not retained, and an older failed resolution cannot remove a newer credential result. Basic reuse does not apply to bearer or session credentials or to the auth-context lookup made without a `request`. Treat an admitted Basic principal as that request's authentication snapshot; this is not cross-request caching or a revocation bypass for later requests.
 
 ## MFA setup concurrency and unreceived responses
 
-Generated `/account/mfa` uses a typed repository conditional write against the loaded MFA enabled/secret/recovery fields and `session_valid_after`. A competing change after that snapshot produces the standard 409 conflict before any recovery-code page is returned. The trusted security payload is encrypted/hashed explicitly before this repository write; set-based writes intentionally bypass per-model observers/casts. Extensions requiring audit effects should add them to this explicit transaction rather than assuming a model hook runs. Tenant identifier scoping and the existing CSRF/password-confirmation admission remain in place.
+Generated `/account/mfa` uses a typed repository conditional write against the loaded MFA enabled/secret/recovery fields and `session_valid_after`. A competing change after that snapshot produces the standard 409 conflict before any recovery-code page is returned. The trusted security payload is encrypted/hashed explicitly before this repository write; set-based writes intentionally bypass per-model observers/casts. Extensions requiring audit effects should add them to this explicit transaction rather than assuming a model hook runs. Tenant identifier scoping, CSRF protection and password confirmation still apply.
 
 The write and cookie/API-token/JWT revocation run in an explicit transaction, including non-RLS apps. A revocation failure rolls the setup back. A fresh deliberate replacement remains supported; this is optimistic state protection for stale writes, not an enrollment-version token tied to the earlier GET form or a distributed lock.
 
@@ -230,7 +229,7 @@ Only the winning committed response shows plaintext recovery codes. If that resp
 
 ## JWT issuance and revocation precision
 
-Framework-signed JWTs retain millisecond issuance precision in the NumericDate `iat` claim. RFC 7519 permits fractional NumericDates. Revocation does not depend on it: the guard compares the token's `authVersion` with the account's epoch, so a revocation in the same millisecond as issuance still refuses the earlier token. Expiration remains the same integer-second boundary and TTL policy. Existing integer-`iat` tokens remain supported.
+Framework-signed JWTs retain millisecond issuance precision in the NumericDate `iat` claim. RFC 7519 permits fractional NumericDates. Revocation does not depend on it: the guard compares the token's `authVersion` with the account's epoch, so a revocation in the same millisecond as issuance still refuses the earlier token. Expiration uses integer seconds and the configured TTL. An integer `iat` is an equally valid NumericDate and is accepted.
 
 This is wall-clock ordering, not a distributed logical revocation epoch: clock skew and two effects at the same millisecond remain operational boundaries. Consumers must accept valid fractional NumericDates. No authentication delay or custom claim is needed.
 
@@ -244,7 +243,7 @@ with Secure in production. `SESSION_COOKIE_NAME` overrides the default
 
 ### Expired credential cleanup
 
-Apply generated migration `0008_auth_credential_indexes` before running the updated schedule. It adds indexes for user lookup and expiry on each stored credential table the app installs. Existing generated apps can adopt the additive migration and schedule entry without changing their previous migrations.
+Generated migration `0008_auth_credential_indexes` adds indexes for user lookup and expiry on each stored credential table the app installs. The prune task below relies on them, so apply the migrations before running the schedule.
 
 Run `bun strata schedule:run` once per minute through your platform's scheduler (for example a cron entry or a scheduled container). The `auth-credential-prune` task is due every 15 minutes. Each run deletes at most 1,000 expired rows from each installed table of browser sessions, opaque API tokens and one-time auth tokens. Locked rows are left for a later run. A failed transaction leaves its rows eligible for retry, and tokens with no expiration are retained.
 
@@ -296,7 +295,7 @@ export default createAccountStateMigration('0006_account_state', {
 });
 ```
 
-The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Existing rows retain their other values and tenant policies. Without the option, a users-only/token/JWT schema needs no sessions table. Ordinary rollback refuses to remove security state; explicit destructive development `migrate:fresh` remains supported. Administrative downgrade requires preserving account state and resetting credentials, rather than dropping columns through routine rollback. Authentication performs no implicit DDL.
+The factory adds non-null `users.is_active = true` and `users.auth_version = 0`; `{ sessions: true }` also adds `sessions.auth_version = 0`. Rows keep their other values and tenant policies. Without the option, a users-only/token/JWT schema needs no sessions table. Ordinary rollback refuses to remove security state; only the destructive development `migrate:fresh` drops it. Authentication performs no implicit DDL.
 
 ### Admission, issuance and revocation
 
@@ -304,7 +303,7 @@ The factory adds non-null `users.is_active = true` and `users.auth_version = 0`;
 
 The account store's `runWithLockedAuthUser` reloads the account under identified-user bypass and an explicit transaction, using `lockForUpdate`. Password verification and cookie/API/JWT issuance, pending MFA completion, SSO issuance and password confirmation participate in this protocol. SSO rechecks the canonical email after locking; disabled browser SSO returns JSON 403. Password login (`withLoginAccount`) takes the same email lookup, password hash and locked read whether or not the email belongs to an account: a missing account locks an id no account uses, so response time does not reveal registered emails. SCIM locks the same tenant-scoped user row. Thus issuance either commits before suspension and is revoked by it, or reads the new state after suspension and refuses issuance. Already admitted requests are not cancelled globally. MFA configuration compares the admission epoch and a conditional snapshot so an old in-flight request cannot replace security state after a status transition.
 
-`revokeUserSessions(sql, id)` increments the epoch and updates the timestamp watermark in one UPDATE, then deletes stored sessions and (by default) API tokens. It does not open a transaction: call inside the **same transaction/account lock** as status/password changes. Real deletion errors propagate and roll everything back. Optional missing Postgres credential tables are checked without aborting the transaction; concurrent DDL failures still propagate. Every call advances the epoch, so it requires the account-state migration. Custom issuers and custom revocation flows must adopt the same protocol; raw `signJwt` does not acquire database locks.
+`revokeUserSessions(sql, id)` increments the epoch and updates the timestamp watermark in one UPDATE, then deletes stored sessions and (by default) API tokens. It does not open a transaction: call inside the **same transaction/account lock** as status/password changes. Real deletion errors propagate and roll everything back. Optional missing Postgres credential tables are checked without aborting the transaction; concurrent DDL failures still propagate. Every call advances the epoch, so it requires the account-state migration. Custom issuers and custom revocation flows must follow the same protocol; raw `signJwt` does not acquire database locks.
 
 ### SSO sign-in to an unverified account
 
@@ -330,7 +329,7 @@ Shared request-cookie parsing treats malformed percent encoding as an absent cre
 
 ### Explicit cache privacy for authentication responses
 
-Generated auth routes use `privateJsonResponse` from `@getstrata/core/http/response` for identity, credentials, CSRF and handled auth JSON responses. It preserves payloads, status and supplied headers/cookies, and sets `Cache-Control: private, no-store` even if a conflicting cache header was supplied. Ordinary `jsonResponse` retains its existing defaults.
+Generated auth routes use `privateJsonResponse` from `@getstrata/core/http/response` for identity, credentials, CSRF and handled auth JSON responses. It preserves payloads, status and supplied headers/cookies, and sets `Cache-Control: private, no-store` even if a conflicting cache header was supplied. Ordinary `jsonResponse` does not set it.
 
 Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })`. Namespace defaults are copied when the namespace is created; rendering remains explicit. Per-render headers override defaults with the same name, including replacing the complete Set-Cookie list. Other defaults survive and multiple cookies remain separate. Applications own their public/private page policy; no controller-name inference or global successful-response policy is introduced. Explicit redirects and arbitrary native responses keep the headers they set. The auth controllers are generated application code, so package updates do not change them; the workflows they call ship with `@getstrata/bootstrap`.
 
@@ -342,7 +341,7 @@ After admission, password recovery gives the same response for an unknown accoun
 
 `POST /api/v1/auth/forgot-password` requests a signed reset URL; submit `{ password }` to that exact path/query with POST. With email verification selected, submit the signed mail URL to `POST /api/v1/auth/verify-email`; an authenticated unverified owner can resend with `POST /api/v1/auth/verification-notification`. Replays and tampered signatures reject. These are JSON endpoints: a GET does not consume a token, and the client owns its forms and mail-link handling.
 
-With MFA selected, a verified session can request a proposed `{ secret, otpauth }` through `GET /api/v1/auth/mfa`. Confirm the current password with `POST /api/v1/auth/confirm-password`, retaining the official epoch-bound confirmation cookie, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Missing confirmation returns JSON 423; invalid proofs return 422. Enrollment shares the HTML path's conditional ORM write and transactional credential revocation, and returns `{ recoveryCodes }` once. Sign in again with `{ email, password, mfa_code }`; a missing code returns 401 `mfa_required`, and recovery codes cannot be reused. Old session/confirmation proofs cannot authorize a new enrollment after the epoch changes. Verification/registration feature flags retain their existing semantics.
+With MFA selected, a verified session can request a proposed `{ secret, otpauth }` through `GET /api/v1/auth/mfa`. Confirm the current password with `POST /api/v1/auth/confirm-password`, retaining the official epoch-bound confirmation cookie, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Missing confirmation returns JSON 423; invalid proofs return 422. Enrollment shares the HTML path's conditional ORM write and transactional credential revocation, and returns `{ recoveryCodes }` once. Sign in again with `{ email, password, mfa_code }`; a missing code returns 401 `mfa_required`, and recovery codes cannot be reused. Old session/confirmation proofs cannot authorize a new enrollment after the epoch changes. The verification and registration feature flags apply as on the HTML path.
 
 React apps with cookie authentication also include forms and redirects for browser users. These routes and controllers are generated application code: package updates do not change them, and a newer starter's versions are a reference to compare with your own. The account workflows they call are package code.
 
