@@ -228,12 +228,22 @@ test('SMTP verifies STARTTLS and repeats EHLO before AUTH or delivery', async ()
 	}
 });
 
-for (const mode of ['absent', 'reject', 'inject', 'drop'] as const) {
+const startTlsRefusals = {
+	absent: /^SMTP server must advertise STARTTLS\.$/,
+	reject: /^Unexpected SMTP response code: 454$/,
+	inject: /^Unexpected plaintext data at the STARTTLS boundary\.$/,
+	drop: /closed before the send completed|TLS verification failed/,
+} as const;
+
+for (const [mode, refusal] of Object.entries(startTlsRefusals) as [
+	keyof typeof startTlsRefusals,
+	RegExp,
+][]) {
 	test(`SMTP refuses STARTTLS ${mode} without sending credentials or DATA`, async () => {
 		const server = peer(mode);
 
 		try {
-			await expect(defaultSmtpTransport(server.config, message)).rejects.toThrow();
+			await expect(defaultSmtpTransport(server.config, message)).rejects.toThrow(refusal);
 			expect(
 				server.plainCommands.every((line) => line.startsWith('EHLO ') || line === 'STARTTLS'),
 			).toBe(true);
