@@ -237,7 +237,6 @@ const BOOTSTRAP_SUBPATHS = [
 	'config',
 	'contracts',
 	'createWebRoutes',
-	// createRoutes is in-repo fixture HTTP (imports the repo-root index.html); never publish it.
 	'discoverModules',
 	'discoverListeners',
 	'discoverModels',

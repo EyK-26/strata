@@ -4,12 +4,11 @@ import { join } from 'node:path';
 
 import {
 	CORE_AUTH_TOKEN,
-	CORE_CONFIG_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies, AppRouteMap } from '@getstrata/bootstrap/contracts';
-import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes, mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { routeHandler } from '@getstrata/bootstrap/testing';
@@ -20,10 +19,8 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
-import { createRoutes } from '../../src/bootstrap/createRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
-import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -146,55 +143,4 @@ describe('mergeWebRoutes', () => {
 		expect(Object.keys(merged['/shared'] ?? {})).toEqual(['POST', 'GET']);
 		expect(merged['/shared']).toHaveProperty('GET', apiRoute.GET);
 	});
-});
-
-test('fallback handlers never mutate their construction-time route inventory', async () => {
-	const previous = process.env.FRONTEND_MODE;
-
-	process.env.FRONTEND_MODE = 'react';
-	try {
-		const routes = createRoutes(createTestDependencies());
-
-		const before = getRouteInventory(routes);
-
-		for (const path of ['/api/*', '/*']) {
-			const fallback = routeHandler(routes, path);
-
-			expect((await fallback(new Request('http://localhost/missing'))).status).toBe(404);
-			expect((await fallback(new Request('http://localhost/missing'))).status).toBe(404);
-		}
-
-		expect(getRouteInventory(routes)).toEqual(before);
-		expect(before.filter((route) => route.path === '/').map((route) => route.method)).toEqual([
-			'GET',
-			'HEAD',
-		]);
-	} finally {
-		restoreEnvVar('FRONTEND_MODE', previous);
-	}
-});
-
-test('fallback and asset routes use the owning frontend configuration', async () => {
-	const previous = process.env.FRONTEND_MODE;
-
-	process.env.FRONTEND_MODE = 'api';
-	try {
-		const dependencies = createTestDependencies();
-
-		const config = new ConfigStore();
-
-		config.set('http.features', { viewsEnabled: true });
-		dependencies.container.set(CORE_CONFIG_TOKEN, config);
-
-		const routes = createRoutes(dependencies);
-
-		const fallback = await routeHandler(routes, '/*')(new Request('http://localhost/missing'));
-
-		expect(routes['/assets/*']).toBeDefined();
-		expect(routes['/']).toBeUndefined();
-		expect(fallback.status).toBe(404);
-		expect(fallback.headers.get('content-type')).toContain('text/html');
-	} finally {
-		restoreEnvVar('FRONTEND_MODE', previous);
-	}
 });
