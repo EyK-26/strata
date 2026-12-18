@@ -168,6 +168,10 @@ describe('runtime guard', () => {
 			expect(Object.keys(entry)).toEqual(['types', 'bun', 'default']);
 			expect(entry.default).toBe('./unsupported-runtime.js');
 		}
+
+		await expect(import('../../packages/strata-cli/unsupported-runtime.js')).rejects.toThrow(
+			unsupportedRuntimeMessage(manifest.name, manifest.engines.bun),
+		);
 	});
 });
 

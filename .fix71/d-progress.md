@@ -11,7 +11,7 @@ outside the repository; this file is the resumable summary.
 | M6 explicit file modes, readable Postgres init, Dockerfile under umask 0077 | done | none |
 | M3/M4 derived database names | done | none |
 | L23 create-strata inputs (warnings, extra positional, empty target) | done | none |
-| L19 formatted make:* output | done | coverage floor of scaffoldFile.ts (formatter failure path) |
+| L19 formatted make:* output | done | none |
 | M12 seed boots the application | done | none |
 | M10 strata secrets:check, help limited to registered commands, docs | done | none |
 | M11 changelog UPGRADING lines removed, docs link check | done | none |
@@ -23,10 +23,7 @@ outside the repository; this file is the resumable summary.
 - `bun run validate:static`: pass.
 - `bun run test:tooling`: 534 pass, 0 fail.
 - `CI=true bun scripts/related-tests.ts origin/main --run`: 1322 + 1719 pass, 0 fail.
-- Coverage gate: failing, being fixed. Open points:
-  - `src/config/queue.ts` is no longer loaded (bootstrap now uses the core queue config);
-  - `packages/strata-cli/unsupported-runtime.js` has no coverage row;
-  - `scaffoldFile.ts` and `copy.ts` are slightly below their line floors.
+- Coverage gate: passes (5938 pass, 0 fail; core 549 enforced files at 100%; CLI and starter at or above their floors).
 
 ## Red controls
 

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -14,6 +15,7 @@ import {
 	makeRequestCommand,
 	scaffoldCommands,
 } from '../../../packages/strata-cli/src/scaffold';
+import { writeScaffoldFile } from '../../../packages/strata-cli/src/scaffold/scaffoldFile';
 
 const original = process.cwd();
 
@@ -247,4 +249,27 @@ test('controller, request and policy use conventional nested names and preserve 
 	await expect(makeControllerCommand('Admin/Product')).rejects.toThrow('already exists');
 	expect(await Bun.file(controller).text()).toBe(source);
 	expect(await Bun.file(routes).text()).toBe('// application-owned routes\n');
+});
+
+test('scaffold output is formatted, and a formatter failure names the file and writes nothing', async () => {
+	const workspace = await mkdtemp(join(tmpdir(), 'strata-scaffold-format-'));
+
+	const previous = process.cwd();
+
+	try {
+		process.chdir(workspace);
+		await writeScaffoldFile(['src', 'wide.ts'], 'export const value = { a: 1, b: 2 }\n', 'Wide');
+		expect(await readFile(join(workspace, 'src/wide.ts'), 'utf8')).toBe(
+			'export const value = { a: 1, b: 2 };\n',
+		);
+		await writeScaffoldFile(['notes.txt'], 'kept   as  is', 'Notes');
+		expect(await readFile(join(workspace, 'notes.txt'), 'utf8')).toBe('kept   as  is');
+		await expect(
+			writeScaffoldFile(['src', 'broken.ts'], 'export const value = (\n', 'Broken'),
+		).rejects.toThrow('Could not format scaffold output src/broken.ts:');
+		expect(existsSync(join(workspace, 'src/broken.ts'))).toBe(false);
+	} finally {
+		process.chdir(previous);
+		await rm(workspace, { recursive: true, force: true });
+	}
 });

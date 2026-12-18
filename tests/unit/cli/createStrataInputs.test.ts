@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -10,6 +10,7 @@ import {
 	BUN_TYPES_RANGE,
 	SUPPORTED_BUN_VERSION,
 } from '../../../packages/strata-starter/src/bunRuntime.ts';
+import { applyGeneratedModes } from '../../../packages/strata-starter/src/copy.ts';
 import {
 	appDatabaseName,
 	operationsRoleName,
@@ -321,5 +322,42 @@ describe('generated README', () => {
 
 		expect(readme).toContain('docker build -t shop-front .');
 		expect(readme).not.toContain('docker build -t Shop_Front');
+	});
+});
+
+describe('explicit modes for a generated tree', () => {
+	test('keeps executables, private dotenv files, local artifacts and links as they must be', async () => {
+		const root = await tempDir();
+
+		await mkdir(join(root, 'scripts'), { recursive: true });
+		await mkdir(join(root, 'node_modules/pkg'), { recursive: true });
+		await writeFile(join(root, 'scripts/run.sh'), '#!/bin/sh\n');
+		await writeFile(join(root, 'README.md'), '# app\n');
+		await writeFile(join(root, '.env'), 'A=1\n');
+		await writeFile(join(root, '.env.local'), 'A=1\n');
+		await writeFile(join(root, '.env.example'), 'A=\n');
+		await writeFile(join(root, 'node_modules/pkg/index.js'), '');
+		symlinkSync('README.md', join(root, 'link.md'));
+		chmodSync(join(root, 'scripts/run.sh'), 0o700);
+		chmodSync(join(root, 'README.md'), 0o600);
+		chmodSync(join(root, '.env.example'), 0o600);
+		chmodSync(join(root, 'node_modules/pkg/index.js'), 0o600);
+		chmodSync(join(root, 'scripts'), 0o700);
+		chmodSync(root, 0o700);
+
+		applyGeneratedModes(root, false);
+		const mode = (path: string) => statSync(join(root, path)).mode & 0o777;
+
+		expect(mode('.')).toBe(0o700);
+		expect(mode('scripts')).toBe(0o755);
+		expect(mode('scripts/run.sh')).toBe(0o755);
+		expect(mode('README.md')).toBe(0o644);
+		expect(mode('.env')).toBe(0o600);
+		expect(mode('.env.local')).toBe(0o600);
+		expect(mode('.env.example')).toBe(0o644);
+		expect(mode('node_modules/pkg/index.js')).toBe(0o600);
+
+		applyGeneratedModes(root);
+		expect(mode('.')).toBe(0o755);
 	});
 });
