@@ -74,9 +74,7 @@ Review existing ownership, role memberships and grants to PUBLIC separately. The
 
 Fresh databases on PostgreSQL 19 or newer (the versions Strata accepts) do not grant schema `CREATE` to PUBLIC and use `pg_database_owner` as the `public` schema owner. A database upgraded or restored from PostgreSQL 14 or earlier may retain the old ACL and ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
 
-### Existing applications and adoption
-
-Installing a corrected package or rerunning grants does not revoke an older `CREATE` grant. Generated init SQL is an application file and only runs automatically for an empty database volume; package installation does not rewrite it or alter an existing volume. Adopt the corrected generated SQL for future provisioning, and review existing databases explicitly before tightening permissions.
+### Inspect the runtime connection
 
 Inspect the live **runtime connection**, not just the configured username:
 
@@ -95,19 +93,9 @@ SELECT pg_get_userbyid(roleid) AS parent_role, pg_get_userbyid(member) AS member
 FROM pg_auth_members;
 ```
 
-Inspect inherited memberships recursively, including `inherit_option` and `set_option`. Schema ACL entries for PUBLIC, owners and parent roles matter as well as the runtime role's direct entry. Migration and runtime identities must be different if runtime DDL is to be denied.
+Inspect inherited memberships recursively, including `inherit_option` and `set_option`. Schema ACL entries for PUBLIC, owners and parent roles matter as well as the runtime role's direct entry. Migration and runtime identities must be different if runtime DDL is to be denied. If the runtime role owns the database or schema, move ownership to the migration identity: revoking a grant alone does not establish a non-owning boundary.
 
-After confirming no runtime feature/custom extension performs DDL, an authorized administrator/schema owner can remove an old direct grant:
-
-```sql
-REVOKE CREATE ON SCHEMA public FROM strata_app;
-```
-
-Where PUBLIC still has `CREATE`, separately assess the other users of that schema before revoking it from PUBLIC. If runtime owns the database/schema, first plan ownership transfer to the migration identity, including any runtime-owned objects; revocation alone does not establish a durable non-owning boundary. Address inherited/assumable roles explicitly. Do not automatically strip shared grants or memberships from a library helper.
-
-Recheck effective privileges on a fresh runtime login. Verify that runtime `CREATE TABLE` fails with `42501`, migration DDL succeeds under the owner, sequence-backed inserts/read/update/delete and applicable queue/outbox operations still work, and cross-tenant reads/writes remain denied. Existing apps using a schema-only migration command still need that adaptation when cluster provisioning is unavailable; the schema-grant correction does not change the catalog-administration requirement.
-
-For rollback, restore only the specific grant or membership actually removed, under administrator control. Reinstalling an older package does not undo a revocation. Restoring runtime schema `CREATE` deliberately restores its ability to create objects and should not be necessary for the framework operations above.
+Recheck effective privileges on a fresh runtime login. Verify that runtime `CREATE TABLE` fails with `42501`, migration DDL succeeds under the owner, sequence-backed inserts/read/update/delete and applicable queue/outbox operations still work, and cross-tenant reads/writes remain denied.
 
 ## Runtime table and sequence privileges
 
@@ -169,14 +157,6 @@ like a framework table: its runtime privileges are revoked and granted again on
 every run. Framework tables cannot be declared. Declarations apply only to RLS
 databases; without RLS every table receives DML.
 
-An application that passes no declaration (one generated before declarations
-existed) keeps the grants earlier releases gave the starter's tables: `users`,
-`workspace_memberships`, `auth_passkeys` and `auth_passkey_challenges` receive DML
-while they force RLS, `subscription` `SELECT` while it forces RLS, `webhooks`
-`SELECT`, `webhook_deliveries` and `stripe_webhook_event` (shared) `INSERT`, and
-`initial_admin_provisioning` nothing. Pass an explicit declaration (an empty object
-for none) to manage only your own list.
-
 Every other table, with no row security, no policy and no declaration, belongs to the
 application. The renderer neither grants nor revokes its row privileges, and the RLS profile
 grants no default table or sequence privileges, so a new application table starts
@@ -193,22 +173,17 @@ Use the runtime role your deployment provisions. A tenant-owned table needs a
 policy and forced RLS instead; the renderer then manages its grants and replaces
 any grant your migration writes for it. The renderer keeps the row privileges
 (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) of application tables as your
-migrations wrote them, so a table that an earlier release granted to the runtime
-role (such as `ALL TABLES` grants or default privileges from an older
-provisioning script) keeps those row privileges.
-Revoke them in a migration if the table should not be reachable at runtime.
+migrations wrote them, including grants from `ALL TABLES` statements or default
+privileges. Revoke them in a migration if the table should not be reachable at runtime.
 
 Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
 the grant-only helper and generated init and repeatable SQL use these rules.
 
 The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
 
-### Adopt the object-grant correction deliberately
+### Verify effective privileges
 
-1. Package installation alone does not update live ACLs or rewrite application-owned SQL files. Replace older `db/ensure-postgres-app-role.sql` and `docker/postgres-init/01-strata-app-role.sql` with the corrected generated policy, retaining your reviewed database/role/credential configuration. Old SQL or old helper versions can restore the unsafe `ALL` grants. Docker init SQL only runs automatically for an empty volume.
-2. As the authorized migration/object owner, run the corrected grant-only helper shown above after migrations, or apply the reviewed corrected SQL explicitly. Generated CLI migration commands also reapply grants, but still require full role-provisioning privileges. Externally provisioned deployments should retain their explicit schema-only migration command and invoke the grant-only helper if they want this policy; the catalog-administration constraint has not changed.
-3. Apply future-object policy for **each actual object creator**. Per-schema defaults add to global defaults: revoking a per-schema grant cannot cancel a global default grant. Review global/default ACLs separately before tightening them. This helper intentionally does not rewrite another creator's defaults, PUBLIC, memberships, ownership or shared policies. Dependent onward grants may cause revocation to fail; there is no silent skip or `CASCADE` removal.
-4. Verify effective privileges using a fresh runtime login, then run real application/worker CRUD and sequence inserts. Check both existing tables and a table created later by the actual migration identity. Verify tenant isolation, denied maintenance, and migration/admin operations separately.
+Verify effective privileges using a fresh runtime login, then run real application/worker CRUD and sequence inserts. Check both existing tables and a table created later by the actual migration identity. Apply future-object policy for **each actual object creator**: per-schema defaults add to global defaults, so revoking a per-schema grant cannot cancel a global default grant. The grant helper does not rewrite another creator's defaults, PUBLIC, memberships, ownership or shared policies.
 
 For an app with user accounts, inspect the effective rights on the `users` table and its ID sequence. Substitute the table and sequence names from your schema if they differ. Check `MAINTAIN` as well (`has_table_privilege(current_user, 'users', 'MAINTAIN')`).
 
@@ -230,8 +205,6 @@ FROM pg_default_acl;
 
 A surviving maintenance right may come from PUBLIC, inherited/assumable roles, ownership or global defaults rather than the helper's direct grant. Use the membership/ownership inspection above and inspect table ACLs (`pg_class.relacl`) and schema ACLs as well. A runtime owner, superuser or BYPASSRLS identity is not repaired into a non-owning role merely by changing object grants.
 
-The installed generated-app acceptance exercises fresh grants, CLI repair without a pending migration, and the emitted init/repeatable SQL against installed candidate packages. It boots without runtime administrator credentials, uses generated models for tenant CRUD and verifies failed-job persistence through the operations connection. Managed-provider behavior, including Neon, remains unverified. Existing apps' explicit migration adaptation remains necessary where cluster provisioning is unavailable.
-
-For rollback, separate application rollback from ACL rollback. Installing an older release does not restore revoked privileges, but rerunning its old provisioning helper/SQL will reintroduce broad grants. Keep the corrected ACL policy in administrative tooling when rolling back application code. If a custom maintenance operation fails, grant only its reviewed requirement to a separate maintenance identity; do not blindly restore runtime `ALL`.
+The installed generated-app acceptance exercises fresh grants, CLI repair without a pending migration, and the emitted init/repeatable SQL against installed candidate packages. It boots without runtime administrator credentials, uses generated models for tenant CRUD and verifies failed-job persistence through the operations connection. Managed-provider behavior, including Neon, remains unverified.
 
 PostgreSQL references: [table locks](https://www.postgresql.org/docs/17/sql-lock.html), [PostgreSQL 15 public schema changes](https://www.postgresql.org/docs/15/release-15.html), [role membership](https://www.postgresql.org/docs/17/role-membership.html), [RLS scope](https://www.postgresql.org/docs/17/ddl-rowsecurity.html), [table/sequence privileges](https://www.postgresql.org/docs/17/sql-grant.html), [default ACL scope](https://www.postgresql.org/docs/17/sql-alterdefaultprivileges.html).

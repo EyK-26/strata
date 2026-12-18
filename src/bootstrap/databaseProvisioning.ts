@@ -24,33 +24,6 @@ type NativeProvisioning = {
 
 type RuntimeOptions = Parameters<typeof ensurePostgresDatabaseAndAppRole>[0];
 
-const DML = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'] as const;
-
-/**
- * Applications generated before runtime grants were declared pass none. Their tables keep
- * the grants the framework used to hard-code for the starter's tables, so upgrading the
- * framework changes no privilege. Apps declare their own grants instead (`runtimeGrants`).
- */
-const UNDECLARED_STARTER_RUNTIME_GRANTS: PostgresRuntimeGrants = Object.freeze({
-	auth_passkey_challenges: { privileges: DML, forced: true },
-	auth_passkeys: { privileges: DML, forced: true },
-	initial_admin_provisioning: null,
-	// Stripe event ids are global; the runtime only records that an id was applied.
-	stripe_webhook_event: { privileges: ['INSERT'], shared: true },
-	subscription: { privileges: ['SELECT'], forced: true },
-	users: { privileges: DML, forced: true },
-	webhook_deliveries: { privileges: ['INSERT'] },
-	webhooks: { privileges: ['SELECT'] },
-	workspace_memberships: { privileges: DML, forced: true },
-});
-
-/** The application's declaration, or the starter's earlier grants when it declares none. */
-export function applicationRuntimeGrants(
-	declared: PostgresRuntimeGrants | undefined,
-): PostgresRuntimeGrants {
-	return declared ?? UNDECLARED_STARTER_RUNTIME_GRANTS;
-}
-
 /** Internal orchestration; adapters retain the same native ownership and privilege contracts. */
 export async function provisionDatabaseRoles(
 	options: RuntimeOptions,
@@ -99,7 +72,7 @@ export async function grantMigrationDatabaseRoles(
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
 		role: postgresUrlUsername(runtimeUrl) ?? undefined,
 		rls: environment.TENANCY_DRIVER === 'rls',
-		runtimeGrants: applicationRuntimeGrants(runtimeGrants),
+		runtimeGrants,
 		unisolatedTables: { exempt: unisolatedTableExemptions(environment) },
 	});
 

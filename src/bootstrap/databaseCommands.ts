@@ -8,11 +8,7 @@ import {
 	type PostgresRuntimeGrants,
 } from '@getstrata/core/tenant/enableTenantRls';
 
-import {
-	applicationRuntimeGrants,
-	grantMigrationDatabaseRoles,
-	provisionDatabaseRoles,
-} from './databaseProvisioning';
+import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
 import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
 
 export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
@@ -156,7 +152,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			migrationUrl: options.migrationUrl,
 			production: options.production,
 			rls: options.rls,
-			runtimeGrants: applicationRuntimeGrants(options.runtimeGrants),
+			runtimeGrants: options.runtimeGrants,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		},
 		operations,
@@ -168,8 +164,9 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 /**
  * Schema commands own one connection, including grants and cleanup.
  * `runtimeGrants` declares the runtime role's privileges on the application's own tables
- * under `TENANCY_DRIVER=rls` where they differ from the tenant-owned default. An
- * application that passes none keeps the grants earlier releases gave the starter's tables.
+ * under `TENANCY_DRIVER=rls` where they differ from the tenant-owned default. Undeclared,
+ * a table with row security receives the default and a plain table keeps the grants its
+ * migrations write.
  */
 export async function withMigrationDatabase<T>(
 	options: DatabaseConnectionOptions,

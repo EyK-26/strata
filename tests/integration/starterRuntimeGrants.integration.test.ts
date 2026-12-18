@@ -1,6 +1,4 @@
 import { expect } from 'bun:test';
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 
 import type { SQL } from 'bun';
 
@@ -10,7 +8,6 @@ import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
 import {
 	generatedRuntimeGrants,
-	importMigrationSources,
 	withGeneratedStarterMigrations,
 } from '../helpers/generatedStarterMigrations';
 import { postgresAdminTest } from '../helpers/infrastructure';
@@ -28,15 +25,6 @@ function migrationDatabase(sql: SQL): MigrationDatabase {
 
 function migrate(sql: SQL, migrations: readonly Migration[]) {
 	return migrateDatabase(migrationDatabase(sql), [...migrations]);
-}
-
-/** Migrations rendered by the starter before 7.0 (`3bb169af`), with every optional schema. */
-async function previousRelease(): Promise<Migration[]> {
-	const directory = join(import.meta.dir, '../fixtures/starter-3bb169af/rls');
-
-	const files = (await readdir(directory)).filter((file) => file.endsWith('.ts.txt')).sort();
-
-	return importMigrationSources(files.map((file) => join(directory, file)));
 }
 
 /**
@@ -94,80 +82,35 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	workspace_memberships: 'SELECT,INSERT,UPDATE,DELETE | ',
 });
 
-/** The runtime role of a database migrated by the pre-7.0 starter (`3bb169af`). */
-const PREVIOUS_RELEASE_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
-	api_tokens: 'SELECT,INSERT,UPDATE,DELETE | api_tokens_id_seq:USAGE,SELECT',
-	audit_log: 'SELECT,INSERT | audit_log_id_seq:USAGE,SELECT',
-	auth_one_time_tokens: 'SELECT,INSERT,UPDATE,DELETE | auth_one_time_tokens_id_seq:USAGE,SELECT',
-	auth_passkey_challenges: 'SELECT,INSERT,UPDATE,DELETE | ',
-	auth_passkeys: 'SELECT,INSERT,UPDATE,DELETE | ',
-	auth_saml_assertions: 'SELECT,INSERT,DELETE | ',
-	failed_job: ' | failed_job_id_seq:',
-	framework_migrations: 'SELECT | ',
-	initial_admin_provisioning: ' | ',
-	sessions: 'SELECT,INSERT,UPDATE,DELETE | ',
-	strata_outbox_delivery: 'SELECT,INSERT | ',
-	strata_outbox_event: 'SELECT,INSERT | ',
-	stripe_webhook_event: 'INSERT | ',
-	subscription: ' | subscription_id_seq:',
-	tenant: ' | tenant_id_seq:',
-	users: 'SELECT,INSERT,UPDATE,DELETE | users_id_seq:USAGE,SELECT',
-	webhook_deliveries: 'INSERT | webhook_deliveries_id_seq:USAGE,SELECT',
-	webhooks: 'SELECT | webhooks_id_seq:',
-	workspace_memberships: 'SELECT,INSERT,UPDATE,DELETE | ',
-});
-
-for (const declared of [true, false]) {
-	// An app generated before runtime grants were declared passes none: the same privileges.
-	postgresAdminTest(
-		`a generated RLS app keeps its runtime privileges ${declared ? 'with its declared grants' : 'when its wrapper declares none'}`,
-		async () => {
-			await withPostgresProvisioningFixture(async (f) => {
-				const database = f.databases[0];
-
-				await withGeneratedStarterMigrations('rls', async (migrations, app) => {
-					await migrate(f.admin, migrations);
-
-					const runtimeGrants = declared ? await generatedRuntimeGrants(app) : undefined;
-
-					await grantMigrationDatabaseRoles(
-						f.admin,
-						runtimeUrl(f.runtimeRole, database),
-						RLS_ENVIRONMENT,
-						{},
-						runtimeGrants,
-					);
-					// Every migrate applies the grants again.
-					await grantMigrationDatabaseRoles(
-						f.admin,
-						runtimeUrl(f.runtimeRole, database),
-						RLS_ENVIRONMENT,
-						{},
-						runtimeGrants,
-					);
-				});
-
-				expect(await runtimePrivileges(f.admin, f.runtimeRole)).toEqual(GENERATED_RLS_APP);
-			});
-		},
-		60_000,
-	);
-}
-
 postgresAdminTest(
-	'a database migrated by the previous starter keeps its runtime privileges',
+	'a generated RLS app receives the runtime privileges it declares',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
 			const database = f.databases[0];
 
-			await migrate(f.connection(f.ownerRole, database), await previousRelease());
-			await grantMigrationDatabaseRoles(
-				f.admin,
-				runtimeUrl(f.runtimeRole, database),
-				RLS_ENVIRONMENT,
-			);
+			await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+				await migrate(f.admin, migrations);
 
-			expect(await runtimePrivileges(f.admin, f.runtimeRole)).toEqual(PREVIOUS_RELEASE_RLS_APP);
+				const runtimeGrants = await generatedRuntimeGrants(app);
+
+				await grantMigrationDatabaseRoles(
+					f.admin,
+					runtimeUrl(f.runtimeRole, database),
+					RLS_ENVIRONMENT,
+					{},
+					runtimeGrants,
+				);
+				// Every migrate applies the grants again.
+				await grantMigrationDatabaseRoles(
+					f.admin,
+					runtimeUrl(f.runtimeRole, database),
+					RLS_ENVIRONMENT,
+					{},
+					runtimeGrants,
+				);
+			});
+
+			expect(await runtimePrivileges(f.admin, f.runtimeRole)).toEqual(GENERATED_RLS_APP);
 		});
 	},
 	60_000,
