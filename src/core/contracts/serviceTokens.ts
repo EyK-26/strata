@@ -4,7 +4,11 @@ import type { AbilityChecker } from '../auth/abilityChecker';
 import type { AuthReader } from '../auth/authReader';
 import type { PolicyAuthorizer, PolicyRegistry } from '../auth/policy';
 import type { EventDispatcher } from '../events/eventBusClass';
-import type { ThrottleQuotaPolicy, ThrottleStore } from '../http/throttleMiddleware';
+import type {
+	NamedThrottles,
+	ThrottleQuotaPolicy,
+	ThrottleStore,
+} from '../http/throttleMiddleware';
 import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
 import type { PrometheusRegistry } from '../metrics/prometheus';
@@ -37,6 +41,9 @@ interface SharedThrottleStore {
 
 const CORE_HTTP_THROTTLE_STORE_TOKEN =
 	createServiceToken<SharedThrottleStore>('core.httpThrottleStore');
+
+/** The application's named route throttles; bind the result of `defineThrottles`. */
+const CORE_HTTP_THROTTLES_TOKEN = createServiceToken<NamedThrottles>('core.httpThrottles');
 
 const CORE_TRACING_RUNTIME_TOKEN = createServiceToken<TracingRuntime>('core.tracingRuntime');
 
@@ -128,6 +135,7 @@ export {
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_LOGGER_TOKEN,
 	CORE_MAIL_TOKEN,

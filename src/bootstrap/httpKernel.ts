@@ -19,6 +19,9 @@ import {
 	createThrottleAdmission,
 	createThrottleMiddleware,
 	type CredentialAdmission,
+	defineThrottles,
+	type NamedThrottles,
+	routeThrottleKeyPrefix,
 	type ThrottleAdmission,
 	type ThrottleStore,
 	throttleUnavailableResponse,
@@ -38,6 +41,7 @@ import {
 	CORE_CONFIG_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
 	REDIS_URL_CONFIG_KEY,
@@ -73,6 +77,7 @@ class HttpKernel {
 	private store: ThrottleStore | undefined;
 	private apiAdmission: ThrottleAdmission | undefined;
 	private credentialAdmission: CredentialAdmission | undefined;
+	private namedThrottles: NamedThrottles | undefined;
 	private readonly etagEnabled: boolean;
 	private readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
 	private readonly responses: Readonly<Record<'json' | 'web', readonly Middleware[]>>;
@@ -94,7 +99,7 @@ class HttpKernel {
 			publicReadsEnabled: settings.publicReadsEnabled,
 			csrf: settings.configuredCsrfMiddleware,
 			exempt: settings.exemptCsrfMiddleware,
-			throttle: (scope) => this.credentialThrottle(scope),
+			throttle: (name) => this.routeThrottle(name),
 		};
 		assertThrottlePolicy(settings.responsePolicy.loginRateLimit);
 		this.responses = Object.freeze({
@@ -395,6 +400,36 @@ class HttpKernel {
 		return ownedPublicHttpRoute(handler, async (request, work) => serve(request, work));
 	}
 
+	/** A route's named throttle, resolved when the route is declared. */
+	private routeThrottle(name: string): Middleware {
+		if (name === 'login' || name === 'register') {
+			return this.credentialThrottle(name);
+		}
+
+		// One validated, frozen snapshot of the application's names serves every route.
+		this.namedThrottles ??= this.dependencies.container.has(CORE_HTTP_THROTTLES_TOKEN)
+			? defineThrottles(this.dependencies.container.resolve(CORE_HTTP_THROTTLES_TOKEN))
+			: Object.freeze({});
+
+		const limit = Object.hasOwn(this.namedThrottles, name) ? this.namedThrottles[name] : undefined;
+
+		if (!limit) {
+			throw new TypeError(
+				`Unknown route throttle "${name}". Register it with defineThrottles under CORE_HTTP_THROTTLES_TOKEN.`,
+			);
+		}
+
+		return this.ownThrottle(
+			createThrottleMiddleware({
+				store: this.throttleStore(),
+				namespace: this.responsePolicy.namespace,
+				maxAttempts: limit.maxAttempts,
+				decaySeconds: limit.decaySeconds,
+				keyPrefix: routeThrottleKeyPrefix(name),
+			}),
+		);
+	}
+
 	private credentialThrottle(scope: 'login' | 'register'): Middleware {
 		const rateLimit =
 			scope === 'login'
@@ -420,5 +455,5 @@ function createHttpKernel(dependencies: AppDependencies): HttpKernel {
 	return new HttpKernel(dependencies);
 }
 
-export type { HttpRouteOptions, WebGuestHome } from './httpRoutePolicy';
+export type { HttpRouteOptions, RouteThrottleName, WebGuestHome } from './httpRoutePolicy';
 export { createHttpKernel, HttpKernel, readHttpRoutePolicy };

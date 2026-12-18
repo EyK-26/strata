@@ -1,3 +1,5 @@
+import type { BunFile, HTMLBundle } from 'bun';
+
 import type { CacheLike } from '../../types/services';
 import type { Storage } from '../storage/storage';
 
@@ -10,6 +12,35 @@ import type {
 } from './container';
 import type { PersistenceInvocation } from './persistence';
 
+/**
+ * A route callback: a handler from `kernel.route` (callable with the request alone, with its
+ * ports, or with Bun's server), or a native `(request, server)` handler.
+ */
+type AppRouteCallback = (request: never, ...rest: never[]) => Response | Promise<Response>;
+
+type AppRouteMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'OPTIONS';
+
+/** Per-method handlers; a `Response` is served as a static reply. */
+type AppRouteMethodMap = { readonly [Method in AppRouteMethod]?: AppRouteCallback | Response };
+
+/** Values Bun serves natively: an HTML bundle import, a file, or a directory. */
+type AppNativeRouteValue =
+	HTMLBundle | BunFile | { readonly dir: string; readonly statCache?: boolean };
+
+/** One route value the route compiler accepts; `false` leaves the path to the fallback. */
+type AppRouteValue = Response | AppRouteCallback | AppRouteMethodMap | AppNativeRouteValue | false;
+
+/**
+ * A typed route declaration: what a module's route builder returns. It is assignable to
+ * `AppRouteMap`, so `routes()` and `webRoutes()` can return it unchanged, and a value the route
+ * compiler would reject at boot (an unknown method, a non-function handler) fails to compile.
+ */
+type AppRouteDeclarations = { readonly [path: string]: AppRouteValue };
+
+/**
+ * A compiled or composed route map, as the framework returns it. Its values stay untyped: the
+ * compiler validates them at runtime, and callers index into them by path and method.
+ */
 // biome-ignore lint/suspicious/noExplicitAny: matches Bun's Routes map expectations
 type AppRouteMap = Record<string, any>;
 
@@ -90,7 +121,13 @@ function resolveService<T>(dependencies: AppDependencies, token: ServiceToken<T>
 export type {
 	AppContext,
 	AppDependencies,
+	AppNativeRouteValue,
+	AppRouteCallback,
+	AppRouteDeclarations,
 	AppRouteMap,
+	AppRouteMethod,
+	AppRouteMethodMap,
+	AppRouteValue,
 	CachedJson,
 	MutableAppDependencies,
 	ProviderContext,

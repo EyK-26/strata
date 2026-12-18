@@ -4,7 +4,7 @@ type PageRenderer = (name: string, data: Record<string, unknown>) => string | Pr
 interface ViewEngine {
 	render(
 		name: string,
-		data?: Record<string, unknown>,
+		data?: object,
 		options?: { layout?: string | false; request?: Request },
 	): Promise<string>;
 }

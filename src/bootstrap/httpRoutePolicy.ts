@@ -23,6 +23,9 @@ import type { RouteRequestPolicy } from './requestPolicy';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
+/** `login`, `register` or an application's registered throttle name. */
+type RouteThrottleName = 'login' | 'register' | (string & {});
+
 interface HttpRouteOptions<T extends Request = Request> {
 	readonly surface?: 'web' | 'api';
 	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
@@ -35,7 +38,11 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly admin?: boolean;
 	readonly signed?: boolean;
 	readonly passwordConfirm?: boolean;
-	readonly throttle?: 'login' | 'register';
+	/**
+	 * A named throttle: the built-in credential throttles `login` and `register`, or one the
+	 * application registered with `defineThrottles` under `CORE_HTTP_THROTTLES_TOKEN`.
+	 */
+	readonly throttle?: RouteThrottleName;
 	readonly onThrottled?: BusinessRouteHandler<T>;
 	readonly scim?: readonly Middleware[];
 	readonly csrf?: 'exempt';
@@ -51,7 +58,8 @@ interface RouteServices {
 	readonly publicReadsEnabled: boolean;
 	readonly csrf: Middleware;
 	readonly exempt: Middleware;
-	readonly throttle: (scope: 'login' | 'register') => Middleware;
+	/** Resolves a throttle name when the route is declared; an unknown name throws. */
+	readonly throttle: (name: string) => Middleware;
 }
 
 const metadataKey = Symbol.for('@getstrata/http-route-policy');
@@ -134,8 +142,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (
 		options.throttle !== undefined &&
-		options.throttle !== 'login' &&
-		options.throttle !== 'register'
+		(typeof options.throttle !== 'string' || !options.throttle.trim())
 	) {
 		throw new TypeError('Invalid route throttle.');
 	}
@@ -263,7 +270,10 @@ function compileHttpRoute<T extends Request>(
 	const { throttle, onThrottled } = options;
 
 	if (throttle) {
-		labels.push(throttle);
+		// Built-in credential throttles keep their historical labels.
+		labels.push(
+			throttle === 'login' || throttle === 'register' ? throttle : `throttle:${throttle}`,
+		);
 		const limited = withMiddleware(services.throttle(throttle))(handler);
 
 		handler = onThrottled
@@ -288,5 +298,5 @@ function compileHttpRoute<T extends Request>(
 	return { handler: chain.length ? withMiddleware(...chain)(handler) : handler, labels };
 }
 
-export type { HttpRouteOptions, RouteServices, WebGuestHome };
+export type { HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };
 export { compileHttpRoute, readHttpRoutePolicy, recordHttpRoutePolicy };

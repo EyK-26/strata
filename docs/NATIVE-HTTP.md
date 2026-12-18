@@ -95,7 +95,8 @@ is `RATE_LIMIT_PER_MINUTE` requests per API identity in each 60-second window: a
 integer, 120 when unset. An invalid value stops the application at boot. A route receives
 its throttle after authentication and tenant resolution, before business work starts.
 Web-surface routes (`{ surface: 'web' }`) and routes with an explicit `throttle` option
-(`'login'` or `'register'`) do not take the API limit.
+(`'login'`, `'register'` or a name registered with `defineThrottles`; see
+[tenancy](TENANCY.md)) do not take the API limit.
 
 The application owns the throttle store used by its kernels. With the memory
 store, new API identities can share an overflow bucket after the ordinary

@@ -168,3 +168,42 @@ export function routePolicyContracts(kernel: HttpKernel, plain: Request) {
 	// @ts-expect-error The resource must exist in the policy map.
 	routePolicy(policies, 'invoice', 'viewAny');
 }
+
+export function routeDeclarationContracts(
+	kernel: HttpKernel,
+	page: import('bun').HTMLBundle,
+	file: import('bun').BunFile,
+) {
+	const handler = async (request: Request) => new Response(request.url);
+
+	const declared: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+		'/items': { GET: kernel.route(handler), POST: kernel.route(handler) },
+		'/health': new Response('ok'),
+		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
+		'/page': page,
+		'/file': file,
+		'/assets/*': { dir: './public', statCache: true },
+		'/disabled': false,
+	};
+
+	const composed: import('@getstrata/core/contracts/di').AppRouteMap = declared;
+
+	void composed;
+
+	const unknownMethod: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+		// @ts-expect-error TRACE is not an executable route method.
+		'/items': { TRACE: kernel.route(handler) },
+	};
+
+	const notAHandler: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+		// @ts-expect-error a method entry must be a handler or a Response.
+		'/items': { GET: 'list' },
+	};
+
+	const noResponse: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
+		// @ts-expect-error a handler must produce a Response.
+		'/items': { GET: async () => 'list' },
+	};
+
+	void [unknownMethod, notAHandler, noResponse];
+}

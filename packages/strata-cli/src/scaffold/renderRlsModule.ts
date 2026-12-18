@@ -175,9 +175,10 @@ function resource(record: ModuleModel) {
 		[
 			'routes.ts',
 			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
+import type { AppRouteDeclarations } from "@getstrata/core/contracts/di";
 import { ${moduleName}Controller } from "./http/controllers/${moduleName}Controller";
 
-export function create${moduleName}Routes(kernel: HttpKernel) {
+export function create${moduleName}Routes(kernel: HttpKernel): AppRouteDeclarations {
   const controller = new ${moduleName}Controller(kernel);
 
   return {

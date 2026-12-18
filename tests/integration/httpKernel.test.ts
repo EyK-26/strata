@@ -69,12 +69,16 @@ describe('HttpKernel', () => {
 		for (const [option, field] of [
 			['auth', 'authentication'],
 			['csrf', 'CSRF'],
-			['throttle', 'throttle'],
 		] as const) {
 			expect(() => kernel.route(handler, { [option]: 'unknown' })).toThrow(
 				`Invalid route ${field}`,
 			);
 		}
+
+		// Throttle names are open to application registrations; an unregistered name still fails.
+		expect(() => kernel.route(handler, { throttle: 'unknown' })).toThrow(
+			'Unknown route throttle "unknown".',
+		);
 	});
 	let previousHeaders: string | undefined;
 

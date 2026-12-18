@@ -350,11 +350,12 @@ Add these entries to the existing route map in `src/routes/api.ts`, keeping its
 other routes and imports:
 
 ```ts
-import type { AppRouteMap, ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
 import { TaskController } from '../http/controllers/TaskController';
 
-export function apiRoutes(context: ModuleRouteContext): AppRouteMap {
+export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 	const { kernel } = context;
 	const tasks = new TaskController(kernel);
 
@@ -379,6 +380,13 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteMap {
 }
 ```
 
+`AppRouteDeclarations` types each value the route compiler accepts: a handler, a
+method map of handlers or static `Response`s, an HTML bundle, a file, a directory
+(`{ dir }`) or `false`. An unknown method or a handler that does not return a
+`Response` fails to compile instead of failing at boot. It is assignable to
+`AppRouteMap`, the untyped map that `routes()`, `webRoutes()` and the compiled route
+maps use. Generated module route builders return it.
+
 Use your configured API prefix if it differs from `/api/v1`. Configure the
 `tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;
 authentication alone does not grant them. Implement and register `TaskPolicy` (from
@@ -401,6 +409,14 @@ into its controller. Return the response from your controller method.
 ```ts
 return this.views.render('tasks/index', { tasks }, { request });
 ```
+
+To check page names and props, give the renderer your page map once, where you
+resolve it: `views.withPages<AppPages>()` with
+`type AppPages = { 'tasks/index': { tasks: TaskRecord[] } }`. A typed renderer
+rejects unlisted page names and wrong props, and makes props required when a page
+has required fields; `namespace('tasks')` narrows it to the pages under `tasks/`.
+The default renderer accepts any name with optional props. Types only; rendering
+is unchanged.
 
 Your page receives the controller data in its `data` prop. The shared layout also
 receives the current user, flash messages and CSRF token. Use JSX expressions for

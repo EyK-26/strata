@@ -63,6 +63,7 @@ export {
 } from '@getstrata/core/contracts/services';
 export {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
+	CORE_HTTP_THROTTLES_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_MAIL_TOKEN,
 	CORE_STORAGE_TOKEN,
@@ -565,11 +566,13 @@ export {
 } from '../core/http/signedUrl.ts';
 export type {
 	DisposableThrottle,
+	NamedThrottle,
+	NamedThrottles,
 	ThrottleOptions,
 	ThrottleQuotaContext,
 	ThrottleQuotaPolicy,
 } from '../core/http/throttleMiddleware.ts';
-export { createThrottleMiddleware } from '../core/http/throttleMiddleware.ts';
+export { createThrottleMiddleware, defineThrottles } from '../core/http/throttleMiddleware.ts';
 export {
 	expectObject,
 	getQueryParams,
@@ -844,8 +847,12 @@ export {
 } from '../core/view/index.ts';
 export type { PageRenderer, ViewEngine } from '../core/view/viewEngine.ts';
 export type {
+	NamespacedViewPages,
 	NamespacedViewRenderer,
 	ViewNamespaceOptions,
+	ViewPageName,
+	ViewPages,
+	ViewRenderArgs,
 	ViewResponseOptions,
 } from '../core/view/viewRenderer.ts';
 export type {

@@ -249,13 +249,13 @@ export default ${moduleName}Controller;
 		[
 			'routes.ts',
 			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
-import type { CachedJson } from "@getstrata/core/contracts/di";
+import type { AppRouteDeclarations, CachedJson } from "@getstrata/core/contracts/di";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller";
 
 function create${moduleName}Routes(
   cachedJson: CachedJson,
   kernel: HttpKernel,${withWeb ? '\n  apiPrefix = "/api/v1",' : ''}
-) {
+): AppRouteDeclarations {
   const controller = new ${moduleName}Controller(kernel, cachedJson);${withWeb ? `\n\n  const apiBase = \`\${apiPrefix}/${pluralSlug}\`;` : ''}
 
   return {
@@ -383,12 +383,12 @@ export default ${moduleName}WebController;
 
 		webFiles.set(
 			'webRoutes.ts',
-			`import { resolveService, type AppDependencies } from "@getstrata/core/contracts/di";
+			`import { resolveService, type AppDependencies, type AppRouteDeclarations } from "@getstrata/core/contracts/di";
 import { CORE_VIEW_RENDERER_TOKEN } from "@getstrata/core/view";
 import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import ${moduleName}WebController from "./http/controllers/${moduleName}WebController";
 
-function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: HttpKernel) {
+function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: HttpKernel): AppRouteDeclarations {
   const controller = new ${moduleName}WebController(resolveService(dependencies, CORE_VIEW_RENDERER_TOKEN).namespace("${pluralSlug}"));
 
   return {
