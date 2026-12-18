@@ -1,7 +1,7 @@
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { hasVerifiedEmail } from '@getstrata/core/auth/emailVerification';
-import type { Policy } from '@getstrata/core/auth/policy';
+import { isCheckedRoutePolicy, type RoutePolicy } from '@getstrata/core/auth/policy';
 import { resolveAbilityChecker } from '@getstrata/core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
 import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
@@ -30,7 +30,8 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly home?: WebGuestHome;
 	readonly identity?: boolean;
 	readonly ability?: string;
-	readonly policy?: { readonly resource: string; readonly action: keyof Policy };
+	/** A record-less policy check (`viewAny`, `create`, or an app action via `routePolicy`). */
+	readonly policy?: RoutePolicy;
 	readonly admin?: boolean;
 	readonly signed?: boolean;
 	readonly passwordConfirm?: boolean;
@@ -54,6 +55,25 @@ interface RouteServices {
 }
 
 const metadataKey = Symbol.for('@getstrata/http-route-policy');
+
+/** Base actions that decide for one loaded record; a route has no record to pass. */
+const RECORD_POLICY_ACTIONS = new Set(['view', 'update', 'delete']);
+
+function routePolicyCheck(policy: RoutePolicy): { resource: string; action: string } {
+	const { resource, action } = policy;
+
+	if (typeof resource !== 'string' || !resource || typeof action !== 'string' || !action) {
+		throw new TypeError('Invalid route policy.');
+	}
+
+	if (!isCheckedRoutePolicy(policy) && RECORD_POLICY_ACTIONS.has(action)) {
+		throw new TypeError(
+			`Route policy action "${action}" needs a record: use "viewAny" for collections and securedBindRouteModel for one record.`,
+		);
+	}
+
+	return { resource, action };
+}
 
 function readHttpRoutePolicy(handler: unknown): readonly string[] | undefined {
 	return typeof handler === 'function'
@@ -219,9 +239,9 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (options.policy) {
-		const { resource, action } = options.policy;
+		const { resource, action } = routePolicyCheck(options.policy);
 
-		labels.push(`policy:${resource}.${String(action)}`);
+		labels.push(`policy:${resource}.${action}`);
 		chain.push(
 			createAuthorizeMiddleware(
 				dependencies.container.resolve(CORE_POLICY_GATE_TOKEN),

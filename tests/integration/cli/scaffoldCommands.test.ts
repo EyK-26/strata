@@ -394,7 +394,7 @@ import assert from "node:assert/strict";
 import InventoryPolicy from ${JSON.stringify(path)};
 const policy=new InventoryPolicy();
 for (const user of [null, {id: 1,role:"member"}, {id: 2,role:"admin"}]){
-for(const action of ["create","view","update","delete"]){
+for(const action of ["viewAny","create","view","update","delete"]){
 assert.equal(await policy[action](user,{id:5}),false,action);
 }
 }

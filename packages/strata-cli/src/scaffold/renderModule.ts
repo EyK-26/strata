@@ -47,8 +47,12 @@ import { Policy } from "@getstrata/core/auth/policy";
 import type { ${moduleName} } from "../models/${moduleName}";
 
 class ${moduleName}Policy extends Policy {
-  // Collections call view without a record. Define list and record access explicitly.
-  override view(_user: AuthUser | null, _resource?: ${moduleName}): boolean {
+  /** Collection routes: may this user list ${pluralSlug} at all? */
+  override viewAny(_user: AuthUser | null): boolean {
+    return false;
+  }
+
+  override view(_user: AuthUser | null, _resource: ${moduleName}): boolean {
     return false;
   }
 
@@ -317,7 +321,7 @@ function create${moduleName}Routes(
 
   return {
     ${withWeb ? '[apiBase]' : `"/${pluralSlug}"`}: {
-      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request), { auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
+      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request), { auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "viewAny" } }),
       POST: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).store(request), { auth: "required", ability: "${pluralSlug}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
     },
     ${withWeb ? `[\`\${apiBase}/:id\`]` : `"/${pluralSlug}/:id"`}: {
@@ -455,7 +459,7 @@ function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: Htt
 
   return {
     "/${pluralSlug}": {
-      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request), { surface: "web", auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
+      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request), { surface: "web", auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "viewAny" } }),
     },
   };
 }

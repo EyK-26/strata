@@ -37,6 +37,6 @@ export async function allowMemberPolicy(app: string, name: string) {
 
 	const source = await readFile(path, 'utf8');
 
-	assert.equal(source.match(/return false;/g)?.length, 4);
+	assert.equal(source.match(/return false;/g)?.length, 5);
 	await writeFile(path, source.replaceAll('return false;', 'return _user?.role === "member";'));
 }

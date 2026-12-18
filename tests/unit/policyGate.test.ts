@@ -44,7 +44,7 @@ describe('PolicyGate', () => {
 
 		gate.register('learn', new LearnPolicy());
 
-		expect(await gate.allows('learn', 'constructor' as 'view', { id: 1 })).toBe(false);
-		expect(await gate.allows('learn', 'toString' as 'view', { id: 1 })).toBe(false);
+		expect(await gate.allows('learn', 'constructor' as 'viewAny', { id: 1 })).toBe(false);
+		expect(await gate.allows('learn', 'toString' as 'viewAny', { id: 1 })).toBe(false);
 	});
 });

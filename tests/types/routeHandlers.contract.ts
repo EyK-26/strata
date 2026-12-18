@@ -1,5 +1,6 @@
 /** Compiled against both source and packed public declarations; not executed. */
 import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { definePolicies, Policy, routePolicy } from '@getstrata/core/auth/policy';
 import {
 	composeMiddleware,
 	type Middleware,
@@ -62,7 +63,7 @@ export function routeHandlerContracts(
 		kernel.route(handler, { auth: 'public-read' }),
 		kernel.route(handler, { auth: 'required', admin: true }),
 		kernel.route(handler, { auth: 'required', ability: 'items:read' }),
-		kernel.route(handler, { policy: { resource: 'item', action: 'view' } }),
+		kernel.route(handler, { policy: { resource: 'item', action: 'viewAny' } }),
 		kernel.route(handler, { throttle: 'login' }),
 		kernel.route(handler, { signed: true }),
 		kernel.route(handler, { throttle: 'register' }),
@@ -130,4 +131,40 @@ export function routeHandlerContracts(
 	native(plain, { database: ports.database });
 	// @ts-expect-error Native compatibility must preserve required route parameters.
 	kernel.route(handler, { surface: 'web' })(plain, server);
+}
+
+class InvoicePolicy extends Policy {
+	approveAll(user: { id: number } | null): boolean {
+		return user !== null;
+	}
+
+	approve(user: { id: number } | null, invoice: { id: number }): boolean {
+		return user !== null && invoice.id > 0;
+	}
+}
+
+/** Route policies decide without a record: list and create, or an app's own record-less action. */
+export function routePolicyContracts(kernel: HttpKernel, plain: Request) {
+	const handler = async (_request: Request) => new Response(plain.url);
+
+	const policies = definePolicies({ invoices: new InvoicePolicy() });
+
+	kernel.route(handler, { policy: { resource: 'invoices', action: 'viewAny' } });
+	kernel.route(handler, { policy: { resource: 'invoices', action: 'create' } });
+	kernel.route(handler, { policy: routePolicy(policies, 'invoices', 'approveAll') });
+	kernel.route(handler, { policy: routePolicy(policies, 'invoices', 'viewAny') });
+	// @ts-expect-error A collection is authorized by viewAny; view decides for one record.
+	kernel.route(handler, { policy: { resource: 'invoices', action: 'view' } });
+	// @ts-expect-error A route has no record to update.
+	kernel.route(handler, { policy: { resource: 'invoices', action: 'update' } });
+	// @ts-expect-error A route has no record to delete.
+	kernel.route(handler, { policy: { resource: 'invoices', action: 'delete' } });
+	// @ts-expect-error An app action reaches a route only through routePolicy.
+	kernel.route(handler, { policy: { resource: 'invoices', action: 'approveAll' } });
+	// @ts-expect-error An app action that needs a record is not a route action.
+	routePolicy(policies, 'invoices', 'approve');
+	// @ts-expect-error The action must exist on the resource's policy.
+	routePolicy(policies, 'invoices', 'archive');
+	// @ts-expect-error The resource must exist in the policy map.
+	routePolicy(policies, 'invoice', 'viewAny');
 }

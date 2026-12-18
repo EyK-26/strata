@@ -24,7 +24,7 @@ const sharedSubpathSet = new Set<string>(CORE_SHARED_SUBPATHS);
 
 /** Runtime names that must exist on the published JS entry even without a sibling checkout. */
 const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
-	'auth/policy': ['definePolicies', 'policyResource'],
+	'auth/policy': ['definePolicies', 'policyResource', 'routePolicy'],
 	'lifecycle/gracefulShutdown': ['resolveShutdownTimeoutMs', 'shutdownTimeoutWithMargin'],
 	'auth/membershipContext': [
 		'loadMembershipSnapshot',

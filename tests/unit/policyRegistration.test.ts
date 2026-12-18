@@ -34,7 +34,7 @@ test('unknown resource diagnostics do not grant access or replace ordinary denia
 	const gate = new PolicyGate(undefined, { onUnknownResource: (name) => void unknown.push(name) });
 
 	gate.register('notes', new ViewPolicy());
-	expect(await gate.allows('missing', 'view', null)).toBe(false);
+	expect(await gate.allows('missing', 'viewAny', null)).toBe(false);
 	expect(await gate.allows('notes', 'create', null)).toBe(false);
 	expect(unknown).toEqual(['missing']);
 });
@@ -61,9 +61,9 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 				onCleanup() {},
 			});
 			warn.mockClear();
-			expect(await container.resolve(CORE_POLICY_GATE_TOKEN).allows('missing', 'view', null)).toBe(
-				false,
-			);
+			expect(
+				await container.resolve(CORE_POLICY_GATE_TOKEN).allows('missing', 'viewAny', null),
+			).toBe(false);
 			expect(warn).toHaveBeenCalledTimes(APP_ENV === 'development' ? 1 : 0);
 
 			if (APP_ENV === 'development') {

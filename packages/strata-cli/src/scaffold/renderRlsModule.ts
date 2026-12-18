@@ -180,7 +180,7 @@ export function create${moduleName}Routes(kernel: HttpKernel) {
 
   return {
     "/${collection}": {
-      GET: kernel.route((request, ports) => controller(ports).index(request), { auth: "required", ability: "${collection}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
+      GET: kernel.route((request, ports) => controller(ports).index(request), { auth: "required", ability: "${collection}:list", policy: { resource: "${moduleSlug}", action: "viewAny" } }),
       POST: kernel.route((request, ports) => controller(ports).store(request), { auth: "required", ability: "${collection}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
     },
     "/${collection}/:id": {

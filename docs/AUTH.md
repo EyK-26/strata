@@ -114,7 +114,13 @@ Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not t
 
 ### Route abilities, resource policies and administrators
 
-JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to require authentication and an ability. Add `policy: { resource: "products", action: "update" }` to the route options, or call `PolicyGate.authorize`, when the rule is “may this user change **this** product”. The default route surface is `api`.
+JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to require authentication and an ability. The default route surface is `api`.
+
+A `Policy` decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
+
+- A route's `policy` option checks a record-less action, because the route runs before anything is loaded: `policy: { resource: "products", action: "viewAny" }` on a collection, `action: "create"` on a creation route. The record actions `view`, `update` and `delete` are refused there when the route is declared.
+- For the rule “may this user change **this** product”, load the record through `securedBindRouteModel` from `@getstrata/core/http/securedRouteModelBinding` with `{ resource: "products", action: "update" }`. It authorizes the loaded model before your handler runs.
+- An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(policies, "products", "exportAll")` from `@getstrata/core/auth/policy`. It checks the resource and action against your policy map when the route is declared.
 
 For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 

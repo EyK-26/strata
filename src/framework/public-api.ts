@@ -8,11 +8,14 @@ export type { CacheReader, CacheWriter } from '../types/services';
 
 export { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
 export type {
+	CheckedRoutePolicy,
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
 	PolicyGateOptions,
 	PolicyRegistry,
+	RoutePolicy,
+	RoutePolicyAction,
 } from '@getstrata/core/auth/policy';
 export {
 	definePolicies,
@@ -20,6 +23,7 @@ export {
 	PolicyDeniedError,
 	PolicyGate,
 	policyResource,
+	routePolicy,
 } from '@getstrata/core/auth/policy';
 export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 export type {

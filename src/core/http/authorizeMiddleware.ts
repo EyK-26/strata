@@ -1,5 +1,4 @@
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import type { Policy, PolicyGate } from '@getstrata/core/auth/policy';
 import { ForbiddenError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
@@ -7,11 +6,16 @@ import type { AuthReader } from '../auth/authReader';
 
 import type { Middleware } from './middleware';
 
+/** The decision a route policy needs: an action checked with the user alone. */
+interface RoutePolicyDecider {
+	allows(resource: string, action: string, user: unknown): Promise<boolean>;
+}
+
 function createAuthorizeMiddleware(
-	gate: Pick<PolicyGate, 'allows'>,
+	gate: RoutePolicyDecider,
 	auth: Pick<AuthReader, 'resolve'>,
 	resource: string,
-	action: keyof Policy,
+	action: string,
 ): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
 		const user = currentAuthUser() ?? (await auth.resolve(request));
@@ -26,4 +30,5 @@ function createAuthorizeMiddleware(
 	};
 }
 
+export type { RoutePolicyDecider };
 export { createAuthorizeMiddleware };

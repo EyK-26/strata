@@ -247,6 +247,7 @@ postgresAdminTest(
 				join(fixture.app, 'src/modules/ticket/policies/TicketPolicy.ts'),
 				`import { Policy } from '@getstrata/core/auth/policy';
 export class TicketPolicy extends Policy {
+	override viewAny() { return true; }
 	override view() { return true; }
 	override create() { return true; }
 	override update() { return true; }

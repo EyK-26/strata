@@ -95,12 +95,13 @@ describe('coverage gap helpers', () => {
 		gate.register('base', new DefaultPolicy());
 		const basePolicy = new DefaultPolicy();
 
-		expect(await gate.allows('base', 'view', undefined)).toBe(false);
+		expect(await gate.allows('base', 'viewAny', undefined)).toBe(false);
+		expect(await gate.allows('base', 'view', undefined, {})).toBe(false);
 		expect(await gate.allows('base', 'create', undefined)).toBe(false);
-		expect(await gate.allows('base', 'update', undefined)).toBe(false);
-		expect(await gate.allows('base', 'delete', undefined)).toBe(false);
+		expect(await gate.allows('base', 'update', undefined, {})).toBe(false);
+		expect(await gate.allows('base', 'delete', undefined, {})).toBe(false);
 		expect(basePolicy.create()).toBe(false);
-		expect(basePolicy.delete()).toBe(false);
+		expect(basePolicy.delete(null, {})).toBe(false);
 		expect(WidgetFactory().make({ name: 'custom' }).name).toBe('custom');
 		const missingPersistence = Factory.from(
 			defineFactory({
@@ -303,8 +304,9 @@ describe('coverage gap helpers', () => {
 			failedService.recordFailure({ jobName: 'demo', payload: {}, exception: 'x' }),
 		).resolves.toMatchObject({ job_name: 'demo' });
 
-		expect(new DefaultPolicy().view()).toBe(false);
-		expect(new DefaultPolicy().update()).toBe(false);
+		expect(new DefaultPolicy().viewAny()).toBe(false);
+		expect(new DefaultPolicy().view(null, {})).toBe(false);
+		expect(new DefaultPolicy().update(null, {})).toBe(false);
 
 		expect(enumRule(['a'])('field', 1, {})).toContain('must be one of');
 		expect(enumRule(['a'])('field', 'a', {})).toBeUndefined();

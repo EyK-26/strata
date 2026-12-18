@@ -4072,7 +4072,7 @@ appTest(
 		await writeFile(
 			registry,
 			`import {definePolicies,Policy} from "@getstrata/core/auth/policy";
-class InventoryPolicy extends Policy {override view(){return true;}}
+class InventoryPolicy extends Policy {override viewAny(){return true;}}
 export const policies=definePolicies({inventory:new InventoryPolicy()});
 `,
 		);
@@ -4087,7 +4087,7 @@ import {policies} from "../../policies/register.ts";
 const module:AppModule={name:"policy-fixture",routes(context){
   const resource=policyResource(policies,"inventory");
   return {
-    "/policy-fixture":context.kernel.route(async()=>new Response("allowed"),{policy:{resource,action:"view"}}),
+    "/policy-fixture":context.kernel.route(async()=>new Response("allowed"),{policy:{resource,action:"viewAny"}}),
     "/policy-denied":context.kernel.route(async()=>new Response("unreachable"),{policy:{resource,action:"create"}}),
   };
 }};

@@ -26,6 +26,12 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 import { Policy } from "@getstrata/core/auth/policy";
 
 class ${className} extends Policy {
+  /** Collection routes: may this user list the resource at all? */
+  override viewAny(_user: AuthUser | null): boolean {
+    return false;
+  }
+
+  /** One loaded record. */
   override view(_user: AuthUser | null, _resource: unknown): boolean {
     return false;
   }

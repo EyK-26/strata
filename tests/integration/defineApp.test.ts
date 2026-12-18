@@ -3083,7 +3083,7 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 
 test('application policy registration snapshots its map and shares authorization with modules', async () => {
 	class NotePolicy extends Policy {
-		override view() {
+		override viewAny() {
 			return true;
 		}
 	}
@@ -3097,13 +3097,13 @@ test('application policy registration snapshots its map and shares authorization
 
 			return {
 				'/notes': kernel.route(async () => new Response('visible'), {
-					policy: { resource: policyResource(policies, 'notes'), action: 'view' },
+					policy: { resource: policyResource(policies, 'notes'), action: 'viewAny' },
 				}),
 				'/denied': kernel.route(async () => new Response('unreachable'), {
 					policy: { resource: 'notes', action: 'create' },
 				}),
 				'/module': kernel.route(async () => new Response('module'), {
-					policy: { resource: 'module', action: 'view' },
+					policy: { resource: 'module', action: 'viewAny' },
 				}),
 			};
 		},
@@ -3111,7 +3111,7 @@ test('application policy registration snapshots its map and shares authorization
 
 	// Changing the caller's map after defineApp cannot replace a captured authorization decision.
 	policies.notes = new (class extends NotePolicy {
-		override view() {
+		override viewAny() {
 			return false;
 		}
 	})();
@@ -3119,7 +3119,7 @@ test('application policy registration snapshots its map and shares authorization
 	await writeFile(
 		join(root, 'src/modules/policy/index.ts'),
 		`import {Policy} from ${JSON.stringify(join(process.cwd(), 'src/core/auth/policy.ts'))};
-export default {name:"module-policy",policies:{module:new class extends Policy {view(){return true;}}()}};`,
+export default {name:"module-policy",policies:{module:new class extends Policy {viewAny(){return true;}}()}};`,
 	);
 	const boot = await app.createAppServer({
 		server: { port: 0, native: { hostname: '127.0.0.1' } },

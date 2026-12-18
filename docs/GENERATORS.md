@@ -105,9 +105,10 @@ Standalone `make:policy` files also deny by default and need explicit registrati
 
 2. Implement the corresponding methods in `src/modules/product/policies/ProductPolicy.ts`.
    For example, in the non-tenanted app above, `create(user: AuthUser | null)`
-   can return `user?.role === 'admin'`. Decide separately for each of `update`,
-   `delete` and `view`. Use the loaded model for record-specific decisions.
-   Both HTML and API collections require `products:list` and call `view`
-   without a record. That decision authorizes the entire list. Scope the query
+   can return `user?.role === 'admin'`. Decide separately for each of `viewAny`,
+   `view`, `update` and `delete`. Use the loaded model for record-specific decisions.
+   Both HTML and API collections require `products:list` and call `viewAny(user)`.
+   That decision authorizes the entire list. Scope the query
    and cache to the permitted audience before returning filtered results.
-   The detail route requires `products:view` and calls `view` with the model.
+   The detail route requires `products:view` and calls `view(user, product)` with
+   the loaded model. A policy that does not define `viewAny` denies every list.

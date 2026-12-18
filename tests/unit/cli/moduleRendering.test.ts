@@ -133,7 +133,7 @@ const policy = module.policies?.invoice;
 if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
- if(await gate.allows("invoice","view",user)) throw new Error("Unexpected default collection grant");
+ if(await gate.allows("invoice","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
   if(await gate.allows("invoice",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
