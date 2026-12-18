@@ -23,19 +23,19 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { REPOSITORY_APP_FEATURES } from '../helpers/repositoryAppFeatures';
 
-test('legacy queue and scheduler retain operations and tenant job authority', () =>
+test('the queue application and scheduler keep operations and tenant job authority', () =>
 	withIsolatedPostgres(async (database) => {
 		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 
-		const mainRole = `legacy_main_${suffix}`;
+		const mainRole = `qapp_main_${suffix}`;
 
-		const operationsRole = `legacy_ops_${suffix}`;
+		const operationsRole = `qapp_ops_${suffix}`;
 
 		const roles: string[] = [];
 
-		const root = await mkdtemp(join(tmpdir(), 'strata-legacy-operations-'));
+		const root = await mkdtemp(join(tmpdir(), 'strata-queue-operations-'));
 
 		const previousCwd = process.cwd();
 
@@ -106,7 +106,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 				OTEL_SDK_DISABLED: 'true',
 				FEATURE_SIEM_EXPORT: 'true',
 				SIEM_EXPORT_URL: 'https://siem.example.test/ingest',
-				APP_KEY_PREFIX: `legacy_${suffix}`,
+				APP_KEY_PREFIX: `qapp_${suffix}`,
 				STORAGE_PATH: join(root, 'storage'),
 				SCHEDULER_COORDINATION: 'single-runner',
 			};
@@ -129,7 +129,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 				).rejects.toThrow();
 			});
 			const failure = await app.queueServices.recordFailure({
-				jobName: 'legacy.failure',
+				jobName: 'operations.failure',
 				jobId: 'operations-failure',
 				payload: { id: 1 },
 				exception: 'fixture failure',
@@ -148,8 +148,8 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			expect(reads.every((row) => row.role === operationsRole && row.bypass !== 'true')).toBe(true);
 
 			await app.queueServices.runAttempt(
-				{ name: 'legacy.ordinary', payload: {} },
-				{ jobId: 'legacy-unscoped', signal: new AbortController().signal },
+				{ name: 'operations.ordinary', payload: {} },
+				{ jobId: 'operations-unscoped', signal: new AbortController().signal },
 				async ({ database: selected }) => {
 					ok(selected);
 					const [row] = await selected.execute<{ role: string }>({
@@ -163,7 +163,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 
 			const handoff = createQueueHandoff({
 				key: new Uint8Array(32).fill(7),
-				audience: 'legacy-operations',
+				audience: 'queue-operations',
 			});
 
 			const container = new ServiceContainer();
@@ -197,13 +197,13 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 				{ kind: 'principal', claims: { id: 1 } } as const,
 				{ kind: 'system', policy: 'fixture.tenant' } as const,
 			]) {
-				const name = 'legacy.tenant';
+				const name = 'operations.tenant';
 
 				const payload = {};
 
 				await services.runAttempt(
 					{ name, payload, handoff: handoff.seal(name, payload, { actor, tenant: { id: 1 } }) },
-					{ jobId: 'legacy-tenant', signal: new AbortController().signal },
+					{ jobId: 'operations-tenant', signal: new AbortController().signal },
 					async ({ database, withTenantDatabase, policy }) => {
 						expect(database).toBeUndefined();
 						ok(withTenantDatabase);
@@ -249,13 +249,13 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 				await rm(root, { recursive: true, force: true });
 			}
 		}
-	}, 'legacy_ops'));
+	}, 'qapp_ops'));
 
-test('legacy queue operations configuration fails before constructing an application', async () => {
+test('queue application operations configuration fails before constructing an application', async () => {
 	const environment = {
 		APP_ENV: 'test',
 		...REPOSITORY_APP_FEATURES,
-		DATABASE_URL: 'postgres://runtime:unused@127.0.0.1:1/legacy_test',
+		DATABASE_URL: 'postgres://runtime:unused@127.0.0.1:1/qapp_test',
 		FRONTEND_MODE: 'api',
 		TENANCY_DRIVER: 'rls',
 	};

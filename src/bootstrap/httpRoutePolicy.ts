@@ -270,7 +270,7 @@ function compileHttpRoute<T extends Request>(
 	const { throttle, onThrottled } = options;
 
 	if (throttle) {
-		// Built-in credential throttles keep their historical labels.
+		// Built-in credential throttles are labelled by name; registered ones by `throttle:<name>`.
 		labels.push(
 			throttle === 'login' || throttle === 'register' ? throttle : `throttle:${throttle}`,
 		);

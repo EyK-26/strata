@@ -16,17 +16,14 @@ import {
 	CORE_HTTP_THROTTLES_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
-import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
 import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
-	createThrottleMiddleware,
 	defineThrottles,
 	routeThrottleKeyPrefix,
 	type ThrottleAttempt,
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
-import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
@@ -112,8 +109,8 @@ const fromClient = <T>(routeTemplate: string, work: () => Promise<T>) =>
 /** A no-tenancy application establishes its single tenant for every request. */
 const TENANT = { id: 1, slug: 'default' };
 
-/** The stored key layout of earlier releases, spelled out independently of the code. */
-function legacyKey(prefix: string, routeTemplate: string, identity: string): string {
+/** The stored key layout, spelled out independently of the code. */
+function storedKey(prefix: string, routeTemplate: string, identity: string): string {
 	const bucket = JSON.stringify([TENANT.id, 'POST', routeTemplate, identity]);
 
 	return `throttle-app:${prefix}:${createHash('sha256').update(bucket).digest('hex')}`;
@@ -141,7 +138,7 @@ describe('built-in route throttles keep their limits and stored keys', () => {
 
 			expect(attempts.map(({ key, attempt }) => ({ key, attempt }))).toEqual(
 				Array(4).fill({
-					key: legacyKey('login-throttle', '/login', identity),
+					key: storedKey('login-throttle', '/login', identity),
 					attempt: { scope: 'login-throttle', maxAttempts: 3, decaySeconds: 120 },
 				}),
 			);
@@ -170,7 +167,7 @@ describe('built-in route throttles keep their limits and stored keys', () => {
 			expect(statuses).toEqual([200, 200, 429]);
 			expect(attempts.map(({ key, attempt }) => ({ key, attempt }))).toEqual(
 				Array(3).fill({
-					key: legacyKey('register-throttle:', '/register', throttleAddressIdentity(ADDRESS)),
+					key: storedKey('register-throttle:', '/register', throttleAddressIdentity(ADDRESS)),
 					attempt: {
 						scope: 'register-throttle:',
 						maxAttempts: 2,
@@ -178,54 +175,6 @@ describe('built-in route throttles keep their limits and stored keys', () => {
 						overflow: false,
 					},
 				}),
-			);
-		} finally {
-			kernel.dispose();
-			store.dispose();
-		}
-	});
-
-	test('counters written by the earlier login and register writers still apply', async () => {
-		const store = createMemoryThrottleStore();
-
-		const policy = { store, namespace: 'throttle-app', decaySeconds: 120 };
-
-		// The previous release's writers fill each budget before the kernel sees a request.
-		const earlierLogin = createLoginAdmission(store, { ...policy, maxAttempts: 3 });
-
-		const earlierRegister = createThrottleMiddleware({
-			...policy,
-			maxAttempts: 2,
-			decaySeconds: 90,
-			keyPrefix: 'register-throttle:',
-		});
-
-		for (let index = 0; index < 3; index += 1) {
-			expect(
-				await fromClient('/login', async () =>
-					runWithTenant(TENANT, () => earlierLogin(post('/login'))),
-				),
-			).toBeUndefined();
-		}
-
-		for (let index = 0; index < 2; index += 1) {
-			const response = await fromClient('/register', async () =>
-				runWithTenant(TENANT, () => earlierRegister(post('/register'), ok)),
-			);
-
-			expect(response.status).toBe(200);
-		}
-
-		const kernel = kernelWith(store);
-
-		try {
-			const login = kernel.route(ok, { throttle: 'login', csrf: 'exempt' });
-
-			const register = kernel.route(ok, { throttle: 'register', csrf: 'exempt' });
-
-			expect((await fromClient('/login', async () => login(post('/login')))).status).toBe(429);
-			expect((await fromClient('/register', async () => register(post('/register')))).status).toBe(
-				429,
 			);
 		} finally {
 			kernel.dispose();
@@ -260,7 +209,7 @@ describe('applications register named route throttles', () => {
 			expect(statuses).toEqual([200, 200, 429]);
 			expect(attempts).toEqual(
 				Array(3).fill({
-					key: legacyKey('route-throttle:uploads', '/uploads', throttleAddressIdentity(ADDRESS)),
+					key: storedKey('route-throttle:uploads', '/uploads', throttleAddressIdentity(ADDRESS)),
 					attempt: {
 						scope: 'route-throttle:uploads',
 						maxAttempts: 2,

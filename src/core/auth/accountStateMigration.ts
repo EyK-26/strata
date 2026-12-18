@@ -7,7 +7,10 @@ interface AccountStateMigrationOptions {
 	sessions?: boolean;
 }
 
-/** Explicit additive adoption for the standard users table; never runs during authentication. */
+/**
+ * Adds account state (`is_active`, `auth_version`) to the standard users table, and to sessions
+ * when asked; a migration, never run during authentication.
+ */
 function createAccountStateMigration(
 	name: string,
 	accountStateOptions?: AccountStateMigrationOptions,

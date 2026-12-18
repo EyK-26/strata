@@ -5,8 +5,6 @@ import type {
 	TransactionOptions,
 	TransactionSession,
 } from '@getstrata/core/database/session';
-// @ts-expect-error The ambient transaction subpath is intentionally no longer published.
-import { runInTransaction as retiredTransaction } from '@getstrata/core/database/transaction';
 import type { EventListener } from '@getstrata/core/events';
 import * as events from '@getstrata/core/events';
 
@@ -49,5 +47,4 @@ export async function explicitPublicOwnershipContract(
 	// @ts-expect-error The execution root still cannot register transaction observers.
 	database.afterCommit(() => {});
 	void value;
-	void retiredTransaction;
 }

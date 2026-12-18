@@ -376,8 +376,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			await readFile(join(ROOT, 'tests/types/transactionAcquisition.contract.ts'), 'utf8'),
 		);
 		await writeFile(
-			join(appDir, 'src/legacy-public-retirement.contract.ts'),
-			await readFile(join(ROOT, 'tests/types/legacyPublicRetirement.contract.ts'), 'utf8'),
+			join(appDir, 'src/public-ownership.contract.ts'),
+			await readFile(join(ROOT, 'tests/types/publicOwnership.contract.ts'), 'utf8'),
 		);
 
 		await writeFile(

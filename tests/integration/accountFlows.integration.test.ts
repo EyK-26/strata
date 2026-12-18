@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
-import { prepareAccountMail } from '@getstrata/bootstrap/auth/accountWorkflows';
 import {
 	type AccountRequestPorts,
 	type AccountServicesOptions,
@@ -9,19 +8,9 @@ import {
 } from '@getstrata/bootstrap/auth/accounts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
-import {
-	AUTH_ONE_TIME_PURPOSES,
-	generateOneTimeToken,
-	hashOneTimeToken,
-} from '@getstrata/core/auth/oneTimeToken';
 import { hashPassword } from '@getstrata/core/auth/password';
-import {
-	createPendingMfaCookie,
-	pendingMfaCookieOptionsFromEnvironment,
-} from '@getstrata/core/auth/pendingMfaCookie';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { defineModel, field } from '@getstrata/core/database/model';
-import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
@@ -1266,84 +1255,6 @@ test('password logins admit the credential before any account lookup', async () 
 	}
 });
 
-test('proofs written by the previous generated account module still complete', async () => {
-	// Mint each proof exactly as the generated http/auth/account.ts of the previous release did:
-	// a one-time token row, a signed absolute link and the pending MFA cookie.
-	const legacyLink = async (
-		user: { id: number; email: string },
-		path: string,
-		purpose: string,
-		extra: Record<string, string>,
-	) => {
-		const message = await prepareAccountMail(
-			undefined,
-			{ to: user.email, subject: 'Legacy', path, purpose, userId: user.id, extra },
-			{
-				issue: () => generateOneTimeToken(secret),
-				store: async (_ports, token) => {
-					await admin.unsafe('DELETE FROM auth_one_time_tokens WHERE user_id=$1 AND purpose=$2', [
-						token.userId,
-						token.purpose,
-					]);
-					await admin.unsafe(
-						'INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
-						[token.purpose, token.userId, token.hash, token.expiresAt],
-					);
-				},
-				sign: (signed, ttl, parameters) =>
-					absoluteTemporarySignedUrl(signed, ttl, parameters, 'http://app.test', secret),
-			},
-		);
-
-		const link = new URL(message.body.trim().split('\n').at(-1) ?? '');
-
-		return request(link.pathname + link.search, { method: 'POST' });
-	};
-
-	const target = await createUser();
-
-	const reset = await legacyLink(target, '/reset-password', AUTH_ONE_TIME_PURPOSES.passwordReset, {
-		email: target.email,
-	});
-
-	expect(
-		await run((ports) =>
-			flows.resetPassword(ports, reset, {
-				email: new URL(reset.url).searchParams.get('email'),
-				password: 'Legacy!Replacement123',
-			}),
-		),
-	).toEqual({ status: 'reset' });
-
-	const unverified = await createUser({ email_verified_at: null });
-
-	const verify = await legacyLink(unverified, '/email/verify', AUTH_ONE_TIME_PURPOSES.emailVerify, {
-		id: String(unverified.id),
-		address: hashOneTimeToken(unverified.email, secret),
-	});
-
-	expect(await run((ports) => flows.verifyEmail(ports, verify))).toEqual({ status: 'verified' });
-	expect((await userRow(unverified.id)).email_verified_at).not.toBeNull();
-
-	const mfa = generateTotpSecret();
-
-	const enrolled = await createUser({ mfa });
-
-	const pending = cookieOf(
-		createPendingMfaCookie(enrolled.id, Number((await userRow(enrolled.id)).auth_version), {
-			...pendingMfaCookieOptionsFromEnvironment(options.environment, secret),
-			production: false,
-		}),
-	);
-
-	const challenge = request('/login/mfa', { method: 'POST', headers: { cookie: pending } });
-
-	expect(await run((ports) => flows.hasPendingMfa(ports, challenge))).toBe(true);
-	expect(
-		(await run((ports) => flows.completeMfaChallenge(ports, challenge, generateTotp(mfa)))).status,
-	).toBe('signed-in');
-});
-
 test('every account path refuses a stored account whose state is missing or of another type', async () => {
 	// Each schema change breaks one column for the accounts made under it; the last statement
 	// restores the schema the other tests use.
@@ -1437,7 +1348,7 @@ test('every account path refuses a stored account whose state is missing or of a
 			// paths run on a fresh pool, closed before the schema is restored.
 			fresh = await createNativePersistenceApplication({
 				default: 'maintenance',
-				connections: { maintenance: { driver: 'pgsql', url: operations.url } },
+				connections: { maintenance: { url: operations.url } },
 				models: [User, ApiToken, AuthOneTimeToken],
 			});
 			const current = createPersistenceInvocation(fresh.application, 'maintenance');

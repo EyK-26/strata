@@ -139,7 +139,7 @@ postgresAdminTest(
 					runtimeGrants,
 				});
 
-			// A database provisioned by the previous release: every table and every future table.
+			// Broad grants, whatever their origin: every table and every future table.
 			await f.admin.unsafe(`
 				GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
 				GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
@@ -178,7 +178,7 @@ postgresAdminTest(
 			}
 
 			// The application's own migration: one shared lookup table with an explicit grant,
-			// one without. Both are created after the previous release's default privileges.
+			// one without. Both are created after those broad default privileges.
 			await f.admin.unsafe(`
 				CREATE TABLE countries (id SERIAL PRIMARY KEY, code TEXT NOT NULL);
 				INSERT INTO countries (code) VALUES ('NL');

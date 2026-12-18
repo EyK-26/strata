@@ -119,7 +119,7 @@ describeRedis('atomic distributed throttles', () => {
 
 			expect(ttl).toBeGreaterThan(0);
 			expect(ttl).toBeLessThanOrEqual(60_000);
-			await clients[0].set(key, '4'); // Reproduce a legacy immortal counter.
+			await clients[0].set(key, '4'); // A counter left without an expiry.
 			expect(await consumeRedisThrottle(clients[1], key, 60)).toBe(5);
 			expect(Number(await clients[0].send('PTTL', [key]))).toBeGreaterThan(0);
 		} finally {

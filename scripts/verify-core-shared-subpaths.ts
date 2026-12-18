@@ -272,13 +272,17 @@ try {
 		);
 	}
 
-	// Legacy barrel compatibility belongs in the package verifier; application
-	// consumers keep using granular imports as required by the import gate.
+	// The published database barrel re-exports ModelQuery; it must be the same class as the
+	// granular subpath's. Application code uses granular imports, as the import gate requires.
 	const { ModelQuery } = await import(join(ENTRIES_DIR, 'database/model.js'));
 
 	const { ModelQuery: DatabaseModelQuery } = await import(join(ENTRIES_DIR, 'database.js'));
 
-	assert.equal(ModelQuery, DatabaseModelQuery, 'ModelQuery must retain legacy database identity.');
+	assert.equal(
+		ModelQuery,
+		DatabaseModelQuery,
+		'ModelQuery must keep one identity across the database barrel.',
+	);
 	assert.equal(ModelQuery, barrel.ModelQuery, 'ModelQuery must retain root bundle identity.');
 } catch (error) {
 	errors.push(

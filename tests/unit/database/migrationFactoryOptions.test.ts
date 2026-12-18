@@ -120,8 +120,8 @@ describe('PostgreSQL without a driver argument', () => {
 	});
 
 	test('options that are not an object of known booleans are refused when declared', () => {
-		// A driver literal where the options go, the form of earlier releases, must not turn
-		// into "no options" and silently drop `rls` or `sessions`.
+		// A string where the options go must not turn into "no options" and silently drop
+		// `rls` or `sessions`.
 		const invalid: readonly unknown[] = [
 			'pgsql',
 			'sqlite',
@@ -159,7 +159,7 @@ describe('PostgreSQL without a driver argument', () => {
 	test('Schema.run without a callback is refused before SQL runs', async () => {
 		const { db, statements } = recordingDatabase();
 
-		// `['pgsql', plan]` is the call form of earlier releases.
+		// A driver name before the plan is not a call form.
 		for (const args of [[], ['pgsql'], ['pgsql', undefined], ['pgsql', plan]] as const) {
 			await expect(Schema.run(db, ...(args as unknown as [never]))).rejects.toThrow(
 				'Schema.run() needs a callback',
