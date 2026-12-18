@@ -39,7 +39,7 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 
 				const step = Math.floor(Date.now() / 30_000);
 
-				const record = { mfa_enabled: true, mfa_secret: stored };
+				const record = { is_active: true, auth_version: 0, mfa_enabled: true, mfa_secret: stored };
 
 				await database.execute({
 					text: 'INSERT INTO users(id,mfa_secret,mfa_enabled) VALUES(1,$1,TRUE),(2,$1,TRUE)',

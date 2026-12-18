@@ -35,7 +35,12 @@ function authOptions(overrides: Partial<MetadataAuthOptions> = {}): MetadataAuth
 
 /** A credentials-only adapter: password verification and account lookup remain independent. */
 class PasswordDirectory {
-	private readonly record: AuthUserRecord = { id: 41, role: 'member' };
+	private readonly record: AuthUserRecord = {
+		id: 41,
+		role: 'member',
+		is_active: true,
+		auth_version: 0,
+	};
 
 	constructor(
 		private readonly passwordHash: string,

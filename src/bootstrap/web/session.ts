@@ -14,7 +14,7 @@ import {
 	type AuthOutcome,
 	authUserFromOutcome,
 } from '@getstrata/core/auth/guard';
-import { isSessionInvalidated, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
+import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { UnauthorizedError } from '@getstrata/core/errors/http';
@@ -61,8 +61,10 @@ export interface SessionUser {
 	email: string;
 	learn_subscriber?: boolean;
 	is_admin?: boolean;
-	is_active?: boolean;
-	auth_version?: number;
+	/** Only `true` admits; checked at runtime, since a custom loader may return anything. */
+	is_active: boolean;
+	/** The account's credential epoch; a session without a valid one is refused. */
+	auth_version: number;
 	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
 }
@@ -80,10 +82,7 @@ interface SessionRow {
 	auth_version?: number;
 	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
-	session_valid_after?: Date | string | null;
 	expires_at?: Date;
-	created_at?: Date | string | null;
-	session_created_at?: Date | string | null;
 	last_active_at?: Date | string | null;
 }
 
@@ -116,7 +115,7 @@ export type MapSessionUser = (user: SessionUser) => AuthUser;
 function defaultMapSessionUser(user: SessionUser): AuthUser {
 	return {
 		id: user.id,
-		...(user.auth_version !== undefined ? { authVersion: user.auth_version } : {}),
+		authVersion: user.auth_version,
 		role: user.is_admin ? 'admin' : 'member',
 		...(user.email_verified_at !== undefined ? { emailVerifiedAt: user.email_verified_at } : {}),
 	};
@@ -136,18 +135,19 @@ function sessionDisplayName(row: SessionRow, email: string): string {
 	return composed || email;
 }
 
-function mapSessionUserRow(row: SessionRow): SessionUser {
+function mapSessionUserRow(row: SessionRow & { auth_version: number }): SessionUser {
 	const email = typeof row.email === 'string' ? row.email : '';
 
 	return {
 		id: Number(row.user_id ?? row.id),
 		name: sessionDisplayName(row, email),
 		email,
-		...(row.auth_version !== undefined ? { auth_version: row.auth_version } : {}),
+		auth_version: row.auth_version,
 		learn_subscriber: Boolean(row.learn_subscriber),
 		is_admin: Boolean(row.is_admin),
 		...(row.mfa_enabled !== undefined ? { mfa_enabled: row.mfa_enabled === true } : {}),
-		...(row.is_active !== undefined ? { is_active: row.is_active === true } : {}),
+		// A row without a boolean status is inactive; read() refuses it.
+		is_active: row.is_active === true,
 		...(row.email_verified_at !== undefined ? { email_verified_at: row.email_verified_at } : {}),
 	};
 }
@@ -172,7 +172,7 @@ async function defaultLoadSessionUser(
 		return await executeSql<SessionRow>(
 			sql,
 			`WITH live AS MATERIALIZED (
-       SELECT *, created_at AS session_created_at FROM sessions
+       SELECT * FROM sessions
        WHERE id = $1 AND ${liveSession(sql)}
      ), touched AS (
        UPDATE sessions AS s SET last_active_at = NOW()
@@ -209,24 +209,15 @@ async function defaultLoadSessionUser(
 			return null;
 		}
 
-		const createdSource = session.session_created_at;
-
-		const createdAt =
-			createdSource instanceof Date
-				? createdSource.getTime()
-				: createdSource
-					? Date.parse(String(createdSource))
-					: Number.NaN;
-
+		// A users row without a valid epoch, or a session issued under another, is refused.
 		if (
-			row.auth_version !== undefined
-				? !matchesAuthVersion(session.auth_version, row.auth_version)
-				: !Number.isFinite(createdAt) || isSessionInvalidated(createdAt, row.session_valid_after)
+			!isValidAuthVersion(row.auth_version) ||
+			!matchesAuthVersion(session.auth_version, row.auth_version)
 		) {
 			return null;
 		}
 
-		return mapSessionUserRow({ ...row, user_id: userId, session_created_at: createdSource });
+		return mapSessionUserRow({ ...row, user_id: userId, auth_version: row.auth_version });
 	});
 }
 
@@ -328,10 +319,8 @@ export class CookieSessionStore {
 	}
 
 	async create(user: SessionUser, meta: SessionCreateMeta = {}): Promise<string> {
-		const malformedVersion =
-			user.auth_version !== undefined && !isValidAuthVersion(user.auth_version);
-
-		if (!isAccountActive(user) || malformedVersion) {
+		// The type requires both flags; a value from a custom mapper is still checked here.
+		if (!isAccountActive(user)) {
 			throw new UnauthorizedError();
 		}
 
@@ -351,15 +340,15 @@ export class CookieSessionStore {
 
 			await executeSql(
 				sql,
-				`INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at${user.auth_version !== undefined ? ', auth_version' : ''})
-       VALUES (${sqlPlaceholder(sql, 1)}, ${sqlPlaceholder(sql, 2)}, ${sqlPlaceholder(sql, 3)}, ${sqlPlaceholder(sql, 4)}, ${sqlPlaceholder(sql, 5)}, ${sqlNow(sql)}, ${sqlNow(sql)}${user.auth_version !== undefined ? `, ${sqlPlaceholder(sql, 6)}` : ''})`,
+				`INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at, auth_version)
+       VALUES (${sqlPlaceholder(sql, 1)}, ${sqlPlaceholder(sql, 2)}, ${sqlPlaceholder(sql, 3)}, ${sqlPlaceholder(sql, 4)}, ${sqlPlaceholder(sql, 5)}, ${sqlNow(sql)}, ${sqlNow(sql)}, ${sqlPlaceholder(sql, 6)})`,
 				[
 					id,
 					user.id,
 					sql.dialect.timestampValue(expires),
 					meta.userAgent ?? null,
 					meta.ipAddress ?? null,
-					...(user.auth_version !== undefined ? [user.auth_version] : []),
+					user.auth_version,
 				],
 			);
 		});

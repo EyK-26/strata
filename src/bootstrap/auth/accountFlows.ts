@@ -503,7 +503,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 			.model(OneTimeToken)
 			.repository()
 			.deleteWhere({ where: { user_id: record.id } });
-		await revokeUserSessions(ports.database, record.id, { incrementAuthVersion: true });
+		await revokeUserSessions(ports.database, record.id);
 
 		return accounts.directory(ports).findByIdOrThrow(record.id);
 	}
@@ -1011,7 +1011,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 							}
 
 							await user.update({ password: hashed });
-							await revokeUserSessions(child.database, userId, { incrementAuthVersion: true });
+							await revokeUserSessions(child.database, userId);
 						}),
 				},
 			);
@@ -1208,7 +1208,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 					}
 				});
 				await runAuthWrite(transaction, id, async (child) => {
-					await revokeUserSessions(child.database, id, { incrementAuthVersion: true });
+					await revokeUserSessions(child.database, id);
 				});
 			});
 

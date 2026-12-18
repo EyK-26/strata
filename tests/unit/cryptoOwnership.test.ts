@@ -76,6 +76,8 @@ test("Basic authentication receives each application's captured MFA codec despit
 		const record = {
 			id: index + 1,
 			role: 'member',
+			is_active: true,
+			auth_version: 0,
 			mfa_enabled: true,
 			mfa_secret: mfaSecrets.protectMfaSecret(secret),
 		};

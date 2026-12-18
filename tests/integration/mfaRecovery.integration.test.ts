@@ -196,9 +196,18 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 						const guard = new BasicAuthGuard({
 							mfaSecrets,
 							tokenPepper: resolveTokenPepper(process.env),
-							accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
+							accounts: {
+								findByIdOrThrow: async (id) => ({
+									id,
+									role: 'member',
+									is_active: true,
+									auth_version: 0,
+								}),
+							},
 							emailLookup: {
 								findByEmail: async () => ({
+									is_active: true,
+									auth_version: 0,
 									id: 1,
 									role: 'member',
 									password,

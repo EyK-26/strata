@@ -40,7 +40,7 @@ describe('completePasswordLogin', () => {
 	test('allows users without MFA', () => {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: false },
+				{ is_active: true, auth_version: 0, mfa_enabled: false },
 				{},
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -51,7 +51,12 @@ describe('completePasswordLogin', () => {
 	test('requires an MFA code when enabled', () => {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()) },
+				{
+					is_active: true,
+					auth_version: 0,
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+				},
 				{},
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -71,7 +76,12 @@ describe('completePasswordLogin', () => {
 
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(secret) },
+				{
+					is_active: true,
+					auth_version: 0,
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(secret),
+				},
 				{ mfaCode: code },
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -86,6 +96,8 @@ describe('completePasswordLogin', () => {
 
 		const result = completePasswordLogin(
 			{
+				is_active: true,
+				auth_version: 0,
 				mfa_enabled: true,
 				mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 				mfa_recovery_codes: JSON.stringify([hash]),
@@ -102,6 +114,8 @@ describe('completePasswordLogin', () => {
 		expect(
 			completePasswordLogin(
 				{
+					is_active: true,
+					auth_version: 0,
 					mfa_enabled: true,
 					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 					mfa_recovery_codes: 'not-json',
@@ -114,6 +128,8 @@ describe('completePasswordLogin', () => {
 		expect(
 			completePasswordLogin(
 				{
+					is_active: true,
+					auth_version: 0,
 					mfa_enabled: true,
 					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 					mfa_recovery_codes: '[]',
@@ -126,6 +142,8 @@ describe('completePasswordLogin', () => {
 		expect(
 			completePasswordLogin(
 				{
+					is_active: true,
+					auth_version: 0,
 					mfa_enabled: true,
 					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 					mfa_recovery_codes: '[1,2]',
@@ -138,6 +156,8 @@ describe('completePasswordLogin', () => {
 		expect(
 			completePasswordLogin(
 				{
+					is_active: true,
+					auth_version: 0,
 					mfa_enabled: true,
 					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 					mfa_recovery_codes: '',
@@ -232,6 +252,8 @@ test('non-array recovery-code JSON cannot authorize an MFA login', () => {
 		expect(
 			completePasswordLogin(
 				{
+					is_active: true,
+					auth_version: 0,
 					mfa_enabled: true,
 					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 					mfa_recovery_codes: input,

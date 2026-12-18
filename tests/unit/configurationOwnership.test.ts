@@ -27,7 +27,12 @@ test('auth owners capture independent peppers and ignore later environment mutat
 	environment.TOKEN_HASH_PEPPER = 'changed-after-composition';
 	const codes = JSON.stringify([hashRecoveryCode('recovery-code', first.tokenPepper)]);
 
-	const account = { mfa_enabled: true, mfa_recovery_codes: codes };
+	const account = {
+		is_active: true,
+		auth_version: 0,
+		mfa_enabled: true,
+		mfa_recovery_codes: codes,
+	};
 
 	const secrets = createMfaSecretCodec({ APP_ENV: 'local', FEATURE_MFA: 'false' });
 

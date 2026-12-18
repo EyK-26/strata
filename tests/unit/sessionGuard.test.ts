@@ -18,9 +18,11 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 
 function requestWithSession(userId = 1): Request {
 	const cookie =
-		createSessionCookie(userId, {}, sessionCookieOptionsFromEnvironment(process.env)).split(
-			';',
-		)[0] ?? '';
+		createSessionCookie(
+			userId,
+			{ authVersion: 0 },
+			sessionCookieOptionsFromEnvironment(process.env),
+		).split(';')[0] ?? '';
 
 	return new Request('http://example.test/account', {
 		headers: { cookie },
@@ -53,7 +55,9 @@ function sessionPorts(validity: AuthSessionValidity | null = null) {
 describe('SessionGuard', () => {
 	test('returns null without a session cookie or user directory', async () => {
 		const guard = new SessionGuard(
-			directoryWith({ findByIdOrThrow: async () => ({ id: 1, role: 'member' }) }),
+			directoryWith({
+				findByIdOrThrow: async () => ({ id: 1, role: 'member', is_active: true, auth_version: 0 }),
+			}),
 			sessionPorts(),
 		);
 
@@ -71,7 +75,7 @@ describe('SessionGuard', () => {
 				findByIdOrThrow: async () => {
 					lookups += 1;
 
-					return { id: 1, role: 'admin' };
+					return { id: 1, role: 'admin', is_active: true, auth_version: 0 };
 				},
 			}),
 			sessionPorts(),
@@ -104,11 +108,8 @@ describe('SessionGuard', () => {
 
 		const invalidated = new SessionGuard(
 			directoryWith({
-				findByIdOrThrow: async () => ({
-					id: 1,
-					role: 'admin',
-					session_valid_after: new Date(Date.now() + 60_000),
-				}),
+				// The account's epoch advanced past the session's.
+				findByIdOrThrow: async () => ({ id: 1, role: 'admin', is_active: true, auth_version: 1 }),
 			}),
 			sessionPorts(),
 		);
@@ -120,6 +121,8 @@ describe('SessionGuard', () => {
 		const withoutHook = new SessionGuard(
 			directoryWith({
 				findByIdOrThrow: async () => ({
+					is_active: true,
+					auth_version: 0,
 					id: 1,
 					role: 'admin',
 					email_verified_at: new Date('2026-01-01T00:00:00.000Z'),
@@ -135,7 +138,7 @@ describe('SessionGuard', () => {
 
 		const active = new SessionGuard(
 			directoryWith({
-				findByIdOrThrow: async () => ({ id: 1, role: 'member' }),
+				findByIdOrThrow: async () => ({ id: 1, role: 'member', is_active: true, auth_version: 0 }),
 			}),
 			sessionPorts({ hasActiveBrowserSession: async () => true }),
 		);
@@ -146,7 +149,7 @@ describe('SessionGuard', () => {
 	test('returns null when hasActiveBrowserSession is false', async () => {
 		const guard = new SessionGuard(
 			directoryWith({
-				findByIdOrThrow: async () => ({ id: 1, role: 'admin' }),
+				findByIdOrThrow: async () => ({ id: 1, role: 'admin', is_active: true, auth_version: 0 }),
 			}),
 			sessionPorts({ hasActiveBrowserSession: async () => false }),
 		);

@@ -165,7 +165,7 @@ export type PasswordAccountResult<User> =
 export async function authenticatePasswordAccount<
 	User extends Pick<
 		AuthUserRecord,
-		'is_active' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'
+		'is_active' | 'auth_version' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'
 	> & { password?: string | null },
 >(
 	user: User | null,

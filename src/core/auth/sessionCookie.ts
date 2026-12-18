@@ -244,24 +244,6 @@ function readSessionUserId(request: Request, options: SessionReadOptions): numbe
 	return readSession(request, options)?.userId ?? null;
 }
 
-function isSessionInvalidated(
-	issuedAt: number,
-	validAfter: Date | string | null | undefined,
-): boolean {
-	if (!validAfter) {
-		return false;
-	}
-
-	const timestamp =
-		validAfter instanceof Date ? validAfter.getTime() : Date.parse(String(validAfter));
-
-	if (!Number.isFinite(timestamp)) {
-		return false;
-	}
-
-	return issuedAt < timestamp;
-}
-
 interface SessionCookieDetails {
 	authVersion?: number;
 	header: string;
@@ -326,7 +308,6 @@ export {
 	clearSessionCookie,
 	createSessionCookie,
 	createSessionCookieDetails,
-	isSessionInvalidated,
 	readSession,
 	readSessionUserId,
 	SESSION_COOKIE,

@@ -48,7 +48,13 @@ describe('ability checker vs auth user directory tokens', () => {
 			findByIdOrThrow: async (id: number) => {
 				directoryCalls.push(id);
 
-				return { id, email: 'sibling@example.test', role: 'member' };
+				return {
+					id,
+					email: 'sibling@example.test',
+					role: 'member',
+					is_active: true,
+					auth_version: 0,
+				};
 			},
 		});
 

@@ -84,7 +84,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		metadata(ports) {
 			const find = async () => {
 				const rows = await ports.database.execute<AuthUserRecord>({
-					text: 'SELECT id, email, role, password, mfa_enabled, mfa_recovery_codes FROM identity_rows WHERE id=1',
+					text: 'SELECT id, email, role, password, mfa_enabled, mfa_recovery_codes, TRUE AS is_active, 0 AS auth_version FROM identity_rows WHERE id=1',
 					params: [],
 				});
 
@@ -115,7 +115,12 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					readSession() {
 						sessionReads++;
 
-						return { userId: 1, role: 'admin', issuedAt: Math.floor(Date.now() / 1000) };
+						return {
+							userId: 1,
+							role: 'admin',
+							authVersion: 0,
+							issuedAt: Math.floor(Date.now() / 1000),
+						};
 					},
 					abilities: { admin: ['*'], member: [] },
 					roleAbilities: () => ['*'],

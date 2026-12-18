@@ -290,7 +290,7 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 
 	const auth = createMetadataAuthManager(
 		{
-			findByIdOrThrow: async (id) => ({ id, role: 'member' }),
+			findByIdOrThrow: async (id) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
 			resolveUserFromToken: async (token) => (token === 'opaque' ? { id: 2 } : null),
 			verifyCredentials: async (email, password) => {
 				basic++;
@@ -308,7 +308,7 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 			readSession: () => {
 				session++;
 
-				return { userId: 1, role: 'member', issuedAt: Date.now() };
+				return { userId: 1, role: 'member', authVersion: 0, issuedAt: Date.now() };
 			},
 			abilities: { admin: [], member: [] },
 			roleAbilities: () => [],
@@ -317,7 +317,9 @@ test('metadata dispatches native schemes and shares Basic verification', async (
 	);
 
 	expect((await auth.resolve(request('Bearer opaque')))?.id).toBe(2);
-	expect((await auth.resolve(request(`Bearer ${signJwt({ sub: 4 }, { secret })}`)))?.id).toBe(4);
+	expect(
+		(await auth.resolve(request(`Bearer ${signJwt({ sub: 4, authVersion: 0 }, { secret })}`)))?.id,
+	).toBe(4);
 	const proof = request(`Basic ${btoa('member@example.test:correct')}`);
 
 	expect(await auth.check(proof)).toBe(true);

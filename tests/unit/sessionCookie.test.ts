@@ -6,7 +6,6 @@ import {
 	createSessionCookie,
 	createSessionCookieDetails,
 	createSessionReader,
-	isSessionInvalidated,
 	readSession,
 	readSessionUserId,
 	SESSION_COOKIE,
@@ -484,16 +483,6 @@ describe('sessionCookie', () => {
 		process.env.SESSION_REMEMBER_TTL_SECONDS = 'nope';
 		expect(() => sessionTtlSeconds(process.env)).toThrow('SESSION_TTL_SECONDS');
 		expect(() => sessionRememberTtlSeconds(process.env)).toThrow('SESSION_REMEMBER_TTL_SECONDS');
-	});
-
-	test('isSessionInvalidated compares issuedAt against session_valid_after', () => {
-		expect(isSessionInvalidated(100, null)).toBe(false);
-		expect(isSessionInvalidated(100, undefined)).toBe(false);
-		expect(isSessionInvalidated(100, 'not-a-date')).toBe(false);
-		expect(isSessionInvalidated(200, new Date(100))).toBe(false);
-		expect(isSessionInvalidated(100, new Date(200))).toBe(true);
-		expect(isSessionInvalidated(100, new Date(100).toISOString())).toBe(false);
-		expect(isSessionInvalidated(99, new Date(100).toISOString())).toBe(true);
 	});
 });
 

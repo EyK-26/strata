@@ -316,7 +316,7 @@ async function applyAccountUpdate(ports:BusinessRequestPorts, services: StarterA
   const transition = active !== undefined && active !== wasActive;
 
   if (transition || emailChanged) {
-    await revokeUserSessions(ports.database, Number(user.get("id")), { incrementAuthVersion: true });
+    await revokeUserSessions(ports.database, Number(user.get("id")));
   }
 
   if (emailChanged) {

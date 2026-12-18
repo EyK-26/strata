@@ -12,7 +12,6 @@ import type { AuthUser } from './authContext';
 import type { AuthGuard } from './guard';
 import { type JwtPayload, validateJwtOptions, verifyJwt, type VerifyJwtOptions } from './jwt';
 import { requireAuthCapability } from './requireAuthCapability';
-import { isSessionInvalidated } from './sessionCookie';
 import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
 
 interface JwtGuardOptions extends VerifyJwtOptions {
@@ -100,14 +99,8 @@ class JwtGuard implements AuthGuard {
 			return null;
 		}
 
+		// A record without a valid status and epoch is refused before the epoch comparison.
 		if (!isAccountActive(record) || !matchesAuthVersion(payload.authVersion, record.auth_version)) {
-			return null;
-		}
-
-		if (
-			record.auth_version === undefined &&
-			isSessionInvalidated(payload.iat * 1000, record.session_valid_after)
-		) {
 			return null;
 		}
 
@@ -136,7 +129,7 @@ class JwtGuard implements AuthGuard {
 			...(record.email_verified_at !== undefined
 				? { emailVerifiedAt: record.email_verified_at }
 				: {}),
-			...(record.auth_version !== undefined ? { authVersion: record.auth_version } : {}),
+			authVersion: record.auth_version,
 		};
 	}
 }

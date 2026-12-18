@@ -59,7 +59,7 @@ function authRoutes(bearer = 'synthetic-bearer') {
 			new SessionGuard(
 				{
 					async findByIdOrThrow(id) {
-						return { id, role: 'member', auth_version: 1 };
+						return { id, role: 'member', auth_version: 1, is_active: true };
 					},
 				},
 				{

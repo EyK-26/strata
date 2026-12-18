@@ -54,6 +54,8 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 					const account = {
 						id: 1,
 						role: 'admin',
+						is_active: true,
+						auth_version: 0,
 						mfa_enabled: true,
 						email_verified_at: new Date(),
 					};

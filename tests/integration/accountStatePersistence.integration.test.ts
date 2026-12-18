@@ -67,8 +67,8 @@ async function qualify(
 	}
 
 	await owner.run(async (database) => {
-		await revokeUserSessions(database, 1, { incrementAuthVersion: true });
-		await revokeUserSessions(database, 1, { incrementAuthVersion: true });
+		await revokeUserSessions(database, 1);
+		await revokeUserSessions(database, 1);
 	});
 	expect((await read()).map((row) => [row.id, Boolean(row.is_active), row.auth_version])).toEqual([
 		[1, false, 2],
@@ -84,7 +84,7 @@ async function qualify(
 		await owner.run((database) =>
 			database.transaction(async (child) => {
 				await child.execute({ text: 'UPDATE users SET is_active=TRUE WHERE id=1', params: [] });
-				await revokeUserSessions(child, 1, { incrementAuthVersion: true });
+				await revokeUserSessions(child, 1);
 				await child.execute({ text: 'INSERT INTO sessions (id,user_id) VALUES (2,1)', params: [] });
 				throw new Error('Expected duplicate primary key failure');
 			}),
@@ -101,15 +101,11 @@ async function qualify(
 	// A cookie-only installation has no API-token table. Missing optional storage
 	// must not silently abort the surrounding Postgres account transaction.
 	await db.unsafe('DROP TABLE api_tokens');
-	await owner.run((database) =>
-		database.transaction((child) => revokeUserSessions(child, 1, { incrementAuthVersion: true })),
-	);
+	await owner.run((database) => database.transaction((child) => revokeUserSessions(child, 1)));
 	expect((await read())[0]?.auth_version).toBe(3);
 	expect(await db.unsafe('SELECT user_id FROM sessions WHERE id=3')).toEqual([]);
 	await db.unsafe('DROP TABLE sessions');
-	await owner.run((database) =>
-		database.transaction((child) => revokeUserSessions(child, 1, { incrementAuthVersion: true })),
-	);
+	await owner.run((database) => database.transaction((child) => revokeUserSessions(child, 1)));
 	expect((await read())[0]?.auth_version).toBe(4);
 	await Schema.run(db, (schema) => {
 		schema.create('sessions', (table) => {

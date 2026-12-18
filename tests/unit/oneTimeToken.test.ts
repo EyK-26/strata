@@ -71,7 +71,7 @@ describe('oneTimeToken', () => {
 					now,
 				),
 			).toBe(7);
-			await revokeUserSessions(selected, 7, { incrementAuthVersion: true });
+			await revokeUserSessions(selected, 7);
 		});
 		const expected = now.toISOString();
 
@@ -152,7 +152,7 @@ describe('oneTimeToken', () => {
 		});
 	});
 
-	test('revokeUserSessions updates the watermark and deletes sessions and tokens', async () => {
+	test('revokeUserSessions advances the epoch, updates the watermark and deletes sessions and tokens', async () => {
 		const queries: string[] = [];
 
 		const lookup = relationLookup(['sessions', 'api_tokens']);
@@ -167,7 +167,8 @@ describe('oneTimeToken', () => {
 
 		await withSql(sql, (selected) => revokeUserSessions(selected, 3));
 		expect(queries[0]).toContain('session_valid_after');
-		expect(queries[0]).not.toContain('auth_version');
+		// Every revocation advances the epoch, which is what the readers compare.
+		expect(queries[0]).toContain('auth_version = auth_version + 1');
 		expect(queries.filter((query) => query.startsWith('DELETE'))).toEqual([
 			'DELETE FROM sessions WHERE user_id = $1',
 			'DELETE FROM api_tokens WHERE user_id = $1',

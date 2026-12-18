@@ -106,6 +106,34 @@ function bearer(token: string) {
 	return new Request('http://localhost/account', { headers: { authorization: `Bearer ${token}` } });
 }
 
+/** Records a custom directory may return at runtime despite the type: missing or mistyped state. */
+const MALFORMED_ACCOUNT_STATES: readonly Record<string, unknown>[] = [
+	{ is_active: undefined },
+	{ auth_version: undefined },
+	{ is_active: undefined, auth_version: undefined },
+	{ is_active: 'true' },
+	{ is_active: 1 },
+	{ is_active: null },
+	{ auth_version: '0' },
+	{ auth_version: null },
+	{ auth_version: -1 },
+	{ auth_version: 0.5 },
+	{ auth_version: Number.MAX_SAFE_INTEGER + 1 },
+];
+
+/** An active record at epoch 0 with one malformed state applied, as a custom directory returns it. */
+function malformedRecord(state: Record<string, unknown>, extra: Partial<AuthUserRecord> = {}) {
+	const record: AuthUserRecord = {
+		id: 1,
+		role: 'member',
+		is_active: true,
+		auth_version: 0,
+		...extra,
+	};
+
+	return Object.assign(record, state);
+}
+
 function directoryFor(record: AuthUserRecord): AuthUserDirectory {
 	return {
 		async findByIdOrThrow() {
@@ -152,15 +180,20 @@ test('JWT account status and version reject disabled and stale proofs even at an
 			expect(await guard.resolve(bearer(signJwt(malformed, { secret })))).toBeNull();
 		}
 
-		const legacy = new JwtGuard({ secret, directory: directoryFor({ id: 1, role: 'member' }) });
+		// A record without a valid status and epoch fails closed, whatever the token carries.
+		for (const state of MALFORMED_ACCOUNT_STATES) {
+			const unversioned = new JwtGuard({ secret, directory: directoryFor(malformedRecord(state)) });
 
-		expect(await legacy.resolve(bearer(signJwt({ sub: 1 }, { secret })))).toMatchObject({ id: 1 });
+			for (const claims of [{ sub: 1 }, { sub: 1, authVersion: 0 }]) {
+				expect(await unversioned.resolve(bearer(signJwt(claims, { secret })))).toBeNull();
+			}
+		}
 	} finally {
 		Date.now = now;
 	}
 });
 
-test('versioned signed sessions reject stale or missing versions while legacy sessions remain readable', async () => {
+test('versioned signed sessions reject stale or missing versions and records without account state', async () => {
 	process.env.SESSION_SECRET = secret;
 	const record = { id: 1, role: 'member', is_active: true, auth_version: 0 };
 
@@ -212,24 +245,19 @@ test('versioned signed sessions reject stale or missing versions while legacy se
 		).toThrow();
 	}
 
-	const legacy = sessionGuard(directoryFor({ id: 1, role: 'member' }));
+	for (const state of MALFORMED_ACCOUNT_STATES) {
+		const unversioned = sessionGuard(directoryFor(malformedRecord(state)));
 
-	expect(
-		await legacy.resolve(
-			cookieRequest(createSessionCookie(1, {}, sessionCookieOptionsFromEnvironment(process.env))),
-		),
-	).toMatchObject({ id: 1 });
-	expect(
-		await legacy.resolve(
-			cookieRequest(
-				createSessionCookie(
-					1,
-					{ remember: true },
-					sessionCookieOptionsFromEnvironment(process.env),
+		for (const options of [{}, { remember: true }, { authVersion: 0 }]) {
+			expect(
+				await unversioned.resolve(
+					cookieRequest(
+						createSessionCookie(1, options, sessionCookieOptionsFromEnvironment(process.env)),
+					),
 				),
-			),
-		),
-	).toMatchObject({ id: 1 });
+			).toBeNull();
+		}
+	}
 });
 
 test('disabled password and Basic paths deny before accepting MFA or consuming recovery', async () => {
@@ -238,6 +266,7 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 		role: 'member',
 		password: await hashPassword('Fixture!Password123'),
 		is_active: false,
+		auth_version: 0,
 		mfa_enabled: true,
 		mfa_secret: null,
 		mfa_recovery_codes: '[]',
@@ -273,7 +302,7 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 	expect(fallbackCalls).toBe(1);
 	expect(
 		completePasswordLogin(
-			{ is_active: false, mfa_enabled: false },
+			{ auth_version: 0, is_active: false, mfa_enabled: false },
 			{},
 			createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 		),
@@ -283,15 +312,45 @@ test('disabled password and Basic paths deny before accepting MFA or consuming r
 	});
 	expect(
 		completePasswordLogin(
-			{ mfa_enabled: false },
+			{ is_active: true, auth_version: 0, mfa_enabled: false },
 			{},
 			createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 		),
 	).toEqual({ ok: true });
 });
 
+test('password sign-in and Basic refuse a record without valid account state', async () => {
+	const password = await hashPassword('Fixture!Password123');
+
+	const request = new Request('http://localhost/account', {
+		headers: { authorization: `Basic ${btoa('fixture@example.test:Fixture!Password123')}` },
+	});
+
+	for (const state of MALFORMED_ACCOUNT_STATES) {
+		const record = malformedRecord(state, { password, mfa_enabled: false });
+
+		// The typed sign-in outcome, before any MFA check.
+		expect(
+			completePasswordLogin(
+				record,
+				{},
+				createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
+			),
+		).toEqual({ ok: false, error: 'account_inactive' });
+		// Basic through the email lookup and stored password.
+		expect(await basic(directoryFor(record)).resolve(request)).toBeNull();
+
+		// Basic through a credential verifier, with the account read back by id.
+		const verified = directoryFor({ ...record, password: null });
+
+		delete verified.findByEmail;
+		verified.verifyCredentials = async () => ({ id: 1, role: 'member' });
+		expect(await basic(verified).resolve(request)).toBeNull();
+	}
+});
+
 test('opaque and static guards reject explicitly inactive principals and AuthManager enforces custom guard results', async () => {
-	const record = { id: 1, role: 'member', is_active: false };
+	const record = { id: 1, role: 'member', is_active: false, auth_version: 0 };
 
 	const opaque = new DatabaseTokenGuard(directoryFor(record));
 
@@ -323,14 +382,18 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 	const sql = {
 		async unsafe<T>(query: string): Promise<T[]> {
 			if (query.includes('FROM sessions')) {
-				return [
-					{ user_id: 1, expires_at: new Date(Date.now() + 60000), session_created_at: new Date() },
-				] as T[];
+				return [{ user_id: 1, expires_at: new Date(Date.now() + 60000), auth_version: 0 }] as T[];
 			}
 
 			if (query.includes('FROM users')) {
 				return [
-					{ id: 1, name: 'Fixture', email: 'fixture@example.test', is_active: active },
+					{
+						id: 1,
+						name: 'Fixture',
+						email: 'fixture@example.test',
+						is_active: active,
+						auth_version: 0,
+					},
 				] as T[];
 			}
 
@@ -340,7 +403,13 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 		},
 	};
 
-	const user: SessionUser = { id: 1, name: 'Fixture', email: 'fixture@example.test' };
+	const user: SessionUser = {
+		is_active: true,
+		auth_version: 0,
+		id: 1,
+		name: 'Fixture',
+		email: 'fixture@example.test',
+	};
 
 	await withPolicyPersistence(sql, async ({ database, policy }) => {
 		const store = new CookieSessionStore(database, policy, secret, {
@@ -353,15 +422,14 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 
 		// PostgreSQL returns BOOLEAN columns as booleans; the numeric and string forms of
 		// removed drivers fail closed.
-		for (const disabled of [false, 0, '0', 1, '1', null, 'false']) {
+		// A missing status fails closed too.
+		for (const disabled of [false, 0, '0', 1, '1', null, 'false', undefined]) {
 			active = disabled;
 			expect(await guard.resolve(request)).toBeNull();
 		}
 
-		for (const enabled of [true, undefined]) {
-			active = enabled;
-			expect(await guard.resolve(request)).toMatchObject({ id: 1 });
-		}
+		active = true;
+		expect(await guard.resolve(request)).toMatchObject({ id: 1 });
 
 		const custom = new CookieSessionStore(
 			database,
@@ -379,6 +447,11 @@ test('database-cookie stores reject disabled default/custom loaders and refuse e
 		expect(await new CookieSessionGuard(custom, () => ({ id: 1 })).resolve(request)).toBeNull();
 		await expect(store.create({ ...user, is_active: false })).rejects.toThrow();
 		await expect(store.create({ ...user, auth_version: -1 })).rejects.toThrow();
+
+		for (const state of MALFORMED_ACCOUNT_STATES) {
+			await expect(store.create(Object.assign({ ...user }, state))).rejects.toThrow();
+		}
+
 		expect(writes).toBe(0);
 	});
 });
@@ -415,6 +488,7 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 					undefined,
 					undefined,
 					async () => ({
+						auth_version: record.auth_version,
 						id: 1,
 						name: record.name,
 						email: record.email,
@@ -426,7 +500,10 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 
 			const cookie =
 				store
-					.cookieHeader({ id: 1, name: record.name, email: record.email }, 'fixture-session')
+					.cookieHeader(
+						{ is_active: true, auth_version: 0, id: 1, name: record.name, email: record.email },
+						'fixture-session',
+					)
 					.split(';')[0] ?? '';
 
 			const headers: Record<string, string>[] = [
@@ -482,15 +559,18 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 	);
 });
 
-test('optional account state fails closed for malformed opt-in data and epochs', () => {
-	expect(isAccountActive({})).toBe(true);
-	expect(isAccountActive({ is_active: true })).toBe(true);
-	expect(isAccountActive({ is_active: false })).toBe(false);
+test('required account state fails closed for missing or malformed status and epochs', () => {
+	expect(isAccountActive({ is_active: true, auth_version: 0 })).toBe(true);
+	expect(isAccountActive({ is_active: false, auth_version: 0 })).toBe(false);
+	for (const state of MALFORMED_ACCOUNT_STATES) {
+		expect(isAccountActive(malformedRecord(state))).toBe(false);
+	}
+
 	expect(isAuthUserActive({ id: 1 })).toBe(true);
 	expect(isAuthUserActive({ id: 1, isActive: true })).toBe(true);
 	expect(isAuthUserActive({ id: 1, isActive: false })).toBe(false);
 	for (const state of [null, 0, 1, 'false', '']) {
-		const record: AuthUserRecord = { id: 1, role: 'member' };
+		const record: AuthUserRecord = { id: 1, role: 'member', is_active: true, auth_version: 0 };
 
 		Object.assign(record, { is_active: state });
 		expect(isAccountActive(record)).toBe(false);
@@ -660,7 +740,7 @@ test('database cookie epochs fence stale rows independently of transaction-start
 
 		const request = cookieRequest(
 			store.cookieHeader(
-				{ id: 1, name: 'Fixture', email: 'fixture@example.test' },
+				{ is_active: true, auth_version: 0, id: 1, name: 'Fixture', email: 'fixture@example.test' },
 				'fixture-session',
 			),
 		);

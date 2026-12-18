@@ -12,7 +12,9 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 
-const accounts = { findByIdOrThrow: async (id: number) => ({ id, role: 'member' }) };
+const accounts = {
+	findByIdOrThrow: async (id: number) => ({ id, role: 'member', is_active: true, auth_version: 0 }),
+};
 
 const email = { findByEmail: async () => null };
 
@@ -189,7 +191,7 @@ describe('selected authentication capabilities', () => {
 	test('Basic checks MFA only for the exact account authenticated by the verifier', async () => {
 		let consumed = 0;
 
-		const record = { id: 2, role: 'admin', mfa_enabled: false };
+		const record = { id: 2, role: 'admin', is_active: true, auth_version: 0, mfa_enabled: false };
 
 		const accounts = { findByIdOrThrow: async () => record };
 

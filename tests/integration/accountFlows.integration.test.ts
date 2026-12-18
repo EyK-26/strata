@@ -1343,3 +1343,168 @@ test('proofs written by the previous generated account module still complete', a
 		(await run((ports) => flows.completeMfaChallenge(ports, challenge, generateTotp(mfa)))).status,
 	).toBe('signed-in');
 });
+
+test('every account path refuses a stored account whose state is missing or of another type', async () => {
+	// Each schema change breaks one column for the accounts made under it; the last statement
+	// restores the schema the other tests use.
+	const states = [
+		{
+			name: 'missing status',
+			breakSchema: ['ALTER TABLE users ALTER COLUMN is_active DROP NOT NULL'],
+			value: 'UPDATE users SET is_active = NULL WHERE id = $1',
+			restore: [
+				'UPDATE users SET is_active = TRUE WHERE is_active IS NULL',
+				'ALTER TABLE users ALTER COLUMN is_active SET NOT NULL',
+			],
+		},
+		{
+			name: 'missing epoch',
+			breakSchema: ['ALTER TABLE users ALTER COLUMN auth_version DROP NOT NULL'],
+			value: 'UPDATE users SET auth_version = NULL WHERE id = $1',
+			restore: [
+				'UPDATE users SET auth_version = 0 WHERE auth_version IS NULL',
+				'ALTER TABLE users ALTER COLUMN auth_version SET NOT NULL',
+			],
+		},
+		{
+			// The driver returns smallint as a number: a status of another type.
+			name: 'numeric status',
+			breakSchema: [
+				'ALTER TABLE users ALTER COLUMN is_active DROP DEFAULT',
+				'ALTER TABLE users ALTER COLUMN is_active TYPE smallint USING is_active::int',
+			],
+			value: 'UPDATE users SET is_active = 1 WHERE id = $1',
+			restore: [
+				'ALTER TABLE users ALTER COLUMN is_active TYPE boolean USING is_active <> 0',
+				'ALTER TABLE users ALTER COLUMN is_active SET DEFAULT TRUE',
+			],
+		},
+		{
+			// The driver returns numeric as a string: an epoch of another type.
+			name: 'string epoch',
+			breakSchema: ['ALTER TABLE users ALTER COLUMN auth_version TYPE numeric'],
+			value: 'UPDATE users SET auth_version = 0 WHERE id = $1',
+			restore: ['ALTER TABLE users ALTER COLUMN auth_version TYPE integer'],
+		},
+	];
+
+	const refusal = 'Account state missing or invalid';
+
+	for (const state of states) {
+		const account = await createUser();
+
+		// Credentials issued while the account was valid: a bearer token and a browser session.
+		const issued = await run((ports) =>
+			flows.issueToken(ports, request(), {
+				email: account.email,
+				password,
+				tokenName: 'state',
+				abilities: [],
+			}),
+		);
+
+		const signed = await run((ports) =>
+			flows.signInBrowser(ports, request(), { email: account.email, password }),
+		);
+
+		if (issued.status !== 'issued' || signed.status !== 'signed-in') {
+			throw new Error(`Expected credentials before breaking ${state.name}`);
+		}
+
+		const session = signed.response.headers
+			.getSetCookie()
+			.map(cookieOf)
+			.find((cookie) => !cookie.endsWith('='));
+
+		const authenticate = (headers: Record<string, string>, invoker = invoke) =>
+			invoker(
+				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
+				async (ports: ExecutionPersistence) =>
+					(await services.metadata(ports).authenticate(request('/', { headers }))).status,
+			);
+
+		expect(await authenticate({ authorization: `Bearer ${issued.token}` })).toBe('authenticated');
+		expect(await authenticate({ cookie: session ?? '' })).toBe('authenticated');
+
+		let fresh: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
+
+		try {
+			for (const statement of state.breakSchema) {
+				await admin.unsafe(statement);
+			}
+
+			// A changed column type invalidates the statements the running pool prepared, so the
+			// paths run on a fresh pool, closed before the schema is restored.
+			fresh = await createNativePersistenceApplication({
+				default: 'maintenance',
+				connections: { maintenance: { driver: 'pgsql', url: operations.url } },
+				models: [User, ApiToken, AuthOneTimeToken],
+			});
+			const current = createPersistenceInvocation(fresh.application, 'maintenance');
+
+			const within = <T>(work: (ports: AccountRequestPorts) => Promise<T>) =>
+				current(
+					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
+					(ports: ExecutionPersistence) => work({ ...ports, established: established() }),
+				);
+
+			// Without triggers: a trigger function cached under the original column types would
+			// refuse the changed row before any account path could read it.
+			await admin.begin(async (transaction) => {
+				await transaction.unsafe('SET LOCAL session_replication_role = replica');
+				await transaction.unsafe(state.value, [account.id]);
+			});
+
+			// Token auth and session refresh.
+			expect(await authenticate({ authorization: `Bearer ${issued.token}` }, current)).not.toBe(
+				'authenticated',
+			);
+			expect(await authenticate({ cookie: session ?? '' }, current)).not.toBe('authenticated');
+			// Password sign-in, JSON and browser.
+			await expect(
+				within((ports) => flows.signIn(ports, request(), { email: account.email, password })),
+			).rejects.toThrow(refusal);
+			await expect(
+				within((ports) =>
+					flows.signInBrowser(ports, request(), { email: account.email, password }),
+				),
+			).rejects.toThrow(refusal);
+			// SSO.
+			await expect(
+				within((ports) =>
+					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'oidc'),
+				),
+			).rejects.toThrow(refusal);
+			// Password reset: the request stays neutral and no link is sent.
+			mails.length = 0;
+			dispatched.length = 0;
+			expect(
+				(
+					await within((ports) =>
+						flows.requestPasswordReset(ports, request(), account.email, { link: '/r' }),
+					)
+				).status,
+			).not.toBe('refused');
+			// The fixture dispatches on the original pool, where a changed column type fails as a
+			// database error; either way the reset fails before any link is written.
+			await expect(Promise.all(dispatched)).rejects.toThrow();
+			expect(mails).toHaveLength(0);
+			// Passkeys and other credential flows read the account through withAccount.
+			let reached = false;
+
+			await expect(
+				within((ports) =>
+					flows.withAccount(ports, account.id, async () => {
+						reached = true;
+					}),
+				),
+			).rejects.toThrow(refusal);
+			expect(reached).toBe(false);
+		} finally {
+			await fresh?.close();
+			for (const statement of state.restore) {
+				await admin.unsafe(statement);
+			}
+		}
+	}
+});

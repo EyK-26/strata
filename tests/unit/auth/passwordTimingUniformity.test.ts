@@ -89,6 +89,7 @@ describe('password checks do equal work whether or not an account exists', () =>
 		expect(verify).toHaveBeenCalledTimes(1);
 
 		const inactive: AuthUserRecord = {
+			auth_version: 0,
 			id: 2,
 			role: 'member',
 			is_active: false,

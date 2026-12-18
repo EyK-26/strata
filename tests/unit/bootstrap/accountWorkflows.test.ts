@@ -320,6 +320,7 @@ test('password account checks deny bad credentials and inactive accounts before 
 	const user = {
 		password,
 		is_active: true,
+		auth_version: 0,
 		mfa_enabled: false,
 		mfa_secret: null,
 		mfa_recovery_codes: null,
@@ -546,6 +547,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 		email: 'member@example.com',
 		password,
 		is_active: true,
+		auth_version: 0,
 		mfa_enabled: false,
 		mfa_secret: null,
 		mfa_recovery_codes: null,
@@ -594,7 +596,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 	const missing = await withLoginAccount(
 		{},
 		user.email,
-		() => ({ findByEmail: async () => null }),
+		() => ({ findByEmail: async (): Promise<typeof user | null> => null }),
 		// A decoy row under the missing-account lock id still yields invalid credentials.
 		async (_ports, id, work) => work({ ...user, id }, {}),
 		(record, _ports, verification) =>
