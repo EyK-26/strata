@@ -55,34 +55,79 @@ function parseDottedIpv4(hostname: string): Ipv4Octets | null {
 	return parseCanonicalDottedDecimal(hostname);
 }
 
+/**
+ * IPv4 ranges from the IANA IPv4 Special-Purpose Address Registry that are not globally reachable,
+ * plus multicast and the reserved class E block (which includes limited broadcast). Each entry is a
+ * network address and a prefix length.
+ */
+const BLOCKED_IPV4_RANGES: readonly (readonly [Ipv4Octets, number])[] = [
+	[[0, 0, 0, 0], 8], // "this network" (RFC 791)
+	[[10, 0, 0, 0], 8], // private-use (RFC 1918)
+	[[100, 64, 0, 0], 10], // shared address space (RFC 6598)
+	[[127, 0, 0, 0], 8], // loopback (RFC 1122)
+	[[169, 254, 0, 0], 16], // link-local, including cloud metadata (RFC 3927)
+	[[172, 16, 0, 0], 12], // private-use (RFC 1918)
+	[[192, 0, 0, 0], 24], // IETF protocol assignments (RFC 6890)
+	[[192, 0, 2, 0], 24], // documentation TEST-NET-1 (RFC 5737)
+	[[192, 88, 99, 0], 24], // deprecated 6to4 relay anycast (RFC 7526)
+	[[192, 168, 0, 0], 16], // private-use (RFC 1918)
+	[[198, 18, 0, 0], 15], // benchmarking (RFC 2544)
+	[[198, 51, 100, 0], 24], // documentation TEST-NET-2 (RFC 5737)
+	[[203, 0, 113, 0], 24], // documentation TEST-NET-3 (RFC 5737)
+	[[224, 0, 0, 0], 4], // multicast (RFC 5771)
+	[[240, 0, 0, 0], 4], // reserved, including limited broadcast 255.255.255.255 (RFC 1112, RFC 919)
+];
+
+function ipv4ToNumber(octets: readonly number[]): number {
+	const [a = 0, b = 0, c = 0, d = 0] = octets;
+
+	return ((a << 24) >>> 0) + (b << 16) + (c << 8) + d;
+}
+
 function isBlockedIpv4Octets(octets: readonly number[]): boolean {
-	const [a = 0, b = 0] = octets;
+	const value = ipv4ToNumber(octets);
 
-	if (a === 10 || a === 127 || a === 0) {
-		return true;
+	return BLOCKED_IPV4_RANGES.some(([network, prefix]) => {
+		const shift = 32 - prefix;
+
+		return value >>> shift === ipv4ToNumber(network) >>> shift;
+	});
+}
+
+function parseIpv6Group(part: string): number | null {
+	if (!/^[0-9a-f]{1,4}$/u.test(part)) {
+		return null;
 	}
 
-	if (a === 169 && b === 254) {
-		return true;
+	return Number.parseInt(part, 16);
+}
+
+function parseIpv6Groups(parts: readonly string[], allowIpv4Tail: boolean): number[] | null {
+	const values: number[] = [];
+
+	for (const [index, part] of parts.entries()) {
+		if (allowIpv4Tail && index === parts.length - 1 && part.includes('.')) {
+			// RFC 4291 2.2: the last 32 bits may be written as a dotted-decimal IPv4 address.
+			const octets = parseDottedIpv4(part);
+
+			if (!octets) {
+				return null;
+			}
+
+			values.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+			continue;
+		}
+
+		const value = parseIpv6Group(part);
+
+		if (value === null) {
+			return null;
+		}
+
+		values.push(value);
 	}
 
-	if (a === 172 && b >= 16 && b <= 31) {
-		return true;
-	}
-
-	if (a === 192 && b === 168) {
-		return true;
-	}
-
-	if (a === 100 && b >= 64 && b <= 127) {
-		return true;
-	}
-
-	if (a === 198 && (b === 18 || b === 19)) {
-		return true;
-	}
-
-	return false;
+	return values;
 }
 
 function expandIpv6(hostname: string): number[] | null {
@@ -95,136 +140,101 @@ function expandIpv6(hostname: string): number[] | null {
 		return null;
 	}
 
-	const mapped = unbracketed.match(/^::ffff:([0-9a-fx.]+)$/iu);
-
-	if (mapped?.[1]) {
-		const octets = parseDottedIpv4(mapped[1]);
-
-		if (!octets) {
-			return null;
-		}
-
-		return [0, 0, 0, 0, 0, 0xffff, (octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
-	}
-
 	const halves = unbracketed.split('::');
 
 	if (halves.length > 2) {
 		return null;
 	}
 
-	const parseGroup = (part: string): number | null => {
-		if (!/^[0-9a-f]{1,4}$/u.test(part)) {
-			return null;
-		}
-
-		return Number.parseInt(part, 16);
-	};
-
 	if (halves.length === 1) {
-		const groups = unbracketed.split(':');
+		const values = parseIpv6Groups(unbracketed.split(':'), true);
 
-		if (groups.length !== 8) {
-			return null;
-		}
-
-		const values = groups.map(parseGroup);
-
-		return values.every((value): value is number => value !== null) ? values : null;
+		return values?.length === 8 ? values : null;
 	}
 
-	const head = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+	const head = parseIpv6Groups(halves[0] ? halves[0].split(':') : [], false);
 
-	const tail = halves[1] ? halves[1].split(':').filter(Boolean) : [];
+	const tail = parseIpv6Groups(halves[1] ? halves[1].split(':') : [], true);
 
-	if (head.length + tail.length > 8) {
+	// "::" stands for at least one zero group.
+	if (!head || !tail || head.length + tail.length > 7) {
 		return null;
 	}
 
-	const values: number[] = [];
+	return [...head, ...Array<number>(8 - head.length - tail.length).fill(0), ...tail];
+}
 
-	for (const part of head) {
-		const value = parseGroup(part);
+function embeddedIpv4(high: number, low: number): Ipv4Octets {
+	return [high >> 8, high & 0xff, low >> 8, low & 0xff];
+}
 
-		if (value === null) {
-			return null;
-		}
+function groupsStartWith(groups: readonly number[], prefix: readonly number[]): boolean {
+	return prefix.every((value, index) => groups[index] === value);
+}
 
-		values.push(value);
+/**
+ * IPv6 policy, from the IANA IPv6 Special-Purpose Address Registry. Only the global unicast block
+ * 2000::/3 is reachable, minus its special-purpose ranges. Transition formats that carry an IPv4
+ * address (IPv4-mapped, IPv4-compatible, SIIT-translated, the NAT64 well-known prefix and 6to4) are
+ * judged by the IPv4 address they embed, because the network delivers them to that address.
+ */
+function isBlockedIpv6Groups(groups: readonly number[]): boolean {
+	const [first = 0, second = 0, third = 0] = groups;
+
+	const embedded = embeddedIpv4(groups[6] ?? 0, groups[7] ?? 0);
+
+	if (
+		groupsStartWith(groups, [0, 0, 0, 0, 0]) &&
+		(groups[5] === 0 || groups[5] === 0xffff) // ::/96 compatible, ::ffff:0:0/96 mapped
+	) {
+		return isBlockedIpv4Octets(embedded);
 	}
 
-	while (values.length < 8 - tail.length) {
-		values.push(0);
+	if (groupsStartWith(groups, [0, 0, 0, 0, 0xffff, 0])) {
+		// ::ffff:0:0:0/96 IPv4-translated (RFC 2765)
+		return isBlockedIpv4Octets(embedded);
 	}
 
-	for (const part of tail) {
-		const value = parseGroup(part);
-
-		if (value === null) {
-			return null;
-		}
-
-		values.push(value);
+	if (groupsStartWith(groups, [0x64, 0xff9b, 0, 0, 0, 0])) {
+		// 64:ff9b::/96 NAT64 well-known prefix (RFC 6052)
+		return isBlockedIpv4Octets(embedded);
 	}
 
-	return values.length === 8 ? values : null;
+	if (first === 0x2002) {
+		// 2002::/16 6to4 (RFC 3056): the IPv4 address follows the prefix.
+		return isBlockedIpv4Octets(embeddedIpv4(second, third));
+	}
+
+	if ((first & 0xe000) !== 0x2000) {
+		// Outside 2000::/3: unspecified, loopback, 64:ff9b:1::/48 local-use NAT64, discard-only
+		// 100::/64, SRv6 5f00::/16, ULA fc00::/7, site-local fec0::/10, link-local fe80::/10,
+		// multicast ff00::/8 and unassigned space.
+		return true;
+	}
+
+	if (first === 0x2001 && second < 0x0200) {
+		// 2001::/23 IETF protocol assignments, including Teredo 2001::/32 and benchmarking.
+		return true;
+	}
+
+	if (first === 0x2001 && second === 0x0db8) {
+		// 2001:db8::/32 documentation (RFC 3849)
+		return true;
+	}
+
+	// 3fff::/20 documentation (RFC 9637)
+	return first === 0x3fff && (second & 0xf000) === 0;
 }
 
 function isBlockedIpv6(hostname: string): boolean {
 	const groups = expandIpv6(hostname);
 
-	if (!groups) {
-		return hostname.includes(':');
-	}
-
-	const first = groups[0] ?? 0;
-
-	const second = groups[1] ?? 0;
-
-	if (groups.every((group) => group === 0)) {
-		return true;
-	}
-
-	if (groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1) {
-		return true;
-	}
-
-	if ((first & 0xffc0) === 0xfe80) {
-		return true;
-	}
-
-	if ((first & 0xfe00) === 0xfc00) {
-		return true;
-	}
-
-	if ((first & 0xff00) === 0xff00) {
-		return true;
-	}
-
-	if (
-		first === 0 &&
-		second === 0 &&
-		groups[2] === 0 &&
-		groups[3] === 0 &&
-		groups[4] === 0 &&
-		groups[5] === 0xffff
-	) {
-		const a = (groups[6] ?? 0) >> 8;
-
-		const b = (groups[6] ?? 0) & 0xff;
-
-		const c = (groups[7] ?? 0) >> 8;
-
-		const d = (groups[7] ?? 0) & 0xff;
-
-		return isBlockedIpv4Octets([a, b, c, d]);
-	}
-
-	return false;
+	return groups ? isBlockedIpv6Groups(groups) : true;
 }
 
 function isBlockedHostname(hostname: string): boolean {
-	const normalized = hostname.trim().toLowerCase();
+	// A fully qualified name may end in the root label's dot ("localhost."); judge it without it.
+	const normalized = hostname.trim().toLowerCase().replace(/\.$/u, '');
 
 	if (normalized.length === 0) {
 		return true;

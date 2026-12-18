@@ -280,6 +280,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	queueServices: QueueServices;
 	events: import('@getstrata/core/events').EventBus;
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
+	webhooks: Readonly<{ allowPrivate: boolean; signatureHeader: string }>;
 	storage: StorageManager;
 	registry: JobRegistry;
 	appConfig?: ReturnType<typeof loadApplicationConfig>;
@@ -297,6 +298,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 	queueServices,
 	events,
 	billing,
+	webhooks,
 	storage,
 	registry,
 	appConfig = loadApplicationConfig(env),
@@ -318,6 +320,12 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 			name: 'starter.billing-config',
 			register({ container }) {
 				container.set(APPLICATION_BILLING, billing);
+			},
+		},
+		{
+			name: 'starter.webhook-config',
+			register({ container }) {
+				container.set(APPLICATION_WEBHOOKS, webhooks);
 			},
 		},
 		createTracingProvider({ env }),

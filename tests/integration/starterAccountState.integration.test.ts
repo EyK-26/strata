@@ -1071,6 +1071,64 @@ for (const tenancy of ['rls'] as const) {
 					await admin.unsafe('UPDATE users SET password=$1 WHERE id=$2', [hash, id]);
 					expect(await login()).toMatchObject({ ok: true });
 
+					// Timing parity: a missing email performs the same scoped transactions and reads as a
+					// wrong password for a registered one. Trace each policy scope and its model reads.
+					const traceLogin = async (address: string) => {
+						const trace: string[] = [];
+
+						const result = await invoke((ports) => {
+							const policy: ScopedPolicy = {
+								run: (selected, scope, work) =>
+									ports.policy.run(selected, scope, (child) => {
+										const index =
+											trace.push(
+												`${scope.kind}:${typeof (scope.kind === 'identifier' ? scope.identifier : scope.tenantId)}`,
+											) - 1;
+
+										const counted = new Proxy(child, {
+											get(target, property) {
+												const value: unknown = Reflect.get(target, property, target);
+
+												if (property === 'model') {
+													trace[index] += ':model';
+												}
+
+												return typeof value === 'function' ? value.bind(target) : value;
+											},
+										});
+
+										return work(counted);
+									}),
+							};
+
+							return workflows.runWithLoginUser(
+								{ ...ports, policy },
+								address,
+								'Wrong!Password123',
+								(record: unknown, child: unknown, verification: unknown) =>
+									workflows.authenticatePasswordUser(
+										child,
+										services,
+										record,
+										'Wrong!Password123',
+										undefined,
+										verification,
+									),
+							);
+						});
+
+						return { trace, result };
+					};
+
+					const registered = await traceLogin(email);
+
+					const unknown = await traceLogin('nobody-registered@example.test');
+
+					expect(registered.result).toMatchObject({ ok: false, error: 'invalid_credentials' });
+					expect(unknown.result).toMatchObject({ ok: false, error: 'invalid_credentials' });
+					expect(registered.trace).toEqual(['identifier:string:model', 'identifier:number:model']);
+					expect(unknown.trace).toEqual(registered.trace);
+
 					const issue = async (userId: number) => {
 						let delivery: Promise<void> | undefined;
 

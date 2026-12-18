@@ -742,11 +742,14 @@ ${
 
             const redirectUri = authServices.config.github.redirectUri;
 
-            const issued = createOAuthStateCookie(authServices.config.oauth);
+            const issued = createOAuthState(authServices.config.oauth);
 
-            const url = new GitHubOAuthProvider({ clientId, clientSecret, redirectUri, production: authServices.config.github.production, userAgent: authServices.config.github.userAgent }).getAuthorizationUrl(issued.state);
+            const { url, codeVerifier } = new GitHubOAuthProvider({ clientId, clientSecret, redirectUri, production: authServices.config.github.production, userAgent: authServices.config.github.userAgent }).createAuthorization(issued.state);
 
-            return new Response(null, { status: 302, headers: { location: url, "set-cookie": issued.cookie } });
+            return new Response(null, {
+              status: 302,
+              headers: { location: url, "set-cookie": sealOAuthPkceCookie({ state: issued.state, codeVerifier }, authServices.config.oauth) },
+            });
           }`,
 					)}),
         },
@@ -773,10 +776,12 @@ ${
 
             const state = url.searchParams.get("state");
 
-            if (!code || !verifyOAuthState(request, state, authServices.config.oauth)) {
+            const pkce = readOAuthPkceCookie(request, state, authServices.config.oauth);
+
+            if (!code || !verifySignedOAuthStateValue(state ?? "", authServices.config.oauth) || !pkce) {
               const denied = privateJsonResponse({ error: "Invalid GitHub OAuth state." }, { status: 403 });
 
-              denied.headers.append("set-cookie", clearOAuthStateCookie(authServices.config.oauth));
+              denied.headers.append("set-cookie", clearOAuthPkceCookie(authServices.config.oauth));
 
               return denied;
             }
@@ -784,20 +789,20 @@ ${
             const redirectUri = authServices.config.github.redirectUri;
 
             const profile = await new GitHubOAuthProvider({ clientId, clientSecret, redirectUri, production: authServices.config.github.production, userAgent: authServices.config.github.userAgent })
-              .exchangeCode(code)
+              .exchangeCode(code, redirectUri, pkce)
               .catch(() => null);
 
             if (!profile) {
               const failed = privateJsonResponse({ error: "Invalid GitHub OAuth response." }, { status: 400 });
 
-              failed.headers.append("set-cookie", clearOAuthStateCookie(authServices.config.oauth));
+              failed.headers.append("set-cookie", clearOAuthPkceCookie(authServices.config.oauth));
 
               return failed;
             }
 
             const login = await completeBrowserSsoLogin(_ports, authServices, profile, "GitHub", request);
 
-            login.headers.append("set-cookie", clearOAuthStateCookie(authServices.config.oauth));
+            login.headers.append("set-cookie", clearOAuthPkceCookie(authServices.config.oauth));
 
             return login;
           }`,
@@ -817,21 +822,14 @@ ${
               return new Response("Not found", { status: 404 });
             }
 
-            const issuer = authServices.config.oidc.issuer;
+            // Built once per application: it keeps the IdP's discovery and JWKS cached.
+            const provider = authServices.oidc;
 
-            const clientId = authServices.config.oidc.clientId;
-
-            const clientSecret = authServices.config.oidc.clientSecret;
-
-            if (!issuer || !clientId || !clientSecret) {
+            if (!provider) {
               return new Response("Not found", { status: 404 });
             }
 
-            const redirectUri = authServices.config.oidc.redirectUri;
-
             const issued = createOAuthState(authServices.config.oauth);
-
-            const provider = new OidcProvider({ name: "oidc", issuer, clientId, clientSecret, redirectUri, networkPolicy: authServices.config.oidc.networkPolicy });
 
             const { url, handshake } = await provider.createAuthorization(issued.state);
 
@@ -855,13 +853,9 @@ ${
               return new Response("Not found", { status: 404 });
             }
 
-            const issuer = authServices.config.oidc.issuer;
+            const provider = authServices.oidc;
 
-            const clientId = authServices.config.oidc.clientId;
-
-            const clientSecret = authServices.config.oidc.clientSecret;
-
-            if (!issuer || !clientId || !clientSecret) {
+            if (!provider) {
               return new Response("Not found", { status: 404 });
             }
 
@@ -883,7 +877,7 @@ ${
 
             const redirectUri = authServices.config.oidc.redirectUri;
 
-            const profile = await new OidcProvider({ name: "oidc", issuer, clientId, clientSecret, redirectUri, networkPolicy: authServices.config.oidc.networkPolicy })
+            const profile = await provider
               .exchangeCode(code, redirectUri, pkce)
               .catch(() => null);
 

@@ -35,9 +35,17 @@ const server = createWebServer<{ userId: number }>({
 });
 ```
 
-`handle(request, server)` receives the actual Bun server. With a WebSocket handler configured, `undefined` preserves Bun's successful-upgrade contract; return `null` for the framework HTML 404. Existing one-argument handlers remain compatible. WebSocket upgrades belong in the fallback `handle`; application native route maps retain their existing Response/HTML-404 contract. Native `error` uses Bun's error-handler contract. Experimental controls inherited from Bun's types are not independently qualified by Strata.
+`handle(request, server)` receives the actual Bun server. With a WebSocket handler configured, `undefined` preserves Bun's successful-upgrade contract; return `null` for the framework 404. Existing one-argument handlers remain compatible. WebSocket upgrades belong in the fallback `handle`; application native route maps keep their Response/404 contract. Native `error` uses Bun's error-handler contract. Experimental controls inherited from Bun's types are not independently qualified by Strata.
 
 `onRequest` now covers native registered routes as well as fallback/asset requests, with socket metadata already installed and route templates available for native dispatch. Explicit OPTIONS and synthesized CORS preflights also run the hook once. Bun transport rejection before dispatch cannot execute this hook. This corrects the previous native-route omission; audit existing hooks for unintended duplicated business work. A hook is not a substitute for authentication, tenant resolution or CORS policy.
+
+## Route methods
+
+A route value is a method map (`{ GET, POST, ... }`), a bare handler, a static `Response` or a native Bun file, directory or HTML bundle. A bare handler serves `GET` and `HEAD` only. `OPTIONS` goes to CORS and every other method, including `TRACE` and extension methods such as `PROPFIND`, gets `405` with an `Allow` header, as on a method map. Declare a method map to accept writes. A bare handler on a wildcard path (`/prefix/*`) is a fallback, such as a catch-all 404, and answers every method. A bare handler owns its path: it cannot be merged with a method map for the same path. Route inventories and OpenAPI list a bare handler as `GET` and `HEAD`.
+
+## Unknown paths
+
+The framework 404, for a path no route serves or a handler that returns `null`, is JSON (`{"error":"Not Found"}`, `Cache-Control: no-store`) in an API-only application (`FRONTEND_MODE=api`), whatever the client accepts. With views enabled it is JSON for a request that prefers JSON (an `/api/` path, or `Accept: application/json` without `text/html`) and the HTML error page otherwise.
 
 ## Request identifiers and handler responses
 

@@ -130,7 +130,10 @@ for (const surface of ['server fallback', 'web routes'] as const) {
 
 			if (routes) {
 				expect(Object.is(getRouteInventory(routes), inventory)).toBe(true);
-				expect(inventory).toEqual([{ method: '*', path: '/assets/*', middleware: [] }]);
+				expect(inventory).toEqual([
+					{ method: 'GET', path: '/assets/*', middleware: [] },
+					{ method: 'HEAD', path: '/assets/*', middleware: [] },
+				]);
 			}
 		} finally {
 			await server.stop(true);

@@ -213,7 +213,13 @@ describe('create-strata integration extras', () => {
 		const hook = await readFile(join(app, 'src/billing/applyStripeWebhook.ts'), 'utf8');
 
 		expect(hook).toContain('async function applyStripeWebhook');
+		expect(hook).toContain('function isStripeWebhookEvent(value: unknown)');
 		expect(hook).not.toContain('tenant.plan');
+		expect(billing).toContain(
+			'INSERT INTO stripe_webhook_event (id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1 AS recorded',
+		);
+		expect(billing).toContain('await applyStripeWebhook(event, { ...ports, database });');
+		expect(billing).toContain('{ error: "Invalid Stripe event." }, { status: 400 }');
 		const migration = await readFile(join(app, 'src/db/migrations/0002_billing_schema.ts'), 'utf8');
 
 		expect(migration).toContain('stripe_webhook_event');
@@ -239,13 +245,13 @@ describe('create-strata integration extras', () => {
 		const job = await readFile(join(app, 'src/jobs/dispatchOutboundWebhookJob.ts'), 'utf8');
 
 		expect(job).toContain('static override readonly jobName = "webhook.dispatch"');
-		expect(job).toContain('signWebhookBody');
-		expect(job).toContain('const allowPrivate = payload.allowPrivate === true');
-		expect(job).toContain('allowHttp: allowPrivate');
-		expect(job).toContain('payload.allowPrivate === true');
+		expect(job).toContain('webhookSignatureHeaderValue({');
+		expect(job).toContain('allowPrivate: allowPrivate === true');
+		expect(job).toContain('allowHttp: payload.allowPrivate');
 		expect(job).toContain('VALUES ($1, $2, $3, $4, $5, $6)');
 		expect(job).toContain('payload.event');
-		expect(job).toContain('await context.database.execute({');
+		expect(job).toContain('SELECT url, secret, active FROM webhooks WHERE id = $1');
+		expect(job).toContain('context?.withTenantDatabase');
 		expect(job).toContain('Webhook delivery requires an owned queue invocation.');
 		expect(job).not.toContain('runWithMigrationBypass(');
 		expect(job).not.toContain('"notes.created"');
@@ -253,8 +259,13 @@ describe('create-strata integration extras', () => {
 		const dispatcher = await readFile(join(app, 'src/webhooks/dispatchWebhook.ts'), 'utf8');
 
 		expect(dispatcher).toContain('dispatchWebhook');
-		expect(dispatcher).toContain('event');
-		expect(dispatcher).toContain('data');
+		expect(dispatcher).toContain('export function webhookDispatchPorts(');
+		expect(dispatcher).toContain('deliveryId: crypto.randomUUID()');
+		expect(dispatcher).toContain('SELECT id, active, events FROM webhooks');
+		// The queued payload names the subscription; URL and secret stay in the database.
+		expect(dispatcher).not.toContain('hook.secret');
+		expect(dispatcher).not.toContain('hook.url');
+		expect(dispatcher).not.toMatch(/SELECT [^"]*\b(url|secret)\b/);
 		expect(dispatcher).not.toContain('Note');
 		expect(existsSync(join(app, 'src/db/migrations/0002_webhooks_schema.ts'))).toBe(true);
 		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');

@@ -60,25 +60,55 @@ test('login rechecks the account email after locking and passes the locked scope
 	expect(result).toBe('denied');
 });
 
-test('missing login account preserves scope without taking a lock', async () => {
-	const ports = { tenant: 9 };
+test('a missing login account takes the same lookup and locked read as an existing one', async () => {
+	const trace = async (found: { id: number; email: string } | null) => {
+		const calls: string[] = [];
 
-	const result = await withLoginAccount(
-		ports,
-		'missing@example.com',
-		() => ({ findByEmail: async () => null }),
-		async () => {
-			throw new Error('unexpected lock');
-		},
-		async (account, scoped) => {
-			expect(account).toBeNull();
-			expect(scoped).toBe(ports);
+		const ports = { tenant: 9 };
 
-			return false;
-		},
-	);
+		const child = { ...ports };
 
-	expect(result).toBe(false);
+		const result = await withLoginAccount(
+			ports,
+			'member@example.com',
+			(supplied) => {
+				expect(supplied).toBe(ports);
+
+				return {
+					findByEmail: async () => {
+						calls.push('lookup');
+
+						return found;
+					},
+				};
+			},
+			async (supplied, id, work) => {
+				expect(supplied).toBe(ports);
+				calls.push('lock');
+				expect(id).toBe(found?.id ?? 2_147_483_647);
+
+				// Even a row that happens to hold the decoy id never reaches the operation.
+				return work({ id, email: 'member@example.com' }, child);
+			},
+			async (account, scoped) => {
+				calls.push('operation');
+				expect(scoped).toBe(child);
+
+				return account;
+			},
+		);
+
+		return { calls, result };
+	};
+
+	const existing = await trace({ id: 4, email: 'member@example.com' });
+
+	const missing = await trace(null);
+
+	expect(existing.result).toEqual({ id: 4, email: 'member@example.com' });
+	expect(missing.result).toBeNull();
+	expect(missing.calls).toEqual(['lookup', 'lock', 'operation']);
+	expect(missing.calls).toEqual(existing.calls);
 });
 
 test('credential parsing normalizes email and enforces registration password policy', () => {
@@ -512,9 +542,8 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 		{},
 		user.email,
 		() => ({ findByEmail: async () => null }),
-		async () => {
-			throw new Error('Missing accounts do not acquire a lock');
-		},
+		// A decoy row under the missing-account lock id still yields invalid credentials.
+		async (_ports, id, work) => work({ ...user, id }, {}),
 		(record, _ports, verification) =>
 			authenticatePasswordAccount(record, 'prepared-password', undefined, secrets, async () => {}, {
 				verification,

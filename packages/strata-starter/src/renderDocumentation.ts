@@ -121,14 +121,14 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (layers.extras.billing) {
 		rows.push(
-			"| `POST` | `/billing/webhooks/stripe` | The route declares `csrf: 'exempt'` and verifies the Stripe signature. Plan sync is yours. |",
+			"| `POST` | `/billing/webhooks/stripe` | The route declares `csrf: 'exempt'`, verifies the Stripe signature, rejects bodies that are not event objects (400) and applies each event id once (`stripe_webhook_event`). Plan sync is yours. |",
 			'| `GET` | `/api/v1/billing/subscription` | Current tenant (or first) subscription row. |',
 		);
 	}
 
 	if (layers.extras.webhooks) {
 		rows.push(
-			'| (job) | `webhook.dispatch` | Discovered from `src/jobs/dispatchOutboundWebhookJob.ts`. No HTTP route. |',
+			'| (job) | `webhook.dispatch` | Discovered from `src/jobs/dispatchOutboundWebhookJob.ts`. No HTTP route; call `dispatchWebhook` from your own routes or listeners. |',
 		);
 	}
 
@@ -231,7 +231,9 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 
 	if (layers.extras.webhooks) {
 		lines.push(
-			'Call `dispatchWebhook({ database, queue, options }, event, data)` from `src/webhooks/dispatchWebhook.ts` after your domain transaction commits. Supply an explicit public payload; never send account credentials. Compose the queue and options using `APPLICATION_QUEUE` and `APPLICATION_WEBHOOKS`. The dispatcher delivers to active subscriptions matching the event name or `*`; use a commit-aware model listener or outbox handler for transactional changes.',
+			'Call `dispatchWebhook({ database, queue, options }, event, data)` from `src/webhooks/dispatchWebhook.ts` after your domain transaction commits. Supply an explicit public payload; never send account credentials. In a route factory, `const webhooks = webhookDispatchPorts(context)` resolves the queue and options (`APPLICATION_QUEUE`, `APPLICATION_WEBHOOKS`) once; a handler then calls `dispatchWebhook({ ...webhooks, database: ports.database }, "order.created", { id })`. Listener declarations can depend on the same two tokens. The dispatcher queues one delivery per active subscription matching the event name or `*`; use a commit-aware model listener or outbox handler for transactional changes. The queued job carries only the subscription id: the worker reads the URL and secret when it sends.',
+			'',
+			'Each delivery is signed in one header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`): `t=<unix seconds>,id=<delivery id>,v1=<signature>`, where `v1` is the hex HMAC-SHA256 of `<t>.<id>.<raw body>` with the subscription secret. The id stays the same across retries. Receivers check it with `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` (five-minute tolerance by default) and drop ids they have already processed.',
 			'',
 		);
 	}
@@ -462,7 +464,7 @@ Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`pu
 - Register when enabled: \`/register\`
 - Forgot password: \`/forgot-password\`
 - Reset password: signed \`/reset-password\`
-${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
+${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. Uses PKCE (`S256`): signed state and the code verifier live in the AES-256-GCM encrypted HttpOnly `oauth_pkce` cookie, which binds the state to the browser. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. One provider is built at boot (`authServices.oidc`), so discovery and JWKS are cached; discovery must declare the configured issuer and token times allow sixty seconds of clock skew. Callback failures are JSON, not the login page.\n' : ''}
 The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
 ${plan.decisions.saml ? 'SAML start/ACS bind RelayState to a dedicated HttpOnly `saml_state` cookie with `SameSite=None; Secure`. Configure the selected provider and set `FEATURE_SAML=true`; HTTPS is required even in development.\n' : ''}

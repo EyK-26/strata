@@ -108,6 +108,16 @@ describe('OidcProvider', () => {
 		expect(() => provider.getAuthorizationUrl('state-123')).toThrow('createAuthorization');
 	});
 
+	test('rejects a negative or non-finite clock tolerance at construction', () => {
+		for (const clockToleranceSeconds of [-1, Number.NaN, Infinity]) {
+			expect(() => oidcProvider({ ...options, clockToleranceSeconds })).toThrow(
+				'OIDC clock tolerance must be a non-negative number of seconds.',
+			);
+		}
+
+		expect(() => oidcProvider({ ...options, clockToleranceSeconds: 0 })).not.toThrow();
+	});
+
 	test('builds an authorization url from discovery', async () => {
 		mockPublicDns();
 		mockOidcNetwork();

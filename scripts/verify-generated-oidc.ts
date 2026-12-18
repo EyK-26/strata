@@ -109,6 +109,8 @@ try {
 
 	let jwksRequests = 0;
 
+	let discoveryRequests = 0;
+
 	let origin = '';
 
 	let issuer = '';
@@ -121,6 +123,8 @@ try {
 				const url = new URL(request.url);
 
 				if (url.pathname === '/.well-known/openid-configuration') {
+					discoveryRequests++;
+
 					return Response.json({
 						issuer,
 						authorization_endpoint: `${issuer}/authorize`,
@@ -633,6 +637,11 @@ try {
 	assert.equal(new URL(capturedFlag.headers.get('location') ?? '').pathname, '/authorize');
 	await capturedFlag.text();
 	assert.equal(tokenRequests, before, 'Captured-flag observation must not exchange a token.');
+	assert.equal(
+		discoveryRequests,
+		1,
+		'One application owns one OIDC provider, so every flow reuses its cached discovery.',
+	);
 	await reboot({ FEATURE_REGISTRATION: 'false', FEATURE_OAUTH: 'true' });
 	email = 'not-provisioned@example.test';
 	const unprovisioned = await handshake();

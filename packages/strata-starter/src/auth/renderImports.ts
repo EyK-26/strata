@@ -43,10 +43,6 @@ export function renderAuthImports({
 		if (github) {
 			imports.push(`import { GitHubOAuthProvider } from "@getstrata/core/auth/oauth/providers";`);
 		}
-
-		if (oidc) {
-			imports.push(`import { OidcProvider } from "@getstrata/core/auth/oauth/oidcProvider";`);
-		}
 	}
 
 	imports.push(`import { ConflictError, UnauthorizedError } from "@getstrata/core/errors/http";`);
@@ -93,18 +89,16 @@ export function renderAuthImports({
 			? ['createSamlStateCookie', 'verifySamlState', 'clearSamlStateCookie']
 			: [];
 
+		if (github || oidc) {
+			oauthImports.push('createOAuthState', 'verifySignedOAuthStateValue');
+		}
+
 		if (github) {
-			oauthImports.push('createOAuthStateCookie', 'clearOAuthStateCookie', 'verifyOAuthState');
+			oauthImports.push('clearOAuthPkceCookie', 'readOAuthPkceCookie', 'sealOAuthPkceCookie');
 		}
 
 		if (oidc) {
-			oauthImports.push(
-				'createOAuthState',
-				'verifySignedOAuthStateValue',
-				'clearOidcPkceCookie',
-				'readOidcPkceCookie',
-				'sealOidcPkceCookie',
-			);
+			oauthImports.push('clearOidcPkceCookie', 'readOidcPkceCookie', 'sealOidcPkceCookie');
 		}
 
 		if (oauthImports.length) {

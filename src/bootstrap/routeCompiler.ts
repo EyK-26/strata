@@ -12,6 +12,9 @@ const EXECUTABLE_METHODS = new Set<string>(ROUTE_METHODS);
 
 const OPENAPI_METHODS = new Set<string>([...ROUTE_METHODS, 'TRACE']);
 
+/** Ownership marker for a path claimed by a callable, file or directory route; never a method. */
+const EXCLUSIVE_OWNER = '#exclusive';
+
 // The symbol identifies a property on an owned route map. It holds no process-level state.
 // Symbol.for preserves identity across independently bundled bootstrap entrypoints.
 const inventoryKey = Symbol.for('@getstrata/owned-route-inventory');
@@ -108,9 +111,15 @@ function normalizeRoutePath(path: string, prefix = '', source?: string): string 
 	return result;
 }
 
+/** A wildcard path (`/prefix/*`) is a fallback: a bare handler there answers every method. */
+function isFallbackPath(path: string): boolean {
+	return path.endsWith('/*');
+}
+
 function routeMethods(
 	handler: unknown,
 	declaration: string,
+	path: string,
 ): { methods: string[]; handler: unknown } {
 	if (handler === false) {
 		return { methods: [], handler };
@@ -123,8 +132,11 @@ function routeMethods(
 		};
 	}
 
+	// A bare handler serves GET (and its implicit HEAD). Every other method, TRACE and
+	// extension methods included, gets 405; declare a method map to accept writes. Only a
+	// wildcard fallback, such as a catch-all 404, answers every method.
 	if (typeof handler === 'function') {
-		return { methods: ['*'], handler };
+		return { methods: isFallbackPath(path) ? ['*'] : ['GET'], handler };
 	}
 
 	if (handler && typeof handler === 'object' && !Array.isArray(handler)) {
@@ -273,7 +285,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 
 			const { methods, handler } = compiledMethods
 				? { methods: compiledMethods, handler: rawHandler }
-				: routeMethods(rawHandler, `${path} (${source.name})`);
+				: routeMethods(rawHandler, `${path} (${source.name})`, path);
 
 			if (
 				!compiledMethods &&
@@ -300,8 +312,17 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			canonicalPaths.set(collisionPath, path);
 			const previous = owners.get(path) ?? new Map<string, string>();
 
+			// Callable, file and directory routes own their path outright: they cannot be merged
+			// with a method map, so they conflict with any other declaration for the path.
+			const exclusive = methods.includes('*') || typeof handler === 'function';
+
 			for (const method of methods) {
-				if (previous.has(method) || previous.has('*') || (method === '*' && previous.size)) {
+				if (
+					previous.has(method) ||
+					previous.has('*') ||
+					previous.has(EXCLUSIVE_OWNER) ||
+					(exclusive && previous.size)
+				) {
 					throw new Error(
 						`Duplicate route: ${method} ${path} (${[...previous.values()][0]} and ${source.name})`,
 					);
@@ -388,13 +409,17 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 				previous.set(method, source.name);
 			}
 
+			if (exclusive) {
+				previous.set(EXCLUSIVE_OWNER, source.name);
+			}
+
 			owners.set(path, previous);
 
 			if (Object.hasOwn(routes, path)) {
 				const existing = routes[path];
 
-				// Only method maps reach a merge: callable, file and directory routes claim every
-				// method, so the duplicate check above has already rejected them.
+				// Only method maps reach a merge: callable, file and directory routes own their path,
+				// so the duplicate check above has already rejected them.
 				if (
 					typeof existing !== 'object' ||
 					existing === null ||
@@ -442,7 +467,9 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 	const methodsByPath: Record<string, readonly string[]> = Object.create(null);
 
 	for (const [path, methods] of owners) {
-		methodsByPath[path] = Object.freeze([...methods.keys()]);
+		methodsByPath[path] = Object.freeze(
+			[...methods.keys()].filter((key) => key !== EXCLUSIVE_OWNER),
+		);
 	}
 
 	const index = Object.freeze({
@@ -508,6 +535,7 @@ export {
 	compileRoutePlan,
 	getRouteInventory,
 	immutableCopy,
+	isFallbackPath,
 	normalizeRoutePath,
 	readCompiledRoutePlan,
 };
