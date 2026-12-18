@@ -74,6 +74,7 @@ function createQueueProvider(
 			container.set(FAILED_JOB_SERVICE_TOKEN, failedJobs);
 			const registry = new JobRegistry();
 
+			registry.attachServices(container);
 			registerDefaultJobs(registry);
 			await discoverJobs(registry);
 			const queue = createProductionQueue(driver, {

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { createAppSchedule } from '@getstrata/bootstrap/schedule';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
+import { createDeferredServices } from '@getstrata/core/contracts/container';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 
 function exporterBeforeSql(onSql: () => void) {
@@ -34,6 +35,7 @@ test('queued audit jobs forward cancellation before SQL for injected and context
 					jobId: 'audit-cancellation',
 					signal: controller.signal,
 					auditExport: exporter,
+					services: createDeferredServices('unused').services,
 				},
 			),
 		).rejects.toBe(reason);

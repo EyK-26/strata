@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { createServiceToken, ServiceContainer } from '../../src/core/contracts/container';
 import type { QueueIdentity } from '../../src/core/queue/createAppQueue';
 import { Job } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
@@ -60,6 +61,8 @@ interface Scenario {
 	/** Execution starts that fail before the job is constructed (application not ready). */
 	readonly startFailures?: number;
 	readonly factoryFailure?: boolean;
+	/** The factory resolves an application service its container does not bind. */
+	readonly missingService?: boolean;
 	readonly terminalStorageFailure?: boolean;
 	readonly maxAttempts?: number;
 	readonly expected: {
@@ -113,6 +116,16 @@ const SCENARIOS: readonly Scenario[] = [
 		message: signed({ actor: SYSTEM }),
 		factoryFailure: true,
 		expected: { outcome: 'recorded', failure: 'factory failed', lookups: 0 },
+	},
+	{
+		name: 'a factory whose application service is not bound',
+		message: signed({ actor: SYSTEM }),
+		missingService: true,
+		expected: {
+			outcome: 'recorded',
+			failure: 'Service "fixture.unbound" is not registered.',
+			lookups: 0,
+		},
 	},
 	{
 		name: 'a signed job without a tenant',
@@ -324,6 +337,8 @@ const SCENARIOS: readonly Scenario[] = [
 
 const VISIBILITY_MS = 300;
 
+const UNBOUND = createServiceToken<object>('fixture.unbound');
+
 async function admit(scenario: Scenario) {
 	const prefix = `strata:queue-admission:${crypto.randomUUID()}`;
 
@@ -368,6 +383,8 @@ async function admit(scenario: Scenario) {
 
 		const registry = new JobRegistry();
 
+		registry.attachServices(new ServiceContainer());
+
 		let factories = 0;
 
 		let handled = 0;
@@ -378,11 +395,15 @@ async function admit(scenario: Scenario) {
 			}
 		}
 
-		registry.register(JOB, () => {
+		registry.register(JOB, (services) => {
 			factories++;
 
 			if (scenario.factoryFailure) {
 				throw new Error('factory failed');
+			}
+
+			if (scenario.missingService) {
+				services.resolve(UNBOUND);
 			}
 
 			return new Report();
@@ -501,7 +522,7 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					expect(result.reasons).toEqual([]);
 					break;
 				case 'recorded':
-					expect(result.factories).toBe(scenario.factoryFailure ? 1 : 0);
+					expect(result.factories).toBe(scenario.factoryFailure || scenario.missingService ? 1 : 0);
 					expect(result.handled).toBe(0);
 					expect(result.failures).toHaveLength(1);
 					expect(result.failures[0]).toContain(failure ?? '');

@@ -1,3 +1,8 @@
+import {
+	createDeferredServices,
+	type ServiceContainerLike,
+} from '@getstrata/core/contracts/container';
+
 import { assertNoOwnedTransaction, assertOwnedSession } from '#strata-orm-internal';
 
 import type { ExecutionOptions } from '../../contracts/application';
@@ -29,6 +34,8 @@ class OutboxContext {
 	/** Leases, system listeners and operator commands: the operations owner when configured. */
 	readonly coordinator: SqlOutboxOwner;
 	readonly tenancy: 'none' | 'rls';
+	/** What listeners receive as `services`. */
+	readonly services: ServiceContainerLike;
 
 	constructor(options: SqlOutboxOptions) {
 		if (!['none', 'rls'].includes(options.tenancy)) {
@@ -63,6 +70,11 @@ class OutboxContext {
 		this.retryDelayMs = positiveInteger(options.retryDelayMs ?? 1_000, 'retryDelayMs');
 		this.maxPayloadBytes = positiveInteger(options.maxPayloadBytes ?? 65_536, 'maxPayloadBytes');
 		this.tenantResolver = options.resolveTenant ?? resolveTenant;
+		this.services =
+			options.services ??
+			createDeferredServices(
+				'Durable listener services are unavailable: this outbox was created without application services.',
+			).services;
 		for (const listener of options.listeners) {
 			identifier(listener.name, 128);
 			identifier(listener.event, 128);

@@ -1,6 +1,8 @@
 import {
 	Job,
+	type JobAttemptContext,
 	type JobContext,
+	type JobFactory,
 	type JobTenantScope,
 	type QueuePriority,
 } from '@getstrata/core/queue/job';
@@ -75,7 +77,9 @@ interface ApplicationQueue extends QueueDispatcher {
 export type {
 	ApplicationQueue,
 	FailedJobReplayer,
+	JobAttemptContext,
 	JobContext,
+	JobFactory,
 	JobTenantScope,
 	QueueCapabilities,
 	QueueController,

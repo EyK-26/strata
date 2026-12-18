@@ -462,6 +462,11 @@ Use a transactional repository effect to reject a write before commit or
 Publish durable outbox events in the same transaction as the business writes.
 Register listeners before publishing and run `bun run outbox:work` separately.
 Handlers must tolerate at-least-once delivery; use stable identities for deduplication.
+A listener's `handle(event, { signal, database, services })` receives the application's
+container read-only as `services`, the same one jobs receive as `context.services`: resolve
+mail, cache, storage or the application's own tokens from it instead of reading
+`process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
+work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
 
 ### Retrying failed jobs safely
 

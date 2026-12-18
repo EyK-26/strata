@@ -1,12 +1,28 @@
+import {
+	createDeferredServices,
+	type ServiceContainerLike,
+} from '@getstrata/core/contracts/container';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { JobFactory } from '@getstrata/core/queue/job';
 
 import type { Job } from './index';
-
-type JobFactory = () => Job;
 
 class JobRegistry {
 	private readonly factories = new Map<string, JobFactory>();
 	private readonly instances = new WeakMap<Job, string>();
+	private readonly deferred = createDeferredServices(
+		'Job services are unavailable: this job registry is not attached to an application container.',
+	);
+
+	/** Read-only application services: what factories and `JobContext.services` receive. */
+	get services(): ServiceContainerLike {
+		return this.deferred.services;
+	}
+
+	/** Bind the application container whose services jobs receive; once per registry. */
+	attachServices(container: ServiceContainerLike): void {
+		this.deferred.attach(container);
+	}
 
 	register(name: string, factory: JobFactory): void {
 		this.factories.set(name, factory);
@@ -65,7 +81,7 @@ class JobRegistry {
 			return undefined;
 		}
 
-		return factory();
+		return factory(this.deferred.services);
 	}
 
 	names(): string[] {

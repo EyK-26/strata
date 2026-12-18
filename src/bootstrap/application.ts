@@ -45,6 +45,7 @@ import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware
 import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
+import { createDeferredServices } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
@@ -762,12 +763,18 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};
 
+		// Listeners resolve from the application container, bound when providers register.
+		const listenerServices = createDeferredServices(
+			'Durable listener services are unavailable until the application registers its providers.',
+		);
+
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
 			operations: isolated && { connection: isolated.connection, invoke: operations },
 			connection: 'main',
 			tenancy: definition.tenancy,
 			listeners: durableListeners,
+			services: listenerServices.services,
 			resolveTenant: tenantResolver,
 		});
 
@@ -869,6 +876,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				});
 
 				return [
+					{
+						name: 'app.listener-services',
+						register({ container }) {
+							listenerServices.attach(container);
+						},
+					},
 					...createApplicationProviders({
 						definition,
 						env,

@@ -71,6 +71,25 @@ class Deliver extends Job<{ businessId: string }> {
 }
 ```
 
+### Application services in jobs
+
+A job reaches the application's services through its container, never through `process.env`. `context.services` is that container, read-only (`has` and `resolve`): the one HTTP route factories resolve from `dependencies.container`. It holds what the application's providers and modules bind there, such as `CORE_CACHE_TOKEN`, `CORE_QUEUE_TOKEN` and the auth services token, and every service-graph token the definition lists in `contextServices` (for example `CORE_MAIL_TOKEN` from `createMailBindings`). The worker also constructs each job with these services: a discovered job class receives them as its constructor argument, and a manifest factory `{ name, create(services) }` receives them as its argument. A producer's `dispatch(new SendWelcome(), payload)` only reads the instance's name and priority, so a constructor that resolves services takes them as an optional parameter.
+
+```ts
+import { Job, type JobContext } from '@getstrata/core/queue';
+
+import { NEWSLETTER } from '../services/tokens.ts';
+
+class SendWelcome extends Job<{ email: string }> {
+	static override jobName = 'application.send-welcome';
+	async handle(payload: { email: string }, context?: JobContext) {
+		await context?.services.resolve(NEWSLETTER).welcome(payload.email, context.signal);
+	}
+}
+```
+
+Construction and `handle` both run inside the attempt: after its identity is verified and its tenant resolved, inside that tenant's context and under the attempt's cancellation signal. A tenant-aware service, such as the tenant-scoped cache, therefore acts for the job's tenant. The container holds no database session, so database work stays on `context.database`, `context.withTenantDatabase` or `context.tenantDatabase`, with the job's tenant and RLS scope. A factory that throws, including one that resolves a service nothing bound, fails permanently: the failure is recorded once as a failed job and the job is not retried.
+
 `context.jobId` combines the queue namespace and a generated identity. Both inline and Streams producers use this format. Inline jobs need no Redis connection. The ID survives reclamation, automatic retries and manual replay. Ownership loss or forced close aborts the signal. Handlers must cooperate with cancellation. Graceful stop drains the admitted handler before closing.
 
 Redis persistence, replication/failover, memory, and eviction settings determine storage durability; configure queue Redis without eviction and alert on pending age, failed jobs, quarantine growth, and replication failures. Queue depth for Streams counts queued, **in-flight**, and scheduled retry entries; per-priority snapshots are atomic during transitions. Use a dedicated non-sharded Redis deployment; Redis Cluster is not qualified by this implementation's cross-key scripts. Streams retries persist the next attempt and its due time in a per-priority sorted set (`:stream:retries`), fenced against expired or replaced ownership, before acknowledging the current entry. Workers compute linear backoff from `backoffMs * nextAttempt`, and randomly select 75% to 100% of that delay, rounded down to whole milliseconds with a minimum of 1 ms when backoff is positive. A zero backoff remains immediate. Workers release ownership during the wait. Redis [server time](https://redis.io/docs/latest/commands/time/) sets the due time, so worker clock differences do not trigger early execution. Workers atomically promote at most 100 due retries per priority per poll, copying each envelope before removing its schedule. Promotion needs a running worker; downtime delays execution rather than resetting attempts. Job retry settings are read from the currently deployed handler on each attempt. Retry delays must be nonnegative safe-integer milliseconds, with room for the epoch timestamp; invalid values fail without acknowledging the source. Inline dispatch retries immediately inside the process. Redis Streams is the only Redis queue transport.

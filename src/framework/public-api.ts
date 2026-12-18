@@ -409,6 +409,7 @@ export { EventBus } from '../core/events/eventBusClass';
 export type {
 	DurableEvent,
 	DurableListener,
+	DurableListenerContext,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,

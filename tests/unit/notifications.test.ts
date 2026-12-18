@@ -13,6 +13,8 @@ import {
 import type { QueueDispatcher } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
+const services = new JobRegistry().services;
+
 class TestUser implements Notifiable {
 	constructor(
 		readonly id: number,
@@ -670,7 +672,7 @@ test('notification factories snapshot retry settings and preflight registration'
 test('queued jobs validate payloads and keep their selected channel', async () => {
 	const dispatcher = createNotificationDispatcher({ async send() {} });
 
-	const context = { jobId: 'notification-test', signal: new AbortController().signal };
+	const context = { jobId: 'notification-test', signal: new AbortController().signal, services };
 
 	let resolves = 0;
 
@@ -722,6 +724,7 @@ test('queued jobs validate payloads and keep their selected channel', async () =
 			{
 				jobId: 'cancelled',
 				signal: controller.signal,
+				services,
 			},
 		),
 	).rejects.toThrow('Delivery stopped');
@@ -759,6 +762,7 @@ test('notification cancellation during resolution prevents channel effects', asy
 			{
 				jobId: 'stopped',
 				signal: controller.signal,
+				services,
 			},
 		),
 	).rejects.toThrow('Stopped during recipient lookup');

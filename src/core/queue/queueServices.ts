@@ -20,7 +20,7 @@ import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
-import type { JobContext } from './index';
+import type { JobAttemptContext } from './job';
 import type { QueueJobEnvelope } from './jobRunner';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { FailedJobId } from './types';
@@ -49,11 +49,11 @@ interface QueueServices extends Pick<
 	assertStorageReady(): Promise<void>;
 	countForMetrics(): Promise<number>;
 	/** Verify identity and execution shape without opening an execution or resolving a tenant. */
-	admit(job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission;
+	admit(job: QueueJobEnvelope, context: JobAttemptContext): QueueAttemptAdmission;
 	runAttempt(
 		envelope: QueueJobEnvelope,
-		context: JobContext,
-		work: (context: JobContext) => Promise<void>,
+		context: JobAttemptContext,
+		work: (context: JobAttemptContext) => Promise<void>,
 	): Promise<void>;
 }
 
@@ -63,11 +63,14 @@ type QueueTenantResolver = (id: number) => Promise<TenantContext | null>;
 interface QueueInvocationConfig {
 	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
-	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
+	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache' | 'auditExport'>>;
 	readonly invoke: QueueInvocation;
 	/** Required for jobs whose verified envelope names a tenant; they fail closed without it. */
 	readonly resolveTenant?: QueueTenantResolver;
-	readonly attemptEnvelope: (job: QueueJobEnvelope, context: JobContext) => ExecutionEnvelope;
+	readonly attemptEnvelope: (
+		job: QueueJobEnvelope,
+		context: JobAttemptContext,
+	) => ExecutionEnvelope;
 	readonly recoveryEnvelope: (failure?: FailureInput) => ExecutionEnvelope;
 	readonly validateReplay?: (record: import('./types').FailedJobRecord) => void;
 }
@@ -199,7 +202,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			),
 		delete: (id: FailedJobId) => operate((service) => service.delete(id)),
 		flush: () => operate((service) => service.flush()),
-		admit: (job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission => {
+		admit: (job: QueueJobEnvelope, context: JobAttemptContext): QueueAttemptAdmission => {
 			let execution: ExecutionEnvelope;
 
 			try {
@@ -222,8 +225,8 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 		},
 		runAttempt: (
 			job: QueueJobEnvelope,
-			context: JobContext,
-			work: (context: JobContext) => Promise<void>,
+			context: JobAttemptContext,
+			work: (context: JobAttemptContext) => Promise<void>,
 		) => {
 			const envelope = attemptEnvelope(job, context);
 
@@ -267,7 +270,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 interface SystemQueueServicesOptions {
 	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
-	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
+	readonly jobContext?: Readonly<Pick<JobAttemptContext, 'cache' | 'auditExport'>>;
 	/** Verifies signed identity handoffs; without one, only unsigned system work runs. */
 	readonly handoff?: QueueHandoff;
 	/** Unsigned jobs admitted when a handoff verifier is configured. */

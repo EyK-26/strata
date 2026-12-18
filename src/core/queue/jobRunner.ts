@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+import type { JobAttemptContext } from '@getstrata/core/queue/job';
 import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
@@ -287,7 +288,7 @@ async function runQueueJob(
 		onAdmissionRejected?: (reason: QueueQuarantineReason) => void;
 		/** Durable workers record constructor failures before acknowledging their reservation. */
 		recordFactoryFailure?: boolean;
-		context?: JobContext;
+		context?: JobAttemptContext;
 		deferRetry?: (envelope: QueueJobEnvelope, delayMs: number) => Promise<void>;
 		/** A source of samples in [0, 1), injectable for deterministic testing. */
 		random?: () => number;
@@ -329,7 +330,7 @@ async function runQueueJob(
 			}
 
 			try {
-				await handleAttempt(job, envelope, scoped);
+				await handleAttempt(job, envelope, { ...scoped, services: registry.services });
 			} catch (error) {
 				handlerFailed = true;
 				handlerError = error;

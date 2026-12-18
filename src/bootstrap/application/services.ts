@@ -392,6 +392,8 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 				container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.failedJobs);
 				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
 				container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
+				// Jobs resolve application services from this container, never a copy of it.
+				registry.attachServices(container);
 				registerDefaultJobs(registry);
 				await discoverJobs(registry, {
 					directory: join(definition.root, 'src/jobs'),

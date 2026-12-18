@@ -4,6 +4,7 @@ import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
+import { ServiceContainer } from '@getstrata/core/contracts/container';
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
@@ -47,6 +48,14 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 const tenant = { id: 101, slug: 'outbox', metadata: { plan: 'free', region: 'eu' } };
+
+/** Reports the tenant of the context it is called in. */
+const TENANT_PROBE = createServiceToken<{ tenant(): number | null }>('fixture.outbox-tenant-probe');
+
+/** The application container the outbox's listeners receive as `services`. */
+const listenerServices = new ServiceContainer();
+
+listenerServices.set(TENANT_PROBE, { tenant: () => currentTenant()?.id ?? null });
 
 // Kernel execution failures retain native timeout evidence in their causal tree.
 function failureErrors(error: unknown): Error[] {
@@ -225,6 +234,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			tenancy: 'rls',
 			leaseMs: 300,
 			resolveTenant: async () => tenant,
+			services: listenerServices,
 			listeners: [
 				{
 					name: 'effect',
@@ -1067,10 +1077,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	});
 
 	test('tenant publication rolls back atomically and delivery runs with captured RLS scope', async () => {
-		const outbox = make(async (event, { database }) => {
+		const outbox = make(async (event, { database, services }) => {
 			const db = sessionSql(database);
 
 			expect(currentTenant()?.id).toBe(tenant.id);
+			// Application services resolve inside the delivery's tenant context.
+			expect(services.resolve(TENANT_PROBE).tenant()).toBe(tenant.id);
+			expect(services.has(DATABASE_MANAGER_TOKEN)).toBe(false);
 			const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
 				"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
 			);

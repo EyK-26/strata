@@ -445,7 +445,11 @@ class OutboxWorker {
 					scope.signal.throwIfAborted();
 					const invoke = () =>
 						runWithTraceparent(claim.traceparent, () =>
-							listener.handle(event, { signal: scope.signal, database }),
+							listener.handle(event, {
+								signal: scope.signal,
+								database,
+								services: this.context.services,
+							}),
 						);
 
 					await (tenant ? runWithTenant(tenant, invoke) : invoke());
