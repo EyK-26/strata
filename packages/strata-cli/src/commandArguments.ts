@@ -1,89 +1,21 @@
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
-import { commandDescription, VERBOSE_HELP } from './commands/help.ts';
-import type { CommandContract, CommandContracts } from './types.ts';
-
-type CommandSyntax = Omit<CommandContract, 'description'>;
-
-const scaffoldName: CommandSyntax = { usage: '<Name>', maxPositionals: 1 };
-
-const rollback: CommandSyntax = {
-	usage:
-		'[--force]\nOutside local, development and test environments, --force confirms the rollback.',
-	flags: ['--force'],
-	confirmOutsideLocal: true,
-};
-
-const syntax: Record<string, CommandSyntax> = {
-	dev: { usage: '[--migrate]', flags: ['--migrate'] },
-	start: { usage: '[--migrate]', flags: ['--migrate'] },
-	run: { usage: '<file> [script arguments]', maxPositionals: 1 },
-	migrate: { usage: '[--seed]', flags: ['--seed'] },
-	'migrate:fresh': { usage: '[--seed]', flags: ['--seed'] },
-	'migrate:rollback': rollback,
-	'make:model': {
-		...scaffoldName,
-		usage:
-			'<Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]\n-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.',
-		flags: ['--migration', '--factory', '--seeder', '--controller', '--resource'],
-		inline: ['--table', '--primary-key', '--key-type'],
-	},
-	'make:controller': { ...scaffoldName, usage: '<Name> [--resource]', flags: ['--resource'] },
-	'make:test': { ...scaffoldName, usage: '<Name> [--unit]', flags: ['--unit'] },
-	'make:module': {
-		...scaffoldName,
-		usage: '<Name> [--with-web|--web] [--rls]',
-		flags: ['--with-web', '--web', '--rls'],
-	},
-	'make:view': { ...scaffoldName, usage: '<name|group/name[.tsx]>' },
-	'make:listener': { usage: '<Name> <event>', maxPositionals: 2 },
-	'queue:retry': { usage: '<id>', maxPositionals: 1 },
-	'queue:quarantined': { usage: '[limit]', maxPositionals: 1 },
-	'queue:forget-quarantined': { usage: '<id>', maxPositionals: 1 },
-	'queue:flush-failed': { usage: '--force', flags: ['--force'], confirmDeletion: true },
-	'queue:flush-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
-	'queue:recover-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
-	'outbox:failed': { usage: '[limit]', maxPositionals: 1 },
-	'outbox:replay': {
-		usage: '[--] <event-id> <listener>',
-		maxPositionals: 2,
-		literalPositionals: true,
-	},
-	'outbox:prune': { usage: '[retention-days] [limit]', maxPositionals: 2 },
-	'auth:provision-admin': {
-		usage: '--email <address> --name <name> --password-stdin [--tenant <id>]',
-		flags: ['--password-stdin'],
-		values: ['--email', '--name', '--tenant'],
-	},
-	'encryption:rotate': { maxPositionals: 0 },
-};
-
-function commandSyntax(command: string, contracts?: CommandContracts): CommandSyntax | undefined {
-	if (contracts && Object.hasOwn(contracts, command)) {
-		return contracts[command];
-	}
-
-	if (Object.hasOwn(syntax, command)) {
-		return syntax[command];
-	}
-
-	if (commandDescription(command)) {
-		return command.startsWith('make:') ? scaffoldName : {};
-	}
-
-	return undefined;
-}
+import { commandContract } from './commandDefinitions.ts';
+import { VERBOSE_HELP } from './commands/help.ts';
+import type { CommandContracts } from './types.ts';
 
 function printCommandHelp(command: string, contracts?: CommandContracts): void {
-	const usage = commandSyntax(command, contracts)?.usage;
+	const contract = commandContract(command, contracts);
+
+	const usage = contract?.usage;
 
 	console.log(
-		`Usage: bun strata ${command}${usage ? ` ${usage}` : ''}\n${commandDescription(command, contracts) ?? 'Application-defined command'}\n${VERBOSE_HELP}`,
+		`Usage: bun strata ${command}${usage ? ` ${usage}` : ''}\n${contract?.description ?? 'Application-defined command'}\n${VERBOSE_HELP}`,
 	);
 }
 
 function parseCommandArguments(command: string, raw: string[], contracts?: CommandContracts) {
-	const syntax = commandSyntax(command, contracts);
+	const syntax = commandContract(command, contracts);
 
 	const separator = syntax?.literalPositionals ? raw.indexOf('--') : -1;
 
@@ -92,7 +24,7 @@ function parseCommandArguments(command: string, raw: string[], contracts?: Comma
 	const tokens = separator < 0 ? raw : raw.slice(0, separator);
 
 	// The script owns everything after its path, including flags named --help and --verbose.
-	const scriptIndex = command === 'run' ? tokens.findIndex((arg) => !arg.startsWith('-')) : -1;
+	const scriptIndex = syntax?.passThrough ? tokens.findIndex((arg) => !arg.startsWith('-')) : -1;
 
 	const options = scriptIndex < 0 ? tokens : tokens.slice(0, scriptIndex + 1);
 
@@ -127,6 +59,17 @@ function parseCommandArguments(command: string, raw: string[], contracts?: Comma
 	return { args, literalArgs, scriptArgs, help, verbose };
 }
 
+/** Whether `arg` is one dash followed only by letters of `shortFlags`, as in -mfsc. */
+function isShortFlagGroup(arg: string, shortFlags = ''): boolean {
+	const letters = arg.slice(1);
+
+	return (
+		arg.startsWith('-') &&
+		letters !== '' &&
+		[...letters].every((letter) => shortFlags.includes(letter))
+	);
+}
+
 function validateCommandArguments(
 	command: string,
 	args: string[],
@@ -134,7 +77,7 @@ function validateCommandArguments(
 	environment: EnvRecord,
 	contracts?: CommandContracts,
 ): void {
-	const contract = commandSyntax(command, contracts);
+	const contract = commandContract(command, contracts);
 
 	if (!contract) {
 		// Application-defined commands retain their existing argument contract.
@@ -167,7 +110,7 @@ function validateCommandArguments(
 		if (
 			contract.flags?.includes(arg) ||
 			(arg !== flag && contract.inline?.includes(flag)) ||
-			(command === 'make:model' && /^-[mfsc]+$/.test(arg))
+			isShortFlagGroup(arg, contract.shortFlags)
 		) {
 			continue;
 		}
@@ -178,9 +121,9 @@ function validateCommandArguments(
 			);
 		}
 
-		const usage = command === 'migrate:fresh' ? ' migrate:fresh supports only --seed.' : '';
+		const hint = contract.optionHint ? ` ${contract.optionHint}` : '';
 
-		throw new Error(`Unknown option for ${command}: ${flag}.${usage} Use --help for usage.`);
+		throw new Error(`Unknown option for ${command}: ${flag}.${hint} Use --help for usage.`);
 	}
 
 	if (positional > (contract.maxPositionals ?? 0)) {

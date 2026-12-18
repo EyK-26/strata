@@ -47,6 +47,12 @@ type CommandContract = {
 	readonly confirmOutsideLocal?: boolean;
 	/** Arguments after `--` are positionals even when they start with a dash. */
 	readonly literalPositionals?: boolean;
+	/** Single-letter flags that combine after one dash: `mfsc` accepts -m, -fs and -mfsc. */
+	readonly shortFlags?: string;
+	/** Appended to the error for an unknown option, e.g. the options the command does support. */
+	readonly optionHint?: string;
+	/** The first positional names a script, which receives every argument after it unparsed. */
+	readonly passThrough?: boolean;
 };
 
 type CommandContracts = Readonly<Record<string, CommandContract>>;

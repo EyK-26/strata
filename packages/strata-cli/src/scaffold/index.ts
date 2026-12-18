@@ -1,6 +1,6 @@
 import type { StrataCommandMap } from '../types.ts';
 
-import { applicationMakers } from './makeApplication.ts';
+import { SCAFFOLD_DEFINITIONS } from './definitions.ts';
 import { makeControllerCommand } from './makeController.ts';
 import { makeFactoryCommand } from './makeFactory.ts';
 import { makeJobCommand } from './makeJob.ts';
@@ -22,19 +22,9 @@ import {
 	webViewsDirectory,
 } from './utils.ts';
 
-const scaffoldCommands: StrataCommandMap = {
-	...applicationMakers,
-	'make:controller': async () => makeControllerCommand,
-	'make:model': async () => makeModelCommand,
-	'make:view': async () => makeViewCommand,
-	'make:module': async () => makeModuleCommand,
-	'make:policy': async () => makePolicyCommand,
-	'make:job': async () => makeJobCommand,
-	'make:listener': async () => makeListenerCommand,
-	'make:request': async () => makeRequestCommand,
-	'make:factory': async () => makeFactoryCommand,
-	'make:migration': async () => makeMigrationCommand,
-};
+const scaffoldCommands: StrataCommandMap = Object.fromEntries(
+	SCAFFOLD_DEFINITIONS.map(({ name, handler }) => [name, handler]),
+);
 
 export {
 	ensureDirectory,

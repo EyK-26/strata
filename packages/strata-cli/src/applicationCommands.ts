@@ -20,6 +20,7 @@ import {
 	resolveSupervisorPid,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
+import { applicationHandlers } from './commandDefinitions';
 import {
 	createOpenApiCheckCommand,
 	createOpenApiGenerateCommand,
@@ -31,15 +32,29 @@ import { createQueueFailedCommands } from './queueFailed';
 import { createQueueQuarantineCommands, environmentQuarantineOpener } from './queueQuarantine';
 import { runQueueWorkerCommand } from './queueWorker';
 import { createScheduleRunCommand } from './schedule';
-import type { StrataAppConfig, StrataCommandMap } from './types';
+import type { StrataAppConfig, StrataCommandLoader, StrataCommandMap } from './types';
 
-function applicationCommands(config: StrataAppConfig): StrataCommandMap {
-	const applicationPath = config.application;
+/** The handlers of the commands that boot the application named by strata.config.ts. */
+interface ApplicationRuntime {
+	readonly queueWork: StrataCommandLoader;
+	readonly outboxWork: StrataCommandLoader;
+	readonly outboxFailed: StrataCommandLoader;
+	readonly outboxReplay: StrataCommandLoader;
+	readonly outboxPrune: StrataCommandLoader;
+	readonly queueFailed: StrataCommandLoader;
+	readonly queueRetry: StrataCommandLoader;
+	readonly queueFlushFailed: StrataCommandLoader;
+	readonly queueQuarantined: StrataCommandLoader;
+	readonly queueForgetQuarantined: StrataCommandLoader;
+	readonly queueFlushQuarantined: StrataCommandLoader;
+	readonly queueRecoverQuarantined: StrataCommandLoader;
+	readonly openapiGenerate: StrataCommandLoader;
+	readonly openapiValidate: StrataCommandLoader;
+	readonly openapiCheck: StrataCommandLoader;
+	scheduleRun(schedulePath: string): StrataCommandLoader;
+}
 
-	if (!applicationPath) {
-		return {};
-	}
-
+function applicationRuntime(applicationPath: string): ApplicationRuntime {
 	const load = async () =>
 		(await import(pathToFileURL(applicationPath).href)) as {
 			bootstrapApp: AppFactory;
@@ -54,38 +69,10 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 
 	const quarantine = () => createQueueQuarantineCommands(process.env, boot);
 
-	const commands: StrataCommandMap = {
-		'queue:work': async () => () =>
-			runQueueWorkerCommand({
-				timeoutMs: resolveShutdownTimeoutMs(process.env),
-				environment: Object.freeze({ ...process.env }),
-				supervisorPid: resolveSupervisorPid(process.env, process.ppid),
-				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'worker' }),
-			}),
-		'outbox:work': async () => () =>
-			runOutboxWorkerCommand({
-				timeoutMs: resolveShutdownTimeoutMs(process.env),
-				supervisorPid: resolveSupervisorPid(process.env, process.ppid),
-				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'outbox-worker' }),
-			}),
-		'outbox:failed': async () => outboxFailed.outboxFailedCommand,
-		'outbox:replay': async () => outboxFailed.outboxReplayCommand,
-		'outbox:prune': async () => outboxFailed.outboxPruneCommand,
-		'queue:failed': async () => failed.queueFailedCommand,
-		'queue:retry': async () => failed.queueRetryCommand,
-		'queue:flush-failed': async () => failed.queueFlushFailedCommand,
-		'queue:quarantined': async () => quarantine().queueQuarantinedCommand,
-		'queue:forget-quarantined': async () => quarantine().queueForgetQuarantinedCommand,
-		'queue:flush-quarantined': async () => quarantine().queueFlushQuarantinedCommand,
-		'queue:recover-quarantined': async () => quarantine().queueRecoverQuarantinedCommand,
-	};
-
-	for (const [name, factory] of Object.entries({
-		generate: createOpenApiGenerateCommand,
-		validate: createOpenApiValidateCommand,
-		check: createOpenApiCheckCommand,
-	})) {
-		commands[`openapi:${name}`] = async () => async () => {
+	const openapi =
+		(factory: typeof createOpenApiGenerateCommand): StrataCommandLoader =>
+		async () =>
+		async () => {
 			let app: Awaited<ReturnType<AppFactory>> | undefined;
 
 			await factory(
@@ -99,12 +86,35 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 				},
 			)();
 		};
-	}
 
-	const schedulePath = config.schedule;
-
-	if (schedulePath) {
-		commands['schedule:run'] = async () => async () => {
+	return {
+		queueWork: async () => () =>
+			runQueueWorkerCommand({
+				timeoutMs: resolveShutdownTimeoutMs(process.env),
+				environment: Object.freeze({ ...process.env }),
+				supervisorPid: resolveSupervisorPid(process.env, process.ppid),
+				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'worker' }),
+			}),
+		outboxWork: async () => () =>
+			runOutboxWorkerCommand({
+				timeoutMs: resolveShutdownTimeoutMs(process.env),
+				supervisorPid: resolveSupervisorPid(process.env, process.ppid),
+				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'outbox-worker' }),
+			}),
+		outboxFailed: async () => outboxFailed.outboxFailedCommand,
+		outboxReplay: async () => outboxFailed.outboxReplayCommand,
+		outboxPrune: async () => outboxFailed.outboxPruneCommand,
+		queueFailed: async () => failed.queueFailedCommand,
+		queueRetry: async () => failed.queueRetryCommand,
+		queueFlushFailed: async () => failed.queueFlushFailedCommand,
+		queueQuarantined: async () => quarantine().queueQuarantinedCommand,
+		queueForgetQuarantined: async () => quarantine().queueForgetQuarantinedCommand,
+		queueFlushQuarantined: async () => quarantine().queueFlushQuarantinedCommand,
+		queueRecoverQuarantined: async () => quarantine().queueRecoverQuarantinedCommand,
+		openapiGenerate: openapi(createOpenApiGenerateCommand),
+		openapiValidate: openapi(createOpenApiValidateCommand),
+		openapiCheck: openapi(createOpenApiCheckCommand),
+		scheduleRun: (schedulePath) => async () => async () => {
 			const environment = Object.freeze({ ...process.env });
 
 			let app: Awaited<ReturnType<AppFactory>> | undefined;
@@ -126,10 +136,16 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 					supervisorPid: resolveSupervisorPid(environment, process.ppid),
 				},
 			)();
-		};
-	}
-
-	return commands;
+		},
+	};
 }
 
+/** The application commands strata.config.ts enables; none without an application entry. */
+function applicationCommands(config: StrataAppConfig): StrataCommandMap {
+	return config.application
+		? applicationHandlers(config, applicationRuntime(config.application))
+		: {};
+}
+
+export type { ApplicationRuntime };
 export { applicationCommands };
