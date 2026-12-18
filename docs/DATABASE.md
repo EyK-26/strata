@@ -6,9 +6,12 @@ compiled SQL and native adapters remain available for specialized data access.
 
 ## The engine
 
-Strata supports PostgreSQL 16 and later, through Bun's native `SQL` client (application
+Strata runs on PostgreSQL 19 only, through Bun's native `SQL` client (application
 driver `pgsql`). Development Compose files and generated apps pin the
-`postgres:19.0` image used in CI. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
+`postgres:19.0` image used in CI. Startup readiness and every administrative database
+command (provisioning, migrations, grants) read `server_version_num` first and refuse
+any other major, or a server that does not report a readable version, before running
+anything else. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
 row locks are available everywhere.
 
 A generated application's definition captures connection configuration from the

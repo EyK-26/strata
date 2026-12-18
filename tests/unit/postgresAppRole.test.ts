@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { POSTGRES_SERVER_VERSION_SQL } from '../../src/core/database/postgresVersion.ts';
 import { ensurePostgresDatabaseAndAppRole as ensureFromEnableTenantRls } from '../../src/core/tenant/enableTenantRls.ts';
 import {
 	assertPostgresIdentifier,
@@ -28,6 +29,8 @@ import {
 } from '../../src/core/tenant/postgresAppRole.ts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
+const supportedVersion = { server_version_num: '190000' };
+
 const LOCAL = { production: false } as const;
 
 function createFakeCluster(existing: string[] = []) {
@@ -45,6 +48,10 @@ function createFakeCluster(existing: string[] = []) {
 
 			return {
 				async unsafe<T>(query: string, params?: readonly unknown[]) {
+					if (query === POSTGRES_SERVER_VERSION_SQL) {
+						return [supportedVersion] as T[];
+					}
+
 					calls.push(`${query} ${JSON.stringify(params ?? [])} @${new URL(url).pathname}`);
 
 					if (query === 'SELECT current_database() AS name') {
@@ -93,6 +100,10 @@ function fakeSql(
 ): PostgresSql {
 	return {
 		async unsafe<T>(query: string, params?: readonly unknown[]) {
+			if (query === POSTGRES_SERVER_VERSION_SQL) {
+				return [supportedVersion] as T[];
+			}
+
 			calls.push(`${query} ${JSON.stringify(params ?? [])}`);
 
 			if (!options.failPing && query === 'SELECT current_database() AS name') {
@@ -755,6 +766,10 @@ describe('postgresAppRole', () => {
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
+					if (query === POSTGRES_SERVER_VERSION_SQL) {
+						return [supportedVersion] as T[];
+					}
+
 					if (query === 'SELECT current_database() AS name') {
 						return [{ name: 'strata_db' }] as T[];
 					}
@@ -776,6 +791,10 @@ describe('postgresAppRole', () => {
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
 			connect: () => ({
 				async unsafe<T>(query: string) {
+					if (query === POSTGRES_SERVER_VERSION_SQL) {
+						return [supportedVersion] as T[];
+					}
+
 					if (query === 'SELECT current_database() AS name') {
 						pings += 1;
 

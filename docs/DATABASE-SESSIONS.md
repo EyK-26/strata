@@ -175,8 +175,8 @@ Defaults apply to new backend sessions; recycle pools through their normal drain
 shutdown path. statement_timeout covers server statement execution, including lock
 waits, rather than the client's pool queue. lock_timeout limits lock acquisition and is
 usually shorter. idle_in_transaction_session_timeout terminates sessions left idle
-inside a transaction. PostgreSQL 17+ also supports transaction_timeout for a whole
-transaction; check your server version and provider policy before setting it.
+inside a transaction. transaction_timeout limits a whole transaction; check your
+provider's policy before setting it.
 
 A transaction can set a more specific budget without leaving session state for another
 borrower:

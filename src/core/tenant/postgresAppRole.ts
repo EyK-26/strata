@@ -1,4 +1,9 @@
 import { createBunSqlPool } from '../database/bunSql';
+import {
+	assertSupportedPostgresVersion,
+	POSTGRES_SERVER_VERSION_SQL,
+	type PostgresServerVersionRow,
+} from '../database/postgresVersion';
 
 /**
  * Application Postgres login role for FORCE RLS.
@@ -290,18 +295,31 @@ async function connectFirstSuccessful(
 
 		try {
 			await verifyDatabase(sql, candidate.url);
-
-			if (candidate.guessed) {
-				warn(
-					`MIGRATION_DATABASE_URL is not set; administrative changes use ${describePostgresUrl(candidate.url)} with ${candidate.source}. Set MIGRATION_DATABASE_URL to choose the migration credential explicitly.`,
-				);
-			}
-
-			return sql;
 		} catch (error) {
 			failures.push({ candidate, error });
 			await closePostgres(sql);
+
+			continue;
 		}
+
+		try {
+			// A reachable server of another major is not a candidate problem: stop before any change.
+			const [version] = await sql.unsafe<PostgresServerVersionRow>(POSTGRES_SERVER_VERSION_SQL);
+
+			assertSupportedPostgresVersion(version);
+		} catch (error) {
+			await closePostgres(sql);
+
+			throw error;
+		}
+
+		if (candidate.guessed) {
+			warn(
+				`MIGRATION_DATABASE_URL is not set; administrative changes use ${describePostgresUrl(candidate.url)} with ${candidate.source}. Set MIGRATION_DATABASE_URL to choose the migration credential explicitly.`,
+			);
+		}
+
+		return sql;
 	}
 
 	if (!failures.length) {

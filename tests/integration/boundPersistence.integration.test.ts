@@ -12,7 +12,10 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithScopedTenantTransaction } from '@getstrata/core/tenant/databaseTenantContext';
-import { POSTGRES_RUNTIME_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
+import {
+	POSTGRES_RUNTIME_ROLE_SQL,
+	POSTGRES_SERVER_VERSION_SQL,
+} from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -503,7 +506,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 				await assert.rejects(app.start());
 			}
 
-			assert.deepEqual(queries, ['SELECT 1', POSTGRES_RUNTIME_ROLE_SQL]);
+			assert.deepEqual(queries, [POSTGRES_SERVER_VERSION_SQL, POSTGRES_RUNTIME_ROLE_SQL]);
 			assert.equal(
 				observedRole.length,
 				1,

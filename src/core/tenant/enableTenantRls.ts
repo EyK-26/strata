@@ -148,3 +148,9 @@ export {
 	quoteSqlLiteral,
 } from './postgresAppRole';
 export { enableTenantRlsSql, enableUserOwnedRlsSql, generatedRlsBootstrapSql, RLS_HELPER_SQL };
+export {
+	assertSupportedPostgresVersion,
+	POSTGRES_SERVER_VERSION_SQL,
+	type PostgresServerVersionRow,
+	SUPPORTED_POSTGRES_MAJORS,
+} from '../database/postgresVersion';

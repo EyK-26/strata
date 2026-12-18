@@ -2,8 +2,11 @@ import { resourceService, type ServiceDeclaration } from '@getstrata/core/contra
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
 import {
+	assertSupportedPostgresVersion,
 	type LivePostgresRole,
 	POSTGRES_RUNTIME_ROLE_SQL,
+	POSTGRES_SERVER_VERSION_SQL,
+	type PostgresServerVersionRow,
 } from '@getstrata/core/tenant/enableTenantRls';
 
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
@@ -27,7 +30,12 @@ export function createDatabaseReadinessBindings(
 					try {
 						const pool = manager.connection(connection);
 
-						await pool.execute({ text: 'SELECT 1', params: [] }, { signal });
+						const [version] = await pool.execute<PostgresServerVersionRow>(
+							{ text: POSTGRES_SERVER_VERSION_SQL, params: [] },
+							{ signal },
+						);
+
+						assertSupportedPostgresVersion(version);
 						await assertRlsLiveDatabaseRole({ ...snapshot }, async () => {
 							const rows = await pool.execute<LivePostgresRole>(
 								{

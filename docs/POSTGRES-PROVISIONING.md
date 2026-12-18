@@ -75,7 +75,7 @@ The shared grant renderer grants `USAGE` on `public`, without adding `CREATE`. O
 
 Review existing ownership, role memberships and grants to PUBLIC separately. These can confer schema creation privileges even when the application login has no direct grant.
 
-Fresh PostgreSQL 14 clusters normally grant schema `CREATE` to PUBLIC; fresh PostgreSQL 15+ databases normally do not and use `pg_database_owner` as the `public` schema owner. Upgrades/restores may retain the old ACL/ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
+Fresh PostgreSQL 19 databases do not grant schema `CREATE` to PUBLIC and use `pg_database_owner` as the `public` schema owner. A database upgraded or restored from PostgreSQL 14 or earlier may retain the old ACL and ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
 
 ### Existing applications and adoption
 
@@ -98,7 +98,7 @@ SELECT pg_get_userbyid(roleid) AS parent_role, pg_get_userbyid(member) AS member
 FROM pg_auth_members;
 ```
 
-Inspect inherited memberships recursively and, on PostgreSQL 16+, `inherit_option` and `set_option`. Schema ACL entries for PUBLIC, owners and parent roles matter as well as the runtime role's direct entry. Migration and runtime identities must be different if runtime DDL is to be denied.
+Inspect inherited memberships recursively, including `inherit_option` and `set_option`. Schema ACL entries for PUBLIC, owners and parent roles matter as well as the runtime role's direct entry. Migration and runtime identities must be different if runtime DDL is to be denied.
 
 After confirming no runtime feature/custom extension performs DDL, an authorized administrator/schema owner can remove an old direct grant:
 
@@ -172,7 +172,7 @@ Revoke them in a migration if the table should not be reachable at runtime.
 Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
 the grant-only helper and generated init and repeatable SQL use these rules.
 
-The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, PostgreSQL 17+ `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
+The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
 
 ### Adopt the object-grant correction deliberately
 
@@ -181,7 +181,7 @@ The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, Postgr
 3. Apply future-object policy for **each actual object creator**. Per-schema defaults add to global defaults: revoking a per-schema grant cannot cancel a global default grant. Review global/default ACLs separately before tightening them. This helper intentionally does not rewrite another creator's defaults, PUBLIC, memberships, ownership or shared policies. Dependent onward grants may cause revocation to fail; there is no silent skip or `CASCADE` removal.
 4. Verify effective privileges using a fresh runtime login, then run real application/worker CRUD and sequence inserts. Check both existing tables and a table created later by the actual migration identity. Verify tenant isolation, denied maintenance, and migration/admin operations separately.
 
-For an app with user accounts, inspect the effective rights on the `users` table and its ID sequence. Substitute the table and sequence names from your schema if they differ. PostgreSQL 17 and later also support the `MAINTAIN` privilege.
+For an app with user accounts, inspect the effective rights on the `users` table and its ID sequence. Substitute the table and sequence names from your schema if they differ. Check `MAINTAIN` as well (`has_table_privilege(current_user, 'users', 'MAINTAIN')`).
 
 ```sql
 SELECT current_user, session_user,
