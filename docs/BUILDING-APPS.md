@@ -441,7 +441,7 @@ Restart the server after adding a new page.
 To supply the app's view provider directly, set `defineApp({ createViewProvider })`.
 The factory receives the frozen environment for each boot and returns a
 `ServiceProvider`, such as the result of `createViewProvider` from
-`@getstrata/bootstrap/providers/view`. It fills the default view provider's
+`@getstrata/bootstrap/viewProvider`. It fills the default view provider's
 registration slot, before module and context providers. When omitted, Strata
 selects the default provider using the frontend mode and the `renderPage` option.
 
@@ -458,7 +458,7 @@ for server options, body limits, WebSockets and response streaming.
 ### Application events
 
 Each application owns one `EventBus` instance, registered under
-`APPLICATION_EVENT_BUS_TOKEN` from `@getstrata/bootstrap/providers/events`.
+`APPLICATION_EVENT_BUS_TOKEN` from `@getstrata/bootstrap/events`.
 Resolve it from the application's context, register in-process listeners with
 `events.listen(event, handler)` and publish with
 `await events.dispatch(event, payload)`. Dispatch captures

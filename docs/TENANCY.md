@@ -354,7 +354,7 @@ const { bootstrapApp, createApp, createAppServer } = defineApp({
 });
 ```
 
-The same `PublicTenancyOptions` contract supports an application-owned lookup service. In `defineApp`, HTTP admission and `CORE_PUBLIC_TENANCY_TOKEN` use the same configured resolver or production default. Apps using `createApplicationContext` directly pass the resolver as `http.publicTenancy`.
+The same `PublicTenancyOptions` contract supports an application-owned lookup service. In `defineApp`, HTTP admission and `CORE_PUBLIC_TENANCY_TOKEN` use the same configured resolver or production default.
 
 For per-boot configuration, pass a synchronous `createPublicTenancy({ environment, invoke })` factory to `defineApp`. It receives the validated boot environment and can capture `invoke` for later lookups in its returned `PublicTenancyOptions`. Call `invoke` from `resolveTenantId` when handling a request. An HTTP disconnect or a caller-supplied abort signal cancels the lookup. Outside HTTP, cancellation uses the caller-supplied signal and application lifecycle. Each boot captures its own resolver; proxy trust comes from that boot's `TRUSTED_PROXIES` and `TRUST_FORWARDED_HOST`. If the factory returns `undefined`, the boot uses the static `publicTenancy` object when supplied, then the ordinary environment defaults. When the factory supplies a resolver, that resolver handles every lookup for the boot.
 

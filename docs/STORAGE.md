@@ -25,7 +25,7 @@ backend the factory uses.
 
 Every `StorageDriver` implements `put`, `get`, `delete`, `exists`, `readStream` and
 `writeStream`. `StorageManager`, the `defineApp` `storage` factory and the custom bindings
-(`createStorageBindings({ driver: 'custom', storage })`, `createStorageProvider`) reject a
+(`createStorageBindings({ driver: 'custom', storage })`) reject a
 driver that lacks one of them when it is supplied, with
 `Storage requires put, get, delete, exists, readStream, and writeStream capabilities.`
 `assertStorageDriver` applies the same check. The native local and S3 drivers pass one

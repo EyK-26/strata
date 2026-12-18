@@ -1,6 +1,6 @@
 # Authoring application providers
 
-Use `defineProvider` to group service declarations with startup work. It produces the same `ProviderDefinition` accepted by `createApplication` and `createApplicationContext`'s `definition.providers`.
+Use `defineProvider` to group service declarations with startup work. It produces the `ProviderDefinition` accepted by `createApplication`'s `providers` and by `defineApp` boots' `providers` option.
 
 ```ts
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -36,4 +36,30 @@ Startup runs all provider `setup` hooks in `requires` order, then all provider `
 
 Each hook receives a fresh leased `ProviderScope`. Its `resolve` and `acquire` access expires when that hook settles. Use `resourceService` for owned service bindings or `scope.acquire` for startup resources; cleanup, cancellation, retained ownership and shutdown ordering stay with the application that owns the provider. Never open resources inside a pure service factory. Long-running servers and workers belong in transports. Resources acquired by setup and boot share the provider's resource group.
 
-The generated starter delegates service assembly to `defineApp`. Add application providers through its `providers` option using the declaration above; plain `ProviderDefinition` objects, top-level `services`, `overrides` and resource declarations work the same way. `defineProvider` does not replace the bootstrap `ServiceProvider` contract (`register` and `boot` hooks with a `ProviderContext`). Module providers and the providers returned by `defineApp`'s `createContextProviders` and `createViewProvider` use it, and one framework provider runs all of their `register` hooks during setup and all of their `boot` hooks during boot. `createAppContext` runs exactly the `ServiceProvider` list it is given; build the core list with `collectProviders(modules, environment)`.
+The generated starter delegates service assembly to `defineApp`. Add application providers through its `providers` option using the declaration above; plain `ProviderDefinition` objects, top-level `services`, `overrides` and resource declarations work the same way. `defineProvider` does not replace the bootstrap `ServiceProvider` contract (`register` and `boot` hooks with a `ProviderContext`). Module providers and the providers returned by `defineApp`'s `createContextProviders` and `createViewProvider` use it, and one framework provider runs all of their `register` hooks during setup and all of their `boot` hooks during boot.
+
+`defineApp` is the only way to run `ServiceProvider`s: there is no separate provider-based startup path. Each boot runs the framework's own providers first, then the providers of each discovered module in module order, then the boot's `createContextProviders` and `createViewProvider` providers. A module lists its providers in `providers`:
+
+```ts
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+
+const billing: AppModule = {
+	name: 'billing',
+	providers: [
+		{
+			name: 'billing.webhooks',
+			register({ container, onCleanup }) {
+				// Bind this module's services; onCleanup(callback, 'drain' | 'flush') joins the
+				// application's shutdown phases, and plain onCleanup(callback) runs at close.
+			},
+			boot({ dependencies }) {
+				// Every provider's register hook has completed here.
+			},
+		},
+	],
+};
+
+export default billing;
+```
+
+A provider that throws during `register` or `boot` fails the boot before any transport starts, and the resources acquired so far are closed.

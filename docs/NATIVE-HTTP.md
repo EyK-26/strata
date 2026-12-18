@@ -39,7 +39,7 @@ const server = createWebServer<{ userId: number }>({
 
 The server takes CORS origins and extra request headers, the body and upload limits, proxy trust and the production flag (which sets Bun's `development` default) from one response policy, resolved once:
 
-- Pass `responsePolicy`, for example `resolveHttpResponsePolicy(env)` from `@getstrata/bootstrap/providers`, to use a policy you already resolved. Boot does this, so the server reads no environment of its own. To approve more CORS request headers, change the policy's `cors.additionalAllowedHeaders`; there is no separate `cors` option.
+- Pass `responsePolicy`, for example `resolveHttpResponsePolicy(env)` from `@getstrata/bootstrap`, to use a policy you already resolved. Boot does this, so the server reads no environment of its own. To approve more CORS request headers, change the policy's `cors.additionalAllowedHeaders`; there is no separate `cors` option.
 - Without `responsePolicy`, the server resolves the policy from `env`. It never reads the live `process.env`: with neither option the framework defaults apply, which are production settings (`development: false`, only `http://localhost:3000` as a CORS origin, no proxy trust).
 
 When both are passed, `responsePolicy` wins and `env` is not read.
