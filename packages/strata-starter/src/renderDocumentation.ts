@@ -1,3 +1,5 @@
+import { MINIMUM_POSTGRES_MAJOR } from '@getstrata/core/tenant/enableTenantRls';
+
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import { GENERATED_POSTGRES_APP_ROLE, usesComposePostgres } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
@@ -515,7 +517,7 @@ Run \`bun run src/db/status.ts\` to inspect existing migration history. Status d
 
 ## Deploy
 
-Bun >=${SUPPORTED_BUN_VERSION} is required. The generated \`.bun-version\` and Docker stages pin Bun ${SUPPORTED_BUN_VERSION}. The Bun types (\`@types/bun\` and the \`bun-types\` override) are pinned to \`~${SUPPORTED_BUN_VERSION}\`, the same minor line. Upgrade these pins deliberately and rerun checks before deployment. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
+Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer; later patch, minor and major releases of both are accepted. The generated \`.bun-version\` and Docker stages pin Bun ${SUPPORTED_BUN_VERSION}, the toolchain this app is built and tested with. Third-party packages in \`package.json\`, including the Bun types (\`@types/bun\` and the \`bun-types\` override, \`>=${SUPPORTED_BUN_VERSION}\`), are minimums with no upper bound, so an install can resolve later releases; \`bun.lock\` records the versions you run. The \`@getstrata/*\` packages stay on one shared major (\`^\`) because they are released together. Raise the runtime pin and Docker stages deliberately, refresh and commit the lockfile, and rerun checks before deployment. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
 
 \`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).
 

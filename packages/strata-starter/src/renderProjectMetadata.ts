@@ -1,6 +1,25 @@
 import { BUN_TYPES_RANGE, SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
+/**
+ * Third-party packages a generated app may declare, each at the oldest release it is tested with.
+ * The manifest writes them as `>=` minimums with no upper bound. Keep a package the framework
+ * repository also installs equal to the version its `bun.lock` resolves.
+ */
+const GENERATED_DEPENDENCY_MINIMUMS = Object.freeze({
+	typescript: '7.0.2',
+	react: '19.3.1',
+	'react-dom': '19.3.1',
+	'@types/react': '19.3.4',
+	'@types/react-dom': '19.3.0',
+	'@simplewebauthn/server': '14.2.0',
+	'@node-saml/node-saml': '5.2.0',
+});
+
+function minimum(name: keyof typeof GENERATED_DEPENDENCY_MINIMUMS): string {
+	return `>=${GENERATED_DEPENDENCY_MINIMUMS[name]}`;
+}
+
 function renderGitignore(): string {
 	return `node_modules
 .env
@@ -18,6 +37,7 @@ function renderPackageJson(
 	projectName: string,
 	options: { workspaceDependencies?: boolean; plan?: StarterFeaturePlan } = {},
 ): string {
+	// The framework packages ship together and stay on one major; see verify-package-versions.ts.
 	const coreDeps: Record<string, string> = options.workspaceDependencies
 		? {
 				'@getstrata/bootstrap': 'workspace:*',
@@ -32,22 +52,22 @@ function renderPackageJson(
 
 	const devDependencies: Record<string, string> = {
 		'@types/bun': BUN_TYPES_RANGE,
-		typescript: '^7.0.2',
+		typescript: minimum('typescript'),
 	};
 
 	if (options.plan?.decisions.serverViews) {
-		coreDeps.react = '^19.1.1';
-		coreDeps['react-dom'] = '^19.1.1';
-		devDependencies['@types/react'] = '^19.1.10';
-		devDependencies['@types/react-dom'] = '^19.1.7';
+		coreDeps.react = minimum('react');
+		coreDeps['react-dom'] = minimum('react-dom');
+		devDependencies['@types/react'] = minimum('@types/react');
+		devDependencies['@types/react-dom'] = minimum('@types/react-dom');
 	}
 
 	if (options.plan?.layers.passkeys) {
-		coreDeps['@simplewebauthn/server'] = '^14.2.0';
+		coreDeps['@simplewebauthn/server'] = minimum('@simplewebauthn/server');
 	}
 
 	if (options.plan?.decisions.saml) {
-		coreDeps['@node-saml/node-saml'] = '^5.2.0';
+		coreDeps['@node-saml/node-saml'] = minimum('@node-saml/node-saml');
 	}
 
 	const scripts: Record<string, string> = {
@@ -109,4 +129,4 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 	)}\n`;
 }
 
-export { renderGitignore, renderLayersManifest, renderPackageJson };
+export { GENERATED_DEPENDENCY_MINIMUMS, renderGitignore, renderLayersManifest, renderPackageJson };

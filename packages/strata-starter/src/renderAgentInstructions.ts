@@ -120,6 +120,8 @@ Keep changes small and inspect the diff. Avoid reading unrelated files or repeat
 running full suites. Recheck affected behavior after edits; report what ran and what
 remains unverified. Do not replace a failed check with a weaker assertion. Keep new
 dependencies, public APIs and infrastructure proportional to the product requirement.
+Declare a third-party dependency as a >= minimum at the release you tested, with no upper
+bound, and commit bun.lock. Keep the @getstrata packages together on one ^ major.
 
 ## Framework reference
 
