@@ -10,6 +10,18 @@ Role creation/rotation takes `LOCK TABLE pg_catalog.pg_authid IN SHARE ROW EXCLU
 
 `CREATEROLE` alone does **not** authorize the catalog lock. A non-superuser can successfully create an ordinary role and still receive SQLSTATE `42501` from full Strata provisioning. Use a suitably authorized cluster administrator for that operation. Do not grant catalog write privileges to runtime or migration roles merely to satisfy this helper. Managed services may restrict catalog administration even for their administrative accounts; qualify that provider separately. This constraint was reproduced on disposable PostgreSQL 14 and 17, not on Neon.
 
+### Administrative connection
+
+When `MIGRATION_DATABASE_URL` is set, provisioning and migrations use exactly that credential. If it cannot connect, the command fails and names it (user, host and database, never the password); it does not retry with another account. Only development and test environments without `MIGRATION_DATABASE_URL` try the `postgres` superuser on the runtime host, first with the generated development password (`dev-postgres-change-me`) and then with the legacy `postgres` password, and print a warning naming the account that succeeded. Production and staging never try those passwords: set `MIGRATION_DATABASE_URL`, or pass `superuserPassword` to the provisioning helpers. When every candidate fails the error lists each attempt with its reason.
+
+### Names
+
+Database and role names are quoted identifiers, so a name may be a reserved word (`user`), contain upper-case letters or start with a digit. PostgreSQL truncates identifiers longer than 63 bytes, so provisioning refuses a longer database or role name before connecting instead of creating a differently named object. Names must not be empty or contain a NUL character.
+
+### Temporary tables and large objects
+
+PostgreSQL grants `TEMPORARY` on every database to PUBLIC. A runtime session that creates a temporary table can shadow an unqualified table name for later requests on the same pooled connection. Provisioning revokes `TEMPORARY` from PUBLIC and from the runtime role on the application database, and startup warns when the live runtime login can still create temporary tables (for example through another role's grant). Large objects (`lo_create`, `lo_import`) are not tenant-scoped and are not used by Strata; PostgreSQL lets any login call them. Where tenants must not share them, revoke `EXECUTE` on those functions from PUBLIC as a cluster administrator.
+
 ## Externally provisioned databases and roles
 
 An administrator or the provider may create the database and roles separately. Give the migration identity ownership of the application schema/objects (or the specific DDL rights its migrations need). A database owner with `NOCREATEDB NOCREATEROLE NOSUPERUSER NOBYPASSRLS` can then run the existing public migration API without provisioning roles:

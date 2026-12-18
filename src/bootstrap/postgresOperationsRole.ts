@@ -1,5 +1,6 @@
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '@getstrata/core/tenant/enableTenantRls';
 
 type Sql = { unsafe<T>(text: string, params?: readonly unknown[]): Promise<T[]> };
 
@@ -10,8 +11,15 @@ interface LocalOperationsRole {
 	readonly url: string;
 }
 
+/** Any PostgreSQL identifier up to 63 bytes; it is always quoted where it is used. */
 function identifier(value: string): string {
-	if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(value)) {
+	try {
+		quoteSqlIdentifier(value);
+	} catch {
+		throw new TypeError('Invalid local operations database or role identifier.');
+	}
+
+	if (value.includes('$strata_operations$')) {
 		throw new TypeError('Invalid local operations database or role identifier.');
 	}
 
@@ -97,9 +105,13 @@ function postgresOperationsRoleSql(options: {
 	role: string;
 	password: string;
 }): string {
-	const database = identifier(options.database);
+	const database = quoteSqlIdentifier(identifier(options.database));
 
-	const role = identifier(options.role);
+	const roleName = identifier(options.role);
+
+	const role = quoteSqlIdentifier(roleName);
+
+	const name = quoteSqlLiteral(roleName);
 
 	if (!options.password.trim()) {
 		throw new TypeError('A dedicated local operations password is required.');
@@ -111,7 +123,7 @@ DECLARE
   selected pg_roles%ROWTYPE;
 BEGIN
   LOCK TABLE pg_catalog.pg_authid IN SHARE ROW EXCLUSIVE MODE;
-  SELECT * INTO selected FROM pg_roles WHERE rolname = '${role}';
+  SELECT * INTO selected FROM pg_roles WHERE rolname = ${name};
   IF FOUND THEN
     IF selected.rolsuper OR NOT selected.rolbypassrls OR selected.rolcreatedb
       OR selected.rolcreaterole OR selected.rolreplication OR selected.rolinherit OR NOT selected.rolcanlogin
@@ -123,28 +135,28 @@ BEGIN
       RAISE EXCEPTION 'Existing local operations role has unsafe attributes, memberships or ownership.';
     END IF;
   ELSE
-    CREATE ROLE "${role}" LOGIN PASSWORD ${literal(options.password)}
+    CREATE ROLE ${role} LOGIN PASSWORD ${literal(options.password)}
       NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
   END IF;
 END
 $strata_operations$;
-REVOKE ALL PRIVILEGES ON DATABASE "${database}" FROM "${role}";
-GRANT CONNECT ON DATABASE "${database}" TO "${role}";
-REVOKE ALL PRIVILEGES ON SCHEMA public FROM "${role}";
-GRANT USAGE ON SCHEMA public TO "${role}";
-REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM "${role}";
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${role}";
-REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM "${role}";
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${role}";
-ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM "${role}";
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${role}";
-ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM "${role}";
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "${role}";
+REVOKE ALL PRIVILEGES ON DATABASE ${database} FROM ${role};
+GRANT CONNECT ON DATABASE ${database} TO ${role};
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM ${role};
+GRANT USAGE ON SCHEMA public TO ${role};
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role};
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};
 DO $strata_operations$
 BEGIN
-  IF has_schema_privilege('${role}', 'public', 'CREATE')
-    OR has_database_privilege('${role}', current_database(), 'CREATE')
-    OR has_table_privilege('${role}', 'pg_catalog.pg_authid', 'UPDATE')
+  IF has_schema_privilege(${name}, 'public', 'CREATE')
+    OR has_database_privilege(${name}, current_database(), 'CREATE')
+    OR has_table_privilege(${name}, 'pg_catalog.pg_authid', 'UPDATE')
   THEN
     RAISE EXCEPTION 'Local operations role must not have schema, database or role administration privileges.';
   END IF;

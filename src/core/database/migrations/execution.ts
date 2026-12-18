@@ -1,4 +1,8 @@
-import { MigrationRollbackError } from '@getstrata/core/database/errors';
+import {
+	classifyPostgresFailure,
+	isPostgresError,
+	MigrationRollbackError,
+} from '@getstrata/core/database/errors';
 
 import { runWithSqlDialect } from '../dialect';
 
@@ -24,6 +28,36 @@ async function withMigrationTransaction<T>(
 	});
 
 	return result;
+}
+
+/**
+ * The PostgreSQL server's own report of why a migration failed: its SQLSTATE and message,
+ * never the SQL text, parameters or row detail. Searched along the cause chain.
+ */
+function postgresFailureReason(error: unknown): string {
+	let current = error;
+
+	for (let depth = 0; depth < 8 && current instanceof Error; depth++) {
+		if (isPostgresError(current)) {
+			const sqlState = classifyPostgresFailure(current)?.sqlState;
+
+			const message = Object.getOwnPropertyDescriptor(current, 'message')?.value;
+
+			const text =
+				typeof message === 'string' ? message.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+
+			return sqlState || text
+				? ` PostgreSQL${sqlState ? ` ${sqlState}` : ''}${text ? `: ${text}` : ''}`
+				: '';
+		}
+
+		current =
+			current instanceof AggregateError
+				? Object.getOwnPropertyDescriptor(current, 'errors')?.value?.[0]
+				: Object.getOwnPropertyDescriptor(current, 'cause')?.value;
+	}
+
+	return '';
 }
 
 async function executeMigration<T>(
@@ -74,11 +108,60 @@ async function executeMigration<T>(
 
 		return result;
 	} catch (cause) {
-		// SQL text and native error details stay in the original cause, outside the safe message.
-		const advice = cause instanceof MigrationRollbackError ? ` ${cause.message}` : '';
-
-		throw new Error(`Migration ${name} failed during ${direction}.${advice}`, { cause });
+		throw migrationFailure(name, direction, cause);
 	}
 }
 
-export { executeMigration, withMigrationTransaction };
+function migrationFailure(
+	name: string,
+	direction: 'up' | 'down',
+	cause: unknown,
+	note = '',
+): Error {
+	// SQL text, parameters and row details stay in the original cause, outside the message.
+	const advice =
+		cause instanceof MigrationRollbackError ? ` ${cause.message}` : postgresFailureReason(cause);
+
+	return new Error(`Migration ${name} failed during ${direction}.${advice}${note}`, { cause });
+}
+
+/**
+ * Transactional migrations run in one transaction: every step commits, or none does. A
+ * rollback guard that refuses late in a batch then leaves the earlier steps in place.
+ */
+async function executeMigrationBatch<T>(
+	db: MigrationDatabase,
+	migrations: readonly Migration[],
+	direction: 'up' | 'down',
+	work: (selected: MigrationDatabase, migration: Migration) => Promise<T>,
+): Promise<T[]> {
+	if (migrations.some((migration) => migration.transactional === false)) {
+		throw new TypeError('A migration batch runs only transactional migrations.');
+	}
+
+	let current = migrations[0];
+
+	try {
+		return await withMigrationTransaction(db, async (selected) => {
+			const results: T[] = [];
+
+			for (const migration of migrations) {
+				current = migration;
+				results.push(await work(selected, migration));
+			}
+
+			return results;
+		});
+	} catch (cause) {
+		throw migrationFailure(
+			current?.name ?? 'batch',
+			direction,
+			cause,
+			migrations.length > 1
+				? ` None of the ${migrations.length} migrations in this transaction was ${direction === 'down' ? 'rolled back' : 'applied'}.`
+				: '',
+		);
+	}
+}
+
+export { executeMigration, executeMigrationBatch, withMigrationTransaction };

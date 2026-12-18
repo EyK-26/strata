@@ -42,6 +42,7 @@ test('database boundary classifications are neutral codes with original opaque c
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503' }, 'DATABASE_RELATED_RECORD_CONSTRAINT'],
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23502' }, 'DATABASE_NOT_NULL_CONSTRAINT'],
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23514' }, 'DATABASE_CHECK_CONSTRAINT'],
+		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '22021' }, 'DATABASE_INVALID_CHARACTER'],
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: 99999 }, 'DATABASE_OPERATION_FAILED'],
 		[undefined, 'DATABASE_OPERATION_FAILED'],
 	];

@@ -158,7 +158,8 @@ test('rollback refuses a migration reapplied in a newer batch after its plan was
 			expect(downCalls).toBe(2);
 			resume.resolve();
 			await expect(bounded(rollingBack)).rejects.toMatchObject({
-				message: 'Migration 002_child failed during down.',
+				message:
+					'Migration 002_child failed during down. None of the 2 migrations in this transaction was rolled back.',
 				cause: { message: 'Applied migration history changed during rollback. Retry the command.' },
 			});
 			expect(downCalls).toBe(2);

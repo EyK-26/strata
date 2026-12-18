@@ -175,13 +175,15 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 			verbose || argv[0] === '--verbose'
 				? error
 				: error instanceof Error
-					? error.message
+					? `${error.message}${error.cause === undefined ? '' : `\n${VERBOSE_HINT}`}`
 					: String(error),
 		);
 
 		return fail(1);
 	}
 }
+
+const VERBOSE_HINT = 'Run the command again with --verbose to print the underlying error.';
 
 async function runCli(options: RunCliOptions = {}): Promise<number> {
 	try {

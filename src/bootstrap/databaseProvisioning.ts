@@ -38,6 +38,7 @@ export async function provisionDatabaseRoles(
 	const admin = await (native.openAdmin ?? openPostgresAdminConnection)({
 		runtimeUrl: options.runtimeUrl,
 		migrationUrl: options.migrationUrl,
+		production: options.production,
 	});
 
 	try {
@@ -45,6 +46,17 @@ export async function provisionDatabaseRoles(
 	} finally {
 		await admin.close?.();
 	}
+}
+
+/**
+ * `RLS_UNISOLATED_TABLES`: comma-separated tables that carry a `tenant_id` column but are
+ * deliberately readable by every tenant, exempt from the migration's isolation check.
+ */
+function unisolatedTableExemptions(environment: Environment): string[] {
+	return (environment.RLS_UNISOLATED_TABLES ?? '')
+		.split(',')
+		.map((table) => table.trim())
+		.filter(Boolean);
 }
 
 /** Migration grants and local operations provisioning share the schema command's connection. */
@@ -58,6 +70,7 @@ export async function grantMigrationDatabaseRoles(
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
 		role: postgresUrlUsername(runtimeUrl) ?? undefined,
 		rls: environment.TENANCY_DRIVER === 'rls',
+		unisolatedTables: { exempt: unisolatedTableExemptions(environment) },
 	});
 
 	if (

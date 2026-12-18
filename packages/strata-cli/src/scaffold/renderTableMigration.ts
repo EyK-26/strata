@@ -18,9 +18,12 @@ const migration: Migration = {
 ${
 	rls
 		? `    // One PostgreSQL query publishes the table and its policy atomically.
+    // Foreign keys bypass row-level security. A child table references this one within its
+    // tenant through the unique key: FOREIGN KEY (tenant_id, parent_id) REFERENCES
+    // "${table}" (tenant_id, ${rls.key}) (constrainedToTenant() in the schema builder).
     await db.unsafe([
       'CREATE TABLE "${table}" (${primaryKey}, tenant_id INTEGER NOT NULL REFERENCES tenant(id)${rls.extraColumns});',
-      'CREATE INDEX "${rls.index}" ON "${table}" (tenant_id, ${rls.key});',
+      'CREATE UNIQUE INDEX "${rls.index}" ON "${table}" (tenant_id, ${rls.key});',
       enableTenantRlsSql("${table}"),
     ].join("\\n"));`
 		: `    await db.unsafe('CREATE TABLE "${table}" (${primaryKey})');`

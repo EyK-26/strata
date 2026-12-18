@@ -194,6 +194,55 @@ describe('explicit tenant metadata admission', () => {
 		expect((await run(configuration, { 'x-tenant-id': '7' })).tenant?.id).toBe(7);
 		expect((await run(configuration, { 'x-tenant-id': '999' })).response.status).toBe(403);
 	});
+	test('a malformed development header is refused with 400 instead of selecting the default tenant', async () => {
+		const resolutions: number[] = [];
+
+		const configuration = options({
+			config: { enabled: true, production: false, allowDevHeaders: true },
+			resolveTenant: async (id) => {
+				resolutions.push(id);
+
+				return { id, slug: `tenant-${id}` };
+			},
+		});
+
+		for (const header of [
+			'2abc',
+			'-1',
+			'0',
+			'2,3',
+			'1e1',
+			'02',
+			'0x2',
+			'2.0',
+			'99999999999999999999',
+		]) {
+			const refused = await run(configuration, { 'x-tenant-id': header });
+
+			expect(refused.response.status, header).toBe(400);
+			expect(await refused.response.json()).toEqual({
+				error: 'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+			});
+			expect(refused.tenant).toBeNull();
+		}
+
+		expect(resolutions).toEqual([]);
+		expect((await run(configuration, { 'x-tenant-id': ' 2 ' })).tenant?.id).toBe(2);
+		expect((await run(configuration, { 'x-tenant-id': '' })).tenant?.id).toBe(1);
+		expect((await run(configuration)).tenant?.id).toBe(1);
+	});
+	test('an account holder sending a malformed header is refused, not silently admitted', async () => {
+		const configuration = options({
+			auth: { user: { id: 2, role: 'member' }, credentialSource: 'bearer' },
+		});
+
+		expect((await run(configuration, { 'x-tenant-id': '1abc' })).response.status).toBe(400);
+		expect((await run(configuration, { 'x-tenant-id': '1' })).tenant?.id).toBe(1);
+	});
+	test('a header that is not consulted is not validated', async () => {
+		// Development headers off: the guest's header is ignored, as documented.
+		expect((await run(options(), { 'x-tenant-id': '2abc' })).tenant?.id).toBe(1);
+	});
 	test('guest guard identifiers are never queried as persisted accounts', async () => {
 		const result = await run(
 			options({

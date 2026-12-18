@@ -6,7 +6,7 @@ type NumericAggregateValue = number | string;
 
 type ScalarAggregateValue = NumericAggregateValue | Date;
 
-type DatabaseComparable = string | number | Date;
+type DatabaseComparable = string | number | bigint | Date;
 
 type DatabaseScalar = DatabaseComparable | boolean | null;
 

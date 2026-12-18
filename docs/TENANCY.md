@@ -54,10 +54,41 @@ grants your own migrations write, such as `GRANT SELECT` on a shared lookup
 table. See the object grants in the provisioning guide for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
+The grant step then fails the migration when the runtime role can read or
+write a relation with a `tenant_id` column that RLS does not isolate: a table
+without forced row-level security, a view without `security_invoker`, or a
+materialized view in the `public` schema, through a direct, column-level or
+PUBLIC grant. Revoke the grant, force RLS or recreate the view
+`WITH (security_invoker = true)`. For a deliberately shared relation, list its
+name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment.
+
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
 public operations invocation. A tenant-scoped job uses the ordinary connection
 even if a system process scheduled it.
+
+### What row-level security does not cover
+
+Policies filter what a query reads and writes. PostgreSQL does not apply them to:
+
+- **Foreign keys.** A single-column key such as `comments.task_id REFERENCES tasks(id)` is
+  checked against every tenant's rows. One tenant can then point a row at another
+  tenant's task, learn from the error whether an id exists, have its rows deleted by
+  the other tenant's `ON DELETE CASCADE`, or block that tenant's deletes. Use a
+  tenant-scoped key, `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`:
+  in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
+  The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model --rls` and
+  `make:module --rls` have it. Pivot tables need the same key on both sides.
+- **Views** run with their owner's rights unless they are created
+  `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
+  every tenant's rows.
+- **`SECURITY DEFINER` functions** run as their owner. PostgreSQL grants `EXECUTE` on
+  new functions to PUBLIC, so the runtime role can call one. Keep such functions away
+  from tenant tables, or revoke `EXECUTE` from PUBLIC and grant it deliberately.
+
+The migration grant step refuses a `tenant_id` view without `security_invoker` or a
+materialized view that the runtime role can read (see above). It cannot inspect
+foreign keys or function bodies.
 
 ## Generated applications
 
@@ -138,7 +169,7 @@ token and membership through the write. Use an ordinary job context so the helpe
 
 Unauthenticated requests such as login, registration and CSRF use the approved host mapping. The default tenant is `1`.
 
-Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. See the trusted public tenancy contract below.
+Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. A selecting `x-tenant-id` header must be a canonical positive integer (`7`, not `07`, `7abc`, `0`, `-1` or `1e1`); any other value answers 400 instead of falling back to the default tenant. The same rule applies to the header an authenticated request sends, which must also name the account's own tenant (403 otherwise). See the trusted public tenancy contract below.
 
 ## Background jobs
 
@@ -209,6 +240,26 @@ enter the tenant with `runWithTenantDatabase(database, policy, tenant, work)`. T
 establishes the tenant database scope and the tenant context together, so cache reads and
 writes inside it use that tenant's partition. Without it, they use the application-wide
 cache.
+
+A command or job whose envelope has a system actor and no tenant
+(`{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } }`, or
+`kind: 'job'` in a scheduled task) may enter any tenant, one after another:
+
+```typescript
+await app.invoke(
+	{ kind: 'command', actor: { kind: 'system', policy: 'reports.nightly' } },
+	async ({ database, policy }) => {
+		for (const tenant of tenants) {
+			await runWithTenantDatabase(database, policy, tenant, (tx) => buildReport(tx));
+		}
+	},
+);
+```
+
+Each scope is its own transaction. Entering a different tenant inside another tenant's
+transaction is refused. An envelope that names a tenant, a request, and an execution
+without a system actor can enter only the envelope's tenant (`Established tenant identity
+mismatch.`).
 
 To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
 or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if

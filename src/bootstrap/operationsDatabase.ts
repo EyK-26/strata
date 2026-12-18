@@ -194,32 +194,34 @@ export async function assertOperationsDatabase(
 
 	let sql: OperationsSql | undefined;
 
-	let failed = false;
-
-	let actual: string | undefined;
+	let failure: Error | undefined;
 
 	try {
 		sql = connect(options);
 
 		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL, [runtime?.role ?? null]);
 
-		actual = typeof role?.login_role === 'string' ? role.login_role : undefined;
+		const problems = operationsRoleProblems(role, expected, runtime?.role);
 
-		if (
-			role?.login_role !== expected.role ||
-			role.database_name !== expected.database ||
-			(runtime !== undefined && role.runtime_isolated !== true) ||
-			role.bypass_rls !== true ||
-			role.administrative !== false ||
-			role.role_admin !== false ||
-			role.session_role !== true
-		) {
-			throw new Error(
-				'Operations database requires a BYPASSRLS login role without administrative or role-management rights.',
+		if (problems.length) {
+			const actual = typeof role?.login_role === 'string' ? role.login_role : undefined;
+
+			failure = new Error(
+				`Operations database validation failed for OPERATIONS_DATABASE_URL login ${JSON.stringify(expected.role)}` +
+					(actual === undefined || actual === expected.role
+						? ''
+						: ` (connected as ${JSON.stringify(actual)})`) +
+					`: ${problems.join('; ')}.`,
 			);
 		}
-	} catch {
-		failed = true;
+	} catch (cause) {
+		// The cause keeps the driver's report (shown with --verbose); the message carries only
+		// its code, never driver text that could echo a connection string.
+		failure = new Error(
+			`Operations database validation could not connect or query as OPERATIONS_DATABASE_URL login ${JSON.stringify(expected.role)}${failureCode(cause)}. ` +
+				'Check that the URL reaches the database (host, port, TLS mode, password) and that the login may connect.',
+			{ cause },
+		);
 	}
 
 	if (sql) {
@@ -233,12 +235,76 @@ export async function assertOperationsDatabase(
 		}
 	}
 
-	if (failed) {
-		throw new Error(
-			'Operations database validation failed for OPERATIONS_DATABASE_URL login ' +
-				JSON.stringify(expected.role) +
-				(actual === undefined ? '.' : ` (connected as ${JSON.stringify(actual)}).`) +
-				' Configure a BYPASSRLS login role without administrative or role-management rights.',
+	if (failure) {
+		throw failure;
+	}
+}
+
+/** A driver failure's code and SQLSTATE: identifiers of the failure class, never its text. */
+function failureCode(error: unknown): string {
+	if (typeof error !== 'object' || error === null) {
+		return '';
+	}
+
+	const code = Object.getOwnPropertyDescriptor(error, 'code')?.value;
+
+	const sqlState = Object.getOwnPropertyDescriptor(error, 'errno')?.value;
+
+	const parts = [
+		typeof code === 'string' && /^[A-Z0-9_]{1,64}$/.test(code) ? code : undefined,
+		typeof sqlState === 'string' && /^[0-9A-Z]{5}$/.test(sqlState)
+			? `SQLSTATE ${sqlState}`
+			: undefined,
+	].filter(Boolean);
+
+	return parts.length ? ` (${parts.join(', ')})` : '';
+}
+
+/** Every reason the live role is refused, each naming the role it concerns. */
+function operationsRoleProblems(
+	role: OperationsRole | undefined,
+	expected: ConnectionIdentity,
+	runtimeRole: string | undefined,
+): string[] {
+	if (!role) {
+		return ['the connected login has no pg_roles entry'];
+	}
+
+	const problems: string[] = [];
+
+	if (role.login_role !== expected.role) {
+		problems.push('the connection does not run as the configured login');
+	}
+
+	if (role.database_name !== expected.database) {
+		problems.push(
+			`the connection uses database ${JSON.stringify(role.database_name)}, not ${JSON.stringify(expected.database)}`,
 		);
 	}
+
+	if (role.bypass_rls !== true) {
+		problems.push('the login lacks BYPASSRLS');
+	}
+
+	if (role.administrative !== false) {
+		problems.push(
+			'the login is or can assume a superuser, CREATEDB, CREATEROLE or REPLICATION role, a privileged predefined role, or the owner of the database, a schema or a table',
+		);
+	}
+
+	if (role.role_admin !== false) {
+		problems.push('the login holds ADMIN OPTION on a role membership');
+	}
+
+	if (role.session_role !== true) {
+		problems.push('current_user differs from the login (SET ROLE or a role setting is active)');
+	}
+
+	if (runtimeRole !== undefined && role.runtime_isolated !== true) {
+		problems.push(
+			`the runtime role ${JSON.stringify(runtimeRole)} does not exist or can assume another SUPERUSER, BYPASSRLS or CREATEROLE role; revoke that membership from the runtime role`,
+		);
+	}
+
+	return problems;
 }

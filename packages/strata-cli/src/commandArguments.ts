@@ -1,6 +1,6 @@
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
-import { commandDescription } from './commands/help.ts';
+import { commandDescription, VERBOSE_HELP } from './commands/help.ts';
 
 interface CommandSyntax {
 	usage?: string;
@@ -116,7 +116,7 @@ function printCommandHelp(command: string): void {
 	const usage = commandSyntax(command)?.usage;
 
 	console.log(
-		`Usage: bun strata ${command}${usage ? ` ${usage}` : ''}\n${commandDescription(command) ?? 'Application-defined command'}`,
+		`Usage: bun strata ${command}${usage ? ` ${usage}` : ''}\n${commandDescription(command) ?? 'Application-defined command'}\n${VERBOSE_HELP}`,
 	);
 }
 

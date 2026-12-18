@@ -255,7 +255,10 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		expect(migration).toContain(
 			'CREATE TABLE "invoices" ("id" SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id)',
 		);
-		expect(migration).toContain('ON "invoices" (tenant_id, "id")');
+		// Unique, so a child table can hold a tenant-scoped composite foreign key to it.
+		expect(migration).toContain(
+			'CREATE UNIQUE INDEX "invoices_tenant_id_id_idx" ON "invoices" (tenant_id, "id");',
+		);
 		expect(migration).toContain('enableTenantRlsSql("invoices")');
 		const controller = await readFile(
 			join(root, 'src/http/controllers/InvoiceController.ts'),
@@ -345,8 +348,11 @@ test('only make:module --rls may name a table with the reserved module_ prefix',
 		const [moduleMigration] = await readdir(join(root, 'src/db/migrations'));
 
 		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
-		expect(await readFile(join(root, `src/db/migrations/${moduleMigration}`), 'utf8')).toContain(
-			'CREATE TABLE "module_tasks"',
+		const moduleSql = await readFile(join(root, `src/db/migrations/${moduleMigration}`), 'utf8');
+
+		expect(moduleSql).toContain('CREATE TABLE "module_tasks"');
+		expect(moduleSql).toContain(
+			'CREATE UNIQUE INDEX "module_tasks_tenant_id_id_idx" ON "module_tasks" (tenant_id, id);',
 		);
 
 		for (const args of [

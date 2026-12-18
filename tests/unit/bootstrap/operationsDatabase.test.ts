@@ -185,16 +185,41 @@ describe('operations database live role guard', () => {
 	});
 
 	test('fails closed for missing, unsafe or malformed live roles and always closes', async () => {
-		for (const rows of [
-			[],
-			[{ ...allowed, login_role: 'other' }],
-			[{ ...allowed, database_name: 'other' }],
-			[{ ...allowed, runtime_isolated: false }],
-			[{ ...allowed, bypass_rls: false }],
-			[{ ...allowed, administrative: true }],
-			[{ ...allowed, role_admin: true }],
-			[{ ...allowed, session_role: false }],
-		]) {
+		const prefix =
+			'Operations database validation failed for OPERATIONS_DATABASE_URL login "operations"';
+
+		for (const [rows, reason] of [
+			[[], `${prefix}: the connected login has no pg_roles entry.`],
+			[
+				[{ ...allowed, login_role: 'other' }],
+				`${prefix} (connected as "other"): the connection does not run as the configured login.`,
+			],
+			[
+				[{ ...allowed, database_name: 'other' }],
+				`${prefix}: the connection uses database "other", not "app".`,
+			],
+			[
+				[{ ...allowed, runtime_isolated: false }],
+				`${prefix}: the runtime role "runtime" does not exist or can assume another SUPERUSER, BYPASSRLS or CREATEROLE role; revoke that membership from the runtime role.`,
+			],
+			[[{ ...allowed, bypass_rls: false }], `${prefix}: the login lacks BYPASSRLS.`],
+			[
+				[{ ...allowed, administrative: true }],
+				`${prefix}: the login is or can assume a superuser, CREATEDB, CREATEROLE or REPLICATION role, a privileged predefined role, or the owner of the database, a schema or a table.`,
+			],
+			[
+				[{ ...allowed, role_admin: true }],
+				`${prefix}: the login holds ADMIN OPTION on a role membership.`,
+			],
+			[
+				[{ ...allowed, session_role: false }],
+				`${prefix}: current_user differs from the login (SET ROLE or a role setting is active).`,
+			],
+			[
+				[{ ...allowed, bypass_rls: false, role_admin: true }],
+				`${prefix}: the login lacks BYPASSRLS; the login holds ADMIN OPTION on a role membership.`,
+			],
+		] as const) {
 			let closed = 0;
 
 			await expect(
@@ -210,7 +235,7 @@ describe('operations database live role guard', () => {
 					}),
 					main,
 				),
-			).rejects.toThrow('validation failed');
+			).rejects.toThrow(reason);
 			expect(closed).toBe(1);
 		}
 	});
@@ -220,8 +245,10 @@ describe('operations database live role guard', () => {
 
 		const failure = {
 			message:
-				'Operations database validation failed for OPERATIONS_DATABASE_URL login "operations". ' +
-				'Configure a BYPASSRLS login role without administrative or role-management rights.',
+				'Operations database validation could not connect or query as OPERATIONS_DATABASE_URL login "operations". ' +
+				'Check that the URL reaches the database (host, port, TLS mode, password) and that the login may connect.',
+			// The driver's own report stays available to --verbose, outside the message.
+			cause: secret,
 		};
 
 		const cleanupFailure = {
@@ -271,6 +298,40 @@ describe('operations database live role guard', () => {
 				},
 			})),
 		).rejects.toMatchObject(cleanupFailure);
+	});
+
+	test('a connection failure names its driver code and SQLSTATE and keeps the cause', async () => {
+		const refused = Object.assign(
+			new Error('password authentication failed for postgres://operations:private@db/app'),
+			{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '28P01' },
+		);
+
+		for (const [thrown, code] of [
+			[refused, ' (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 28P01)'],
+			[
+				Object.assign(new Error('closed'), { code: 'ERR_POSTGRES_CONNECTION_CLOSED' }),
+				' (ERR_POSTGRES_CONNECTION_CLOSED)',
+			],
+			[Object.assign(new Error('odd'), { code: 'not a code', errno: 28 }), ''],
+			['a string', ''],
+		] as const) {
+			const failure = await assertOperationsDatabase(options, () => ({
+				async unsafe() {
+					throw thrown;
+				},
+				close() {},
+			})).catch((error: unknown) => error);
+
+			if (!(failure instanceof Error)) {
+				throw new Error('The validation must fail.');
+			}
+
+			expect(failure.message).toStartWith(
+				`Operations database validation could not connect or query as OPERATIONS_DATABASE_URL login "operations"${code}. `,
+			);
+			expect(failure.message).not.toContain('private');
+			expect(failure.cause).toBe(thrown);
+		}
 	});
 
 	test('rejects invalid standalone options before connecting', async () => {

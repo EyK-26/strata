@@ -6,6 +6,7 @@ import {
 	assertPostgresRoleCannotBypassRls,
 	isPostgresUrl,
 	type LivePostgresRole,
+	postgresRoleWarnings,
 	postgresUrlUsername,
 } from '@getstrata/core/tenant/enableTenantRls';
 import { isRlsTenancy } from '@getstrata/core/tenant/tenancyConfig';
@@ -457,6 +458,7 @@ async function assertRlsLiveDatabaseRole(
 			rolbypassrls: inspected.rolbypassrls,
 			owns_rls_tables: inspected.owns_rls_tables,
 			has_privileged_membership: inspected.has_privileged_membership,
+			can_create_temp: inspected.can_create_temp,
 		};
 	} catch {
 		throw new Error(
@@ -472,6 +474,10 @@ async function assertRlsLiveDatabaseRole(
 				'does not match its configured login: ' +
 				`expected ${JSON.stringify(expected)}, received ${JSON.stringify(role.rolname)}.`,
 		);
+	}
+
+	for (const warning of postgresRoleWarnings(role, source)) {
+		console.warn(`[database] ${warning}`);
 	}
 }
 

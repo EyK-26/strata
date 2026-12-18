@@ -26,7 +26,7 @@ test('administrative changes stay in the target database despite conflicting amb
 				const prior = process.env.PGDATABASE;
 
 				process.env.PGDATABASE = other.name;
-				const options = { runtimeUrl: target.url, migrationUrl: target.url };
+				const options = { runtimeUrl: target.url, migrationUrl: target.url, production: false };
 
 				const observer = createNativePostgresPool({ url: other.url });
 
@@ -107,6 +107,7 @@ test('provisioning checks the intended target and startup rejects a runtime role
 				'CREATE TABLE protected_table(id int); ALTER TABLE protected_table ENABLE ROW LEVEL SECURITY',
 			);
 			await ensurePostgresDatabaseAndAppRole({
+				production: false,
 				runtimeUrl: runtime.href,
 				migrationUrl: migration.href,
 				role: f.runtimeRole,
@@ -144,6 +145,7 @@ test('runtime membership in a protected table owner fails startup even without d
 			rolbypassrls: false,
 			owns_rls_tables: true,
 			has_privileged_membership: false,
+			can_create_temp: true,
 		});
 		expect(() => assertPostgresRoleCannotBypassRls(member)).toThrow('owns RLS tables');
 		await f.admin.unsafe(`REVOKE ${f.ownerRole} FROM ${f.runtimeRole}`);
@@ -172,6 +174,7 @@ for (const privilege of ['SUPERUSER', 'BYPASSRLS']) {
 					rolbypassrls: false,
 					owns_rls_tables: false,
 					has_privileged_membership: true,
+					can_create_temp: true,
 				});
 				expect(() => assertPostgresRoleCannotBypassRls(role)).toThrow(
 					'member of a privileged role',

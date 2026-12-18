@@ -288,6 +288,12 @@ migration history. Files live in `src/db/migrations`, tracked in
 add a new migration for later changes. `migrate:fresh` is a destructive development
 reset, not a production upgrade. Restore missing historical files before rollback.
 
+A failed migration prints its name, direction and, for a PostgreSQL error, the SQLSTATE
+and server message: `Migration 0007_tags failed during up. PostgreSQL 42701: column "..."
+specified more than once`. The SQL text, parameters and row detail are left out. Add
+`--verbose` (`bun strata migrate --verbose`) to print the full error with its cause chain
+and stack.
+
 `defineMigration` executes the accumulated schema plan after its callback resolves.
 Raw `db.unsafe(...)` calls run immediately: use a later migration or explicit
 `Schema.run` before data changes that depend on newly created tables. The migration
@@ -298,12 +304,20 @@ schema and history changes. Previous successful migrations stay applied.
 `transactional: false` for operations that PostgreSQL requires outside transactions.
 The setting applies to rollback too.
 
+`migrate:rollback` and `migrate:fresh` run the downs of consecutive transactional
+migrations in one transaction. A down that fails or refuses (a rollback guard such as
+the starter's account-state migration) therefore undoes every down before it, and the
+batch stays fully applied. A `transactional: false` migration commits on its own, so
+downs that ran before it stay rolled back.
+
 Schema details worth deciding before migration:
 
 - `uuid("id").primary()` uses the PostgreSQL UUID type;
   it does not generate UUIDs. Supply validated strings, for example `crypto.randomUUID()`.
 - `bigId()` generates 64-bit identities; `bigInteger()` is not automatically generated.
-  Match foreign-key widths and handle values above JavaScript's safe-integer range.
+  Match foreign-key widths and handle values above JavaScript's safe-integer range:
+  pass them as bigints or strings, because filters and writes reject a number
+  beyond `Number.MAX_SAFE_INTEGER` (see [exact numbers](ORM-REFERENCE.md#query-builder)).
 - Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
   data must prevent a rollback.
@@ -319,6 +333,11 @@ Schema details worth deciding before migration:
 - `foreignId(name)` uses `BIGINT` for references to `bigId` keys. Use
   `foreignId(name, 'integer')` for a 32-bit `id` key when the column should
   remain `INTEGER`. PostgreSQL's native driver returns `BIGINT` values as text.
+- Foreign keys, views that run with their owner's rights and `SECURITY DEFINER`
+  functions bypass row-level security. In an RLS app, reference tenant-owned tables
+  with `constrainedToTenant()` (a composite `(tenant_id, parent_id)` key), create
+  views `WITH (security_invoker = true)` and keep `SECURITY DEFINER` functions away
+  from tenant tables. See [what RLS does not cover](TENANCY.md#what-row-level-security-does-not-cover).
 
 For supported constraints and explicit engine selection, see the
 [schema reference](ORM-REFERENCE.md#schema-and-migrations).

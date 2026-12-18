@@ -268,7 +268,9 @@ postgresAdminTest(
 					throw new Error('The upgrade must fail.');
 				}
 
-				expect(failure.message).toBe(`Migration ${UPGRADE} failed during up.`);
+				expect(failure.message).toBe(
+					`Migration ${UPGRADE} failed during up. PostgreSQL P0001: ${UPGRADE}: 1 users have a tenant_id without a tenant row. Create those tenants or move the users to an existing tenant, then migrate again.`,
+				);
 				expect(String(failure.cause)).toContain(
 					`${UPGRADE}: 1 users have a tenant_id without a tenant row. Create those tenants or move the users to an existing tenant, then migrate again.`,
 				);

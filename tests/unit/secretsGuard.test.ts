@@ -620,6 +620,39 @@ describe('assertProductionSecrets', () => {
 		).resolves.toBeUndefined();
 	});
 
+	test('warns when the live runtime role can create temporary tables', async () => {
+		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		const live = (can_create_temp: boolean) => async () => ({
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+			can_create_temp,
+		});
+
+		const env = {
+			APP_ENV: 'production',
+			TENANCY_DRIVER: 'rls',
+			DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
+		};
+
+		try {
+			await expect(assertRlsLiveDatabaseRole(env, live(false))).resolves.toBeUndefined();
+			expect(warn).not.toHaveBeenCalled();
+			await expect(assertRlsLiveDatabaseRole(env, live(true))).resolves.toBeUndefined();
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toBe(
+				'[database] DATABASE_URL role strata_app can create temporary tables in this database (TEMPORARY, usually through PUBLIC). Run the migrations, which revoke it, or REVOKE TEMPORARY ON DATABASE from PUBLIC and the role.',
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	test('fails closed when the live role query throws', async () => {
 		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
 

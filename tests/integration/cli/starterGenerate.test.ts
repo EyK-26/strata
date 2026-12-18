@@ -835,10 +835,11 @@ describe('create-strata generate', () => {
 		expect(env).toContain('MAIL_ALLOW_INSECURE_LOCAL=true');
 		const init = await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8');
 
-		expect(init).toContain('CREATE ROLE strata_app LOGIN');
+		expect(init).toContain('CREATE ROLE "strata_app" LOGIN');
 		expect(init).toContain('NOBYPASSRLS');
 		expect(init).toContain('NOSUPERUSER');
-		expect(init).toContain('GRANT CONNECT ON DATABASE ent_app TO strata_app');
+		expect(init).toContain('GRANT CONNECT ON DATABASE "ent_app" TO "strata_app"');
+		expect(init).toContain('REVOKE TEMPORARY ON DATABASE "ent_app" FROM PUBLIC;');
 		expect(init).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
 		expect(init).toContain('already-existing volume');
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
@@ -884,7 +885,7 @@ describe('create-strata generate', () => {
 		const ensureSql = await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
 		expect(ensureSql).toContain('already-existing volume');
-		expect(ensureSql).toContain('ALTER ROLE strata_app WITH LOGIN PASSWORD');
+		expect(ensureSql).toContain('ALTER ROLE "strata_app" WITH LOGIN PASSWORD');
 		expect(ensureSql).toContain(
 			'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public',
 		);

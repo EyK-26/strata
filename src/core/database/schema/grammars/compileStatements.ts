@@ -13,7 +13,29 @@ function compileTableConstraints(driver: DatabaseDriver, blueprint: Blueprint): 
 
 	const columns = (names: string[]) => names.map(quoteIdentifier).join(', ');
 
+	// A tenant-scoped key spans two columns, so it is a table constraint. SET NULL clears only
+	// the reference column: the row keeps its tenant.
+	const tenantKeys = blueprint.columns.flatMap((column) => {
+		const key = column.foreignKey;
+
+		if (!key?.tenantColumn) {
+			return [];
+		}
+
+		const deletion =
+			key.onDelete === 'set null'
+				? ` ON DELETE SET NULL (${quoteIdentifier(column.name)})`
+				: key.onDelete === 'cascade'
+					? ' ON DELETE CASCADE'
+					: '';
+
+		return [
+			`FOREIGN KEY (${columns([key.tenantColumn, column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns([key.tenantColumn, key.referencesColumn])})${deletion}`,
+		];
+	});
+
 	return [
+		...tenantKeys,
 		...blueprint.foreignKeys.map((key) => {
 			const deletion = key.onDelete ? ` ON DELETE ${key.onDelete.toUpperCase()}` : '';
 
@@ -135,7 +157,7 @@ function compileColumn(
 		parts.push(`CHECK (${column.checkExpression})`);
 	}
 
-	if (column.foreignKey) {
+	if (column.foreignKey && !column.foreignKey.tenantColumn) {
 		const { referencesTable, referencesColumn, onDelete } = column.foreignKey;
 
 		const reference = `${quoteIdentifier(referencesTable)}(${quoteIdentifier(referencesColumn)})`;

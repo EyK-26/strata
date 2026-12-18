@@ -228,7 +228,7 @@ for (const [frontend, auth, tenancy] of [
 					['private tenant one', 'private tenant two'],
 				);
 				await owner.unsafe(
-					`GRANT CONNECT ON DATABASE ${name} TO ${role}; GRANT USAGE ON SCHEMA public TO ${role}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${role}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
+					`GRANT CONNECT ON DATABASE ${name} TO ${role}; REVOKE TEMPORARY ON DATABASE ${name} FROM PUBLIC; GRANT USAGE ON SCHEMA public TO ${role}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${role}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
 				);
 				// Fault injection: accidental admin provisioning must fail BEFORE it could alter shared roles.
 				const helper = join(app, 'src/bootstrap/ensureDatabase.ts');

@@ -21,6 +21,7 @@ test('PostgreSQL classification handles alphanumeric states without exposing nat
 		['23503', 'foreign-key', false],
 		['23502', 'not-null', false],
 		['23514', 'check', false],
+		['22021', 'invalid-character', false],
 		['40001', 'serialization', true],
 		['40P01', 'deadlock', true],
 		['55P03', 'lock-not-available', true],
