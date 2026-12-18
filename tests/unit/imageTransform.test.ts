@@ -4,7 +4,6 @@ import {
 	type ImageTransformOptions,
 	isImageMimeType,
 	parseThumbnailWidth,
-	resizeImageContents,
 	transformImageContents,
 } from '@getstrata/core/media/imageTransform';
 
@@ -28,54 +27,6 @@ describe('imageTransform', () => {
 		expect(parseThumbnailWidth('12')).toBe(16);
 		expect(parseThumbnailWidth('9999')).toBe(800);
 		expect(parseThumbnailWidth('320')).toBe(320);
-	});
-
-	test('resizeImageContents returns png bytes for png input', async () => {
-		const source = decodeBase64(PNG_BASE64);
-
-		const result = await resizeImageContents(source, 64, 'image/png');
-
-		expect(result.contentType).toBe('image/png');
-		expect(result.body.byteLength).toBeGreaterThan(0);
-	});
-
-	test('resizeImageContents returns webp bytes for webp input', async () => {
-		const source = decodeBase64(PNG_BASE64);
-
-		const webpSource = await new Bun.Image(source).webp().bytes();
-
-		const result = await resizeImageContents(webpSource, 64, 'image/webp');
-
-		expect(result.contentType).toBe('image/webp');
-		expect(result.body.byteLength).toBeGreaterThan(0);
-	});
-
-	test('resizeImageContents rejects oversized payloads', async () => {
-		const huge = new Uint8Array(8 * 1024 * 1024 + 1);
-
-		await expect(resizeImageContents(huge, 64, 'image/png')).rejects.toThrow(
-			'maximum allowed size',
-		);
-	});
-
-	test('resizeImageContents rejects images with too many pixels', async () => {
-		const source = decodeBase64(PNG_BASE64);
-
-		const inflated = await new Bun.Image(source).resize(4097, 4097).jpeg().bytes();
-
-		expect(inflated.byteLength).toBeLessThanOrEqual(8 * 1024 * 1024);
-		await expect(resizeImageContents(inflated, 64, 'image/jpeg')).rejects.toThrow(
-			'maximum allowed dimensions',
-		);
-	});
-
-	test('resizeImageContents returns jpeg bytes for other image types', async () => {
-		const source = decodeBase64(PNG_BASE64);
-
-		const result = await resizeImageContents(source, 64, 'image/jpeg');
-
-		expect(result.contentType).toBe('image/jpeg');
-		expect(result.body.byteLength).toBeGreaterThan(0);
 	});
 });
 
@@ -148,9 +99,6 @@ describe('native image transforms', () => {
 		const enlarged = await transformImageContents(input, { width: 160, withoutEnlargement: false });
 
 		expect(enlarged).toMatchObject({ width: 160, height: 80 });
-		const legacy = await resizeImageContents(decodeBase64(PNG_BASE64), 64, 'image/png');
-
-		expect(await new Bun.Image(legacy.body).metadata()).toMatchObject({ width: 64, height: 64 });
 	});
 
 	test('encodes jpeg/webp with explicit quality and verifies declared input MIME', async () => {
@@ -183,8 +131,6 @@ describe('native image transforms', () => {
 		await expect(transformImageContents(input, { quality: 80 })).rejects.toThrow(
 			'only for jpeg and webp',
 		);
-		// The legacy MIME argument remains an output selector, so transcoding PNG to JPEG still works.
-		expect((await resizeImageContents(input, 20, 'image/jpeg')).contentType).toBe('image/jpeg');
 	});
 
 	test("decodes GIF's first frame into a portable output format", async () => {

@@ -745,9 +745,8 @@ export type {
 	AuthEventLogger,
 	AuthEventMechanism,
 	AuthEventOutcome,
-	SecurityEventDetails,
 } from '../core/security/securityEvents.ts';
-export { AuthEvents, logSecurityEvent } from '../core/security/securityEvents.ts';
+export { AuthEvents } from '../core/security/securityEvents.ts';
 export type {
 	VerifiedWebhookSignature,
 	VerifyWebhookSignatureOptions,

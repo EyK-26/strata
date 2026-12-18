@@ -27,8 +27,6 @@ const POSTGRES_APP_ROLE_PASSWORD = 'dev-strata-app-change-me';
 
 const POSTGRES_SUPERUSER_PASSWORD = 'dev-postgres-change-me';
 
-const LEGACY_POSTGRES_SUPERUSER_PASSWORD = 'postgres';
-
 type PostgresSql = {
 	unsafe<T>(query: string, params?: readonly unknown[]): Promise<T[]>;
 	close?: () => Promise<void> | void;
@@ -186,7 +184,7 @@ function postgresAdminCandidates(
 		return [];
 	}
 
-	const candidates: AdminCandidate[] = [
+	return [
 		{
 			url: withPostgresUrlCredentials(
 				options.runtimeUrl,
@@ -199,21 +197,6 @@ function postgresAdminCandidates(
 			guessed: !superuserPassword,
 		},
 	];
-
-	// Last-resort password "postgres" is a development admin fallback only, never a runtime URL.
-	if (!options.production) {
-		candidates.push({
-			url: withPostgresUrlCredentials(
-				options.runtimeUrl,
-				'postgres',
-				LEGACY_POSTGRES_SUPERUSER_PASSWORD,
-			),
-			source: 'the legacy development superuser password',
-			guessed: true,
-		});
-	}
-
-	return candidates;
 }
 
 /** Administrative URLs in the order they are tried. */
@@ -328,8 +311,8 @@ async function connectFirstSuccessful(
 		);
 	}
 
-	// Every candidate's failure is reported: the last one is often only the legacy fallback's
-	// "password authentication failed", which hides a missing or misnamed database.
+	// Every candidate's failure is reported with its reason, so a "password authentication
+	// failed" never hides a missing or misnamed database.
 	const lines = failures.map(
 		({ candidate, error }) =>
 			`- ${describePostgresUrl(candidate.url)} (${candidate.source}): ${failureMessage(error)}`,

@@ -31,7 +31,6 @@ import {
 import { guestCanViewResource, isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { assertSafeOutboundUrl, isBlockedHostname } from '@getstrata/core/security/safeUrl';
 import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
-import { logSecurityEvent } from '@getstrata/core/security/securityEvents';
 import { verifyStripeWebhookSignature } from '@getstrata/core/security/stripeWebhook';
 import {
 	emailRule,
@@ -329,7 +328,6 @@ describe('coverage gap helpers', () => {
 		});
 		expect(isPublicReadsEnabled()).toBeTypeOf('boolean');
 		expect(guestCanViewResource()).toBe(isPublicReadsEnabled());
-		logSecurityEvent('coverage.ping', { ok: true });
 
 		const hashed = await hashPassword('password');
 

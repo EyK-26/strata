@@ -208,7 +208,6 @@ describe('postgresAppRole', () => {
 		expect(postgresAdminUrls({ ...LOCAL, runtimeUrl, migrationUrl })).toEqual([migrationUrl]);
 		expect(postgresAdminUrls({ ...LOCAL, runtimeUrl, migrationUrl: '  ' })).toEqual([
 			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
-			'postgresql://postgres:postgres@localhost:54329/strata_test',
 		]);
 		expect(POSTGRES_SUPERUSER_PASSWORD).toBe('dev-postgres-change-me');
 		expect(POSTGRES_APP_ROLE).toBe('strata_app');
@@ -222,7 +221,7 @@ describe('postgresAppRole', () => {
 
 		try {
 			process.env.APP_ENV = 'production';
-			expect(postgresAdminUrls({ runtimeUrl, production: false })).toHaveLength(2);
+			expect(postgresAdminUrls({ runtimeUrl, production: false })).toHaveLength(1);
 			process.env.APP_ENV = 'local';
 			expect(postgresAdminUrls({ runtimeUrl, production: true })).toEqual([]);
 		} finally {
@@ -493,9 +492,9 @@ describe('postgresAppRole', () => {
 			...LOCAL,
 			...LOCAL,
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			connect: (url) => ({
+			connect: () => ({
 				async unsafe() {
-					throw url.includes(':postgres@') ? new Error('legacy refused') : 'not-an-error';
+					throw new Error('password authentication failed');
 				},
 			}),
 		});
@@ -504,12 +503,11 @@ describe('postgresAppRole', () => {
 		await expect(failure).rejects.toThrow(
 			[
 				'Could not open an administrative PostgreSQL connection. Tried:',
-				'- postgres@localhost/strata_db (the development superuser password): not-an-error',
-				'- postgres@localhost/strata_db (the legacy development superuser password): legacy refused',
+				'- postgres@localhost/strata_db (the development superuser password): password authentication failed',
 			].join('\n'),
 		);
 		await failure.catch((error: AggregateError) => {
-			expect(error.errors).toEqual(['not-an-error', new Error('legacy refused')]);
+			expect(error.errors).toEqual([new Error('password authentication failed')]);
 			expect(error.message).not.toContain('dev-postgres-change-me');
 			expect(error.message).not.toContain('secret');
 		});
@@ -863,40 +861,33 @@ describe('postgresAppRole', () => {
 		});
 	});
 
-	test('skips a failed ping candidate and uses the next admin URL', async () => {
-		let pings = 0;
+	test('a candidate whose ping fails is closed and reported, even when closing fails', async () => {
+		let closes = 0;
 
-		const sql = await openPostgresAdminConnection({
-			...LOCAL,
-			runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
-			connect: () => ({
-				async unsafe<T>(query: string) {
-					if (query === POSTGRES_SERVER_VERSION_SQL) {
-						return [supportedVersion] as T[];
-					}
-
-					if (query === 'SELECT current_database() AS name') {
-						pings += 1;
-
-						if (pings === 1) {
-							throw new Error('first ping failed');
+		await expect(
+			openPostgresAdminConnection({
+				...LOCAL,
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/strata_db',
+				connect: () => ({
+					async unsafe<T>(query: string) {
+						if (query === POSTGRES_SERVER_VERSION_SQL) {
+							return [supportedVersion] as T[];
 						}
 
-						return [{ name: 'strata_db' }] as T[];
-					}
+						if (query === 'SELECT current_database() AS name') {
+							throw new Error('ping failed');
+						}
 
-					return [];
-				},
-				async close() {
-					if (pings === 1) {
+						return [];
+					},
+					async close() {
+						closes += 1;
 						throw new Error('close after failed ping');
-					}
-				},
+					},
+				}),
 			}),
-		});
-
-		expect(pings).toBe(2);
-		await sql.close?.();
+		).rejects.toThrow('(the development superuser password): ping failed');
+		expect(closes).toBe(1);
 	});
 
 	test('rewrites a postgres migration URL when the runtime URL is not Postgres', async () => {

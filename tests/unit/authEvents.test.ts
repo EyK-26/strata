@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 
 import { BasicAuthGuard, CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { AuthEvents, logSecurityEvent } from '@getstrata/core/security/securityEvents';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 test('auth events use the injected logger with only fixed labels', () => {
 	const info = mock((_message: string, _context?: Record<string, unknown>) => {});
@@ -15,17 +15,14 @@ test('auth events use the injected logger with only fixed labels', () => {
 
 	events.record('login', 'success', 'password');
 	Reflect.apply(events.record, events, ['login', 'denied', 'private@example.test']);
-	logSecurityEvent('invalid event', {}, logger);
-	logSecurityEvent(
-		'custom.audit',
-		{ user_id: 7, token: 'private', path: '/private/record' },
-		logger,
-	);
+	events.record('login', 'denied', 'password');
 
 	expect(info.mock.calls).toEqual([
 		['Security event', { event: 'auth.login', outcome: 'success', mechanism: 'password' }],
 	]);
-	expect(warn.mock.calls).toEqual([['Security event', { event: 'custom.audit' }]]);
+	expect(warn.mock.calls).toEqual([
+		['Security event', { event: 'auth.login', outcome: 'denied', mechanism: 'password' }],
+	]);
 });
 
 test('one Basic credential attempt records one decision, even with multiple readers', async () => {

@@ -12,7 +12,7 @@ Role creation/rotation takes `LOCK TABLE pg_catalog.pg_authid IN SHARE ROW EXCLU
 
 ### Administrative connection
 
-When `MIGRATION_DATABASE_URL` is set, provisioning and migrations use exactly that credential. If it cannot connect, the command fails and names it (user, host and database, never the password); it does not retry with another account. Only development and test environments without `MIGRATION_DATABASE_URL` try the `postgres` superuser on the runtime host, first with the generated development password (`dev-postgres-change-me`) and then with the legacy `postgres` password, and print a warning naming the account that succeeded. Production and staging never try those passwords: set `MIGRATION_DATABASE_URL`, or pass `superuserPassword` to the provisioning helpers. When every candidate fails the error lists each attempt with its reason.
+When `MIGRATION_DATABASE_URL` is set, provisioning and migrations use exactly that credential. If it cannot connect, the command fails and names it (user, host and database, never the password); it does not retry with another account. Only development and test environments without `MIGRATION_DATABASE_URL` try the `postgres` superuser on the runtime host, with the generated development password (`dev-postgres-change-me`), and print a warning naming the account that succeeded. Production and staging never try that password: set `MIGRATION_DATABASE_URL`, or pass `superuserPassword` to the provisioning helpers. When every candidate fails the error lists each attempt with its reason.
 
 ### Names
 
