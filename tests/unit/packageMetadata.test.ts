@@ -155,10 +155,10 @@ test.each([
 		'a caret range',
 		(root: string) =>
 			edit(root, 'package.json', (text) =>
-				text.replace('"lefthook": ">=2.3.2"', '"lefthook": "^2.3.2"'),
+				text.replace('"lefthook": ">=2.3.3"', '"lefthook": "^2.3.3"'),
 			),
 		[
-			'package.json: devDependencies.lefthook must be a ">=" minimum with no upper bound, got "^2.3.2".',
+			'package.json: devDependencies.lefthook must be a ">=" minimum with no upper bound, got "^2.3.3".',
 		],
 	],
 	[
@@ -174,12 +174,12 @@ test.each([
 		(root: string) =>
 			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
 				text.replace(
-					'"@simplewebauthn/server": ">=14.2.0"',
-					'"@simplewebauthn/server": ">=14.2.0 <15.0.0"',
+					'"@simplewebauthn/server": ">=14.2.1"',
+					'"@simplewebauthn/server": ">=14.2.1 <15.0.0"',
 				),
 			),
 		[
-			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a ">=" minimum with no upper bound, got ">=14.2.0 <15.0.0".',
+			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a ">=" minimum with no upper bound, got ">=14.2.1 <15.0.0".',
 		],
 	],
 	[
@@ -187,7 +187,7 @@ test.each([
 		(root: string) =>
 			edit(root, 'package.json', (text) =>
 				text
-					.replace('"playwright": ">=1.65.2"', '"playwright": "1.x"')
+					.replace('"playwright": ">=1.66.1"', '"playwright": "1.x"')
 					.replace('"xml-crypto": ">=6.4.0"', '"xml-crypto": "*"'),
 			),
 		[
@@ -202,19 +202,19 @@ test.each([
 				text.replace('"@node-saml/node-saml": ">=5.2.0"', '"@node-saml/node-saml": ">=5.1.0"'),
 			);
 			await edit(root, 'package.json', (text) =>
-				text.replace('"typescript": ">=7.0.2"', '"typescript": ">=7.1.0"'),
+				text.replace('"typescript": ">=7.1.2"', '"typescript": ">=7.2.0"'),
 			);
 		},
 		[
 			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got ">=5.1.0".',
-			'package.json: devDependencies.typescript must start at 7.0.2, the version bun.lock resolves, got ">=7.1.0".',
+			'package.json: devDependencies.typescript must start at 7.1.2, the version bun.lock resolves, got ">=7.2.0".',
 		],
 	],
 	[
 		'an external dependency bun.lock does not resolve',
 		(root: string) =>
 			edit(root, 'package.json', (text) =>
-				text.replace('"lefthook": ">=2.3.2"', '"lefthook": ">=2.3.2",\n\t\t"left-pad": ">=1.3.0"'),
+				text.replace('"lefthook": ">=2.3.3"', '"lefthook": ">=2.3.3",\n\t\t"left-pad": ">=1.3.0"'),
 			),
 		['package.json: devDependencies.left-pad is not resolved in bun.lock.'],
 	],

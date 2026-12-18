@@ -10,7 +10,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, posix, relative } from 'node:path';
 
-import { createScanner, SyntaxKind, tokenIsIdentifierOrKeyword } from 'typescript/unstable/ast';
+import { createScanner, SyntaxKind, tokenIsIdentifierOrKeyword } from 'typescript/ast';
 
 export type ImportKind =
 	'import-statement' | 'dynamic-import' | 'require-call' | 'require-resolve' | 'type-import';

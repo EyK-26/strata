@@ -7,12 +7,12 @@ import type { StarterFeaturePlan } from './featurePlan.ts';
  * repository also installs equal to the version its `bun.lock` resolves.
  */
 const GENERATED_DEPENDENCY_MINIMUMS = Object.freeze({
-	typescript: '7.0.2',
+	typescript: '7.1.2',
 	react: '19.3.1',
 	'react-dom': '19.3.1',
 	'@types/react': '19.3.4',
 	'@types/react-dom': '19.3.0',
-	'@simplewebauthn/server': '14.2.0',
+	'@simplewebauthn/server': '14.2.1',
 	'@node-saml/node-saml': '5.2.0',
 });
 

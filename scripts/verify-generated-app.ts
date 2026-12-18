@@ -215,8 +215,9 @@ async function useTarballs(appDir: string, tarballs: Record<string, string>): Pr
 	await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-// Match the public core/bootstrap peer contract, including declarations emitted by TS 7.
-const TYPESCRIPT_VERSIONS = ['5.9.3', '6.0.3', '7.0.2'] as const;
+// The latest release of each supported TypeScript major. The 7.x entry is the minimum generated
+// apps declare (GENERATED_DEPENDENCY_MINIMUMS), so their default compiler is always covered.
+const TYPESCRIPT_VERSIONS = ['5.9.3', '6.0.3', '7.1.2'] as const;
 
 // Narrow local acceptance runs keep the default published-package matrix intact.
 const selectedCase = process.argv.find((arg) => arg.startsWith('--case='))?.slice(7);

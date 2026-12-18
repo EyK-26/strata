@@ -299,7 +299,8 @@ export interface AppDefinition<
 		env: Readonly<Record<string, string | undefined>>,
 	) => DatabaseConnectionOptions;
 	readonly auth: {
-		readonly create: (options: ApplicationAuthOptions) => A;
+		/** The token alone determines the services type; `create` must return a value of that type. */
+		readonly create: (options: ApplicationAuthOptions) => NoInfer<A>;
 		readonly token: ServiceToken<A>;
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 	};

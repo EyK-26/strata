@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createScanner, SyntaxKind } from 'typescript/unstable/ast';
+import { createScanner, SyntaxKind } from 'typescript/ast';
 
 import {
 	generateProject,
