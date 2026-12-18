@@ -7,7 +7,10 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { redisTest } from '../../helpers/infrastructure';
+import { useRepositoryAppFeatures } from '../../helpers/repositoryAppFeatures';
 import { captureConsole } from '../../unit/cli/helpers';
+
+useRepositoryAppFeatures();
 
 const token = 'queue-metrics-token-0123456789-0123456789';
 

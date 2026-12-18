@@ -4,8 +4,11 @@ import { existsSync } from 'node:fs';
 import type { Mailer } from '@getstrata/core/mail/mailer';
 import type { StorageManager } from '@getstrata/core/storage/storage';
 
+import { useRepositoryAppFeatures } from '../../helpers/repositoryAppFeatures';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { cliTestEnv, formatCliResult, mockProcessExit, repoRoot } from '../../unit/cli/helpers';
+
+useRepositoryAppFeatures();
 
 const contexts: Array<{ stop(): Promise<void> }> = [];
 

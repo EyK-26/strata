@@ -21,6 +21,9 @@ import {
 	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../../helpers/isolatedPostgres';
+import { useRepositoryAppFeatures } from '../../helpers/repositoryAppFeatures';
+
+useRepositoryAppFeatures();
 
 type LiveApplication = Awaited<ReturnType<typeof bootQueueApplication>>;
 

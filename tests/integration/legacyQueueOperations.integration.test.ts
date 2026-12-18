@@ -21,6 +21,7 @@ import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 import { scheduleRunCommand } from '../../src/cli/commands/scheduleRun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { REPOSITORY_APP_FEATURES } from '../helpers/repositoryAppFeatures';
 
 test('legacy queue and scheduler retain operations and tenant job authority', () =>
 	withIsolatedPostgres(async (database) => {
@@ -93,6 +94,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			process.chdir(root);
 			const environment = {
 				APP_ENV: 'test',
+				...REPOSITORY_APP_FEATURES,
 				FRONTEND_MODE: 'api',
 				DATABASE_URL: urls.get(mainRole),
 				OPERATIONS_DATABASE_URL: urls.get(operationsRole),
@@ -251,6 +253,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 test('legacy queue operations configuration fails before constructing an application', async () => {
 	const environment = {
 		APP_ENV: 'test',
+		...REPOSITORY_APP_FEATURES,
 		DATABASE_URL: 'postgres://runtime:unused@127.0.0.1:1/legacy_test',
 		FRONTEND_MODE: 'api',
 		TENANCY_DRIVER: 'rls',

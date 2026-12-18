@@ -341,7 +341,10 @@ postgresAdminTest(
 						throw new Error('The upgrade must fail.');
 					}
 
-					expect(failure.message).toBe(`Migration ${LOOKUP} failed during up.`);
+					// The message names the PostgreSQL reason, as the tenant upgrade above does.
+					expect(failure.message).toStartWith(
+						`Migration ${LOOKUP} failed during up. PostgreSQL P0001: ${LOOKUP}: ${reason}`,
+					);
 					expect(String(failure.cause)).toContain(`${LOOKUP}: ${reason}`);
 				});
 				const added = (snapshot: Record<string, string[]>) =>

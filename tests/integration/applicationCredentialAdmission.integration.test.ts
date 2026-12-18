@@ -18,6 +18,7 @@ import {
 	type ApplicationAuthServices,
 	defineApp,
 } from '../../src/bootstrap/application';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('bootstrap refuses preboot credentials and hands the live admission to Basic authentication', async () => {
@@ -64,7 +65,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 							},
 							emailLookup: { findByEmail },
 							credentials: { verifyCredentials },
-							mfaSecrets: createMfaSecretCodec({}),
+							mfaSecrets: createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring() }),
 							persistRecovery: async () => true,
 							credentialAdmission: options.credentialAdmission,
 							authEvents: options.authEvents,
