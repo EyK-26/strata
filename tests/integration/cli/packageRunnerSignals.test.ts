@@ -49,6 +49,11 @@ async function journal(root: string): Promise<string[]> {
  * Counts the shutdown signals the process receives, and holds a graceful stop open until it has
  * seen `EXPECTED_SIGNALS` of them: a process that treated a repeated delivery as a second request
  * would exit before the stop finishes.
+ *
+ * The kernel merges a signal that arrives while the same one is still pending, so the group's
+ * delivery and the runner's relay can reach the process as one. After handling the first delivery,
+ * the process therefore sends itself the repeat, as the runner's relay would: the repeat is
+ * delivered on its own, during the held stop, however the two original deliveries were timed.
  */
 const signalJournal = `
 import { appendFileSync } from "node:fs";
@@ -60,7 +65,8 @@ const all = Promise.withResolvers<void>();
 if (expected === 0) all.resolve();
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
-    if (++received === expected) all.resolve();
+    if (++received === 1 && expected === 2) process.kill(process.pid, signal);
+    if (received === expected) all.resolve();
   });
 }
 process.on("exit", (code) => record("exit " + code));
