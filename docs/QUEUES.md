@@ -216,7 +216,7 @@ through `REDIS_URL`; rows without a delivery key, such as inline failures, need 
 
 ## Failed-job identity and replay
 
-Deploy the `failed_job` schema before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The generated `0009_failed_job_storage` migration ensures the unique delivery key and the `failed_at` listing index. Framework schema changes are shipped as new versioned starter migrations. Add the corresponding migration to an existing app’s migration directory and apply it with `bun strata migrate` before starting the updated workers. Rollback of `0009` preserves recovery identities.
+Migrate the `failed_job` table before starting workers. Workers and `bun strata queue:failed` check that the recovery connection can read `delivery_key` and report a migration or database configuration error on failure. The starter's `0001_starter_schema` creates the unique delivery key and the `failed_at` listing index.
 
 Run `bun strata queue:flush-failed --force` to delete every failed job.
 

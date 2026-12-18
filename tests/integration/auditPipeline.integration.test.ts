@@ -19,7 +19,6 @@ import { SQL } from 'bun';
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
-import { renderAuditWidthMigration } from '../../packages/strata-starter/src/renderStorageMigrations';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -91,27 +90,38 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				const generated = await loadGeneratedMigration(renderStarterSchemaMigration(plan));
 
-				const widened = await loadGeneratedMigration(renderAuditWidthMigration());
-
 				operations = await createOperationsRole(database.url);
 				await withMigrationDatabase(
 					connection,
 					async (selected) => {
 						await generated.up(selected);
-						await selected.unsafe(
-							"INSERT INTO audit_log (action, subject_type) VALUES ('legacy','task')",
+						// The starter creates 64-bit audit identifiers.
+						expect(
+							Array.from(
+								await selected.unsafe(
+									`SELECT column_name, data_type FROM information_schema.columns
+										WHERE table_name = 'audit_log' AND column_name IN ('id', 'user_id', 'subject_id')
+										ORDER BY column_name`,
+								),
+							),
+						).toEqual(
+							['id', 'subject_id', 'user_id'].map((column_name) => ({
+								column_name,
+								data_type: 'bigint',
+							})),
 						);
-						await widened.up(selected);
-						await widened.down(selected);
-						await widenRootAudit.up(selected);
+						await selected.unsafe(
+							"INSERT INTO audit_log (action, subject_type) VALUES ('first','task')",
+						);
+						// The repository fixture's widening migration rolls back and forward on a populated table.
 						await widenRootAudit.down(selected);
-						await widened.up(selected);
-						const [legacy] = await selected.unsafe<{ id: string }>(
-							"SELECT id::text AS id FROM audit_log WHERE action='legacy'",
+						await widenRootAudit.up(selected);
+						const [first] = await selected.unsafe<{ id: string }>(
+							"SELECT id::text AS id FROM audit_log WHERE action='first'",
 						);
 
-						expect(legacy).toEqual({ id: '1' });
-						await selected.unsafe("DELETE FROM audit_log WHERE action='legacy'");
+						expect(first).toEqual({ id: '1' });
+						await selected.unsafe("DELETE FROM audit_log WHERE action='first'");
 						await selected.unsafe("SELECT setval('audit_log_id_seq',2147483647,true)");
 						await createAuditLogMigration('fixture_audit', { rls: tenancy === 'rls' }).up(selected);
 						await grantPostgresAppRolePrivileges(selected, {

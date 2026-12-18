@@ -9,7 +9,7 @@ the exporter acknowledges delivery on that connection; with RLS the exporter run
 on the operations connection, which keeps its separate DML grants. The grant step
 reapplies this after every migration. HTTP continues to use the restricted runtime
 connection.
-Existing applications can add an explicit migration without editing applied history:
+An application that does not use the starter schema creates the table with a migration:
 
 ```ts
 import { createAuditLogMigration } from '@getstrata/core/audit/exportAuditLogs';
@@ -29,26 +29,6 @@ above `Number.MAX_SAFE_INTEGER`; the exporter sends that identifier as its exact
 string (for example `"9007199254740993"`) instead of stopping the export, so SIEM
 consumers must accept a number or a string for `actor_user_id` and `subject_id`. The
 exported event ID is a string.
-
-## Identifier width upgrade
-
-The starter migration `0010_widen_audit_identifiers` (and the repository fixture's
-`0043_widen_audit_identifiers`) changes `audit_log.id`, `user_id` and `subject_id` from
-`INTEGER` to `BIGINT`. PostgreSQL rewrites the table and rebuilds its indexes for this,
-holding an `ACCESS EXCLUSIVE` lock on `audit_log` until the migration commits. While it
-runs, every transaction that writes or reads an audit event waits, including the domain
-writes that record audit events and the exporter. The time grows with the table size.
-
-- Run it in a maintenance window or a period of low write traffic, with the workers
-  that export audit events stopped.
-- Export and prune old audit rows first if the table is large, and time the migration
-  on a copy of production data.
-- Set a `lock_timeout` for the migration role (for example
-  `ALTER ROLE <migration role> SET lock_timeout = '5s'`) so the migration fails
-  instead of queueing all writes behind a long-running transaction; then retry.
-
-A new application applies it to an empty table, which takes no noticeable time.
-Rolling it back narrows the columns again and fails once a value exceeds `INTEGER`.
 
 ## Write an event
 

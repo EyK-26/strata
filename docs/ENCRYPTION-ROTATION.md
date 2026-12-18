@@ -36,11 +36,6 @@ write that skips them fails instead of storing an address no lookup finds.
 `defineAccountDirectory({ ..., emailLookup: true })` declares the column; an account
 directory without it refuses to boot while email encryption is on.
 
-Apps generated before 7.1 get the column from migration `0013_user_email_lookup`, which
-copies each plaintext address into its lookup. It stops, changing nothing, if two addresses
-differ only in case or surrounding spaces, or if a row already holds ciphertext without a
-lookup value.
-
 ### Turning email encryption on
 
 1. Deploy the keyring to every process, then stop HTTP processes, workers and commands.

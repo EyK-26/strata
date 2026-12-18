@@ -164,7 +164,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			await database.execute({ text: 'SELECT delivery_key FROM failed_job LIMIT 0', params: [] });
 		} catch (cause) {
 			throw new Error(
-				'Failed-job storage is unavailable. Check the recovery database connection and permissions and apply the failed_job delivery_key migration.',
+				'Failed-job storage is unavailable. Check the recovery database connection and permissions, and migrate the failed_job table.',
 				{ cause },
 			);
 		}

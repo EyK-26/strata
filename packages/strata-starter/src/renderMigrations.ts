@@ -133,8 +133,9 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     exception ${d.text} NOT NULL,
     failed_at ${d.timestamp}
   )`);
+	statements.push('CREATE INDEX IF NOT EXISTS idx_failed_job_failed_at ON failed_job (failed_at)');
 
-	statements.push(...auditLogStatements(false, 'integer'));
+	statements.push(...auditLogStatements(false));
 
 	if (plan.decisions.schemaTenants) {
 		statements.push(tenantTable());
@@ -185,10 +186,6 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     last_active_at ${d.timestamp},
     created_at ${d.timestamp}
   )`);
-
-		statements.push(
-			'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-		);
 	}
 
 	if (plan.decisions.saml) {
@@ -725,9 +722,6 @@ export default createOutboxMigration("0005_outbox", { rls: ${rls} });
 }
 
 export {
-	CREDENTIAL_HOME_TENANT_FUNCTION,
-	USERS_UPDATED_AT_TRIGGER,
-	credentialHomeTenantSql,
 	SQL_COLUMNS,
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,

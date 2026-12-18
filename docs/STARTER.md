@@ -181,33 +181,9 @@ Keep authentication, resource permissions and tenant filters explicit. See [auth
 
 ## Schema upgrades
 
-A newly generated app includes every versioned starter migration and applies it to its
-new, empty tables. On an existing database each one upgrades what the app's earlier
-migrations created.
+A newly generated app includes every versioned starter migration. `0001_starter_schema`
+creates the current schema; later migrations add what came after it:
 
-- `0009_failed_job_storage`: the failed-job delivery key and `failed_at` index. See
-  [queues](QUEUES.md#failed-job-identity-and-replay).
-- `0010_widen_audit_identifiers`: 64-bit audit identifiers. See
-  [audit](AUDIT.md#identifier-width-upgrade) for the table lock it takes.
-- `0011_index_outbox_retention`: the outbox retention index.
-- `0012_upgrade_credential_integrity` (apps with user accounts): the credential schema
-  of the current `0001`. It deletes sessions, one-time tokens and API tokens whose user
-  no longer exists, then adds foreign keys from those credentials to `users`. With a
-  workspace table it adds the `users.tenant_id` foreign key and removes its `DEFAULT 1`;
-  without RLS it first creates the `default` workspace, as a new app does. With RLS it
-  adds `owner_tenant_id` to sessions and one-time tokens, fills it from each user's home
-  workspace and adds its foreign key, trigger, index and the indexed tenant policy; with
-  billing it forces RLS on `subscription`. It stops with an error, changing nothing,
-  when a user's `tenant_id` names a workspace that no longer exists: create that
-  workspace or move the user, then migrate again. The upgrade rewrites and locks the
-  credential tables while it runs; schedule it like other blocking schema changes.
-  Rolling it back keeps the new constraints.
-- `0013_user_email_lookup` (apps with user accounts): adds `users.email_lookup`, which
-  account lookups, email uniqueness and the RLS identifier match, and fills it with each
-  plaintext address; adds `users.updated_at` (SCIM `meta.lastModified`), starting at
-  `created_at`, with the trigger that maintains it. It stops with an error, changing
-  nothing, when two addresses differ only in case or surrounding spaces, or a row holds
-  ciphertext without a lookup. See [field encryption](ENCRYPTION-ROTATION.md#email-encryption-in-generated-apps).
 - `0014_encryption_rotation` (apps with user accounts): the checkpoint table of
   `bun strata encryption:rotate`, which encrypts existing addresses after
   `FEATURE_FIELD_ENCRYPTION` is turned on and re-encrypts data after a key rotation.

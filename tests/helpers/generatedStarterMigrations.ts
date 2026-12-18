@@ -90,26 +90,4 @@ async function withGeneratedStarterMigrations<T>(
 	}
 }
 
-/** Imports migration sources captured from an earlier release (`tests/fixtures/...`). */
-async function importMigrationSources(files: readonly string[]): Promise<Migration[]> {
-	const root = await mkdtemp(join(tmpdir(), 'strata-captured-migrations-'));
-
-	try {
-		const migrations: Migration[] = [];
-
-		for (const file of files) {
-			migrations.push(await importMigration(file, root));
-		}
-
-		return migrations;
-	} finally {
-		await rm(root, { force: true, recursive: true });
-	}
-}
-
-export {
-	fullStarterArgs,
-	generatedRuntimeGrants,
-	importMigrationSources,
-	withGeneratedStarterMigrations,
-};
+export { fullStarterArgs, generatedRuntimeGrants, withGeneratedStarterMigrations };

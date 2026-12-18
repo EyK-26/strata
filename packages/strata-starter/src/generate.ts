@@ -29,16 +29,8 @@ import {
 	renderStrataConfigTs,
 } from './renderBootstrap.ts';
 import { renderCliRegisterTs } from './renderCli.ts';
-import {
-	credentialIntegrityMigrationName,
-	renderCredentialIntegrityMigration,
-} from './renderCredentialIntegrityMigration.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
-import {
-	emailLookupMigrationName,
-	renderEmailLookupMigration,
-} from './renderEmailLookupMigration.ts';
 import {
 	encryptionRotationMigrationName,
 	renderEncryptionRotationCommand,
@@ -53,10 +45,6 @@ import {
 	renderPostgresAppRoleInitSql,
 	renderReadme,
 } from './renderEnv.ts';
-import {
-	failedJobStorageMigrationName,
-	renderFailedJobStorageMigration,
-} from './renderFailedJobStorageMigration.ts';
 import { renderHttpFiles } from './renderHttp.ts';
 import { renderInitialAdminCommand, renderInitialAdminMigration } from './renderInitialAdmin.ts';
 import {
@@ -89,12 +77,6 @@ import {
 } from './renderModels.ts';
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
-import {
-	auditWidthMigrationName,
-	outboxRetentionMigrationName,
-	renderAuditWidthMigration,
-	renderOutboxRetentionMigration,
-} from './renderStorageMigrations.ts';
 import { renderHttpTest } from './renderTesting.ts';
 import {
 	renderWorkTrackerDomain,
@@ -256,33 +238,13 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'db/migrations/0001_starter_schema.ts'), renderStarterSchemaMigration(plan));
 	writeText(join(src, 'db/migrations/0005_outbox.ts'), renderOutboxMigration(plan));
-	writeText(
-		join(src, `db/migrations/${failedJobStorageMigrationName}.ts`),
-		renderFailedJobStorageMigration(),
-	);
-	writeText(join(src, `db/migrations/${auditWidthMigrationName}.ts`), renderAuditWidthMigration());
-	writeText(
-		join(src, `db/migrations/${outboxRetentionMigrationName}.ts`),
-		renderOutboxRetentionMigration(),
-	);
 
 	writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
 	writeText(
 		join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
 		renderAuthCredentialIndexesMigration(plan),
 	);
-	writeText(
-		join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
-		renderCredentialIntegrityMigration(plan),
-	);
-	writeText(
-		join(src, `db/migrations/${emailLookupMigrationName}.ts`),
-		renderEmailLookupMigration(plan),
-	);
 
-	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));
-	removeIfExists(join(src, 'db/migrations/0002_billing_schema.ts'));
-	removeIfExists(join(src, 'db/migrations/0003_billing_schema.ts'));
 	const webhooksMigration = renderWebhooksMigration(plan);
 
 	const webhooksName = webhookMigrationName(plan);
@@ -322,10 +284,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'jobs/dispatchOutboundWebhookJob.ts'));
 		removeIfExists(join(src, 'webhooks/dispatchWebhook.ts'));
 	}
-
-	// The account services build the pending-MFA proof and the account workflows.
-	removeIfExists(join(src, 'bootstrap/pendingMfa.ts'));
-	removeIfExists(join(src, 'http/auth/account.ts'));
 
 	if (decisions.serverViews) {
 		writeText(join(targetDir, 'public/assets/site.css'), renderSiteCss());
