@@ -1,7 +1,6 @@
 # fix71 group b progress
 
-Branch `fix71/b` (from v7.0.0). All assigned items are implemented and committed; final
-validation is running.
+Branch `fix71/b` (from v7.0.0). All assigned items are implemented, committed and validated.
 
 | Item                                                                                              | Status | Commit   |
 | ------------------------------------------------------------------------------------------------- | ------ | -------- |
@@ -27,8 +26,9 @@ validation is running.
 Red controls: every item has a regression test that fails with the fix reverted (recorded
 in the group report); fixes restored afterwards.
 
-Remaining: final validation (validate:static and test:tooling passed; verify:framework and
-verify:bootstrap passed; related-tests run and focused coverage in progress), then the report.
+Validation done: validate:static, test:tooling, verify:framework, verify:bootstrap and the
+related-tests run passed; focused coverage shows every changed line and function in
+src/core and src/bootstrap covered. Nothing remains for group b.
 
 Decisions:
 
