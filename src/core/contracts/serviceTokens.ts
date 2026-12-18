@@ -8,7 +8,7 @@ import type { ThrottleQuotaPolicy, ThrottleStore } from '../http/throttleMiddlew
 import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
 import type { PrometheusRegistry } from '../metrics/prometheus';
-import type { QueueDispatcher } from '../queue/index';
+import type { FailedJobReplayer, QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
 import type { PublicTenancyOptions, TenantResolver } from '../tenant/tenantMiddleware';
@@ -56,6 +56,14 @@ const CORE_CONFIG_TOKEN = createServiceToken<ConfigStoreLike>('core.config');
 const FAILED_JOB_SERVICE_TOKEN = createServiceToken<QueueServices>('core.failedJobs');
 
 const CORE_QUEUE_TOKEN = createServiceToken<QueueDispatcher>('core.queue');
+
+/**
+ * Failed-job replay for the queue bound to CORE_QUEUE_TOKEN. A provider that replaces that queue
+ * binds its replayer here too; without one, replay through the replacement is unavailable.
+ */
+const CORE_FAILED_JOB_REPLAYER_TOKEN = createServiceToken<FailedJobReplayer>(
+	'core.queue.failedJobReplayer',
+);
 
 const CORE_EVENT_BUS_TOKEN = createServiceToken<EventDispatcher>('core.eventBus');
 
@@ -116,6 +124,7 @@ export {
 	CORE_AUTH_USER_DIRECTORY_TOKEN,
 	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,

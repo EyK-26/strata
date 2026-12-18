@@ -7,10 +7,13 @@ import { parseQueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRun
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
 
-const admitted: Pick<QueueServices, 'runAttempt' | 'recordFailure'> = {
+const admitted: Pick<QueueServices, 'runAttempt' | 'recordFailure' | 'recordRetryFailure'> = {
 	runAttempt: (_envelope, context, work) => work(context),
 	recordFailure: async () => {
 		throw new Error('Unexpected business failure');
+	},
+	recordRetryFailure: async () => {
+		throw new Error('Unexpected retry failure');
 	},
 };
 

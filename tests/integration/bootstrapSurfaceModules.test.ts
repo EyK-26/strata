@@ -34,10 +34,10 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { InvalidCredentialsError } from '@getstrata/core/errors/http';
 import { requestIdMiddleware } from '@getstrata/core/http/middleware';
-import { SyncQueue } from '@getstrata/core/queue';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -199,7 +199,7 @@ function dependenciesForRoutes(): AppDependencies {
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	dependencies.container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	dependencies.container.set(CORE_QUEUE_TOKEN, new SyncQueue());
+	dependencies.container.set(CORE_QUEUE_TOKEN, inlineQueue());
 	dependencies.container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

@@ -12,6 +12,7 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_LOGGER_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
@@ -24,7 +25,7 @@ import {
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
+import type { ApplicationQueue } from '@getstrata/core/queue';
 import {
 	createProductionQueue,
 	createSystemQueueServices,
@@ -65,7 +66,7 @@ export const APPLICATION_STORAGE = createServiceToken<StorageManager>('starter.s
 
 export const APPLICATION_CACHE = createServiceToken<CacheRepository>('starter.cache');
 
-export const APPLICATION_QUEUE = createServiceToken<Queue>('starter.queue');
+export const APPLICATION_QUEUE = createServiceToken<ApplicationQueue>('starter.queue');
 
 export const APPLICATION_QUEUE_SERVICES =
 	createServiceToken<QueueServices>('starter.queueServices');
@@ -190,7 +191,7 @@ export function createApplicationServices(
 		service(CORE_QUEUE_TOKEN, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_QUEUE] as const,
-			create: (queue) => Object.freeze({ dispatch: queue.dispatch.bind(queue) }),
+			create: (queue) => queue.capabilities.dispatcher,
 		}),
 		service(APPLICATION_STORAGE, {
 			lifetime: 'application',
@@ -265,7 +266,7 @@ export function createApplicationServices(
 						runtime,
 					}),
 				}),
-				close: (queue) => queue.close?.(),
+				close: (queue) => queue.close(),
 			}),
 		}),
 	]);
@@ -276,7 +277,8 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
 	cache: CacheRepository;
-	dispatchQueue: QueueDispatcher;
+	/** The framework queue's capabilities; its dispatcher is bound to CORE_QUEUE_TOKEN. */
+	queue: ApplicationQueue['capabilities'];
 	queueServices: QueueServices;
 	events: import('@getstrata/core/events').EventBus;
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
@@ -294,7 +296,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 	env,
 	auth,
 	cache,
-	dispatchQueue,
+	queue,
 	queueServices,
 	events,
 	billing,
@@ -345,7 +347,8 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 		{
 			name: 'starter.queue',
 			async register({ container }) {
-				container.set(CORE_QUEUE_TOKEN, dispatchQueue);
+				container.set(CORE_QUEUE_TOKEN, queue.dispatcher);
+				container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.failedJobs);
 				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
 				container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
 				registerDefaultJobs(registry);

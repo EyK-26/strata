@@ -46,7 +46,7 @@ async function withWorker(
 				({
 					application,
 					registry: new JobRegistry(),
-					queue: { dispatch: async () => {} },
+					queueCapabilities: { failedJobs: undefined },
 					worker: {
 						start: () => {
 							polling.resolve();

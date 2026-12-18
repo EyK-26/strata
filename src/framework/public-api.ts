@@ -58,6 +58,7 @@ export {
 	valueService,
 } from '@getstrata/core/contracts/services';
 export {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_MAIL_TOKEN,
 	CORE_STORAGE_TOKEN,
@@ -654,8 +655,15 @@ export {
 	createFailedJobMetricsCollector,
 	renderFailedJobMetrics,
 } from '../core/queue/failedJobMetrics.ts';
-export type { Queue, QueueDispatcher, QueuePriority } from '../core/queue/index.ts';
-export { createQueue, Job, SyncQueue } from '../core/queue/index.ts';
+export type {
+	ApplicationQueue,
+	FailedJobReplayer,
+	QueueCapabilities,
+	QueueController,
+	QueueDispatcher,
+	QueuePriority,
+} from '../core/queue/index.ts';
+export { Job } from '../core/queue/index.ts';
 export { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '../core/queue/jobRegistry.ts';
 export {
 	createFailedJobService,

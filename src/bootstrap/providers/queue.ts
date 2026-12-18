@@ -1,5 +1,6 @@
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { CORE_FAILED_JOB_REPLAYER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	createProductionQueue,
 	createSystemQueueServices,
@@ -98,8 +99,9 @@ function createQueueProvider(
 				runtime,
 			});
 
-			onCleanup(() => queue.close?.(), 'close');
-			container.set(CORE_QUEUE_TOKEN, queue);
+			onCleanup(() => queue.close(), 'close');
+			container.set(CORE_QUEUE_TOKEN, queue.capabilities.dispatcher);
+			container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, queue.capabilities.failedJobs);
 			container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
 		},
 	};

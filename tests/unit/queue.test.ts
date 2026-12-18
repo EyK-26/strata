@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { Job, SyncQueue } from '@getstrata/core/queue';
+import { Job } from '@getstrata/core/queue';
+import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
 
 interface EchoPayload {
 	message: string;
@@ -14,11 +16,27 @@ class EchoJob extends Job<EchoPayload> {
 	}
 }
 
-describe('SyncQueue', () => {
+describe('sync queue', () => {
 	test('executes jobs synchronously in dispatch order', async () => {
-		const queue = new SyncQueue();
+		const registry = new JobRegistry();
+
+		const queue = new ResilientQueue(
+			{
+				runAttempt: (_envelope, context, work) => work(context),
+				recordFailure: async () => {
+					throw new Error('Unexpected failure');
+				},
+				recordRetryFailure: async () => {
+					throw new Error('Unexpected retry');
+				},
+			},
+			registry,
+		);
 
 		const job = new EchoJob();
+
+		registry.register('echo', () => job);
+		registry.track('echo', job);
 
 		await queue.dispatch(job, { message: '/organizations' });
 		await queue.dispatch(job, { message: '/projects' });
@@ -39,6 +57,9 @@ test('sync application queue close drains admitted work and child jobs, then rej
 			runAttempt: (_envelope, context, work) => work(context),
 			recordFailure: async () => {
 				throw new Error('Unexpected failure');
+			},
+			recordRetryFailure: async () => {
+				throw new Error('Unexpected retry');
 			},
 		},
 		registry,
@@ -118,6 +139,9 @@ test('sync queue registers admitted work before a job can initiate shutdown', as
 			recordFailure: async () => {
 				throw new Error('Unexpected failure');
 			},
+			recordRetryFailure: async () => {
+				throw new Error('Unexpected retry');
+			},
 		},
 		registry,
 	);
@@ -190,6 +214,9 @@ for (const fail of [true, false]) {
 						exception: input.exception,
 						failed_at: new Date(),
 					};
+				},
+				recordRetryFailure: async () => {
+					throw new Error('Unexpected retry');
 				},
 			},
 			jobRegistry,

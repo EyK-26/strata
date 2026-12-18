@@ -1,4 +1,3 @@
-import { CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import { createAppContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
@@ -15,11 +14,15 @@ import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
+	CORE_QUEUE_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
-import type { Queue } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN, type QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
@@ -39,6 +42,7 @@ async function bootQueueApplication(
 ): Promise<
 	QueueCommandApplication & {
 		context: InitializedAppContext;
+		queue: QueueDispatcher;
 		operations?: PersistenceInvocation;
 		/** The owned worker transport, including its Redis outage metrics. */
 		worker?: QueueWorkerTransport;
@@ -186,7 +190,10 @@ async function bootQueueApplication(
 		...(worker ? { worker } : {}),
 		invoke: context.invoke,
 		queueServices: context.container.get<QueueServices>(FAILED_JOB_SERVICE_TOKEN),
-		queue: context.container.get<Queue>(CORE_QUEUE_TOKEN),
+		queue: context.container.get(CORE_QUEUE_TOKEN),
+		queueCapabilities: Object.freeze({
+			failedJobs: context.container.get(CORE_FAILED_JOB_REPLAYER_TOKEN),
+		}),
 	};
 }
 

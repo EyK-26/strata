@@ -196,7 +196,7 @@ class RebuildReport extends Job<{ reportId: number }> {
 
 - Each attempt runs inside `runWithTenantDatabase` for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
 - The attempt is one transaction: its writes commit together or roll back together, and a retried attempt starts clean. Keep such jobs short, and avoid slow external calls inside them, since the transaction holds a connection for the whole attempt.
-- A scoped job dispatched without a tenant fails and is recorded as a failed job. A bare `SyncQueue` has no database or tenant and refuses to dispatch scoped jobs.
+- A scoped job dispatched without a tenant fails and is recorded as a failed job.
 - Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
 
 The generated `webhook.dispatch` job reads its subscription and records the delivery through `context.withTenantDatabase` when a tenant dispatched it, and through the job's owned `context.database` otherwise. A blocked outbound URL is recorded as a failed delivery and retried within the queue's bound; it never fails the write that dispatched it, because dispatch happens after commit.

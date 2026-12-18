@@ -76,7 +76,7 @@ A crash during handler execution still replays the admitted attempt. Terminal SQ
 
 ## Total job deadlines
 
-A booted application's `queueControl` admits a job with a returned ID, a deadline or a cancellation request on the application's own queue keys (`APP_KEY_PREFIX`), the ones `queue:work` consumes. In a generated app, run this with `bun strata run scripts/deliver.ts` (the job class lives in `src/jobs`):
+A booted application's `queueCapabilities.controller` admits a job with a returned ID, a deadline or a cancellation request on the application's own queue keys (`APP_KEY_PREFIX`), the ones `queue:work` consumes. In a generated app, run this with `bun strata run scripts/deliver.ts` (the job class lives in `src/jobs`):
 
 ```ts
 import { bootstrapApp } from '../src/bootstrap/createApp.ts';
@@ -84,7 +84,9 @@ import Deliver from '../src/jobs/Deliver.ts';
 
 const app = await bootstrapApp({ mode: 'command' });
 try {
-	const jobId = await app.queueControl.enqueue(
+	const control = app.queueCapabilities.controller;
+	if (!control) throw new Error('Job deadlines need QUEUE_DRIVER=redis.');
+	const jobId = await control.enqueue(
 		new Deliver(),
 		{ businessId: 'delivery-123' },
 		{ timeoutMs: 120_000 },
@@ -95,7 +97,7 @@ try {
 }
 ```
 
-`timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. All queues offer `dispatch(job, payload)`. Only the Streams queue (`QUEUE_DRIVER=redis`) provides `enqueue`, durable deadlines and cancellation; with the sync driver `queueControl.enqueue` and `queueControl.cancel` reject with `Job deadlines and cancellation need QUEUE_DRIVER=redis.` Code that wires its own queue can call `enqueue` and `cancel` on a `RedisStreamsQueue` constructed with the application's queue keys (`resolveQueueRuntimeConfig(env).queueKeys`); without them it uses the `strata:queue:*` keys.
+`timeoutMs` is an integer from 1 through 2,147,483,647 milliseconds (about 24.8 days). Omit it for no deadline. `queueCapabilities` lists what the configured queue can do, and a capability it lacks is `undefined` rather than a member that rejects: `dispatcher` (every queue; the same object as `app.queue`), `controller` (`enqueue` and `cancel`: only the Streams queue, `QUEUE_DRIVER=redis`, so it is `undefined` with the sync driver) and `failedJobs` (the replay `queue:retry` uses; both framework drivers have it). Code that wires its own queue can call `enqueue` and `cancel` on a `RedisStreamsQueue` constructed with the application's queue keys (`resolveQueueRuntimeConfig(env).queueKeys`); without them it uses the `strata:queue:*` keys.
 
 Admission reads Redis server time and persists one absolute `deadlineAtMs` in the envelope. The lifetime starts at that clock read, includes admission latency, queue waiting, every handler attempt, and retry backoff, and never resets after recovery. Retry schedules are capped at the deadline so a long backoff cannot postpone expiry processing. The optional `JobContext.deadlineAtMs` exposes the same timestamp to handlers.
 
@@ -109,15 +111,16 @@ Drain older Streams workers before admitting deadline-bearing jobs. Older releas
 
 ## Durable cancellation requests
 
-Opt in when admitting through `queueControl`:
+Opt in when admitting through `queueCapabilities.controller`:
 
 ```ts
-const jobId = await app.queueControl.enqueue(new Deliver(), payload, {
+const control = app.queueCapabilities.controller; // undefined unless QUEUE_DRIVER=redis
+const jobId = await control.enqueue(new Deliver(), payload, {
 	cancellable: true,
 	timeoutMs: 120_000, // Optional; cancellation does not require a deadline.
 });
 // After application authorization verifies ownership of this tracked job:
-const accepted = await app.queueControl.cancel(jobId);
+const accepted = await control.cancel(jobId);
 ```
 
 `cancel` accepts a returned UUID identity in this queue's current namespace. It returns `true` when Redis retains the request, including repeated requests; `false` means there is no control record (completed, not opted in, or unknown). A namespace/identity mismatch throws. The framework supplies transport control, not tenant/shopper authorization: applications must authorize cancellation before calling it. An accepted request does not certify that external effects stopped or were undone. If the reply is lost, repeat the call with the same ID.
@@ -201,9 +204,9 @@ range through `9223372036854775807`. Do not convert a BIGINT identity with `Numb
 
 Inline and Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. When switching from inline to Streams, keep the same `APP_KEY_PREFIX` so Streams can replay these jobs. Retry older inline rows that contain bare UUIDs with the inline driver before switching. Streams rejects unscoped IDs and IDs from other namespaces and leaves the record in SQL.
 
-On Streams, `queue:retry` calls `Queue.replay(job, payload, jobId)` to preserve that ID. It resets attempts to zero and clears deadlines and cancellation settings. Priority may change within a namespace. A queue without replay support leaves the record in SQL. Rows with a null ID use ordinary dispatch.
+`queue:retry` replays through the queue's `failedJobs` capability, `retryFailedJob(job, record)`. On Streams it admits the job again under the stored ID, resets attempts to zero and clears deadlines and cancellation settings; priority may change within a namespace, and a row with a null ID is dispatched with a new one. The sync driver runs the job inline under the stored ID and keeps the row, refreshed, when it fails again. An application that binds its own queue to `CORE_QUEUE_TOKEN` has this capability only if it also binds a replayer to `CORE_FAILED_JOB_REPLAYER_TOKEN`; without one, `queue:retry` says so and leaves the record in SQL, and never replays through the framework queue instead.
 
-Direct callers of `FailedJobService.retry(id, callback)` receive `record.job_id` and must pass it through a supporting queue's `replay` method when present. Admission must succeed before the SQL recovery row is deleted. Redis admission and SQL deletion remain separate: lost replies, deletion failures, and concurrent operators can admit duplicate copies with the same logical ID. This ID is a deduplication key for handlers, not an exactly-once guarantee or an admission lock. Authorize manual replay of cancelled jobs explicitly and make business effects replay-safe.
+Direct callers of `FailedJobService.retry(id, callback)` receive the record and should pass it to `queueCapabilities.failedJobs.retryFailedJob(job, record)`, which keeps `record.job_id` and the signed handoff. Admission must succeed before the SQL recovery row is deleted. Redis admission and SQL deletion remain separate: lost replies, deletion failures, and concurrent operators can admit duplicate copies with the same logical ID. This ID is a deduplication key for handlers, not an exactly-once guarantee or an admission lock. Authorize manual replay of cancelled jobs explicitly and make business effects replay-safe.
 
 ## Operational observations
 

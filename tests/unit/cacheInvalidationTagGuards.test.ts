@@ -11,7 +11,7 @@ import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import type { Queue } from '@getstrata/core/queue';
+import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import type { CacheLike } from '../../src/types/services';
 
@@ -35,7 +35,7 @@ describe('model cache invalidation tag guards', () => {
 
 		const declarations = createModelCacheInvalidationEffects([definition], modules, {
 			cache: createServiceToken<CacheLike>('guard-cache'),
-			queue: createServiceToken<Queue>('guard-queue'),
+			queue: createServiceToken<QueueDispatcher>('guard-queue'),
 		});
 
 		expect(

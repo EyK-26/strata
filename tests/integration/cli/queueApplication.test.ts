@@ -520,19 +520,15 @@ redisTest(
 				expect(failed.exception).toContain('queue composition failure sentinel');
 				expect(failed.payload).toEqual({ id: 2, fail: true });
 				expect(failed.job_id.startsWith(`${prefix}:queue:default:stream/`)).toBe(true);
-				const queue = app.queue;
+				const replayer = app.queueCapabilities.failedJobs;
 
-				if (!queue.replay) {
-					throw new Error('Actual Streams queue lacks identity replay');
+				if (!replayer) {
+					throw new Error('Actual Streams queue lacks failed-job replay');
 				}
-
-				const replay = queue.replay.bind(queue);
-
-				const identity = failed.job_id;
 
 				await app.queueServices.retry(failed.id, async (row) => {
 					expect(row.job_id).toBe(failed.job_id);
-					await replay(new CompositionJob(), { id: 2 }, identity);
+					await replayer.retryFailedJob(new CompositionJob(), { ...row, payload: { id: 2 } });
 				});
 				expect(await bounded(worker.processNext(), 'native recovered Redis job')).toBe(true);
 				expect(await app.queueServices.listRecent()).toEqual([]);

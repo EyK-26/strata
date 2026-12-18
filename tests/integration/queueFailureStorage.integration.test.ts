@@ -31,7 +31,7 @@ for (const entrypoint of ['Streams polling', 'queue:failed']) {
 						application,
 						invoke,
 						queueServices: services,
-						queue: { dispatch: async () => {} },
+						queueCapabilities: { failedJobs: undefined },
 						registry,
 					})),
 				).rejects.toThrow('apply the failed_job delivery_key migration');

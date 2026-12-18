@@ -478,7 +478,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 						({
 							application: { stop: async () => ({ successful: true }) },
 							queueServices: services,
-							queue,
+							queueCapabilities: queue.capabilities,
 							registry: jobRegistry,
 						}) as unknown as QueueCommandApplication;
 

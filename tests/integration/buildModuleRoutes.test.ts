@@ -25,9 +25,9 @@ import {
 	resolveCsrfTokenForRequest,
 } from '@getstrata/core/http/csrfToken';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { SyncQueue } from '@getstrata/core/queue';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -51,7 +51,7 @@ function createTestDependencies() {
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	dependencies.container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	dependencies.container.set(CORE_QUEUE_TOKEN, new SyncQueue());
+	dependencies.container.set(CORE_QUEUE_TOKEN, inlineQueue());
 	dependencies.container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

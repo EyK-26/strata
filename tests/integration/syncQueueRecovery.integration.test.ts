@@ -259,7 +259,7 @@ describe('inline application queue admission and recovery', () => {
 
 				const app: QueueCommandApplication = {
 					...fixture,
-					queue,
+					queueCapabilities: queue.capabilities,
 					registry,
 					queueServices: {
 						...fixture.services,
@@ -511,21 +511,11 @@ describe('inline application queue admission and recovery', () => {
 
 			const queue = new ResilientQueue(services, registry, immediate);
 
-			const withoutRecorder = new ResilientQueue(
-				{ runAttempt: services.runAttempt, recordFailure: services.recordFailure },
-				registry,
-				immediate,
-			);
-
 			try {
 				await expect(queue.retryFailedJob(job, row)).rejects.toThrow('does not match');
-				await expect(withoutRecorder.retryFailedJob(job, row)).rejects.toThrow(
-					'requires a recovery recorder',
-				);
 				expect(await services.listRecent()).toEqual([row]);
 			} finally {
 				await queue.close();
-				await withoutRecorder.close();
 			}
 		});
 	});

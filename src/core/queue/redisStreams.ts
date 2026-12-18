@@ -5,7 +5,14 @@ import {
 } from '../runtime/redisCommandChannel';
 import { currentTraceparent } from '../tracing/traceContext';
 
-import type { Job, Queue, QueueDispatchOptions } from './index';
+import type {
+	ApplicationQueue,
+	FailedJobReplayer,
+	Job,
+	QueueCapabilities,
+	QueueController,
+	QueueDispatchOptions,
+} from './index';
 import type { JobRegistry } from './jobRegistry';
 import { DEFAULT_QUEUE_COMMAND_TIMEOUT_MS, readQueueCommandTimeoutMs } from './queueConfig';
 import { snapshotQueuePayload } from './queuePayload';
@@ -20,8 +27,14 @@ import {
 } from './redisStreamsProtocol';
 import type { StreamsEnqueueOptions } from './redisStreamsProtocol';
 import { ENQUEUE_CONTROLLED } from './redisStreamsScripts.ts';
+import type { FailedJobRecord } from './types';
 
-class RedisStreamsQueue implements Queue {
+class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobReplayer {
+	/** Streams offers every capability: dispatch, job control and failed-job replay. */
+	readonly capabilities: QueueCapabilities & {
+		readonly controller: QueueController;
+		readonly failedJobs: FailedJobReplayer;
+	};
 	private readonly channel: RedisCommandChannel;
 	constructor(
 		redisUrl: string,
@@ -46,6 +59,14 @@ class RedisStreamsQueue implements Queue {
 					{ code: queueRedisDeadline },
 				),
 			closedError: () => new Error('Redis Streams queue is closed.'),
+		});
+		this.capabilities = Object.freeze({
+			dispatcher: Object.freeze({ dispatch: this.dispatch.bind(this) }),
+			controller: Object.freeze({
+				enqueue: this.enqueue.bind(this),
+				cancel: this.cancel.bind(this),
+			}),
+			failedJobs: Object.freeze({ retryFailedJob: this.retryFailedJob.bind(this) }),
 		});
 	}
 	close(): void {
@@ -90,6 +111,28 @@ class RedisStreamsQueue implements Queue {
 		}
 
 		await this.admit(job, payload, {}, jobId, options?.handoff);
+	}
+	/** A recorded logical ID is replayed under that ID; a row without one is dispatched anew. */
+	async retryFailedJob<TPayload extends object>(
+		job: Job<TPayload>,
+		record: FailedJobRecord,
+	): Promise<boolean> {
+		if (this.registry.resolveName(job) !== record.job_name) {
+			throw new Error('Replay job does not match the failed-job record.');
+		}
+
+		// A record's payload is checked again on admission, like every dispatched payload.
+		const recorded: Job = job;
+
+		const options = record.handoff == null ? undefined : { handoff: record.handoff };
+
+		if (record.job_id == null) {
+			await this.dispatch(recorded, record.payload, options);
+		} else {
+			await this.replay(recorded, record.payload, record.job_id, options);
+		}
+
+		return true;
 	}
 	private async admit<TPayload extends object>(
 		job: Job<TPayload>,

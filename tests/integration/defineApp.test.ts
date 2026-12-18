@@ -17,6 +17,7 @@ import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
@@ -32,10 +33,16 @@ import { BadRequestError } from '@getstrata/core/errors/http';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { appLogger } from '@getstrata/core/logging/logger';
-import { Job, type JobContext, type Queue } from '@getstrata/core/queue';
+import {
+	type ApplicationQueue,
+	Job,
+	type JobContext,
+	type QueueDispatcher,
+} from '@getstrata/core/queue';
 import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
+import type { FailedJobRecord } from '@getstrata/core/queue/types';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
@@ -73,6 +80,7 @@ import {
 } from '../helpers/isolatedPostgres';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+import { captureConsole } from '../unit/cli/helpers';
 
 const roots: string[] = [];
 
@@ -332,10 +340,10 @@ test('application captures configuration before asynchronous provisioning and ho
 	// The native HTTP transport owns /assets independently of application routes.
 	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
-	// The sync driver has no job IDs, deadlines or cancellation, and says which driver does.
-	await expect(boot.queueControl.cancel('any')).rejects.toThrow(
-		'Job deadlines and cancellation need QUEUE_DRIVER=redis.',
-	);
+	// The sync driver has no job IDs, deadlines or cancellation, so that capability is absent.
+	expect(boot.queueCapabilities.dispatcher).toBe(boot.queue);
+	expect(boot.queueCapabilities.controller).toBeUndefined();
+	expect(Object.keys(boot.queueCapabilities.failedJobs ?? {})).toEqual(['retryFailedJob']);
 	expect(
 		(
 			await boot.invoke(
@@ -448,8 +456,7 @@ test.each([false, true])(
 		});
 
 		expect(Object.keys(http.queue)).toEqual(['dispatch']);
-		expect('queueReplay' in http).toBe(false);
-		expect('queueRetryFailedJob' in http).toBe(false);
+		expect(http.queueCapabilities.controller).toBeUndefined();
 		ok(http.server);
 		const response = await fetch(new URL('/dispatch', http.server.url));
 
@@ -504,38 +511,36 @@ test.each(['replay', 'dispatch-only'] as const)(
 	async (replacementKind) => {
 		const dispatch = mock(async () => {});
 
-		const replay = mock(async function (this: Queue) {
-			expect(this).toBe(replacement);
+		const replay = mock(async (_job: Job, record: FailedJobRecord) => {
+			expect(record).toMatchObject({ job_id: jobId, payload, handoff });
+
+			return true;
 		});
 
-		const replacement: Queue = {
-			dispatch,
-			...(replacementKind === 'replay' ? { replay } : {}),
-		};
+		const replacement: QueueDispatcher = { dispatch };
 
-		let frameworkQueue: Queue | undefined;
+		// The framework queue runs a job inline; a retry through the replacement never does.
+		let ranInline = 0;
 
 		class RetryJob extends Job {
 			static override readonly jobName = 'define-app.retry-replacement';
 
-			async handle() {}
+			async handle() {
+				ranInline++;
+			}
 		}
 
 		const { app, database } = await fixture({
-			providers: [
-				defineProvider({
-					name: 'fixture.observe-default-replay',
-					setup(scope) {
-						frameworkQueue = scope.resolve(APPLICATION_QUEUE);
-						spyOn(frameworkQueue, 'replay');
-					},
-				}),
-			],
 			createContextProviders: () => [
 				{
 					name: 'fixture.replacement-queue',
 					register({ container }) {
 						container.set(CORE_QUEUE_TOKEN, replacement);
+
+						if (replacementKind === 'replay') {
+							container.set(CORE_FAILED_JOB_REPLAYER_TOKEN, { retryFailedJob: replay });
+						}
+
 						container
 							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
 							.register(RetryJob.jobName, () => new RetryJob());
@@ -586,11 +591,13 @@ test.each(['replay', 'dispatch-only'] as const)(
 		if (replacementKind === 'replay') {
 			await retry;
 			expect(replay).toHaveBeenCalledTimes(1);
-			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), payload, jobId, { handoff });
+			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), expect.anything());
 			expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
 		} else {
+			// A replacement without its own replayer never falls back to the framework queue's.
+			expect(boot.queueCapabilities.failedJobs).toBeUndefined();
 			await expect(retry).rejects.toThrow(
-				'Configured queue cannot preserve the failed-job identity',
+				`queue:retry cannot replay failed job #${failed.id}: the configured queue does not replay failed jobs.`,
 			);
 			// PostgreSQL returns BIGSERIAL ids as strings, whatever the recording type says.
 			expect(await native.unsafe('SELECT id::text AS id, job_id FROM failed_job')).toEqual([
@@ -599,7 +606,7 @@ test.each(['replay', 'dispatch-only'] as const)(
 		}
 
 		expect(dispatch).not.toHaveBeenCalled();
-		expect(frameworkQueue?.replay).not.toHaveBeenCalled();
+		expect(ranInline).toBe(0);
 	},
 );
 
@@ -2719,21 +2726,16 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		expect(await client.send('XLEN', [stream])).toBe(0);
 
 		// Deadlines and cancellation through the application's own keys, which this worker reads.
-		const cancelledId = await boot.queueControl.enqueue(
-			new WorkerJob(),
-			{ id: 3 },
-			{ cancellable: true },
-		);
+		const control = boot.queueCapabilities.controller;
+
+		ok(control);
+		const cancelledId = await control.enqueue(new WorkerJob(), { id: 3 }, { cancellable: true });
 
 		expect(cancelledId.startsWith(`${stream}/`)).toBe(true);
-		expect(await boot.queueControl.cancel(cancelledId)).toBe(true);
+		expect(await control.cancel(cancelledId)).toBe(true);
 		expect(await bounded(worker.processNext(), 'cancelled owned worker job')).toBe(true);
 
-		const deadlineId = await boot.queueControl.enqueue(
-			new WorkerJob(),
-			{ id: 4 },
-			{ timeoutMs: 60_000 },
-		);
+		const deadlineId = await control.enqueue(new WorkerJob(), { id: 4 }, { timeoutMs: 60_000 });
 
 		expect(deadlineId.startsWith(`${stream}/`)).toBe(true);
 		expect(await bounded(worker.processNext(), 'deadline-bearing owned worker job')).toBe(true);
@@ -2747,6 +2749,108 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		);
 		expect(await client.send('XLEN', [stream])).toBe(0);
 
+		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
+	} finally {
+		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];
+
+		if (keys.length) {
+			await client.send('DEL', keys);
+		}
+
+		client.close();
+	}
+});
+
+redisTest('queue:retry on a Redis command boot replays under the stored identity', async () => {
+	class RetryJob extends Job {
+		static override readonly jobName = 'define-app.redis-retry';
+
+		async handle() {}
+	}
+
+	const { app, database } = await fixture({
+		createContextProviders: () => [
+			{
+				name: 'fixture.redis-retry-job',
+				register({ container }) {
+					container
+						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+						.register(RetryJob.jobName, () => new RetryJob());
+				},
+			},
+		],
+	});
+
+	await connect(database).unsafe(failedJobSchema);
+
+	const prefix = `define-app-retry-${crypto.randomUUID()}`;
+
+	const redisUrl = original.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+	Object.assign(process.env, {
+		REDIS_URL: redisUrl,
+		QUEUE_DRIVER: 'redis',
+		APP_KEY_PREFIX: prefix,
+	});
+
+	const client = new RedisClient(redisUrl);
+
+	const stream = `${prefix}:queue:default:stream`;
+
+	try {
+		const boot = await app.bootstrapApp({
+			migrate: false,
+			mode: 'command',
+			onConstructed: (owner) => {
+				owners.push(owner);
+			},
+		});
+
+		const identity = `${stream}/${crypto.randomUUID()}`;
+
+		const withIdentity = await boot.queueServices.recordFailure({
+			jobName: RetryJob.jobName,
+			jobId: identity,
+			payload: { id: 1 },
+			exception: 'fixture failure',
+		});
+
+		const withoutIdentity = await boot.queueServices.recordFailure({
+			jobName: RetryJob.jobName,
+			payload: { id: 2 },
+			exception: 'fixture failure',
+		});
+
+		// Each command stops the application it booted; this one stays up for the second command.
+		const shared = { ...boot, application: { stop: async () => ({ successful: true }) } };
+
+		const output = captureConsole();
+
+		try {
+			await queueRetryCommand(String(withIdentity.id), () => shared as never);
+			await queueRetryCommand(String(withoutIdentity.id), () => shared as never);
+			expect(output.logs).toEqual([
+				`Enqueued failed job #${withIdentity.id}.`,
+				`Enqueued failed job #${withoutIdentity.id}.`,
+			]);
+		} finally {
+			output.restore();
+		}
+
+		expect(await boot.queueServices.listRecent()).toEqual([]);
+		const entries = (await client.send('XRANGE', [stream, '-', '+'])) as [string, string[]][];
+
+		const envelopes = entries.map(([, fields]) => JSON.parse(fields[1] ?? '{}'));
+
+		expect(envelopes).toHaveLength(2);
+		expect(envelopes[0]).toMatchObject({
+			name: RetryJob.jobName,
+			jobId: identity,
+			payload: { id: 1 },
+		});
+		expect(envelopes[1]).toMatchObject({ name: RetryJob.jobName, payload: { id: 2 } });
+		expect(envelopes[1].jobId).not.toBe(identity);
+		expect(String(envelopes[1].jobId).startsWith(`${stream}/`)).toBe(true);
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	} finally {
 		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];
@@ -2778,7 +2882,7 @@ test.each(['default', 'replacement'] as const)(
 			}
 		}
 
-		const replacement: Queue = {
+		const replacement: QueueDispatcher & { close(): void | Promise<void> } = {
 			async dispatch(job, payload) {
 				expect(this).toBe(replacement);
 				replacementDispatches++;
@@ -2897,7 +3001,7 @@ test.each(['default', 'replacement'] as const)(
 test('an externally owned queue replacement stays caller-managed after provider failure', async () => {
 	let closes = 0;
 
-	const replacement: Queue = {
+	const replacement: QueueDispatcher & { close(): void | Promise<void> } = {
 		async dispatch() {},
 		close() {
 			closes++;
@@ -2933,7 +3037,7 @@ test('an externally owned queue replacement stays caller-managed after provider 
 test('exposing the managed queue itself never creates a second shutdown owner', async () => {
 	let closes = 0;
 
-	let queue: Queue | undefined;
+	let queue: ApplicationQueue | undefined;
 
 	const { app } = await fixture({
 		providers: [

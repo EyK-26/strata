@@ -71,6 +71,9 @@ test('every job admission path names unregistered jobs before business work', as
 			recordFailure: async () => {
 				throw new Error('Unexpected failure record');
 			},
+			recordRetryFailure: async () => {
+				throw new Error('Unexpected retry record');
+			},
 		},
 		registry,
 		{ maxAttempts: 1, backoffMs: 0 },

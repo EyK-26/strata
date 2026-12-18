@@ -38,11 +38,11 @@ import {
 	createThrottleMiddleware,
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
-import { SyncQueue } from '@getstrata/core/queue';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { inlineQueue } from '../helpers/inlineQueue';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -63,7 +63,7 @@ function throttledDependencies(container = new ServiceContainer(), phases: Phase
 	container.set(CORE_CONFIG_TOKEN, config);
 	container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 	container.set(CORE_POLICY_GATE_TOKEN, new PolicyGate());
-	container.set(CORE_QUEUE_TOKEN, new SyncQueue());
+	container.set(CORE_QUEUE_TOKEN, inlineQueue());
 	container.set(CORE_ABILITY_CHECKER_TOKEN, {
 		requireAbility: () => undefined,
 		tokenCan: () => true,

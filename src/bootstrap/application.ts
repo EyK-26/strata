@@ -47,6 +47,7 @@ import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema'
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_LOGGER_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
@@ -74,7 +75,12 @@ import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken'
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithLogger } from '@getstrata/core/logging/logger';
-import type { Queue, QueueController, QueueDispatcher } from '@getstrata/core/queue';
+import type {
+	ApplicationQueue,
+	FailedJobReplayer,
+	QueueCapabilities,
+	QueueDispatcher,
+} from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
@@ -165,13 +171,13 @@ export interface BootstrappedApp {
 	config: ReturnType<typeof loadApplicationConfig>;
 	queue: QueueDispatcher;
 	/**
-	 * Job IDs, deadlines and cancellation on the application's own queue keys, the ones
-	 * `queue:work` consumes. Needs QUEUE_DRIVER=redis; with the sync driver both reject.
+	 * What the configured queue can do; an absent capability is `undefined`. `dispatcher` is
+	 * `queue`. `controller` (job IDs, deadlines and cancellation) works on the application's own
+	 * queue keys, the ones `queue:work` consumes, and exists only with QUEUE_DRIVER=redis.
+	 * `failedJobs` replays recorded failures through `queue`: a replacement bound to
+	 * CORE_QUEUE_TOKEN has it only if it also binds CORE_FAILED_JOB_REPLAYER_TOKEN.
 	 */
-	queueControl: QueueController;
-	/** Bound replay operation for the configured queue in command boots. */
-	readonly queueReplay?: NonNullable<Queue['replay']>;
-	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
+	readonly queueCapabilities: QueueCapabilities;
 	queueServices: import('@getstrata/core/queue/createAppQueue').QueueServices;
 	registry: JobRegistry;
 	server?: Server<unknown>;
@@ -689,9 +695,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let auditExport!: AuditExporter;
 
-		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
-
-		let queueControl!: QueueController;
+		let frameworkQueue!: ApplicationQueue;
 
 		let readyQueueServices!: QueueServices;
 
@@ -806,15 +810,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				readyRegistry = scope.resolve(QUEUE_JOB_REGISTRY_TOKEN);
 				auditExport = scope.resolve(APPLICATION_AUDIT_EXPORT);
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
-				const dispatcher = scope.resolve(CORE_QUEUE_TOKEN);
-
-				const frameworkQueue = scope.resolve(APPLICATION_QUEUE);
-
-				queueControl = queueController(frameworkQueue);
-
-				if (mode === 'command') {
-					commandQueue = { dispatcher, owner: frameworkQueue };
-				}
+				frameworkQueue = scope.resolve(APPLICATION_QUEUE);
 
 				const coordinator = scope.resolve(outbox.token);
 
@@ -839,7 +835,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						env,
 						auth,
 						cache: scope.resolve(APPLICATION_CACHE),
-						dispatchQueue: dispatcher,
+						queue: frameworkQueue.capabilities,
 						queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
 						events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 						billing: scope.resolve(APPLICATION_BILLING),
@@ -999,18 +995,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {
-			const queue: Queue = context.container.resolve(CORE_QUEUE_TOKEN);
+			const queue = context.container.resolve(CORE_QUEUE_TOKEN);
 
-			let queueReplay: BootstrappedApp['queueReplay'];
-
-			let queueRetryFailedJob: BootstrappedApp['queueRetryFailedJob'];
-
-			if (commandQueue) {
-				const replayOwner = queue === commandQueue.dispatcher ? commandQueue.owner : queue;
-
-				queueReplay = replayOwner.replay?.bind(replayOwner);
-				queueRetryFailedJob = replayOwner.retryFailedJob?.bind(replayOwner);
-			}
+			// The framework binds its replayer; a provider that replaces the queue may rebind it.
+			const queueCapabilities = effectiveQueueCapabilities(
+				frameworkQueue,
+				queue,
+				context.container.resolve(CORE_FAILED_JOB_REPLAYER_TOKEN),
+			);
 
 			return {
 				application: handle.application,
@@ -1023,9 +1015,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				routes: http.routes,
 				config,
 				queue,
-				queueControl,
-				...(queueReplay ? { queueReplay } : {}),
-				...(queueRetryFailedJob ? { queueRetryFailedJob } : {}),
+				queueCapabilities,
 				queueServices: readyQueueServices,
 				registry: readyRegistry,
 				...(http.server ? { server: http.server } : {}),
@@ -1050,17 +1040,26 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	return Object.freeze({ bootstrapApp, createApp, createAppServer });
 }
 
-/** The framework queue's controls, or a refusal that names the driver they need. */
-function queueController(queue: Queue): QueueController {
-	const enqueue = queue.enqueue?.bind(queue);
+/**
+ * The capabilities of the queue bound to CORE_QUEUE_TOKEN. Job control stays on the framework
+ * queue, whose keys `queue:work` consumes. Failed jobs replay through the bound queue only: a
+ * replacement that left the framework's replayer in place gets none rather than a replay that
+ * bypasses it.
+ */
+function effectiveQueueCapabilities(
+	framework: ApplicationQueue,
+	dispatcher: QueueDispatcher,
+	replayer: FailedJobReplayer,
+): QueueCapabilities {
+	const own = framework.capabilities;
 
-	const cancel = queue.cancel?.bind(queue);
+	const replaced = dispatcher !== own.dispatcher && dispatcher !== framework;
 
-	const unsupported = async (): Promise<never> => {
-		throw new Error('Job deadlines and cancellation need QUEUE_DRIVER=redis.');
-	};
-
-	return Object.freeze({ enqueue: enqueue ?? unsupported, cancel: cancel ?? unsupported });
+	return Object.freeze({
+		dispatcher,
+		controller: own.controller,
+		failedJobs: replaced && replayer === own.failedJobs ? undefined : replayer,
+	});
 }
 
 /** The executable entrypoint owns signal wiring; applications declare only their server. */

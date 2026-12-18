@@ -5,15 +5,7 @@ import {
 	type QueuePriority,
 } from '@getstrata/core/queue/job';
 
-import { snapshotQueuePayload } from './queuePayload';
 import type { FailedJobRecord } from './types';
-
-/** A bare queue has no database or tenant, so it cannot honour a tenant database scope. */
-function assertUnscopedJob(job: Job<never>): void {
-	if (job.tenantScope !== undefined) {
-		throw new Error('A job with tenantScope requires an application queue.');
-	}
-}
 
 interface QueueDispatchOptions {
 	/** Publish even if the current transaction later rolls back. */
@@ -49,56 +41,47 @@ interface QueueController {
 	cancel(jobId: string): Promise<boolean>;
 }
 
-/** Transports that support them also offer QueueController's job IDs, deadlines and cancellation. */
-interface Queue extends QueueDispatcher, Partial<QueueController> {
-	close?(): void | Promise<void>;
-	/** Inline recovery: false retains the original row after refreshing its failure. */
-	retryFailedJob?<TPayload extends object>(
+/** Re-admits a recorded failed job under its stored identity and signed handoff. */
+interface FailedJobReplayer {
+	/**
+	 * Resolves true once the job is admitted again. The inline driver runs it at once and
+	 * resolves false when it failed again and the original record was kept.
+	 */
+	retryFailedJob<TPayload extends object>(
 		job: Job<TPayload>,
 		record: FailedJobRecord,
 	): Promise<boolean>;
-	/** Preserve a stored logical identity on deliberate replay; reset execution controls. */
-	replay?<TPayload extends object>(
-		job: Job<TPayload>,
-		payload: TPayload,
-		jobId: string,
-		options?: QueueDispatchOptions,
-	): Promise<void>;
 }
 
-class SyncQueue implements Queue {
-	async dispatch<TPayload extends object>(
-		job: Job<TPayload>,
-		payload: TPayload,
-		options?: QueueDispatchOptions,
-	): Promise<void> {
-		if (options?.handoff !== undefined) {
-			throw new Error('Identity handoff requires an application queue.');
-		}
-
-		assertUnscopedJob(job);
-		// The same payload check as every other driver, so code that works here works with Redis.
-		snapshotQueuePayload(payload);
-		await job.handle(payload);
-	}
+/**
+ * What one queue transport can do. A capability the transport lacks is `undefined`; no member
+ * of a present capability rejects because of the driver.
+ */
+interface QueueCapabilities {
+	readonly dispatcher: QueueDispatcher;
+	/** Job IDs, deadlines and cancellation: the Redis Streams driver only. */
+	readonly controller: QueueController | undefined;
+	/** Replay of recorded failed jobs, the capability `queue:retry` needs. */
+	readonly failedJobs: FailedJobReplayer | undefined;
 }
 
-function createQueue(driver: 'sync'): Queue {
-	if (driver !== 'sync') {
-		throw new TypeError(`Unsupported bare queue driver "${driver}": expected sync.`);
-	}
-
-	return new SyncQueue();
+/** A queue transport an application owns: its dispatch, its capabilities and its shutdown. */
+interface ApplicationQueue extends QueueDispatcher {
+	/** Both framework drivers replay failed jobs; only Redis Streams has a controller. */
+	readonly capabilities: QueueCapabilities & { readonly failedJobs: FailedJobReplayer };
+	close(): void | Promise<void>;
 }
 
 export type {
+	ApplicationQueue,
+	FailedJobReplayer,
 	JobContext,
 	JobTenantScope,
-	Queue,
+	QueueCapabilities,
 	QueueController,
 	QueueDispatcher,
 	QueueDispatchOptions,
 	QueueEnqueueOptions,
 	QueuePriority,
 };
-export { createQueue, Job, SyncQueue };
+export { Job };
