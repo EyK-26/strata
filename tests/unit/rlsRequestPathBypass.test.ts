@@ -290,32 +290,41 @@ describe('request-path RLS bypass fence', () => {
 	});
 
 	test('outbox publication is owned by the supplied transaction, and coordination rejects an active business transaction', async () => {
-		const source = await readFile(join(repoRoot, 'src/core/events/outbox/sqlOutbox.ts'), 'utf8');
+		const outbox = (file: string) =>
+			readFile(join(repoRoot, 'src/core/events/outbox', file), 'utf8');
 
-		const start = source.search(/^[ \t]+publish\(/m);
+		const publisher = await outbox('outboxPublisher.ts');
 
-		const end = source.search(/^[ \t]+private async persist\(/m);
+		const start = publisher.search(/^[ \t]+publish\(/m);
+
+		const end = publisher.search(/^[ \t]+private async persist\(/m);
 
 		expect(start).toBeGreaterThan(-1);
 		expect(end).toBeGreaterThan(start);
-		const publish = source.slice(start, end);
+		const publish = publisher.slice(start, end);
 
 		expect(unboundedPolicies(publish)).toHaveLength(0);
 		expect(publish).not.toContain('privileged(');
-		expect(publish).toContain('assertOwnedSession(this.owner, db, true)');
+		expect(publish).toContain('assertOwnedSession(this.context.owner, db, true)');
 		expect(publish).toContain('Outbox publication tenant must match its immutable execution.');
 		expect(publish).toContain('return db.transaction(');
-		const process = source.match(/^([ \t]+)private processOwned\([\s\S]*?^\1\}/m)?.[0] ?? '';
+		const worker = await outbox('outboxWorker.ts');
 
-		expect(process).toContain('assertNoOwnedTransaction(this.owner)');
-		const invoke = process.indexOf('this.coordinator.invoke(');
+		const process = worker.match(/^([ \t]+)private processOwned\([\s\S]*?^\1\}/m)?.[0] ?? '';
+
+		const invoke = process.indexOf('coordinator.invoke(');
 
 		expect(invoke).toBeGreaterThan(-1);
-		expect(process).toContain('assertNoOwnedTransaction(this.coordinator)');
-		expect(process.indexOf('assertNoOwnedTransaction(this.owner)')).toBeLessThan(invoke);
-		expect(process.indexOf('assertNoOwnedTransaction(this.coordinator)')).toBeLessThan(invoke);
-		const privileged =
-			source.match(/^([ \t]+)private async privileged<[^>]+>\([\s\S]*?^\1\}/m)?.[0] ?? '';
+		expect(process.indexOf('this.context.assertIdle()')).toBeGreaterThan(-1);
+		expect(process.indexOf('this.context.assertIdle()')).toBeLessThan(invoke);
+		const context = await outbox('outboxContext.ts');
+
+		// Idle means neither the publishing owner nor the coordinator has an open transaction.
+		const idle = context.match(/^([ \t]+)assertIdle\(\): void \{[\s\S]*?^\1\}/m)?.[0] ?? '';
+
+		expect(idle).toContain('assertNoOwnedTransaction(this.owner)');
+		expect(idle).toContain('assertNoOwnedTransaction(this.coordinator)');
+		const privileged = context.match(/^([ \t]+)async privileged<[^>]+>\([\s\S]*?^\1\}/m)?.[0] ?? '';
 
 		expect(unboundedPolicies(privileged)).toHaveLength(0);
 		expect(privileged).toContain('ports.database.transaction(');
