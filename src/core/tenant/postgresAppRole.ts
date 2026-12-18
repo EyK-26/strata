@@ -432,10 +432,33 @@ ${ROLE_BLOCK_TAG}`;
 const POSTGRES_PRIVILEGE_LOCK_SQL =
 	"SELECT pg_advisory_xact_lock(hashtext('strata:postgres-privileges'), hashtext(current_database()))";
 
+/** Row privileges a runtime-grant declaration may give the runtime role. */
+type PostgresRuntimePrivilege = 'SELECT' | 'INSERT' | 'UPDATE' | 'DELETE';
+
+/**
+ * The runtime role's privileges on one table of an RLS database. `forced` grants only while
+ * the table forces row-level security. `shared` marks a table every tenant shares by design,
+ * which the isolation check does not refuse. `null` keeps the table behind the operations or
+ * migration connection.
+ */
+type PostgresRuntimeTableGrant = {
+	readonly privileges: readonly PostgresRuntimePrivilege[];
+	readonly forced?: boolean;
+	readonly shared?: boolean;
+} | null;
+
+/** Runtime grants an application declares for the tables its own migrations create. */
+type PostgresRuntimeGrants = Readonly<Record<string, PostgresRuntimeTableGrant>>;
+
 type PostgresAppRoleGrants = {
 	database: string;
 	role?: string;
 	rls?: boolean;
+	/**
+	 * RLS only: the application's own tables whose runtime privileges differ from the
+	 * tenant-owned default. Framework tables cannot be redeclared.
+	 */
+	runtimeGrants?: PostgresRuntimeGrants;
 	/**
 	 * RLS only: refuse (rolling the grants back) when the runtime role can reach a relation
 	 * with a `tenant_id` column that does not force row security, except the listed tables.
@@ -443,49 +466,99 @@ type PostgresAppRoleGrants = {
 	unisolatedTables?: { readonly exempt: readonly string[] };
 };
 
-const RUNTIME_DML = 'SELECT, INSERT, UPDATE, DELETE';
+const RUNTIME_PRIVILEGES: readonly PostgresRuntimePrivilege[] = Object.freeze([
+	'SELECT',
+	'INSERT',
+	'UPDATE',
+	'DELETE',
+]);
+
+const RUNTIME_DML = RUNTIME_PRIVILEGES.join(', ');
 
 /**
  * Framework tables in an RLS database, with the runtime privileges each one receives.
- * `forced` grants only while the table forces RLS; `null` keeps the table behind the
- * operations or migration connection. Every other table with row security enabled or a
- * policy is tenant-owned: it receives runtime DML only while it forces RLS, so turning FORCE
- * off (or disabling RLS while policies remain) withdraws access until FORCE is restored.
- * Plain tables (no row security, no policy) are application-owned and keep the grants their
- * own migrations write.
+ * Application tables are declared by the application (`runtimeGrants`). Every other table
+ * with row security enabled or a policy is tenant-owned: it receives runtime DML only while
+ * it forces RLS, so turning FORCE off (or disabling RLS while policies remain) withdraws
+ * access until FORCE is restored. Plain tables (no row security, no policy, no declaration)
+ * keep the grants their own migrations write.
  */
-const POSTGRES_RLS_FRAMEWORK_TABLES: Readonly<
-	Record<string, { privileges: string; forced?: true; shared?: true } | null>
-> = Object.freeze({
-	api_tokens: { privileges: RUNTIME_DML, forced: true },
-	audit_log: { privileges: 'SELECT, INSERT', forced: true },
-	auth_one_time_tokens: { privileges: RUNTIME_DML, forced: true },
-	auth_passkey_challenges: { privileges: RUNTIME_DML, forced: true },
-	auth_passkeys: { privileges: RUNTIME_DML, forced: true },
-	auth_saml_assertions: { privileges: 'SELECT, INSERT, DELETE' },
+const POSTGRES_RLS_FRAMEWORK_TABLES: PostgresRuntimeGrants = Object.freeze({
+	api_tokens: { privileges: RUNTIME_PRIVILEGES, forced: true },
+	audit_log: { privileges: ['SELECT', 'INSERT'], forced: true },
+	auth_one_time_tokens: { privileges: RUNTIME_PRIVILEGES, forced: true },
+	auth_saml_assertions: { privileges: ['SELECT', 'INSERT', 'DELETE'] },
 	failed_job: null,
-	framework_migrations: { privileges: 'SELECT' },
-	initial_admin_provisioning: null,
-	sessions: { privileges: RUNTIME_DML, forced: true },
+	framework_migrations: { privileges: ['SELECT'] },
+	sessions: { privileges: RUNTIME_PRIVILEGES, forced: true },
 	strata_encryption_rotation: null,
-	strata_outbox_delivery: { privileges: 'SELECT, INSERT', forced: true },
-	strata_outbox_event: { privileges: 'SELECT, INSERT', forced: true },
-	// Stripe event ids are global; the runtime only records that an id was applied.
-	stripe_webhook_event: { privileges: 'INSERT', shared: true },
-	subscription: { privileges: 'SELECT', forced: true },
+	strata_outbox_delivery: { privileges: ['SELECT', 'INSERT'], forced: true },
+	strata_outbox_event: { privileges: ['SELECT', 'INSERT'], forced: true },
 	tenant: null,
-	users: { privileges: RUNTIME_DML, forced: true },
-	webhook_deliveries: { privileges: 'INSERT' },
-	webhooks: { privileges: 'SELECT' },
-	workspace_memberships: { privileges: RUNTIME_DML, forced: true },
 });
 
-/** Framework tables every tenant shares by design; the isolation check does not refuse them. */
-const POSTGRES_RLS_SHARED_FRAMEWORK_TABLES: readonly string[] = Object.freeze(
-	Object.entries(POSTGRES_RLS_FRAMEWORK_TABLES)
-		.filter(([, grant]) => grant?.shared === true)
-		.map(([table]) => table),
-);
+type RuntimeTableGrant = { privileges: string; forced: boolean; shared: boolean } | null;
+
+const OPTIONAL_FLAG: readonly unknown[] = [undefined, true, false];
+
+function runtimeTableGrant(table: string, grant: unknown): RuntimeTableGrant {
+	if (grant === null) {
+		return null;
+	}
+
+	const privileges: unknown = Reflect.get(Object(grant), 'privileges');
+
+	const forced: unknown = Reflect.get(Object(grant), 'forced');
+
+	const shared: unknown = Reflect.get(Object(grant), 'shared');
+
+	if (
+		!Array.isArray(privileges) ||
+		privileges.length === 0 ||
+		privileges.some((privilege) => !RUNTIME_PRIVILEGES.includes(privilege)) ||
+		!OPTIONAL_FLAG.includes(forced) ||
+		!OPTIONAL_FLAG.includes(shared)
+	) {
+		throw new TypeError(
+			`The runtime grant for table ${JSON.stringify(table)} must be null or { privileges, forced?, shared? } with privileges from ${RUNTIME_DML}.`,
+		);
+	}
+
+	return {
+		privileges: RUNTIME_PRIVILEGES.filter((privilege) => privileges.includes(privilege)).join(', '),
+		forced: forced === true,
+		shared: shared === true,
+	};
+}
+
+/** Framework tables, then the application's declarations; a table is declared once. */
+function rlsRuntimeTableGrants(
+	declared: PostgresRuntimeGrants = {},
+): ReadonlyMap<string, RuntimeTableGrant> {
+	const tables = new Map<string, RuntimeTableGrant>();
+
+	for (const [table, grant] of [
+		...Object.entries(POSTGRES_RLS_FRAMEWORK_TABLES),
+		...Object.entries(declared),
+	]) {
+		assertPostgresIdentifier(table, 'table name');
+
+		// Table names are literals inside the dollar-quoted grant and isolation blocks.
+		if (table.includes(GRANTS_BLOCK_TAG) || table.includes(UNISOLATED_BLOCK_TAG)) {
+			throw new TypeError(`Refusing runtime grant table name ${JSON.stringify(table)}.`);
+		}
+
+		if (tables.has(table)) {
+			throw new TypeError(
+				`Table ${JSON.stringify(table)} is a framework table; remove it from the application's runtime grants.`,
+			);
+		}
+
+		tables.set(table, runtimeTableGrant(table, grant));
+	}
+
+	return tables;
+}
 
 const FORCED_RLS = 'c.relrowsecurity AND c.relforcerowsecurity';
 
@@ -495,27 +568,28 @@ const TENANT_OWNED =
 
 const GRANTS_BLOCK_TAG = '$strata_runtime_grants$';
 
-function postgresRlsAppTableGrants(name: string): string {
+function postgresRlsAppTableGrants(
+	name: string,
+	tables: ReadonlyMap<string, RuntimeTableGrant>,
+): string {
 	// The role is a literal inside the block; format('%I') quotes it as an identifier.
 	const role = quoteSqlLiteral(name);
 
-	// Shared tables with explicit runtime callers. Tenant resolution, failed-job recovery,
-	// migration tracking writes and initial-admin provisioning have separate owners.
-	// Only framework tables and tenant-owned tables are managed: revoked, then granted again.
+	// Shared tables with explicit runtime callers. Tenant resolution, failed-job recovery
+	// and migration tracking writes have separate owners. Only declared tables and
+	// tenant-owned tables are managed: revoked, then granted again.
 	// A tenant-owned table that no longer forces RLS is left with no runtime grant.
-	const cases = Object.entries(POSTGRES_RLS_FRAMEWORK_TABLES).map(([table, grant]) => {
+	const cases = [...tables].map(([table, grant]) => {
 		const privileges = grant
 			? grant.forced
 				? `CASE WHEN ${FORCED_RLS} THEN '${grant.privileges}' END`
 				: `'${grant.privileges}'`
 			: 'NULL';
 
-		return `        WHEN '${table}' THEN ${privileges}`;
+		return `        WHEN ${quoteSqlLiteral(table)} THEN ${privileges}`;
 	});
 
-	const names = Object.keys(POSTGRES_RLS_FRAMEWORK_TABLES)
-		.map((table) => `'${table}'`)
-		.join(', ');
+	const names = [...tables.keys()].map((table) => quoteSqlLiteral(table)).join(', ');
 
 	return `DO ${GRANTS_BLOCK_TAG}
 DECLARE
@@ -659,10 +733,12 @@ function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 		throw new Error(`Refusing Postgres role name ${JSON.stringify(roleName)}.`);
 	}
 
-	// RLS: application-owned tables keep their own grants. Without RLS the runtime role
+	const tables = options.rls ? rlsRuntimeTableGrants(options.runtimeGrants) : undefined;
+
+	// RLS: undeclared plain tables keep their own grants. Without RLS the runtime role
 	// owns DML on every table, so every table is reset to exactly that.
-	const grants = options.rls
-		? postgresRlsAppTableGrants(roleName)
+	const grants = tables
+		? postgresRlsAppTableGrants(roleName, tables)
 		: `REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
 GRANT ${RUNTIME_DML} ON ALL TABLES IN SCHEMA public TO ${role};
@@ -672,9 +748,9 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${
 ${appendOnlyAuditLogSql(role)}`;
 
 	const unisolated =
-		options.rls && options.unisolatedTables
+		tables && options.unisolatedTables
 			? `\n${postgresUnisolatedTenantRelationsCheck(roleName, [
-					...POSTGRES_RLS_SHARED_FRAMEWORK_TABLES,
+					...[...tables].filter(([, grant]) => grant?.shared).map(([table]) => table),
 					...options.unisolatedTables.exempt,
 				])}`
 			: '';
@@ -732,6 +808,7 @@ async function ensurePostgresDatabaseAndAppRole(
 		/** The runtime role's password; required in production, the development default otherwise. */
 		password?: string;
 		rls?: boolean;
+		runtimeGrants?: PostgresRuntimeGrants;
 	},
 ): Promise<string> {
 	const name = postgresDatabaseNameFromUrl(options.runtimeUrl);
@@ -762,6 +839,7 @@ async function ensurePostgresDatabaseAndAppRole(
 			database: name,
 			role: options.role,
 			rls: options.rls,
+			runtimeGrants: options.runtimeGrants,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		});
 	} finally {
@@ -851,7 +929,15 @@ function postgresRoleWarnings(role: LivePostgresRole, source = 'DATABASE_URL'): 
 		: [];
 }
 
-export type { ConnectPostgres, LivePostgresRole, PostgresAdminOptions, PostgresSql };
+export type {
+	ConnectPostgres,
+	LivePostgresRole,
+	PostgresAdminOptions,
+	PostgresRuntimeGrants,
+	PostgresRuntimePrivilege,
+	PostgresRuntimeTableGrant,
+	PostgresSql,
+};
 export {
 	assertPostgresIdentifier,
 	assertPostgresRoleCannotBypassRls,

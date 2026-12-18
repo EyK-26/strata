@@ -127,6 +127,9 @@ function generatedRlsBootstrapSql(
 
 export {
 	type LivePostgresRole,
+	type PostgresRuntimeGrants,
+	type PostgresRuntimePrivilege,
+	type PostgresRuntimeTableGrant,
 	assertPostgresRoleCannotBypassRls,
 	dropPostgresTablesAsAdmin,
 	ensurePostgresAppRole,

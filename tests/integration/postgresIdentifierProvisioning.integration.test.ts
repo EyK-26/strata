@@ -254,11 +254,13 @@ postgresAdminTest(
 			});
 			const admin = cluster.admin(database);
 
+			// Stripe event ids are global: the application declares its event table shared.
 			const grant = (exempt: readonly string[] = []) =>
 				grantPostgresAppRolePrivileges(admin, {
 					database,
 					role,
 					rls: true,
+					runtimeGrants: { stripe_webhook_event: { privileges: ['INSERT'], shared: true } },
 					unisolatedTables: { exempt },
 				});
 
@@ -326,8 +328,8 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 				'orders (table without forced row-level security)',
 			);
 			await grant(['orders', 'unused']);
-			// Stripe event ids are global: the framework's shared event table passes unlisted, and
-			// the runtime role may record an event but not read the table.
+			// A table declared shared passes unlisted, and the runtime role may record an event
+			// but not read the table.
 			await admin.unsafe(
 				'CREATE TABLE stripe_webhook_event (id TEXT PRIMARY KEY, event_type TEXT NOT NULL, tenant_id INT)',
 			);

@@ -14,13 +14,17 @@ import {
 	renderAuthCredentialIndexesMigration,
 	renderStarterSchemaMigration,
 } from '../../packages/strata-starter/src/renderMigrations';
+import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
 import { runWithSqlDialect } from '../../src/core/database/dialect';
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration } from '../../src/core/database/migrations/types';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
-import { withGeneratedStarterMigrations } from '../helpers/generatedStarterMigrations';
+import {
+	generatedRuntimeGrants,
+	withGeneratedStarterMigrations,
+} from '../helpers/generatedStarterMigrations';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
@@ -79,6 +83,8 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 		}
 
 		await createOutboxMigration('outbox', 'pgsql', { rls: plan.decisions.rls }).up(sql);
+
+		return starterRuntimeGrants(plan);
 	} finally {
 		await rm(root, { force: true, recursive: true });
 	}
@@ -88,7 +94,8 @@ postgresAdminTest(
 	'generated RLS grants isolate framework tables while preserving runtime work',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
-			await migrateStarter(f.admin, 'rls');
+			const runtimeGrants = await migrateStarter(f.admin, 'rls');
+
 			const database = f.databases[0];
 
 			const operationsRole = f.runtimeRole.replace('_app_', '_ops_');
@@ -115,7 +122,12 @@ postgresAdminTest(
 			GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
 			ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${f.runtimeRole};
 		`);
-			await grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+			await grantPostgresAppRolePrivileges(f.admin, {
+				database,
+				role: f.runtimeRole,
+				rls: true,
+				runtimeGrants,
+			});
 			// An application table created by a later migration receives no runtime grant.
 			await f.admin.unsafe(`
 			CREATE TABLE unprotected_tenant_data(tenant_id INT NOT NULL,payload TEXT NOT NULL);
@@ -283,11 +295,13 @@ postgresAdminTest(
 	'generated credential scope uses the home index and follows account moves',
 	async () => {
 		await withPostgresProvisioningFixture(async (f) => {
-			await migrateStarter(f.admin, 'rls');
+			const runtimeGrants = await migrateStarter(f.admin, 'rls');
+
 			await grantPostgresAppRolePrivileges(f.admin, {
 				database: f.databases[0],
 				role: f.runtimeRole,
 				rls: true,
+				runtimeGrants,
 			});
 			await f.admin.unsafe(`
 			INSERT INTO tenant(id,slug) SELECT id, 'tenant-' || id FROM generate_series(1,1000) id;
@@ -496,6 +510,7 @@ postgresAdminTest(
 						database,
 						role: f.runtimeRole,
 						rls: true,
+						runtimeGrants: await generatedRuntimeGrants(app),
 					});
 					const url = (role: string) => {
 						const target = new URL(administrator);

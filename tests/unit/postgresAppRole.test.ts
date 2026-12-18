@@ -361,16 +361,96 @@ describe('postgresAppRole', () => {
 		const checked = postgresAppRoleSql({
 			database: 'db',
 			rls: true,
+			runtimeGrants: {
+				event_ids: { privileges: ['INSERT'], shared: true },
+				ledger: { privileges: ['SELECT'], forced: true, shared: false },
+			},
 			unisolatedTables: { exempt: ['shared_lookup', "o'r"] },
 		});
 
 		expect(checked).toContain('RAISE EXCEPTION');
-		// Shared framework tables are exempt by construction, ahead of the configured ones.
-		expect(checked).toContain("c.relname NOT IN ('stripe_webhook_event', 'shared_lookup', 'o''r')");
+		// Tables declared shared are exempt by construction, ahead of the configured ones.
+		expect(checked).toContain("c.relname NOT IN ('event_ids', 'shared_lookup', 'o''r')");
+		expect(
+			postgresAppRoleSql({ database: 'db', rls: true, unisolatedTables: { exempt: [] } }),
+		).not.toContain('c.relname NOT IN');
 		expect(checked.indexOf('$strata_unisolated$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
 		);
 		expect(postgresUnisolatedTenantRelationsSql('strata_app', [])).not.toContain('NOT IN');
+	});
+
+	test('RLS grants manage framework tables and the tables the application declares', () => {
+		const framework = postgresAppRoleSql({ database: 'db', rls: true });
+
+		expect(framework).toContain("WHEN 'framework_migrations' THEN 'SELECT'");
+		expect(framework).toContain("WHEN 'tenant' THEN NULL");
+
+		// Starter tables are the application's to declare.
+		for (const table of ['users', 'subscription', 'webhooks', 'stripe_webhook_event']) {
+			expect(framework).not.toContain(`'${table}'`);
+		}
+
+		const declared = postgresAppRoleSql({
+			database: 'db',
+			rls: true,
+			runtimeGrants: {
+				subscription: { privileges: ['SELECT'], forced: true },
+				// Listed out of order and twice: rendered once, in canonical order.
+				ledger: { privileges: ['DELETE', 'SELECT', 'SELECT'] },
+				"o'r": null,
+			},
+		});
+
+		expect(declared).toContain(
+			"WHEN 'subscription' THEN CASE WHEN c.relrowsecurity AND c.relforcerowsecurity THEN 'SELECT' END",
+		);
+		expect(declared).toContain("WHEN 'ledger' THEN 'SELECT, DELETE'");
+		expect(declared).toContain("WHEN 'o''r' THEN NULL");
+		expect(declared).toContain("'subscription', 'ledger', 'o''r') OR");
+
+		// Without RLS every table receives DML, so declarations do not apply.
+		expect(
+			postgresAppRoleSql({
+				database: 'db',
+				runtimeGrants: { ledger: { privileges: ['SELECT'] } },
+			}),
+		).not.toContain('ledger');
+	});
+
+	test('RLS grant declarations reject framework tables and malformed grants', () => {
+		const render = (runtimeGrants: unknown) =>
+			postgresAppRoleSql({
+				database: 'db',
+				rls: true,
+				runtimeGrants: Object(runtimeGrants),
+			});
+
+		expect(() => render({ framework_migrations: { privileges: ['SELECT'] } })).toThrow(
+			'Table "framework_migrations" is a framework table',
+		);
+		expect(() => render({ x$strata_runtime_grants$: null })).toThrow(
+			'Refusing runtime grant table name',
+		);
+		expect(() => render({ x$strata_unisolated$: null })).toThrow(
+			'Refusing runtime grant table name',
+		);
+		expect(() => render({ ['t'.repeat(64)]: null })).toThrow('63 bytes');
+
+		for (const grant of [
+			undefined,
+			'SELECT',
+			{},
+			{ privileges: 'SELECT' },
+			{ privileges: [] },
+			{ privileges: ['TRUNCATE'] },
+			{ privileges: ['SELECT'], forced: 'yes' },
+			{ privileges: ['SELECT'], shared: 1 },
+		]) {
+			expect(() => render({ ledger: grant })).toThrow(
+				'The runtime grant for table "ledger" must be null or { privileges, forced?, shared? }',
+			);
+		}
 	});
 
 	test('role warnings flag TEMPORARY without refusing startup', () => {

@@ -38,10 +38,11 @@ indirect role membership and ownership. Startup rejects missing or malformed
 role evidence.
 
 The migration command grants runtime data access to tables with forced RLS,
-plus a small set of platform tables used by health checks, SAML replay
-protection, outbound webhook dispatch and Stripe event idempotency (`INSERT`
-only on `stripe_webhook_event`, so the runtime can record an event id but never
-read the table). It keeps `failed_job`, `tenant` and
+plus a small set of framework tables used by health checks and SAML replay
+protection, and the tables the application declares in its runtime grants. A
+generated app declares outbound webhook dispatch and Stripe event idempotency
+there (`INSERT` only on `stripe_webhook_event`, so the runtime can record an event
+id but never read the table). It keeps `failed_job`, `tenant` and
 `initial_admin_provisioning` behind the operations or migration connection. Audit and outbox writes remain part of the selected
 tenant transaction. Worker coordination, queue failure recovery and audit
 export use the operations connection. Add a policy before a migration
@@ -51,7 +52,8 @@ with its policies left in place) the next migration run revokes every runtime
 privilege on it, including your own grants, until `FORCE ROW LEVEL SECURITY` is
 restored. Other application tables start without runtime access and keep the
 grants your own migrations write, such as `GRANT SELECT` on a shared lookup
-table. See the object grants in the provisioning guide for the exact rules.
+table. See the object grants and application runtime grants in the provisioning guide
+for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
 The grant step then fails the migration when the runtime role can read or
@@ -60,7 +62,8 @@ without forced row-level security, a view without `security_invoker`, or a
 materialized view in the `public` schema, through a direct, column-level or
 PUBLIC grant. Revoke the grant, force RLS or recreate the view
 `WITH (security_invoker = true)`. For a deliberately shared relation, list its
-name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment.
+name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment, or
+declare it `shared` in the application's runtime grants.
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no

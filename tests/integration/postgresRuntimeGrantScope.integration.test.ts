@@ -12,8 +12,12 @@ import type { Migration, MigrationDatabase } from '../../src/core/database/migra
 import {
 	grantPostgresAppRolePrivileges,
 	POSTGRES_RLS_FRAMEWORK_TABLES,
+	type PostgresRuntimeGrants,
 } from '../../src/core/tenant/postgresAppRole';
-import { withGeneratedStarterMigrations } from '../helpers/generatedStarterMigrations';
+import {
+	generatedRuntimeGrants,
+	withGeneratedStarterMigrations,
+} from '../helpers/generatedStarterMigrations';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
@@ -58,27 +62,32 @@ async function publicTables(sql: SQL): Promise<TableRow[]> {
 
 /**
  * Tables the RLS grant renderer leaves to the application's own migrations: no framework
- * name, no row security and no policy.
+ * name, no declaration, no row security and no policy.
  */
-function unmanaged(tables: readonly TableRow[]): string[] {
+function unmanaged(tables: readonly TableRow[], declared: PostgresRuntimeGrants = {}): string[] {
 	return tables
 		.filter(
-			(table) => !table.tenantOwned && !Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname),
+			(table) =>
+				!table.tenantOwned &&
+				!Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname) &&
+				!Object.hasOwn(declared, table.relname),
 		)
 		.map((table) => table.relname);
 }
 
-/** The exact runtime ACL a framework or forced-RLS table must carry after a grant. */
-function expectedPrivileges(table: TableRow): string[] {
-	const grant = Object.hasOwn(POSTGRES_RLS_FRAMEWORK_TABLES, table.relname)
-		? POSTGRES_RLS_FRAMEWORK_TABLES[table.relname]
-		: { privileges: 'SELECT, INSERT, UPDATE, DELETE', forced: true as const };
+/** The exact runtime ACL a framework, declared or forced-RLS table must carry after a grant. */
+function expectedPrivileges(table: TableRow, declared: PostgresRuntimeGrants): string[] {
+	const grants = { ...POSTGRES_RLS_FRAMEWORK_TABLES, ...declared };
+
+	const grant = Object.hasOwn(grants, table.relname)
+		? grants[table.relname]
+		: { privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'], forced: true };
 
 	if (!grant || (grant.forced && !table.forced)) {
 		return [];
 	}
 
-	return grant.privileges.split(', ');
+	return [...grant.privileges];
 }
 
 async function tablePrivileges(sql: SQL, role: string, table: string): Promise<string[]> {
@@ -117,10 +126,20 @@ postgresAdminTest(
 		await withPostgresProvisioningFixture(async (f) => {
 			const database = f.databases[0];
 
-			const reapply = () =>
-				grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+			const runtimeGrants = await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+				await migrate(f.admin, migrations);
 
-			await withGeneratedStarterMigrations('rls', (migrations) => migrate(f.admin, migrations));
+				return generatedRuntimeGrants(app);
+			});
+
+			const reapply = () =>
+				grantPostgresAppRolePrivileges(f.admin, {
+					database,
+					role: f.runtimeRole,
+					rls: true,
+					runtimeGrants,
+				});
+
 			// A database provisioned by the previous release: every table and every future table.
 			await f.admin.unsafe(`
 				GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
@@ -132,15 +151,18 @@ postgresAdminTest(
 
 			const generated = await publicTables(f.admin);
 
-			expect(unmanaged(generated)).toEqual([]);
+			expect(unmanaged(generated, runtimeGrants)).toEqual([]);
 
 			for (const table of generated) {
 				expect({
 					table: table.relname,
 					privileges: await tablePrivileges(f.admin, f.runtimeRole, table.relname),
-				}).toEqual({ table: table.relname, privileges: expectedPrivileges(table) });
+				}).toEqual({
+					table: table.relname,
+					privileges: expectedPrivileges(table, runtimeGrants),
+				});
 
-				const insert = expectedPrivileges(table).includes('INSERT');
+				const insert = expectedPrivileges(table, runtimeGrants).includes('INSERT');
 
 				for (const sequence of await ownedSequencePrivileges(
 					f.admin,
@@ -186,7 +208,10 @@ postgresAdminTest(
 			await expect(
 				f.runtime.unsafe("INSERT INTO countries (code) VALUES ('BE')"),
 			).rejects.toMatchObject({ errno: '42501' });
-			expect(unmanaged(await publicTables(f.admin))).toEqual(['countries', 'ledger_notes']);
+			expect(unmanaged(await publicTables(f.admin), runtimeGrants)).toEqual([
+				'countries',
+				'ledger_notes',
+			]);
 		});
 	},
 	60_000,
@@ -290,9 +315,18 @@ postgresAdminTest(
 				throw new Error('Two fixture databases are required.');
 			}
 
+			const declared = await withGeneratedStarterMigrations('rls', (_migrations, app) =>
+				generatedRuntimeGrants(app),
+			);
+
 			await withGeneratedStarterMigrations('none', (migrations) => migrate(none, migrations));
-			// Without RLS no table forces RLS, so each framework table must be named.
-			expect(unmanaged(await publicTables(none))).toEqual([]);
+			// Without RLS no table forces RLS: each table is a framework table, one the starter's
+			// RLS profile declares, or one that profile isolates with forced RLS.
+			expect(unmanaged(await publicTables(none), declared)).toEqual([
+				'auth_passkey_challenges',
+				'auth_passkeys',
+				'users',
+			]);
 
 			await migrate(
 				fixture,
@@ -305,6 +339,7 @@ postgresAdminTest(
 				'organization_invitation',
 				'organization_member',
 				'password_reset_token',
+				'stripe_webhook_event',
 				'webhook_delivery',
 			]);
 		});

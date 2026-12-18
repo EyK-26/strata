@@ -93,6 +93,7 @@ import {
 	renderUserModel,
 } from './renderModels.ts';
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
+import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import {
 	auditWidthMigrationName,
 	outboxRetentionMigrationName,
@@ -251,6 +252,13 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'models/register.ts'), renderModelsRegister(plan));
 	writeText(join(src, 'db/migrate.ts'), renderMigrateTs(plan));
 	writeText(join(src, 'db/migrationRuntime.ts'), renderMigrationRuntimeTs(plan));
+
+	if (decisions.rls) {
+		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs(plan));
+	} else {
+		removeIfExists(join(src, 'db/runtimeGrants.ts'));
+	}
+
 	writeText(join(src, 'db/migrations/0001_starter_schema.ts'), renderStarterSchemaMigration(plan));
 	writeText(join(src, 'db/migrations/0005_outbox.ts'), renderOutboxMigration(plan));
 	writeText(

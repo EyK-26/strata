@@ -7,6 +7,7 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import type { Migration } from '../../src/core/database/migrations/types';
+import type { PostgresRuntimeGrants } from '../../src/core/tenant/postgresAppRole';
 
 import { fixtureLayers, parseFixtureArgs } from './starterFixture.ts';
 
@@ -45,6 +46,15 @@ async function importMigration(file: string, root: string): Promise<Migration> {
 	const { default: migration }: { default: Migration } = await import(target);
 
 	return migration;
+}
+
+/** The runtime grants a generated RLS app declares (`src/db/runtimeGrants.ts`). */
+async function generatedRuntimeGrants(app: string): Promise<PostgresRuntimeGrants> {
+	const { runtimeGrants }: { runtimeGrants: PostgresRuntimeGrants } = await import(
+		join(app, 'src/db/runtimeGrants.ts')
+	);
+
+	return runtimeGrants;
 }
 
 /** Migrations rendered by a full-feature generated app, in their on-disk order. */
@@ -97,4 +107,9 @@ async function importMigrationSources(files: readonly string[]): Promise<Migrati
 	}
 }
 
-export { fullStarterArgs, importMigrationSources, withGeneratedStarterMigrations };
+export {
+	fullStarterArgs,
+	generatedRuntimeGrants,
+	importMigrationSources,
+	withGeneratedStarterMigrations,
+};

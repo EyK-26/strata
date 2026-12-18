@@ -6,9 +6,14 @@ import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE_PASSWORD,
+	type PostgresRuntimeGrants,
 } from '@getstrata/core/tenant/enableTenantRls';
 
-import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
+import {
+	applicationRuntimeGrants,
+	grantMigrationDatabaseRoles,
+	provisionDatabaseRoles,
+} from './databaseProvisioning';
 import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
 
 export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
@@ -158,6 +163,8 @@ interface ProvisionDatabaseOptions {
 	readonly provision?: boolean;
 	readonly rls?: boolean;
 	readonly operationsUrl?: string;
+	/** RLS: the runtime privileges of the application's own tables (see `withMigrationDatabase`). */
+	readonly runtimeGrants?: PostgresRuntimeGrants;
 }
 
 /** Resolve without provisioning unless the caller explicitly requests it. */
@@ -187,6 +194,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			migrationUrl: options.migrationUrl,
 			production: options.production,
 			rls: options.rls,
+			runtimeGrants: applicationRuntimeGrants(options.runtimeGrants),
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		},
 		operations,
@@ -195,11 +203,20 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 	return options.runtimeUrl;
 }
 
-/** Schema commands own one connection, including dialect selection, grants and cleanup. */
+/**
+ * Schema commands own one connection, including dialect selection, grants and cleanup.
+ * `runtimeGrants` declares the runtime role's privileges on the application's own tables
+ * under `TENANCY_DRIVER=rls` where they differ from the tenant-owned default. An
+ * application that passes none keeps the grants earlier releases gave the starter's tables.
+ */
 export async function withMigrationDatabase<T>(
 	options: DatabaseConnectionOptions,
 	operation: (database: MigrationDatabase) => Promise<T>,
-	controls: { readonly environment?: Environment; readonly grantRuntimePrivileges?: boolean } = {},
+	controls: {
+		readonly environment?: Environment;
+		readonly grantRuntimePrivileges?: boolean;
+		readonly runtimeGrants?: PostgresRuntimeGrants;
+	} = {},
 ): Promise<T> {
 	const environment = Object.freeze({ ...(controls.environment ?? process.env) });
 
@@ -213,7 +230,13 @@ export async function withMigrationDatabase<T>(
 		const result = await runWithSqlDialect(options.driver, () => operation(connection));
 
 		if (controls.grantRuntimePrivileges !== false) {
-			await grantMigrationDatabaseRoles(connection, options.url, environment);
+			await grantMigrationDatabaseRoles(
+				connection,
+				options.url,
+				environment,
+				{},
+				controls.runtimeGrants,
+			);
 		}
 
 		return result;

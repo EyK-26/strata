@@ -122,11 +122,12 @@ table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`, including
 the executing migration owner's default ACLs for future objects.
 
 For RLS applications, the renderer applies grants after each migration run and
-manages only the tables it knows: the framework tables below and every tenant-owned
-table, which is any table with row security enabled or with at least one policy. It
-revokes all runtime privileges on those tables and on the sequences their columns own,
-then grants them again. A tenant-owned table that forces RLS receives ordinary DML,
-subject to its policies. One that does not force RLS receives nothing: after
+manages only the tables it knows: the framework tables below, the tables the
+application declares, and every tenant-owned table, which is any table with row
+security enabled or with at least one policy. It revokes all runtime privileges on
+those tables and on the sequences their columns own, then grants them again. A
+tenant-owned table that forces RLS receives ordinary DML, subject to its policies.
+One that does not force RLS receives nothing: after
 `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY`, or `DISABLE ROW LEVEL SECURITY` while a
 policy remains, the next grant run removes the runtime role's access, including grants
 your own migrations wrote. Run `ALTER TABLE ... FORCE ROW LEVEL SECURITY` (and
@@ -135,21 +136,52 @@ tables have narrower access:
 
 | Table                                                                     | Runtime privileges       |
 | ------------------------------------------------------------------------- | ------------------------ |
-| `tenant`, `failed_job`, `initial_admin_provisioning`                      | None                     |
-| `framework_migrations`, `webhooks`                                        | `SELECT`                 |
+| `tenant`, `failed_job`, `strata_encryption_rotation`                      | None                     |
+| `framework_migrations`                                                    | `SELECT`                 |
 | `auth_saml_assertions`                                                    | `SELECT, INSERT, DELETE` |
-| `webhook_deliveries`, `stripe_webhook_event`                              | `INSERT`                 |
-| `subscription` (forced RLS)                                               | `SELECT`                 |
 | `audit_log`, `strata_outbox_event`, `strata_outbox_delivery` (forced RLS) | `SELECT, INSERT`         |
 
-The listed tables and `api_tokens`, `auth_one_time_tokens`, `auth_passkeys`,
-`auth_passkey_challenges`, `sessions`, `users` and `workspace_memberships` are
-framework tables too: they receive DML only while they force RLS. Runtime
-sequence permissions cover sequences owned by columns on managed tables where
-runtime can insert.
+`api_tokens`, `auth_one_time_tokens` and `sessions` are framework tables too: they
+receive DML only while they force RLS. Runtime sequence permissions cover sequences
+owned by columns on managed tables where runtime can insert.
 
-Every other table, with no row security and no policy, belongs to the application.
-The renderer neither grants nor revokes its row privileges, and the RLS profile
+### Application runtime grants
+
+An application declares the runtime privileges of its own tables when they differ
+from the default, and passes the declaration as `runtimeGrants` to `ensureDatabase`
+and `withMigrationDatabase` (`@getstrata/bootstrap/databaseCommands`). A generated
+RLS app keeps it in `src/db/runtimeGrants.ts`:
+
+```ts
+import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
+
+export const runtimeGrants: PostgresRuntimeGrants = {
+	initial_admin_provisioning: null,
+	stripe_webhook_event: { privileges: ['INSERT'], shared: true },
+	subscription: { privileges: ['SELECT'], forced: true },
+	webhook_deliveries: { privileges: ['INSERT'] },
+	webhooks: { privileges: ['SELECT'] },
+};
+```
+
+Each entry lists privileges from `SELECT`, `INSERT`, `UPDATE` and `DELETE`. `forced`
+grants them only while the table forces RLS. `shared` marks a table every tenant may
+reach by design, which the isolation check below does not refuse. `null` keeps the
+table behind the operations or migration connection. A declared table is managed
+like a framework table: its runtime privileges are revoked and granted again on
+every run. Framework tables cannot be declared. Declarations apply only to RLS
+databases; without RLS every table receives DML.
+
+An application that passes no declaration (one generated before declarations
+existed) keeps the grants earlier releases gave the starter's tables: `users`,
+`workspace_memberships`, `auth_passkeys` and `auth_passkey_challenges` receive DML
+while they force RLS, `subscription` `SELECT` while it forces RLS, `webhooks`
+`SELECT`, `webhook_deliveries` and `stripe_webhook_event` (shared) `INSERT`, and
+`initial_admin_provisioning` nothing. Pass an explicit declaration (an empty object
+for none) to manage only your own list.
+
+Every other table, with no row security, no policy and no declaration, belongs to the
+application. The renderer neither grants nor revokes its row privileges, and the RLS profile
 grants no default table or sequence privileges, so a new application table starts
 without runtime access. Grant what a custom platform-wide table needs (a lookup
 or reference table, for example) in the migration that creates it; the grant

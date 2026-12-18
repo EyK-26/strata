@@ -330,7 +330,7 @@ function renderMigrationRuntimeTs(plan: StarterFeaturePlan): string {
 import { loadMigrationsFromDirectory } from "@getstrata/core/database/migrations";
 import type { MigrationDatabase } from "@getstrata/core/database/migrations/types";
 import { withMigrationDatabase as runMigrationDatabase } from "@getstrata/bootstrap/databaseCommands";
-import { databaseOptions, databaseEnvironment } from "../bootstrap/database.ts";
+import { databaseOptions, databaseEnvironment } from "../bootstrap/database.ts";${plan.decisions.rls ? '\nimport { runtimeGrants } from "./runtimeGrants.ts";' : ''}
 
 export function loadStarterMigrations() {
   return loadMigrationsFromDirectory(join(import.meta.dir, "migrations"));
@@ -339,7 +339,7 @@ export function loadStarterMigrations() {
 export function withMigrationDatabase<T>(operation: (db: MigrationDatabase) => Promise<T>, controls: { grantRuntimePrivileges?: boolean; environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<T> {
   const environment = { ...databaseEnvironment(controls.environment ?? process.env), TENANCY_DRIVER: "${plan.layers.tenancy}" };
 
-  return runMigrationDatabase(databaseOptions(environment), operation, { ...controls, environment });
+  return runMigrationDatabase(databaseOptions(environment), operation, { ...controls, environment${plan.decisions.rls ? ', runtimeGrants' : ''} });
 }
 `;
 }

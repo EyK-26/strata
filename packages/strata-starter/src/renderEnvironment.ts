@@ -12,6 +12,7 @@ import {
 	operationsRoleName,
 } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
+import { starterRuntimeGrants } from './renderRuntimeGrants.ts';
 
 function envFlag(value: boolean): string {
 	return value ? 'true' : 'false';
@@ -44,6 +45,7 @@ ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
 	role: GENERATED_POSTGRES_APP_ROLE,
 	rls: plan?.decisions.rls,
+	runtimeGrants: plan?.decisions.rls ? starterRuntimeGrants(plan) : undefined,
 	password: GENERATED_POSTGRES_APP_PASSWORD,
 })}${operations}COMMIT;
 `;
