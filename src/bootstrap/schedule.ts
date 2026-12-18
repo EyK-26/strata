@@ -2,7 +2,11 @@ import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { appLogger } from '@getstrata/core/logging/logger';
 import { appKeyPrefix } from '@getstrata/core/runtime/appKeyPrefix';
-import { Schedule, schedulerCoordination } from '@getstrata/core/scheduler/schedule';
+import {
+	Schedule,
+	schedulerCoordination,
+	type SchedulerCoordinationSettings,
+} from '@getstrata/core/scheduler/schedule';
 
 import {
 	type AuthCredentialPruningOptions,
@@ -55,9 +59,13 @@ export function createAppSchedule(options: AppScheduleOptions): Schedule {
 
 export type { AppScheduleOptions };
 
+/**
+ * The scheduler settings the environment names: coordination (SCHEDULER_COORDINATION, Redis in
+ * production), the coordination Redis (REDIS_URL) and the application's namespace.
+ */
 export function createScheduleRunOptions(
 	environment: Readonly<Record<string, string | undefined>>,
-): import('@getstrata/core/scheduler/schedule').SchedulerRunOptions {
+): SchedulerCoordinationSettings {
 	return Object.freeze({
 		coordination: schedulerCoordination(environment),
 		redisUrl: environment.REDIS_URL?.trim() ?? '',

@@ -4,40 +4,48 @@ import {
 	registerInProcessScheduleRunner,
 } from '@getstrata/core/scheduler/osCron';
 import {
-	RedisSchedulerLeaseStore,
+	createSchedulerLeaseStore,
+	type RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	type Schedule,
+	type SchedulerCoordinationSettings,
 	type SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
+
+export type InProcessCronSettings = SchedulerCoordinationSettings &
+	Omit<SchedulerRunOptions, 'signal' | 'coordination' | 'namespace'>;
 
 /** Existing native cron adapter, with instance-owned admission and actual callback drain. */
 export function createInProcessCronResource(
 	schedule: Schedule,
-	options: SchedulerRunOptions,
+	options: InProcessCronSettings,
 ): ResourceSpec<InProcessCronJob> {
 	if (!options.coordination || options.namespace === undefined || options.redisUrl === undefined) {
 		throw new TypeError('Cron coordination, namespace and Redis selection must be explicit.');
 	}
 
-	const configured = Object.freeze({ ...options, namespace: options.namespace });
+	const configured = Object.freeze({ ...options });
+
+	// A cron that cannot coordinate fails when it is built, not at each tick.
+	if (
+		configured.coordination === 'redis' &&
+		!configured.leaseStore &&
+		!configured.redisUrl?.trim()
+	) {
+		throw new Error('Redis scheduler coordination requires REDIS_URL.');
+	}
 
 	const admission = new AbortController();
 
 	let owned: RedisSchedulerLeaseStore | undefined;
 
 	function leases() {
-		if (configured.coordination !== 'redis' || configured.leaseStore || !configured.redisUrl) {
+		if (configured.leaseStore || configured.coordination !== 'redis') {
 			return configured.leaseStore;
 		}
 
 		if (!owned || owned.closed) {
-			owned = new RedisSchedulerLeaseStore({
-				redisUrl: configured.redisUrl,
-				namespace: configured.namespace,
-				commandTimeoutMs:
-					configured.commandTimeoutMs ??
-					Math.min(1000, Math.floor((configured.leaseMs ?? 30000) / 4)),
-			});
+			owned = createSchedulerLeaseStore(configured);
 		}
 
 		return owned;

@@ -151,6 +151,8 @@ const scheduler: HeartbeatUser = {
 		);
 
 		await runDueScheduledTasks(schedule, new Date(), {
+			coordination: 'redis',
+			namespace: 'test:lease-heartbeat',
 			leaseStore: store,
 			leaseMs: 150,
 			renewalMs: 10,

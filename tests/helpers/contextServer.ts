@@ -29,7 +29,7 @@ export interface AppOptions extends AppContextOptions {
 	readonly native?: NativeServerOptions;
 	readonly cron?: Readonly<{
 		schedule: import('@getstrata/core/scheduler/schedule').Schedule;
-		options: import('@getstrata/core/scheduler/schedule').SchedulerRunOptions;
+		options: import('../../src/bootstrap/inProcessCron').InProcessCronSettings;
 	}>;
 	/** Clock for the signal handler's repeated-signal window. */
 	readonly signalClock?: () => number;

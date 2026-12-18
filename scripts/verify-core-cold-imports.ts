@@ -141,7 +141,7 @@ assert.equal(typeof root.SchedulerRunError, 'function');
 assert.strictEqual(root.SchedulerRunError, scheduler.SchedulerRunError);
 const due = new scheduler.Schedule().command('* * * * *', 'failing task', () => { throw Error('task failure'); });
 await assert.rejects(
- () => root.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner' }),
+ () => root.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner', namespace: 'cold:schedule' }),
  error => error instanceof scheduler.SchedulerRunError && error.failedTasks[0] === 'failing task',
 );
 const mediaApi = await import('@getstrata/core/media/imageTransform');

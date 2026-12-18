@@ -218,7 +218,7 @@ test('schedules are explicit and preserve independent per-owner completion state
 	});
 	const now = new Date('2026-01-01T12:00:00Z');
 
-	const options = { coordination: 'single-runner' as const };
+	const options = { coordination: 'single-runner' as const, namespace: 'test:schedule' };
 
 	await Promise.all([
 		runDueScheduledTasks(first, now, options),

@@ -28,7 +28,10 @@ describe('@getstrata/bootstrap published subpaths', () => {
 		});
 
 		const failure = await scheduler
-			.runDueScheduledTasks(due, new Date(), { coordination: 'single-runner' })
+			.runDueScheduledTasks(due, new Date(), {
+				coordination: 'single-runner',
+				namespace: 'test:schedule',
+			})
 			.catch((error: unknown) => error);
 
 		expect(failure).toBeInstanceOf(bootstrap.SchedulerRunError);

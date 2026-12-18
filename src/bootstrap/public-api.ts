@@ -21,11 +21,14 @@ export type {
 	ScheduledTask,
 	ScheduledTaskContext,
 	SchedulerAcquireOptions,
+	SchedulerCoordination,
+	SchedulerCoordinationSettings,
 	SchedulerLease,
 	SchedulerLeaseStore,
 	SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
 export {
+	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	Schedule,

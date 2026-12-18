@@ -46,7 +46,11 @@ test('a tick runs every due task in order and reports all original handler failu
 			throw new Error('not due');
 		});
 
-	const options = { coordination: 'single-runner' as const, leaseStore: store };
+	const options = {
+		coordination: 'single-runner' as const,
+		namespace: 'test:schedule',
+		leaseStore: store,
+	};
 
 	const failure = await runDueScheduledTasks(schedule, now, options).catch(
 		(error: unknown) => error,
@@ -146,6 +150,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 
 	const failure = await runDueScheduledTasks(schedule, now, {
 		coordination: 'single-runner',
+		namespace: 'test:schedule',
 		leaseStore: store,
 	}).catch((error: unknown) => error);
 
@@ -210,6 +215,7 @@ test('lease loss preserves its cause and lets later tasks run', async () => {
 
 	const failure = await runDueScheduledTasks(schedule, now, {
 		coordination: 'single-runner',
+		namespace: 'test:schedule',
 		leaseStore: store,
 	}).catch((error: unknown) => error);
 
@@ -261,6 +267,7 @@ test('cancellation awaits cleanup and stops further admission', async () => {
 
 	const running = runDueScheduledTasks(schedule, now, {
 		coordination: 'single-runner',
+		namespace: 'test:schedule',
 		leaseStore: store,
 		signal: admission.signal,
 	}).catch((error: unknown) => error);

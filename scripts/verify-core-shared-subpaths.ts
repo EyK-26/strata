@@ -39,6 +39,7 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 	'scheduler/schedule': [
 		'Schedule',
 		'runDueScheduledTasks',
+		'createSchedulerLeaseStore',
 		'RedisSchedulerLeaseStore',
 		'SchedulerLeaseLostError',
 		'SchedulerRunError',

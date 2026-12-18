@@ -35,7 +35,9 @@ describe('inProcessCron bootstrap', () => {
 		expect(await app.stop()).toBe(stopped);
 	});
 	test('cron refuses implicit coordination or namespace before native acquisition', () => {
-		expect(() => createInProcessCronResource(new Schedule(), {})).toThrow('must be explicit');
+		expect(() => createInProcessCronResource(new Schedule(), {} as never)).toThrow(
+			'must be explicit',
+		);
 	});
 });
 

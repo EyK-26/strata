@@ -702,11 +702,14 @@ export type {
 	ScheduledTask,
 	ScheduledTaskContext,
 	SchedulerAcquireOptions,
+	SchedulerCoordination,
+	SchedulerCoordinationSettings,
 	SchedulerLease,
 	SchedulerLeaseStore,
 	SchedulerRunOptions,
 } from '../core/scheduler/schedule.ts';
 export {
+	createSchedulerLeaseStore,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	SCHEDULER_COORDINATIONS,
