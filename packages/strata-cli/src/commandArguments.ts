@@ -55,6 +55,7 @@ const syntax: Record<string, CommandSyntax> = {
 		flags: ['--password-stdin'],
 		values: ['--email', '--name', '--tenant'],
 	},
+	'encryption:rotate': { maxPositionals: 0 },
 };
 
 function commandSyntax(command: string, contracts?: CommandContracts): CommandSyntax | undefined {

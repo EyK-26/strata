@@ -54,6 +54,8 @@ const descriptions: Record<string, string> = {
 	'secrets:check':
 		'Check this environment against the production settings and secrets rules, without booting',
 	'auth:provision-admin': 'Provision an initial administrator through explicit application policy',
+	'encryption:rotate':
+		'Re-encrypt stored account fields under the active KMS key, resuming from the last checkpoint',
 };
 
 /** Every command accepts it; a failure otherwise prints only the error's message. */
