@@ -29,12 +29,8 @@ interface Storage {
 	): Promise<string>;
 	get(path: string, options?: StorageOperationOptions): Promise<Uint8Array | null>;
 	delete(path: string, options?: StorageOperationOptions): Promise<void>;
-	exists?(path: string, options?: StorageOperationOptions): Promise<boolean>;
-	temporaryUrl?(path: string, options?: TemporaryUrlOptions): Promise<string>;
+	exists(path: string, options?: StorageOperationOptions): Promise<boolean>;
 }
-
-/** Buffered consumers need no streaming or concrete manager dependency. */
-interface StorageDriver extends Storage {}
 
 /** Streams are single-use. Late read errors reject reader.read(); cancellation closes the source. */
 interface StreamingStorage extends Storage {
@@ -49,22 +45,67 @@ interface StreamingStorage extends Storage {
 	): Promise<string>;
 }
 
+/** Every driver implements the buffered, metadata and streaming operations. */
+interface StorageDriver extends StreamingStorage {}
+
+/** Presigned read URLs: a separate capability, present only on drivers that can sign them. */
+interface TemporaryUrlStorage {
+	temporaryUrl(path: string, options?: TemporaryUrlOptions): Promise<string>;
+}
+
+const STORAGE_DRIVER_OPERATIONS = [
+	'put',
+	'get',
+	'delete',
+	'exists',
+	'readStream',
+	'writeStream',
+] as const;
+
+/** Reject an incomplete custom driver when it is supplied, not on its first missing call. */
+function assertStorageDriver(driver: unknown): asserts driver is StorageDriver {
+	if (
+		typeof driver !== 'object' ||
+		driver === null ||
+		STORAGE_DRIVER_OPERATIONS.some(
+			(operation) => typeof Reflect.get(driver, operation) !== 'function',
+		)
+	) {
+		throw new TypeError(
+			'Storage requires put, get, delete, exists, readStream, and writeStream capabilities.',
+		);
+	}
+}
+
+function isStreamingStorage(storage: Storage): storage is StreamingStorage {
+	return (
+		'readStream' in storage &&
+		typeof storage.readStream === 'function' &&
+		'writeStream' in storage &&
+		typeof storage.writeStream === 'function'
+	);
+}
+
+function signsTemporaryUrls<T extends object>(storage: T): storage is T & TemporaryUrlStorage {
+	return 'temporaryUrl' in storage && typeof storage.temporaryUrl === 'function';
+}
+
 /** Narrow a consumer port when an operation requires native streaming support. */
 function requireStreamingStorage(storage: Storage): StreamingStorage {
-	if (
-		!('readStream' in storage) ||
-		typeof storage.readStream !== 'function' ||
-		!('writeStream' in storage) ||
-		typeof storage.writeStream !== 'function'
-	) {
+	if (!isStreamingStorage(storage)) {
 		throw new TypeError('Storage does not support streaming.');
 	}
 
+	return storage;
+}
+
+/** The presigned URL capability behind a consumer port, or null when its driver cannot sign. */
+function temporaryUrlStorage(storage: Storage): TemporaryUrlStorage | null {
 	if (storage instanceof StorageManager) {
-		storage.streamingDriver();
+		return storage.temporaryUrls();
 	}
 
-	return storage as StreamingStorage;
+	return signsTemporaryUrls(storage) ? storage : null;
 }
 
 /** Cancellation errors the consumer immediately and cancels the native byte source. */
@@ -203,7 +244,7 @@ function hasErrorCode(error: unknown, code: string): boolean {
 	return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
-class LocalStorageDriver implements StreamingStorage {
+class LocalStorageDriver implements StorageDriver {
 	private readonly rootDirectory: string;
 
 	constructor(rootDirectory = 'storage') {
@@ -322,7 +363,7 @@ class LocalStorageDriver implements StreamingStorage {
 	}
 }
 
-class S3StorageDriver implements StreamingStorage {
+class S3StorageDriver implements StorageDriver, TemporaryUrlStorage {
 	constructor(private readonly client: S3Client) {}
 
 	async put(
@@ -494,7 +535,12 @@ class S3StorageDriver implements StreamingStorage {
 }
 
 class StorageManager implements StreamingStorage {
-	constructor(private readonly driver: StorageDriver) {}
+	private readonly signer: TemporaryUrlStorage | null;
+
+	constructor(private readonly driver: StorageDriver) {
+		assertStorageDriver(driver);
+		this.signer = signsTemporaryUrls(driver) ? Object.freeze(signerFor(driver)) : null;
+	}
 
 	async put(
 		path: string,
@@ -516,10 +562,6 @@ class StorageManager implements StreamingStorage {
 		return this.driver.get(key, options);
 	}
 
-	streamingDriver(): StreamingStorage {
-		return requireStreamingStorage(this.driver);
-	}
-
 	async readStream(
 		path: string,
 		options?: StorageOperationOptions,
@@ -527,10 +569,6 @@ class StorageManager implements StreamingStorage {
 		const key = normalizeStorageKey(path);
 
 		options?.signal?.throwIfAborted();
-
-		if (!('readStream' in this.driver) || typeof this.driver.readStream !== 'function') {
-			throw new TypeError('Storage driver does not support streaming reads.');
-		}
 
 		return this.driver.readStream(key, options);
 	}
@@ -543,10 +581,6 @@ class StorageManager implements StreamingStorage {
 		const key = normalizeStorageKey(path);
 
 		options?.signal?.throwIfAborted();
-
-		if (!('writeStream' in this.driver) || typeof this.driver.writeStream !== 'function') {
-			throw new TypeError('Storage driver does not support streaming writes.');
-		}
 
 		return this.driver.writeStream(key, contents, options);
 	}
@@ -564,24 +598,26 @@ class StorageManager implements StreamingStorage {
 
 		options?.signal?.throwIfAborted();
 
-		if (typeof this.driver.exists !== 'function') {
-			throw new TypeError('Storage driver does not support native existence checks.');
-		}
-
 		return this.driver.exists(key, options);
 	}
 
-	async temporaryUrl(path: string, options?: TemporaryUrlOptions): Promise<string> {
-		const key = normalizeStorageKey(path);
-
-		options?.signal?.throwIfAborted();
-
-		if (typeof this.driver.temporaryUrl !== 'function') {
-			throw new TypeError('Storage driver does not support temporary URLs.');
-		}
-
-		return this.driver.temporaryUrl(key, options);
+	/** The driver's presigned URL capability, or null when the driver cannot sign URLs. */
+	temporaryUrls(): TemporaryUrlStorage | null {
+		return this.signer;
 	}
+}
+
+/** Keys and cancellation are checked before the driver signs, as for every manager operation. */
+function signerFor(driver: TemporaryUrlStorage): TemporaryUrlStorage {
+	return {
+		async temporaryUrl(path, options) {
+			const key = normalizeStorageKey(path);
+
+			options?.signal?.throwIfAborted();
+
+			return driver.temporaryUrl(key, options);
+		},
+	};
 }
 
 type StorageConfig =
@@ -722,10 +758,12 @@ export type {
 	StorageOperationOptions,
 	StreamingStorage,
 	TemporaryUrlOptions,
+	TemporaryUrlStorage,
 };
 export {
 	STORAGE_DRIVERS,
 	storageEnvSchema,
+	assertStorageDriver,
 	CORE_STORAGE_TOKEN,
 	createS3Client,
 	createStorageDriver,
@@ -737,4 +775,5 @@ export {
 	S3StorageDriver,
 	StorageManager,
 	snapshotStorageConfig,
+	temporaryUrlStorage,
 };

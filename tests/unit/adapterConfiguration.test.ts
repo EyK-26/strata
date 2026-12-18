@@ -21,6 +21,7 @@ import {
 
 import { createMailBindings } from '../../src/bootstrap/providers/mail';
 import { createStorageBindings } from '../../src/bootstrap/providers/storage';
+import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 
 const message = { to: 'recipient@example.test', subject: 'fixture', body: 'fixture' };
 
@@ -190,19 +191,7 @@ test('custom mail and storage capabilities initialize independently of unused in
 			}),
 			...createStorageBindings({
 				driver: 'custom',
-				storage: {
-					async put(path, contents) {
-						stored.set(path, new TextEncoder().encode(String(contents)));
-
-						return path;
-					},
-					async get(path) {
-						return stored.get(path) ?? null;
-					},
-					async delete(path) {
-						stored.delete(path);
-					},
-				},
+				storage: memoryStorageDriver(stored),
 			}),
 		],
 	});

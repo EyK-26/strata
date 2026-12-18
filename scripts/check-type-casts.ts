@@ -22,7 +22,7 @@ export const DOUBLE_CAST_LIMIT = 1;
  * Exact number of single-step casts allowed under src/. `as const` is not a cast,
  * and a double cast counts once, under DOUBLE_CAST_LIMIT.
  */
-export const SINGLE_CAST_LIMIT = 84;
+export const SINGLE_CAST_LIMIT = 83;
 
 type CastCounts = Readonly<{ double: number; single: number }>;
 

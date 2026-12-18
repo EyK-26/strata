@@ -131,22 +131,19 @@ describe('storage configuration', () => {
 });
 
 describe('StorageManager over a buffered-only driver', () => {
-	const manager = new StorageManager({
-		async get() {
-			return null;
-		},
-		async put(path) {
-			return path;
-		},
-		async delete() {},
-	});
+	test('the driver is rejected when the manager is built, not on its first streaming call', () => {
+		const buffered = {
+			async get() {
+				return null;
+			},
+			async put(path: string) {
+				return path;
+			},
+			async delete() {},
+		};
 
-	test('streaming reads and writes reject instead of falling back', async () => {
-		await expect(manager.readStream('report.csv')).rejects.toThrow(
-			'Storage driver does not support streaming reads.',
-		);
-		await expect(manager.writeStream('report.csv', new Blob(['data']))).rejects.toThrow(
-			'Storage driver does not support streaming writes.',
+		expect(() => new StorageManager(buffered as never)).toThrow(
+			'Storage requires put, get, delete, exists, readStream, and writeStream capabilities.',
 		);
 	});
 });

@@ -752,8 +752,10 @@ export type {
 	StorageOperationOptions,
 	StreamingStorage,
 	TemporaryUrlOptions,
+	TemporaryUrlStorage,
 } from '../core/storage/storage.ts';
 export {
+	assertStorageDriver,
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
@@ -764,6 +766,7 @@ export {
 	S3StorageDriver,
 	StorageManager,
 	STORAGE_DRIVERS,
+	temporaryUrlStorage,
 } from '../core/storage/storage.ts';
 export { enableTenantRlsSql, enableUserOwnedRlsSql } from '../core/tenant/enableTenantRls.ts';
 export type { TenancyDriver } from '../core/tenant/tenancyConfig.ts';

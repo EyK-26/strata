@@ -10,6 +10,7 @@ import * as view from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import * as providers from '../../src/bootstrap/providers/view';
+import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 
 const applications: InitializedAppContext[] = [];
 
@@ -37,11 +38,7 @@ async function owner(name: string) {
 	const app = await createApplicationContext(
 		[
 			createCacheProvider({ CACHE_DRIVER: 'array' }),
-			createStorageProvider({
-				put: async (path) => path,
-				get: async () => null,
-				delete: async () => {},
-			}),
+			createStorageProvider(memoryStorageDriver()),
 			provider,
 		],
 		{ connection: 'main', definition: { services: [], providers: [] } },

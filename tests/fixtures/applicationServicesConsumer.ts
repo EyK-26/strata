@@ -159,11 +159,7 @@ try {
 					name: 'packed.view.dependencies',
 					register({ dependencies }) {
 						dependencies.cache = new Root.CacheRepository(new SimpleCacheStore(new SimpleCache()));
-						dependencies.storage = new Storage.StorageManager({
-							put: async (path) => path,
-							get: async () => null,
-							delete: async () => {},
-						});
+						dependencies.storage = new Storage.StorageManager(memoryStorageDriver(new Map()));
 					},
 				},
 				granularViewProvider({
@@ -261,6 +257,43 @@ const Settings = Tokens.createServiceToken<typeof settings>('settings');
 const cache = new Root.CacheRepository(new SimpleCacheStore(new SimpleCache()));
 const sent: Mail.MailMessage[] = [];
 const objects = new Map<string, Uint8Array>();
+
+/** Installed in isolation, so this consumer carries its own complete custom driver. */
+function memoryStorageDriver(store: Map<string, Uint8Array>): Storage.StorageDriver {
+	return {
+		async put(path, contents) {
+			store.set(path, typeof contents === 'string' ? new TextEncoder().encode(contents) : contents);
+			return path;
+		},
+		async get(path) {
+			return store.get(path) ?? null;
+		},
+		async delete(path) {
+			store.delete(path);
+		},
+		async exists(path) {
+			return store.has(path);
+		},
+		async readStream(path) {
+			const bytes = store.get(path);
+
+			return bytes === undefined
+				? null
+				: new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(bytes);
+							controller.close();
+						},
+					});
+		},
+		async writeStream(path, contents) {
+			const blob = contents instanceof Blob ? contents : await Bun.readableStreamToBlob(contents);
+
+			store.set(path, new Uint8Array(await blob.arrayBuffer()));
+			return path;
+		},
+	};
+}
 const app = createApplication({
 	providers: [],
 	services: [
@@ -274,21 +307,7 @@ const app = createApplication({
 		}),
 		...BootstrapRoot.createStorageBindings({
 			driver: 'custom',
-			storage: {
-				async put(path, contents) {
-					objects.set(
-						path,
-						typeof contents === 'string' ? new TextEncoder().encode(contents) : contents,
-					);
-					return path;
-				},
-				async get(path) {
-					return objects.get(path) ?? null;
-				},
-				async delete(path) {
-					objects.delete(path);
-				},
-			},
+			storage: memoryStorageDriver(objects),
 		}),
 		Root.resourceService(Managed, {
 			lifetime: 'application',
