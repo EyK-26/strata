@@ -3,20 +3,20 @@
 Branch `fix71/d`. Full per-item report (changes, tests, red controls, decisions) is kept by the lead
 outside the repository; this file is the resumable summary.
 
-| Item | Status | Remaining |
-| --- | --- | --- |
-| H4 / M1 bootstrap single module graph, packed identity check | done | none |
-| M2 / M23 self-contained declarations (bundler, nodenext, strict) | done | none |
-| L28 CLI .d.ts, Node "requires Bun" guard, optional passkeys peer, Bun type pins, create-strata changelog | done | none |
-| M6 explicit file modes, readable Postgres init, Dockerfile under umask 0077 | done | none |
-| M3/M4 derived database names | done | none |
-| L23 create-strata inputs (warnings, extra positional, empty target) | done | none |
-| L19 formatted make:* output | done | none |
-| M12 seed boots the application | done | none |
-| M10 strata secrets:check, help limited to registered commands, docs | done | none |
-| M11 changelog UPGRADING lines removed, docs link check | done | none |
-| M22 runtime metrics samples, docs-sample compile check | done | none |
-| L24 METRICS_TOKEN wording | done | none |
+| Item                                                                                                     | Status | Remaining |
+| -------------------------------------------------------------------------------------------------------- | ------ | --------- |
+| H4 / M1 bootstrap single module graph, packed identity check                                             | done   | none      |
+| M2 / M23 self-contained declarations (bundler, nodenext, strict)                                         | done   | none      |
+| L28 CLI .d.ts, Node "requires Bun" guard, optional passkeys peer, Bun type pins, create-strata changelog | done   | none      |
+| M6 explicit file modes, readable Postgres init, Dockerfile under umask 0077                              | done   | none      |
+| M3/M4 derived database names                                                                             | done   | none      |
+| L23 create-strata inputs (warnings, extra positional, empty target)                                      | done   | none      |
+| L19 formatted make:* output                                                                              | done   | none      |
+| M12 seed boots the application                                                                           | done   | none      |
+| M10 strata secrets:check, help limited to registered commands, docs                                      | done   | none      |
+| M11 changelog UPGRADING lines removed, docs link check                                                   | done   | none      |
+| M22 runtime metrics samples, docs-sample compile check                                                   | done   | none      |
+| L24 METRICS_TOKEN wording                                                                                | done   | none      |
 
 ## Validation so far
 
