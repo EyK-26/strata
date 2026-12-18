@@ -21,13 +21,13 @@ function clientReplying(send: () => Promise<unknown>) {
 	};
 }
 
-test('the minimum is the release that added EVAL_RO', () => {
-	expect(MINIMUM_REDIS_VERSION).toEqual({ major: 7, minor: 0 });
+test('the minimum is the latest stable release, 8.12', () => {
+	expect(MINIMUM_REDIS_VERSION).toEqual({ major: 8, minor: 12 });
 	expect(Object.isFrozen(MINIMUM_REDIS_VERSION)).toBe(true);
 });
 
 test('supported servers boot without a warning and close the check connection', async () => {
-	for (const version of ['7.0.0', '7.0', '7.4.12', '8.0.1', '10.0.0-rc1']) {
+	for (const version of ['8.12.0', '8.12', '8.12.2', '8.13.0', '9.0.0', '10.0.0-rc1']) {
 		const warnings: string[] = [];
 
 		const client = clientReplying(async () => ({ server: 'redis', version }));
@@ -43,6 +43,10 @@ test('supported servers boot without a warning and close the check connection', 
 
 test('older servers refuse the boot with the version they report', async () => {
 	for (const [version, found] of [
+		['8.11.9', '8.11'],
+		['8.0.1', '8.0'],
+		['7.4.12', '7.4'],
+		['7.0.15', '7.0'],
 		['6.2.24', '6.2'],
 		['6.9.9', '6.9'],
 		['5.0.14', '5.0'],
@@ -52,7 +56,7 @@ test('older servers refuse the boot with the version they report', async () => {
 		await expect(
 			assertRedisServerVersion('redis://unused', { connect: client.connect, warn: () => {} }),
 		).rejects.toThrow(
-			`The Redis server behind REDIS_URL is ${found}; Strata requires Redis 7.0 or newer.`,
+			`The Redis server behind REDIS_URL is ${found}; Strata requires Redis 8.12 or newer.`,
 		);
 		expect(client.closed(), version).toBe(1);
 	}
@@ -65,7 +69,7 @@ test('a server without HELLO is older than 6.0 and refuses the boot', async () =
 
 	await expect(
 		assertRedisServerVersion('redis://unused', { connect: client.connect, warn: () => {} }),
-	).rejects.toThrow('is older than 6.0; Strata requires Redis 7.0 or newer.');
+	).rejects.toThrow('is older than 6.0; Strata requires Redis 8.12 or newer.');
 	expect(client.closed()).toBe(1);
 });
 
@@ -116,7 +120,9 @@ test('a connection that cannot be created only warns', async () => {
 test('the default client reads the version a real RESP server reports', async () => {
 	for (const [version, outcome] of [
 		['6.2.24', 'refused'],
-		['7.0.15', 'admitted'],
+		['8.11.3', 'refused'],
+		['8.12.0', 'admitted'],
+		['9.1.0', 'admitted'],
 	] as const) {
 		const server = startFakeRedisServer(version);
 
@@ -127,7 +133,7 @@ test('the default client reads the version a real RESP server reports', async ()
 				},
 			}).then(
 				() => 'admitted',
-				(error: unknown) => (String(error).includes('requires Redis 7.0') ? 'refused' : error),
+				(error: unknown) => (String(error).includes('requires Redis 8.12') ? 'refused' : error),
 			);
 
 			expect(result, version).toBe(outcome);
@@ -139,7 +145,7 @@ test('the default client reads the version a real RESP server reports', async ()
 });
 
 test('the default client warns when nothing listens', async () => {
-	const server = startFakeRedisServer('7.4.0');
+	const server = startFakeRedisServer('8.12.2');
 
 	const url = server.url;
 
@@ -154,6 +160,7 @@ test('the default client warns when nothing listens', async () => {
 test('reply versions parse only a dotted major and minor', () => {
 	expect(redisReplyVersion({ version: '7.2.4' })).toEqual({ major: 7, minor: 2 });
 	expect(redisReplyVersion({ version: '7.2' })).toEqual({ major: 7, minor: 2 });
+	expect(redisReplyVersion({ version: '8.12.2' })).toEqual({ major: 8, minor: 12 });
 	expect(redisReplyVersion({ version: '7.2x' })).toBeUndefined();
 	expect(redisReplyVersion({ version: 'v7.2.4' })).toBeUndefined();
 	expect(redisReplyVersion(undefined)).toBeUndefined();

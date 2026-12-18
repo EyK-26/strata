@@ -183,7 +183,7 @@ types share the same counters. Recovery requests and link submissions debit
 their own corresponding limits on every attempt. With Redis, each credential window is one
 hash holding its count and a random window token, under keys that start with
 `<APP_KEY_PREFIX>:credential-v3`; a release decrements only the window it was
-reserved in. Credential throttling, like the rest of Strata, needs Redis 7.0 or
+reserved in. Credential throttling, like the rest of Strata, needs Redis 8.12 or
 newer.
 
 The framework service `requestAccountMail` checks the current account under a

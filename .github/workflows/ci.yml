@@ -306,7 +306,7 @@ jobs:
           fi
 
   redis-minimum:
-    name: Redis 7.0 minimum
+    name: Redis 8.12 minimum
     needs: [changes, build]
     if: needs.changes.outputs.scope == 'full'
     runs-on: ubuntu-latest
@@ -339,16 +339,16 @@ jobs:
       - name: Start services with the minimum supported Redis
         run: docker compose --profile redis-minimum up -d postgres redis-minimum --wait
 
-      - name: Confirm the Redis server is 7.0
+      - name: Confirm the Redis server is 8.12.0
         run: |
           version="$(docker exec strata-redis-minimum sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO server' | tr -d '\r' | sed -n 's/^redis_version://p')"
           echo "Redis $version"
-          case "$version" in 7.0.*) ;; *) exit 1 ;; esac
+          case "$version" in 8.12.0) ;; *) exit 1 ;; esac
 
       - name: Prepare fixture database
         run: scripts/with-host-env.sh sh -c 'STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed'
 
-      - name: Redis integration suites on Redis 7.0
+      - name: Redis integration suites on Redis 8.12.0
         run: scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run
 
   qualification:

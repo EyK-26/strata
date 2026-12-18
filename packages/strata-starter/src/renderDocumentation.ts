@@ -7,6 +7,9 @@ import { dockerImageName, renderDockerCompose } from './renderDocker.ts';
 import { renderSupportingToolsReadme } from './renderSupportingTools.ts';
 import type { GenerateOptions } from './types.ts';
 
+/** The oldest Redis a Strata app boots against (`MINIMUM_REDIS_VERSION` in the bootstrap). */
+const GENERATED_REDIS_MINIMUM = '8.12';
+
 const accountSetup = `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. The \`Origin\` header must match the request URL’s origin (scheme, host and port) as seen by the server. In production it may also match the origin of \`APP_URL\`, so forms keep working when TLS terminates at a proxy. An explicit \`CSRF_TARGET_ORIGIN\` replaces both with that single origin and also requires a matching \`Host\`. Browsers supply the calling page’s origin. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.
 
 \`MAIL_DRIVER=log\` redacts signed links. To test verification and password reset locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
@@ -517,7 +520,7 @@ Run \`bun run src/db/status.ts\` to inspect existing migration history. Status d
 
 ## Deploy
 
-Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer; later patch, minor and major releases of both are accepted. The generated \`.bun-version\` and Docker stages pin Bun ${SUPPORTED_BUN_VERSION}, the toolchain this app is built and tested with. Third-party packages in \`package.json\`, including the Bun types (\`@types/bun\` and the \`bun-types\` override, \`>=${SUPPORTED_BUN_VERSION}\`), are minimums with no upper bound, so an install can resolve later releases; \`bun.lock\` records the versions you run. The \`@getstrata/*\` packages stay on one shared major (\`^\`) because they are released together. Raise the runtime pin and Docker stages deliberately, refresh and commit the lockfile, and rerun checks before deployment. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
+Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer and, whenever \`REDIS_URL\` is set, Redis ${GENERATED_REDIS_MINIMUM} or newer (boot refuses an older server); later patch, minor and major releases of each are accepted. The generated \`.bun-version\` and Docker stages pin Bun ${SUPPORTED_BUN_VERSION}, the toolchain this app is built and tested with. Third-party packages in \`package.json\`, including the Bun types (\`@types/bun\` and the \`bun-types\` override, \`>=${SUPPORTED_BUN_VERSION}\`), are minimums with no upper bound, so an install can resolve later releases; \`bun.lock\` records the versions you run. The \`@getstrata/*\` packages stay on one shared major (\`^\`) because they are released together. Raise the runtime pin and Docker stages deliberately, refresh and commit the lockfile, and rerun checks before deployment. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
 
 \`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).
 
@@ -556,4 +559,4 @@ Development, test and production boots leave the schema unchanged by default. Ru
 `;
 }
 
-export { renderApiDocs, renderReadme };
+export { GENERATED_REDIS_MINIMUM, renderApiDocs, renderReadme };

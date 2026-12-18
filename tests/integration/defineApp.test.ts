@@ -1799,7 +1799,7 @@ test('a Redis older than the supported minimum refuses every boot mode before sc
 		},
 	});
 
-	const redis = startFakeRedisServer('6.2.24');
+	const redis = startFakeRedisServer('8.11.3');
 
 	try {
 		for (const mode of ['http', 'command', 'worker'] as const) {
@@ -1811,7 +1811,7 @@ test('a Redis older than the supported minimum refuses every boot mode before sc
 				}),
 				mode,
 			).rejects.toThrow(
-				'The Redis server behind REDIS_URL is 6.2; Strata requires Redis 7.0 or newer.',
+				'The Redis server behind REDIS_URL is 8.11; Strata requires Redis 8.12 or newer.',
 			);
 		}
 	} finally {

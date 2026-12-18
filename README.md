@@ -146,8 +146,8 @@ when integration tests are selected. Run `bun run validate:host` for full covera
 generated package checks and all end-to-end tests.
 
 The Compose `redis` service, the production Compose file and generated apps run Redis 8.12
-(`redis:8.12-alpine`). Strata requires Redis 7.0 or newer, so CI also runs the integration
-suites that use Redis against Redis 7.0, the oldest supported server. To do the same locally, stop the `redis` service (both bind port 6379),
+(`redis:8.12-alpine`). Strata requires Redis 8.12 or newer, so CI also runs the integration
+suites that use Redis against Redis 8.12.0 (`redis:8.12.0-alpine`), the oldest supported release. To do the same locally, stop the `redis` service (both bind port 6379),
 then run `docker compose --profile redis-minimum up -d redis-minimum --wait` and
 `scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run`.
 

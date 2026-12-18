@@ -25,7 +25,9 @@ import {
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { dockerImageName } from '../../../packages/strata-starter/src/renderDocker.ts';
+import { GENERATED_REDIS_MINIMUM } from '../../../packages/strata-starter/src/renderDocumentation.ts';
 import { GENERATED_DEPENDENCY_MINIMUMS } from '../../../packages/strata-starter/src/renderProjectMetadata.ts';
+import { MINIMUM_REDIS_VERSION } from '../../../src/bootstrap/redisServerVersion.ts';
 
 const repoRoot = join(import.meta.dir, '../../..');
 
@@ -382,7 +384,7 @@ describe('generated README', () => {
 			'The token is required in every environment whenever `METRICS_TOKEN` is set, and the generated `.env` sets one',
 		);
 		expect(readme).toContain(
-			`Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL 19 or newer; later patch, minor and major releases of both are accepted.`,
+			`Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL 19 or newer and, whenever \`REDIS_URL\` is set, Redis 8.12 or newer (boot refuses an older server); later patch, minor and major releases of each are accepted.`,
 		);
 		expect(readme).toContain(
 			`the \`bun-types\` override, \`>=${SUPPORTED_BUN_VERSION}\`), are minimums with no upper bound`,
@@ -440,5 +442,28 @@ describe('explicit modes for a generated tree', () => {
 
 		applyGeneratedModes(root);
 		expect(mode('.')).toBe(0o755);
+	});
+});
+
+describe('generated server minimums', () => {
+	test('the README and AGENTS.md name the Redis and PostgreSQL minimums boot enforces', async () => {
+		expect(GENERATED_REDIS_MINIMUM).toBe(
+			`${MINIMUM_REDIS_VERSION.major}.${MINIMUM_REDIS_VERSION.minor}`,
+		);
+		const root = await tempDir();
+
+		const app = join(root, 'servers');
+
+		generateInto(app);
+		const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+		const agents = await readFile(join(app, 'AGENTS.md'), 'utf8');
+
+		expect(readme).toContain(
+			'PostgreSQL 19 or newer and, whenever `REDIS_URL` is set, Redis 8.12 or newer (boot refuses an older server)',
+		);
+		expect(agents).toContain(
+			'Servers: PostgreSQL 19 or newer, and Redis 8.12 or newer whenever REDIS_URL is set;',
+		);
 	});
 });

@@ -1,4 +1,7 @@
+import { MINIMUM_POSTGRES_MAJOR } from '@getstrata/core/tenant/enableTenantRls';
+
 import type { StarterFeaturePlan } from './featurePlan.ts';
+import { GENERATED_REDIS_MINIMUM } from './renderDocumentation.ts';
 
 /** Consumer instructions follow the selected app, never the framework contributor workspace. */
 export function renderAgentInstructions(projectName: string, plan: StarterFeaturePlan): string {
@@ -27,6 +30,8 @@ from .env or commit credentials.
 Starting stack: frontend=${layers.frontend}; database=postgres; auth=${layers.auth};
 tenancy=${layers.tenancy}; cache=${layers.cache}; queue=${layers.queue}; mail=${layers.mail}.
 Selected extras: ${extras.join(', ') || 'none'}.
+Servers: PostgreSQL ${MINIMUM_POSTGRES_MAJOR} or newer, and Redis ${GENERATED_REDIS_MINIMUM} or newer whenever REDIS_URL is set;
+boot refuses older servers.
 
 ## Where features belong
 

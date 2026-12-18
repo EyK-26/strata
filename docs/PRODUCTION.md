@@ -90,7 +90,7 @@ A single problem is reported on its own, with its own message. Use `MAIL_DRIVER=
 | `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                           |
 | `METRICS_TOKEN`                 | Bearer token for `/metrics`. Required in production; once set, every environment requires it.                                       |
 | `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.         |
-| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 7.0 or newer; boot refuses an older server.                                 |
+| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles. Redis 8.12 or newer; boot refuses an older server.                                |
 
 Two account features are on unless their flag is exactly `false`, in every environment:
 
