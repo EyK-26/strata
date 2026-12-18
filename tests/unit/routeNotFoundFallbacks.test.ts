@@ -8,6 +8,7 @@ import {
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -63,7 +64,7 @@ describe('createRoutes not-found fallback', () => {
 
 		const routes = createRoutes(createTestDependencies(customNotFound));
 
-		const response = await routes['/*'](new Request('http://localhost/no-such-page'));
+		const response = await routeHandler(routes, '/*')(new Request('http://localhost/no-such-page'));
 
 		expect(response.status).toBe(404);
 		expect(response.headers.get('content-type')).toContain('text/html');
@@ -76,7 +77,7 @@ describe('createRoutes not-found fallback', () => {
 
 		const routes = createRoutes(createTestDependencies());
 
-		const response = await routes['/*'](new Request('http://localhost/no-such-page'));
+		const response = await routeHandler(routes, '/*')(new Request('http://localhost/no-such-page'));
 
 		expect(response.status).toBe(404);
 		expect(response.headers.get('content-type')).toContain('application/json');
@@ -88,9 +89,10 @@ describe('createWebRoutes missing assets', () => {
 	test("render through the application's registered error view", async () => {
 		const routes = createWebRoutes(createTestDependencies(customNotFound), { modules: [] });
 
-		const response = await routes['/assets/*'].GET(
-			new Request('http://localhost/assets/missing-fixture.css'),
-		);
+		const response = await routeHandler(
+			routes,
+			'/assets/*',
+		)(new Request('http://localhost/assets/missing-fixture.css'));
 
 		expect(response.status).toBe(404);
 		expect(await response.text()).toBe('<!doctype html><h1>custom 404: Not Found</h1>');

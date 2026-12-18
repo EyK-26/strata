@@ -370,7 +370,7 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
 	const routes = `${
 		actions
-			? `export function scimApiRoutes(context: ModuleRouteContext): AppRouteMap {
+			? `export function scimApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
     const services = dependencies.container.resolve(STARTER_AUTH_SERVICES);

@@ -65,6 +65,14 @@ application, is idempotent and reports real cleanup failures. New requests are r
 after client or application shutdown. createTestClient borrows an already running
 application; close it and stop that application through its original owner.
 
+To call one handler without the client, read it out of a route map with routeHandler
+from the same module: `routeHandler(routes, '/api/v1/orders', 'POST')`, with the
+`routes` a boot returns, gives `(request) => Promise<Response>`. A bare handler serves GET and HEAD (every method on a
+`/*` path) and a static `Response` serves a fresh copy per call. It throws when the map
+has no handler for that method, and the returned function rejects when the handler
+produces no `Response`. It calls the handler directly: the server's transport (request
+budgets, CORS, the not-found fallback) does not run.
+
 Generated React SSR and API applications include tests/http.test.ts and bun test.
 Export `TEST_DATABASE_URL` (runtime role) and `TEST_MIGRATION_DATABASE_URL`
 (migration owner) in a private shell for the same dedicated test database. RLS

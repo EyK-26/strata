@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import type { Application } from '@getstrata/core/contracts/application';
@@ -140,11 +141,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			expect(findByEmail).not.toHaveBeenCalled();
 			expect(verifyCredentials).not.toHaveBeenCalled();
 
-			const route = boot.routes['/basic'];
-
-			if (typeof route !== 'function') {
-				throw new Error('Missing fixture Basic route.');
-			}
+			const route = routeHandler(boot.routes, '/basic');
 
 			// Preboot refusal never debited the member's budget: the first live proof is checked.
 			const first = await fromAddress('203.0.113.81', async () => route(request()));

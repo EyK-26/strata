@@ -1,5 +1,5 @@
 /** A normal module extension in a fresh generated app, with deliberate failure inputs. */
-import type { AppModule, AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
+import type { AppModule, AppRouteValue, ServiceProvider } from '@getstrata/bootstrap/contracts';
 
 import { acquire, current } from './state.ts';
 
@@ -82,7 +82,7 @@ const module: AppModule = {
 			return new Response('owned-app-handler');
 		};
 
-		const routes: AppRouteMap = { '/startup-probe': { GET: handler } };
+		const routes: { [path: string]: AppRouteValue } = { '/startup-probe': { GET: handler } };
 
 		if (attempt.mode === 'route-factory-failure') {
 			throw attempt.startupError;

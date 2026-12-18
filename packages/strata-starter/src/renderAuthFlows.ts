@@ -86,7 +86,7 @@ export class HomeController {
 		},
 		web: {
 			name: 'homeWebRoutes',
-			source: `export function homeWebRoutes(context: ModuleRouteContext): AppRouteMap {
+			source: `export function homeWebRoutes(context: ModuleRouteContext): AppRouteDeclarations {
   const views = context.dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
   const controller = new HomeController(views);

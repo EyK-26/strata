@@ -1,12 +1,13 @@
+import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
 import type { OpenApiRouteMap, RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
 
 import { compileRoutePlan, getRouteInventory, readCompiledRoutePlan } from './routeCompiler';
 
 /** Validate and snapshot an owned route map, preserving any existing attached contracts. */
 function compileRouteMap(
-	routes: Record<string, unknown>,
+	routes: AppRouteDeclarations,
 	options: { middleware?: string[]; metadata?: OpenApiRouteMap } = {},
-): Record<string, unknown> {
+): AppRouteMap {
 	if (
 		(options.middleware !== undefined || options.metadata !== undefined) &&
 		readCompiledRoutePlan(routes)
@@ -18,7 +19,7 @@ function compileRouteMap(
 }
 
 /** Compose already compiled or raw maps without losing per-operation metadata. */
-function composeRouteMaps(...maps: Record<string, unknown>[]): Record<string, unknown> {
+function composeRouteMaps(...maps: AppRouteDeclarations[]): AppRouteMap {
 	return compileRoutePlan(maps.map((routes, index) => ({ name: `routes ${index + 1}`, routes })))
 		.routes;
 }

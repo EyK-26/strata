@@ -480,15 +480,21 @@ test('public module route composition wraps actual native callbacks and static R
 		return new Response('native middleware', { status: 201 });
 	};
 
+	// kernel.routes classifies each value as the route compiler does, before wrapping any handler.
+	const inert: Readonly<Record<string, unknown>> = { GET: handler, inert: false };
+
+	expect(() => kernel.routes({ '/composed': inert }, { middleware: middleware })).toThrow(
+		'Unsupported route method: inert',
+	);
+
 	const wrapped = {
-		...kernel.routes({ '/composed': { GET: handler, inert: false } }, { middleware: middleware }),
+		...kernel.routes({ '/composed': { GET: handler } }, { middleware: middleware }),
 		...kernel.routes(
 			{ '/static': new Response('static response', { status: 202 }) },
 			{ middleware: [] },
 		),
 	};
 
-	expect((wrapped['/composed'] as { inert: unknown }).inert).toBe(false);
 	let policyAttempts = 0;
 
 	let privilegedSQL = 0;
@@ -496,7 +502,7 @@ test('public module route composition wraps actual native callbacks and static R
 	const server = createWebServer({
 		port: 0,
 		native: { hostname: '127.0.0.1' },
-		routes: wrapped as import('@getstrata/bootstrap/contracts').AppRouteMap,
+		routes: wrapped,
 		onRequest: async (request, _server, ports) => {
 			if (new URL(request.url).pathname !== '/static') {
 				return;

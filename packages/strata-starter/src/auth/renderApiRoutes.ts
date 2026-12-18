@@ -662,7 +662,7 @@ ${
 			: '';
 
 	const routes = `
-export function authApiRoutes(context: ModuleRouteContext): AppRouteMap {
+export function authApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
   const { kernel, dependencies } = context;
 
   const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);

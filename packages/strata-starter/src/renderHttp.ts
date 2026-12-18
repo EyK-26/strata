@@ -74,8 +74,10 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			return route ? [route] : [];
 		});
 
+		const declared = routes.some((route) => route.source.includes('AppRouteDeclarations'));
+
 		files[`routes/${kind}.ts`] =
-			`import type { AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
+			`import type { ${declared ? 'AppRouteDeclarations, ' : ''}AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import { composeRouteMaps } from "@getstrata/bootstrap/routePlan";
 ${imports[kind].join('\n')}
 

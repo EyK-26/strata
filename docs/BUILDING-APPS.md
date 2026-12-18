@@ -390,12 +390,17 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 
 `AppRouteDeclarations` types each value the route compiler accepts: a handler, a
 method map of handlers or static `Response`s, an HTML bundle, a file, a directory
-(`{ dir }`) or `false`. An unknown method or a handler that does not return a
-`Response` fails to compile instead of failing at boot. It is assignable to
-`AppRouteMap`, the untyped map that `routes()`, `webRoutes()` and the compiled route
-maps use. To keep a builder's inferred type (so tests can call `routes['/x'].GET`),
-check its map with `satisfies AppRouteDeclarations` instead, as generated module route
-builders do.
+(`{ dir }`) or `false`. It is what a module's `routes()` and `webRoutes()` return and
+what `composeRouteMaps`, `compileRouteMap` and `kernel.routes` take. An unknown method
+or a handler that does not return a `Response` (or `undefined`, after a native
+WebSocket upgrade) fails to compile; the compiler still checks every value at boot, so
+a map built in JavaScript is refused there. Compiled and composed maps are
+`AppRouteMap`: the same values, except that a bare `Response` has become a method map.
+To keep a builder's inferred type (so tests can call `routes['/x'].GET`), check its map
+with `satisfies AppRouteDeclarations` instead, as generated module route builders do.
+To call a handler out of an `AppRouteMap`, such as the `routes` a boot returns, use
+`routeHandler(routes, '/x', 'GET')` from `@getstrata/bootstrap/testing`: it returns
+the handler as `(request) => Promise<Response>` and throws if the map has none.
 
 Use your configured API prefix if it differs from `/api/v1`. Configure the
 `tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;

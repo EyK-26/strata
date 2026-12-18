@@ -186,7 +186,7 @@ describe('native HTTP controls and streaming consumption limits', () => {
 			native: { hostname: '127.0.0.1', maxRequestBodySize: 4096 },
 			routes: {
 				'/upload/:id': {
-					POST: composeMiddleware(createBodySizeLimitMiddleware(8))(async (request) => {
+					POST: composeMiddleware(createBodySizeLimitMiddleware(8))(async (request: Request) => {
 						validIdentity = server.requestIP(request) !== null;
 						expect(Reflect.get(request, 'params').id).toBe('12');
 
@@ -224,7 +224,7 @@ describe('native HTTP controls and streaming consumption limits', () => {
 			native: { hostname: '127.0.0.1', maxRequestBodySize: 4096 },
 			routes: {
 				'/json': {
-					POST: composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+					POST: composeMiddleware(createBodySizeLimitMiddleware(16))(async (request: Request) => {
 						const data = await request.clone().json();
 
 						return Response.json({ data, original: await request.json() });
@@ -232,7 +232,8 @@ describe('native HTTP controls and streaming consumption limits', () => {
 				},
 				'/form': {
 					POST: composeMiddleware(createBodySizeLimitMiddleware(512))(
-						async (request) => new Response(String((await request.formData()).get('name'))),
+						async (request: Request) =>
+							new Response(String((await request.formData()).get('name'))),
 					),
 				},
 			},
@@ -337,7 +338,7 @@ describe('native HTTP controls and streaming consumption limits', () => {
 		const server = createWebServer({
 			port: 0,
 			native: { hostname: '127.0.0.1', idleTimeout: 2 },
-			handle: composeMiddleware(createBodySizeLimitMiddleware(1024))(async (request) => {
+			handle: composeMiddleware(createBodySizeLimitMiddleware(1024))(async (request: Request) => {
 				request.signal.addEventListener('abort', aborted, { once: true });
 				admitted();
 				try {

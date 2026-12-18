@@ -12,6 +12,7 @@ import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createCoreProviders } from '@getstrata/bootstrap/providers';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import { registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
@@ -114,13 +115,9 @@ describe('buildModuleRoutes', () => {
 				modules: [loginModule],
 			});
 
-			const login = (
-				routes['/api/v1/auth/login'] as { POST: (request: Request) => Promise<Response> }
-			).POST;
+			const login = routeHandler(routes, '/api/v1/auth/login', 'POST');
 
-			const csrfGet = (
-				routes['/api/v1/auth/csrf'] as { GET: (request: Request) => Promise<Response> }
-			).GET;
+			const csrfGet = routeHandler(routes, '/api/v1/auth/csrf');
 
 			const blocked = await login(
 				new Request('http://example.test/api/v1/auth/login', { method: 'POST' }),
@@ -339,7 +336,7 @@ describe('buildModuleRoutes', () => {
 			],
 		});
 
-		expect(Object.keys(routes['/api/shared'])).toEqual(['GET', 'POST']);
+		expect(Object.keys(routes['/api/shared'] ?? {})).toEqual(['GET', 'POST']);
 		expect(
 			getRouteInventory(routes)
 				.filter((route) => route.method !== 'HEAD')

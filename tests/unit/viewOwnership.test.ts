@@ -12,6 +12,9 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import * as providers from '../../src/bootstrap/providers/view';
 import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
 
+/** A JavaScript route handler that resolves null, which the route map type rejects. */
+const resolvesNull = (async () => null) as never;
+
 const applications: InitializedAppContext[] = [];
 
 afterAll(async () => {
@@ -174,7 +177,7 @@ test('two transports render their own missing assets and null routes with isolat
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			errorView,
-			routes: { '/gone': async () => null },
+			routes: { '/gone': resolvesNull },
 		}),
 	);
 

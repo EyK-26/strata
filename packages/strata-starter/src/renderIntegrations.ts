@@ -453,7 +453,7 @@ import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata
 
 	const routes = `${
 		actions
-			? `export function billingApiRoutes(context: ModuleRouteContext): AppRouteMap {
+			? `export function billingApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
     const { enabled, stripeSecret } = dependencies.container.get(STARTER_BILLING_OPTIONS_TOKEN);

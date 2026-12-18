@@ -100,7 +100,7 @@ try {
 	moduleServer = selectedModuleServer;
 	assert.equal(routes['/file'], file);
 	assert.equal(web['/web-file'], file);
-	assert.deepEqual(Object.keys(routes['/partial']).sort(), ['GET', 'POST']);
+	assert.deepEqual(Object.keys(routes['/partial'] ?? {}).sort(), ['GET', 'POST']);
 	const partialRejection = await fetch(new URL('/partial', selectedModuleServer.url), {
 		method: 'POST',
 	});
@@ -163,7 +163,10 @@ if (moduleFailures.length === 1) throw moduleFailures[0];
 if (moduleFailures.length > 1)
 	throw new AggregateError(moduleFailures, 'Module consumer and cleanup failed');
 
-const rawNativeHandler = (request: BunRequest<'/things/:id'>, native: Server<unknown>) => {
+const rawNativeHandler = (
+	request: BunRequest<'/things/:id'>,
+	native: Server<unknown>,
+): Response => {
 	assert.equal(request, admitted);
 	assert.equal(native, server);
 	return Response.json({ id: request.params.id, port: native.port });

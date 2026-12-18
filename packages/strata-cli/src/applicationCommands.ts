@@ -1,12 +1,14 @@
 import { pathToFileURL } from 'node:url';
 
+import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
+
 import type { OutboxCommandApplication } from './outboxFailed';
 import type { OutboxWorkerApplication } from './outboxWorker';
 import type { QueueCommandApplication } from './queueFailed';
 
 /** What a command boot gives the failed-job, outbox, OpenAPI and schedule commands. */
 interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
-	readonly routes: Record<string, unknown>;
+	readonly routes: AppRouteDeclarations;
 	readonly context: { dispose(): Promise<void> };
 }
 

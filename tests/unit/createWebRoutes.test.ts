@@ -12,6 +12,7 @@ import type { AppDependencies, AppRouteMap } from '@getstrata/bootstrap/contract
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes, mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { PolicyGate } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -64,13 +65,7 @@ describe('createWebRoutes', () => {
 
 		const routes = createWebRoutes(createTestDependencies(), { modules: [] });
 
-		const handler = routes['/assets/*']?.GET;
-
-		expect(handler).toBeDefined();
-
-		if (!handler) {
-			throw new Error('Expected /assets/* route handler');
-		}
+		const handler = routeHandler(routes, '/assets/*');
 
 		const before = getRouteInventory(routes);
 
@@ -89,15 +84,10 @@ describe('createWebRoutes', () => {
 	test('returns 404 HTML for missing assets', async () => {
 		const routes = createWebRoutes(createTestDependencies(), { modules: [] });
 
-		const handler = routes['/assets/*']?.GET;
-
-		expect(handler).toBeDefined();
-
-		if (!handler) {
-			throw new Error('Expected /assets/* route handler');
-		}
-
-		const response = await handler(new Request('http://localhost/assets/missing.css'));
+		const response = await routeHandler(
+			routes,
+			'/assets/*',
+		)(new Request('http://localhost/assets/missing.css'));
 
 		expect(response.status).toBe(404);
 		const html = await response.text();
@@ -153,8 +143,8 @@ describe('mergeWebRoutes', () => {
 			},
 		);
 
-		expect(Object.keys(merged['/shared'])).toEqual(['POST', 'GET']);
-		expect(merged['/shared'].GET).toBe(apiRoute.GET);
+		expect(Object.keys(merged['/shared'] ?? {})).toEqual(['POST', 'GET']);
+		expect(merged['/shared']).toHaveProperty('GET', apiRoute.GET);
 	});
 });
 
@@ -168,8 +158,10 @@ test('fallback handlers never mutate their construction-time route inventory', a
 		const before = getRouteInventory(routes);
 
 		for (const path of ['/api/*', '/*']) {
-			expect((await routes[path](new Request('http://localhost/missing'))).status).toBe(404);
-			expect((await routes[path](new Request('http://localhost/missing'))).status).toBe(404);
+			const fallback = routeHandler(routes, path);
+
+			expect((await fallback(new Request('http://localhost/missing'))).status).toBe(404);
+			expect((await fallback(new Request('http://localhost/missing'))).status).toBe(404);
 		}
 
 		expect(getRouteInventory(routes)).toEqual(before);
@@ -196,7 +188,7 @@ test('fallback and asset routes use the owning frontend configuration', async ()
 
 		const routes = createRoutes(dependencies);
 
-		const fallback = await routes['/*'](new Request('http://localhost/missing'));
+		const fallback = await routeHandler(routes, '/*')(new Request('http://localhost/missing'));
 
 		expect(routes['/assets/*']).toBeDefined();
 		expect(routes['/']).toBeUndefined();

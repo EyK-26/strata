@@ -182,7 +182,7 @@ export function renderBrowserAuthRoutes(
 		: '';
 
 	const routes = `
-export function authWebRoutes(context: ModuleRouteContext): AppRouteMap {
+export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations {
   const { kernel, dependencies } = context;
 
   const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);

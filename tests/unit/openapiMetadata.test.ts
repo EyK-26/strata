@@ -43,7 +43,7 @@ describe('application OpenAPI metadata', () => {
 			{ middleware: ['api'], metadata: { '/api/v1/orders': { POST: metadata } } },
 		);
 
-		expect((routes['/api/v1/orders'] as Record<string, unknown>).POST).toBe(handler);
+		expect(routes['/api/v1/orders']).toHaveProperty('POST', handler);
 		const spec = generateOpenApiSpec(getRouteInventory(routes));
 
 		expect(spec.paths['/api/v1/orders']?.post).toMatchObject(metadata);

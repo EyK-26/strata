@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 
+import type { AppRouteDeclarations } from '@getstrata/bootstrap/contracts';
 import { createTestApp, createTestClient } from '@getstrata/bootstrap/testing';
 import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
@@ -30,7 +31,7 @@ const session = {
 	production: true,
 };
 
-async function boot(routes: Record<string, unknown>, closed: () => void = () => {}) {
+async function boot(routes: AppRouteDeclarations, closed: () => void = () => {}) {
 	const application = createApplication({
 		providers: [
 			{

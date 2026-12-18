@@ -6,7 +6,11 @@ import {
 	passwordResetMaxPending,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
-import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
+import type {
+	AppRouteDeclarations,
+	AppRouteMap,
+	ServiceProvider,
+} from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
 import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import {
@@ -327,7 +331,7 @@ export interface AppDefinition<
 		dependencies: import('./contracts').AppDependencies,
 		modules: readonly AppModule[],
 		options: { frontend: FrontendMode },
-	) => AppRouteMap;
+	) => AppRouteDeclarations;
 	readonly outbox: {
 		readonly listeners: readonly DurableListener[];
 		readonly token?: ServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>;

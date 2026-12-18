@@ -4,7 +4,7 @@ import type { StarterFeaturePlan } from './featurePlan.ts';
 export function renderPasskeys({ decisions: d }: StarterFeaturePlan): RenderedHttpFeature {
 	const controller = `import * as protocol from "@simplewebauthn/server";
 import { passkeyAccount } from "@getstrata/bootstrap/auth/passkeys";
-import type { AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
+import type { AppRouteDeclarations, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
 import { privateJsonResponse } from "@getstrata/core/http/response";
 import { STARTER_AUTH_SERVICES } from "../../bootstrap/auth.ts";
@@ -26,7 +26,7 @@ function deny() {
   return privateJsonResponse({error:"Passkey request denied."},{status:422});
 }
 
-export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRouteMap {
+export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRouteDeclarations {
   const services = dependencies.container.resolve(STARTER_AUTH_SERVICES);
   const origin = new URL(services.config.appUrl).origin;
 

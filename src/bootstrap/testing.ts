@@ -18,6 +18,8 @@ export type {
 	TestClientOptions,
 } from './testing/httpClient';
 export { createTestApp, createTestClient } from './testing/httpClient';
+export type { RouteRequestHandler } from './testing/routeHandler';
+export { routeHandler } from './testing/routeHandler';
 
 /** Require explicit test connections. Never reuse the runtime, migration or operations DSN. */
 export function testEnvironment(

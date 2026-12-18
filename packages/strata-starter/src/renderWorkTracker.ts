@@ -316,7 +316,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
 	const api = `${
 		actions
-			? `export function workTrackerApiRoutes(context: ModuleRouteContext): AppRouteMap {
+			? `export function workTrackerApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
     const publisher = dependencies.container.resolve(WORK_TRACKER_OUTBOX);
@@ -346,7 +346,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
 	const web = `${
 		actions
-			? `export function workTrackerWebRoutes(context: ModuleRouteContext): AppRouteMap {
+			? `export function workTrackerWebRoutes(context: ModuleRouteContext): AppRouteDeclarations {
     const { kernel, dependencies } = context;
 
     const publisher = dependencies.container.resolve(WORK_TRACKER_OUTBOX);

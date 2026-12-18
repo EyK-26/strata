@@ -74,7 +74,7 @@ describe('buildWebModuleRoutes', () => {
 			],
 		});
 
-		expect(Object.keys(routes['/shared'])).toEqual(['DELETE', 'GET', 'POST']);
+		expect(Object.keys(routes['/shared'] ?? {})).toEqual(['DELETE', 'GET', 'POST']);
 		expect(typeof routes['/kept']).toBe('function');
 		expect(getRouteInventory(routes)).toEqual([
 			// A bare handler serves GET and its implicit HEAD only.

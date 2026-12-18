@@ -1,5 +1,6 @@
 /** Compiled against both source and packed public declarations; not executed. */
 import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import { definePolicies, Policy, routePolicy } from '@getstrata/core/auth/policy';
 import {
 	composeMiddleware,
@@ -173,6 +174,7 @@ export function routeDeclarationContracts(
 	kernel: HttpKernel,
 	page: import('bun').HTMLBundle,
 	file: import('bun').BunFile,
+	plain: Request,
 ) {
 	const handler = async (request: Request) => new Response(request.url);
 
@@ -186,9 +188,32 @@ export function routeDeclarationContracts(
 		'/disabled': false,
 	};
 
-	const composed: import('@getstrata/core/contracts/di').AppRouteMap = declared;
+	const compiled: import('@getstrata/core/contracts/di').AppRouteMap = {
+		'/items': { GET: kernel.route(handler), POST: new Response('created', { status: 201 }) },
+		'/native': (_request: Request, _server: Bun.Server<undefined>) => new Response('ok'),
+		'/upgrade': (request: Request, server: Bun.Server<undefined>) =>
+			server.upgrade(request) ? undefined : new Response('Upgrade required', { status: 400 }),
+		'/page': page,
+		'/disabled': false,
+	};
 
-	void composed;
+	// A compiled map is a declaration: it composes again and a module hook can return it.
+	const recomposed: import('@getstrata/core/contracts/di').AppRouteDeclarations = compiled;
+
+	const notCompiled: import('@getstrata/core/contracts/di').AppRouteMap = {
+		// @ts-expect-error a compiled map serves a bare Response as a method map.
+		'/health': new Response('ok'),
+	};
+
+	// @ts-expect-error an entry may be absent, a method map or a native value: read it with routeHandler.
+	void compiled['/native'](plain);
+
+	const served: Promise<Response> = routeHandler(compiled, '/items', 'POST')(plain);
+
+	// @ts-expect-error routeHandler reads only executable methods.
+	routeHandler(compiled, '/items', 'TRACE');
+
+	void [declared, recomposed, notCompiled, served];
 
 	const unknownMethod: import('@getstrata/core/contracts/di').AppRouteDeclarations = {
 		// @ts-expect-error TRACE is not an executable route method.

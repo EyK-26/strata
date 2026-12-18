@@ -1,11 +1,11 @@
 import type { Application } from '@getstrata/core/contracts/application';
 
-import type { AppRouteMap } from '../contracts';
+import type { AppRouteDeclarations } from '../contracts';
 import { createInProcessHandler } from '../web/server';
 
 interface TestApplication {
 	readonly application: Pick<Application, 'state' | 'stop'>;
-	readonly routes: AppRouteMap;
+	readonly routes: AppRouteDeclarations;
 }
 
 interface TestClientOptions {

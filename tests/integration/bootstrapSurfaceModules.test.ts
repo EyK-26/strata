@@ -20,6 +20,7 @@ import { prefixRouteMap } from '@getstrata/bootstrap/prefixRouteMap';
 import * as listeners from '@getstrata/bootstrap/providers/listeners';
 import * as publicApi from '@getstrata/bootstrap/public-api';
 import { buildRoutes } from '@getstrata/bootstrap/routes';
+import { routeHandler } from '@getstrata/bootstrap/testing';
 import * as web from '@getstrata/bootstrap/web/index';
 import { absentAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -130,10 +131,10 @@ describe('buildRoutes', () => {
 		try {
 			const routes = buildRoutes(dependenciesForRoutes());
 
-			const handler = routes['/api/*'];
-
-			assert.ok(typeof handler === 'function');
-			const response = await handler(new Request('http://localhost/api/missing'));
+			const response = await routeHandler(
+				routes,
+				'/api/*',
+			)(new Request('http://localhost/api/missing'));
 
 			expect(response.status).toBe(404);
 			expect(await response.json()).toEqual({ error: 'Not Found' });

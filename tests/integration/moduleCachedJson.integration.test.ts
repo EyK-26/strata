@@ -52,7 +52,8 @@ async function withModuleServer(
 		const server = Bun.serve({
 			hostname: '127.0.0.1',
 			port: 0,
-			routes: built,
+			// Bun's route handler type names its request; a compiled map's callbacks cannot.
+			routes: built as never,
 			fetch: () => new Response('missing', { status: 404 }),
 		});
 

@@ -26,10 +26,11 @@ import type { Serve, Server } from 'bun';
 
 import { dispatchOwnedRoute } from '#strata-http-route';
 
-import type { AppRouteMap } from '../contracts.ts';
+import type { AppRouteDeclarations } from '../contracts.ts';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { resolveHttpResponsePolicy } from '../providers/config';
 import { compileRouteMap } from '../routePlan';
+import { isNativeRouteValue } from '../routeValues';
 
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
 import { staticFileResponse } from './staticFileResponse';
@@ -67,7 +68,7 @@ export interface WebServerOptions<T = unknown> {
 	/** Bun transport options. Framework dispatch and route composition remain owned here. */
 	native?: NativeServerOptions<T>;
 	lifecycle?: Pick<LifecycleCoordinator, 'isShuttingDown' | 'register'>;
-	routes?: AppRouteMap;
+	routes?: AppRouteDeclarations;
 	publicDir?: string;
 	/** Owned renderer for transport fallbacks, including missing public assets. */
 	errorView?: WebErrorView;
@@ -251,7 +252,7 @@ function wrapRouteHandler<T>(
 }
 
 function convertAppRoutesToBunRoutes<T = unknown>(
-	routes: AppRouteMap,
+	routes: Readonly<Record<string, unknown>>,
 	cors: CorsOptions = {},
 	onRequest?: WebServerOptions<T>['onRequest'],
 	track?: TrackRequest,
@@ -751,20 +752,14 @@ export function webServerResource<T = unknown>(
  * File, directory, HTML bundle, WebSocket and server-dependent callbacks need native HTTP tests.
  */
 export function createInProcessHandler(options: {
-	readonly routes: AppRouteMap;
+	readonly routes: AppRouteDeclarations;
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly requestDeadlineMs?: number | false;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
 
 	for (const [path, value] of Object.entries(declarations)) {
-		if (
-			value instanceof Blob ||
-			(value &&
-				typeof value === 'object' &&
-				!(value instanceof Response) &&
-				('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
-		) {
+		if (isNativeRouteValue(value)) {
 			throw new TypeError('In-process requests do not support native asset routes: ' + path);
 		}
 	}

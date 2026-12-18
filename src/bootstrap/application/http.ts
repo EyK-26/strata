@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import {
 	type AppDependencies,
+	type AppRouteDeclarations,
 	type AppRouteMap,
 	assertAppDependenciesComplete,
 	type ServiceProvider,
@@ -37,7 +38,7 @@ interface HttpAssemblyOptions {
 	serverOptions: BootstrapOptions['server'];
 	healthProbes: () => HealthProbeRuntime;
 	createMetrics?: () => MetricsRuntime;
-	buildRoutes: (dependencies: AppDependencies) => AppRouteMap;
+	buildRoutes: (dependencies: AppDependencies) => AppRouteDeclarations;
 }
 
 /** Assemble handlers during provider boot. Acquire the listener only in HTTP mode. */

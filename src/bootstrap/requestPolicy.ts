@@ -71,7 +71,7 @@ function readRouteRequestPolicy(handler: unknown): RouteRequestPolicy | undefine
 		: undefined;
 }
 
-function inheritRouteRequestPolicy(handler: unknown, wrapped: unknown): unknown {
+function inheritRouteRequestPolicy<Wrapped>(handler: unknown, wrapped: Wrapped): Wrapped {
 	const policy = readRouteRequestPolicy(handler);
 
 	return policy && typeof wrapped === 'function'

@@ -1,4 +1,5 @@
 import type { AuthReader } from '@getstrata/core/auth/authReader';
+import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
 import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
@@ -348,7 +349,7 @@ class HttpKernel {
 	}
 
 	/** Module defaults also apply to handlers declared without an explicit route policy. */
-	routes(routes: Record<string, unknown>, options: HttpRouteOptions = {}): Record<string, unknown> {
+	routes(routes: AppRouteDeclarations, options: HttpRouteOptions = {}): AppRouteMap {
 		return enterModuleRoutes(routes, (handler) => {
 			const policy = this.handlers.has(handler) ? readHttpRoutePolicy(handler) : undefined;
 

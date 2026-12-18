@@ -9,7 +9,14 @@ export {
 export type {
 	AppContext,
 	AppDependencies,
+	AppNativeRouteValue,
+	AppRouteCallback,
+	AppRouteDeclarations,
+	AppRouteEntry,
 	AppRouteMap,
+	AppRouteMethod,
+	AppRouteMethodMap,
+	AppRouteValue,
 	CachedJson,
 	MutableAppDependencies,
 	ProviderContext,
@@ -24,7 +31,7 @@ export {
 
 import type {
 	AppDependencies,
-	AppRouteMap,
+	AppRouteDeclarations,
 	CachedJson,
 	ServiceProvider,
 } from '@getstrata/core/contracts/di';
@@ -85,8 +92,8 @@ interface AppModule {
 	models?: NonNullable<import('@getstrata/core/database/bindings').DatabaseDefinition['models']>;
 	/** Abilities this module grants, added to the application's role abilities. */
 	abilities?: ModuleAbilities;
-	routes?(context: ModuleRouteContext): AppRouteMap;
-	webRoutes?(context: ModuleRouteContext): AppRouteMap;
+	routes?(context: ModuleRouteContext): AppRouteDeclarations;
+	webRoutes?(context: ModuleRouteContext): AppRouteDeclarations;
 }
 
 export type {
