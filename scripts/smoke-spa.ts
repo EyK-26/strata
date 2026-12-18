@@ -76,7 +76,7 @@ async function main(): Promise<void> {
 			'react-smoke',
 			'--frontend=react',
 			'--tenancy=none',
-			'--auth=headers',
+			'--auth=cookie',
 			'--yes',
 		]);
 

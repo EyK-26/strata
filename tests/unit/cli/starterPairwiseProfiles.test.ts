@@ -7,7 +7,7 @@ import { createStarterPairwiseInventory } from '../../helpers/starterPairwisePro
 // Deliberately independent of the generator's dimension list and completion logic.
 const axes: Record<string, readonly (string | boolean)[]> = {
 	frontend: ['react', 'api'],
-	auth: ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'],
+	auth: ['cookie', 'token', 'cookie-token'],
 	tenancy: ['none', 'rls'],
 	cache: ['array', 'redis'],
 	queue: ['sync', 'redis'],
@@ -62,34 +62,17 @@ function unsupportedPair(a: string, av: Value, b: string, bv: Value): boolean {
 		return true;
 	}
 
-	const auth = chosen.auth;
-
 	if (
 		chosen.passkeys === true &&
-		(chosen['extras.emailVerification'] === false ||
-			chosen['extras.mfa'] === false ||
-			(auth !== undefined && !['cookie', 'cookie-token', 'token'].includes(String(auth))))
+		(chosen['extras.emailVerification'] === false || chosen['extras.mfa'] === false)
 	) {
 		return true;
 	}
 
-	if (auth === undefined) {
-		return false;
-	}
-
-	const cookie = ['cookie', 'cookie-token', 'cookie-token-jwt'].includes(String(auth));
-
-	if (
-		!cookie &&
-		((auth !== 'token' && chosen['extras.mfa'] === true) ||
-			['extras.oauthGithub', 'extras.oidc'].some((extra) => chosen[extra] === true))
-	) {
-		return true;
-	}
-
+	// Browser SSO needs a cookie session; the token stack has none.
 	return (
-		auth === 'headers' &&
-		['extras.emailVerification', 'extras.scim'].some((extra) => chosen[extra] === true)
+		chosen.auth === 'token' &&
+		['extras.oauthGithub', 'extras.oidc'].some((extra) => chosen[extra] === true)
 	);
 }
 
@@ -146,7 +129,7 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 912, feasible: 895, covered: 895, impossible: 17 });
+		}).toEqual({ total: 798, feasible: 792, covered: 792, impossible: 6 });
 		for (const [axis, values] of entries) {
 			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
 				new Set(values),
@@ -165,7 +148,6 @@ describe('starter constrained pairwise planning inventory', () => {
 			const invalid = structuredClone(base);
 
 			invalid.tenancy = 'none';
-			invalid.auth = 'headers';
 			for (const extra of Object.keys(invalid.extras) as (keyof typeof invalid.extras)[]) {
 				invalid.extras[extra] = false;
 			}
@@ -202,10 +184,10 @@ describe('starter constrained pairwise planning inventory', () => {
 			'rls-react-combined-redis-smtp',
 			'cookie-rls-no-docker',
 		]);
-		expect(inventory.profiles).toHaveLength(20);
+		expect(inventory.profiles).toHaveLength(14);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('92d55ce04d772ff1a1f9b311b7cf8fd7d1cd5fc29fc41652afc1d7a5c286cea1');
+		).toBe('5fa3ba78aac2dc38ee24ad846b10e2191d95a9c020d5bc8f88ab9102fb8ef152');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.kind).toBe('compiler-valid-planning-inventory');
 	});

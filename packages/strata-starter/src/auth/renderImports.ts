@@ -20,7 +20,7 @@ export function renderAuthImports({
 	| 'jsonCookieAccounts'
 >) {
 	const imports: string[] = [
-		`import { recordAuthEventAfterCommit, prepareAccountMail, deliverPasswordResetMail, requestAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials,${plan.decisions.cookie || plan.decisions.token ? ' parseCredentialManagement,' : ''}${plan.decisions.token ? ' parseTokenCredentials, grantTokenAbilities,' : ''} parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
+		`import { recordAuthEventAfterCommit, prepareAccountMail, deliverPasswordResetMail, requestAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseCredentialManagement,${plan.decisions.token ? ' parseTokenCredentials, grantTokenAbilities,' : ''} parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
 	];
 
 	if (plan.decisions.token || saml || github || oidc) {
@@ -47,10 +47,6 @@ export function renderAuthImports({
 
 	imports.push(`import { ConflictError, UnauthorizedError } from "@getstrata/core/errors/http";`);
 	imports.push(`import { isUniqueConstraintError } from "@getstrata/core/database/errors";`);
-
-	if (plan.decisions.jwt) {
-		imports.push(`import { signJwt } from "@getstrata/core/auth/jwt";`);
-	}
 
 	imports.push(`import { hashPassword, verifyPassword } from "@getstrata/core/auth/password";`);
 	imports.push(
@@ -108,10 +104,8 @@ export function renderAuthImports({
 		}
 	}
 
-	if (plan.decisions.users) {
-		imports.push(`import { privateJsonResponse } from "@getstrata/core/http/response";`);
-		imports.push(`import { resolveCsrfTokenForRequest } from "@getstrata/core/http/csrfToken";`);
-	}
+	imports.push(`import { privateJsonResponse } from "@getstrata/core/http/response";`);
+	imports.push(`import { resolveCsrfTokenForRequest } from "@getstrata/core/http/csrfToken";`);
 
 	imports.push(
 		plan.decisions.cookieVerification

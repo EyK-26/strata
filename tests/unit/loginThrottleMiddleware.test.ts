@@ -7,7 +7,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
 import { createMemoryLoginThrottleMiddleware, resolveLoginEmail } from '../helpers/loginThrottle';
 
-const generated = createGeneratedSourceApps({ rlsAuth: 'cookie-token-jwt' });
+const generated = createGeneratedSourceApps();
 
 afterAll(generated.close);
 
@@ -89,7 +89,7 @@ describe('createMemoryLoginThrottleMiddleware', () => {
 });
 
 describe('shared credential admission', () => {
-	test('generated RLS login and JWT actions use the same application limiter', async () => {
+	test('generated RLS session and token login actions use the same application limiter', async () => {
 		const routes = await readFile(join(generated.rls, 'src/routes/api.ts'), 'utf8');
 
 		const auth = await readFile(
@@ -99,9 +99,8 @@ describe('shared credential admission', () => {
 
 		expect(routes).toContain('"/api/v1/auth/login"');
 		expect(routes).toContain('"/api/v1/auth/tokens"');
-		expect(routes).toContain('"/api/auth/token"');
 		expect(routes).not.toContain('wrapLogin(');
-		for (const name of ['loginWithCookie', 'loginWithToken', 'loginWithJwt']) {
+		for (const name of ['loginWithCookie', 'loginWithToken']) {
 			const action = auth.split(`${name}: BusinessRouteHandler =`)[1]?.split(/^ {2}\w+:/m)[0];
 
 			expect(action).toMatch(
@@ -116,7 +115,7 @@ describe('shared credential admission', () => {
 			'utf8',
 		);
 
-		for (const name of ['loginWithToken', 'loginWithJwt', 'loginWithCookie']) {
+		for (const name of ['loginWithToken', 'loginWithCookie']) {
 			const action = rendered.split(`'${name}'`)[1]?.split('return runWithLoginUser')[0];
 
 			expect(action).toContain('reserveCredential(authServices, request, email)');

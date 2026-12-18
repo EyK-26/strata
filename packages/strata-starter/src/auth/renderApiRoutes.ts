@@ -14,7 +14,6 @@ export function renderApiAuthRoutes(
 		verify,
 		bearerApi,
 		jsonCookieAccounts,
-		jsonAccounts,
 	}: Pick<
 		AuthRenderingContext,
 		| 'plan'
@@ -27,7 +26,6 @@ export function renderApiAuthRoutes(
 		| 'verify'
 		| 'bearerApi'
 		| 'jsonCookieAccounts'
-		| 'jsonAccounts'
 	>,
 	actions?: ControllerActions,
 ) {
@@ -130,8 +128,7 @@ ${
         },`
 		: '';
 
-	const jsonRegister = jsonAccounts
-		? `
+	const jsonRegister = `
         "/api/v1/auth/register": {
           POST: kernel.route(${renderAction(
 						actions,
@@ -165,75 +162,7 @@ ${
             return privateJsonResponse({ ok: true }, { status: 201 });
           }`,
 					)}, { throttle: "register", identity: true }),
-        },`
-		: '';
-
-	const jwtLogin = plan.decisions.jwt
-		? `
-        "/api/auth/token": {
-          POST: kernel.route(${renderAction(
-						actions,
-						'loginWithJwt',
-						`async (request, _ports) => {
-            const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
-
-            const { refused, refund } = await reserveCredential(authServices, request, email);
-
-            if (refused) {
-              recordAuthRefusal(authServices, refused, "password");
-
-              return refused;
-            }
-
-            return runWithLoginUser(_ports, authServices, email, password, async (candidate, _ports, verification) => {
-            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
-
-            if (!mfaResult.ok) {
-              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
-
-              if (mfaResult.error === "invalid_credentials") {
-                return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
-              }
-
-              if (mfaResult.error === "mfa_required") {
-                await deferAuthEffect(_ports, refund);
-              }
-
-              return privateJsonResponse({ error: mfaResult.error }, { status: mfaResult.error === "mfa_required" ? 401 : 422 });
-            }
-
-            const record = mfaResult.user;
-
-            const user = { id: record.id, role: record.role, emailVerifiedAt: record.email_verified_at ?? null };
-
-            const signing = authServices.config.jwt;
-
-            if (!signing) {
-              throw new Error("JWT signing is not configured.");
-            }
-
-            const token = signJwt({
-              sub: user.id,
-              authVersion: record.auth_version,
-              role: user.role,
-              abilities: authServices.roleAbilities(user.role),${
-								verify ? '\n              emailVerifiedAt: user.emailVerifiedAt ?? null,' : ''
-							}
-            }, signing);
-
-            await deferAuthEffect(_ports, refund);
-            recordAuthSuccess(_ports, authServices, "login", "password");
-
-            return privateJsonResponse({
-              token,
-              token_type: "bearer",
-              expires_in: authServices.config.jwtTtlSeconds,
-            });
-            });
-          }`,
-					)}, { identity: true }),
-        },`
-		: '';
+        },`;
 
 	const apiUser = bearerApi
 		? `
@@ -252,15 +181,10 @@ ${
           POST: kernel.route(${renderAction(
 						actions,
 						'logoutBearer',
-						`async (${cookie || plan.decisions.token ? 'request' : '_request'}, _ports) => {
-            ${
-							cookie || plan.decisions.token
-								? `const { ${plan.decisions.token ? 'user, ' : ''}credentialSource } = await _ports.auth.resolveWithSource(request);\n`
-								: ''
-						}
-            ${
-							plan.decisions.token
-								? `if (credentialSource === "bearer" && user?.tokenId !== undefined) {
+						`async (request, _ports) => {
+            const { user, credentialSource } = await _ports.auth.resolveWithSource(request);
+
+            if (credentialSource === "bearer" && user?.tokenId !== undefined) {
               const tokenId = user.tokenId;
 
               const userId = Number(user.id);
@@ -268,9 +192,7 @@ ${
               await runAuthWrite(_ports, userId, async (_ports) => {
                 await _ports.database.model(ApiToken).repository().deleteWhere({ where: { id: tokenId, user_id: userId } });
               });
-            }`
-								: ''
-						}
+            }
 
             const payload = privateJsonResponse({ ok: true });
 
@@ -292,8 +214,7 @@ ${
         },`
 		: '';
 
-	const jsonPassword = jsonAccounts
-		? `
+	const jsonPassword = `
         "/api/v1/auth/forgot-password": {
           POST: kernel.route(${renderAction(
 						actions,
@@ -333,10 +254,9 @@ ${
             return privateJsonResponse({ ok: true });
           }`,
 					)}, { signed: true, identity: true }),
-        },`
-		: '';
+        },`;
 
-	const jsonVerify = plan.decisions.jsonVerification
+	const jsonVerify = verify
 		? `
         "/api/v1/auth/verify-email": {
           POST: kernel.route(${renderAction(
@@ -474,9 +394,7 @@ ${
 				}`
 			: '';
 
-	const credentials =
-		cookie || plan.decisions.token
-			? `
+	const credentials = `
         "/api/v1/auth/credentials": {
           POST: kernel.route(${renderAction(
 						actions,
@@ -547,8 +465,7 @@ ${
             });
           }`,
 					)}, { auth: "required", identity: true }),
-        },`
-			: '';
+        },`;
 
 	const csrfRoute = `
         "/api/v1/auth/csrf": {
@@ -899,8 +816,7 @@ ${
         },`
 			: '';
 
-	const apiRoutes = plan.decisions.users
-		? `
+	const apiRoutes = `
 ${
 	actions
 		? `export function authApiRoutes(context: ModuleRouteContext): AppRouteMap {
@@ -913,10 +829,9 @@ ${
       const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);`
 }
 
-      return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+      return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
       };
-    }${actions ? '' : ','}`
-		: '';
+    }${actions ? '' : ','}`;
 
 	return actions ? apiRoutes.replace(/^ {4}/gm, '') : apiRoutes;
 }

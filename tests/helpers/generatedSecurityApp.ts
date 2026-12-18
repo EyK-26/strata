@@ -83,7 +83,7 @@ export async function createGeneratedSecurityApp(
 	const flags = [
 		'--frontend=react',
 		`--tenancy=${tenancy}`,
-		'--auth=cookie-token-jwt',
+		'--api-tokens',
 		'--mfa',
 		...(!options.publishedVersion ? ['--saml'] : []),
 		'--email-verification',

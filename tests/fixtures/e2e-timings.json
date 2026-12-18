@@ -9,7 +9,6 @@
 		"tests/e2e/generatedAuthJourneys.test.ts": 90703,
 		"tests/e2e/generatedBillingRollback.test.ts": 37595,
 		"tests/e2e/generatedDocker.test.ts": 22111,
-		"tests/e2e/generatedGuestTenancy.test.ts": 13586,
 		"tests/e2e/generatedModule.test.ts": 48811,
 		"tests/e2e/generatedOidc.test.ts": 7240,
 		"tests/e2e/generatedReactAuth.test.ts": 163187,

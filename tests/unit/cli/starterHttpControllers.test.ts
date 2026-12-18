@@ -42,7 +42,7 @@ for (const { name, args } of profiles) {
 		const files = renderHttpFiles(plan);
 
 		const aggregate = [
-			renderAuthModule(plan) ?? '',
+			renderAuthModule(plan),
 			...(plan.decisions.serverViews ? [renderSiteModule(plan)] : []),
 		].join('\n');
 
@@ -81,7 +81,7 @@ test('optional integration and work controllers retain their admission and trans
 		fixtureLayers(
 			parseFixtureArgs([
 				'--frontend=react',
-				'--auth=cookie-token-jwt',
+				'--api-tokens',
 				'--tenancy=rls',
 				'--scim',
 				'--billing',
@@ -119,7 +119,7 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 			fixtureLayers(
 				parseFixtureArgs([
 					`--frontend=${frontend}`,
-					'--auth=cookie-token-jwt',
+					'--api-tokens',
 					'--tenancy=rls',
 					'--scim',
 					'--billing',
@@ -209,12 +209,7 @@ test('combined applications issue one credential per login route', () => {
 test('generated credential checks share admission without a route-local login wrapper', () => {
 	const plan = compileStarterFeatures(
 		fixtureLayers(
-			parseFixtureArgs([
-				'--frontend=react',
-				'--auth=cookie-token-jwt',
-				'--mfa',
-				'--email-verification',
-			]),
+			parseFixtureArgs(['--frontend=react', '--api-tokens', '--mfa', '--email-verification']),
 		),
 	);
 
@@ -231,7 +226,6 @@ test('generated credential checks share admission without a route-local login wr
 			[
 				['loginWithCookie', 'runWithLoginUser'],
 				['loginWithToken', 'runWithLoginUser'],
-				['loginWithJwt', 'runWithLoginUser'],
 				['forgotPassword', 'requestPasswordReset'],
 				['sendVerification', 'issueSignedAuthMail'],
 				['resetPassword', 'completeSignedPasswordReset'],

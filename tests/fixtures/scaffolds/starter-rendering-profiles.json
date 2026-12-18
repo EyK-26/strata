@@ -1,13 +1,12 @@
 [
 	{
-		"name": "api-headers-local",
-		"args": ["--frontend=api", "--auth=headers", "--yes"]
+		"name": "api-token-local",
+		"args": ["--frontend=api", "--yes"]
 	},
 	{
 		"name": "react-cookie-tools",
 		"args": [
 			"--frontend=react",
-			"--auth=cookie",
 			"--mfa",
 			"--email-verification",
 			"--cache=redis",
@@ -20,7 +19,7 @@
 		"name": "react-combined-rls",
 		"args": [
 			"--frontend=react",
-			"--auth=cookie-token-jwt",
+			"--api-tokens",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -37,8 +36,8 @@
 		]
 	},
 	{
-		"name": "react-jwt-local",
-		"args": ["--frontend=react", "--auth=jwt", "--email-verification", "--mail=smtp", "--no-docker"]
+		"name": "react-cookie-token-local",
+		"args": ["--frontend=react", "--api-tokens", "--mail=smtp", "--no-docker"]
 	},
 	{
 		"name": "api-token-rls-partial-tools",
@@ -70,10 +69,9 @@
 		"args": ["--frontend=react", "--auth=cookie", "--no-docker"]
 	},
 	{
-		"name": "react-headers-redis-tools",
+		"name": "react-cookie-redis-tools",
 		"args": [
 			"--frontend=react",
-			"--auth=headers",
 			"--tenancy=rls",
 			"--cache=redis",
 			"--queue=sync",

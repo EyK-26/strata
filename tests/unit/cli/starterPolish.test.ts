@@ -113,7 +113,7 @@ test('default generation omits unused integration settings, providers, routes an
 });
 
 test('SAML is an explicit complete React-cookie feature and honors negative flags and variants', () => {
-	for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
+	for (const auth of ['cookie', 'cookie-token']) {
 		const { directory, plan } = generate([`--auth=${auth}`, '--saml']);
 
 		expect(plan.decisions.saml).toBe(true);

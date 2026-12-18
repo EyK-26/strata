@@ -5,8 +5,8 @@ import { renderHttpTest } from '../../../packages/strata-starter/src/renderTesti
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 for (const args of [
-	['--frontend=api', '--auth=headers', '--tenancy=none'],
-	['--frontend=api', '--auth=jwt', '--tenancy=none'],
+	['--frontend=api', '--tenancy=none'],
+	['--frontend=react', '--api-tokens', '--tenancy=rls'],
 	['--frontend=react', '--auth=cookie', '--tenancy=none'],
 	['--frontend=react', '--auth=cookie', '--tenancy=rls'],
 ]) {
@@ -24,12 +24,9 @@ for (const args of [
 		expect(example).toContain(`testEnvironment(process.env, { rls: ${plan.decisions.rls} })`);
 		expect(example).not.toContain('...process.env');
 		expect(example.includes('const page =')).toBe(plan.decisions.serverViews);
-		expect(example.includes('browser.withCsrf()')).toBe(plan.decisions.users);
+		expect(example).toContain('await browser.withCsrf();');
+		expect(example).toContain('postJson("/api/v1/auth/login", {})');
 		expect(example.includes('TEST_OPERATIONS_DATABASE_URL')).toBe(plan.decisions.rls);
-
-		if (plan.decisions.jwt && !plan.decisions.cookie && !plan.decisions.token) {
-			expect(example).toContain('postJson("/api/auth/token", {})');
-		}
 
 		expect(example).not.toContain('x-authenticated-user');
 		expect(example).not.toContain('migrate: true');

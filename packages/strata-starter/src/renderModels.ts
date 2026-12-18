@@ -172,11 +172,7 @@ function renderAuthOneTimeTokenModel(): string {
 }
 
 function renderModelsRegister(plan: StarterFeaturePlan): string {
-	const names: string[] = [];
-
-	if (plan.decisions.users) {
-		names.push('User', 'AuthOneTimeToken');
-	}
+	const names: string[] = ['User', 'AuthOneTimeToken'];
 
 	if (plan.decisions.token) {
 		names.push('ApiToken');

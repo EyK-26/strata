@@ -3,11 +3,7 @@ import type { StarterFeaturePlan } from './featurePlan.ts';
 const encryptionRotationMigrationName = '0014_encryption_rotation';
 
 /** The checkpoint table the generated rotation command resumes from. */
-function renderEncryptionRotationMigration(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
-		return null;
-	}
-
+function renderEncryptionRotationMigration(plan: StarterFeaturePlan): string {
 	return `import { createFieldEncryptionRotationMigration } from "@getstrata/core/crypto/fieldEncryptionRotation";
 
 // Rotation checkpoints are maintenance state: only the migration${plan.decisions.rls ? ' and operations roles' : ' role and the command'} use them.
@@ -19,11 +15,7 @@ export default createFieldEncryptionRotationMigration("${encryptionRotationMigra
  * `strata encryption:rotate`: re-encrypts users' email and MFA secret under the active key,
  * encrypts plaintext emails while FEATURE_FIELD_ENCRYPTION is on, then audits the result.
  */
-function renderEncryptionRotationCommand(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
-		return null;
-	}
-
+function renderEncryptionRotationCommand(plan: StarterFeaturePlan): string {
 	const mfa = plan.decisions.mfa;
 
 	const rls = plan.decisions.rls;

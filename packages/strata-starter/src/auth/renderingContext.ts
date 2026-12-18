@@ -6,8 +6,6 @@ export function createAuthRenderingContext(plan: StarterFeaturePlan) {
 
 	const jsonCookieAccounts = cookie;
 
-	const jsonAccounts = cookie || bearerApi;
-
 	const verify = plan.decisions.emailVerification;
 
 	const tenantInsert = plan.decisions.schemaTenants;
@@ -33,7 +31,6 @@ export function createAuthRenderingContext(plan: StarterFeaturePlan) {
 		verify,
 		bearerApi,
 		jsonCookieAccounts,
-		jsonAccounts,
 		tenantInsert,
 		tenantCreateField,
 		samlTenantCreateField,

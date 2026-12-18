@@ -287,7 +287,6 @@ try {
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-oidc-pepper',
-		JWT_SECRET: 'q01-oidc-fixture-jwt-secret-at-least-32',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',

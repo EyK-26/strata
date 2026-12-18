@@ -41,10 +41,10 @@ END
 $strata_upgrade$`;
 
 function credentialTables(plan: StarterFeaturePlan) {
-	const { users, cookie, token } = plan.decisions;
+	const { cookie, token } = plan.decisions;
 
 	return {
-		owned: [...(users ? ['auth_one_time_tokens'] : []), ...(cookie ? ['sessions'] : [])],
+		owned: ['auth_one_time_tokens', ...(cookie ? ['sessions'] : [])],
 		tokens: token ? ['api_tokens'] : [],
 	};
 }

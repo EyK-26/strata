@@ -15,23 +15,6 @@
     }
   ],
   "paths": {
-    "/api/auth/token": {
-      "post": {
-        "summary": "POST /api/auth/token",
-        "x-strata-middleware": [
-          "csrf",
-          "identity"
-        ],
-        "responses": {
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      }
-    },
     "/api/user": {
       "get": {
         "summary": "GET /api/user",

@@ -45,9 +45,9 @@ afterEach(async () => {
 	}
 });
 
-test.each(['headers', 'token'] as const)(
+test.each(['react', 'api'] as const)(
 	'generated migration, seed and runtime use the captured environment snapshot from a different cwd (%s)',
-	async (auth) => {
+	async (frontend) => {
 		const parent = await mkdtemp(join(tmpdir(), 'strata-database-snapshot-'));
 
 		directories.push(parent);
@@ -61,10 +61,17 @@ test.each(['headers', 'token'] as const)(
 			projectName: 'snapshot',
 			targetDir: directory,
 			layers: fixtureLayers(
-				parseFixtureArgs(['snapshot', `--auth=${auth}`, '--tenancy=none', '--yes']),
+				parseFixtureArgs(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
 			),
 			templateRoot: resolveTemplateRoot(),
 		});
+		const keyring = JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		});
+
 		const config = JSON.parse(await readFile(join(root, 'tsconfig.json'), 'utf8'));
 
 		for (const [alias, paths] of Object.entries(config.compilerOptions.paths)) {
@@ -88,9 +95,10 @@ import { status } from "./src/db/status.ts";
 import { rollback } from "./src/db/rollback.ts";
 import { withMigrationDatabase } from "./src/db/migrationRuntime.ts";
 const selected = ${JSON.stringify(database.url)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
-const countSql = ${JSON.stringify(auth === 'token' ? 'SELECT COUNT(*)::int AS count FROM users' : "SELECT COUNT(*)::int AS count FROM framework_migrations WHERE name = '0001_starter_schema'")};
+const countSql = "SELECT COUNT(*)::int AS count FROM users";
 // The demo seed boots the application, so the snapshot carries the generated app settings.
-const snapshot = Object.freeze({...${JSON.stringify(dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')))},APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected});
+// Public starters enable MFA, whose secrets need the private keyring that .env.example omits.
+const snapshot = Object.freeze({...${JSON.stringify(dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')))},APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected,KMS_ENCRYPTION_KEYRING:${JSON.stringify(keyring)}});
 assert.notEqual(process.cwd(),import.meta.dir);
 assert.equal(databaseOptions(snapshot).driver,"pgsql");
 assert.equal(databaseOptions(snapshot).url,selected);
@@ -105,13 +113,13 @@ await status(snapshot);
 const runtime=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:databaseOptions(snapshot)}})});
 try {
  await runtime.start();
- await runtime.run(async scope=>{const rows=await scope.resolve(DATABASE_SESSION_TOKEN).execute({text:countSql,params:[]});assert.equal(rows[0]?.count,${auth === 'token' ? 2 : 1});});
+ await runtime.run(async scope=>{const rows=await scope.resolve(DATABASE_SESSION_TOKEN).execute({text:countSql,params:[]});assert.equal(rows[0]?.count,2);});
 } finally { assert.equal((await runtime.stop()).successful,true); }
-await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,${auth === 'token' ? 2 : 1}); }, {environment:snapshot});
+await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,2); }, {environment:snapshot});
 await assert.rejects(() => rollback({...snapshot,APP_ENV:"production"}), /Rollback changes the database schema in the production environment; pass --force to confirm/);
-${auth === 'token' ? 'await assert.rejects(() => rollback(snapshot), /Encryption rotation checkpoints require explicit administrative archival/);' : 'await rollback(snapshot);'}
+await assert.rejects(() => rollback(snapshot), /Encryption rotation checkpoints require explicit administrative archival/);
 await fresh(snapshot);
-await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,${auth === 'token' ? 0 : 1}); }, {environment:snapshot});
+await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,0); }, {environment:snapshot});
 console.log("PASS generated root-anchored database snapshot");
 `,
 		);

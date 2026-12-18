@@ -16,7 +16,7 @@ const passed: string[] = [];
 for (const database of databases) {
 	const fixture = await createGeneratedSecurityApp('none', [
 		'--frontend=react',
-		'--auth=headers',
+		'--auth=cookie',
 		'--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
@@ -38,7 +38,6 @@ for (const database of databases) {
 		MIGRATION_DATABASE_URL: '',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		TENANCY_DRIVER: 'none',
-		AUTH_DRIVER: 'headers',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',

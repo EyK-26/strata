@@ -1,8 +1,6 @@
 import {
 	AUTH_STACKS,
-	authNeedsUsers,
 	authUsesCookie,
-	authUsesJwt,
 	authUsesToken,
 	CACHE_DRIVERS,
 	type CorporateExtras,
@@ -54,7 +52,6 @@ export interface StarterFeaturePlan {
 		saml: boolean;
 		bearerApi: boolean;
 		jsonCookieAccounts: boolean;
-		jsonAccounts: boolean;
 		serverViews: boolean;
 		apiDocs: boolean;
 		redisQueue: boolean;
@@ -65,19 +62,14 @@ export interface StarterFeaturePlan {
 		sessionSecret: boolean;
 		tenantUsers: boolean;
 		cookieVerification: boolean;
-		jsonVerification: boolean;
 		tokenLoginPath: '/api/v1/auth/login' | '/api/v1/auth/tokens';
 		htmlCookieAccounts: boolean;
-		signedUrls: boolean;
 		dedicatedSigningSecret: boolean;
-		users: boolean;
 		cookie: boolean;
 		token: boolean;
-		jwt: boolean;
 		htmlAuth: boolean;
 		tenantTable: boolean;
 		pendingMfa: boolean;
-		browserTransport: 'cookie' | 'token' | 'jwt' | 'headers';
 	}>;
 	readonly services: Readonly<{
 		required: readonly DockerServiceName[];
@@ -87,6 +79,9 @@ export interface StarterFeaturePlan {
 	/** Required feature-controlled outputs; template assets are inventoried after rendering. */
 	readonly artifacts: readonly string[];
 }
+
+/** Auth stacks earlier starters generated; their manifests are refused with a clear message. */
+const REMOVED_AUTH_STACKS = ['headers', 'jwt', 'cookie-token-jwt'] as const;
 
 const EXTRA_KEYS: readonly (keyof CorporateExtras)[] = [
 	'mfa',
@@ -118,6 +113,13 @@ export function compileStarterFeatures(
 		(input as { database?: unknown }).database !== 'postgres'
 	) {
 		throw new Error('Invalid starter database: PostgreSQL is the only database Strata supports.');
+	}
+
+	// Layer manifests written by earlier starters may name an auth stack that was removed.
+	if ((REMOVED_AUTH_STACKS as readonly unknown[]).includes(input.auth)) {
+		throw new Error(
+			`Starter auth "${String(input.auth)}" is no longer supported. Starters offer ${AUTH_STACKS.join(', ')}; add capabilities to this application by hand.`,
+		);
 	}
 
 	const choices = {
@@ -182,12 +184,9 @@ export function compileStarterFeatures(
 			requirements.push({ feature: key, capability: 'frontend:react' });
 		}
 
+		// Only the browser SSO extras depend on the auth stack.
 		if (!extraApplies(key, input.auth, input.frontend)) {
-			conflicts.push(
-				key === 'oauthGithub' || key === 'oidc' || key === 'saml'
-					? `${key} requires React with cookie authentication.`
-					: `${key} is unsupported with ${input.auth} authentication.`,
-			);
+			conflicts.push(`${key} requires React with cookie authentication.`);
 		}
 	}
 
@@ -197,7 +196,7 @@ export function compileStarterFeatures(
 			{ feature: 'reference:work-tracker', capability: 'tenancy:enabled' },
 		);
 
-		if (!authNeedsUsers(input.auth) || !usesTenantTable(input.tenancy)) {
+		if (!usesTenantTable(input.tenancy)) {
 			conflicts.push('Work tracker requires user authentication and tenant isolation.');
 		}
 	}
@@ -255,25 +254,19 @@ export function compileStarterFeatures(
 		}),
 	});
 
-	const users = authNeedsUsers(layers.auth);
-
 	const cookie = authUsesCookie(layers.auth);
 
 	const token = authUsesToken(layers.auth);
-
-	const jwt = authUsesJwt(layers.auth);
 
 	const tenantTable = usesTenantTable(layers.tenancy);
 
 	const serverViews = layers.frontend === 'react';
 
-	const bearerApi = token || jwt;
+	const bearerApi = token;
 
 	const jsonCookieAccounts = cookie;
 
-	if (users) {
-		requirements.push({ feature: 'auth:accounts', capability: 'config:signed-urls' });
-	}
+	requirements.push({ feature: 'auth:accounts', capability: 'config:signed-urls' });
 
 	const required = neededDockerServices(layers);
 
@@ -281,32 +274,25 @@ export function compileStarterFeatures(
 
 	const decisions = Object.freeze({
 		workTracker: reference === 'work-tracker',
-		authMechanisms: Object.freeze([
-			...(token ? ['api'] : []),
-			...(jwt ? ['jwt'] : []),
-			...(cookie ? ['session'] : []),
-		]),
+		authMechanisms: Object.freeze([...(token ? ['api'] : []), ...(cookie ? ['session'] : [])]),
 		// React flash messages are signed even when authentication uses no session.
 		sessionSecret: cookie || serverViews,
-		tenantUsers: tenantTable && users,
+		tenantUsers: tenantTable,
 		cookieVerification: cookie && layers.extras.emailVerification,
-		jsonVerification: (bearerApi || jsonCookieAccounts) && layers.extras.emailVerification,
 		tokenLoginPath: cookie ? ('/api/v1/auth/tokens' as const) : ('/api/v1/auth/login' as const),
 		htmlCookieAccounts: cookie && serverViews,
-		signedUrls: users,
-		dedicatedSigningSecret: users && !cookie,
+		dedicatedSigningSecret: !cookie,
 		rls: layers.tenancy === 'rls',
 		schemaTenants: tenantTable || layers.extras.scim,
-		initialAdmin: users && layers.extras.mfa && layers.extras.emailVerification,
-		mfa: layers.extras.mfa && users,
-		emailVerification: layers.extras.emailVerification && users,
-		scim: layers.extras.scim && users,
+		initialAdmin: layers.extras.mfa && layers.extras.emailVerification,
+		mfa: layers.extras.mfa,
+		emailVerification: layers.extras.emailVerification,
+		scim: layers.extras.scim,
 		github: layers.extras.oauthGithub && cookie && serverViews,
 		oidc: layers.extras.oidc && cookie && serverViews,
 		saml: Boolean(layers.extras.saml && cookie && serverViews),
 		bearerApi,
 		jsonCookieAccounts,
-		jsonAccounts: bearerApi || jsonCookieAccounts,
 		serverViews,
 		apiDocs: layers.frontend === 'api',
 		redisQueue: layers.queue === 'redis',
@@ -314,14 +300,11 @@ export function compileStarterFeatures(
 		composeUpCommand: docker.includes('adminer')
 			? 'docker compose --profile debug up -d --wait --wait-timeout 180'
 			: 'docker compose up -d --wait --wait-timeout 180',
-		users,
 		cookie,
 		token,
-		jwt,
 		htmlAuth: cookie && serverViews,
 		tenantTable,
 		pendingMfa: layers.extras.mfa && cookie,
-		browserTransport: cookie ? ('cookie' as const) : (layers.auth as 'token' | 'jwt' | 'headers'),
 	});
 
 	const artifacts = [
@@ -337,23 +320,18 @@ export function compileStarterFeatures(
 		'src/db/migrations/0009_failed_job_storage.ts',
 		'src/db/migrations/0010_widen_audit_identifiers.ts',
 		'src/db/migrations/0011_index_outbox_retention.ts',
+		'src/http/controllers/AuthController.ts',
+		'src/http/auth/account.ts',
+		'src/models/User.ts',
+		'src/db/factories/UserFactory.ts',
+		'src/models/AuthOneTimeToken.ts',
+		'src/db/migrations/0006_account_state.ts',
+		'src/db/migrations/0008_auth_credential_indexes.ts',
+		'src/db/migrations/0012_upgrade_credential_integrity.ts',
+		'src/db/migrations/0013_user_email_lookup.ts',
+		'src/db/migrations/0014_encryption_rotation.ts',
+		'src/cli/encryptionRotation.ts',
 	];
-
-	if (decisions.users) {
-		artifacts.push(
-			'src/http/controllers/AuthController.ts',
-			'src/http/auth/account.ts',
-			'src/models/User.ts',
-			'src/db/factories/UserFactory.ts',
-			'src/models/AuthOneTimeToken.ts',
-			'src/db/migrations/0006_account_state.ts',
-			'src/db/migrations/0008_auth_credential_indexes.ts',
-			'src/db/migrations/0012_upgrade_credential_integrity.ts',
-			'src/db/migrations/0013_user_email_lookup.ts',
-			'src/db/migrations/0014_encryption_rotation.ts',
-			'src/cli/encryptionRotation.ts',
-		);
-	}
 
 	if (decisions.htmlAuth) {
 		artifacts.push('src/http/controllers/AuthWebController.ts');
@@ -442,10 +420,10 @@ export function compileStarterFeatures(
 
 /** Credential tables installed by this starter's authentication schema. */
 export function starterCredentialTables(plan: StarterFeaturePlan): string[] {
-	const { users, cookie, token } = plan.decisions;
+	const { cookie, token } = plan.decisions;
 
 	return [
-		...(users ? ['auth_one_time_tokens'] : []),
+		'auth_one_time_tokens',
 		...(cookie ? ['sessions'] : []),
 		...(token ? ['api_tokens'] : []),
 	];

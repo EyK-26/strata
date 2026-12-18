@@ -13,7 +13,7 @@ import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts
 for (const tenancy of ['none', 'rls']) {
 	for (const enabled of [false, true]) {
 		test(`Postgres ${tenancy} MFA=${enabled} aligns schema and step consumers`, () => {
-			const args = ['--frontend=react', '--auth=cookie-token-jwt', `--tenancy=${tenancy}`];
+			const args = ['--frontend=react', '--auth=cookie-token', `--tenancy=${tenancy}`];
 
 			if (enabled) {
 				args.push('--mfa');
@@ -37,10 +37,6 @@ for (const tenancy of ['none', 'rls']) {
 			);
 			expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
 			expect(renderAuthProvider(plan)).not.toContain('createPersistentAuthManager');
-
-			if (!http) {
-				throw new Error('Expected generated auth');
-			}
 
 			const account = http.files['http/auth/account.ts'];
 

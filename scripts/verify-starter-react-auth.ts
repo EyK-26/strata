@@ -67,7 +67,6 @@ const env = {
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-	JWT_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	TOKEN_HASH_PEPPER: crypto.randomUUID(),
 	FEATURE_FIELD_ENCRYPTION: 'false',
 	KMS_ENCRYPTION_KEYRING: JSON.stringify({
@@ -79,7 +78,6 @@ const env = {
 		lookupKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
 	}),
 	AUTH_DEV_HEADERS: 'true',
-	JWT_TTL_SECONDS: '3600',
 	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
 };

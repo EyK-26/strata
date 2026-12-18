@@ -45,28 +45,15 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
-	if (plan.decisions.jwt) {
-		rows.push(
-			'| `POST` | `/api/auth/token` | Mints a short-lived JWT. Not an HTML session. Requires CSRF like JSON login. |',
-		);
-	}
-
-	if (plan.decisions.users) {
-		rows.push(
-			'| `POST` | `/api/v1/auth/register` | When `FEATURE_REGISTRATION=true`, returns neutral `{ ok: true }` (201). Sign in separately. |',
-			'| `POST` | `/api/v1/auth/forgot-password` | Sends a signed reset link through the mail driver. |',
-			'| `POST` | `/api/v1/auth/reset-password` | Consumes the signed link. |',
-			...(plan.decisions.bearerApi
-				? ['| `GET` | `/api/user` | Current user for the active guard. |']
-				: []),
-		);
-	}
-
-	if (plan.decisions.users) {
-		rows.push(
-			'| `GET` | `/api/v1/auth/csrf` | Issues the CSRF cookie and JSON token for unauthenticated writes. |',
-		);
-	}
+	rows.push(
+		'| `POST` | `/api/v1/auth/register` | When `FEATURE_REGISTRATION=true`, returns neutral `{ ok: true }` (201). Sign in separately. |',
+		'| `POST` | `/api/v1/auth/forgot-password` | Sends a signed reset link through the mail driver. |',
+		'| `POST` | `/api/v1/auth/reset-password` | Consumes the signed link. |',
+		...(plan.decisions.bearerApi
+			? ['| `GET` | `/api/user` | Current user for the active guard. |']
+			: []),
+		'| `GET` | `/api/v1/auth/csrf` | Issues the CSRF cookie and JSON token for unauthenticated writes. |',
+	);
 
 	if (plan.decisions.cookie) {
 		rows.push(
@@ -147,13 +134,9 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
-	const authNote = !plan.decisions.users
-		? `Auth is \`headers\`. Send \`x-authenticated-user-id\` (and optional \`x-authenticated-user-role\`) for local work and tests. There are no login endpoints and no \`users\` table. Production must set \`AUTH_DEV_HEADERS=false\`, which turns those headers off and leaves you without a guard, so pick another auth layer before you ship.`
-		: plan.decisions.token
-			? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST ${tokenPath}\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
-			: plan.decisions.cookie
-				? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\`; preserve the session and CSRF cookies. The response sets a cookie and returns \`{ ok: true }\`. API mode does not serve HTML login or registration forms.`
-				: `Mint a JWT with \`POST /api/auth/token\`, then send \`Authorization: Bearer <jwt>\`. JWTs expire; re-mint rather than refreshing in place.`;
+	const authNote = plan.decisions.token
+		? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST ${tokenPath}\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
+		: `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\`; preserve the session and CSRF cookies. The response sets a cookie and returns \`{ ok: true }\`. API mode does not serve HTML login or registration forms.`;
 
 	return `# ${projectName} API
 
@@ -172,7 +155,9 @@ Add application resources with the CLI commands below. The starter contains only
 ## Auth
 
 ${authNote}
-${plan.decisions.users ? `\n${accountSetup}\n` : ''}
+
+${accountSetup}
+
 
 ## Adding a route
 
@@ -424,9 +409,7 @@ ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another t
 
 The starter schema includes \`audit_log\`, with tenant RLS when selected. Write explicit domain events with \`writeAuditEvent\` inside the same selected transaction as the business change. SIEM delivery is opt-in and uses bounded batches through the operations connection for RLS apps. See [audit events and SIEM](https://github.com/EyK-26/strata/blob/main/docs/AUDIT.md) for redaction, cancellation, delivery identifiers and limits.
 
-${renderSupportingToolsReadme(projectName, plan)}${
-		plan.decisions.users
-			? `
+${renderSupportingToolsReadme(projectName, plan)}
 ${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL` (localhost HTTP is supported for development). Password recovery clears saved passkeys. Enrolled MFA still applies. Read the [passkey API and recovery guide](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).\n\n' : ''}See \`src/config/auth.ts\` for installed guards. Public registration starts ${layers.registration ? 'enabled' : 'disabled'}. Set \`FEATURE_REGISTRATION\` to change it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
 
 ${accountSetup}
@@ -451,13 +434,9 @@ Optional development demo accounts: run \`bun run db:seed:demo\` explicitly afte
 
 - \`demo@example.com\` (member)
 - \`admin@example.test\` (admin)
-`
-			: `
-Header auth is on for local use. Send \`x-authenticated-user-id\` (and optional \`x-authenticated-user-role\`). Production must set \`AUTH_DEV_HEADERS=false\`.
-`
-	}${
-		plan.decisions.htmlCookieAccounts
-			? `
+${
+	plan.decisions.htmlCookieAccounts
+		? `
 Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`public/assets/site.css\`.
 
 - Welcome: \`/\`
@@ -472,8 +451,8 @@ ${plan.decisions.saml ? 'SAML start/ACS bind RelayState to a dedicated HttpOnly 
 ${plan.decisions.saml || plan.decisions.github || plan.decisions.oidc ? 'Browser state cookies use `__Host-` names in production for issue, verification and clearing. Each provider uses a separate purpose key.\n' : ''}
 ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifier and ten-minute lifetime.\n' : ''}
 `
-			: ''
-	}${
+		: ''
+}${
 		plan.decisions.jsonCookieAccounts
 			? `
 JSON cookie account flows: fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes (browser clients use credentials). When enabled, register through \`POST /api/v1/auth/register\` (neutral 201), login through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Reset through \`POST /api/v1/auth/forgot-password\` then signed \`POST /api/v1/auth/reset-password\` with \`{ password }\`. Signed account links require POST because opening the URL with GET does not consume a token.
@@ -485,12 +464,6 @@ The JSON endpoints return private, non-cacheable responses. Submit signed JSON r
 		plan.decisions.token
 			? `
 Opaque token login: \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\` and \`mfa_code\`. Omitted abilities grant identity only. Register when enabled with \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer <token>\` after login.${plan.decisions.mfa && !plan.decisions.cookie ? ' Request setup with `GET /api/v1/auth/mfa`, then send `{ password, secret, code }` to `POST /api/v1/auth/mfa`. Save the recovery codes and sign in again.' : ''}
-`
-			: ''
-	}${
-		plan.decisions.jwt
-			? `
-JWT mint: \`POST /api/auth/token\` with email and password. Short-lived. Do not use JWT as an HTML cookie session.
 `
 			: ''
 	}${
@@ -570,8 +543,8 @@ The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything
 - Add explicitly approved application headers with \`CORS_ADDITIONAL_ALLOWED_HEADERS=Idempotency-Key,X-Correlation-Id\`; this extends the defaults, validates header names and never reflects requested headers. OpenAPI metadata does not grant CORS access.
 - Cross-origin browser calls are off in production until you set \`CORS_ALLOWED_ORIGINS\` to explicit origins. A \`*\` entry is rejected. Non-browser clients are unaffected.
 - Behind a reverse proxy or load balancer, set \`TRUSTED_PROXIES\` to its addresses or CIDR ranges (or \`TRUSTED_PROXY_HOPS\` to the number of proxies) so throttles, logs and session records see the client address instead of the proxy. \`X-Forwarded-For\` is read from the right and stops at the first address that is not a trusted proxy. Use hop mode only when the app is reachable through those proxies alone. \`X-Forwarded-Host\` is believed only with \`TRUST_FORWARDED_HOST=true\`, from a listed proxy that overwrites the header.
-${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : '- Set `CSRF_SECRET` to 32+ characters, including with headers auth. API-only apps do not require `SESSION_SECRET` or browser flash secrets.\n'}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
-${plan.decisions.token ? '- Set `API_TOKEN_DEFAULT_EXPIRY_DAYS` to a positive number (the selected example uses 30).\n' : ''}${plan.decisions.jwt ? '- Set `JWT_SECRET` to 32+ characters. It never falls back to `SESSION_SECRET`.\n' : ''}${layers.extras.scim ? '- Set `SCIM_BEARER_TOKEN`.\n' : ''}${layers.extras.metrics ? '- Set `METRICS_TOKEN`.\n' : ''}${layers.extras.oauthGithub ? '- Set `OAUTH_STATE_SECRET` and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.\n' : ''}${layers.extras.oidc ? '- Set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.\n' : ''}${layers.extras.billing ? '- Set `STRIPE_WEBHOOK_SECRET` when `FEATURE_BILLING=true`.\n' : ''}${
+${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : '- Set `CSRF_SECRET` to 32+ characters. API-only apps do not require `SESSION_SECRET` or browser flash secrets.\n'}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
+${plan.decisions.token ? '- Set `API_TOKEN_DEFAULT_EXPIRY_DAYS` to a positive number (the selected example uses 30).\n' : ''}${layers.extras.scim ? '- Set `SCIM_BEARER_TOKEN`.\n' : ''}${layers.extras.metrics ? '- Set `METRICS_TOKEN`.\n' : ''}${layers.extras.oauthGithub ? '- Set `OAUTH_STATE_SECRET` and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.\n' : ''}${layers.extras.oidc ? '- Set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.\n' : ''}${layers.extras.billing ? '- Set `STRIPE_WEBHOOK_SECRET` when `FEATURE_BILLING=true`.\n' : ''}${
 		plan.decisions.rls
 			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` and an explicit non-development \`STRATA_APP_PASSWORD\` belong only to the migrate/provisioning process. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
 - Set \`OPERATIONS_DATABASE_URL\` for a different, non-superuser \`BYPASSRLS\` login on the same host, port and database as the selected runtime URL (\`APP_DATABASE_URL\` when supplied, otherwise \`DATABASE_URL\`). HTTP, worker and command boots require it for owned system work; ordinary requests keep the restricted runtime identity. The runtime role must not be able to assume the operations role. Provision roles and table/sequence grants before boot, and keep these credentials private. See the framework [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md).

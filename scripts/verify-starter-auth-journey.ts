@@ -279,7 +279,6 @@ try {
 		FEATURE_SAML: 'false',
 		FEATURE_SCIM: 'false',
 		SESSION_SECRET: 'qualification-session-secret-at-least-32-characters',
-		JWT_SECRET: 'qualification-jwt-secret-at-least-32-characters',
 		TOKEN_HASH_PEPPER: 'qualification-token-pepper',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
@@ -771,11 +770,7 @@ try {
 		),
 		0,
 	);
-	const loginPath = browser
-		? '/login'
-		: profile.auth === 'jwt'
-			? '/api/auth/token'
-			: '/api/v1/auth/login';
+	const loginPath = browser ? '/login' : '/api/v1/auth/login';
 
 	const login = await request(loginPath, { email, password });
 
@@ -793,7 +788,7 @@ try {
 
 	const oldCookie = cookie;
 
-	const protectedPath = profile.auth === 'jwt' ? '/api/user' : '/api/v1/auth/me';
+	const protectedPath = '/api/v1/auth/me';
 
 	async function protectedStatus(expected: number) {
 		const response = await journeyFetch(origin + protectedPath, {

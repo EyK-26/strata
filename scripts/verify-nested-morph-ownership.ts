@@ -38,7 +38,6 @@ const fixture = await createGeneratedSecurityApp(
 	'none',
 	[
 		'--frontend=api',
-		'--auth=headers',
 		'--tenancy=none',
 		'--cache=array',
 		'--queue=sync',

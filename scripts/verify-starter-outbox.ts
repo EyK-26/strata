@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 const fixture = await createGeneratedSecurityApp('rls', [
 	'--frontend=api',
-	'--auth=headers',
 	'--tenancy=rls',
 	'--cache=array',
 	'--queue=sync',
@@ -32,6 +32,8 @@ const env: Record<string, string | undefined> = {
 	MIGRATION_DATABASE_URL: '',
 	TENANCY_DRIVER: 'rls',
 	AUTH_DEV_HEADERS: 'true',
+	// The starter's MFA secrets need a keyring; .env.example carries no private keys.
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 	OTEL_SDK_DISABLED: 'true',
 };
 

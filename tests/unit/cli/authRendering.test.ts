@@ -27,7 +27,7 @@ for (const { name, args, hashes } of baselines) {
 		const actual = Object.fromEntries(
 			Object.entries(artifacts).map(([artifact, source]) => [
 				artifact,
-				source === null ? null : createHash('sha256').update(source).digest('hex'),
+				createHash('sha256').update(source).digest('hex'),
 			]),
 		);
 
@@ -35,8 +35,8 @@ for (const { name, args, hashes } of baselines) {
 	});
 }
 
-test('canonical auth artifact inventory covers the 30 supported profiles', () => {
-	expect(baselines).toHaveLength(30);
+test('canonical auth artifact inventory covers the 18 supported profiles', () => {
+	expect(baselines).toHaveLength(18);
 	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(profiles);
 });
 
@@ -45,13 +45,7 @@ function renderedSignup() {
 		parseFixtureArgs(['--frontend=api', '--auth=token', '--tenancy=none']),
 	);
 
-	const source = auth.renderAuthModule(compileStarterFeatures(layers));
-
-	if (source === null) {
-		throw new Error('Missing generated signup module');
-	}
-
-	return source;
+	return auth.renderAuthModule(compileStarterFeatures(layers));
 }
 
 test('generated signup imports the neutral unique classifier and preserves domain conflicts', () => {

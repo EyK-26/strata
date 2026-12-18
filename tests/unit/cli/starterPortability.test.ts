@@ -194,43 +194,6 @@ describe('PostgreSQL is the only database', () => {
 });
 
 describe('extras flags match the wizard', () => {
-	test('header auth drops MFA, email verification, and SCIM flags', () => {
-		const layers = fixtureLayers(
-			parseFixtureArgs([
-				'app',
-				'--auth=headers',
-				'--mfa',
-				'--scim',
-				'--email-verification',
-				'--metrics',
-				'--yes',
-			]),
-		);
-
-		expect(layers.extras.mfa).toBe(false);
-		expect(layers.extras.scim).toBe(false);
-		expect(layers.extras.emailVerification).toBe(false);
-		// metrics applies to every auth stack.
-		expect(layers.extras.metrics).toBe(true);
-		expect(layers.extras.oauthGithub).toBe(false);
-		expect(layers.extras.oidc).toBe(false);
-		expect(layers.extras.billing).toBe(false);
-		expect(layers.extras.webhooks).toBe(false);
-	});
-
-	test('header auth env does not advertise features it has no code for', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['hdr', '--auth=headers', '--mfa', '--scim', '--yes']);
-
-		const env = await readFile(join(app, '.env.example'), 'utf8');
-
-		expect(env).not.toContain('FEATURE_MFA=');
-		expect(env).not.toContain('FEATURE_SCIM=true');
-		expect(existsSync(join(app, 'src/http/controllers/ScimController.ts'))).toBe(false);
-		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(false);
-	});
-
 	test('token auth supports SCIM and authenticator enrollment', () => {
 		const layers = fixtureLayers(
 			parseFixtureArgs(['app', '--auth=token', '--mfa', '--scim', '--yes']),
@@ -351,7 +314,6 @@ describe('generated login defaults', () => {
 		for (const [frontend, auth] of [
 			['react', 'token'],
 			['react', 'cookie'],
-			['react', 'cookie-token-jwt'],
 			['react', 'cookie-token'],
 		] as const) {
 			const app = generateFromArgs(root, [
@@ -495,23 +457,6 @@ describe('generated API docs', () => {
 		expect(docs).not.toContain('CSRF skipped by path');
 	});
 
-	test('header auth docs claim no login routes', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['docs-hdr', '--frontend=api', '--auth=headers', '--yes']);
-
-		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
-
-		expect(docs).toContain('`GET` | `/health`');
-		expect(docs).toContain('Docker HEALTHCHECK uses this path');
-		// /ready is served by createHealthRoutes() in every generated app; document what it checks.
-		expect(docs).toContain('`GET` | `/ready`');
-		expect(docs).toContain('does not check the schema');
-		expect(docs).not.toContain('/api/v1/auth/login');
-		expect(docs).not.toContain('actingAs');
-		expect(docs).not.toContain('postJson');
-	});
-
 	test('token auth docs list the login routes that exist', async () => {
 		const root = await tempDir();
 
@@ -530,19 +475,17 @@ describe('generated API docs', () => {
 			expect(guide).toContain('MAIL_PORT=1025');
 		}
 
+		expect(docs).toContain('`GET` | `/health`');
+		expect(docs).toContain('Docker HEALTHCHECK uses this path');
+		// /ready is served by createHealthRoutes() in every generated app; document what it checks.
+		expect(docs).toContain('`GET` | `/ready`');
+		expect(docs).toContain('does not check the schema');
 		expect(docs).toContain('/api/v1/auth/login');
 		expect(docs).toContain('/api/v1/auth/me');
 		expect(docs).not.toContain('/api/auth/token');
 	});
 
-	for (const auth of [
-		'headers',
-		'cookie',
-		'token',
-		'jwt',
-		'cookie-token',
-		'cookie-token-jwt',
-	] as const) {
+	for (const auth of ['cookie', 'token', 'cookie-token'] as const) {
 		test(`${auth} API documentation only advertises emitted auth routes and neutral registration`, async () => {
 			const root = await tempDir();
 
@@ -556,7 +499,7 @@ describe('generated API docs', () => {
 
 			const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
-			const source = auth === 'headers' ? '' : await readAuthSources(app);
+			const source = await readAuthSources(app);
 
 			for (const row of docs.matchAll(/\| `(GET|POST)` \| `([^`]+)`/g)) {
 				const path = row[2];
@@ -568,13 +511,8 @@ describe('generated API docs', () => {
 				expect(source).toContain(`"${path}":`);
 			}
 
-			const json = auth !== 'headers';
-
-			expect(docs.includes('`POST` | `/api/v1/auth/register`')).toBe(json);
-
-			if (json) {
-				expect(docs).toContain('neutral `{ ok: true }`');
-			}
+			expect(docs).toContain('`POST` | `/api/v1/auth/register`');
+			expect(docs).toContain('neutral `{ ok: true }`');
 
 			if (auth === 'cookie') {
 				expect(docs).toContain('POST /api/v1/auth/login');
@@ -718,7 +656,7 @@ describe('production defaults', () => {
 		const app = generateFromArgs(root, [
 			'ph',
 			'--frontend=react',
-			'--auth=cookie-token-jwt',
+			'--api-tokens',
 			'--scim',
 			'--metrics',
 			'--yes',
@@ -728,13 +666,7 @@ describe('production defaults', () => {
 
 		// The production guard rejects secrets matching /change-me/i, so any
 		// placeholder without that marker would slip into production unnoticed.
-		const secrets = [
-			'SESSION_SECRET',
-			'TOKEN_HASH_PEPPER',
-			'METRICS_TOKEN',
-			'SCIM_BEARER_TOKEN',
-			'JWT_SECRET',
-		];
+		const secrets = ['SESSION_SECRET', 'TOKEN_HASH_PEPPER', 'METRICS_TOKEN', 'SCIM_BEARER_TOKEN'];
 
 		for (const name of secrets) {
 			const match = env.match(new RegExp(`^${name}=(.+)$`, 'm'));
@@ -893,7 +825,7 @@ describe('generated deploy files', () => {
 test('React cookie apps retain HTML and JSON account contracts', async () => {
 	const root = await tempDir();
 
-	for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
+	for (const auth of ['cookie', 'cookie-token']) {
 		const app = generateFromArgs(root, [
 			auth,
 			'--frontend=react',
@@ -924,23 +856,24 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 	}
 });
 
-test('header apps register the complete published AuthManager and GuestGuard', async () => {
+test('every auth stack registers the published AuthManager without a guest-only provider', async () => {
 	const root = await tempDir();
 
-	const app = generateFromArgs(root, [
-		'header-contract',
-		'--frontend=react',
-		'--auth=headers',
-		'--yes',
-	]);
+	for (const [name, ...flags] of [
+		['auth-cookie', '--frontend=react'],
+		['auth-cookie-token', '--frontend=react', '--api-tokens'],
+		['auth-token', '--frontend=api'],
+	]) {
+		const app = generateFromArgs(root, [name ?? 'app', ...flags, '--yes']);
 
-	const source = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
+		const source = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-	expect(source).toContain('createGuestServices(options, { ...authConfig');
-	expect(source).not.toContain('new GuestGuard');
-	expect(source).not.toContain('process.env');
-	expect(source).not.toContain('class StarterAuthManager');
-	expect(existsSync(join(app, 'src/http/controllers/AuthController.ts'))).toBe(false);
+		expect(source).not.toContain('createGuestServices');
+		expect(source).not.toContain('new GuestGuard');
+		expect(source).not.toContain('process.env');
+		expect(source).not.toContain('class StarterAuthManager');
+		expect(existsSync(join(app, 'src/http/controllers/AuthController.ts'))).toBe(true);
+	}
 });
 
 async function readAuthSources(app: string): Promise<string> {

@@ -39,7 +39,6 @@ const fixture = await createGeneratedSecurityApp(
 	auditExportContracts ? 'rls' : 'none',
 	[
 		'--frontend=api',
-		'--auth=headers',
 		auditExportContracts ? '--tenancy=rls' : '--tenancy=none',
 		'--cache=array',
 		'--queue=sync',

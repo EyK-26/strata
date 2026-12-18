@@ -100,7 +100,6 @@ const env = {
 	FEATURE_SAML: 'false',
 	FEATURE_OAUTH: 'false',
 	SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
-	JWT_SECRET: 'owned-module-jwt-secret-at-least-32-characters',
 	TOKEN_HASH_PEPPER: 'owned-module-pepper',
 	KMS_ENCRYPTION_KEYRING: JSON.stringify({
 		version: 2,

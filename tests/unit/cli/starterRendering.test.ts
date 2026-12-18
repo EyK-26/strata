@@ -58,9 +58,7 @@ for (const { name, args, files: expected } of baselines) {
 			expect(agents.includes('resources/js/Pages/')).toBe(layers.frontend === 'react');
 			expect(agents.includes('PostgreSQL RLS is selected')).toBe(layers.tenancy === 'rls');
 			expect(agents.includes('No tenancy is selected')).toBe(layers.tenancy === 'none');
-			expect(agents.includes('Development header auth is selected')).toBe(
-				layers.auth === 'headers',
-			);
+			expect(agents).not.toContain('Development header auth is selected');
 			expect(agents.includes('Redis queued work needs')).toBe(layers.queue === 'redis');
 			const readme = await readFile(join(directory, 'README.md'), 'utf8');
 

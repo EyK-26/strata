@@ -1,10 +1,6 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
-function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
-		return null;
-	}
-
+function renderAuthDirectory(plan: StarterFeaturePlan): string {
 	return `import { defineAccountDirectory, type AccountRecord } from "@getstrata/bootstrap/auth/accounts";
 import { User } from "../models/User.ts";
 ${plan.decisions.token ? 'import { ApiToken } from "../models/ApiToken.ts";' : ''}
@@ -37,8 +33,7 @@ export default defineAuth({
 function renderAuthProvider(plan: StarterFeaturePlan): string {
 	const d = plan.decisions;
 
-	if (d.users) {
-		return `import { createAccountServices } from "@getstrata/bootstrap/auth/accounts";
+	return `import { createAccountServices } from "@getstrata/bootstrap/auth/accounts";
 import type { ApplicationAuthOptions } from "@getstrata/bootstrap/application";
 import { createServiceToken } from "@getstrata/core/contracts/token";
 import authConfig${d.tenantUsers ? ', { workspaceGrants }' : ''} from "../config/auth.ts";
@@ -56,20 +51,6 @@ export function createStarterAuthServices(options: ApplicationAuthOptions) {
     ...services,
     dispatchPasswordReset: options.dispatchPasswordReset,${d.serverViews ? '\n    flash: services.flash!,' : ''}${d.tenantUsers ? '\n    workspace: services.workspace!,' : ''}${d.pendingMfa ? '\n    pendingMfa: createPendingMfaHelpers({secret: options.sessionSecret!, production: options.production, environment: options.environment}),' : ''}
   });
-}
-
-export type StarterAuthServices = ReturnType<typeof createStarterAuthServices>;
-
-export const STARTER_AUTH_SERVICES = createServiceToken<StarterAuthServices>("starter.auth.services");
-`;
-	}
-
-	return `import { createGuestServices, type AccountServicesOptions } from "@getstrata/bootstrap/auth/accounts";
-import { createServiceToken } from "@getstrata/core/contracts/token";
-import authConfig from "../config/auth.ts";
-
-export function createStarterAuthServices(options: AccountServicesOptions) {
-  return createGuestServices(options, { ...authConfig, serverViews: ${d.serverViews}, tenantTable: ${d.tenantTable} });
 }
 
 export type StarterAuthServices = ReturnType<typeof createStarterAuthServices>;

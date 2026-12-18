@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 const fixture = await createGeneratedSecurityApp('none', [
-	'--auth=headers',
+	'--auth=cookie',
 	'--tenancy=none',
 	'--cache=array',
 	'--queue=sync',

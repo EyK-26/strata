@@ -158,19 +158,15 @@ describe('generated src/cli/register.ts', () => {
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'cli-register-help',
-			'--frontend=api',
-			'--auth=headers',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['cli-register-help', '--frontend=api', '--yes']);
 
 		const resolved = await resolveApp(app);
 
 		const commands = await loadAppCommands(resolved);
 
 		expect(resolved.commandsModule).toBe(join(app, 'src/cli/register.ts'));
-		expect(Object.keys(commands)).toEqual([]);
+		// Every starter has user accounts, so the only app commands are its own auth and rotation tools.
+		expect(Object.keys(commands)).toEqual(['auth:provision-admin', 'encryption:rotate']);
 		expect(resolved.application).toBe(join(app, 'src/bootstrap/createApp.ts'));
 
 		const output = captureConsole();
@@ -212,12 +208,7 @@ describe('generated src/cli/register.ts', () => {
 	test('queue:work fails closed without REDIS_URL before booting', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'cli-register-redis',
-			'--auth=headers',
-			'--frontend=api',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['cli-register-redis', '--frontend=api', '--yes']);
 
 		await symlink(join(repoRoot, 'node_modules'), join(app, 'node_modules'), 'dir');
 		const configPath = join(app, 'tsconfig.json');

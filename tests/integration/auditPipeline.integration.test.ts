@@ -85,7 +85,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const plan = compileStarterFeatures({
 					...defaultLayers(),
 					frontend: 'api',
-					auth: 'headers',
+					auth: 'token',
 					tenancy,
 				});
 

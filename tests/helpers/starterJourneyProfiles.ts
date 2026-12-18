@@ -38,12 +38,6 @@ const profiles = [
 		tenancy: 'rls',
 	},
 	{
-		name: 'react-combined-none',
-		frontend: 'react',
-		auth: 'cookie-token-jwt',
-		tenancy: 'none',
-	},
-	{
 		name: 'react-cookie-none',
 		frontend: 'react',
 		auth: 'cookie',
@@ -54,18 +48,6 @@ const profiles = [
 		frontend: 'react',
 		auth: 'token',
 		tenancy: 'rls',
-	},
-	{
-		name: 'react-combined-rls',
-		frontend: 'react',
-		auth: 'cookie-token-jwt',
-		tenancy: 'rls',
-	},
-	{
-		name: 'api-jwt-none',
-		frontend: 'api',
-		auth: 'jwt',
-		tenancy: 'none',
 	},
 	{
 		name: 'react-cookie-token-rls',

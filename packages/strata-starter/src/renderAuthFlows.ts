@@ -42,11 +42,7 @@ export default siteModule;
 `;
 }
 
-function renderAuthModule(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
-		return null;
-	}
-
+function renderAuthModule(plan: StarterFeaturePlan): string {
 	const context = createAuthRenderingContext(plan);
 
 	const imports = renderAuthImports(context);
@@ -74,11 +70,7 @@ export default authModule;
 export { renderAuthModule, renderPendingMfaTs, renderSiteModule };
 
 /** App-owned HTTP actions; account transactions and security workflows stay package-provided. */
-export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null {
-	if (!plan.decisions.users) {
-		return null;
-	}
-
+export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature {
 	const context = createAuthRenderingContext(plan);
 
 	const imports = renderAuthHttpImports(context, 'account');

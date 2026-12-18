@@ -228,33 +228,18 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
 	}
 
-	const encryptionRotationCommand = renderEncryptionRotationCommand(plan);
-
-	const encryptionRotationMigration = renderEncryptionRotationMigration(plan);
-
-	if (encryptionRotationCommand && encryptionRotationMigration) {
-		writeText(join(src, 'cli/encryptionRotation.ts'), encryptionRotationCommand);
-		writeText(
-			join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
-			encryptionRotationMigration,
-		);
-	} else {
-		removeIfExists(join(src, 'cli/encryptionRotation.ts'));
-		removeIfExists(join(src, `db/migrations/${encryptionRotationMigrationName}.ts`));
-	}
+	writeText(join(src, 'cli/encryptionRotation.ts'), renderEncryptionRotationCommand(plan));
+	writeText(
+		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
+		renderEncryptionRotationMigration(plan),
+	);
 
 	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
-	if (decisions.users) {
-		writeText(join(src, 'models/User.ts'), renderUserModel(plan));
-		writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
-		writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel());
-	} else {
-		removeIfExists(join(src, 'models/User.ts'));
-		removeIfExists(join(src, 'db/factories/UserFactory.ts'));
-		removeIfExists(join(src, 'models/AuthOneTimeToken.ts'));
-	}
+	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
+	writeText(join(src, 'db/factories/UserFactory.ts'), renderUserFactory(plan));
+	writeText(join(src, 'models/AuthOneTimeToken.ts'), renderAuthOneTimeTokenModel());
 
 	if (decisions.token) {
 		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel(plan));
@@ -278,26 +263,19 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		renderOutboxRetentionMigration(),
 	);
 
-	if (decisions.users) {
-		writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
-		writeText(
-			join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
-			renderAuthCredentialIndexesMigration(plan),
-		);
-		writeText(
-			join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
-			renderCredentialIntegrityMigration(plan),
-		);
-		writeText(
-			join(src, `db/migrations/${emailLookupMigrationName}.ts`),
-			renderEmailLookupMigration(plan),
-		);
-	} else {
-		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
-		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
-		removeIfExists(join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`));
-		removeIfExists(join(src, `db/migrations/${emailLookupMigrationName}.ts`));
-	}
+	writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
+	writeText(
+		join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
+		renderAuthCredentialIndexesMigration(plan),
+	);
+	writeText(
+		join(src, `db/migrations/${credentialIntegrityMigrationName}.ts`),
+		renderCredentialIntegrityMigration(plan),
+	);
+	writeText(
+		join(src, `db/migrations/${emailLookupMigrationName}.ts`),
+		renderEmailLookupMigration(plan),
+	);
 
 	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));
 	removeIfExists(join(src, 'db/migrations/0002_billing_schema.ts'));
@@ -326,11 +304,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, path), source);
 	}
 
-	const directory = renderAuthDirectory(plan);
-
-	if (directory) {
-		writeText(join(src, 'bootstrap/authDirectory.ts'), directory);
-	}
+	writeText(join(src, 'bootstrap/authDirectory.ts'), renderAuthDirectory(plan));
 
 	if (layers.extras.billing) {
 		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook());

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
 	chmodSync,
+	existsSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -214,7 +215,6 @@ describe('starter tenancy and private environment contract', () => {
 	test('active optional keys use accepted formats and service credentials remain matched', () => {
 		const layers = exampleAppLayers('strata-enterprise');
 
-		layers.auth = 'cookie-token-jwt';
 		layers.extras.oauthGithub = true;
 		layers.extras.billing = true;
 		const plan = compileStarterFeatures(layers);
@@ -228,7 +228,6 @@ describe('starter tenancy and private environment contract', () => {
 
 		const keys = [
 			'SESSION_SECRET',
-			'JWT_SECRET',
 			'TOKEN_HASH_PEPPER',
 			'OAUTH_STATE_SECRET',
 			'METRICS_TOKEN',
@@ -245,6 +244,7 @@ describe('starter tenancy and private environment contract', () => {
 		expect(example).toContain('\nKMS_ENCRYPTION_KEYRING=\n');
 		expect(env.CSRF_SECRET).toBeUndefined();
 		expect(env.SIGNED_URL_SECRET).toBeUndefined();
+		expect(env.JWT_SECRET).toBeUndefined();
 		expect(env.STRIPE_WEBHOOK_SECRET).toBe('whsec_change-me');
 		expect(env.GITHUB_CLIENT_SECRET).toBe('');
 		for (const key of [
@@ -373,5 +373,16 @@ describe('starter tenancy and private environment contract', () => {
 		symlinkSync(target, join(linked, '.env'));
 		createProjectEnvironment(linked, 'app', plan);
 		expect(readFileSync(target, 'utf8')).toBe('PRIVATE=keep\n');
+	});
+
+	test('environment creation reports write failures other than an existing file', () => {
+		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
+
+		const missing = join(temporaryDirectory(), 'missing');
+
+		expect(() => createProjectEnvironment(missing, 'app', plan)).toThrow(
+			expect.objectContaining({ code: 'ENOENT' }),
+		);
+		expect(existsSync(missing)).toBe(false);
 	});
 });

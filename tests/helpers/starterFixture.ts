@@ -11,7 +11,20 @@ interface FixtureFlags extends ParsedFlags {
 	fixtureAuth?: AuthStack;
 }
 
-/** Exercise individual guard renderers independently of the public app choices. */
+/** Public create-strata flags that select `auth`, for fixtures that loop over the stacks. */
+function publicAuthFlags(auth: AuthStack): string[] {
+	if (auth === 'token') {
+		return ['--frontend=api'];
+	}
+
+	return auth === 'cookie-token' ? ['--frontend=react', '--api-tokens'] : ['--frontend=react'];
+}
+
+/**
+ * Exercise individual guard renderers independently of the public app choices: `--auth`
+ * selects a stack without the MFA and email verification defaults of the public flags, and
+ * may pair it with either frontend.
+ */
 function parseFixtureArgs(args: string[]): FixtureFlags {
 	const options: string[] = [];
 
@@ -38,7 +51,7 @@ function parseFixtureArgs(args: string[]): FixtureFlags {
 		fixtureAuth = AUTH_STACKS.find((stack) => stack === value);
 
 		if (!fixtureAuth) {
-			throw new Error(`Invalid fixture auth: ${value}`);
+			throw new Error(`Invalid fixture auth: ${value}. Expected ${AUTH_STACKS.join(', ')}.`);
 		}
 	}
 
@@ -64,13 +77,20 @@ function publishedStarterArgs(args: string[], version: string): string[] {
 		return ['--database=postgres', ...args];
 	}
 
-	const { frontend, auth } = fixtureLayers(parseFixtureArgs(args));
+	const flags = parseFixtureArgs(args);
 
+	const { frontend, auth } = fixtureLayers(flags);
+
+	// A fixture `--auth` decides the stack on its own, so it also decides `--api-tokens`.
 	const options = args.filter(
-		(arg, index) => arg !== '--auth' && !arg.startsWith('--auth=') && args[index - 1] !== '--auth',
+		(arg, index) =>
+			arg !== '--auth' &&
+			!arg.startsWith('--auth=') &&
+			args[index - 1] !== '--auth' &&
+			(!flags.fixtureAuth || arg !== '--api-tokens'),
 	);
 
-	if (auth === 'cookie-token') {
+	if (flags.fixtureAuth === 'cookie-token') {
 		options.push('--api-tokens');
 	}
 
@@ -83,4 +103,4 @@ function publishedStarterArgs(args: string[], version: string): string[] {
 	return options;
 }
 
-export { fixtureLayers, parseFixtureArgs, publishedStarterArgs };
+export { fixtureLayers, parseFixtureArgs, publicAuthFlags, publishedStarterArgs };

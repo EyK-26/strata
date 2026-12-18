@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
-import { jwtOptionsFromEnvironment, signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
@@ -109,7 +108,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			`--tenancy=${tenancy}`,
 			'--scim',
 			'--oidc',
-			'--auth=cookie-token-jwt',
+			'--api-tokens',
 			'--mfa',
 			'--email-verification',
 			'--yes',
@@ -250,8 +249,6 @@ for (const tenancy of ['rls'] as const) {
 
 				let observedUserId: number | undefined;
 
-				process.env.JWT_SECRET = 'fixture-account-state-jwt-secret-at-least-32-characters';
-				process.env.JWT_TTL_SECONDS = '3600';
 				process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '1';
 				let idp: ReturnType<typeof Bun.serve> | undefined;
 
@@ -569,24 +566,11 @@ for (const tenancy of ['rls'] as const) {
 
 						const cookie = mergeCookies(session, csrf.cookie);
 
-						const jwtResponse = await post('/api/auth/token', {
-							email: 'target@example.test',
-							password,
-							mfa_code: nextProof(),
-						});
-
-						expect(jwtResponse.status).toBe(200);
-						const jwt = await responseToken(jwtResponse);
-
-						return { cookie, token, jwt };
+						return { cookie, token };
 					}
 
 					async function statuses(proofs: Awaited<ReturnType<typeof credentials>>) {
-						return [
-							await authStatus(proofs.cookie),
-							await authStatus(undefined, proofs.token),
-							await authStatus(undefined, proofs.jwt),
-						];
+						return [await authStatus(proofs.cookie), await authStatus(undefined, proofs.token)];
 					}
 
 					async function scim(active: boolean, token = 'fixture-two', extra: unknown[] = []) {
@@ -641,7 +625,7 @@ for (const tenancy of ['rls'] as const) {
 
 					const initial = await credentials();
 
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 					expect(await authStatus(undefined, undefined, true)).toBe(200);
 					const pendingResponse = await post(
 						'/login',
@@ -670,7 +654,7 @@ for (const tenancy of ['rls'] as const) {
 						(await scim(false, 'fixture-two', [{ op: 'remove', path: 'displayName' }])).status,
 					).toBe(400);
 					expect((await read()).get('auth_version')).toBe(0);
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 
 					// Fail credential deletion after the status/epoch writes: every effect must roll back.
 					await admin.unsafe(
@@ -687,7 +671,7 @@ for (const tenancy of ['rls'] as const) {
 						await admin.unsafe('DROP FUNCTION reject_account_session_delete()');
 					}
 					expect((await read()).get('auth_version')).toBe(0);
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 					reject = true;
 					try {
 						expect((await scim(false)).status).toBe(500);
@@ -695,10 +679,10 @@ for (const tenancy of ['rls'] as const) {
 						reject = false;
 					}
 					expect((await read()).get('auth_version')).toBe(0);
-					expect(await statuses(initial)).toEqual([200, 200, 200]);
+					expect(await statuses(initial)).toEqual([200, 200]);
 					expect((await scim(false)).body.active).toBe(false);
 					expect((await read()).get('auth_version')).toBe(1);
-					expect(await statuses(initial)).toEqual([401, 401, 401]);
+					expect(await statuses(initial)).toEqual([401, 401]);
 					const disabledSso = await sso();
 
 					expect(disabledSso.status).toBe(403);
@@ -723,20 +707,11 @@ for (const tenancy of ['rls'] as const) {
 							})
 						).status,
 					).toBe(422);
-					expect(
-						(
-							await post('/api/auth/token', {
-								email: 'target@example.test',
-								password,
-								mfa_code: generateTotp(secret),
-							})
-						).status,
-					).toBe(422);
 					expect((await scim(false)).status).toBe(200);
 					expect((await read()).get('auth_version')).toBe(1);
 					expect((await scim(true)).body.active).toBe(true);
 					expect((await read()).get('auth_version')).toBe(2);
-					expect(await statuses(initial)).toEqual([401, 401, 401]);
+					expect(await statuses(initial)).toEqual([401, 401]);
 					for (const oldPending of [pending, pendingSso]) {
 						const staleMfa = await post(
 							'/login/mfa',
@@ -751,7 +726,7 @@ for (const tenancy of ['rls'] as const) {
 
 					const fresh = await credentials();
 
-					expect(await statuses(fresh)).toEqual([200, 200, 200]);
+					expect(await statuses(fresh)).toEqual([200, 200]);
 					// A pre-suspension password-confirmation proof cannot authorize a new session.
 					const oldConfirm = confirmed
 						.split(';')
@@ -768,13 +743,6 @@ for (const tenancy of ['rls'] as const) {
 					expect(mfaSetup.status).toBe(302);
 					expect(mfaSetup.headers.get('location')).toContain('/confirm-password');
 					await mfaSetup.text();
-					// Missing authVersion never upgrades an old stateless proof after adoption.
-					expect(
-						await authStatus(
-							undefined,
-							signJwt({ sub: id, role: 'member' }, jwtOptionsFromEnvironment(process.env)),
-						),
-					).toBe(401);
 					// Hold the same official account lock used by issuance and SCIM. The epoch
 					// changes before the queued login is admitted, so it must use fresh state.
 					let entered = () => {};
@@ -848,7 +816,7 @@ for (const tenancy of ['rls'] as const) {
 					await raced.text().catch(() => {});
 					expect((await read()).get('auth_version')).toBe(3);
 					expect((await scim(true)).status).toBe(200);
-					expect(await statuses(fresh)).toEqual([401, 401, 401]);
+					expect(await statuses(fresh)).toEqual([401, 401]);
 
 					if (racedToken) {
 						expect(await authStatus(undefined, racedToken)).toBe(401);
@@ -1335,7 +1303,6 @@ test(
 			listener.stop(true);
 			Object.assign(process.env, {
 				FEATURE_OAUTH: 'false',
-				JWT_SECRET: 'fixture-account-state-jwt-secret-at-least-32-characters',
 				LOGIN_RATE_LIMIT_PER_WINDOW: '2',
 				MAIL_DRIVER: 'smtp',
 				MAIL_HOST: '127.0.0.1',

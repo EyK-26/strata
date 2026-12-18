@@ -56,11 +56,11 @@ describe('create-strata integration extras', () => {
 		expect(text).toContain('--webhooks');
 	});
 
-	test('header auth keeps billing and webhooks and drops GitHub OAuth', () => {
+	test('token API keeps billing and webhooks and drops GitHub OAuth', () => {
 		const layers = fixtureLayers(
 			parseFixtureArgs([
 				'app',
-				'--auth=headers',
+				'--frontend=api',
 				'--oauth-github',
 				'--billing',
 				'--webhooks',
@@ -176,8 +176,8 @@ describe('create-strata integration extras', () => {
 		expect(auth).toContain('profile.email.trim().toLowerCase()');
 	});
 
-	test('header auth drops --oidc', () => {
-		const layers = fixtureLayers(parseFixtureArgs(['app', '--auth=headers', '--oidc', '--yes']));
+	test('token API drops --oidc', () => {
+		const layers = fixtureLayers(parseFixtureArgs(['app', '--frontend=api', '--oidc', '--yes']));
 
 		expect(layers.extras.oidc).toBe(false);
 	});
@@ -188,7 +188,6 @@ describe('create-strata integration extras', () => {
 		const app = generateFromArgs(root, [
 			'bill-app',
 			'--frontend=api',
-			'--auth=headers',
 			'--tenancy=rls',
 			'--billing',
 			'--yes',

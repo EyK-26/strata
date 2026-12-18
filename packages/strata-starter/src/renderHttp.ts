@@ -27,12 +27,8 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			...(plan.layers.passkeys
 				? ['import { passkeyRoutes } from "../http/controllers/PasskeyController.ts";']
 				: []),
-			...(plan.decisions.users
-				? [
-						'import { AuthController } from "../http/controllers/AuthController.ts";',
-						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
-					]
-				: []),
+			'import { AuthController } from "../http/controllers/AuthController.ts";',
+			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 			...(plan.decisions.workTracker
 				? [
 						'import { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";',

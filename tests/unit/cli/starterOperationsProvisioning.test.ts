@@ -40,7 +40,6 @@ for (const tenancy of ['rls', 'none'] as const) {
 					'local-ops',
 					'--yes',
 					`--tenancy=${tenancy}`,
-					'--auth=headers',
 					'--frontend=api',
 					'--docker-services=postgres',
 				]),

@@ -6,12 +6,7 @@ export function renderAuthHttpImports(
 	context: AuthRenderingContext,
 	target: 'account' | 'api' | 'web',
 ): string {
-	const { plan, cookie, mfa, verify, github, oidc, saml, jsonAccounts, jsonCookieAccounts } =
-		context;
-
-	const accountManagement = jsonCookieAccounts || plan.decisions.token;
-
-	const apiMfa = accountManagement && mfa;
+	const { plan, cookie, mfa, verify, github, oidc, saml } = context;
 
 	const names = new Set<string>(['StarterAuthServices']);
 
@@ -62,13 +57,11 @@ export function renderAuthHttpImports(
 			add('ConflictError', 'generateRecoveryCodes', 'hashRecoveryCode');
 		}
 	} else {
-		if (target === 'web' || cookie || plan.decisions.jwt) {
+		if (target === 'web' || cookie) {
 			add('parseLoginCredentials');
 		}
 
-		if (target === 'web' || jsonAccounts) {
-			add('parseRegisterCredentials', 'parseForgotPasswordEmail', 'hashPassword');
-		}
+		add('parseRegisterCredentials', 'parseForgotPasswordEmail', 'hashPassword');
 
 		if (target === 'web') {
 			add('parseFormBody', 'flashResponse', 'UnauthorizedError');
@@ -90,19 +83,16 @@ export function renderAuthHttpImports(
 				add('assertValidSignature');
 			}
 		} else {
-			add('parseJsonBody', 'privateJsonResponse', 'resolveCsrfTokenForRequest');
-
-			if (cookie || plan.decisions.token) {
-				add('parseCredentialManagement');
-			}
+			add(
+				'parseJsonBody',
+				'privateJsonResponse',
+				'resolveCsrfTokenForRequest',
+				'parseCredentialManagement',
+			);
 
 			if (plan.decisions.token) {
 				add('randomBytes', 'hashApiToken', 'ApiToken');
 				add('parseTokenCredentials', 'grantTokenAbilities');
-			}
-
-			if (plan.decisions.jwt) {
-				add('signJwt');
 			}
 
 			if (saml) {
@@ -130,11 +120,11 @@ export function renderAuthHttpImports(
 				);
 			}
 
-			if (accountManagement && cookie && mfa) {
+			if (cookie && mfa) {
 				add('ConflictError');
 			}
 
-			if (apiMfa) {
+			if (mfa) {
 				if (cookie) {
 					add('createPasswordConfirmCookie');
 				}
@@ -173,13 +163,11 @@ export function renderAuthHttpImports(
 			'runWithLoginUser',
 		];
 
-		if (verify && (target === 'web' || accountManagement)) {
+		if (verify) {
 			helpers.push('issueSignedAuthMail');
 		}
 
-		if (target === 'web' || jsonAccounts) {
-			helpers.push('createRegistration', 'completeSignedPasswordReset', 'requestPasswordReset');
-		}
+		helpers.push('createRegistration', 'completeSignedPasswordReset', 'requestPasswordReset');
 
 		if (target === 'web') {
 			helpers.push('redirectTo', 'signInBrowser');
@@ -204,15 +192,15 @@ export function renderAuthHttpImports(
 				helpers.push('completeBrowserSsoLogin');
 			}
 
-			if (plan.decisions.jsonVerification) {
+			if (verify) {
 				helpers.push('completeSignedEmailVerification');
 			}
 
-			if (accountManagement && cookie && mfa) {
+			if (cookie && mfa) {
 				helpers.push('runWithLockedAccount');
 			}
 
-			if (apiMfa) {
+			if (mfa) {
 				helpers.push('enrollMfa');
 			}
 		}
