@@ -268,75 +268,15 @@ function defaultIndexName(tableName: string, columns: string[], kind: string): s
 	return indexIdentifier(defaultIndexBaseName(tableName, columns, kind));
 }
 
-function sqlLiteral(value: string): string {
-	return `'${value.replaceAll("'", "''")}'`;
-}
-
-/**
- * Drops the index created under `name`. A name over 63 bytes resolves to its hashed
- * identifier. A database migrated before index names were hashed holds the name
- * PostgreSQL truncated instead: that index is dropped only when its own columns and kind
- * produce `name`. A truncated index produced by a different default name is left alone,
- * and one that cannot be verified is reported rather than dropped.
- */
+/** Drops the index created under `name`; a name over 63 bytes resolves to its hashed identifier. */
 function compileDropIndex(tableName: string, name: string): string {
 	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
-	// Validates both identifiers: only ASCII letters, digits and underscores reach the SQL below.
-	const quoted = quoteIdentifier(name);
-
+	// Validates both identifiers, so a name the create path would refuse is refused here too.
+	quoteIdentifier(name);
 	quoteIdentifier(tableName);
-	const bytes = new TextEncoder().encode(name);
 
-	if (bytes.length <= MAX_IDENTIFIER_BYTES) {
-		return `DROP INDEX IF EXISTS ${quoted}`;
-	}
-
-	const truncated = clipIdentifier(bytes, MAX_IDENTIFIER_BYTES);
-
-	const body = `DECLARE
-  target_table regclass := to_regclass(quote_ident(${sqlLiteral(tableName)}));
-  stored regclass;
-  derived text;
-  derivable boolean;
-BEGIN
-  SELECT i.indexrelid::regclass INTO stored FROM pg_index i
-  WHERE i.indexrelid = to_regclass(quote_ident(${sqlLiteral(indexIdentifier(name))})) AND i.indrelid = target_table;
-  IF stored IS NOT NULL THEN
-    EXECUTE format('DROP INDEX %s', stored);
-    RETURN;
-  END IF;
-  SELECT i.indexrelid::regclass INTO stored FROM pg_index i
-  WHERE i.indexrelid = to_regclass(quote_ident(${sqlLiteral(truncated)})) AND i.indrelid = target_table;
-  IF stored IS NULL THEN
-    RETURN;
-  END IF;
-  SELECT bool_and(k.attnum > 0),
-    'idx_' || ${sqlLiteral(tableName)} || '_' || string_agg(a.attname, '_' ORDER BY k.ord) || '_' ||
-    CASE
-      WHEN am.amname = 'gin' THEN 'gin'
-      WHEN i.indpred IS NOT NULL AND i.indisunique THEN 'uniquePartial'
-      WHEN i.indpred IS NOT NULL THEN 'partial'
-      WHEN i.indisunique THEN 'unique'
-      ELSE 'index'
-    END
-  INTO derivable, derived
-  FROM pg_index i
-  JOIN pg_class c ON c.oid = i.indexrelid
-  JOIN pg_am am ON am.oid = c.relam
-  CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
-  LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-  WHERE i.indexrelid = stored
-  GROUP BY am.amname, i.indpred IS NOT NULL, i.indisunique;
-  IF derivable AND derived = ${sqlLiteral(name)} THEN
-    EXECUTE format('DROP INDEX %s', stored);
-  ELSIF NOT derivable OR octet_length(derived) <= ${MAX_IDENTIFIER_BYTES} OR derived::name::text <> ${sqlLiteral(truncated)} THEN
-    RAISE EXCEPTION 'dropIndex(%) found index % on %, created before long index names were hashed, and cannot verify it is the same index. Drop it by its stored name.',
-      ${sqlLiteral(name)}, stored, target_table;
-  END IF;
-END`;
-
-	return `DO $strata_drop_index$\n${body}\n$strata_drop_index$`;
+	return `DROP INDEX IF EXISTS ${quoteIdentifier(indexIdentifier(name))}`;
 }
 
 function compileBlueprint(blueprint: Blueprint): string[] {

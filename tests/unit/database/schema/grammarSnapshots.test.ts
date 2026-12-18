@@ -43,13 +43,9 @@ test('dropIndex resolves names over 63 bytes like index creation and validates i
 
 	const name = `idx_${table}_x_index`;
 
-	const [statement] = drop(table, name);
-
 	expect(Buffer.byteLength(name)).toBe(64);
-	expect(statement).toStartWith('DO $strata_drop_index$');
-	expect(statement).toContain(`'${defaultIndexName(table, ['x'], 'index')}'`);
-	expect(statement).toContain(`'${name.slice(0, 63)}'`);
-	expect(statement).toContain(`derived = '${name}'`);
+	expect(defaultIndexName(table, ['x'], 'index')).toBe(indexIdentifier(name));
+	expect(drop(table, name)).toEqual([`DROP INDEX IF EXISTS "${indexIdentifier(name)}"`]);
 
 	// Multibyte identifiers never reach SQL: creation and drop reject them alike.
 	for (const invalid of [`idx_${'é'.repeat(30)}_x_index`, 'idx_é_x_index']) {

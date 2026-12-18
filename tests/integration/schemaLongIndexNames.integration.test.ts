@@ -90,7 +90,7 @@ test('PostgreSQL drops a long explicit index name it created', () =>
 		}
 	}, 'long_index_explicit'));
 
-test('PostgreSQL drops a legacy truncated index only when its columns produce the requested name', () =>
+test('dropIndex of a long name leaves an index stored under the truncated name alone', () =>
 	withIsolatedPostgres(async (database) => {
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
@@ -100,64 +100,27 @@ test('PostgreSQL drops a legacy truncated index only when its columns produce th
 			});
 
 		try {
-			// Indexes created before hashing hold the name PostgreSQL truncated.
-			for (const [table] of tables.filter(([, bytes]) => bytes > 63)) {
-				for (const [kind, unique] of [
-					['index', ''],
-					['unique', 'UNIQUE '],
-				] as const) {
-					const name = `idx_${table}_x_${kind}`;
-
-					await createTable(db, table);
-					await db.unsafe(`CREATE ${unique}INDEX "${name}" ON "${table}"(x)`);
-					const [legacy] = await indexes(db, table);
-
-					expect(Buffer.byteLength(legacy ?? '')).toBeLessThanOrEqual(63);
-					expect(name.startsWith(legacy ?? '-')).toBe(true);
-					await drop(table, name);
-					expect({ name, remaining: await indexes(db, table) }).toEqual({ name, remaining: [] });
-					await db.unsafe(`DROP TABLE "${table}"`);
-				}
-			}
-
-			// Two default names that share their first 63 bytes: the old code created only the
-			// first. Dropping the second must keep the first.
+			// PostgreSQL truncates a name created outside the schema builder. The builder only
+			// drops the hashed identifier it creates, whatever columns or expression the
+			// truncated index has.
 			const shared = 'b'.repeat(58);
 
-			const first = `idx_${shared}_x_index`;
-
 			await createTable(db, shared);
-			await db.unsafe(`CREATE INDEX "${first}" ON "${shared}"(x)`);
-			const before = await indexes(db, shared);
 
-			expect(before).toHaveLength(1);
-			await drop(shared, `idx_${shared}_x_unique`);
-			await drop(shared, `idx_${shared}_x_y_index`);
-			expect(await indexes(db, shared)).toEqual(before);
-			await drop(shared, first);
-			expect(await indexes(db, shared)).toEqual([]);
-
-			// An index that a long explicit name or an expression produced cannot be verified.
 			for (const [name, definition] of [
+				[`idx_${shared}_x_index`, '(x)'],
 				[`custom_${'c'.repeat(70)}`, '(x)'],
 				[`idx_${shared}_x_fullText`, "(to_tsvector('simple', x))"],
 			] as const) {
 				await db.unsafe(`CREATE INDEX "${name}" ON "${shared}"${definition}`);
 				const stored = await indexes(db, shared);
 
-				await expect(drop(shared, name)).rejects.toThrow(
-					'created before long index names were hashed, and cannot verify it is the same index',
-				);
+				expect(stored).toEqual([name.slice(0, 63)]);
+				await drop(shared, name);
 				expect(await indexes(db, shared)).toEqual(stored);
 				await db.unsafe(`DROP INDEX "${stored[0]}"`);
 			}
-
-			// The truncated name on another table is never touched.
-			await createTable(db, 'other');
-			await db.unsafe(`CREATE INDEX "${first}" ON "other"(x)`);
-			await drop(shared, first);
-			expect(await indexes(db, 'other')).toHaveLength(1);
 		} finally {
 			await db.close();
 		}
-	}, 'long_index_legacy'));
+	}, 'long_index_truncated'));
