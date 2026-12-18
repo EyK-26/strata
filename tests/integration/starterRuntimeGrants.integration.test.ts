@@ -6,7 +6,6 @@ import type { SQL } from 'bun';
 
 import { ensureDatabase, withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { grantMigrationDatabaseRoles } from '../../src/bootstrap/databaseProvisioning';
-import { runWithSqlDialect } from '../../src/core/database/dialect';
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '../../src/core/database/migrations/types';
 import {
@@ -28,7 +27,7 @@ function migrationDatabase(sql: SQL): MigrationDatabase {
 }
 
 function migrate(sql: SQL, migrations: readonly Migration[]) {
-	return runWithSqlDialect('pgsql', () => migrateDatabase(migrationDatabase(sql), [...migrations]));
+	return migrateDatabase(migrationDatabase(sql), [...migrations]);
 }
 
 /** Migrations rendered by the starter before 7.0 (`3bb169af`), with every optional schema. */
