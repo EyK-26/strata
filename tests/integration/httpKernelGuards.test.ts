@@ -108,7 +108,6 @@ describe('HttpKernel explicit configuration guards', () => {
 	test('running a route requires explicit HTTP persistence composition', () => {
 		const config = new ConfigStore();
 
-		config.set('http.features', { viewsEnabled: false });
 		const base = dependencies();
 
 		const container = new ServiceContainer();

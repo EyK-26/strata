@@ -59,8 +59,8 @@ function resolveHttpResponseSettings(
 		? dependencies.container.resolve(CORE_CONFIG_TOKEN)
 		: undefined;
 
-	const features =
-		http?.features ?? config?.get<HttpPersistenceOptions['features']>('http.features');
+	// Features and the response policy come only from the caller's HTTP options.
+	const features = http?.features;
 
 	const emailVerificationRequired = features?.emailVerificationRequired ?? false;
 
@@ -70,9 +70,7 @@ function resolveHttpResponseSettings(
 
 	const etagEnabled = features?.etagEnabled ?? true;
 
-	const policy =
-		http?.responsePolicy ??
-		config?.get<HttpPersistenceOptions['responsePolicy']>('http.responsePolicy');
+	const policy = http?.responsePolicy;
 
 	if (policy?.cors) {
 		resolveCorsConfig(policy.cors);
