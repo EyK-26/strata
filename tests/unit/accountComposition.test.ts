@@ -172,6 +172,16 @@ test('administrators require both assurance factors, and password checks cannot 
 	expect(writes).toEqual(['lock']);
 	account.auth_version = -1;
 	await expect(directory.findByIdOrThrow(7)).rejects.toThrow('Account state');
+	account.auth_version = 2;
+	// PostgreSQL returns BOOLEAN columns as booleans; the numeric forms of removed drivers fail closed.
+	for (const active of [1, 0, '1', null]) {
+		account.is_active = active;
+		await expect(directory.findByIdOrThrow(7)).rejects.toThrow('Account state');
+	}
+
+	account.is_active = true;
+	account.mfa_enabled = 1;
+	expect((await directory.findByIdOrThrow(7)).mfa_enabled).toBe(false);
 	for (const id of [0, ' ']) {
 		expect(() => accounts.withAuthIdentifier(ports, id, () => null)).toThrow('identifier');
 	}

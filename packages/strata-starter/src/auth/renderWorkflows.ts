@@ -445,7 +445,7 @@ async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServi
 
   const previous = await runAuthWrite(ports, Number(user.id), (ports) => ports.database.model(User).find(Number(user.id)));
 
-  if (!previous || previous.get("auth_version") !== user.authVersion || !(previous.get("is_active") === true || previous.get("is_active") === 1)) {
+  if (!previous || previous.get("auth_version") !== user.authVersion || previous.get("is_active") !== true) {
     throw new ConflictError("MFA configuration changed. Reload and confirm again.");
   }
 

@@ -39,7 +39,7 @@ type FixtureUserRow = Record<string, unknown> & {
 	email: string;
 	password: string;
 	auth_version: number;
-	is_active: boolean | number;
+	is_active: boolean;
 	tenant_id: number;
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
@@ -865,9 +865,7 @@ for (const tenancy of ['rls'] as const) {
 							throw new Error('Missing inactive fixture user');
 						}
 
-						expect(inactive.get('is_active') === false || inactive.get('is_active') === 0).toBe(
-							true,
-						);
+						expect(inactive.get('is_active')).toBe(false);
 						expect(inactive.get('auth_version')).toBe(0);
 					});
 				} finally {

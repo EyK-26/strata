@@ -56,7 +56,7 @@ type FixtureRow = {
 	email_verified_at: string | null;
 	consumed_at: string | null;
 	auth_version: number;
-	is_active: boolean | number;
+	is_active: boolean;
 	[key: string]: unknown;
 };
 

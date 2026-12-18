@@ -18,7 +18,7 @@ const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 const { default: Dispatch } = await import(resolve('src/jobs/dispatchOutboundWebhookJob.ts'));
 const { dispatchWebhook } = await import(resolve('src/webhooks/dispatchWebhook.ts'));
-type Hook = { id: number; url: string; secret: string; events: string; active: boolean | number };
+type Hook = { id: number; url: string; secret: string; events: string; active: boolean };
 type Delivery = {
 	id: number;
 	webhook_id: number;

@@ -45,7 +45,7 @@ type FixtureUserRow = Record<string, unknown> & {
 	password: string;
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
-	mfa_enabled: number | boolean;
+	mfa_enabled: boolean;
 	session_valid_after: Date | string | null;
 	tenant_id: number;
 };

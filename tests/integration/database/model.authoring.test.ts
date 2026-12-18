@@ -342,7 +342,7 @@ describe('class model authoring', () => {
 		expect(Object.isFrozen(modelTable(Declared).defaultOrderBy)).toBe(true);
 	});
 
-	test('field factories retain portable scalars and explicit static casts', async () => {
+	test('field factories retain PostgreSQL scalars and explicit static casts', async () => {
 		class Portable extends defineModel({
 			table: 'portable_fields',
 			fields: {
@@ -367,7 +367,7 @@ describe('class model authoring', () => {
 				});
 				const record = await database
 					.model(Portable)
-					.create({ flag: 1, happened_at: null, payload: new Uint8Array([1, 2]) });
+					.create({ flag: true, happened_at: null, payload: new Uint8Array([1, 2]) });
 
 				expect(record.get('flag')).toBe(true);
 				expect(record.get('happened_at')).toBeNull();

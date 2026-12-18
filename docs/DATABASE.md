@@ -81,8 +81,8 @@ record interface, repository export or construction callback is required.
 
 The primary key defaults to `id`; set `primaryKey` for another declared field.
 `field.string()`, `number()`, `binary()` and `json<T>()` describe attributes;
-`field.nullable(field.string())` permits nulls. Boolean fields retain the native
-`boolean | number` representation, and timestamps/dates retain `Date | string`.
+`field.nullable(field.string())` permits nulls. Boolean fields are `boolean`,
+as PostgreSQL returns them, and timestamps/dates retain `Date | string`.
 JSON fields apply JSON casts. Add explicit casts or domain conversion when needed.
 These declarations neither create columns nor validate HTTP input.
 

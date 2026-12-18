@@ -88,7 +88,7 @@ function toScimUser(services: StarterAuthServices, user: ScimUser) {
 
   const id = String(user.get("id"));
 
-  const active = user.get("is_active") === true || user.get("is_active") === 1;
+  const active = user.get("is_active") === true;
 
   const representation = { id, userName: email, name, active };
 
@@ -298,7 +298,7 @@ function readPaging(url: URL): { startIndex: number; count: number } | Response 
 }
 
 async function applyAccountUpdate(ports:BusinessRequestPorts, services: StarterAuthServices, user: User, name: string, email: string, active?: boolean) {
-  const wasActive = user.get("is_active") === true || user.get("is_active") === 1;
+  const wasActive = user.get("is_active") === true;
 
   const previousEmail = services.accounts.revealEmail(String(user.get("email") ?? ""));
 

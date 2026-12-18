@@ -21,13 +21,13 @@ interface AccountColumns {
 	name: string;
 	email: string;
 	email_lookup?: string | null;
-	is_admin: boolean | number;
-	is_active: boolean | number;
+	is_admin: boolean;
+	is_active: boolean;
 	auth_version: number;
 	password: string;
 	email_verified_at: Stamp;
 	session_valid_after: Stamp;
-	mfa_enabled?: boolean | number;
+	mfa_enabled?: boolean;
 	mfa_secret?: string | null;
 	mfa_recovery_codes?: string | null;
 }
@@ -108,7 +108,7 @@ function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord 
 	const version = user.get('auth_version');
 
 	if (
-		(active !== true && active !== false && active !== 0 && active !== 1) ||
+		typeof active !== 'boolean' ||
 		typeof version !== 'number' ||
 		!Number.isSafeInteger(version) ||
 		version < 0
@@ -119,7 +119,7 @@ function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord 
 	}
 
 	return {
-		is_active: active === true || active === 1,
+		is_active: active,
 		auth_version: version,
 		id: Number(user.get('id')),
 		name: String(user.get('name') ?? ''),
@@ -127,7 +127,7 @@ function mapUserRow(user: LoadedUser, emails: AccountEmailCodec): AccountRecord 
 		role: accountRole(user.get('is_admin'), user.get('mfa_enabled'), user.get('email_verified_at')),
 		email_verified_at: asTimestamp(user.get('email_verified_at')),
 		password: String(user.get('password') ?? ''),
-		mfa_enabled: user.get('mfa_enabled') === true || user.get('mfa_enabled') === 1,
+		mfa_enabled: user.get('mfa_enabled') === true,
 		mfa_secret: asNullableString(user.get('mfa_secret')),
 		mfa_recovery_codes: asNullableString(user.get('mfa_recovery_codes')),
 		session_valid_after: asTimestamp(user.get('session_valid_after')),

@@ -76,7 +76,7 @@ interface SessionRow {
 	email?: string | null;
 	learn_subscriber?: boolean | null;
 	is_admin?: boolean | null;
-	is_active?: boolean | number | string | null;
+	is_active?: boolean | null;
 	auth_version?: number;
 	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
@@ -147,9 +147,7 @@ function mapSessionUserRow(row: SessionRow): SessionUser {
 		learn_subscriber: Boolean(row.learn_subscriber),
 		is_admin: Boolean(row.is_admin),
 		...(row.mfa_enabled !== undefined ? { mfa_enabled: row.mfa_enabled === true } : {}),
-		...(row.is_active !== undefined
-			? { is_active: row.is_active === true || row.is_active === 1 || row.is_active === '1' }
-			: {}),
+		...(row.is_active !== undefined ? { is_active: row.is_active === true } : {}),
 		...(row.email_verified_at !== undefined ? { email_verified_at: row.email_verified_at } : {}),
 	};
 }

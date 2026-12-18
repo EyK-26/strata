@@ -36,7 +36,7 @@ async function qualify(
 	await migration.up(db);
 	await db.unsafe("INSERT INTO users (id,name) VALUES (2,'old writer')");
 	const read = () =>
-		db.unsafe<{ id: number; is_active: boolean | number; auth_version: number }>(
+		db.unsafe<{ id: number; is_active: boolean; auth_version: number }>(
 			'SELECT id,is_active,auth_version FROM users ORDER BY id',
 		);
 

@@ -235,7 +235,7 @@ class DispatchOutboundWebhookJob extends Job<DispatchOutboundWebhookPayload> {
     const payload = readPayload(queued, context?.jobId ?? "");
 
     const [hook] = await session((database) =>
-      database.execute<{ url: string; secret: string; active: number | boolean }>({
+      database.execute<{ url: string; secret: string; active: boolean }>({
         text: "SELECT url, secret, active FROM webhooks WHERE id = $1",
         params: [payload.webhookId],
       }),
@@ -361,7 +361,7 @@ export async function dispatchWebhook({ database, queue, options }: WebhookPorts
 
   const hooks = await database.execute<{
     id: number;
-    active: number | boolean;
+    active: boolean;
     events: string;
   }>({ text: "SELECT id, active, events FROM webhooks", params: [] });
 
