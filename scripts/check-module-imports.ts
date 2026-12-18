@@ -1,87 +1,61 @@
 #!/usr/bin/env bun
 /**
- * CI gate: fail if application code reaches framework sources via relative paths
- * instead of concrete `@getstrata/core/*` / `@getstrata/bootstrap/*` subpaths.
- * Scan actual emitted source from every legacy profile; empty/missing input fails.
+ * CI gate for the import rules in `scripts/import-rules.ts`, over `.ts` and `.tsx` source,
+ * dynamic `import()` and type-only imports included:
+ * - framework source, the starter and the tests use granular subpaths, never the root
+ *   `@getstrata/core` entry (outside the public API) or the database/HTTP barrels;
+ * - an application generated from each example profile (server source, React pages and tests)
+ *   reaches the framework only through public subpaths, never checkout paths.
+ * A missing or empty scan root fails the gate.
  */
-
-import { readdir, readFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 
 import { createGeneratedSourceApps } from '../tests/helpers/generatedSourceApps.ts';
 
+import {
+	checkImportRules,
+	formatViolation,
+	GENERATED_APP_SCOPES,
+	type ImportViolation,
+	REPOSITORY_SCOPES,
+} from './import-rules.ts';
+
+const repository = join(import.meta.dir, '..');
+
+const violations: ImportViolation[] = [];
+
+const checked = await checkImportRules(repository, REPOSITORY_SCOPES);
+
+violations.push(...checked.violations);
+let scanned = checked.scanned;
+
 const fixtures = createGeneratedSourceApps();
 
-let scanned = 0;
-
-const violations: string[] = [];
-
-async function walk(dir: string): Promise<string[]> {
-	const files: string[] = [];
-
-	for (const entry of await readdir(dir, { withFileTypes: true })) {
-		const fullPath = join(dir, entry.name);
-
-		if (entry.isDirectory()) {
-			if (entry.name === 'node_modules' || entry.name === 'dist') {
-				continue;
-			}
-
-			files.push(...(await walk(fullPath)));
-			continue;
-		}
-
-		if (entry.name.endsWith('.ts')) {
-			files.push(fullPath);
-		}
-	}
-
-	return files;
-}
-
-function record(fullPath: string, index: number, line: string) {
-	violations.push(
-		`${relative(join(import.meta.dir, '..'), fullPath)}:${index + 1}: ${line.trim()}`,
-	);
-}
-
 try {
-	for (const app of [fixtures.rls, fixtures.hobby, fixtures.team]) {
-		const files = await walk(join(app, 'src'));
+	for (const [profile, app] of Object.entries({
+		rls: fixtures.rls,
+		hobby: fixtures.hobby,
+		team: fixtures.team,
+	})) {
+		const generated = await checkImportRules(app, GENERATED_APP_SCOPES);
 
-		if (files.length === 0) {
-			throw new Error('Generated import gate found no application source.');
-		}
-
-		for (const filePath of files) {
-			scanned++;
-			const lines = (await readFile(filePath, 'utf8')).split('\n');
-
-			for (let index = 0; index < lines.length; index++) {
-				const line = lines[index] ?? '';
-
-				if (
-					/from\s+['"](?:\.\.\/)+src\/(?:core|bootstrap)\//.test(line) ||
-					/from\s+['"]@getstrata\/core['"]/.test(line) ||
-					/from\s+['"]@getstrata\/core\/(?:database|http)['"]/.test(line)
-				) {
-					record(filePath, index, line);
-				}
-			}
-		}
+		scanned += generated.scanned;
+		violations.push(
+			...generated.violations.map((violation) => ({
+				...violation,
+				file: `<generated ${profile}>/${violation.file}`,
+			})),
+		);
 	}
 } finally {
 	fixtures.close();
 }
 
 if (violations.length > 0) {
-	console.error(
-		'Module import gate failed. Use concrete @getstrata/core/* or @getstrata/bootstrap/* subpaths. ' +
-			'Root @getstrata/core and aggregate @getstrata/core/database or @getstrata/core/http ' +
-			'imports are forbidden:\n',
-	);
-	console.error(violations.join('\n'));
+	console.error(`Import rules failed:\n${violations.map(formatViolation).join('\n')}`);
 	process.exit(1);
 }
 
-console.log(`Module import gate passed (${scanned} generated source files across three profiles).`);
+console.log(
+	`Import rules passed (${scanned} files: framework, starter, tests and three generated profiles).`,
+);
