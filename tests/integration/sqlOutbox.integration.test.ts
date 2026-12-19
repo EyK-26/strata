@@ -11,7 +11,6 @@ import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/ac
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type {
 	Decision,
-	RawPin,
 	RawPool,
 	RawTransaction,
 	SqlStatement,
@@ -37,10 +36,12 @@ import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { postgresDialect } from '../../src/core/database/sqlDialects';
 import { snapshotQuery } from '../../src/core/events/outbox/metrics';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { createOutboxTestClock } from '../helpers/outboxTestClock';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -102,6 +103,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	let pool: SQL;
 
 	const nativeAdmission = { statements: 0, checkouts: 0 };
+
+	const clock = createOutboxTestClock();
 
 	let application: ReturnType<typeof createApplication>;
 
@@ -266,78 +269,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			preparation: [bindings.token],
 		});
 
-		const declaration = databaseBindings.find(
-			(item) => item.kind === 'resource' && item.token.name === 'core.database.pool.operations',
-		);
-
-		if (declaration?.kind !== 'resource') {
-			throw new Error('Missing original native pool declaration');
-		}
-
-		const createPool = declaration.create as (...values: unknown[]) => ResourceSpec<RawPool>;
-
-		const observeTransaction = (raw: RawTransaction): RawTransaction => ({
-			execute: <R>(statement: SqlStatement) => {
-				nativeAdmission.statements++;
-
-				return raw.execute<R>(statement);
-			},
-			savepoint: (work) => raw.savepoint((child) => work(observeTransaction(child))),
-		});
-
-		const observePin = (raw: RawPin): RawPin => ({
-			begin: (work) => raw.begin((child) => work(observeTransaction(child))),
-			release: () => raw.release(),
-			discard: () => raw.discard(),
-		});
-
 		application = createApplication({
 			providers: [],
 			services: [...databaseBindings, ...bindings.services],
-			overrides: [
-				resourceService(declaration.token as ServiceToken<RawPool>, {
-					lifetime: 'application',
-					dependencies: declaration.dependencies,
-					create: (...values) => {
-						const descriptor = createPool(...values);
-
-						return {
-							...descriptor,
-							open: async (signal) => {
-								const result = await descriptor.open(signal);
-
-								if (!result.ok) {
-									return result;
-								}
-
-								const raw = result.value;
-
-								return {
-									ok: true as const,
-									value: {
-										dialect: raw.dialect,
-										capabilities: raw.capabilities,
-										execute: <R>(statement: SqlStatement) => {
-											nativeAdmission.statements++;
-
-											return raw.execute<R>(statement);
-										},
-										checkout: async (options) => {
-											nativeAdmission.checkouts++;
-											const result = await raw.checkout(options);
-
-											return result.ok
-												? { ok: true as const, value: observePin(result.value) }
-												: result;
-										},
-										close: () => raw.close(),
-									},
-								};
-							},
-						};
-					},
-				}),
-			],
+			overrides: [clock.operationsPool(databaseBindings, nativeAdmission)],
 		});
 		await application.start();
 		invoke = createPersistenceInvocation(application, 'main');
@@ -1115,10 +1050,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				sessionSql(selected).unsafe('SELECT * FROM strata_outbox_event'),
 			),
 		).toEqual([]);
-		await outbox.processNext();
+		expect(await clock.hold(admin, () => outbox.processNext())).toBe(true);
 		expect(Array.from(await admin.unsafe<unknown[]>('SELECT * FROM effects'))).toEqual([
 			{ event_id: 'committed', tenant_id: 101 },
 		]);
+		expect(
+			await runWithOperations((selected) => outbox.getDelivery(selected, 'committed', 'effect')),
+		).toMatchObject({ status: 'completed', attempts: 1 });
 	});
 	test('public delivery inspection retains caller RLS and native operations access', async () => {
 		const outbox = make(async () => {});
@@ -1182,13 +1120,27 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await runWithTenantDatabase(tenant, (selected) => publish(selected, 'order', 1, { id }));
 		}
 
-		await Promise.all([outbox.processNext(), outbox.processNext(), outbox.processNext()]);
+		const claims = await clock.hold(admin, () =>
+			Promise.all([outbox.processNext(), outbox.processNext(), outbox.processNext()]),
+		);
+
+		expect(claims).toEqual([true, true, true]);
 		expect((await admin.unsafe<unknown[]>('SELECT * FROM effects ORDER BY event_id')).length).toBe(
 			3,
 		);
 		expect(
 			Array.from(await admin.unsafe<unknown[]>("SELECT * FROM effects WHERE event_id='retry'")),
 		).toEqual([]);
+		expect(
+			Array.from(
+				await admin.unsafe(`SELECT event_id, status, attempts FROM strata_outbox_delivery
+					WHERE event_id IN ('parallel-1', 'parallel-2', 'retry') ORDER BY event_id`),
+			),
+		).toEqual([
+			{ event_id: 'parallel-1', status: 'completed', attempts: 1 },
+			{ event_id: 'parallel-2', status: 'completed', attempts: 1 },
+			{ event_id: 'retry', status: 'pending', attempts: 1 },
+		]);
 		await admin.unsafe(
 			"UPDATE strata_outbox_delivery SET status='completed' WHERE event_id='retry'",
 		);
@@ -1229,17 +1181,29 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		try {
 			const reader = proc.stdout.getReader();
 
-			const result = await Promise.race([
-				reader.read(),
-				Bun.sleep(5_000).then(() => {
-					throw new Error('Worker fixture did not reach acknowledgement boundary.');
-				}),
-			]);
+			const waitForEffect = async () => {
+				const decoder = new TextDecoder();
 
-			expect(new TextDecoder().decode(result.value)).toContain('EXTERNAL_EFFECT_COMMITTED');
+				let output = '';
+
+				while (!output.includes('EXTERNAL_EFFECT_COMMITTED')) {
+					const chunk = await reader.read();
+
+					if (chunk.done) {
+						throw new Error('Worker exited before committing its external effect.');
+					}
+
+					output += decoder.decode(chunk.value, { stream: true });
+				}
+			};
+
+			try {
+				await bounded(waitForEffect(), 'Worker committing its external effect', 5_000);
+			} finally {
+				reader.releaseLock();
+			}
 			proc.kill('SIGKILL');
 			await proc.exited;
-			reader.releaseLock();
 			expect(
 				Array.from(
 					await admin.unsafe<{ event_id: string; tenant_id: number }[]>(
@@ -1252,8 +1216,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			);
 
 			expect(interrupted).toEqual({ status: 'processing', attempts: 1 });
-			await Bun.sleep(400);
-			expect(await outbox.processNext()).toBe(true);
+			// The child could renew until it died, so use the deadline it left in PostgreSQL.
+			await admin.unsafe(`SELECT pg_sleep(GREATEST(0, lease_until -
+				${postgresDialect.epochMillisecondsExpression()} + 1) / 1000.0)
+				FROM strata_outbox_delivery WHERE event_id = 'crash'`);
+			expect(await clock.hold(admin, () => outbox.processNext())).toBe(true);
 			const [row] = await admin.unsafe<{ status: string; attempts: number }[]>(
 				"SELECT status, attempts FROM strata_outbox_delivery WHERE event_id='crash'",
 			);

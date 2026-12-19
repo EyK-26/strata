@@ -18,6 +18,7 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createOutboxTestClock } from '../helpers/outboxTestClock';
 
 function contains(error: unknown, target: unknown): boolean {
 	return (
@@ -43,6 +44,8 @@ async function withOperations(
 
 async function operationsFixture(url: string) {
 	const admin = new SQL({ ...postgresUrlOptions(url), max: 2 });
+
+	const clock = createOutboxTestClock();
 
 	const suffix = crypto.randomUUID().replaceAll('-', '');
 
@@ -182,16 +185,16 @@ async function operationsFixture(url: string) {
 		selectedOperations.connection = 'other';
 		const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 5 });
 
+		const databaseBindings = createDatabaseBindings({
+			default: 'main',
+			connections,
+			preparation: [bindings.token],
+		});
+
 		application = createApplication({
 			providers: [],
-			services: [
-				...bindings.services,
-				...createDatabaseBindings({
-					default: 'main',
-					connections,
-					preparation: [bindings.token],
-				}),
-			],
+			services: [...bindings.services, ...databaseBindings],
+			overrides: [clock.operationsPool(databaseBindings)],
 			transports: [worker.transport],
 		});
 		await application.start();
@@ -223,6 +226,7 @@ async function operationsFixture(url: string) {
 
 		return {
 			admin,
+			clock,
 			owner,
 			invoke,
 			operations,
@@ -329,7 +333,7 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 
 test('two-pool RLS outbox retains publication, observation and listener scopes', () =>
 	withOperations(async (fixture) => {
-		const { admin, invoke, operations, outbox, publish, delivery } = fixture;
+		const { admin, clock, invoke, operations, outbox, publish, delivery } = fixture;
 
 		await publish('tenant-first', 1);
 		await publish('tenant-second', 2);
@@ -386,17 +390,21 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 				).rejects.toThrow('scope');
 			}),
 		);
-		for (let index = 0; index < 3; index++) {
-			expect(await outbox.processNext()).toBe(true);
-		}
+		await clock.hold(admin, async () => {
+			for (let index = 0; index < 3; index++) {
+				expect(await outbox.processNext()).toBe(true);
+			}
 
-		expect(await outbox.processNext()).toBe(false);
+			expect(await outbox.processNext()).toBe(false);
+		});
 		expect(await admin`SELECT event_id, tenant_id FROM effects ORDER BY event_id`).toEqual([
 			{ event_id: 'global', tenant_id: null },
 			{ event_id: 'tenant-first', tenant_id: 1 },
 			{ event_id: 'tenant-second', tenant_id: 2 },
 		]);
-		expect(await delivery('global')).toMatchObject({ status: 'completed' });
+		for (const id of ['global', 'tenant-first', 'tenant-second']) {
+			expect(await delivery(id)).toMatchObject({ status: 'completed', attempts: 1 });
+		}
 	}));
 
 test('operations workers retry, replay and renew global listener leases without a bypass GUC', () =>
