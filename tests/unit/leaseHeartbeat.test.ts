@@ -86,7 +86,7 @@ test('a confirmation waits for the current heartbeat and takes precedence over a
 	expect(control.losses).toEqual([]);
 });
 
-test.each([2, 4])('%i simultaneous confirmations serialize individually', async (count) => {
+test.each([2, 4, 8])('%i simultaneous confirmations serialize individually', async (count) => {
 	const control = controlledRenewals();
 
 	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100 });
@@ -381,4 +381,190 @@ test('scheduler assertions serialize and a late assertion cannot authorize the n
 	} finally {
 		clock.mockRestore();
 	}
+});
+
+test('expiry between successful reply processing and confirmation continuation rejects ownership', async () => {
+	let now = 0;
+
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, now: () => now });
+
+	try {
+		const pending = heartbeat.confirm();
+
+		now = 99;
+		control.reply(0).resolve(true);
+		// The reply processes at 99; the awaiting confirmation resumes after this pause.
+		queueMicrotask(() => {
+			now = 102;
+		});
+		expect(await pending).toBe(false);
+		expect(control.losses).toEqual([{ reason: 'expired' }]);
+	} finally {
+		await heartbeat.stop();
+	}
+
+	expect(jest.getTimerCount()).toBe(0);
+});
+
+test('expiry during queued confirmations prevents every waiting renewal', async () => {
+	let now = 0;
+
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, now: () => now });
+
+	const pending = Array.from({ length: 8 }, () => heartbeat.confirm());
+
+	now = 99;
+	control.reply(0).resolve(true);
+	queueMicrotask(() => {
+		now = 100;
+	});
+	expect(await Promise.all(pending)).toEqual(Array(8).fill(false));
+	expect(control.calls).toHaveLength(1);
+	expect(control.losses).toEqual([{ reason: 'expired' }]);
+	await heartbeat.stop();
+	await heartbeat.stop();
+	expect(jest.getTimerCount()).toBe(0);
+});
+
+test('shutdown rechecks expiry after an outstanding successful renewal drains', async () => {
+	let now = 0;
+
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, now: () => now });
+
+	jest.advanceTimersByTime(33);
+	const stopping = heartbeat.stop();
+
+	const alsoStopping = heartbeat.stop();
+
+	now = 99;
+	control.reply(0).resolve(true);
+	queueMicrotask(() => {
+		now = 100;
+	});
+	await Promise.all([stopping, alsoStopping]);
+	expect(control.losses).toEqual([{ reason: 'expired' }]);
+	expect(jest.getTimerCount()).toBe(0);
+});
+
+test('unrelated lease instances renew independently and retain separate deadlines', async () => {
+	let now = 0;
+
+	const first = controlledRenewals();
+
+	const second = controlledRenewals();
+
+	const a = runLeaseHeartbeat({ ...first, leaseMs: 100, now: () => now });
+
+	const b = runLeaseHeartbeat({ ...second, leaseMs: 200, now: () => now });
+
+	const pendingA = a.confirm();
+
+	const pendingB = b.confirm();
+
+	expect(first.calls).toHaveLength(1);
+	expect(second.calls).toHaveLength(1);
+	now = 101;
+	first.reply(0).resolve(true);
+	second.reply(0).resolve(true);
+	expect(await pendingA).toBe(false);
+	expect(await pendingB).toBe(true);
+	expect(first.losses).toEqual([{ reason: 'expired' }]);
+	expect(second.losses).toEqual([]);
+	await Promise.all([a.stop(), b.stop()]);
+	expect(jest.getTimerCount()).toBe(0);
+});
+
+test.each([1, 2])(
+	'public scheduler assertion rejects expiry after %i reply continuation turns',
+	async (turns) => {
+		let now = 0;
+
+		const clock = spyOn(performance, 'now').mockImplementation(() => now);
+
+		const control = controlledRenewals();
+
+		const completed: string[] = [];
+
+		let assertionError: unknown;
+
+		let assertionSignal: AbortSignal | undefined;
+
+		const store: SchedulerLeaseStore = {
+			acquire: async () => true,
+			renew: () => control.renew('fence'),
+			complete: async () => {
+				completed.push('completed');
+
+				return true;
+			},
+			fail: async () => true,
+			release: async () => {},
+		};
+
+		const schedule = new Schedule().command('* * * * *', 'continuation', async (context) => {
+			const asserted = context.assertOwnership();
+
+			now = 99;
+			control.reply(0).resolve(true);
+			const pause = (remaining: number) => {
+				queueMicrotask(() => {
+					if (remaining === 1) {
+						now = 102;
+					} else {
+						pause(remaining - 1);
+					}
+				});
+			};
+
+			pause(turns);
+			assertionError = await asserted.catch((error: unknown) => error);
+			assertionSignal = context.signal;
+			throw assertionError;
+		});
+
+		try {
+			await expect(
+				runDueScheduledTasks(schedule, new Date(), {
+					coordination: 'single-runner',
+					namespace: 'test:continuation',
+					leaseStore: store,
+					leaseMs: 100,
+				}),
+			).rejects.toBeInstanceOf(SchedulerRunError);
+			expect(assertionError).toBeInstanceOf(SchedulerLeaseLostError);
+			expect(assertionSignal?.aborted).toBe(true);
+			expect(assertionSignal?.reason).toBe(assertionError);
+			expect(completed).toEqual([]);
+			expect(jest.getTimerCount()).toBe(0);
+		} finally {
+			clock.mockRestore();
+		}
+	},
+);
+
+test('synchronous observation checks the deadline after stop without renewing or repeating loss', async () => {
+	let now = 0;
+
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, now: () => now });
+
+	await heartbeat.stop();
+	now = 99;
+	expect(heartbeat.check()).toBe(true);
+	now = 100;
+	// Repeated stop stays disposed; an explicit observation still detects expiry.
+	await heartbeat.stop();
+	expect(control.losses).toEqual([]);
+	expect(heartbeat.check()).toBe(false);
+	expect(heartbeat.check()).toBe(false);
+	expect(control.losses).toEqual([{ reason: 'expired' }]);
+	expect(control.calls).toHaveLength(0);
+	expect(jest.getTimerCount()).toBe(0);
 });

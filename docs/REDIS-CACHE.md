@@ -110,6 +110,13 @@ renewed within `leaseMs`, is aborted and never publishes; the call then claims a
 new owner within the same wait deadline, so it returns a value that a lease holder computed.
 Loaders must therefore tolerate another execution.
 
+If the loader completes before ownership loss is observed, Redis checks ownership and
+invalidation generations again when publishing. A rejected publication leaves the cache
+unchanged and returns that loader's value uncached, without running the completed loader
+again. This differs from a fill aborted when a renewal reports lost ownership or the local
+lease expires, which must claim again before returning a value. Cache fills do not fence
+external loader effects.
+
 Redis failures propagate without memory fallback. Command timeouts, transport failures,
 Redis error replies and malformed replies retire the connection and abort local loaders. The failed command is not replayed; a later call
 opens a new connection. Timed-out mutations may have applied before their reply was lost.

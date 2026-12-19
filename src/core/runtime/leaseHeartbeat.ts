@@ -26,6 +26,8 @@ interface LeaseHeartbeatOptions {
 interface LeaseHeartbeat {
 	/** The first loss, once there is one. */
 	readonly lost: LeaseLoss | undefined;
+	/** Observe the local deadline synchronously, including after awaiting confirmation or stop. */
+	check(): boolean;
 	/** Renews once more after any renewal in flight; true while the lease is still held. */
 	confirm(): Promise<boolean>;
 	/**
@@ -178,6 +180,9 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 		get lost() {
 			return lost;
 		},
+		check() {
+			return !ownershipEnded(now());
+		},
 		async confirm() {
 			confirming++;
 
@@ -196,16 +201,23 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 			await renewOnce('fence');
 
-			return !lost;
+			return !ownershipEnded(now());
 		},
 		async stop() {
-			if (!stopped) {
+			const firstStop = !stopped;
+
+			if (firstStop) {
 				stopped = true;
 				clearInterval(ticker);
 				ownershipEnded(now());
 			}
 
 			await settled();
+
+			if (firstStop) {
+				ownershipEnded(now());
+			}
+
 			clearTimeout(expiry);
 		},
 	};

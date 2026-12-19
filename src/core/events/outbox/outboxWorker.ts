@@ -156,7 +156,13 @@ class DeliveryLease {
 	/** Stop renewing and detach from the caller's signal. */
 	async release(): Promise<void> {
 		await this.heartbeat.stop();
+		this.check();
 		this.signal?.removeEventListener('abort', this.forward);
+	}
+
+	/** Observe expiry after an asynchronous continuation, before classifying its outcome. */
+	check(): void {
+		this.heartbeat.check();
 	}
 }
 
@@ -494,6 +500,7 @@ class OutboxWorker {
 			// An original transport setup signal proves this application's admission is
 			// closing. Leave the lease recoverable; never attempt or reopen fresh finish SQL.
 			if (!applicationShutdown?.aborted) {
+				lease.check();
 				const failure =
 					outcome.success && !lease.controller.signal.aborted
 						? null

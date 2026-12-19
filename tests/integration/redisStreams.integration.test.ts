@@ -904,78 +904,102 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 		},
 	);
 
-	test('a successful fence reply delivered after local expiry cannot record a terminal failure', async () => {
-		await fixture(async (client, keys, services) => {
-			const job = new (class extends Job {
-				override readonly maxAttempts = 1;
-				async handle() {
-					throw new Error('terminal handler failure');
-				}
-			})();
+	test.each([0, 1, 2])(
+		'a successful fence reply cannot record a terminal failure after expiry across %i continuation turns',
+		async (turns) => {
+			await fixture(async (client, keys, services) => {
+				const job = new (class extends Job {
+					override readonly maxAttempts = 1;
+					async handle() {
+						throw new Error('terminal handler failure');
+					}
+				})();
 
-			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+				tracked(job);
+				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
-			const stale = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
+				const stale = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
 
-			const peer = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
+				const peer = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
 
-			const connection = Object.getOwnPropertyDescriptor(stale, 'client')?.value;
+				const connection = Object.getOwnPropertyDescriptor(stale, 'client')?.value;
 
-			if (!(connection instanceof RedisClient)) {
-				throw new Error('Missing native Redis worker client');
-			}
-
-			await queue.enqueue(job, {});
-			jest.useFakeTimers();
-			let now = 0;
-
-			const clock = spyOn(performance, 'now').mockImplementation(() => now);
-
-			const send = connection.send.bind(connection);
-
-			const replies: unknown[] = [];
-
-			const delay = spyOn(connection, 'send').mockImplementation((command, args) => {
-				const response = send(command, args);
-
-				if (command !== 'EVAL' || args[9] !== 'renew') {
-					return response;
+				if (!(connection instanceof RedisClient)) {
+					throw new Error('Missing native Redis worker client');
 				}
 
-				return response.then((value) => {
-					replies.push(value);
-					now = FIXTURE_VISIBILITY_MS;
+				await queue.enqueue(job, {});
+				jest.useFakeTimers();
+				let now = 0;
 
-					return value;
+				let pauseScheduled = false;
+
+				const clock = spyOn(performance, 'now').mockImplementation(() => {
+					const at = now;
+
+					if (turns > 0 && now === FIXTURE_VISIBILITY_MS - 1 && !pauseScheduled) {
+						pauseScheduled = true;
+						const pause = (remaining: number) => {
+							queueMicrotask(() => {
+								if (remaining === 1) {
+									now = FIXTURE_VISIBILITY_MS;
+								} else {
+									pause(remaining - 1);
+								}
+							});
+						};
+
+						pause(turns);
+					}
+
+					return at;
 				});
-			});
 
-			try {
+				const send = connection.send.bind(connection);
+
+				const replies: unknown[] = [];
+
+				const delay = spyOn(connection, 'send').mockImplementation((command, args) => {
+					const response = send(command, args);
+
+					if (command !== 'EVAL' || args[9] !== 'renew') {
+						return response;
+					}
+
+					return response.then((value) => {
+						replies.push(value);
+						now = FIXTURE_VISIBILITY_MS - (turns > 0 ? 1 : 0);
+
+						return value;
+					});
+				});
+
 				try {
-					expect(await stale.processNext()).toBe(true);
-				} finally {
-					delay.mockRestore();
-					clock.mockRestore();
-					jest.useRealTimers();
-				}
+					try {
+						expect(await stale.processNext()).toBe(true);
+					} finally {
+						delay.mockRestore();
+						clock.mockRestore();
+						jest.useRealTimers();
+					}
 
-				expect(replies).toEqual([1]);
-				expect(await services.listRecent()).toEqual([]);
-				expect(await entries(client, keys[1])).toHaveLength(1);
-				await agePending(client, keys[1]);
-				expect(await peer.processNext()).toBe(true);
-				expect(await services.listRecent()).toMatchObject([
-					{ exception: expect.stringContaining('terminal handler failure') },
-				]);
-				expect(await entries(client, keys[1])).toEqual([]);
-			} finally {
-				stale.close();
-				peer.close();
-				queue.close();
-			}
-		});
-	});
+					expect(replies).toEqual([1]);
+					expect(await services.listRecent()).toEqual([]);
+					expect(await entries(client, keys[1])).toHaveLength(1);
+					await agePending(client, keys[1]);
+					expect(await peer.processNext()).toBe(true);
+					expect(await services.listRecent()).toMatchObject([
+						{ exception: expect.stringContaining('terminal handler failure') },
+					]);
+					expect(await entries(client, keys[1])).toEqual([]);
+				} finally {
+					stale.close();
+					peer.close();
+					queue.close();
+				}
+			});
+		},
+	);
 
 	test('reclaim during failure persistence keeps one SQL row while replay and equal payloads fail independently', async () => {
 		await fixture(async (client, keys, services) => {

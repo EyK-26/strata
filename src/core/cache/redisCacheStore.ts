@@ -353,6 +353,7 @@ class RedisCacheStore implements CacheStore {
 					const value = await load();
 
 					await heartbeat.stop();
+					heartbeat.check();
 					controller.signal.throwIfAborted();
 					const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
 
@@ -361,6 +362,8 @@ class RedisCacheStore implements CacheStore {
 						payload: resolved !== null && resolved <= 0 ? 'null' : this.serialize(value),
 						ttlMs: resolved,
 					});
+					// Publication atomically checks ownership and generations. A completed loader
+					// still returns its uncached result if that check rejects publication.
 
 					return value;
 				} finally {

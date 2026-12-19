@@ -402,10 +402,12 @@ class RedisStreamsWorker {
 		// reply in flight. Serialize behind that reply and fence again in Redis.
 		const fenceFailure = async () => {
 			if (!ownershipLost && !this.closed && !this.runFailed) {
-				await heartbeat.confirm();
+				if (!(await heartbeat.confirm())) {
+					return false;
+				}
 			}
 
-			return !ownershipLost && !this.closed && !this.runFailed;
+			return heartbeat.check() && !ownershipLost && !this.closed && !this.runFailed;
 		};
 
 		// Reclaims keep the same physical entry. A replay gets a new entry even
@@ -443,6 +445,7 @@ class RedisStreamsWorker {
 				}),
 			recordFailure: async (input: Parameters<QueueServices['recordFailure']>[0]) => {
 				await fenceFailure();
+				heartbeat.check();
 				controller.signal.throwIfAborted();
 
 				return recordFailure(input);
@@ -519,7 +522,8 @@ class RedisStreamsWorker {
 					(cancelled || expired) &&
 					!failureRecorded &&
 					!failureStorageUnavailable &&
-					(await fenceFailure())
+					(await fenceFailure()) &&
+					heartbeat.check()
 				) {
 					appLogger.error('Queue job failed', {
 						jobName: envelope.name,
@@ -549,6 +553,7 @@ class RedisStreamsWorker {
 		} finally {
 			stopDeadlineWatch?.();
 			await heartbeat.stop();
+			heartbeat.check();
 			this.active.delete(controller);
 		}
 
