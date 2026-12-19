@@ -22,8 +22,8 @@ A successful cookie sign-in replaces the session presented by that browser,
 including when switching accounts, and rotates the CSRF cookie. Other devices
 keep their sessions. A failed sign-in retains the current session. Fetch a
 fresh CSRF token before the next JSON write. Token issuance returns a separate
-credential and leaves browser sessions alone. Each sign-in requires its own MFA
-proof when MFA is enabled.
+credential and leaves browser sessions alone. Each sign-in to an account with
+MFA enrolled requires its own current TOTP or one-use recovery code.
 
 For local verification and password reset, use `MAIL_DRIVER=smtp` with a
 development inbox such as Mailpit. The log driver redacts the links.
@@ -47,21 +47,27 @@ through `API_TOKEN_DEFAULT_EXPIRY_DAYS`. Request a shorter lifetime with
 `expires_in_days`. The response contains the actual `expires_at`.
 
 Send `POST /api/v1/auth/credentials` with `{ "password": "…" }` to list
-credentials. Cookie apps accept a fresh, session-bound confirmation in place
-of the password. API-only projects require their bearer token and password.
+credentials. In a cookie app, including one with API tokens, use the browser
+session and CSRF. A fresh confirmation for that session can replace the
+password. A bearer-only app needs its current opaque token and password.
 Include a returned handle in `revoke` to revoke a device or token. RLS token
-list entries include the issuing workspace for tokens with workspace abilities.
+list entries identify the issuing workspace for tokens with workspace
+abilities. Workspace business routes require active membership and the relevant
+permissions. Identity routes support account actions such as accepting an
+invitation before joining the workspace. [Workspace access](TENANCY.md)
 
 `POST /api/v1/auth/logout` ends the credential the guard authenticated. A
-browser logout clears the current session cookie and rotates CSRF. A bearer
-logout deletes that token from the registry, so another request with it is
+browser logout clears the current session cookie and rotates CSRF. Fetch a
+fresh CSRF token before your next anonymous JSON write. A bearer logout
+deletes that token from the registry, so another request with it is
 unauthenticated. Requests that already completed admission may finish.
 
 Use `PATCH /api/v1/auth/password` with `{ current_password, password }` or
 `PATCH /api/v1/auth/email` with `{ current_password, email }`. These changes
-advance the credential epoch and revoke all sessions and opaque tokens. An
-email change clears verification and sends a new link when verification is
-enabled. Only the name is mass assignable on the starter User model. Use
+advance the credential epoch and revoke all sessions and opaque tokens. A
+different email address clears verification and sends a new link when
+verification is enabled. Sign in again after either change. Only the name is
+mass assignable on the starter User model. Use
 `workflows.register` with a validated `profile` object to commit extra app
 attributes alongside the new account. Set `outcome: "detailed"` explicitly
 when an API contract calls for the created account ID or a duplicate result.
@@ -69,18 +75,12 @@ A detailed registration may also request an identity-only token in the same
 transaction through the `token` option.
 The generated registration response remains neutral.
 
-Every starter includes email verification and MFA enrollment. Public
-registration requires `--registration` or `FEATURE_REGISTRATION=true`. After
-provisioning an administrator, sign in and request a verification email with
-`POST /api/v1/auth/verification-notification`. Follow the signed link before
-enrolling MFA. The account receives elevated access only after both steps.
-
-For API-only MFA, use the account token to request `GET /api/v1/auth/mfa`.
-Submit `{ password, secret, code }` to `POST /api/v1/auth/mfa`. Save the
-one-time recovery codes. Enrollment revokes prior credentials, so sign in
-again with a fresh `mfa_code`. Browser sessions use password confirmation
-before setup. Keep a working mail transport and the MFA encryption keys
-available during account recovery.
+Public registration requires `--registration` or `FEATURE_REGISTRATION=true`.
+For a starter with email verification and MFA, sign in after provisioning an
+administrator and request a link with `POST /api/v1/auth/verification-notification`.
+Verify the address before enrolling MFA. Administrator privileges require
+both steps. [Email verification](#email-verification-and-password-confirm)
+[MFA enrollment](#json-cookie-account-lifecycle)
 
 ## Named guards
 
@@ -145,9 +145,9 @@ Cookie sessions need CSRF on POST, PUT, PATCH, and DELETE. HTML forms send `_tok
 
 `Authorization: Bearer` and `Authorization: Basic` skip CSRF only after that guard actually authenticates. A garbage Bearer plus a session cookie is not CSRF-exempt. `tests/unit/csrf.test.ts` `failed Bearer header does not skip CSRF when credentialSource is null` is the Bearer header skip when `credentialSource` is null. `tests/unit/authGuard.test.ts` `failed bearer does not fall back to a session or guest guard` is failed Bearer not resolving a session or guest user. The generated security E2E `cookie login requires CSRF and rejects supplied invalid Bearer without downgrade` covers POST `/login`: without a token it is refused with 403, and with a valid token plus an invalid Bearer it is rejected with 401 and creates no session. Successful skip is `successful bearer or basic skips CSRF`.
 
-The API group runs CSRF on mutating anonymous and session requests. `POST /api/v1/auth/login` needs `GET /api/v1/auth/csrf` first. That GET Set-Cookies the HttpOnly CSRF cookie and returns the same token in JSON. Send it as `x-csrf-token` (or form `_token`). Bearer and Basic skip CSRF only after that guard authenticates. After cookie login, JSON logout and other session POSTs still need the token. JavaScript cannot read the CSRF cookie.
+In a cookie app, anonymous and session writes use CSRF. Fetch `GET /api/v1/auth/csrf` before calling `POST /api/v1/auth/login` or, in a combined app, requesting an opaque token through `POST /api/v1/auth/tokens`. The GET sets the HttpOnly CSRF cookie and returns the token in JSON. Send it as `X-CSRF-Token` or as `_token` in a form. Successful session sign-in, session logout and browser MFA enrollment rotate the cookie. Fetch a fresh token before the next JSON write. JavaScript reads the JSON token because the cookie is HttpOnly.
 
-CORS allowlists `X-CSRF-Token`. When it reflects a specific origin it also sends `Access-Control-Allow-Credentials`. That does not make cross-site cookie JSON work: the CSRF cookie is `SameSite=Lax`, so a different site cannot send it on fetch. If a mutating cookie request still includes `Origin` from another site, or omits `Origin`, CSRF middleware rejects it after the token check (`Cross-site cookie requests are not allowed.`). `GET /login` and `GET /api/v1/auth/csrf` do not require Origin. The IdP-shaped ACS e2e is same-origin fetch with `idpShapedHeaders()` Origin/Referer and HMAC RelayState, not a browser IdP POST. Cross-site SPAs stay on Bearer.
+CORS allowlists `X-CSRF-Token`. When it reflects a specific origin it also sends `Access-Control-Allow-Credentials`. The CSRF cookie uses `SameSite=Lax`. After the token check, the middleware requires an `Origin` that matches the request URL's origin. In production it also accepts the configured `APP_URL` origin for TLS termination. Setting `CSRF_TARGET_ORIGIN` limits admission to that origin and requires a matching `Host`. `GET /login` and `GET /api/v1/auth/csrf` do not require `Origin`. Cross-site clients can use opaque bearer tokens for routes that admit them.
 
 For an external webhook that authenticates its own requests, declare the
 exemption on that route, for example
@@ -163,7 +163,7 @@ A missing CSRF token on an API route is JSON 403, not a 500.
 
 The starter rejects wildcard token requests. Issued abilities are bounded by current permissions.
 
-When you register JWT explicitly, keep claims narrowly scoped. JwtGuard looks up the user and rejects a token whose `authVersion` is not the account's current `auth_version`, and any token for an account whose record lacks a valid status or epoch. The account record, not the token, supplies `role` and email verification state, so a demotion applies to existing JWTs immediately. Pass `abilities` (a role-to-abilities resolver, as the kernel's auth provider does) to narrow abilities claimed by a token to those the account's current role grants; a token can restrict its role's grants but never widen them. Opaque login tokens are stored with `[]`.
+When you register JWT explicitly, keep claims narrowly scoped. `JwtGuard` looks up the user and rejects a token whose `authVersion` is not the account's current `auth_version`, and any token for an account whose record lacks a valid status or epoch. The current account record supplies `role` and email verification state, so a demotion applies to existing JWTs immediately. Pass `abilities` (a role-to-abilities resolver, as the kernel's auth provider does) to intersect the token's claims with the current role's grants. Opaque token issuance stores the explicitly requested and authorized abilities. Omitted abilities produce `[]`.
 
 Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not the same as a token ability.
 
@@ -231,7 +231,7 @@ own credential formats.
 
 For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 
-The account `role` returned by `/api/v1/auth/me` is `admin` only after the account has both verified its email and completed MFA enrollment. An initial provisioned administrator who has not completed those steps receives `role: "member"`; this is intentional and prevents pre-verification/pre-MFA admin authority from being represented as active. The global-admin guard applies the same checks.
+The account `platformRole` returned by `/api/v1/auth/me` is `admin` when the account is designated as a platform administrator, has verified its email and has enrolled MFA. An initial administrator who still needs to verify or enroll receives `platformRole: "member"`. The global-admin guard applies the same checks. RLS workspace access also requires membership and uses the selected workspace's grants.
 
 A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnonymous: true }`, JSON writes can combine `ability` and `policy`, and `/admin/products` can require `admin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
 
@@ -275,10 +275,10 @@ new request. Verification checks a keyed digest of the current email address
 in the signed URL, so a link stops working once the account's email address
 changes; the user then requests a new one.
 
-Declare these requirements through `kernel.route(handler, options)`. Cookie apps with email verification enabled ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Every generated app with email verification also gets `POST /api/v1/auth/verify-email`.
+Declare requirements through `kernel.route(handler, options)`. React starters with cookie authentication and email verification serve `/email/verify`. All generated profiles with email verification also expose `POST /api/v1/auth/verify-email`.
 
-- Email verification is on unless `FEATURE_EMAIL_VERIFICATION=false`. While it is on, `{ surface: "web", auth: "verified" }` sends HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
-- `GET /email/verify` renders the confirmation form. `POST /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens get a JSON 403 or an HTML flash and redirect. The signed-route and CSRF checks still apply. External mail delivery and link-scanner behavior depend on deployment.
+- When email verification is enabled, `{ surface: "web", auth: "verified" }` sends signed-in HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
+- An unsigned `GET /email/verify` renders the verification page. Opening the signed browser link with GET consumes the one-time token. A browser already signed in to the verified account continues to `/` with a confirmation message. An anonymous browser or a browser signed in to another account goes to `/login`. Verification leaves the browser's session and identity as they were. JSON clients submit the signed query to `POST /api/v1/auth/verify-email`, with CSRF in a cookie-enabled app. Token consumption and the account update are atomic. A database or observer failure leaves the original link retryable. An invalid, expired or reused token cannot verify the account again.
 - Password reset updates the hash, advances `users.auth_version` (and sets `users.session_valid_after`), deletes `sessions` rows, and deletes `api_tokens` for that user. JWTs and signed or database cookie sessions issued under the previous epoch are refused. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply.
 - Sensitive HTML actions can require a fresh password-confirm cookie with `{ surface: "web", auth: "verified", passwordConfirm: true }`. MFA enroll requires that cookie.
 
@@ -304,22 +304,21 @@ Results use weak Request keys rather than a credential/global-user cache. Changi
 
 ## MFA setup concurrency and unreceived responses
 
-Generated `/account/mfa` uses a typed repository conditional write against the loaded MFA enabled/secret/recovery fields and `session_valid_after`. A competing change after that snapshot produces the standard 409 conflict before any recovery-code page is returned. The trusted security payload is encrypted/hashed explicitly before this repository write; set-based writes intentionally bypass per-model observers/casts. Extensions requiring audit effects should add them to this explicit transaction rather than assuming a model hook runs. Tenant identifier scoping, CSRF protection and password confirmation still apply.
+The setup proposal expires after ten minutes and binds the proposed secret to the account and its current credential epoch. Enrollment checks the proof and current TOTP under the account lock. An already-enrolled account receives a status summary. Submitting a new enrollment for that account returns a conflict. An account change that invalidates the epoch also causes a conflict before recovery codes are shown.
 
-The write and cookie/API-token/JWT revocation run in an explicit transaction, including non-RLS apps. A revocation failure rolls the setup back. A fresh deliberate replacement remains supported; this is optimistic state protection for stale writes, not an enrollment-version token tied to the earlier GET form or a distributed lock.
-
-Only the winning committed response shows plaintext recovery codes. If that response is lost, do not replay or store those codes in plaintext: the old session is revoked, the configured authenticator can perform a fresh login, and fresh password confirmation allows deliberate replacement. A later GET does not recover previous codes. If the authenticator is also unavailable, a separate account-recovery policy is needed; this flow does not invent one.
+Enrollment records the accepted TOTP step, stores protected MFA data and revokes older credentials in one transaction. If that transaction fails, the previous account state and credentials remain usable. Only the successful response shows plaintext recovery codes. If the response is lost, sign in with a fresh code from the configured authenticator, confirm the account, then use the MFA management endpoint to regenerate recovery codes. A later setup GET only reports the remaining count. If the authenticator and recovery codes are both unavailable, use the application's account recovery procedure. [MFA management](#json-cookie-account-lifecycle)
 
 ## JWT issuance and revocation precision
 
 Framework-signed JWTs retain millisecond issuance precision in the NumericDate `iat` claim. RFC 7519 permits fractional NumericDates. Revocation does not depend on it: the guard compares the token's `authVersion` with the account's epoch, so a revocation in the same millisecond as issuance still refuses the earlier token. Expiration uses integer seconds and the configured TTL. An integer `iat` is an equally valid NumericDate and is accepted.
 
-This is wall-clock ordering, not a distributed logical revocation epoch: clock skew and two effects at the same millisecond remain operational boundaries. Consumers must accept valid fractional NumericDates. No authentication delay or custom claim is needed.
+Consumers must accept valid fractional NumericDates. For account-wide revocation and concurrent issuance, use the existing credential epoch and account lock. [Account state and revocation](#admission-issuance-and-revocation)
 
 ## Sessions table
 
-Generated apps store sessions in PostgreSQL. Login rotates the same account's
-session cookie. Logout deletes its row and clears the cookie. The defaults are
+Generated apps store sessions in PostgreSQL. Login replaces the session presented
+by that browser, including when switching accounts. Logout deletes the current
+session row and clears the cookie. The defaults are
 14 days absolute lifetime and two hours idle. Cookies use HttpOnly and SameSite=Lax
 with Secure in production. `SESSION_COOKIE_NAME` overrides the default
 `<APP_KEY_PREFIX>_session` name.
@@ -351,7 +350,7 @@ Use the components selected by your starter. Check these differences before adap
 
 | Variable                        | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SESSION_SECRET`                | Required for React flash messages or cookie authentication. Use at least 32 characters. API-only token apps use `CSRF_SECRET`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `SESSION_SECRET`                | Required for React flash messages or cookie authentication. Use at least 32 characters.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `JWT_SECRET`                    | HS256 key, 32+ characters. Never falls back to `SESSION_SECRET`; outside production an unset key is random per process                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `JWT_TTL_SECONDS`               | Default 3600                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `AUTH_DEV_HEADERS`              | `GuestGuard`: production (`isProductionEnv`, including staging) is always null. Local `AUTH_DEV_HEADERS=true` still reads request headers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -359,7 +358,7 @@ Use the components selected by your starter. Check these differences before adap
 | `TOKEN_HASH_PEPPER`             | Required in production for every app, 32+ characters: it keys API tokens, reset and verification tokens and MFA recovery codes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Required in production when token auth is on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `FEATURE_MFA`                   | Cookie apps get `/login/mfa` and `/account/mfa`. Password login (HTML MFA, token, JWT, and Basic mint) goes through `completePasswordLogin` when the user is enrolled. Enrollment is optional. JwtGuard does not run TOTP on each request. MFA is on unless `FEATURE_MFA=false`, and while it is on the boot requires `KMS_ENCRYPTION_KEYRING`, even locally. `KMS_ENCRYPTION_KEYRING` version 2 writes authenticated `enc:v2:` envelopes with separate encryption and lookup keys, retaining identified decrypt keys across rotation. Plaintext MFA and v1 fallbacks are rejected in every environment. The CLI generates private per-app local keys; production keys are externally managed. See [rotation configuration](ENCRYPTION-ROTATION.md). Generated SAML ACS redirects enrolled users to `/login/mfa`. Generated `--oidc` uses the same MFA gate via `workflows.completeSsoLogin`. |
-| `FEATURE_EMAIL_VERIFICATION`    | On unless `false`. Kernel redirects plus generated verify pages / one-time JSON verify                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `FEATURE_EMAIL_VERIFICATION`    | Controls the verified-account check. Verification routes are emitted when the feature is selected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `FEATURE_REGISTRATION`          | `false` 404s HTML and JSON register routes and blocks SAML JIT                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `FEATURE_OAUTH`                 | Enables the generated GitHub and OIDC authorization-code flows. See [integration settings](INTEGRATIONS.md#github-oauth--oidc--saml).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `FEATURE_SAML`                  | Enables the SAML service provider, metadata and correlated ACS. See [SAML setup](INTEGRATIONS.md#saml).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -412,34 +411,37 @@ Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "
 
 React apps expose JSON registration and password recovery alongside HTML forms. Registration (`POST /api/v1/auth/register`) returns neutral `{ ok: true }`, status 201, and does not sign in. Login sets the official session cookie. Fetch `GET /api/v1/auth/csrf`, retain its cookie and send `X-CSRF-Token` on every cookie-authenticated write. Use browser credentials for cookie requests. Authentication JSON responses are no-store.
 
-After admission, password recovery gives the same response for an unknown account and a failed reset mail delivery. The API returns HTTP 200 with `{ ok: true }` and the browser redirects to `/forgot-password` with the usual flash message. Neither confirms delivery. The generated app sends mail after commit and logs `Password reset mail delivery failed` with allowlisted diagnostic codes. It does not retry automatically. Request a fresh link once mail service recovers. Throttling and transaction failures still propagate. Delivery runs within the request, so response times can still differ by account.
+After admission, the API returns HTTP 200 with `{ ok: true }` and the browser redirects to `/forgot-password` with a neutral message. The accepted work runs in a separate application execution and sends mail after the token transaction commits. The response acknowledges the request only. The app logs mail delivery failure without exposing account details. Request a fresh link once mail service recovers. [Password reset limits and delivery](#email-verification-and-password-confirm)
 
 `POST /api/v1/auth/forgot-password` requests a signed reset URL. A JSON client
 posts `{ password }` to `/api/v1/auth/reset-password` with the complete original
 signed query on the link's origin. Verification uses
 `POST /api/v1/auth/verify-email` in the same way. JSON endpoints in a combined
-app also accept the signatures issued for their matching browser paths.
-Opening a delivery link with GET leaves its token available for completion.
-A verified workspace host is retained in the mail URL and the signature
+app also accept the signatures issued for their matching browser paths. The
+browser reset GET displays a form and leaves the token available for POST.
+The signed browser verification GET completes verification. An approved
+workspace host is retained in the mail URL and the signature
 binds the selected workspace. An unverified account can resend verification
 through `POST /api/v1/auth/verification-notification`.
 
-With MFA selected, a verified account can request a proposed
-`{ secret, otpauth, proof }` from `GET /api/v1/auth/mfa`. A browser confirms the
-current password with `POST /api/v1/auth/confirm-password`, retaining the
-session-bound confirmation cookie. Recent enterprise sign-in supplies this
-confirmation for accounts provisioned without a local password. Submit
-`{ secret, proof, code }` to `POST /api/v1/auth/mfa`. A bearer-only app needs
-`password` in the body. The proposal expires after ten minutes and is bound to
-the account and its credential epoch. Enrollment uses the code once, revokes
-older credentials and returns a replacement session or identity token and
-one-time recovery codes.
+With MFA selected, a verified account can request a proposed `{ secret, otpauth, proof }`
+from `GET /api/v1/auth/mfa`. In a cookie app, use the browser session. Confirm
+the current password with `POST /api/v1/auth/confirm-password` and retain the
+session-bound confirmation cookie. A completed passwordless enterprise sign-in
+can already supply that confirmation. Submit `{ secret, proof, code }` to
+`POST /api/v1/auth/mfa` with the same session and confirmation cookies and
+the current CSRF token. A bearer-only app uses the current token and includes
+`password` in the body. Enrollment revokes older credentials and returns
+one-time recovery codes and a replacement session or identity-only token.
+Fetch a fresh CSRF token after browser enrollment. For a scoped opaque token,
+sign in again with a fresh MFA proof and request the needed abilities.
 
 An enrolled account's setup response shows its MFA status and number of
 remaining recovery codes. Use `POST /api/v1/auth/mfa/management` with
 `{ action: "regenerate" | "disable", code }` and a fresh account confirmation.
 Bearer-only requests supply the password again. Both changes revoke current
-credentials. Regeneration returns new recovery codes once. Platform
+credentials without returning a replacement. Sign in again after either
+change. Regeneration returns new recovery codes once. Platform
 administrators must retain an enrolled factor. If the account holder loses the
 authenticator and all recovery codes, an operator confirms their identity
 through the application's account recovery procedure and runs

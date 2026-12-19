@@ -556,7 +556,10 @@ describe('generated API docs', () => {
 				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
 			);
 			expect(source).toContain('await authServices.workflows.enrollMfa(_ports, request, user, {');
-			expect(readme).toContain('opening the URL with GET does not consume a token');
+			expect(readme).toContain(
+				'For JSON verification use signed `POST /api/v1/auth/verify-email`.',
+			);
+			expect(readme.includes('open the signed `/email/verify` link')).toBe(frontend === 'react');
 		});
 	}
 
