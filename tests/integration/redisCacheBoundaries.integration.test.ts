@@ -87,7 +87,9 @@ function gate() {
 function interceptOperation(
 	op: string,
 	handle: (forward: () => Promise<unknown>) => Promise<unknown>,
-): void {
+): readonly string[] {
+	const releases: string[] = [];
+
 	const original = RedisClient.prototype.send;
 
 	const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
@@ -99,10 +101,13 @@ function interceptOperation(
 
 		const request = command === 'EVAL' || command === 'EVAL_RO' ? args.at(-1) : undefined;
 
-		if (
-			(command === 'SCAN' && op === 'SCAN') ||
-			(request && (JSON.parse(request) as { op?: string }).op === op)
-		) {
+		const operation = request ? (JSON.parse(request) as { op?: string; key?: string }) : undefined;
+
+		if (operation?.op === 'release' && operation.key) {
+			releases.push(operation.key);
+		}
+
+		if ((command === 'SCAN' && op === 'SCAN') || operation?.op === op) {
 			return handle(forward) as ReturnType<RedisClient['send']>;
 		}
 
@@ -110,6 +115,8 @@ function interceptOperation(
 	});
 
 	restores.push(() => spy.mockRestore());
+
+	return releases;
 }
 
 describe('Redis cache configuration validation', () => {
@@ -256,26 +263,70 @@ describe('Redis cache fill waiting', () => {
 
 		const started = gate();
 
+		const granted = gate();
+
+		const reclaimed = gate();
+
 		const release = gate();
 
-		const first = store?.getOrSet('first', async () => {
-			started.open();
+		const attempts: AbortSignal[] = [];
+
+		// Hold the second key's real claim reply until the replacement loader owns
+		// the local slot. A Redis round trip after that point can outlive a lease.
+		let hold = true;
+
+		const released = interceptOperation('claim', async (forward) => {
+			const result = await forward();
+
+			if (hold) {
+				hold = false;
+				granted.open();
+				await reclaimed.opened;
+			}
+
+			return result;
+		});
+
+		let ran = false;
+
+		const second = defined(store).getOrSet('second', async () => {
+			ran = true;
+
+			return 2;
+		});
+
+		await Promise.race([granted.opened, second]);
+		const first = defined(store).getOrSet('first', async (signal) => {
+			attempts.push(defined(signal));
+
+			if (attempts.length === 1) {
+				started.open();
+			} else {
+				reclaimed.open();
+			}
+
 			await release.opened;
 
 			return 1;
 		});
 
-		await started.opened;
-		// Invalidation fences the first fill, but its running loader retains its local slot.
-		await observer?.invalidate('first');
-		await Bun.sleep(60);
-		await expect(store?.getOrSet('second', async () => 2)).rejects.toThrow(
-			'Redis cache local fill capacity exceeded.',
-		);
-		// The released claim lets another store fill immediately.
-		expect(await observer?.getOrSet('second', async () => 'other')).toBe('other');
-		release.open();
-		expect(await first).toBe(1);
+		try {
+			await Promise.race([started.opened, first]);
+			await defined(observer).invalidate('first');
+			// A lost lease aborts the first attempt. Only the replacement loader owns
+			// the local slot, and timers cannot tell us when that loader has started.
+			await Promise.race([reclaimed.opened, first]);
+			expect(attempts[0]?.aborted).toBe(true);
+			expect(attempts[1]?.aborted).toBe(false);
+			await expect(second).rejects.toThrow('Redis cache local fill capacity exceeded.');
+			expect(ran).toBe(false);
+			expect(released).toContain('second');
+			expect(await defined(observer).getOrSet('second', async () => 'other')).toBe('other');
+		} finally {
+			reclaimed.open();
+			release.open();
+			expect(await first).toBe(1);
+		}
 	});
 });
 
