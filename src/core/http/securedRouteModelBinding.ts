@@ -132,10 +132,10 @@ function requireResolvedModel<TModel>(model: TModel): NonNullable<TModel> {
 	return model;
 }
 
-async function authorizeBoundModel(
+async function authorizeBoundModel<Model>(
 	request: Request,
 	model: unknown,
-	authorization: RouteModelAuthorization,
+	authorization: RouteModelAuthorization<Model>,
 	ports: RouteModelBindingPorts,
 ) {
 	const user = await ports.auth.resolve(request);
