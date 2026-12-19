@@ -14,7 +14,10 @@ import { STARTER_VERSION } from './version.ts';
 /** The oldest Redis a Strata app boots against (`MINIMUM_REDIS_VERSION` in the bootstrap). */
 const GENERATED_REDIS_MINIMUM = '8.12';
 
-const accountSetup = `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. The \`Origin\` header must match the request URL’s origin (scheme, host and port) as seen by the server. In production it may also match the origin of \`APP_URL\`, so forms keep working when TLS terminates at a proxy. An explicit \`CSRF_TARGET_ORIGIN\` replaces both with that single origin and also requires a matching \`Host\`. Browsers supply the calling page’s origin. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.
+const cookieCsrf = `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. The \`Origin\` header must match the request URL’s origin (scheme, host and port) as seen by the server. In production it may also match the origin of \`APP_URL\`, so forms keep working when TLS terminates at a proxy. An explicit \`CSRF_TARGET_ORIGIN\` replaces both with that single origin and also requires a matching \`Host\`. Browsers supply the calling page’s origin. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.`;
+
+function accountSetup(cookie: boolean): string {
+	return `${cookie ? cookieCsrf : 'Bearer-only requests send Authorization credentials without CSRF cookies or an Origin header.'}
 
 \`MAIL_DRIVER=log\` redacts signed links. To test verification and password reset locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
 
@@ -28,6 +31,7 @@ MAIL_ALLOW_INSECURE_LOCAL=true
 \`\`\`
 
 Use these plaintext settings only for local loopback delivery.`;
+}
 
 /**
  * Written per layer so it can only list routes this app actually serves.
@@ -47,7 +51,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (plan.decisions.token) {
 		rows.push(
-			`| \`POST\` | \`${tokenPath}\` | \`{ email, password, token_name?, abilities?, mfa_code? }\` returns \`{ token, expires_at }\`. Requires \`GET /api/v1/auth/csrf\` then \`X-CSRF-Token\`. |`,
+			`| \`POST\` | \`${tokenPath}\` | \`{ email, password, token_name?, abilities?, expires_in_days?, mfa_code? }\` returns \`{ token, expires_at }\`.${plan.decisions.cookie ? ' Requires cookie CSRF protection.' : ''} |`,
 			plan.decisions.cookie
 				? '| `GET` | `/api/v1/auth/me` | Current user from the session or bearer token. |'
 				: '| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
@@ -61,7 +65,18 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		...(plan.decisions.bearerApi
 			? ['| `GET` | `/api/user` | Current user for the active guard. |']
 			: []),
-		'| `GET` | `/api/v1/auth/csrf` | Issues the CSRF cookie and JSON token for unauthenticated writes. |',
+		...(plan.decisions.cookie
+			? ['| `GET` | `/api/v1/auth/csrf` | Issues the current browser CSRF token. |']
+			: []),
+		'| `POST` | `/api/v1/auth/logout` | Revokes the submitted credential. |',
+		'| `PATCH` | `/api/v1/auth/email` | Submit `{ current_password, email }` to change your email and revoke credentials. |',
+		'| `PATCH` | `/api/v1/auth/password` | Submit `{ current_password, password }` to update your password and revoke credentials. |',
+		...(plan.decisions.rls
+			? [
+					'| `POST` | `/api/v1/workspace/memberships` | Apply an invitation, role change, suspension, resumption, or removal with `workspace:manage`. |',
+					'| `POST` | `/api/v1/auth/workspace-invitation` | Accept your invitation to the selected workspace after verifying your email. |',
+				]
+			: []),
 	);
 
 	if (plan.decisions.cookie) {
@@ -75,9 +90,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	if (plan.decisions.emailVerification) {
-		rows.push(
-			'| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token; requires CSRF. |',
-		);
+		rows.push('| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token. |');
 	}
 
 	rows.push(
@@ -89,22 +102,22 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		(plan.decisions.token && plan.decisions.emailVerification)
 	) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/verification-notification` | Authenticated owner resend; verification is not required. Requires CSRF. |',
+			'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. |',
 		);
 	}
 
 	if (plan.decisions.pendingMfa) {
 		rows.push(
 			'| `POST` | `/api/v1/auth/confirm-password` | Confirm the password for the verified session or API credential and keep the returned confirmation cookie. Cookie authentication requires CSRF. |',
-			'| `GET` | `/api/v1/auth/mfa` | For a verified account, returns a fresh proposed `{ secret, otpauth }`. |',
-			'| `POST` | `/api/v1/auth/mfa` | `{ secret, code }` enables MFA and returns `{ recoveryCodes }` once. Send the confirmation cookie with the same credential. Cookie authentication also requires CSRF. Enrollment revokes prior credentials. Login again with `mfa_code`. |',
+			'| `GET` | `/api/v1/auth/mfa` | For a verified account, returns a fresh proposed `{ secret, otpauth, proof }`. |',
+			'| `POST` | `/api/v1/auth/mfa` | `{ secret, proof, code }` enables MFA and returns `{ recoveryCodes }` once. Send the confirmation cookie with the same credential. Cookie authentication also requires CSRF. Enrollment replaces the current session and revokes older credentials. |',
 		);
 	}
 
 	if (plan.decisions.token && !plan.decisions.cookie && plan.decisions.mfa) {
 		rows.push(
 			'| `GET` | `/api/v1/auth/mfa` | Request a proposed secret and enrollment URI with a verified bearer account. |',
-			'| `POST` | `/api/v1/auth/mfa` | Submit `{ password, secret, code }`. Save the returned recovery codes and sign in again with `mfa_code`. |',
+			'| `POST` | `/api/v1/auth/mfa` | Submit `{ password, secret, proof, code }`. Save the returned recovery codes and sign in again with `mfa_code`. |',
 		);
 	}
 
@@ -142,7 +155,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	const authNote = plan.decisions.token
-		? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST ${tokenPath}\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
+		? `Sign in with \`POST ${tokenPath}\`${plan.decisions.cookie ? ' after fetching the CSRF token' : ''}. Send \`Authorization: Bearer <token>\` on token requests. Tokens are stored hashed in \`api_tokens\`. The response includes \`expires_at\` and \`expires_in_days\` can request a shorter lifetime than \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`).`
 		: `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\`; preserve the session and CSRF cookies. The response sets a cookie and returns \`{ ok: true }\`. API mode does not serve HTML login or registration forms.`;
 
 	return `# ${projectName} API
@@ -163,7 +176,7 @@ Add application resources with the CLI commands below. The starter contains only
 
 ${authNote}
 
-${accountSetup}
+${accountSetup(plan.decisions.cookie)}
 
 
 ## Adding a route
@@ -416,13 +429,13 @@ Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_
 
 - Give production its own secrets, for example from \`openssl rand -base64 48\` (generate two independent 32-byte keys for \`KMS_ENCRYPTION_KEYRING\`; see the framework encryption rotation guide). The guard rejects the \`change-me\` placeholders in \`.env.example\`, published encryption/lookup keys, and signing secrets shorter than 32 characters.
 - Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` redacts signed links and does not deliver messages. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
-- Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected. Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. Set \`CSRF_TARGET_ORIGIN\` to the same origin only to also refuse requests whose \`Host\` is not this public host; leave it unset when the app serves several hostnames.
+- Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it. ${plan.decisions.sessionSecret ? 'Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. Set `CSRF_TARGET_ORIGIN` to this origin to require a matching `Host`. Leave it unset when serving several hostnames.' : ''}
 - Keep \`AUTH_DEV_HEADERS=false\` (the default in \`src/config/app.ts\`); production refuses any other value.
 - Routes declared with \`kernel.route(handler, { auth: "public-read" })\` follow \`FEATURE_PUBLIC_READS\`. The generated \`false\` default requires login; \`true\` permits anonymous reads. Keep \`TENANT_DEV_HEADERS=false\` in production. See the framework TENANCY guide for proxy trust and rollout.
 - Add explicitly approved application headers with \`CORS_ADDITIONAL_ALLOWED_HEADERS=Idempotency-Key,X-Correlation-Id\`; this extends the defaults, validates header names and never reflects requested headers. OpenAPI metadata does not grant CORS access.
 - Cross-origin browser calls are off in production until you set \`CORS_ALLOWED_ORIGINS\` to explicit origins. A \`*\` entry is rejected. Non-browser clients are unaffected.
 - Behind a reverse proxy or load balancer, set \`TRUSTED_PROXIES\` to its addresses or CIDR ranges (or \`TRUSTED_PROXY_HOPS\` to the number of proxies) so throttles, logs and session records see the client address instead of the proxy. \`X-Forwarded-For\` is read from the right and stops at the first address that is not a trusted proxy. Use hop mode only when the app is reachable through those proxies alone. \`X-Forwarded-Host\` is believed only with \`TRUST_FORWARDED_HOST=true\`, from a listed proxy that overwrites the header.
-${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : '- Set `CSRF_SECRET` to 32+ characters. API-only apps do not require `SESSION_SECRET` or browser flash secrets.\n'}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
+${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : ''}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
 ${plan.decisions.rls ? '- Guest pages (`/`, `/login`, `/register`) run in the workspace their hostname maps to in `createPublicTenancy` in `src/bootstrap/createApp.ts`. As generated, only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403. Add each public hostname there, and create the workspace before the first request.\n' : ''}${plan.decisions.token ? '- API tokens expire after `API_TOKEN_DEFAULT_EXPIRY_DAYS` days, 30 by default in `src/config/app.ts`.\n' : ''}${layers.extras.scim ? '- Set `SCIM_BEARER_TOKEN`.\n' : ''}${layers.extras.metrics ? '- Set `METRICS_TOKEN`.\n' : ''}${layers.extras.oauthGithub ? '- Set `OAUTH_STATE_SECRET` and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.\n' : ''}${layers.extras.oidc ? '- Set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.\n' : ''}${layers.extras.billing ? '- Set `STRIPE_WEBHOOK_SECRET` when `FEATURE_BILLING=true`.\n' : ''}${
 		plan.decisions.rls
 			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` and an explicit non-development \`STRATA_APP_PASSWORD\` belong only to the migrate/provisioning process. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
@@ -460,9 +473,11 @@ The app uses the database named in \`DATABASE_URL\` and creates it on first migr
 
 ${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL` (localhost HTTP is supported for development). Password recovery clears saved passkeys. Enrolled MFA still applies. Read the [passkey API and recovery guide](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).\n\n' : ''}See \`src/config/auth.ts\` for installed guards. Public registration is ${layers.registration ? 'on' : 'off'} by default (\`FEATURE_REGISTRATION\` in \`src/config/app.ts\`); the environment can override it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
 
-${accountSetup}
+${accountSetup(plan.decisions.cookie)}
 
-Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
+${plan.decisions.rls ? 'Public registration creates an account. A workspace administrator can invite that account, and the verified account accepts on the selected workspace host. A public community can explicitly pass `workspace: "invite"` to the registration workflow. Account responses show platform role, selected workspace role and effective abilities. An operations user can suspend a workspace by setting `tenant.status` to `suspended`; set it to `active` to reopen it.\n' : ''}
+
+Use \`POST /api/v1/auth/credentials\` with \`{ password }\` or recent confirmation to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
 
 ${renderInstallers(plan, starterVersion)}
 
@@ -473,7 +488,7 @@ ${
 		? `
 ${plan.decisions.rls ? "After migrating, provision an approved workspace before creating the first administrator. For example, run `INSERT INTO tenant (slug) VALUES ('approved-slug') RETURNING id;` with your chosen slug through your administrative connection. Replace `--tenant 1` below with the returned ID or an existing approved workspace ID. Configure the production host resolver for that workspace.\n\n" : ''}For the first production admin, apply migrations and run \`bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${plan.decisions.tenantTable ? ' --tenant 1' : ''} < /run/secrets/initial_admin_password\` before admitting traffic. Supply your own private secret-manager-mounted file, not a demo password. Passwords require at least 16 characters and at most 256 UTF-8 bytes. It refuses existing admins/accounts, records a transactional one-time claim, and does not mark email verified or enroll MFA. Additional admins and recovery remain explicit application administration. The command does not migrate or seed automatically.
 
-Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. First fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes. ${plan.decisions.cookie ? 'Keep the session cookie. Send a verification message with `POST /api/v1/auth/verification-notification`, open the signed email link and confirm verification. Confirm the password at `POST /api/v1/auth/confirm-password`.' : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address.'} Request a secret with \`GET /api/v1/auth/mfa\`, scan its URI in an authenticator and submit ${plan.decisions.cookie ? '`{ secret, code }`' : '`{ password, secret, code }`'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes securely. Enrollment revokes prior credentials. Sign in again with a fresh \`mfa_code\`.
+Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. ${plan.decisions.cookie ? 'First fetch `GET /api/v1/auth/csrf`, retain the cookie and send `X-CSRF-Token` on writes. Keep the session cookie. Send a verification message with `POST /api/v1/auth/verification-notification`, open the signed email link and confirm verification. Confirm the password at `POST /api/v1/auth/confirm-password`.' : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address.'} Request a secret with \`GET /api/v1/auth/mfa\`, scan its URI in an authenticator and submit ${plan.decisions.cookie ? '`{ secret, proof, code }`' : '`{ password, secret, proof, code }`'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes and retain the replacement credential returned by enrollment.
 `
 		: ''
 }${plan.decisions.initialAdmin && plan.decisions.tenantUsers ? 'The first administrator owns the selected workspace. Define named workspace abilities in `workspaceGrants` in `src/config/auth.ts`. A verified owner or administrator with MFA receives `workspace:manage` there. Platform privileges never replace active membership.\n' : ''}
@@ -504,22 +519,16 @@ ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifi
 		plan.decisions.jsonCookieAccounts
 			? `
 JSON cookie account flows: fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes (browser clients use credentials). When enabled, register through \`POST /api/v1/auth/register\` (neutral 201), login through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Reset through \`POST /api/v1/auth/forgot-password\` then signed \`POST /api/v1/auth/reset-password\` with \`{ password }\`. Signed account links require POST because opening the URL with GET does not consume a token.
-${layers.extras.emailVerification ? 'Verify through signed `POST /api/v1/auth/verify-email`; authenticated unverified owners resend through `POST /api/v1/auth/verification-notification`.\n' : ''}${layers.extras.mfa ? 'MFA setup: `GET /api/v1/auth/mfa`, confirm the current password through `POST /api/v1/auth/confirm-password`, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Store the returned recovery codes safely; enrollment revokes credentials. Login again with `{ email, password, mfa_code }` using a TOTP or one-use recovery code. Missing code returns JSON 401 `mfa_required`.\n' : ''}
-The JSON endpoints return private, non-cacheable responses. Submit signed JSON reset links to the original path and query with CSRF.
+${layers.extras.emailVerification ? 'Verify through signed `POST /api/v1/auth/verify-email`; authenticated unverified owners resend through `POST /api/v1/auth/verification-notification`.\n' : ''}${layers.extras.mfa ? 'MFA setup: `GET /api/v1/auth/mfa`, confirm the current password through `POST /api/v1/auth/confirm-password`, then submit `{ secret, proof, code }` to `POST /api/v1/auth/mfa`. Store the returned recovery codes safely and retain the replacement credential. Future sign-ins use a TOTP or a one-use recovery code. Missing code returns JSON 401 `mfa_required`.\n' : ''}
+The JSON endpoints return private, non-cacheable responses. To complete a browser reset link in JSON, POST to the JSON reset path on the same origin with the complete original query and the required CSRF token.
 `
 			: ''
 	}${
 		plan.decisions.token
 			? `
-Opaque token login: \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\` and \`mfa_code\`. Omitted abilities grant identity only. Register when enabled with \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer <token>\` after login. The login is a cookie-protected write like every other JSON write, so a CLI or server client first fetches a CSRF token and sends it with the cookie and an \`Origin\` header:
+Opaque token login uses \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\`, \`expires_in_days\` and \`mfa_code\`. Omitted abilities grant identity only on routes that declare \`token: "identity"\`. Application actions declare an explicit \`ability\` and apply their application policy. Send \`Authorization: Bearer <token>\` after login.${plan.decisions.cookie ? ' Fetch and send a CSRF token before anonymous login on this combined cookie and token app.' : ' Submit the JSON login directly over HTTPS. This bearer-only API does not require an Origin header or cookies.'}
 
-\`\`\`sh
-curl -sc jar http://localhost:3000/api/v1/auth/csrf   # prints {"token":"..."}
-curl -sb jar -H "X-CSRF-Token: <token>" -H "Origin: http://localhost:3000" \\
-  -H "Content-Type: application/json" -d '{"email":"...","password":"..."}' \\
-  http://localhost:3000${plan.decisions.tokenLoginPath}
-\`\`\`
-${plan.decisions.mfa && !plan.decisions.cookie ? ' Request setup with `GET /api/v1/auth/mfa`, then send `{ password, secret, code }` to `POST /api/v1/auth/mfa`. Save the recovery codes and sign in again.' : ''}
+${plan.decisions.mfa && !plan.decisions.cookie ? ' Request setup with `GET /api/v1/auth/mfa`, then send `{ password, secret, proof, code }` to `POST /api/v1/auth/mfa`. Save the recovery codes and use the replacement token from the response.' : ''}
 `
 			: ''
 	}${

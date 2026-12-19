@@ -1,5 +1,9 @@
 import type { ApplicationRuntime } from './applicationCommands.ts';
-import { encryptionRotateCommand, provisionAdminCommand } from './commands/accounts.ts';
+import {
+	encryptionRotateCommand,
+	provisionAdminCommand,
+	resetMfaCommand,
+} from './commands/accounts.ts';
 import { devCommand } from './commands/dev.ts';
 import {
 	migrateCommand,
@@ -308,6 +312,19 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			async () =>
 			async (...args) => {
 				await provisionAdminCommand(app, args);
+			},
+	},
+	{
+		name: 'auth:reset-mfa',
+		description: 'Reset a recovered account’s MFA and revoke its credentials',
+		usage: '<account-email>',
+		mode: 'cli',
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await resetMfaCommand(app, args);
 			},
 	},
 	{

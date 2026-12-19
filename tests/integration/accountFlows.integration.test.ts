@@ -974,20 +974,52 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 	expect(proposal.otpauth).toContain(encodeURIComponent(unverified.email));
 	expect((await run((ports) => flows.beginMfaEnrollment(ports, null))).otpauth).toContain('user');
 
+	const signed = await run((ports) =>
+		flows.signIn(ports, request(), { email: unverified.email, password }),
+	);
+
+	if (signed.status !== 'signed-in') {
+		throw new Error('Expected browser session');
+	}
+
+	const sessionCookie = cookieOf(signed.setCookie);
+
+	const confirmed = await run((ports) =>
+		flows.confirmPassword(
+			ports,
+			request('/', { headers: { cookie: sessionCookie } }),
+			principal,
+			password,
+		),
+	);
+
+	if (confirmed.status !== 'confirmed') {
+		throw new Error('Expected password confirmation');
+	}
+
+	const enrollmentRequest = () =>
+		request('/', {
+			headers: { cookie: `${sessionCookie}; ${cookieOf(confirmed.setCookie)}` },
+		});
+
 	admission.refuse = true;
 	expect(
 		(
 			await run((ports) =>
-				flows.enrollMfa(ports, request(), principal, { secret: proposal.secret, code: '1' }),
+				flows.enrollMfa(ports, enrollmentRequest(), principal, { ...proposal, code: '1' }),
 			)
 		).status,
 	).toBe('refused');
 	admission.refuse = false;
 	expect(
 		await run((ports) =>
-			flows.enrollMfa(ports, request(), principal, { secret: ' ', code: '123456' }),
+			flows.enrollMfa(ports, enrollmentRequest(), principal, {
+				...proposal,
+				secret: ' ',
+				code: '123456',
+			}),
 		),
-	).toEqual({ status: 'invalid-code', otpauth: expect.any(String) });
+	).toEqual({ status: 'invalid-code', otpauth: '' });
 
 	// Without the session guard, the password and a bearer token prove the request.
 	for (const proof of [
@@ -997,7 +1029,7 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 		expect(
 			await run((ports) =>
 				tokenServices.workflows.enrollMfa(ports, request(), proof.principal, {
-					secret: proposal.secret,
+					...proposal,
 					code: generateTotp(proposal.secret),
 					password: proof.password,
 				}),
@@ -1026,8 +1058,8 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 	try {
 		await expect(
 			run((ports) =>
-				flows.enrollMfa(ports, request(), principal, {
-					secret: proposal.secret,
+				flows.enrollMfa(ports, enrollmentRequest(), principal, {
+					...proposal,
 					code: generateTotp(proposal.secret),
 				}),
 			),
@@ -1043,7 +1075,7 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 			request(),
 			{ ...principal, tokenId: 1 },
 			{
-				secret: proposal.secret,
+				...proposal,
 				code: generateTotp(proposal.secret),
 				password,
 			},
@@ -1054,6 +1086,7 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 		throw new Error('Expected enrollment');
 	}
 
+	expect(bearer.token).toStartWith('strp_');
 	expect(bearer.recoveryCodes).toHaveLength(generateRecoveryCodes().length);
 	const row = await userRow(unverified.id);
 

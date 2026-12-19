@@ -86,7 +86,18 @@ export function renderApiAuthRoutes(
               id: record.id,
               name: record.name ?? record.email,
               email: record.email,
-              role: user.role,
+              platformRole: record.role,
+              abilities: user.abilities ?? [],${
+								plan.decisions.rls
+									? `
+              workspace: {
+                id: _ports.established.tenant.id,
+                slug: _ports.established.tenant.slug,
+                role: _ports.established.workspaceMembershipRole ?? null,
+                effectiveRole: _ports.established.memberships[0]?.role ?? null,
+              },`
+									: ''
+							}
             });
           }`,
 		);
@@ -116,10 +127,10 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ token: outcome.token, expires_at: outcome.expiresAt.toISOString() });
           }`,
-					)}, { identity: true }),
+					)}, { identity: true, workspace: "account" }),
         },
         "/api/v1/auth/me": {
-          GET: kernel.route(${showUser('showTokenUser')}, { auth: "required", identity: true }),
+          GET: kernel.route(${showUser('showTokenUser')}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
         },`
 		: '';
 
@@ -142,21 +153,13 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true }, { status: 201 });
           }`,
-					)}, { throttle: "register", identity: true }),
+					)}, { throttle: "register", identity: true, workspace: "account" }),
         },`;
 
 	const apiUser = bearerApi
 		? `
         "/api/user": {
-          GET: kernel.route(${renderAction(
-						actions,
-						'showUser',
-						`async (request, _ports) => {
-            const user = await _ports.auth.requireUser(request);
-
-            return privateJsonResponse({ id: user.id, role: user.role ?? "member" });
-          }`,
-					)}, { auth: "required" }),
+          GET: kernel.route(${showUser('showUser')}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
         },
         "/api/v1/auth/logout": {
           POST: kernel.route(${renderAction(
@@ -175,13 +178,14 @@ ${
 		? `
             if (credentialSource === "session") {
               payload.headers.append("set-cookie", await authServices.workflows.signOut(_ports, request));
+              authServices.workflows.rotateBrowserCsrf(payload);
             }
 `
 		: ''
 }
             return payload;
           }`,
-					)}, { identity: ${cookie} }),
+					)}, { identity: true, workspace: "account", token: "identity" }),
         },`
 		: '';
 
@@ -197,7 +201,7 @@ ${
 
             return outcome.status === "refused" ? outcome.response : privateJsonResponse({ ok: true });
           }`,
-					)}, { identity: true }),
+					)}, { identity: true, workspace: "account" }),
         },
         "/api/v1/auth/reset-password": {
           POST: kernel.route(${renderAction(
@@ -220,7 +224,7 @@ ${
 
             return privateJsonResponse({ ok: true });
           }`,
-					)}, { signed: true, identity: true }),
+					)}, { signed: ${htmlAuth ? '["/reset-password"]' : 'true'}, identity: true, workspace: "account" }),
         },`;
 
 	const jsonVerify = verify
@@ -238,7 +242,7 @@ ${
 
             return privateJsonResponse({ ok: true });
           }`,
-					)}, { signed: true, identity: true }),
+					)}, { signed: ${htmlAuth ? '["/email/verify"]' : 'true'}, identity: true, workspace: "account" }),
         },`
 		: '';
 
@@ -255,7 +259,7 @@ ${
 
             return outcome.status === "refused" ? outcome.response : privateJsonResponse({ ok: true });
           }`,
-					)}, { auth: "required", identity: true }),
+					)}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
         },`
 		: '';
 
@@ -288,7 +292,7 @@ ${
 
             return response;
           }`,
-					)}, { auth: "verified", identity: true }),
+					)}, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
         },`
 			: '';
 
@@ -303,36 +307,129 @@ ${
 
             return privateJsonResponse(await authServices.workflows.beginMfaEnrollment(_ports, user));
           }`,
-					)}, { auth: "verified", identity: true }),
+					)}, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
           POST: kernel.route(${renderAction(
 						actions,
 						'enrollMfa',
 						`async (request, _ports) => {
             const user = await _ports.auth.requireUser(request);
 
-            const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], code: [required(), stringRule()]${cookie ? '' : ', password: [required(), stringRule()]'} }));
+            const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], proof: [required(), stringRule()], code: [required(), stringRule()]${cookie ? '' : ', password: [required(), stringRule()]'} }));
 
-            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret: String(fields.secret), code: String(fields.code)${cookie ? '' : ', password: String(fields.password)'} });
+            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret: String(fields.secret), proof: String(fields.proof), code: String(fields.code)${cookie ? '' : ', password: String(fields.password)'} });
 
             switch (outcome.status) {
               case "refused":
                 return outcome.response;
               case "unconfirmed":
                 return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+              case "already-enrolled":
+                return privateJsonResponse({ error: "An authenticator is already enrolled." }, { status: 409 });
               case "invalid-code":
-                return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
+                return privateJsonResponse({ error: "Could not confirm that code or setup proposal." }, { status: 422 });
+              case "enrolled": {
+                const response = privateJsonResponse({
+                  recoveryCodes: outcome.recoveryCodes,
+                  ...(outcome.token ? { token: outcome.token, expires_at: outcome.expiresAt?.toISOString() } : {}),
+                });
+
+                if (outcome.setCookie) {
+                  response.headers.append("set-cookie", outcome.setCookie);
+                  authServices.workflows.rotateBrowserCsrf(response);
+                }
+
+                return response;
+              }
+            }
+          }`,
+					)}, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
+        },`
+		: '';
+
+	const manageMfa = mfa
+		? `
+        "/api/v1/auth/mfa/management": {
+          POST: kernel.route(${renderAction(
+						actions,
+						'manageMfa',
+						`async (request, _ports) => {
+            const user = await _ports.auth.requireUser(request);
+
+            const fields = await parseJsonBody(request, (payload) => validateObject(payload, {
+              action: [required(), stringRule()],
+              code: [required(), stringRule()],${cookie ? '' : '\n              password: [required(), stringRule()],'}
+            }));
+
+            if (fields.action !== "regenerate" && fields.action !== "disable") {
+              return privateJsonResponse({ error: "Invalid MFA action." }, { status: 422 });
             }
 
-            return privateJsonResponse({ recoveryCodes: outcome.recoveryCodes });
+            const result = await authServices.workflows.manageMfa(_ports, request, user, {
+              action: fields.action,
+              code: String(fields.code),${cookie ? '' : '\n              password: String(fields.password),'}
+            });
+
+            switch (result.status) {
+              case "refused": return result.response;
+              case "unconfirmed": return privateJsonResponse({ error: "Confirmation required." }, { status: 423 });
+              case "invalid-code": return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
+              case "required": return privateJsonResponse({ error: "Administrator MFA is required." }, { status: 403 });
+              case "changed": return privateJsonResponse({ recoveryCodes: result.recoveryCodes });
+            }
           }`,
-					)}, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true }),
+					)}, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
         },`
 		: '';
 
 	const jsonAccountManagement =
 		jsonCookieAccounts || (plan.decisions.token && (mfa || verify))
-			? `${sendVerification}${confirmPassword}${mfaRoutes}`
+			? `${sendVerification}${confirmPassword}${mfaRoutes}${manageMfa}`
 			: '';
+
+	const changeCredentials = (['Email', 'Password'] as const)
+		.map((credential) => {
+			const lower = credential.toLowerCase();
+
+			return `
+        "/api/v1/auth/${lower}": {
+          PATCH: kernel.route(${renderAction(
+						actions,
+						`change${credential}`,
+						`async (request, _ports) => {
+            const user = await _ports.auth.requireUser(request);
+
+            const fields = await parseJsonBody(request, (payload) => validateObject(payload, {
+              current_password: [required(), stringRule()],
+              ${lower}: [required(), stringRule()],
+            }));
+
+            const outcome = await authServices.workflows.change${credential}(_ports, request, user, {
+              currentPassword: String(fields.current_password),
+              new${credential}: String(fields.${lower}),${credential === 'Email' && verify ? ` verificationLink: "${verificationLink}",` : ''}
+            });
+
+            if (outcome.status === "refused") {
+              return outcome.response;
+            }
+
+            if (outcome.status === "unconfirmed") {
+              return privateJsonResponse({ error: "Could not confirm your password." }, { status: 403 });
+            }
+${
+	credential === 'Email'
+		? `
+            if (outcome.status === "duplicate") {
+              return privateJsonResponse({ error: "The address is already in use." }, { status: 409 });
+            }
+`
+		: ''
+}
+            return privateJsonResponse({ ok: true });
+          }`,
+					)}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
+        },`;
+		})
+		.join('');
 
 	const credentials = `
         "/api/v1/auth/credentials": {
@@ -346,7 +443,7 @@ ${
               return privateJsonResponse({ error: "Unsupported credential." }, { status: 403 });
             }
 
-            const command = await parseJsonBody(request, parseCredentialManagement);
+            const command = await parseJsonBody(request, ${cookie ? '(payload) => parseCredentialManagement(payload, true)' : 'parseCredentialManagement'});
 
             const outcome = await authServices.workflows.manageCredentials(_ports, request, user, command);
 
@@ -360,10 +457,11 @@ ${
 
             return privateJsonResponse({ devices: outcome.devices, tokens: outcome.tokens });
           }`,
-					)}, { auth: "required", identity: true }),
+					)}, { auth: "required", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
         },`;
 
-	const csrfRoute = `
+	const csrfRoute = cookie
+		? `
         "/api/v1/auth/csrf": {
           GET: kernel.route(${renderAction(
 						actions,
@@ -372,7 +470,8 @@ ${
             return privateJsonResponse({ token: resolveCsrfTokenForRequest(request, authServices.csrf) });
           }`,
 					)}),
-        },`;
+        },`
+		: '';
 
 	const sessionLogin = cookie
 		? `
@@ -397,9 +496,9 @@ ${
 
             payload.headers.append("set-cookie", outcome.setCookie);
 
-            return payload;
+            return authServices.workflows.rotateBrowserCsrf(payload);
           }`,
-					)}, { identity: true }),
+					)}, { identity: true, workspace: "account" }),
         },`
 		: '';
 
@@ -407,7 +506,7 @@ ${
 		cookie && !bearerApi
 			? `
         "/api/v1/auth/me": {
-          GET: kernel.route(${showUser('showCookieUser')}, { auth: "required", identity: true }),
+          GET: kernel.route(${showUser('showCookieUser')}, { auth: "required", identity: true, workspace: "account" }),
         },
         "/api/v1/auth/logout": {
           POST: kernel.route(${renderAction(
@@ -418,9 +517,9 @@ ${
 
             payload.headers.append("set-cookie", await authServices.workflows.signOut(_ports, request));
 
-            return payload;
+            return authServices.workflows.rotateBrowserCsrf(payload);
           }`,
-					)}, { identity: true }),
+					)}, { identity: true, workspace: "account" }),
         },`
 			: '';
 
@@ -661,6 +760,42 @@ ${
         },`
 			: '';
 
+	const workspaceRoutes = plan.decisions.rls
+		? `
+        "/api/v1/workspace/memberships": {
+          POST: kernel.route(${renderAction(
+						actions,
+						'changeWorkspaceMember',
+						`async (request, _ports) => {
+            const user = await _ports.auth.requireUser(request);
+
+            const change = await parseJsonBody(request, parseWorkspaceChange);
+
+            const changed = await _ports.database.transaction((database) => changeWorkspaceMember(database, user, change));
+
+            return changed
+              ? privateJsonResponse({ ok: true })
+              : privateJsonResponse({ error: "No applicable workspace membership change." }, { status: 404 });
+          }`,
+					)}, { auth: "verified", ability: "workspace:manage" }),
+        },
+        "/api/v1/auth/workspace-invitation": {
+          POST: kernel.route(${renderAction(
+						actions,
+						'acceptWorkspaceInvitation',
+						`async (request, _ports) => {
+            const user = await _ports.auth.requireUser(request);
+
+            const accepted = await authServices.workflows.acceptWorkspaceInvitation(_ports, user);
+
+            return accepted
+              ? privateJsonResponse({ ok: true })
+              : privateJsonResponse({ error: "No pending workspace invitation." }, { status: 404 });
+          }`,
+					)}, { auth: "verified", identity: true, workspace: "account", token: "identity" }),
+        },`
+		: '';
+
 	const routes = `
 export function authApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
   const { kernel, dependencies } = context;
@@ -669,7 +804,7 @@ export function authApiRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
   const controller = new AuthController(authServices);
 
-  return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+  return {${csrfRoute}${credentials}${changeCredentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}${workspaceRoutes}
   };
 }`;
 

@@ -66,7 +66,10 @@ function createFakeSql(user: SessionUser & { users?: Record<string, unknown> }) 
 				const keepId = String(params[1]);
 
 				for (const [id, session] of [...sessions.entries()]) {
-					if (session.userId === userId && id !== keepId) {
+					if (
+						session.userId === userId &&
+						(query.includes('AND id =') ? id === keepId : id !== keepId)
+					) {
 						sessions.delete(id);
 					}
 				}
@@ -355,6 +358,43 @@ describe('CookieSessionGuard', () => {
 			expect(signedOut.setCookie).toContain('Max-Age=0');
 			expect(sql.sessions.has(signedIn.sessionId)).toBe(false);
 			expect(await auth.resolve(request)).toBeNull();
+		});
+	});
+
+	test('switching accounts retires exactly the presented browser session', async () => {
+		const first = {
+			id: 11,
+			email: 'first@example.test',
+			name: 'First',
+			is_active: true,
+			auth_version: 0,
+		};
+
+		const second = { ...first, id: 12, email: 'second@example.test' };
+
+		const sql = createFakeSql(first);
+
+		await withPolicyPersistence(sql, async ({ database, policy }) => {
+			const store = new CookieSessionStore(database, policy, 'session-secret', {
+				production: false,
+				rls: true,
+			});
+
+			const auth = new CookieSessionAuthManager(store);
+
+			const current = await auth.signIn(first);
+
+			const otherDevice = await auth.signIn(first);
+
+			const cookie = current.setCookie.split(';')[0] ?? '';
+
+			const next = await auth.signIn(second, {
+				request: new Request('http://example.test/', { headers: { cookie } }),
+			});
+
+			expect(sql.sessions.has(current.sessionId)).toBe(false);
+			expect(sql.sessions.get(otherDevice.sessionId)?.userId).toBe(first.id);
+			expect(sql.sessions.get(next.sessionId)?.userId).toBe(second.id);
 		});
 	});
 

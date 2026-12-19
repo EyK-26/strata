@@ -115,15 +115,22 @@ authentication directory uses an identifier-scoped lookup for the relevant
 session, token or account. It then loads the user by ID. Keep the explicit
 identifier predicates on those queries.
 
-The approved host selects a workspace. The request then needs a live, active
-membership there. A provisioning home or platform administrator flag never
-grants workspace access. For tokens, the issuing workspace must also match.
-Sessions and recovery secrets belong to the shared identity.
+The approved host selects a workspace. Business routes require an active
+membership there, and tokens with workspace abilities only carry those
+abilities on the issuing workspace. Sessions and recovery secrets belong to
+the shared identity. Explicit `workspace: "account"` routes admit a signed-in
+identity for account operations independently of active membership and must
+declare `identity: true` to limit the available database policies.
 
 Each `workspace_memberships` row records one user, one tenant, a role
 (`member`, `admin` or `owner`) and a status (`invited`, `active` or
-`suspended`). A new account starts as an active member of its home workspace.
-The first administrator provisioning command assigns the owner role there.
+`suspended`). Public registration creates an identity and may send email
+verification. Membership comes through a separate invitation and acceptance.
+Applications that intentionally admit public sign-ups to a workspace can pass
+`workspace: "invite"` to `workflows.register`. This creates a pending invitation
+in the same transaction. The new account must still verify its email and
+accept the invitation. The first administrator provisioning command assigns an
+active owner membership through the operations connection.
 Use the current organization role for workspace policies. Elevated roles
 require verified email and MFA. The request keeps the ordinary platform role
 `member`. In `src/config/auth.ts`, add named abilities to `workspaceGrants`
@@ -153,6 +160,19 @@ the authenticated actor and the desired action. An owner may change another
 member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
 account in the invited workspace's transaction. Resolve the invitation
 from an authorized account flow before entering the destination workspace.
+
+The generated API accepts membership changes on `POST /api/v1/workspace/memberships`
+with `workspace:manage`. Send `{ action, userId }` and, for the `role` action,
+`role: "member" | "admin"`. Supported actions include `invite`, `role`,
+`suspend`, `resume` and `remove`. A verified account accepts an invitation
+from the selected host through `POST /api/v1/auth/workspace-invitation`.
+`GET /api/v1/auth/me` shows the platform role, workspace membership role,
+effective workspace role and the current credential's abilities.
+
+To suspend a whole workspace, set `tenant.status` to `suspended` using the
+operations connection. The generated resolver admits only rows with
+`status = 'active'`. Set the status back to `active` to reopen the workspace.
+In-flight work that already established the workspace can finish.
 
 For a user-authorized job configure `queueIdentity.handoff` at boot using
 `createQueueHandoff` from `@getstrata/core/queue/createAppQueue`. Use

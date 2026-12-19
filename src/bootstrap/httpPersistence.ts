@@ -4,6 +4,7 @@ import { type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/gua
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
+	BadRequestError,
 	ForbiddenError,
 	InternalServerError,
 	InvalidCredentialsError,
@@ -11,7 +12,10 @@ import {
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
-import { createPublicTenantSelector } from '@getstrata/core/tenant/publicTenantHost';
+import {
+	createPublicTenantSelector,
+	publicTenantHostname,
+} from '@getstrata/core/tenant/publicTenantHost';
 import {
 	runWithTenant,
 	snapshotTenantContext,
@@ -80,13 +84,24 @@ function workspaceAccess(
 	tenant: TenantContext,
 	memberships: EstablishedRequest['memberships'],
 	grants: NonNullable<MetadataPorts['workspaceAbilities']>,
+	accountOnly: boolean,
 ): EstablishedRequest {
 	const user = auth.user;
 
 	const current = memberships.find((row) => row.organization_id === tenant.id);
 
 	if (!user || !current || !['owner', 'admin', 'member'].includes(current.role)) {
-		throw new ForbiddenError('Active workspace membership required.');
+		if (!accountOnly || !user) {
+			throw new ForbiddenError('Active workspace membership required.');
+		}
+
+		const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze([]) });
+
+		return Object.freeze({
+			auth: Object.freeze({ ...auth, user: principal }),
+			tenant,
+			memberships: Object.freeze([]),
+		});
 	}
 
 	const role = user.mfaEnabled && user.emailVerifiedAt ? current.role : 'member';
@@ -108,6 +123,7 @@ function workspaceAccess(
 		auth: Object.freeze({ ...auth, user: principal }),
 		tenant,
 		memberships: Object.freeze([Object.freeze({ ...current, role })]),
+		workspaceMembershipRole: current.role,
 	});
 }
 
@@ -143,6 +159,7 @@ export function createHttpPersistence(
 		identity?: readonly IdentityPolicyMode[],
 		scim = false,
 		admit?: (request: T) => Promise<Response | undefined>,
+		route: { readonly workspaceAccount?: boolean; readonly admitApiTokens?: boolean } = {},
 	): Promise<Response> => {
 		const externalId = currentRequestMeta().requestId;
 
@@ -207,6 +224,10 @@ export function createHttpPersistence(
 
 				const auth = snapshotAuth(outcome);
 
+				if (route.admitApiTokens === false && auth.user?.tokenId !== undefined) {
+					throw new ForbiddenError('This route does not accept API tokens.');
+				}
+
 				const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
 
 				const resolveTenant = async (id: number) => {
@@ -247,20 +268,51 @@ export function createHttpPersistence(
 
 				const memberships = auth.user ? await lookup.memberships(auth.user) : [];
 
+				const workspaceHostname =
+					workspace && selectPublic ? publicTenantHostname(request) : undefined;
+
 				if (workspace && auth.user) {
 					const header = request.headers.get('x-tenant-id')?.trim();
+
+					if (header && (!/^[1-9]\d*$/.test(header) || !Number.isSafeInteger(Number(header)))) {
+						throw new BadRequestError(
+							'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+						);
+					}
 
 					if (header && Number(header) !== tenant.id) {
 						throw new ForbiddenError('Tenant header does not match the selected workspace.');
 					}
 
-					return workspaceAccess(auth, tenant, memberships, workspace);
+					const selected = workspaceAccess(
+						auth,
+						tenant,
+						memberships,
+						workspace,
+						route.workspaceAccount === true,
+					);
+
+					// An identity-only token can report its holder's membership without carrying
+					// any membership grants. A scoped token likewise keeps its issuing host boundary.
+					const accountMemberships =
+						route.workspaceAccount &&
+						auth.user.tokenId !== undefined &&
+						!selected.workspaceMembershipRole
+							? await lookup.memberships({ ...auth.user, tokenId: undefined })
+							: [];
+
+					const workspaceMembershipRole =
+						selected.workspaceMembershipRole ??
+						accountMemberships.find((row) => row.organization_id === tenant.id)?.role;
+
+					return Object.freeze({ ...selected, workspaceHostname, workspaceMembershipRole });
 				}
 
 				return Object.freeze({
 					auth,
 					tenant,
 					memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
+					workspaceHostname,
 				});
 			},
 		);

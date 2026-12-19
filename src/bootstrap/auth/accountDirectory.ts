@@ -38,7 +38,7 @@ interface AccountColumns {
 interface TokenColumns {
 	id: number;
 	user_id: number;
-	tenant_id?: number;
+	tenant_id?: number | null;
 	name?: string;
 	token_hash: string;
 	last_used_at: Stamp;

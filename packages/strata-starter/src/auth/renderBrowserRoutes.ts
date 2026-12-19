@@ -24,7 +24,7 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: {}, code: "" }, { request });
           }`,
-					)}, { surface: "web", auth: "guest", identity: true }),
+					)}, { surface: "web", auth: "guest", identity: true, workspace: "account" }),
           POST: kernel.route(${renderAction(
 						actions,
 						'completeMfaChallenge',
@@ -39,7 +39,7 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             return outcome.response;
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/confirm-password": {
           GET: kernel.route(${renderAction(
@@ -77,18 +77,18 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             return confirmed;
           }`,
-					)}, { surface: "web", auth: "verified", identity: true }),
+					)}, { surface: "web", auth: "verified", identity: true, workspace: "account" }),
         },
         "/account/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
 						`async (request, _ports) => {
-            const { secret, otpauth } = await authServices.workflows.beginMfaEnrollment(_ports, await _ports.auth.user(request));
+            const proposal = await authServices.workflows.beginMfaEnrollment(_ports, await _ports.auth.user(request));
 
-            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth }, { request });
+            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, ...proposal }, { request });
           }`,
-					)}, { surface: "web", auth: "verified", identity: true }),
+					)}, { surface: "web", auth: "verified", identity: true, workspace: "account" }),
           POST: kernel.route(${renderAction(
 						actions,
 						'enrollMfa',
@@ -103,20 +103,36 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             const secret = (fields.secret ?? "").trim();
 
-            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret, code: fields.code ?? "" });
+            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret, code: fields.code ?? "", proof: fields.proof ?? "" });
 
             switch (outcome.status) {
               case "refused":
                 return outcome.response;
               case "unconfirmed":
                 return redirectTo("/confirm-password");
-              case "invalid-code":
-                return views.render("mfa-setup", { layout: { title: "MFA" }, errors: { code: "Could not confirm that code." }, code: "", secret, otpauth: outcome.otpauth }, { request });
-            }
+              case "already-enrolled":
+                return redirectTo("/account/mfa");
+              case "invalid-code": {
+                const proposal = await authServices.workflows.beginMfaEnrollment(_ports, user);
 
-            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth: outcome.otpauth, recoveryCodes: outcome.recoveryCodes }, { request });
+                return views.render("mfa-setup", { layout: { title: "MFA" }, errors: { code: "Could not confirm that code or setup proposal." }, ...proposal }, { request });
+              }
+              case "enrolled": {
+                const response = await views.render("mfa-setup", {
+                  layout: { title: "MFA" }, errors: {}, mfaEnabled: true,
+                  recoveryCodes: outcome.recoveryCodes, recoveryCodesRemaining: outcome.recoveryCodes.length,
+                }, { request });
+
+                if (outcome.setCookie) {
+                  response.headers.append("set-cookie", outcome.setCookie);
+                  authServices.workflows.rotateBrowserCsrf(response);
+                }
+
+                return response;
+              }
+            }
           }`,
-					)}, { surface: "web", auth: "verified", passwordConfirm: true, identity: true }),
+					)}, { surface: "web", auth: "verified", passwordConfirm: true, identity: true, workspace: "account" }),
         },`;
 }
 
@@ -160,7 +176,7 @@ export function renderBrowserAuthRoutes(
 
             return views.render("verify-email", { layout: { title: "Verify email" } }, { request });
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/email/verification-notification": {
           POST: kernel.route(${renderAction(
@@ -177,7 +193,7 @@ export function renderBrowserAuthRoutes(
 
             return flashResponse(redirectTo("/email/verify"), { level: "info", message: "If verification is needed, a link is on its way." }, authServices.flash);
           }`,
-					)}, { surface: "web", auth: "required", identity: true }),
+					)}, { surface: "web", auth: "required", identity: true, workspace: "account" }),
         },`
 		: '';
 
@@ -215,7 +231,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             return outcome.response;
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/register": {
           GET: kernel.route(${renderAction(
@@ -251,7 +267,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						'registrationThrottled',
 						`async (request) =>
               views.render("register", { layout: { title: "Create account" }, errors: { form: "Too many registration attempts. Try again shortly." }, name: "", email: "", password: "" }, { request, status: 429 })`,
-					)}, identity: true }),
+					)}, identity: true, workspace: "account" }),
         },
         "/forgot-password": {
           GET: kernel.route(${renderAction(
@@ -279,7 +295,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
               message: "If that account exists, a reset link is on its way.",
             }, authServices.flash);
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/reset-password": {
           GET: kernel.route(${renderAction(
@@ -311,7 +327,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             return flashResponse(redirectTo("/login"), { level: "success", message: "Password updated. Sign in." }, authServices.flash);
           }`,
-					)}, { surface: "web", signed: true, identity: true }),
+					)}, { surface: "web", signed: true, identity: true, workspace: "account" }),
         },
         "/logout": {
           POST: kernel.route(${renderAction(
@@ -326,7 +342,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             return authServices.workflows.signOutBrowser(_ports, request, "/");
           }`,
-					)}, { surface: "web", auth: "required", identity: true }),
+					)}, { surface: "web", auth: "required", identity: true, workspace: "account" }),
         },${verifyRoutes}${mfa ? renderMfaRoutes(actions) : ''}
   };
 }`;

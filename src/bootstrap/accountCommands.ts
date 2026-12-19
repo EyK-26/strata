@@ -1,3 +1,4 @@
+import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import { hashPassword } from '@getstrata/core/auth/password';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
@@ -16,6 +17,7 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
+import { forgetPasskeys } from './auth/passkeys';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -136,15 +138,15 @@ async function provisionInitialAdmin(
 				throw new Error('The tenant does not exist.');
 			}
 
-			await db.execute({
-				text: `INSERT INTO users (${values.map(([column]) => column).join(', ')}) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})`,
+			const [created] = await db.execute<{ id: number }>({
+				text: `INSERT INTO users (${values.map(([column]) => column).join(', ')}) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING id`,
 				params: values.map(([, value]) => value),
 			});
 
 			if (accounts.rls) {
 				const owned = await db.execute({
-					text: `UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1 AND user_id = (SELECT id FROM users WHERE ${lookup[0]} = $2) RETURNING user_id`,
-					params: [tenantId, lookup[1]],
+					text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active') RETURNING user_id",
+					params: [tenantId, created?.id],
 				});
 
 				if (owned.length !== 1) {
@@ -158,6 +160,53 @@ async function provisionInitialAdmin(
 			async ({ database }) => {
 				await database.transaction(provision);
 			},
+		);
+	} finally {
+		await app.context.dispose();
+	}
+}
+
+/** The operator has confirmed the account holder through the application's recovery procedure. */
+async function resetAccountMfa(
+	{ accounts, environment, boot }: AccountCommandOptions,
+	email: string,
+): Promise<void> {
+	if (!accounts.schema.mfa) {
+		throw new Error('This application has no MFA enrollment to reset.');
+	}
+
+	const lookup = accounts.bindEmails(createFieldEncryptionCodec(environment));
+
+	const app = await boot([]);
+
+	try {
+		const invoke = commandInvocation(app, accounts.rls, 'MFA recovery');
+
+		await invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'cli.mfa-recovery' } },
+			({ database }) =>
+				database.transaction(async (selected) => {
+					const [user] = await selected.execute<{ id: number }>({
+						text: `SELECT id FROM users WHERE ${accounts.emailLookup ? 'email_lookup' : 'email'} = $1 AND is_active FOR UPDATE`,
+						params: [lookup.emailIdentifier(email)],
+					});
+
+					if (!user) {
+						throw new Error('Active account not found.');
+					}
+
+					await selected.execute({
+						text: `UPDATE users SET mfa_enabled = FALSE, mfa_secret = NULL,
+							mfa_last_totp_step = NULL, mfa_recovery_codes = NULL WHERE id = $1`,
+						params: [user.id],
+					});
+
+					if (accounts.schema.passkeys) {
+						await forgetPasskeys(selected, user.id);
+					}
+
+					await revokeUserSessions(selected, user.id);
+				}),
 		);
 	} finally {
 		await app.context.dispose();
@@ -275,4 +324,4 @@ async function rotateAccountEncryption({
 }
 
 export type { AccountCommandApp, AccountCommandOptions, InitialAdminInput };
-export { provisionInitialAdmin, rotateAccountEncryption };
+export { provisionInitialAdmin, resetAccountMfa, rotateAccountEncryption };

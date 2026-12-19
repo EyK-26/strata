@@ -457,10 +457,10 @@ describe('generated API docs', () => {
 		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
 		for (const guide of [docs, await readFile(join(app, 'README.md'), 'utf8')]) {
-			expect(guide).toContain('Origin: http://localhost:3000');
-			expect(guide).toContain('request URL’s origin');
-			expect(guide).toContain('CSRF_TARGET_ORIGIN');
-			expect(guide).toContain('X-CSRF-Token');
+			expect(guide).not.toContain('Origin: http://localhost:3000');
+			expect(guide).toContain('Bearer-only');
+			expect(guide).not.toContain('CSRF_TARGET_ORIGIN');
+			expect(guide).not.toContain('X-CSRF-Token');
 			expect(guide).toContain('`MAIL_DRIVER=log` redacts signed links');
 			expect(guide).toContain('MAIL_DRIVER=smtp');
 			expect(guide).toContain('MAIL_HOST=127.0.0.1');
@@ -552,7 +552,7 @@ describe('generated API docs', () => {
 			}
 
 			expect(source).toContain(
-				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true })',
+				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
 			);
 			expect(source).toContain('await authServices.workflows.enrollMfa(_ports, request, user, {');
 			expect(readme).toContain('opening the URL with GET does not consume a token');
@@ -832,7 +832,7 @@ describe('generated deploy files', () => {
 	test('README production list covers APP_URL, proxies, CORS, and the health gate', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['prod-health', '--frontend=api', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['prod-health', '--frontend=api', '--auth=cookie', '--yes']);
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 

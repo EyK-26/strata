@@ -33,10 +33,14 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly home?: WebGuestHome;
 	readonly identity?: boolean;
 	readonly ability?: string;
+	/** Admit opaque tokens for an account operation that needs identity alone. */
+	readonly token?: 'identity';
+	/** Permit account operations before joining the selected workspace. Requires identity. */
+	readonly workspace?: 'account';
 	/** A record-less policy check (`viewAny`, `create`, or an app action via `routePolicy`). */
 	readonly policy?: RoutePolicy;
 	readonly admin?: boolean;
-	readonly signed?: boolean;
+	readonly signed?: boolean | readonly string[];
 	readonly passwordConfirm?: boolean;
 	/**
 	 * A named throttle: the built-in credential throttles `login` and `register`, or one the
@@ -151,7 +155,11 @@ function compileHttpRoute<T extends Request>(
 
 	const inherited = owned ? readHttpRoutePolicy(handler) : undefined;
 
-	const exempt = inherited ? inherited.includes('csrf-exempt') : options.csrf === 'exempt';
+	const stateless = !web && http?.features?.sessionEnabled === false;
+
+	const exempt = inherited
+		? inherited.includes('csrf-exempt')
+		: options.csrf === 'exempt' || stateless;
 
 	const labels = ['global', surface, exempt ? 'csrf-exempt' : 'csrf'];
 
@@ -198,6 +206,23 @@ function compileHttpRoute<T extends Request>(
 		chain.push(exempt ? services.exempt : services.csrf);
 	}
 
+	if (options.token !== undefined && options.token !== 'identity') {
+		throw new TypeError('Invalid opaque token policy.');
+	}
+
+	const tokenIdentity = options.token === 'identity' || inherited?.includes('token:identity');
+
+	const scoped =
+		options.ability !== undefined || inherited?.some((label) => label.startsWith('ability:'));
+
+	if (tokenIdentity) {
+		labels.push('token:identity');
+	}
+
+	if (!tokenIdentity && !scoped && !options.scim && !inherited?.includes('scim')) {
+		labels.push('token:denied');
+	}
+
 	if (options.auth === 'guest') {
 		labels.push('guest');
 		chain.push(guestOnly(options.home ?? '/', emailVerificationRequired));
@@ -225,7 +250,12 @@ function compileHttpRoute<T extends Request>(
 
 	if (options.signed && signatureSecret) {
 		labels.push('signed');
-		chain.push(createValidateSignatureMiddleware({ secret: signatureSecret }));
+		chain.push(
+			createValidateSignatureMiddleware({
+				secret: signatureSecret,
+				alternatePaths: Array.isArray(options.signed) ? options.signed : undefined,
+			}),
+		);
 	}
 
 	if (options.passwordConfirm && passwordConfirmation) {
@@ -267,6 +297,10 @@ function compileHttpRoute<T extends Request>(
 		labels.push('identity');
 	}
 
+	if (options.workspace === 'account') {
+		labels.push('workspace:account');
+	}
+
 	const { throttle, onThrottled } = options;
 
 	if (throttle) {
@@ -288,7 +322,7 @@ function compileHttpRoute<T extends Request>(
 	}
 
 	if (inherited) {
-		labels.push(...inherited.slice(3));
+		labels.push(...inherited.slice(3).filter((label) => label !== 'token:denied'));
 	}
 
 	if (options.middleware) {

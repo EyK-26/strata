@@ -302,6 +302,18 @@ class HttpKernel {
 
 		const identity = captured.identity ? (['identifier'] as const) : identityModes(handler);
 
+		if (captured.workspace !== undefined && captured.workspace !== 'account') {
+			throw new TypeError('Invalid route workspace policy.');
+		}
+
+		const workspaceAccount =
+			captured.workspace === 'account' ||
+			(this.handlers.has(handler) && readHttpRoutePolicy(handler)?.includes('workspace:account'));
+
+		if (workspaceAccount && !identity) {
+			throw new TypeError('Workspace account routes require identity-only database access.');
+		}
+
 		const scim =
 			captured.scim === undefined ? scimMiddleware(handler) : Object.freeze([...captured.scim]);
 
@@ -331,6 +343,7 @@ class HttpKernel {
 				identity,
 				scim !== undefined,
 				throttled ? (this.admission() ?? undefined) : undefined,
+				{ workspaceAccount, admitApiTokens: !compiled.labels.includes('token:denied') },
 			);
 		});
 

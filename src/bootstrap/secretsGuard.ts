@@ -581,7 +581,7 @@ function assertNotHeaderOnlyAuth(env: Record<string, string | undefined>): void 
 	}
 }
 
-/** Every boot signs CSRF tokens. API-only apps set CSRF_SECRET; browser apps use SESSION_SECRET. */
+/** Cookie-enabled applications need a CSRF signing key. Browser apps use SESSION_SECRET. */
 function assertCsrfKey(env: Record<string, string | undefined>): void {
 	// Browser apps are told to set SESSION_SECRET by their own check.
 	if (isViewsMode(parseFrontendMode(env.FRONTEND_MODE))) {
@@ -632,7 +632,10 @@ function startupBlocked(failures: readonly unknown[]): unknown {
 	);
 }
 
-function assertProductionSecrets(env: Record<string, string | undefined> = process.env): void {
+function assertProductionSecrets(
+	env: Record<string, string | undefined> = process.env,
+	options: { readonly csrf?: boolean } = {},
+): void {
 	const production = isProductionEnv(env);
 
 	let encryption: ReturnType<typeof resolveFieldEncryptionKeyring> | undefined;
@@ -672,7 +675,7 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 						assertNoPlaceholderSecrets,
 						assertSecretLengths,
 						assertTokenPepper,
-						assertCsrfKey,
+						...(options.csrf === false ? [] : [assertCsrfKey]),
 						assertMailDelivers,
 						assertAuthDevHeadersDisabled,
 						assertPublicAppUrl,
