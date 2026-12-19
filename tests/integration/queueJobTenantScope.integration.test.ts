@@ -1,15 +1,18 @@
 import { expect } from 'bun:test';
 
+import { workspaceQueueIdentity } from '../../src/bootstrap/application/services';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '../../src/core/database/bindings';
 import { failedJobRepository } from '../../src/core/queue/failedJobRepository';
 import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { runQueueJob } from '../../src/core/queue/jobRunner';
+import { createProductionQueue } from '../../src/core/queue/publicQueue';
 import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import { createApplication } from '../../src/core/runtime/application';
 import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
+import { runWithTenant } from '../../src/core/tenant/tenantContext';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
@@ -119,6 +122,36 @@ postgresAdminTest(
 					[2, 1],
 					[3, 0],
 				]);
+
+				const identity = workspaceQueueIdentity({
+					APP_KEY_PREFIX: 'shop',
+					TOKEN_HASH_PEPPER: 'fixture-queue-handoff-application-secret',
+				});
+
+				const queue = createProductionQueue('sync', {
+					registry,
+					captureIdentity: identity.capture,
+					failedJobs: createSystemQueueServices(createPersistenceInvocation(application, 'queue'), {
+						handoff: identity.handoff,
+						resolveTenant: async (id) => ({ id, slug: 'workspace-' + id }),
+					}),
+				});
+
+				try {
+					const job = registry.track('increment', new Increment());
+
+					await runWithTenant({ id: 2, slug: 'workspace-2' }, () =>
+						queue.capabilities.dispatcher.dispatch(job, {}),
+					);
+					expect(seen.at(-1)).toEqual({ visible: 1, hasRootDatabase: false });
+					const updated = await fixture.admin.unsafe(
+						'SELECT value FROM scoped_entries ORDER BY id',
+					);
+
+					expect(updated.map((row: { value: number }) => row.value)).toEqual([1, 1, 1]);
+				} finally {
+					await queue.close();
+				}
 			} finally {
 				await application.stop();
 			}

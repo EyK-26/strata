@@ -9,6 +9,9 @@ import type { JobRegistry } from './jobRegistry';
 import type { QueueJobIdentityFields } from './jobRunner';
 import { snapshotQueuePayload } from './queuePayload';
 
+/** Captured at initial admission only. A replay retains its stored handoff. */
+export type CaptureQueueIdentity = (name: string, payload: object) => string | undefined;
+
 interface QueueIdentity {
 	readonly actor: ExecutionActor;
 	readonly tenant?: TenantRef;

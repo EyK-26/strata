@@ -42,6 +42,7 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
 		private readonly defer?: (work: () => Promise<void>) => boolean,
 		commandTimeoutMs = DEFAULT_QUEUE_COMMAND_TIMEOUT_MS,
+		private readonly captureIdentity?: import('./queueHandoff').CaptureQueueIdentity,
 	) {
 		this.queueKeys = Object.freeze([...queueKeys]);
 		const timeoutMs = readQueueCommandTimeoutMs({
@@ -155,6 +156,10 @@ class RedisStreamsQueue implements ApplicationQueue, QueueController, FailedJobR
 
 		// The worker admits exactly this form; anything JSON would drop or change is refused here.
 		const snapshot = snapshotQueuePayload(payload);
+
+		if (replayId === undefined && handoff === undefined) {
+			handoff = this.captureIdentity?.(name, snapshot);
+		}
 
 		const key = queueKeyForPriority(job.priority, this.queueKeys);
 

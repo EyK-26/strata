@@ -154,6 +154,25 @@ member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
 account in the invited workspace's transaction. Resolve the invitation
 from an authorized account flow before entering the destination workspace.
 
+### Dispatching workspace jobs
+
+In an RLS app, dispatch through the normal application queue. Strata signs
+the job name, payload and active workspace ID when you dispatch, including
+from a durable event listener. The worker looks up the current workspace
+on each attempt. A retry preserves the original workspace. Use
+`context.withTenantDatabase` for short transactions, or declare
+`tenantScope = 'database'` for one transaction covering the entire attempt.
+The latter supplies `context.tenantDatabase` and refuses unscoped work.
+A job dispatched without a workspace runs as an application system job.
+
+This automatic handoff conveys workspace ownership only. Authorize the
+operation before dispatch and recheck permissions for user-dependent work.
+Configure the same application prefix and token pepper on producers and
+workers. Strata derives a separate signing key for the queue. Changing the
+prefix or rotating the pepper invalidates outstanding signatures. Drain
+queued and failed jobs before either change. Supplying a custom
+`queueIdentity` replaces automatic signing with your own admission policy.
+
 For a user-authorized job configure `queueIdentity.handoff` at boot using
 `createQueueHandoff` from `@getstrata/core/queue/createAppQueue`. Use
 `createIdentityQueue` to sign the selected tenant and principal from the

@@ -1,3 +1,4 @@
+import { hkdfSync } from 'node:crypto';
 import { join, resolve } from 'node:path';
 
 import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
@@ -30,6 +31,7 @@ import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import type { ApplicationQueue, JobContext } from '@getstrata/core/queue';
 import {
 	createProductionQueue,
+	createQueueHandoff,
 	createSystemQueueServices,
 	FAILED_JOB_SERVICE_TOKEN,
 	type QueueServices,
@@ -41,7 +43,11 @@ import {
 	resolveQueueRuntimeConfig,
 } from '@getstrata/core/queue/queueConfig';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
+import {
+	apiPrefix,
+	appKeyPrefix,
+	requireConfiguredSecret,
+} from '@getstrata/core/runtime/appKeyPrefix';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import {
 	createStorageDriver,
@@ -52,6 +58,7 @@ import {
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
+import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
@@ -202,6 +209,37 @@ export function createApplicationQueueServices(
 	});
 }
 
+// Sign application jobs at dispatch, before after-commit callbacks leave the
+// caller's scope. The worker resolves the current workspace from the signed id.
+// No request credential or stale user grant is transferred to a background job.
+export function workspaceQueueIdentity(env: Readonly<Record<string, string | undefined>>) {
+	const key = hkdfSync(
+		'sha256',
+		requireConfiguredSecret(['TOKEN_HASH_PEPPER'], 'queue-handoff', env),
+		'strata.queue.v1',
+		'workspace',
+		32,
+	);
+
+	const handoff = createQueueHandoff({ key: new Uint8Array(key), audience: appKeyPrefix(env) });
+
+	return {
+		handoff,
+		capture(name: string, payload: object) {
+			if (SYSTEM_JOB_NAMES.includes(name)) {
+				return undefined;
+			}
+
+			const tenant = currentTenant();
+
+			return handoff.seal(name, payload, {
+				actor: { kind: 'system', policy: 'queue.job' },
+				...(tenant ? { tenant: { id: tenant.id } } : {}),
+			});
+		},
+	};
+}
+
 export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
@@ -223,6 +261,11 @@ export function createApplicationServices(
 	assertOperationsAuthority(env, invoke, options.operations);
 
 	const operations = options.operations ?? invoke;
+
+	const workspaceJobs =
+		env.TENANCY_DRIVER === 'rls' && !options.queueIdentity
+			? workspaceQueueIdentity(env)
+			: undefined;
 
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
 		options.config ?? resolveApplicationServiceConfig(env, root, options);
@@ -285,7 +328,7 @@ export function createApplicationServices(
 			create: (cache, auditExport) =>
 				createApplicationQueueServices(invoke, {
 					operations,
-					queueIdentity: options.queueIdentity,
+					queueIdentity: options.queueIdentity ?? workspaceJobs,
 					resolveTenant: options.resolveTenant,
 					jobContext: { cache, auditExport },
 				}),
@@ -316,6 +359,7 @@ export function createApplicationServices(
 				open: () => ({
 					ok: true,
 					value: createProductionQueue(driver, {
+						captureIdentity: workspaceJobs?.capture,
 						redisUrl,
 						failedJobs: services,
 						registry,

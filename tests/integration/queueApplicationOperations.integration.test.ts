@@ -10,7 +10,10 @@ import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
-import { createApplicationQueueServices } from '../../src/bootstrap/application/services';
+import {
+	createApplicationQueueServices,
+	workspaceQueueIdentity,
+} from '../../src/bootstrap/application/services';
 import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 import { scheduleRunCommand } from '../../src/cli/commands/scheduleRun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -86,6 +89,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 			process.chdir(root);
 			const environment = {
 				APP_ENV: 'test',
+				TOKEN_HASH_PEPPER: 'fixture-queue-handoff-application-secret',
 				...REPOSITORY_APP_FEATURES,
 				FRONTEND_MODE: 'api',
 				DATABASE_URL: urls.get(mainRole),
@@ -139,8 +143,24 @@ test('the queue application and scheduler keep operations and tenant job authori
 			expect(reads).toHaveLength(2);
 			expect(reads.every((row) => row.role === operationsRole && row.bypass !== 'true')).toBe(true);
 
+			const { queueServices } = app;
+
+			const ordinary = { name: 'operations.ordinary', payload: {} };
+
+			const context = { jobId: 'operations-unscoped', signal: new AbortController().signal };
+
+			await expect(
+				Promise.resolve().then(() =>
+					queueServices.runAttempt(ordinary, context, async () => {
+						throw new Error('Unsigned work ran.');
+					}),
+				),
+			).rejects.toThrow('handoff');
 			await app.queueServices.runAttempt(
-				{ name: 'operations.ordinary', payload: {} },
+				{
+					...ordinary,
+					handoff: workspaceQueueIdentity(environment).capture(ordinary.name, ordinary.payload),
+				},
 				{ jobId: 'operations-unscoped', signal: new AbortController().signal },
 				async ({ database: selected }) => {
 					ok(selected);

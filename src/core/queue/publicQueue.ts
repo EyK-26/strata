@@ -37,6 +37,7 @@ interface ProductionQueueOptions {
 	redisUrl?: string;
 	failedJobs: QueueServices;
 	registry: JobRegistry;
+	captureIdentity?: import('./queueHandoff').CaptureQueueIdentity;
 	retryPolicy?: QueueRetryPolicy;
 	runtime?: QueueRuntimeConfig;
 }
@@ -67,6 +68,7 @@ function createProductionQueue(
 			runtime.queueKeys,
 			deferUntilCommit,
 			runtime.commandTimeoutMs,
+			options.captureIdentity,
 		);
 	}
 
@@ -80,6 +82,7 @@ function createProductionQueue(
 		snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY),
 		options.runtime,
 		deferUntilCommit,
+		options.captureIdentity,
 	);
 }
 
