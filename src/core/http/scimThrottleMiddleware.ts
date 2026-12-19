@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { jsonScimError, readScimBearer } from '../auth/scimAuthMiddleware';
+
 import { readClientIp } from './clientIp';
 import {
 	createMemoryThrottleStore,
@@ -13,7 +15,6 @@ import {
 	redisThrottleKey,
 	type ThrottleIdentityPolicy,
 	type ThrottleStore,
-	throttleUnavailableResponse,
 } from './throttleMiddleware';
 
 interface ScimThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdentityPolicy {
@@ -29,12 +30,6 @@ interface ScimThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdenti
 	keyPrefix?: string;
 }
 
-function presentedScimToken(request: Request): string {
-	const authorization = request.headers.get('authorization') ?? '';
-
-	return authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : '';
-}
-
 /**
  * The throttle bucket for one SCIM request. A token that resolves to a tenant is counted
  * under that tenant and a hash of the token. Anything else (no token, or a token nobody
@@ -45,11 +40,11 @@ function resolveScimIdentity(
 	request: Request,
 	resolveTenant?: (token: string) => number | null,
 ): { readonly identity: string; readonly tenantId: number | null } {
-	const presented = presentedScimToken(request);
+	const presented = readScimBearer(request);
 
 	const tenantId = presented ? (resolveTenant?.(presented) ?? null) : null;
 
-	if (tenantId !== null) {
+	if (presented && tenantId !== null) {
 		return {
 			identity: `token:${createHash('sha256').update(presented).digest('hex')}`,
 			tenantId,
@@ -80,9 +75,11 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 	let disposed = false;
 
+	const unavailable = () => jsonScimError('Service Unavailable', 503, { 'Retry-After': '1' });
+
 	const middleware: Middleware = async (request, next) => {
 		if (disposed) {
-			return throttleUnavailableResponse();
+			return unavailable();
 		}
 
 		let key: string;
@@ -92,7 +89,7 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 			key = redisThrottleKey(request, prefix, identity, tenantId, options.namespace);
 		} catch {
-			return throttleUnavailableResponse();
+			return unavailable();
 		}
 
 		const decision = await attemptOrUnavailable(store, key, {
@@ -102,14 +99,13 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 		});
 
 		if (disposed || decision === 'unavailable') {
-			return throttleUnavailableResponse();
+			return unavailable();
 		}
 
 		if (decision === 'limited') {
-			return Response.json(
-				{ error: 'Too many SCIM requests.' },
-				{ status: 429, headers: { 'retry-after': String(options.decaySeconds) } },
-			);
+			return jsonScimError('Too many SCIM requests.', 429, {
+				'Retry-After': String(options.decaySeconds),
+			});
 		}
 
 		return await next();

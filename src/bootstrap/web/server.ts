@@ -19,12 +19,11 @@ import type {
 	ShutdownPhase,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
-import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import type { HTMLBundle, Serve, Server } from 'bun';
 
-import { dispatchOwnedRoute } from '#strata-http-route';
+import { dispatchOwnedRoute, scimMiddleware } from '#strata-http-route';
 
 import type { AppNativeRouteValue, AppRouteDeclarations } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
@@ -32,9 +31,14 @@ import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceC
 import { compileRouteMap } from '../routePlan';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
-import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
+import {
+	createRequestBudgets,
+	edgeErrorResponse,
+	type RequestBudget,
+	runWithRequestBudget,
+} from './requestBudget';
 import { indexRoutes } from './routeIndex';
-import { staticFileResponse } from './staticFileResponse';
+import { findPublicAsset, isPublicAsset, staticFileResponse } from './staticFileResponse';
 
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
 	websocket?: Bun.WebSocketHandler<T>;
@@ -115,8 +119,12 @@ type NativeRouteCallback<T> = (
 
 /** What every entry path applies before application code: admission and transport metadata. */
 type TransportEntry<T> = {
-	validate(request: Request, server: Server<T> | undefined): Response | undefined;
+	validate(
+		request: Request,
+		server: Server<T> | undefined,
+	): Response | Promise<Response> | undefined;
 	meta(request: Request, server: Server<T> | undefined): Partial<RequestMeta>;
+	logger?: LogWriter;
 };
 
 function socketAddress<T>(server: Server<T> | undefined, request: Request): string | null {
@@ -173,14 +181,16 @@ function unhandledErrorResponse(error: unknown, logger: LogWriter = appLogger): 
 	// Bun calls this outside the request's async context, so no request metadata is available.
 	logger.error('Unhandled error escaped the request pipeline', { error });
 
-	return new Response('Internal Server Error', {
-		status: 500,
-		headers: {
-			'cache-control': 'no-store',
-			'content-type': 'text/plain;charset=utf-8',
-			'x-content-type-options': 'nosniff',
+	return Response.json(
+		{ error: 'Internal server error.' },
+		{
+			status: 500,
+			headers: {
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff',
+			},
 		},
-	});
+	);
 }
 
 async function enterTransportRequest<T, Result extends Response | undefined>(
@@ -191,25 +201,78 @@ async function enterTransportRequest<T, Result extends Response | undefined>(
 	budget: RequestBudget,
 	work: () => Promise<Result>,
 	path?: string,
+	scim?: boolean,
 ): Promise<Response | Result> {
+	const receipt: NonNullable<RequestMeta['transport']> = {};
+
+	const started = performance.now();
+
+	const requestId = resolveRequestId(request);
+
 	return await runWithRequestMeta(
 		{
 			...currentRequestMeta(),
 			...transport.meta(request, server),
 			request,
-			requestId: resolveRequestId(request),
+			requestId,
+			transport: receipt,
 			routeTemplate: path,
+			scim,
 			transportBodyLimitEnforced: server !== undefined,
 			userAgent: request.headers.get('user-agent'),
 		},
-		() =>
-			runWithRequestBudget(request, server, budget, () =>
-				track(async () => {
-					const invalid = transport.validate(request, server);
+		async () => {
+			let status = 500;
 
-					return invalid ?? budget.limitBody(request, work);
-				}),
-			),
+			try {
+				const response = await runWithRequestBudget(request, server, budget, () =>
+					track(() =>
+						budget.limitBody<Response | Result>(request, () => {
+							const invalid = transport.validate(request, server);
+
+							if (invalid) {
+								return Promise.resolve(invalid);
+							}
+
+							receipt.phase = 'handler';
+
+							return work();
+						}),
+					),
+				);
+
+				status = response?.status ?? 101;
+
+				if (response && !response.headers.has('X-Request-Id')) {
+					const headers = new Headers(response.headers);
+
+					headers.set('X-Request-Id', requestId);
+
+					return new Response(response.body, { status, statusText: response.statusText, headers });
+				}
+
+				return response;
+			} finally {
+				const elapsedMs = performance.now() - started;
+
+				const durationMs = Math.round(elapsedMs);
+
+				const phase = receipt.status ? (receipt.phase ?? 'admission') : undefined;
+
+				receipt.observe?.(receipt.status ?? status, elapsedMs);
+
+				if (receipt.log) {
+					receipt.log(receipt.status ?? status, durationMs, phase);
+				} else {
+					(transport.logger ?? appLogger).info('HTTP request completed', {
+						method: request.method,
+						status: receipt.status ?? status,
+						durationMs,
+						...(phase ? { phase } : {}),
+					});
+				}
+			}
+		},
 	);
 }
 
@@ -221,6 +284,7 @@ function wrapRouteHandler<T>(
 	track: TrackRequest = (work) => work(),
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
+	scim = scimMiddleware(handler) !== undefined,
 ): BunRouteHandler<T> {
 	return (request, server) =>
 		enterTransportRequest(
@@ -257,6 +321,7 @@ function wrapRouteHandler<T>(
 				return enter ? enter(request, work) : work(request);
 			},
 			path,
+			scim,
 		);
 }
 
@@ -312,12 +377,11 @@ function convertRoutes<T>(
 			transport,
 		);
 
-		const methodNotAllowed = (allow: string) =>
+		const methodNotAllowed = (allow: string, scim = false) =>
 			wrapRouteHandler<T>(
 				(request) =>
-					budgets.present(
-						request,
-						() => new Response(null, { status: 405, headers: { Allow: allow } }),
+					budgets.present(request, () =>
+						edgeErrorResponse(request, 405, 'Method Not Allowed', { Allow: allow }),
 					),
 				path,
 				defaultBudget,
@@ -325,6 +389,7 @@ function convertRoutes<T>(
 				track,
 				undefined,
 				transport,
+				scim,
 			);
 
 		// Bun answers a bare HTML bundle for every method in production and only GET and HEAD in
@@ -424,7 +489,14 @@ function convertRoutes<T>(
 			methods.set('OPTIONS', preflight);
 		}
 
-		const rejected = methodNotAllowed([...methods.keys()].join(', '));
+		const scim =
+			handler &&
+			typeof handler === 'object' &&
+			Object.values(handler).some(
+				(method) => typeof method === 'function' && scimMiddleware(method) !== undefined,
+			);
+
+		const rejected = methodNotAllowed([...methods.keys()].join(', '), Boolean(scim));
 
 		// Let Bun select the path and populate params before checking its allowed methods.
 		bunRoutes[path] = (request, server) =>
@@ -447,18 +519,15 @@ function openWebServer<T>(
 		throw new Error('Cannot start HTTP during shutdown.');
 	}
 
-	const validate = (request: Request, _server: Server<T> | undefined): Response | undefined => {
+	const validate = (request: Request): Promise<Response> | undefined => {
 		if (options.lifecycle?.isShuttingDown) {
-			return new Response('Service Unavailable', { status: 503 });
+			return edgeErrorResponse(request, 503, 'Service Unavailable');
 		}
 
 		// Bun can expose a relative URL for a malformed wire Host. Reject it before
 		// application callbacks or middleware can interpret invalid transport metadata.
 		if (!URL.canParse(request.url)) {
-			return new Response('Bad Request', {
-				status: 400,
-				headers: { 'Cache-Control': 'no-store' },
-			});
+			return edgeErrorResponse(request, 400, 'Bad Request');
 		}
 	};
 
@@ -520,7 +589,18 @@ function openWebServer<T>(
 
 	const transport: TransportEntry<T> = {
 		validate,
-		meta: (request, server) => transportMeta(responsePolicy.proxyTrust, server, request),
+		logger: options.logger,
+		meta: (request, server) => ({
+			...transportMeta(responsePolicy.proxyTrust, server, request),
+			viewsEnabled:
+				options.responsePolicy || options.env?.FRONTEND_MODE
+					? responsePolicy.securityHeaders.frontendMode === 'react'
+					: renderError
+						? true
+						: undefined,
+			webErrorsProduction: responsePolicy.securityHeaders.production,
+			webErrorView: renderError,
+		}),
 	};
 
 	const publicDir = resolve(options.publicDir ?? './public');
@@ -573,7 +653,7 @@ function openWebServer<T>(
 
 				let assetAdmission = false;
 
-				if (url.pathname.startsWith('/assets/')) {
+				if (isPublicAsset(url.pathname)) {
 					const intercepted = await onRequest?.(request, server);
 
 					if (intercepted instanceof Response) {
@@ -581,16 +661,13 @@ function openWebServer<T>(
 					}
 
 					assetAdmission = true;
-					try {
-						const filePath = assertUrlPathUnderRoot(publicDir, url.pathname);
+					const file =
+						request.method === 'GET' || request.method === 'HEAD'
+							? await findPublicAsset(publicDir, url.pathname)
+							: undefined;
 
-						const file = Bun.file(filePath);
-
-						if (await file.exists()) {
-							return respond(request, () => staticFileResponse(request, file));
-						}
-					} catch {
-						return respond(request, () => missingRouteResponse(request));
+					if (file) {
+						return respond(request, () => staticFileResponse(request, file));
 					}
 				}
 
@@ -866,7 +943,13 @@ export function createInProcessHandler(options: {
 		undefined,
 		{
 			validate: () => undefined,
-			meta: () => ({ peerAddress: null, ipAddress: null, forwardedHostTrusted: false }),
+			meta: () => ({
+				peerAddress: null,
+				ipAddress: null,
+				forwardedHostTrusted: false,
+				viewsEnabled: policy.securityHeaders.frontendMode === 'react',
+				webErrorsProduction: policy.securityHeaders.production,
+			}),
 		},
 		budgets,
 	);

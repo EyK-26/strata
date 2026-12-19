@@ -1,4 +1,48 @@
+import { realpath } from 'node:fs/promises';
+import { sep } from 'node:path';
+
+import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { BunFile } from 'bun';
+
+const rootAssets = ['/favicon.ico', '/robots.txt', '/manifest.webmanifest', '/sitemap.xml'];
+
+function isPublicAsset(pathname: string): boolean {
+	return pathname.startsWith('/assets/') || rootAssets.includes(pathname);
+}
+
+async function findPublicAsset(root: string, pathname: string): Promise<BunFile | undefined> {
+	try {
+		const decoded = decodeURIComponent(pathname);
+
+		if (decoded.includes('\\') || decoded.split('/').some((segment) => segment.startsWith('.'))) {
+			return undefined;
+		}
+
+		const [directory, path] = await Promise.all([
+			realpath(root),
+			realpath(assertUrlPathUnderRoot(root, pathname)),
+		]);
+
+		if (!path.startsWith(`${directory}${sep}`)) {
+			return undefined;
+		}
+
+		if (
+			path
+				.slice(directory.length + 1)
+				.split(sep)
+				.some((part) => part.startsWith('.'))
+		) {
+			return undefined;
+		}
+
+		const file = Bun.file(path);
+
+		return (await file.exists()) ? file : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /** Weak metadata validators avoid reading or hashing the file before Bun sends it. */
 function staticFileResponse(request: Request, file: BunFile): Response {
@@ -14,6 +58,7 @@ function staticFileResponse(request: Request, file: BunFile): Response {
 		'content-type': file.type || 'application/octet-stream',
 		'content-length': String(file.size),
 		'last-modified': new Date(modified).toUTCString(),
+		'cache-control': 'public, max-age=0, must-revalidate',
 		etag,
 	});
 
@@ -43,4 +88,4 @@ function staticFileResponse(request: Request, file: BunFile): Response {
 	return new Response(request.method === 'HEAD' ? null : file, { headers });
 }
 
-export { staticFileResponse };
+export { findPublicAsset, isPublicAsset, staticFileResponse };

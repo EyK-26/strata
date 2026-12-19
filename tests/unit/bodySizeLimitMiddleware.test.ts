@@ -154,6 +154,107 @@ describe('bodySizeLimitMiddleware', () => {
 		}
 	});
 
+	test('releases the source on early responses and failures, including a locked partial reader', async () => {
+		for (const outcome of ['declared limit', 'unused', 'partial', 'clone', 'failure'] as const) {
+			const failure = new Error('handler failed');
+
+			let cancellations = 0;
+
+			const body = new ReadableStream<Uint8Array>(
+				{
+					pull(controller) {
+						controller.enqueue(new Uint8Array([1]));
+					},
+					cancel() {
+						cancellations++;
+
+						return new Promise<void>(() => {});
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+
+			const request = new Request('http://example.test', {
+				method: 'POST',
+				body,
+				headers: outcome === 'declared limit' ? { 'content-length': '17' } : undefined,
+			});
+
+			const response = composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+				if (outcome === 'declared limit') {
+					throw new Error('handler ran after admission failed');
+				}
+
+				if (outcome === 'partial' || outcome === 'clone') {
+					const branch = outcome === 'clone' ? request.clone() : request;
+
+					expect(await branch.body?.getReader().read()).toEqual({
+						value: new Uint8Array([1]),
+						done: false,
+					});
+				}
+
+				if (outcome === 'failure') {
+					throw failure;
+				}
+
+				return new Response(null, { status: 403 });
+			})(request);
+
+			if (outcome === 'failure') {
+				await expect(response).rejects.toBe(failure);
+			} else {
+				expect((await response).status).toBe(outcome === 'declared limit' ? 413 : 403);
+			}
+
+			expect(cancellations).toBe(1);
+			expect(body.locked).toBe(false);
+		}
+	});
+
+	test('aborting the request releases a pending reader before the handler returns', async () => {
+		const aborter = new AbortController();
+
+		const reason = new DOMException('Client disconnected', 'AbortError');
+
+		let cancelled: unknown;
+
+		const body = new ReadableStream<Uint8Array>({
+			cancel(reason) {
+				cancelled = reason;
+			},
+		});
+
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			body,
+			signal: aborter.signal,
+		});
+
+		await composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+			const reading = request.body?.getReader().read();
+
+			aborter.abort(reason);
+			await expect(reading).rejects.toBe(reason);
+			expect(cancelled).toBe(reason);
+			expect(body.locked).toBe(false);
+
+			return new Response(null, { status: 204 });
+		})(request);
+	});
+
+	test('a response returning the request stream keeps its bounded source until it is consumed', async () => {
+		const request = new Request('http://example.test', { method: 'POST', body: 'echo' });
+
+		const handler = composeMiddleware(createBodySizeLimitMiddleware(16))(
+			async (request) => new Response(request.body),
+		);
+
+		const response = await handler(request);
+
+		expect(await response.text()).toBe('echo');
+	});
+
 	test('strictest nested middleware limit wins and consumed clones cannot be cloned again', async () => {
 		const request = new Request('http://example.test', { method: 'POST', body: '12345' });
 

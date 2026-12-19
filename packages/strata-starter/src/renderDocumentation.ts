@@ -460,6 +460,10 @@ The app uses the database named in \`DATABASE_URL\` and creates it on first migr
 			: ''
 	}
 
+### HTTP limits
+
+Requests have 9 seconds to produce response headers. Set \`server.requestDeadlineMs\` in \`defineApp\` to change this or use a route's \`request.deadlineMs\` for one endpoint. A body can be up to 1 MiB by default. Set \`MAX_REQUEST_BODY_BYTES\` to change that ceiling and give upload routes an explicit body limit that includes multipart overhead. The default API throttle is 120 requests per minute for each identity, HTTP method and registered route. Login defaults to 100 attempts per 60 seconds locally and 5 per 15 minutes in production. Registration defaults to 100 per 60 seconds locally and 10 per 60 seconds in production. See \`.env.example\` and the [HTTP guide](https://github.com/EyK-26/strata/blob/main/docs/NATIVE-HTTP.md).
+
 ### Accounts and sign-in
 
 ${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL` (localhost HTTP is supported for development). Password recovery clears saved passkeys. Enrolled MFA still applies. Read the [passkey API and recovery guide](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).\n\n' : ''}See \`src/config/auth.ts\` for installed guards. Public registration is ${layers.registration ? 'on' : 'off'} by default (\`FEATURE_REGISTRATION\` in \`src/config/app.ts\`); the environment can override it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
@@ -489,7 +493,7 @@ Optional development demo accounts: run \`bun run db:seed:demo\` explicitly afte
 ${
 	plan.decisions.htmlCookieAccounts
 		? `
-Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`public/assets/site.css\`.
+Edit the account pages in \`resources/js/Pages/Auth\`, error pages in \`resources/js/Pages/Errors\` and the stylesheet in \`public/assets/site.css\`. React renders these pages on the server. They work with native links and forms. Add an explicit browser script when a page needs client-side interaction.
 
 - Welcome: \`/\`
 - Sign in: \`/login\`

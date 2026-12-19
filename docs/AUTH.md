@@ -145,6 +145,10 @@ A `Policy` decides before a record exists with `viewAny(user)` (may this user li
 
 - A route's `policy` option checks a record-less action, because the route runs before anything is loaded: `policy: { resource: "products", action: "viewAny" }` on a collection, `action: "create"` on a creation route. The record actions `view`, `update` and `delete` are refused there when the route is declared.
 - For the rule “may this user change **this** product”, load the record through `securedBindRouteModel` from `@getstrata/core/http/securedRouteModelBinding` with `{ resource: "products", action: "update" }`. It authorizes the loaded model before your handler runs.
+  Browser forms allowed by a `surface: 'web'` route can submit without `If-Match`.
+  API writes require it by default. A route may explicitly set `requireIfMatch`
+  for its writes. GET and HEAD use the same authorization without a required
+  precondition.
 - An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(policies, "products", "exportAll")` from `@getstrata/core/auth/policy`. It checks the resource and action against your policy map when the route is declared.
 
 For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
@@ -173,7 +177,8 @@ exit, a user can submit a new request.
 
 Password and MFA checks reserve attempts before verification. A successful
 credential check releases its own reservations. The per-address-and-account
-limit is `LOGIN_RATE_LIMIT_PER_WINDOW` (5 per 15 minutes by default in production).
+limit is `LOGIN_RATE_LIMIT_PER_WINDOW` (5 per 15 minutes by default in production,
+100 per 60 seconds locally).
 A single address can use ten times that budget across accounts, and an account
 has five times that budget across addresses. These ceilings let users behind a
 shared network sign in and limit distributed guessing without letting one address

@@ -1,13 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 
+import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
 import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
+import { NotFoundError } from '@getstrata/core/errors/http';
 import { createCsrfTokenCookie, type CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
 import { createFlashCookie, type FlashSessionOptions } from '@getstrata/core/http/flashSession';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view';
-import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import { CORE_VIEW_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/viewProvider';
+
+import { createMockDependencies, defaultTestTenant } from './testHelpers';
 
 function renderPage(_name: string, data: Record<string, unknown>): string {
 	const organizations = data.organizations as unknown[];
@@ -228,4 +233,151 @@ test('page callback rejection propagates and can be retried', async () => {
 	await expect(engine.render('account')).rejects.toBe(failure);
 	expect(await engine.render('account')).toBe('recovered');
 	expect(calls).toBe(2);
+});
+
+test('error pages render with a guest layout or the request’s established display user', async () => {
+	const calls: Array<{ name: string; data: Record<string, unknown> }> = [];
+
+	const container = await register(
+		createViewProvider({
+			enabled: true,
+			env: { APP_ENV: 'test' },
+			data: {
+				userKey: 'currentUser',
+				loadUser: async () => {
+					throw new Error('Persistence is unavailable');
+				},
+			},
+			renderPage(name, data) {
+				calls.push({ name, data });
+
+				return '<title>Custom error page</title>';
+			},
+		}),
+	);
+
+	const render = container.resolve(CORE_WEB_ERROR_VIEW_TOKEN);
+
+	const request = new Request('http://localhost/missing');
+
+	const input = { status: 404, title: 'Not Found', message: 'Missing', request };
+
+	expect(await render(input)).toBe('<title>Custom error page</title>');
+	const user = {
+		id: 8,
+		name: 'Owner',
+		email: 'owner@example.test',
+		isActive: true,
+		authVersion: 0,
+	};
+
+	expect(
+		await runWithRequestMeta(
+			{ ipAddress: null, userAgent: null, request, presentation: { user } },
+			() => render(input),
+		),
+	).toBe('<title>Custom error page</title>');
+	expect(calls[0]).toMatchObject({
+		name: 'errors/not-found',
+		data: { layout: { title: 'Not Found' }, status: 404, currentUser: null },
+	});
+	expect(calls[1]?.data.currentUser).toMatchObject({ id: 8, name: 'Owner' });
+});
+
+test('web requests clear stale session cookies and default authenticated HTML to private no-store', async () => {
+	const container = new ServiceContainer();
+
+	const kernel = createHttpKernel(
+		createMockDependencies(container, undefined, undefined, undefined, {
+			features: { viewsEnabled: true, emailVerificationRequired: false, publicReadsEnabled: false },
+			invalidSessionCookie: {
+				name: 'fixture_session',
+				expiredHeader: 'fixture_session=; Path=/; Max-Age=0',
+			},
+			metadata: () => ({
+				authenticate: async (request) => {
+					const credential = request.headers.get('Cookie');
+
+					if (credential === 'fixture_session=stale') {
+						return invalidAuth('session');
+					}
+
+					if (credential === 'fixture_session=active') {
+						return authenticatedAuth({ id: 8, isActive: true, authVersion: 0 }, 'session');
+					}
+
+					return absentAuth;
+				},
+				memberships: async () => [],
+				userTenantId: async () => defaultTestTenant.id,
+				tenant: async () => defaultTestTenant,
+			}),
+		}),
+	);
+
+	const request = (session?: string) =>
+		new Request('http://localhost/account', {
+			headers: session ? { Cookie: `fixture_session=${session}` } : undefined,
+		});
+
+	const html = (headers?: Record<string, string>) =>
+		new Response('<h1>Account</h1>', { headers: { 'Content-Type': 'text/html', ...headers } });
+
+	const stale = await kernel.run(request('stale'), () => html(), 'web');
+
+	expect(stale.status).toBe(200);
+	expect(stale.headers.getSetCookie()).toEqual(['fixture_session=; Path=/; Max-Age=0']);
+	expect(stale.headers.get('Cache-Control')).toBe('private, no-store');
+
+	const protectedResponse = await kernel.run(
+		request('stale'),
+		async (request, ports) => {
+			await ports.auth.requireUser(request);
+
+			return html();
+		},
+		'web',
+	);
+
+	expect(protectedResponse.status).toBe(302);
+	expect(protectedResponse.headers.get('Location')).toBe('/login?redirect=%2Faccount');
+	expect(protectedResponse.headers.getSetCookie()).toContain('fixture_session=; Path=/; Max-Age=0');
+
+	const fresh = await kernel.run(
+		request('stale'),
+		() => html({ 'Set-Cookie': 'fixture_session=fresh' }),
+		'web',
+	);
+
+	expect(fresh.headers.getSetCookie()).toEqual(['fixture_session=fresh']);
+	const unauthorized = await kernel.run(request('stale'), () => html(), 'json');
+
+	expect(unauthorized.status).toBe(401);
+
+	const active = await kernel.run(request('active'), () => html(), 'web');
+
+	expect(active.headers.get('Cache-Control')).toBe('private, no-store');
+	expect(active.headers.get('Vary')).toContain('Cookie');
+	expect(active.headers.get('Vary')).toContain('Authorization');
+	const explicit = await kernel.run(
+		request('active'),
+		() => html({ 'Cache-Control': 'private, max-age=60' }),
+		'web',
+	);
+
+	expect(explicit.headers.get('Cache-Control')).toBe('private, max-age=60');
+	const guest = await kernel.run(request(), () => html(), 'web');
+
+	expect(guest.headers.get('Cache-Control')).toBeNull();
+
+	const missing = await kernel.run(
+		request('active'),
+		() => {
+			throw new NotFoundError();
+		},
+		'web',
+	);
+
+	expect(missing.status).toBe(404);
+	expect(missing.headers.get('Cache-Control')).toBe('no-store');
 });

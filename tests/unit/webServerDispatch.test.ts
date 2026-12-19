@@ -163,7 +163,7 @@ describe('shutdown admission', () => {
 			const response = await get(server, path);
 
 			expect(response.status).toBe(503);
-			expect(await response.text()).toBe('Service Unavailable');
+			expect(await response.json()).toEqual({ error: 'Service Unavailable' });
 		}
 
 		expect(calls).toBe(1);

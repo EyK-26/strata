@@ -1,4 +1,5 @@
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { appLogger } from '@getstrata/core/logging/logger';
 
 import { sanitizeInternalPath } from '../http/safeInternalPath';
 
@@ -28,8 +29,12 @@ function createWebErrorView(options: WebErrorViewOptions = {}): WebErrorView {
 		if (render) {
 			try {
 				return await render(resolved);
-			} catch {
-				/* Missing/broken custom templates use safe chrome. */
+			} catch (error) {
+				try {
+					appLogger.warn('Error page rendering failed', { status: input.status, error });
+				} catch {
+					// The fallback must also work if the application's logger fails.
+				}
 			}
 		}
 
@@ -68,6 +73,14 @@ function renderKernelErrorChrome(input: WebErrorViewInput): string {
 
 	const message = Bun.escapeHTML(input.message);
 
+	const meta = currentRequestMeta();
+
+	const nonce = input.request === meta.request ? meta.cspNonce : undefined;
+
+	const styles = nonce
+		? `<style nonce="${Bun.escapeHTML(nonce)}">body{font:1rem/1.5 system-ui,sans-serif;margin:2rem auto;max-width:48rem;padding:0 1rem}a{color:inherit}</style>`
+		: '';
+
 	const errorLines = Object.entries(input.errors ?? {})
 		.flatMap(([field, messages]) => messages.map((item) => `${field}: ${item}`))
 		.map((line) => `<li>${Bun.escapeHTML(line)}</li>`)
@@ -86,7 +99,7 @@ function renderKernelErrorChrome(input: WebErrorViewInput): string {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>${title}</title>
-    <link rel="stylesheet" href="/assets/app.css" />
+    ${styles}
   </head>
   <body>
     <header class="site-header">

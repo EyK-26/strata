@@ -1,8 +1,13 @@
+import { jsonScimError } from '@getstrata/core/auth/scimAuthMiddleware';
+import { HttpError } from '@getstrata/core/errors/http';
 import {
 	createBodySizeLimitMiddleware,
 	resolveMaxBodyBytes,
 } from '@getstrata/core/http/bodySizeLimitMiddleware';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
+import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
+import { renderKernelErrorChrome } from '@getstrata/core/view';
 import type { Server } from 'bun';
 
 import {
@@ -61,6 +66,33 @@ function resolveIdleTimeout(
 	return minimum > MAX_IDLE_TIMEOUT_SECONDS ? 0 : Math.max(idleOverride ?? nativeIdle, minimum);
 }
 
+async function edgeErrorResponse(
+	request: Request,
+	status: number,
+	message: string,
+	headers?: ConstructorParameters<typeof Headers>[0],
+): Promise<Response> {
+	if (currentRequestMeta().scim) {
+		return jsonScimError(message, status, headers);
+	}
+
+	const html = await webErrorResponse(new HttpError(status, message), request, {
+		production: false,
+		logServerError: false,
+		// A failed deadline cannot depend on the application renderer finishing.
+		...(status === 504 ? { render: async (input) => renderKernelErrorChrome(input) } : {}),
+	});
+
+	const response =
+		html ?? Response.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });
+
+	for (const [name, value] of new Headers(headers)) {
+		response.headers.set(name, value);
+	}
+
+	return response;
+}
+
 function createRequestBudgets(options: RequestBudgetOptions = {}) {
 	const appBodyBytes = options.maxBodyBytes ?? resolveMaxBodyBytes();
 
@@ -85,11 +117,7 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 		options.respond ? options.respond(request, work) : work();
 
 	const deadlineResponse = (request: Request) =>
-		present(
-			request,
-			() =>
-				new Response('Gateway Timeout', { status: 504, headers: { 'cache-control': 'no-store' } }),
-		);
+		present(request, () => edgeErrorResponse(request, 504, 'Request deadline exceeded.'));
 
 	const bodyLimits = new Map<number, RequestBudget['limitBody']>();
 
@@ -113,7 +141,7 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 
 		if (!limitBody) {
 			limitBody = createBodySizeLimitMiddleware(maxBodyBytes, (request, response) =>
-				present(request, () => response),
+				present(request, () => edgeErrorResponse(request, response.status, 'Payload Too Large')),
 			);
 			bodyLimits.set(maxBodyBytes, limitBody);
 		}
@@ -148,51 +176,78 @@ async function runWithRequestBudget<Result extends Response | undefined>(
 
 	const clientSignal = request.signal;
 
-	if (deadlineMs === false || clientSignal.aborted) {
-		return work();
-	}
+	const transport = currentRequestMeta().transport;
 
-	const controller = new AbortController();
+	const controller = deadlineMs === false ? undefined : new AbortController();
 
-	const signal = AbortSignal.any([clientSignal, controller.signal]);
+	const signal = controller ? AbortSignal.any([clientSignal, controller.signal]) : clientSignal;
 
 	// Keep the native request and its Bun metadata for requestIP, timeout and WebSocket upgrade.
-	Object.defineProperty(request, 'signal', { value: signal, configurable: true });
-
-	const expired = Symbol('request deadline');
+	if (signal !== clientSignal) {
+		Object.defineProperty(request, 'signal', { value: signal, configurable: true });
+	}
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	const elapsed = new Promise<typeof expired>((resolve) => {
-		timer = setTimeout(() => {
-			resolve(expired);
-			controller.abort(new DOMException('Request deadline exceeded.', 'TimeoutError'));
-		}, deadlineMs);
+	let onDisconnect: (() => void) | undefined;
+
+	const interrupted = new Promise<499 | 504>((resolve) => {
+		onDisconnect = () => {
+			if (transport) {
+				transport.status ??= 499;
+			}
+
+			resolve(499);
+		};
+
+		if (clientSignal.aborted) {
+			onDisconnect();
+		} else {
+			clientSignal.addEventListener('abort', onDisconnect, { once: true });
+		}
+
+		if (controller && deadlineMs !== false && !clientSignal.aborted) {
+			timer = setTimeout(() => {
+				if (transport) {
+					transport.status = 504;
+				}
+
+				resolve(504);
+				controller.abort(new DOMException('Request deadline exceeded.', 'TimeoutError'));
+			}, deadlineMs);
+		}
 	});
 
-	const stopTimer = () => clearTimeout(timer);
-
-	clientSignal.addEventListener('abort', stopTimer, { once: true });
-
 	try {
+		if (clientSignal.aborted) {
+			void request.body?.cancel(clientSignal.reason).catch(() => undefined);
+
+			return new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
+		}
+
 		const pending = work();
 
-		const result = await Promise.race([pending, elapsed]);
+		const result = await Promise.race([interrupted, pending]);
 
-		if (result !== expired) {
+		if (result !== 499 && result !== 504) {
 			return result;
 		}
 
-		// Business work remains tracked until it settles. A stream produced after the timeout
+		// Business work remains tracked until it settles. A stream produced after cancellation
 		// no longer has a client, so give its cancellation hook a chance to release resources.
 		void pending.then((response) => response?.body?.cancel(signal.reason)).catch(() => undefined);
 
-		return await budget.deadlineResponse(request);
+		return result === 504
+			? await budget.deadlineResponse(request)
+			: new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
 	} finally {
-		stopTimer();
-		clientSignal.removeEventListener('abort', stopTimer);
+		clearTimeout(timer);
+
+		if (onDisconnect) {
+			clientSignal.removeEventListener('abort', onDisconnect);
+		}
 	}
 }
 
 export type { RequestBudget };
-export { createRequestBudgets, runWithRequestBudget };
+export { createRequestBudgets, edgeErrorResponse, runWithRequestBudget };

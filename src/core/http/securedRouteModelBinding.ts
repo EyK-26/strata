@@ -1,9 +1,10 @@
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { Policy } from '@getstrata/core/auth/policy';
-import { BadRequestError, NotFoundError } from '@getstrata/core/errors/http';
+import { BadRequestError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
 
 import { applyConditionalGet, assertIfMatch, etagFromModel } from './etag';
+import { currentRequestMeta } from './requestMetaContext';
 import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
@@ -50,8 +51,31 @@ function snapshotPorts(ports: RouteModelBindingPorts): RouteModelBindingPorts {
 	});
 }
 
-function isMutatingPolicyAction(action: keyof Policy): boolean {
-	return action === 'update' || action === 'delete';
+function enforceWritePrecondition(
+	request: Request,
+	model: unknown,
+	authorization: RouteModelAuthorization,
+): void {
+	if (
+		(authorization.action === 'update' || authorization.action === 'delete') &&
+		!['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+	) {
+		assertIfMatch(request, etagFromModel(model), {
+			required: authorization.requireIfMatch ?? currentRequestMeta().errorFormat !== 'web',
+		});
+	}
+}
+
+function modelId(value: string, field: string): number {
+	try {
+		return parsePositiveIntParam(value, field);
+	} catch (error) {
+		if (error instanceof ValidationError && currentRequestMeta().errorFormat === 'web') {
+			throw new NotFoundError();
+		}
+
+		throw error;
+	}
 }
 
 function modelHasIdentity(model: unknown): boolean {
@@ -110,7 +134,7 @@ function securedBindRouteModel<
 	authorization = Object.freeze({ ...authorization });
 
 	return async (request: RouteRequest<TParams>) => {
-		const id = parsePositiveIntParam(String(request.params[param]), String(param));
+		const id = modelId(String(request.params[param]), String(param));
 
 		const model = requireResolvedModel(await resolver(id, request));
 
@@ -118,10 +142,8 @@ function securedBindRouteModel<
 
 		await selected.authorize(authorization.resource, authorization.action, user, model);
 
-		if (selected.etagEnabled && isMutatingPolicyAction(authorization.action)) {
-			assertIfMatch(request, etagFromModel(model), {
-				required: authorization.requireIfMatch ?? true,
-			});
+		if (selected.etagEnabled) {
+			enforceWritePrecondition(request, model, authorization);
 		}
 
 		const response = await handler(request, model);
@@ -168,10 +190,8 @@ function securedBindRouteModelByKey<
 
 		await selected.authorize(authorization.resource, authorization.action, user, model);
 
-		if (selected.etagEnabled && isMutatingPolicyAction(authorization.action)) {
-			assertIfMatch(request, etagFromModel(model), {
-				required: authorization.requireIfMatch ?? true,
-			});
+		if (selected.etagEnabled) {
+			enforceWritePrecondition(request, model, authorization);
 		}
 
 		const response = await handler(request, model);

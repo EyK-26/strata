@@ -7,6 +7,41 @@ import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/req
 
 import type { Middleware } from './middleware';
 
+function applyBrowserCachePolicy(
+	headers: Headers,
+	presentation: NonNullable<ReturnType<typeof currentRequestMeta>['presentation']>,
+): void {
+	const { expiredSession } = presentation;
+
+	if (
+		expiredSession &&
+		!headers.getSetCookie().some((cookie) => cookie.startsWith(`${expiredSession.name}=`))
+	) {
+		headers.append('Set-Cookie', expiredSession.expiredHeader);
+	}
+
+	const html = headers.get('Content-Type')?.toLowerCase().startsWith('text/html');
+
+	if (html) {
+		const vary = (headers.get('Vary') ?? '')
+			.toLowerCase()
+			.split(',')
+			.map((field) => field.trim());
+
+		if (!vary.includes('*')) {
+			for (const field of ['Cookie', 'Authorization']) {
+				if (!vary.includes(field.toLowerCase())) {
+					headers.append('Vary', field);
+				}
+			}
+		}
+	}
+
+	if (!headers.has('Cache-Control') && ((html && presentation.user) || headers.has('Set-Cookie'))) {
+		headers.set('Cache-Control', 'private, no-store');
+	}
+}
+
 function createSecurityHeadersMiddleware(options: ContentSecurityPolicyOptions = {}): Middleware {
 	options = Object.freeze({
 		...options,
@@ -25,16 +60,21 @@ function createSecurityHeadersMiddleware(options: ContentSecurityPolicyOptions =
 
 		const existing = currentRequestMeta();
 
+		const presentation = (existing.request === request && existing.presentation) || {};
+
 		return await runWithRequestMeta(
 			{
 				...existing,
 				request: existing.request ?? request,
 				cspNonce: nonce,
+				presentation,
 			},
 			async () => {
 				const response = await next();
 
 				const headers = new Headers(response.headers);
+
+				applyBrowserCachePolicy(headers, presentation);
 
 				headers.set('X-Content-Type-Options', 'nosniff');
 				headers.set('X-Frame-Options', 'DENY');

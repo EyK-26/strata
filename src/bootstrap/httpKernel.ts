@@ -7,6 +7,7 @@ import {
 } from '@getstrata/core/http/memoryThrottleMiddleware';
 import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
 import { selectThrottleStore } from '@getstrata/core/http/redisThrottleStore';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import {
 	createScimThrottleMiddleware,
@@ -335,7 +336,8 @@ class HttpKernel {
 		const format = captured.surface === 'web' ? 'web' : 'json';
 
 		const throttled =
-			(format === 'json' && captured.throttle === undefined) || isThrottled(handler);
+			scim === undefined &&
+			((format === 'json' && captured.throttle === undefined) || isThrottled(handler));
 
 		const compiled = compileHttpRoute(
 			this.routeServices,
@@ -360,7 +362,10 @@ class HttpKernel {
 
 		const route = ownedHttpRoute(
 			compiled.handler,
-			async (request, work) => enter(request, work),
+			async (request, work) =>
+				scim
+					? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, work))
+					: enter(request, work),
 			identity,
 			scim,
 			throttled,

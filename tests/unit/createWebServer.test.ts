@@ -8,7 +8,7 @@ import { Logger } from '@getstrata/core/logging/logger';
 const resolvesNull = (async () => null) as never;
 
 describe('createWebServer', () => {
-	test('unknown routes return styled HTML 404', async () => {
+	test('unknown routes return an HTML 404', async () => {
 		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' } });
 
 		const response = await fetch(`http://127.0.0.1:${server.port}/forum/nope/nope`);
@@ -18,13 +18,13 @@ describe('createWebServer', () => {
 		expect(response.status).toBe(404);
 		expect(response.headers.get('content-type')).toContain('text/html');
 		expect(html).toContain('<!doctype html>');
-		expect(html).toContain('href="/assets/app.css"');
+		expect(html).not.toContain('href="/assets/app.css"');
 		expect(html).toContain('Not Found');
 
 		server.stop(true);
 	});
 
-	test('null handlers return styled HTML 404', async () => {
+	test('null handlers return an HTML 404', async () => {
 		const server = createWebServer({
 			port: 0,
 			native: { hostname: '127.0.0.1' },
@@ -123,7 +123,7 @@ describe('createWebServer', () => {
 		server.stop(true);
 	});
 
-	test('an error escaping every middleware is logged and answered with a bare 500', async () => {
+	test('an error escaping every middleware is logged and answered with a neutral JSON 500', async () => {
 		const logged = spyOn(console, 'error').mockImplementation(() => undefined);
 
 		try {
@@ -154,10 +154,10 @@ describe('createWebServer', () => {
 						const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
 
 						expect(response.status).toBe(500);
-						expect(response.headers.get('content-type')).toBe('text/plain;charset=utf-8');
+						expect(response.headers.get('content-type')).toContain('application/json');
 						expect(response.headers.get('x-content-type-options')).toBe('nosniff');
 						expect(response.headers.get('cache-control')).toBe('no-store');
-						expect(await response.text()).toBe('Internal Server Error');
+						expect(await response.json()).toEqual({ error: 'Internal server error.' });
 					}
 
 					expect(logged).toHaveBeenCalledTimes(2);

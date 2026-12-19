@@ -35,7 +35,7 @@ describe('html response helpers', () => {
 		const html = await response.text();
 
 		expect(html).toContain('<!doctype html>');
-		expect(html).toContain('href="/assets/app.css"');
+		expect(html).not.toContain('href="/assets/app.css"');
 		expect(html).toContain('Not Found');
 	});
 

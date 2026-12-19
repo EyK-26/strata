@@ -218,6 +218,10 @@ ${
               return privateJsonResponse({ error: "Invalid or expired reset link." }, { status: 403 });
             }
 
+            if (outcome.status === "invalid-password") {
+              return privateJsonResponse({ error: "Use a password between 8 and 1024 characters." }, { status: 422 });
+            }
+
             return privateJsonResponse({ ok: true });
           }`,
 					)}, { signed: true, identity: true }),

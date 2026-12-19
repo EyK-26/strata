@@ -8,6 +8,15 @@ export function renderBrowserHelpers(): string {
 function redirectTo(path: string, status = 302): Response {
   return new Response(null, { status, headers: { location: path } });
 }
+
+function validateFields<T>(fields: Record<string, string>, parse: (fields: Record<string, string>) => T) {
+  try {
+    return { valid: true as const, data: parse(fields) };
+  } catch (error) {
+    if (!(error instanceof ValidationError)) throw error;
+    return { valid: false as const, errors: normalizeFieldErrors(error.details) };
+  }
+}
 `;
 }
 
@@ -133,7 +142,8 @@ export function renderBrowserAuthRoutes(
               { level: "success", message: "If that email is available, continue from the sign-in page." }, authServices.flash,
             );`;
 
-	const resetForm = `views.render("reset-password", { layout: { title: "Reset password" }, errors: ERRORS, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request })`;
+	const resetForm = (errors: string, status = 200) =>
+		`views.render("reset-password", { layout: { title: "Reset password" }, errors: ${errors}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request, status: ${status} })`;
 
 	const verifyRoutes = verify
 		? `
@@ -205,12 +215,15 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						`async (request, _ports) => {
             const { fields } = await parseFormBody(request);
 
-            const { email, password, mfa_code } = parseLoginCredentials(fields);
+            const input = validateFields(fields, parseLoginCredentials);
+            if (!input.valid) {
+              return views.render("login", { layout: { title: "Sign in" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
+            }
 
-            const outcome = await authServices.workflows.signInBrowser(_ports, request, { email, password, mfa_code });
+            const outcome = await authServices.workflows.signInBrowser(_ports, request, input.data);
 
             if (outcome.status === "denied") {
-              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
+              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email: fields.email ?? "" }, { request });
             }
 
             return outcome.response;
@@ -239,10 +252,13 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             const { fields } = await parseFormBody(request);
 
-            const { name, email, password } = parseRegisterCredentials(fields);
+            const input = validateFields(fields, parseRegisterCredentials);
+            if (!input.valid) {
+              return views.render("register", { layout: { title: "Create account" }, errors: input.errors, name: fields.name?.slice(0, 200) ?? "", email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
+            }
 
             // The response is the same whether or not the email was taken.
-            await authServices.workflows.register(_ports, { name, email, password }${verify ? ', { verificationLink: "/email/verify" }' : ''});
+            await authServices.workflows.register(_ports, input.data${verify ? ', { verificationLink: "/email/verify" }' : ''});
 
             ${registered}
           }`,
@@ -266,9 +282,12 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						`async (request, _ports) => {
             const { fields } = await parseFormBody(request);
 
-            const email = parseForgotPasswordEmail(fields);
+            const input = validateFields(fields, parseForgotPasswordEmail);
+            if (!input.valid) {
+              return views.render("forgot-password", { layout: { title: "Forgot password" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
+            }
 
-            const outcome = await authServices.workflows.requestPasswordReset(_ports, request, email, { link: "/reset-password" });
+            const outcome = await authServices.workflows.requestPasswordReset(_ports, request, input.data, { link: "/reset-password" });
 
             if (outcome.status === "refused") {
               return outcome.response;
@@ -288,7 +307,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						`async (request, _ports) => {
             const email = new URL(request.url).searchParams.get("email") ?? "";
 
-            return ${resetForm.replace('ERRORS', '{}')};
+            return ${resetForm('{}')};
           }`,
 					)}, { surface: "web", signed: true }),
           POST: kernel.route(${renderAction(
@@ -306,7 +325,11 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             }
 
             if (outcome.status === "invalid") {
-              return ${resetForm.replace('ERRORS', '{ password: "Invalid or expired reset link." }')};
+              return ${resetForm('{ form: "Invalid or expired reset link." }', 403)};
+            }
+
+            if (outcome.status === "invalid-password") {
+              return ${resetForm('{ password: "Use a password between 8 and 1024 characters." }', 422)};
             }
 
             return flashResponse(redirectTo("/login"), { level: "success", message: "Password updated. Sign in." }, authServices.flash);

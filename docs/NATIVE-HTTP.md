@@ -67,7 +67,8 @@ echoes the selected value in the response.
 
 Kernel route handlers return a `Response` or `Promise<Response>`. If a
 handler returns any other value, the framework logs the route template and
-produces a 500. Unhandled route errors also produce a plain 500.
+returns a neutral 500. Application error handling selects the route's error
+format. Errors escaping the entire request pipeline use a neutral JSON 500.
 
 `composeMiddleware` skips a hole in a sparse middleware list (for example
 `[auth, , audit]`) and continues with the next entry; a hole never ends the chain
@@ -82,9 +83,10 @@ before the handler runs.
   A request whose `If-None-Match` matches gets `304 Not Modified`.
 - Secured route model binding gives `view` responses an `ETag` derived from the
   model's `id` and `updated_at` (or `created_at`), with the same 304 handling.
-  Mutating actions compare `If-Match` with that value and answer a mismatch
-  with status 412. They also require the header, with status 412, unless the
-  route sets `requireIfMatch: false`.
+  Update and delete writes compare a supplied `If-Match` with that value and
+  answer a mismatch with 412. API writes also require the header by default.
+  Web routes can accept ordinary HTML form posts and may opt in to requiring
+  the header with `requireIfMatch: true`. Reads still run authorization.
 
 `FEATURE_ETAG=false` turns off all of these: no `ETag` headers, no 304 responses
 and no `If-Match` checks.
@@ -93,7 +95,7 @@ and no `If-Match` checks.
 
 Routes declared with `kernel.route(handler)` or `kernel.routes(map)` on the default API
 surface, generated module routes included, apply the API limit once per request. The limit
-is `RATE_LIMIT_PER_MINUTE` requests per API identity in each 60-second window: a positive
+is `RATE_LIMIT_PER_MINUTE` requests per API identity, HTTP method and registered route in each 60-second window: a positive
 integer, 120 when unset. An invalid value stops the application at boot. A route receives
 its throttle after authentication and tenant resolution, before business work starts.
 Web-surface routes (`{ surface: 'web' }`) and routes with an explicit `throttle` option
@@ -121,30 +123,59 @@ time. An expired, altered or unsigned URL fails verification, and
 
 ## Static file URL paths
 
-Static `/assets/*` handlers decode URL pathnames exactly once
+Static handlers serve `/assets/*` plus `robots.txt`, `favicon.ico`,
+`manifest.webmanifest` and `sitemap.xml` from the document root when a declared
+route has not claimed the URL. They decode URL pathnames exactly once
 before checking lexical containment in their document root. Encode filename
 segments when constructing URLs: spaces, accents, `#`, `?` and literal `%` are
 filename data. For example, the file `literal%20.txt` uses `literal%2520.txt` in a
 URL. Encoded leading/trailing filename spaces are preserved. Malformed encoding,
-null bytes and decoded parent traversal are refused; request admission still runs
+null bytes, dotfiles and symlinks outside the document root are refused. Request admission runs
 before file lookup. React pages use declared server-rendered routes; there is no SPA file-route fallback.
 
 `assertUrlPathUnderRoot` consumes an encoded URL pathname. Do not decode it first.
-`assertPathUnderRoot` and local storage retain their non-URL behavior: literal
-percent signs and the existing outer-whitespace normalization. This change does
-not add a new realpath/symlink policy or a native-asset passthrough.
+`assertPathUnderRoot` and local storage treat percent signs literally and trim
+outer whitespace. Framework-managed assets use ETag, Last-Modified and
+`Cache-Control: public, max-age=0, must-revalidate`. Deploy fingerprinted assets
+or apply compression at your asset host if your application needs them.
 
 ## Actual body limits
 
-The default transport ceiling is `MAX_REQUEST_BODY_BYTES`, or 1 MiB when unset (an invalid value stops the application at boot), matching the framework middleware default. Explicit `native.maxRequestBodySize` overrides that transport ceiling and must be a positive safe integer. Unlike the previous server default, this ceiling applies to native routes, fallback and uploads, including streamed/chunked bodies without Content-Length. Configure a larger ceiling deliberately for large uploads, and set the applicable middleware/environment limit consistently. The smallest applicable limit wins.
+The default request body limit is `MAX_REQUEST_BODY_BYTES`, or 1 MiB when unset.
+Invalid values fail at boot. An explicit `native.maxRequestBodySize` must be a
+positive safe integer. The native ceiling covers the largest configured route
+body policy. A route can set `request.maxBodyBytes` directly or use `'upload'`
+to take `MAX_UPLOAD_BYTES` as its total request limit. When `MAX_UPLOAD_BYTES`
+is unset, it follows `MAX_REQUEST_BODY_BYTES` if configured and otherwise uses
+5 MiB. Include multipart framing in the total. See [Uploads](MEDIA.md).
 
 `createBodySizeLimitMiddleware(maxBytes)` keeps its JSON 413 contract, rejects excessive declared lengths early, and also counts actual UTF-8 bytes as the body is consumed. Missing or deceptive length headers do not bypass it. It delegates body reads through a bounded stream without collecting the whole body, preserving the original native request identity, params, cookies, signal, streaming and cancellation. Normal `text`, `json`, `formData`, `arrayBuffer`, `blob`, `bytes`, `textStream`, direct `body` readers and guarded clones share that limit. `bodyUsed` and clone-after-consumption behavior follow the bounded body. Multiple guards preserve the strictest limit.
 
 The guard owns that individual request's consumption methods/body getters; it does not modify global prototypes. Low-level callers should use the request's normal methods rather than calling Request prototype methods directly. Cloned bodies preserve params/cookies access; a clone is a Request copy, not a socket handle for server controls. Cookie access on a guarded clone shares the native cookie map. Framework CSRF and login parsing remain supported.
 
-Bun transport rejection uses Bun's own HTTP 413 response; callers must not require a JSON body for a rejection that occurs before framework dispatch. A framework consumption guard returns JSON 413 when its handler is still awaiting body consumption. If a handler returns a streaming response before consumption finishes, a later overflow errors that stream; HTTP headers already sent cannot be changed. Validate required input before business writes or returning success. HTTP framing (including conflicting/malformed lengths and extra bytes) remains Bun's responsibility.
+Bun may reject 400 (framing), 413 (body) and 431 (headers) before framework
+dispatch. These responses use Bun's own body and cannot carry a Strata access
+log entry or request ID. Use the access log at your ingress to observe them.
+Once dispatched, 405 and 413 use the negotiated error representation. A 405
+also carries `Allow`. API errors are JSON, views can render HTML and SCIM uses
+its own error schema. JSON parsers accept JSON media types and can decode input
+without an explicit Content-Type. A conflicting explicit type receives 415.
 
-Request cancellation remains the native `request.signal`; pass it to cancellable provider operations. Source cancellation and stream errors propagate through the guard. No eager whole-body buffering or implicit cancellation of a returned response stream is added. For coordinated draining and hard shutdown deadlines, pass a lifecycle coordinator; see [Lifecycle](LIFECYCLE.md).
+Consume the request body before the handler returns. The framework releases an
+unused or partially read body at response time. A handler that passes the
+bounded request stream directly to `Response` transfers that stream, and an
+overflow after response headers errors the stream. Validate required input
+before business writes. Pass `request.signal` to cancellable work.
+
+The server allows 9 seconds to produce response headers. Set
+`defineApp({ server: { requestDeadlineMs: 12000 } })` to change the default or
+declare `request: { deadlineMs: 2000 }` in `kernel.route` for one route.
+`deadlineMs: false` disables the application deadline. Idle connection policy
+still applies and can be set with `request.idleTimeoutSeconds`. A deadline
+returns 504, aborts work through `request.signal` and records elapsed time and
+execution phase in the access log. An observed client disconnect is recorded
+as 499. The application still tracks unfinished work so shutdown can drain it.
+See [Lifecycle](LIFECYCLE.md).
 
 Runtime tests cover real native/fallback requests, chunked overflow, multipart, cloned JSON, cancellation, TLS and typed WebSocket upgrades on the Bun version in `.bun-version`. Linux CI additionally exercises two servers sharing a reusePort socket; this is not a cross-platform promise. Public type fixtures run against packed/generated applications on the existing TypeScript matrix. See [Bun server configuration](https://bun.sh/docs/runtime/http/server) and [WebSockets](https://bun.sh/docs/runtime/http/websockets) for native behavior.
 
