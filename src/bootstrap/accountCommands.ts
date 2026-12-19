@@ -188,8 +188,8 @@ type RotatedFields = FieldEncryptionRotationOptions<EncryptedUserColumns, 'id'>[
 /**
  * Re-encrypt the account fields under the active key, then audit that every row reads under it.
  * Run it with every HTTP process, worker and command stopped, after deploying the keyring to all
- * of them. Committed batches stay done, so a rerun after a failure resumes. Returns the number
- * of rewritten accounts, or undefined when there is nothing to rotate.
+ * of them. A rerun after a failure starts a new pass that skips current accounts. Returns the
+ * number of rewritten accounts, or undefined when there is nothing to rotate.
  */
 async function rotateAccountEncryption({
 	accounts,
@@ -239,20 +239,28 @@ async function rotateAccountEncryption({
 			for (let completed = false; !completed;) {
 				const batch = await invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: 'cli.encryption-rotation' } },
-					({ database }) =>
-						runFieldEncryptionRotationBatch({
-							session: database,
-							tenantId: null,
-							repository: encryptedUsers,
-							runId: `users-${mode}-${run}`,
-							scopeId: 'users',
-							maintenanceMode: true,
-							source: keyring,
-							target: keyring,
-							fields,
-							mode,
-							batchSize: 100,
-						}),
+					async ({ database }) => {
+						try {
+							return await runFieldEncryptionRotationBatch({
+								session: database,
+								tenantId: null,
+								repository: encryptedUsers,
+								runId: `users-${mode}-${run}`,
+								scopeId: 'users',
+								maintenanceMode: true,
+								source: keyring,
+								target: keyring,
+								fields,
+								mode,
+								batchSize: 100,
+							});
+						} catch (error) {
+							throw new Error(
+								'Account encryption rotation batch failed. After resolving the failure, rerun bun strata encryption:rotate to start a fresh pass that skips current rows.',
+								{ cause: error },
+							);
+						}
+					},
 				);
 
 				changed += batch.changed;

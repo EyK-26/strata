@@ -289,4 +289,22 @@ describe('account encryption rotation', () => {
 		expect(fake.booted).toHaveLength(1);
 		expect(fake.disposed()).toBe(1);
 	});
+
+	test('a failed account batch reports fresh-run recovery and preserves the underlying error', async () => {
+		const fake = fakeBoot({});
+
+		await expect(
+			rotateAccountEncryption({
+				accounts: directory({ rls: false, mfa: true }),
+				environment: keyed,
+				boot: fake.boot,
+			}),
+		).rejects.toMatchObject({
+			message: expect.stringContaining('rerun bun strata encryption:rotate to start a fresh pass'),
+			cause: expect.objectContaining({
+				message: 'Encryption rotation batch failed; resume using its persisted checkpoint.',
+			}),
+		});
+		expect(fake.disposed()).toBe(1);
+	});
 });
