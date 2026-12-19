@@ -199,7 +199,11 @@ test('only pull request runs are replaced by newer pushes', async () => {
 });
 
 describe('the test gate', () => {
-	async function gate(scope: string, results: Record<string, string>): Promise<number | null> {
+	async function gate(
+		scope: string,
+		results: Record<string, string>,
+		event = 'pull_request',
+	): Promise<number | null> {
 		const config = await workflow('ci.yml');
 
 		const step = config.jobs.test?.steps[0];
@@ -213,7 +217,12 @@ describe('the test gate', () => {
 		);
 
 		const child = Bun.spawnSync(['bash', '-e', '-c', step?.run ?? 'exit 99'], {
-			env: { PATH: process.env.PATH, SCOPE: scope, NEEDS: JSON.stringify(needs) },
+			env: {
+				PATH: process.env.PATH,
+				GITHUB_EVENT_NAME: event,
+				SCOPE: scope,
+				NEEDS: JSON.stringify(needs),
+			},
 			stdout: 'ignore',
 		});
 
@@ -231,7 +240,23 @@ describe('the test gate', () => {
 		}
 	});
 
-	test('passes a documentation run whose service-backed jobs were skipped', async () => {
+	test('main requires full validation with every service job successful', async () => {
+		const complete = { ...always, ...service('success') };
+
+		expect(await gate('full', complete, 'push')).toBe(0);
+		for (const job of Object.keys(service('success'))) {
+			for (const result of ['skipped', 'failure', 'cancelled']) {
+				expect(await gate('full', { ...complete, [job]: result }, 'push')).toBe(1);
+			}
+		}
+
+		for (const event of ['push', 'workflow_dispatch', '']) {
+			expect(await gate('docs', { ...always, ...service('skipped') }, event)).toBe(1);
+			expect(await gate('docs', complete, event)).toBe(1);
+		}
+	});
+
+	test('passes a documentation pull request whose service-backed jobs were skipped', async () => {
 		expect(await gate('docs', { ...always, ...service('skipped') })).toBe(0);
 		expect(await gate('docs', { ...always, ...service('success') })).toBe(0);
 		expect(await gate('docs', { ...always, ...service('skipped'), packages: 'failure' })).toBe(1);

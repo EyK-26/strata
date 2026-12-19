@@ -30,6 +30,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { renderSeedTs } from '../../../packages/strata-starter/src/renderMigrations.ts';
 import { git } from '../../helpers/git.ts';
 
 function project(args: string[], starterVersion?: string) {
@@ -759,4 +760,19 @@ test('installing on a 9.0.0 template preserves its test URLs and seed provisioni
 	} finally {
 		cleanup();
 	}
+});
+
+test('only the 9.0.0 baseline includes the standalone provisioning step in a seed', () => {
+	const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['shop', '--yes'])));
+
+	const legacy = renderSeedTs(plan, true);
+
+	expect(legacy).toContain('import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts"');
+	expect(legacy).toContain('await ensureAppDatabase({ provision: true, environment })');
+	expect(
+		legacy
+			.replace('import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n', '')
+			.replace('\n  await ensureAppDatabase({ provision: true, environment });\n\n', ''),
+	).toBe(renderSeedTs(plan));
+	expect(renderSeedTs(plan)).not.toContain('ensureAppDatabase');
 });

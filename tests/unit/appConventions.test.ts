@@ -150,3 +150,18 @@ test('test connections cannot point at a live database under a different role', 
 		),
 	).toThrow('Check TEST_MIGRATION_DATABASE_URL');
 });
+
+test('a different server can host a dedicated database of the same name', () => {
+	const fixture = {
+		DATABASE_URL: 'postgres://app@primary.example/shop',
+		TEST_DATABASE_URL: 'postgres://test@testing.example/shop',
+	};
+
+	expect(testEnvironment(fixture, { rls: false })?.DATABASE_URL).toBe(fixture.TEST_DATABASE_URL);
+	expect(() =>
+		testEnvironment(
+			{ ...fixture, TEST_DATABASE_URL: 'postgres://test@PRIMARY.example.:5432/shop' },
+			{ rls: false },
+		),
+	).toThrow('separate from DATABASE_URL');
+});
