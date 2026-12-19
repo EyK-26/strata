@@ -1,5 +1,6 @@
 import type { ApplicationRuntime } from './applicationCommands.ts';
 import {
+	createWorkspaceCommand,
 	encryptionRotateCommand,
 	provisionAdminCommand,
 	resetMfaCommand,
@@ -319,10 +320,24 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			},
 	},
 	{
+		name: 'workspace:create',
+		description: 'Create a workspace explicitly through the operations role',
+		usage: '<slug>',
+		maxPositionals: 1,
+		mode: 'cli',
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await createWorkspaceCommand(app, args);
+			},
+	},
+	{
 		name: 'auth:provision-admin',
 		description: 'Provision an initial administrator through explicit application policy',
-		usage: '--email <address> --name <name> --password-stdin [--tenant <id>]',
-		flags: ['--password-stdin'],
+		usage: '--email <address> --name <name> --password-stdin [--tenant <id>] [--local-mfa]',
+		flags: ['--password-stdin', '--local-mfa'],
 		values: ['--email', '--name', '--tenant'],
 		mode: 'cli',
 		entry: 'application',

@@ -33,11 +33,12 @@ open public registration. At runtime, `FEATURE_REGISTRATION` controls signup.
 
 Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
 `MIGRATION_DATABASE_URL` to a PostgreSQL server you run. RLS applications also
-need a separate `OPERATIONS_DATABASE_URL`. On a fresh RLS development database,
-follow the generated README’s **Run it** instructions to create workspace 1
-after migration and before starting the server. Guest routes return 403 without
-that workspace even if `/health` succeeds. See [tenancy](TENANCY.md) and
-[HTTP test database setup](TESTING.md).
+need a separate `OPERATIONS_DATABASE_URL`. On an empty development or test
+database, `bun strata migrate` or `bun strata migrate --test` creates workspace
+
+1. When deploying to production, create an approved workspace explicitly with
+   `bun strata workspace:create <slug>` and configure its host mapping. See
+   [tenancy](TENANCY.md) and [test database setup](TESTING.md).
 
 ## Layers
 
@@ -194,15 +195,12 @@ no repository declaration or forwarding service. Larger features can use
   of production demo seeding. See [initial admin](INITIAL-ADMIN.md).
 - File migrations live in `src/db/migrations/`; migration history is separate from
   application data. Do not modify already applied migrations.
-- Framework schema changes ship as new versioned starter migrations. To upgrade an
-  existing app, generate an app with the same options, copy the migrations your app
-  lacks into `src/db/migrations/` and run `bun strata migrate`. See
-  [schema upgrades](#schema-upgrades).
+- Apply new schema migrations using the [upgrade procedure](UPGRADING.md).
 - Run Redis jobs with `queue:work` and SQL durable listeners with `outbox:work` in
   separate processes using the same application configuration. HTTP startup does not
   start these workers. See [queues](QUEUES.md) and [scheduling](SCHEDULER.md).
-- `/health` checks dependency and schema readiness; `/ready` checks dependencies.
-  Neither endpoint returns application data. Run migrations before expecting health.
+- `/health` and `/ready` check dependencies and the migration inventory.
+  `/live` reports HTTP liveness before migrations.
 
 Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
@@ -248,18 +246,6 @@ Review these application-owned files before running migrations.
   with a fresh starter. Forward the optional `beforeMigration` flag to
   `ensureDatabase` so table and sequence grants run against the finished
   schema only. The operations login is still checked before schema changes.
-  In older first-workspace examples, import `createBunSqlPool` from
-  `@getstrata/core/database/bunSql` and use `createBunSqlPool({ url })`
-  to pin the operations database even when `PGDATABASE` is set.
-
-## Schema upgrades
-
-A newly generated app includes every versioned starter migration. `0001_starter_schema`
-creates the current schema; later migrations add what came after it:
-
-- `0014_encryption_rotation` (apps with user accounts): the checkpoint table of
-  `bun strata encryption:rotate`, which encrypts existing addresses after
-  `FEATURE_FIELD_ENCRYPTION` is turned on and re-encrypts data after a key rotation.
 
 ## React pages and JSON APIs
 

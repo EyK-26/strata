@@ -68,14 +68,15 @@ Keep the operations login outside the runtime role's membership graph.
    Add the following grants for each enabled operation. Substitute the corresponding
    names when the application uses custom tables or sequences.
 
-   | Operation                    | Additional privileges                                                                                                                                     |
-   | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Redis failed jobs and replay | `SELECT, INSERT, DELETE` on `failed_job`, `USAGE` on `failed_job_id_seq`                                                                                  |
-   | Outbox delivery and replay   | `SELECT` on `strata_outbox_event`, `SELECT, UPDATE` on `strata_outbox_delivery`                                                                           |
-   | Outbox pruning               | `UPDATE, DELETE` on `strata_outbox_event`, in addition to the outbox grants                                                                               |
-   | Audit export                 | `SELECT` on `audit_log`, `UPDATE (exported_at)` on `audit_log`                                                                                            |
-   | Initial admin                | `INSERT` on `initial_admin_provisioning`, `SELECT, INSERT` on `users`, `USAGE` on `users_id_seq`, and `SELECT, INSERT, UPDATE` on `workspace_memberships` |
-   | Account encryption rotation  | `SELECT, INSERT, UPDATE` on `strata_encryption_rotation`, `SELECT (id, email, email_lookup, mfa_secret)` and `UPDATE (email, mfa_secret)` on `users`      |
+   | Operation                    | Additional privileges                                                                                                                                                       |
+   | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Redis failed jobs and replay | `SELECT, INSERT, DELETE` on `failed_job`, `USAGE` on `failed_job_id_seq`                                                                                                    |
+   | Outbox delivery and replay   | `SELECT` on `strata_outbox_event`, `SELECT, UPDATE` on `strata_outbox_delivery`                                                                                             |
+   | Outbox pruning               | `UPDATE, DELETE` on `strata_outbox_event`, in addition to the outbox grants                                                                                                 |
+   | Audit export                 | `SELECT` on `audit_log`, `UPDATE (exported_at)` on `audit_log`                                                                                                              |
+   | Workspace creation           | `INSERT (slug)` on `tenant` and `USAGE` on `tenant_id_seq`                                                                                                                  |
+   | Initial admin                | `INSERT` and `SELECT (id)` on `initial_admin_provisioning`, `SELECT, INSERT` on `users`, `USAGE` on `users_id_seq`, and `SELECT, INSERT, UPDATE` on `workspace_memberships` |
+   | Account encryption rotation  | `SELECT, INSERT, UPDATE` on `strata_encryption_rotation`, `SELECT (id, email, email_lookup, mfa_secret)` and `UPDATE (email, mfa_secret)` on `users`                        |
 
    Grants for commands run once or on demand can be assigned only when needed.
    Grant feature-specific object access after creating or recreating a table;

@@ -82,7 +82,10 @@ function fakeBoot(
 		execute: async (statement: Statement) => {
 			statements.push(statement);
 
-			return Object.entries(rows).find(([pattern]) => statement.text.includes(pattern))?.[1] ?? [];
+			return (
+				Object.entries(rows).find(([pattern]) => statement.text.includes(pattern))?.[1] ??
+				(statement.text.startsWith('INSERT INTO initial_admin_provisioning') ? [{ id: 1 }] : [])
+			);
 		},
 	};
 
@@ -145,6 +148,20 @@ const admin = { email: ' Admin@Example.TEST ', name: 'Admin', password: 'Provisi
 const plaintext = { APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' };
 
 describe('initial admin provisioning', () => {
+	test.each([{ APP_ENV: 'staging' }, { APP_ENV: 'local', NODE_ENV: 'production' }])(
+		'refuses local enrollment in %j before opening resources',
+		async (environment) => {
+			const fake = fakeBoot({});
+			await expect(
+				provisionInitialAdmin(
+					{ accounts: directory({ rls: true, mfa: true }), environment, boot: fake.boot },
+					{ ...admin, tenantId: 1, localMfa: true },
+				),
+			).rejects.toThrow('only in a local or test environment');
+			expect(fake.booted).toHaveLength(0);
+		},
+	);
+
 	test('without tenancy it claims, checks and inserts through the runtime authority', async () => {
 		const fake = fakeBoot({});
 
@@ -161,7 +178,7 @@ describe('initial admin provisioning', () => {
 			},
 		]);
 		expect(fake.statements.map(({ text }) => text)).toEqual([
-			'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1)',
+			'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1) ON CONFLICT (id) DO NOTHING RETURNING id',
 			'SELECT id FROM users WHERE is_admin = TRUE LIMIT 1',
 			'SELECT id FROM users WHERE email = $1',
 			'INSERT INTO users (name, email, password, is_admin) VALUES ($1, $2, $3, $4) RETURNING id',
@@ -228,13 +245,18 @@ describe('initial admin provisioning', () => {
 	});
 
 	for (const [refusal, rows, rls] of [
+		[
+			'The one-time initial admin has already been provisioned.',
+			{ 'INSERT INTO initial_admin_provisioning': [] },
+			false,
+		],
 		['An admin already exists.', { 'is_admin = TRUE': [{ id: 1 }] }, false],
 		[
 			'The account already exists; provisioning never promotes accounts.',
 			{ 'WHERE email = $1': [{ id: 2 }] },
 			false,
 		],
-		['The tenant does not exist.', {}, true],
+		['The workspace does not exist.', {}, true],
 		['Initial workspace membership is missing.', { 'FROM tenant': [{ id: 1 }] }, true],
 	] as const) {
 		test(`refuses inside the transaction: ${refusal}`, async () => {

@@ -20,7 +20,7 @@ and remove the whole namespace together.
 
 ## API
 
-Use `createCacheStore` and `CacheRepository`, including
+Use `dependencies.cache` in your route factory, including
 `cache.tags(...names).remember(key, loader)`. Durations are milliseconds. Writes replace an
 entry's tags; tagged reads return an existing value only if it carries every requested tag.
 Reads never attach tags. Concurrent Redis callers requesting new tags restart ownership with
@@ -30,12 +30,17 @@ Every Redis loader, including an uncached bypass, receives an `AbortSignal` and 
 capacity, deadline and close behavior. Pass the signal to cancellable work. Ignored cancellation
 cannot publish a late value, but JavaScript itself cannot be forcibly terminated.
 
-`flushTags`, tagged `flush` and `invalidateByPrefix` return `Promise<void>`. Completion acknowledges
-generation invalidation without counting entries. Custom drivers must implement these return
-types. Exact `invalidate` / `forget` retains its boolean result for a currently valid entry.
+`await cache.tags(...names).flush()` and `cache.invalidateByPrefix(prefix)`
+acknowledge generation invalidation. The underlying store implements `flushTags`
+for custom adapters. Exact `invalidate` / `forget` retains its boolean result for a currently valid entry.
 
 Prefix invalidation matches the exact key and its `prefix?…` variants. Tenant invalidation stays
 within its partition; a global tag flush reaches global and tenant copies.
+
+In a route factory, use `cachedJson(key, loader, tags?, request?)` from the module
+route context. Include the query parameters that affect the response in `key`
+and pass the incoming request for conditional response handling. Automatic model
+write invalidation uses the model's table name as its default tag.
 
 ## Storage and expiration
 
@@ -94,7 +99,7 @@ including global flush expansion. Values must be JSON serializable.
 The application cache is tenant-scoped by default, inside and outside a tenant. There a key
 may have at most 4064 UTF-8 bytes and a tag at most 992; the remaining 32 bytes of the
 store's 4096-byte key and 1024-byte tag limits hold the scope prefix, so the same key or tag
-is accepted in every scope. Reads, writes, `flushTags` and invalidations check the same
+is accepted in every scope. Reads, writes and invalidations check the same
 limits and reject with a `RangeError` before Redis is called. A store created with
 `tenantScoped: false` has the full 4096 and 1024 bytes. Identities also support at most 32
 query separators.

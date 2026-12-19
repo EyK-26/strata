@@ -128,6 +128,26 @@ const app = defineApp({
 });
 ```
 
+## Application settings
+
+Declare an application setting in `src/config/settings.ts`:
+
+```ts
+import { defineEnvSchema } from '@getstrata/core/config/envSchema';
+
+export const settings = defineEnvSchema({
+	REPORT_PAGE_SIZE: { integer: true, minimum: 1, default: '50' },
+	REPORT_FROM_ADDRESS: { required: true },
+});
+```
+
+Pass `environmentSchema: settings` to the generated `defineApp`. In an
+application factory that receives the boot's `environment`, read the typed
+settings with `resolveEnv(settings, environment)` from the same package.
+Record the new keys in `.env.example` and run `bun strata env:init` to add missing
+local entries. `bun strata secrets:check` checks the same schema as boot.
+Run it with your deployment environment to apply production validation.
+
 ## Find application code
 
 ```text
@@ -234,6 +254,11 @@ down(schema) {
 
 Run `bun run db:migrate`. For a tenant-owned feature, add its tenant column,
 constraints and access rules before exposing endpoints; see [tenancy](TENANCY.md).
+
+For an RLS controller, include `tenant_id` in the schema and model but leave it
+out of `$fillable`. Save with `database.model(Task).create(values,
+{ tenant_id: established.tenant.id })`, using `established` from the handler's
+execution ports. The second argument is trusted assignment for guarded fields.
 
 For method signatures, column builders and relationship keys, use the
 [ORM reference](ORM-REFERENCE.md) and [public import catalog](API-REFERENCE.md).
@@ -391,6 +416,27 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 }
 ```
 
+Use `auth: 'required'` for authenticated actions, `'guest'` for sign-in pages,
+and `'public-read'` for reads controlled by `FEATURE_PUBLIC_READS`. An account
+route that handles its own proof declares `identity: true`. `surface: 'web'`
+selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
+`csrf: 'exempt'` for independently authenticated integrations such as signed
+provider callbacks. A module's `order` controls its relative assembly order.
+
+For routes addressed by slug, use `securedBindRouteModelByKey` from
+`@getstrata/core/http/securedRouteModelBinding`. Pass the route parameter name
+and resolve it with the scoped model, for example
+`slug => database.model(Task).where({ slug }).first()`. Use the same policy and
+binding ports as the ID route. With ETags enabled, send the `ETag` from the
+resource's GET response as `If-Match` on update/delete. A stale tag returns 412.
+A JSON route that requires the precondition also returns 412 when the header is
+missing.
+
+Use `parsePaginationQuery(request)` from `@getstrata/core/http/pagination` to
+read `page` (default 1) and `per_page` (default 15, maximum 100). It returns
+`{ page, perPage }` for your model query. Validate any filter and sort parameters
+your controller accepts.
+
 `AppRouteDeclarations` types each value the route compiler accepts: a handler, a
 method map of handlers or static `Response`s, an HTML bundle, a file, a directory
 (`{ dir }`) or `false`. It is what a module's `routes()` and `webRoutes()` return and
@@ -407,7 +453,9 @@ the handler as `(request) => Promise<Response>` and throws if the map has none.
 
 Use your configured API prefix if it differs from `/api/v1`. Configure the
 `tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;
-authentication alone does not grant them. Implement and register `TaskPolicy` (from
+for an RLS app, grant the ability under `workspaceGrants` in `src/config/auth.ts`
+or under the owning module’s workspace abilities. A bearer login also needs to
+request those names in `abilities`. Implement and register `TaskPolicy` (from
 `make:policy`) under the `tasks` resource: until it is registered, every policy check
 denies. See [authentication and policies](AUTH.md).
 
@@ -519,6 +567,29 @@ container read-only as `services`, the same one jobs receive as `context.service
 mail, cache, storage or the application's own tokens from it instead of reading
 `process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
 work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
+
+For a custom event, declare a publisher token in `src/outbox/registry.ts` using
+`createServiceToken<BootstrappedApp['outbox']>('app.outbox')` from
+`@getstrata/core/contracts/token`. Pass it and the listener array to
+`defineApp({ outbox: { token: OUTBOX, listeners }, ... })`. A route factory can
+resolve it from `dependencies.container` and give it to the controller.
+
+```ts
+await outbox.publish(
+	transaction,
+	'tasks.created',
+	{ id: task.id },
+	{
+		tenantId: established.tenant.id,
+	},
+);
+```
+
+Use `tenantId: null` for an application with no tenancy. Register a listener for
+`tasks.created` and pass stable identifiers to the job it dispatches. Use
+`CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens` to resolve the
+application mail sender in a listener or job. See [testing](TESTING.md) to assert
+that the committed event delivered its effects.
 
 ### Retrying failed jobs safely
 

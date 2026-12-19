@@ -82,90 +82,91 @@ The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFiel
    the checkpoint repository when you boot the command. A batch can only use repositories the
    app registered; an unregistered one fails, and the error's `cause` reads `Repository is not registered in this application.`
 
-   ```ts
-   import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
-   import {
-   	fieldEncryptionRotationRepository,
-   	runFieldEncryptionRotationBatch,
-   } from '@getstrata/core/crypto/fieldEncryptionRotation';
-   import { BaseRepository } from '@getstrata/core/database/baseRepository';
-   import { defineRepository } from '@getstrata/core/database/definitions';
-   import { defineTable } from '@getstrata/core/database/table';
+```ts
+import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
+import {
+	fieldEncryptionRotationRepository,
+	runFieldEncryptionRotationBatch,
+} from '@getstrata/core/crypto/fieldEncryptionRotation';
+import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import { defineRepository } from '@getstrata/core/database/definitions';
+import { defineTable } from '@getstrata/core/database/table';
 
-   import { bootstrapApp } from '../bootstrap/createApp.ts';
+import { bootstrapApp } from '../bootstrap/createApp.ts';
 
-   type Contact = { id: number; email: string; email_lookup: string };
+type Contact = { id: number; email: string; email_lookup: string };
 
-   const contacts = defineRepository({
-   	name: 'app.encryptedContacts',
-   	table: defineTable<Contact, 'id'>({
-   		name: 'contacts',
-   		primaryKey: 'id',
-   		columns: ['id', 'email', 'email_lookup'],
-   	}),
-   	dependencies: [] as const,
-   	create: (binding) => new BaseRepository(binding),
-   });
+const contacts = defineRepository({
+	name: 'app.encryptedContacts',
+	table: defineTable<Contact, 'id'>({
+		name: 'contacts',
+		primaryKey: 'id',
+		columns: ['id', 'email', 'email_lookup'],
+	}),
+	dependencies: [] as const,
+	create: (binding) => new BaseRepository(binding),
+});
 
-   export async function rotateContacts(): Promise<void> {
-   	const environment = { ...process.env };
+export async function rotateContacts(): Promise<void> {
+	const environment = { ...process.env };
 
-   	const keyring = resolveFieldEncryptionKeyring(environment)?.keyring;
+	const keyring = resolveFieldEncryptionKeyring(environment)?.keyring;
 
-   	if (!keyring) {
-   		throw new Error('Rotation needs KMS_ENCRYPTION_KEYRING.');
-   	}
+	if (!keyring) {
+		throw new Error('Rotation needs KMS_ENCRYPTION_KEYRING.');
+	}
 
-   	const app = await bootstrapApp({
-   		migrate: false,
-   		mode: 'command',
-   		environment,
-   		persistence: { repositories: [fieldEncryptionRotationRepository, contacts] },
-   	});
+	const app = await bootstrapApp({
+		migrate: false,
+		mode: 'command',
+		environment,
+		persistence: { repositories: [fieldEncryptionRotationRepository, contacts] },
+	});
 
-   	const run = Date.now().toString(36);
+	const run = Date.now().toString(36);
 
-   	try {
-   		// RLS apps: app.operations, the separately validated operations role.
-   		const invoke = app.operations ?? app.invoke;
+	try {
+		// RLS apps: app.operations, the separately validated operations role.
+		const invoke = app.operations ?? app.invoke;
 
-   		for (const mode of ['rotate', 'audit'] as const) {
-   			for (let completed = false; !completed;) {
-   				const batch = await invoke(
-   					{ kind: 'command', actor: { kind: 'system', policy: 'cli.contact-rotation' } },
-   					({ database }) =>
-   						runFieldEncryptionRotationBatch({
-   							session: database,
-   							tenantId: null,
-   							repository: contacts,
-   							runId: `contacts-${mode}-${run}`,
-   							scopeId: 'contacts',
-   							maintenanceMode: true,
-   							source: keyring,
-   							target: keyring,
-   							fields: [
-   								{
-   									column: 'email',
-   									purpose: 'email',
-   									lookupColumn: 'email_lookup',
-   									plaintext: 'encrypt',
-   								},
-   							],
-   							mode,
-   							batchSize: 100,
-   						}),
-   				);
+		for (const mode of ['rotate', 'audit'] as const) {
+			for (let completed = false; !completed;) {
+				const batch = await invoke(
+					{ kind: 'command', actor: { kind: 'system', policy: 'cli.contact-rotation' } },
+					({ database }) =>
+						runFieldEncryptionRotationBatch({
+							session: database,
+							tenantId: null,
+							repository: contacts,
+							runId: `contacts-${mode}-${run}`,
+							scopeId: 'contacts',
+							maintenanceMode: true,
+							source: keyring,
+							target: keyring,
+							fields: [
+								{
+									column: 'email',
+									purpose: 'email',
+									lookupColumn: 'email_lookup',
+									plaintext: 'encrypt',
+								},
+							],
+							mode,
+							batchSize: 100,
+						}),
+				);
 
-   				completed = batch.completed;
-   			}
-   		}
-   	} finally {
-   		await app.context.dispose();
-   	}
-   }
-   ```
+				completed = batch.completed;
+			}
+		}
+	} finally {
+		const stopped = await app.application.stop();
+		if (!stopped.successful) throw new Error('Application shutdown failed.');
+	}
+}
+```
 
-   Register the function as a command in `src/cli/register.ts`.
+Register the function as a command in `src/cli/register.ts`.
 
 A field encrypts plaintext values only with `plaintext: 'encrypt'`, and only in `rotate` mode;
 its lookup column may then hold nothing yet, the normalized value or the target lookup.

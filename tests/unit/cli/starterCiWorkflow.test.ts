@@ -101,12 +101,10 @@ for (const rls of [false, true]) {
 			'bun run check',
 			'bun run format:check',
 		]);
-		expect(runs[4]).toContain('-f db/ensure-postgres-app-role.sql');
-		expect(runs[5]).toBe('bun run db:migrate:test');
-		expect(runs.at(-1)).toBe('bun test');
-		expect(runs.some((run) => run.includes("INSERT INTO tenant (slug) VALUES ('default')"))).toBe(
-			rls,
-		);
+		expect(runs.slice(4)).toEqual(['bun run db:migrate:test', 'bun test']);
+		expect(
+			job.steps.filter((step) => step.uses).every(({ uses }) => /@[a-f0-9]{40}$/.test(uses ?? '')),
+		).toBe(true);
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		expect(JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8')).layers.ci).toBe(
 			'github',
@@ -126,4 +124,23 @@ test('the feature plan refuses a CI provider other than GitHub', () => {
 	expect(() => compileStarterFeatures(layers)).toThrow(
 		'Invalid CI setting: only github is supported.',
 	);
+});
+
+test('GitHub CI provides a disposable Redis service when a Redis driver is generated', async () => {
+	const app = await generate([
+		'redis-ci',
+		'--cache=redis',
+		'--queue=redis',
+		'--ci=github',
+		'--yes',
+	]);
+	const workflow = await readFile(join(app, '.github/workflows/ci.yml'), 'utf8');
+	const example = await readFile(join(app, 'tests/http.test.ts'), 'utf8');
+
+	expect(workflow).toContain('redis:8.12-alpine');
+	expect(workflow).toContain('TEST_REDIS_URL: redis://127.0.0.1:6380');
+	expect(workflow).toContain('timeout-minutes: 10');
+	expect(workflow).toContain('cancel-in-progress: true');
+	expect(example).toContain('app.worker.processNext()');
+	expect(example).toContain('CORE_CACHE_TOKEN');
 });

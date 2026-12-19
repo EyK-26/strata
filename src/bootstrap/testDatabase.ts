@@ -9,7 +9,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 /** Treat local aliases as a conflict even when the network could resolve them differently. */
 function conflictHost(host: string): string {
-	const hostname = host.replace(/\.$/, '');
+	const hostname = host.toLowerCase().replace(/\.$/, '');
 
 	return ['localhost', '127.0.0.1', '[::1]', '[::ffff:7f00:1]'].includes(hostname)
 		? 'localhost'
@@ -141,4 +141,25 @@ export function assertResolvedTestDatabase(
 		environment.OPERATIONS_DATABASE_URL,
 		'the application default ',
 	);
+}
+
+function redisEndpoint(value: string, setting: string): string {
+	try {
+		const url = new URL(value);
+
+		if (!['redis:', 'rediss:'].includes(url.protocol) || !url.hostname || url.search || url.hash) {
+			throw new Error('Invalid URL.');
+		}
+
+		return JSON.stringify([conflictHost(url.hostname), Number(url.port || 6379)]);
+	} catch {
+		throw new TypeError(`${setting} must be a Redis URL with an explicit host.`);
+	}
+}
+
+export function assertSeparateTestRedis(test: string, application?: string): void {
+	const target = redisEndpoint(test, 'TEST_REDIS_URL');
+	if (application?.trim() && redisEndpoint(application.trim(), 'REDIS_URL') === target) {
+		throw new Error('TEST_REDIS_URL must use a separate Redis server from REDIS_URL.');
+	}
 }

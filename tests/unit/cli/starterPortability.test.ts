@@ -350,7 +350,7 @@ describe('generated login defaults', () => {
 
 			expect(runInstructions).toContain('bun run db:migrate');
 			expect(runInstructions).not.toContain('bun run db:seed:demo');
-			expect(readme).toContain('Optional development demo accounts');
+			expect(readme).toContain('create the local member `demo@example.com`');
 			expect(readme).toContain('bun run db:seed:demo');
 		}
 	});
@@ -390,28 +390,21 @@ describe('generated API docs', () => {
 
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-			const run = readme.split('## Run it')[1]?.split('Open http://localhost:3000')[0] ?? '';
-
+			const run = readme.split('## Run it')[1]?.split('## Develop')[0] ?? '';
 			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
-
-			const sql = "INSERT INTO tenant (slug) VALUES ('default') RETURNING id;";
+			const bootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 			expect(run.includes('docker compose up')).toBe(docker === '--docker');
-			expect(run).toContain('const url = Bun.env.OPERATIONS_DATABASE_URL;');
-			expect(run).not.toContain('Bun.env.DATABASE_URL');
-			expect(run).toContain('bun run db:migrate');
-			expect(run.indexOf(sql)).toBeGreaterThan(run.indexOf('bun run db:migrate'));
-			expect(run.indexOf('bun run dev')).toBeGreaterThan(run.indexOf(sql));
+			expect(run).toContain('bun install\nbun strata env:init');
+			expect(run).toContain('bun run db:migrate\nbun run dev');
+			expect(run).toContain('creates the default workspace (ID 1)');
+			expect(run).not.toContain('bun -');
 			expect(run).not.toContain('db:seed:demo');
-			expect(run).not.toContain('TEST_DATABASE_URL');
-			expect(readme).toContain('existing approved workspace ID');
-			expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).toContain('create workspace 1');
-
-			// The test database is migrated by one command, then gets its own workspace 1.
-			expect(http).toContain('const url = Bun.env.TEST_OPERATIONS_DATABASE_URL;');
+			expect(readme).toContain('bun strata workspace:create approved-slug');
+			expect(bootstrap).toContain('initializeLocalWorkspace: true');
 			expect(http).toContain('bun run db:migrate:test');
-			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate:test'));
-			expect(http.indexOf('Then run `bun test`')).toBeGreaterThan(http.indexOf(sql));
+			expect(http).toContain('creates workspace 1');
+			expect(http).not.toContain('INSERT INTO tenant');
 		});
 	}
 

@@ -104,6 +104,12 @@ async function resolveTenantForRequest(
 		return guestTenant;
 	}
 
+	if (!options.config.production && !headerPresent && tenantId === DEFAULT_TENANT.id) {
+		throw new ForbiddenError(
+			'Default workspace is unavailable. Run bun strata migrate locally or bun strata migrate --test for the test database.',
+		);
+	}
+
 	throw new ForbiddenError('Tenant not found.');
 }
 

@@ -5,25 +5,31 @@ type InitialAdminInput = {
 	name: string;
 	password: string;
 	tenantId?: number;
+	localMfa?: boolean;
 };
 
 type InitialAdminOptions = {
 	tenantRequired: boolean;
-	provision: (input: InitialAdminInput) => Promise<void>;
+	provision: (
+		input: InitialAdminInput,
+	) => Promise<void> | Promise<{ readonly otpauth: string } | undefined>;
 	/** Trusted test/embedding input; never accept password arguments or environment defaults. */
 	input?: AsyncIterable<Uint8Array>;
 };
 
-async function runInitialAdminCommand(args: string[], options: InitialAdminOptions): Promise<void> {
+async function runInitialAdminCommand(args: string[], options: InitialAdminOptions) {
 	const flags = new Map<string, string>();
 
 	let passwordStdin = false;
+	let localMfa = false;
 
 	for (let index = 0; index < args.length; index++) {
 		const flag = args[index];
 
 		if (flag === '--password-stdin' && !passwordStdin) {
 			passwordStdin = true;
+		} else if (flag === '--local-mfa' && !localMfa) {
+			localMfa = true;
 		} else if (flag === '--email' || flag === '--name' || flag === '--tenant') {
 			const value = args[++index];
 
@@ -33,7 +39,9 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 
 			flags.set(flag, value);
 		} else {
-			throw new Error('Use --email, --name, --password-stdin and, for tenant apps, --tenant.');
+			throw new Error(
+				'Use --email, --name, --password-stdin and, for tenant apps, --tenant. Local and test environments may use --local-mfa.',
+			);
 		}
 	}
 
@@ -113,8 +121,22 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 	}
 
 	try {
-		await options.provision({ email, name, password, tenantId });
-	} catch {
+		return await options.provision({
+			email,
+			name,
+			password,
+			tenantId,
+			...(localMfa ? { localMfa } : {}),
+		});
+	} catch (error) {
+		const { initialAdminRefusalMessage } = await import('@getstrata/bootstrap/application');
+
+		const refusal = initialAdminRefusalMessage(error);
+
+		if (refusal) {
+			throw new Error(refusal);
+		}
+
 		// Drivers/observers can include bound values in errors. Never forward credential-bearing causes.
 		throw new Error(
 			'Initial-admin provisioning failed. Check schema, tenant, existing admins/accounts and the one-time claim; no account is promoted or overwritten.',
