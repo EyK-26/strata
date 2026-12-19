@@ -45,6 +45,7 @@ export function testEnvironment(
 	assertTestDatabaseTargets(input, database, input.TEST_MIGRATION_DATABASE_URL?.trim(), operations);
 
 	const useRedis = options.redis?.cache || options.redis?.queue;
+
 	const redis = useRedis ? input.TEST_REDIS_URL?.trim() : '';
 
 	if (useRedis) {
@@ -82,6 +83,7 @@ export async function resetTestDatabase(
 	options: { rls: boolean },
 ): Promise<void> {
 	const selected = testEnvironment(input, options);
+
 	const migration = input.TEST_MIGRATION_DATABASE_URL?.trim();
 
 	if (!selected || !migration) {

@@ -233,7 +233,9 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 					onMigration: (name) => log(`Migrating ${name}...`),
 					validate: validator(environment, selected.url),
 				});
+
 				await initializeWorkspace(db, environment);
+
 				return applied;
 			},
 			true,

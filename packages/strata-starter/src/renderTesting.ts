@@ -3,7 +3,9 @@ import type { StarterFeaturePlan } from './featurePlan';
 /** A real application boot, with explicit test infrastructure and no automatic schema effects. */
 export function renderHttpTest(plan: StarterFeaturePlan): string {
 	const { rls, redis, redisQueue, serverViews } = plan.decisions;
+
 	const redisCache = plan.layers.cache === 'redis';
+
 	const redisOptions = redis
 		? `, redis: process.env.TEST_REDIS_URL ? { cache: ${redisCache}, queue: ${redisQueue} } : undefined`
 		: '';
@@ -51,9 +53,15 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 			? [
 					'',
 					'    const fixtures = app.app.testFixtures;',
-					'    if (!fixtures) throw new Error("Missing test fixtures");',
+					'',
+					'    if (!fixtures) {',
+					'      throw new Error("Missing test fixtures");',
+					'    }',
+					'',
 					'    const { email, password } = await fixtures.users.create({ verified: true });',
+					'',
 					'    const login = await browser.postJson("/api/v1/auth/login", { email, password });',
+					'',
 					'    expect(login.status).toBe(200);',
 					'    await login.text();',
 				]
@@ -62,6 +70,7 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 			? [
 					'',
 					'    const cache = app.app.context.container.resolve(CORE_CACHE_TOKEN);',
+					'',
 					'    await cache.put("http-smoke-test", 42, 1000);',
 					'    expect(await cache.get("http-smoke-test")).toBe(42);',
 					'    await cache.forget("http-smoke-test");',
@@ -76,14 +85,17 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 					'',
 					'test.skipIf(!environment?.REDIS_URL)("Redis worker receives a dispatched job", async () => {',
 					'  const app = await createApp({ environment, mode: "worker", migrate: false });',
+					'',
 					'  try {',
 					'    let handled = false;',
+					'',
 					'    class SmokeJob extends Job<Record<string, never>> {',
 					'      static override readonly jobName = "tests.redis-smoke";',
 					'      override async handle(): Promise<void> {',
 					'        handled = true;',
 					'      }',
 					'    }',
+					'',
 					'    app.registry.register(SmokeJob.jobName, () => new SmokeJob());',
 					'    await app.queue.dispatch(new SmokeJob(), {});',
 					'    expect(await app.worker.processNext()).toBe(true);',

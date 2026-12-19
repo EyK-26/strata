@@ -134,7 +134,9 @@ test('GitHub CI provides a disposable Redis service when a Redis driver is gener
 		'--ci=github',
 		'--yes',
 	]);
+
 	const workflow = await readFile(join(app, '.github/workflows/ci.yml'), 'utf8');
+
 	const example = await readFile(join(app, 'tests/http.test.ts'), 'utf8');
 
 	expect(workflow).toContain('redis:8.12-alpine');

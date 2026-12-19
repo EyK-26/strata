@@ -392,7 +392,9 @@ describe('generated API docs', () => {
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 			const run = readme.split('## Run it')[1]?.split('## Develop')[0] ?? '';
+
 			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
+
 			const bootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 			expect(run.includes('docker compose up')).toBe(docker === '--docker');

@@ -24,6 +24,7 @@ test('reset requires the original dedicated test inputs and forwards their selec
 	const fresh = async (environment: Readonly<Record<string, string | undefined>>) => {
 		calls.push(environment);
 	};
+
 	const calls: Parameters<typeof fresh>[0][] = [];
 
 	await expect(
@@ -53,6 +54,7 @@ test('reset requires the original dedicated test inputs and forwards their selec
 
 test('Redis is opt-in and rejects an application endpoint under different credentials', () => {
 	const redis = { cache: true, queue: true };
+
 	const configured = { ...input, TEST_REDIS_URL: 'redis://127.0.0.1:6380' };
 
 	expect(testEnvironment(configured, { rls: true })).toMatchObject({
@@ -77,11 +79,13 @@ test('Redis is opt-in and rejects an application endpoint under different creden
 
 test('the mail driver records detached snapshots and honors an already aborted send', async () => {
 	const mail = createMailRecorder();
+
 	const message = { to: 'recipient@example.test', subject: 'Subject', body: 'Body' };
 
 	await mail.driver.send(message);
 	message.subject = 'Updated';
 	const snapshot = mail.sent();
+
 	await expect(
 		mail.driver.send({ ...message, signal: AbortSignal.abort(new Error('aborted')) }),
 	).rejects.toThrow('aborted');
@@ -94,7 +98,9 @@ test('the mail driver records detached snapshots and honors an already aborted s
 
 test('runTestSchedule evaluates due times and preserves lease deduplication', async () => {
 	const schedule = new Schedule();
+
 	const dates: Date[] = [];
+
 	schedule.command('10 * * * *', 'orders', ({ scheduledAt }) => {
 		dates.push(scheduledAt);
 	});
@@ -109,8 +115,11 @@ test('runTestSchedule evaluates due times and preserves lease deduplication', as
 test('the test outbox drain bounds due work and retains caller failures', async () => {
 	const invoke: PersistenceInvocation = () =>
 		Promise.reject(new Error('Unexpected database invocation'));
+
 	let remaining = 3;
+
 	const capturedSignals: Array<AbortSignal | undefined> = [];
+
 	const fixtures = createTestFixtures({
 		environment: {},
 		invoke,
@@ -119,6 +128,7 @@ test('the test outbox drain bounds due work and retains caller failures', async 
 			async processNext(options) {
 				capturedSignals.push(options?.signal);
 				options?.signal?.throwIfAborted();
+
 				return remaining-- > 0;
 			},
 		},
@@ -128,6 +138,7 @@ test('the test outbox drain bounds due work and retains caller failures', async 
 	await expect(fixtures.users.create()).rejects.toThrow('defineApp.auth.accounts');
 	await expect(fixtures.outbox.drain({ maxDeliveries: 0 })).rejects.toThrow('maxDeliveries');
 	const signal = new AbortController().signal;
+
 	expect(await fixtures.outbox.drain({ maxDeliveries: 2, signal })).toEqual({
 		processed: 2,
 		reachedLimit: true,
@@ -141,7 +152,9 @@ test('the test outbox drain bounds due work and retains caller failures', async 
 
 test('application checks custom settings and refuses fixture tools before opening a development database', async () => {
 	const environmentSchema = { REPORT_TOKEN: { required: true, secret: true } };
+
 	let provisioned = false;
+
 	const app = defineApp({
 		root: '/unused',
 		frontend: 'api',
@@ -160,11 +173,13 @@ test('application checks custom settings and refuses fixture tools before openin
 		},
 		environmentSchema,
 	});
+
 	const environment = {
 		APP_ENV: 'local',
 		FEATURE_MFA: 'false',
 		DATABASE_URL: 'postgres://runtime@db/development',
 	};
+
 	// The definition snapshots application rules before any boot or configuration check.
 	environmentSchema.REPORT_TOKEN.required = false;
 	expect(() => app.checkEnvironment(environment)).toThrow('REPORT_TOKEN');

@@ -21,6 +21,7 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 	const flags = new Map<string, string>();
 
 	let passwordStdin = false;
+
 	let localMfa = false;
 
 	for (let index = 0; index < args.length; index++) {

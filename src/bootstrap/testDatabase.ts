@@ -159,6 +159,7 @@ function redisEndpoint(value: string, setting: string): string {
 
 export function assertSeparateTestRedis(test: string, application?: string): void {
 	const target = redisEndpoint(test, 'TEST_REDIS_URL');
+
 	if (application?.trim() && redisEndpoint(application.trim(), 'REDIS_URL') === target) {
 		throw new Error('TEST_REDIS_URL must use a separate Redis server from REDIS_URL.');
 	}
