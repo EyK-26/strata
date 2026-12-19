@@ -67,7 +67,8 @@ echoes the selected value in the response.
 
 Kernel route handlers return a `Response` or `Promise<Response>`. If a
 handler returns any other value, the framework logs the route template and
-produces a 500. Unhandled route errors also produce a plain 500.
+returns a neutral 500. Application error handling selects the route's error
+format. Errors escaping the entire request pipeline use a neutral JSON 500.
 
 `composeMiddleware` skips a hole in a sparse middleware list (for example
 `[auth, , audit]`) and continues with the next entry; a hole never ends the chain
