@@ -99,6 +99,7 @@ function renderWebhookHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null
 		'list',
 		`async (request, ports) => {
     const after = new URL(request.url).searchParams.get("after");
+
     return jsonResponse(await webhooks.list(ports.database, after === null ? 0 : positiveId(after)));
   }`,
 	);
@@ -107,7 +108,9 @@ function renderWebhookHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null
 		'store',
 		`async (request, ports) => {
     const input: unknown = await request.json().catch(() => null);
+
     const subscription = await webhooks.subscribe(ports.database, input);
+
     return jsonResponse(subscription, { status: 201, headers: { "cache-control": "no-store" } });
   }`,
 	);
@@ -116,6 +119,7 @@ function renderWebhookHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null
 		'remove',
 		`async (request, ports) => {
     await webhooks.remove(ports.database, subscriptionId(request));
+
     return new Response(null, { status: 204 });
   }`,
 	);
@@ -133,6 +137,7 @@ function renderWebhookHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null
     await webhooks.dispatch(ports.database, queue, "webhook.test", { message: "Test delivery" }, {
       webhookId: subscriptionId(request),
     });
+
     return jsonResponse({ accepted: true }, { status: 202 });
   }`,
 	);
@@ -162,6 +167,7 @@ function positiveId(value: unknown): number {
 
 function subscriptionId(request: Request): number {
   const params = "params" in request ? request.params : undefined;
+
   return positiveId(params && typeof params === "object" && "id" in params ? params.id : undefined);
 }
 
@@ -171,11 +177,13 @@ ${controller}`,
 			name: 'webhookApiRoutes',
 			source: `function webhookApiRoutes({ dependencies, kernel, services }: ModuleRouteContext): AppRouteDeclarations {
   const webhooks = dependencies.container.resolve(APPLICATION_WEBHOOKS);
+
   if (!webhooks.enabled) {
     return {};
   }
 
   const controller = new WebhookController(webhooks, services.queue);
+
   const policy = { auth: "required", ${plan.decisions.rls ? 'ability: "workspace:manage"' : 'admin: true'} } as const;
 
   return {

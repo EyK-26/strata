@@ -317,10 +317,12 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	if (plan.decisions.saml || plan.decisions.oidc) {
 		statements.push(...enterpriseIdentityStatements(plan));
 	}
+
 	if (plan.decisions.scim) {
 		if (!plan.decisions.rls) {
 			statements.push('CREATE UNIQUE INDEX idx_users_tenant_id ON users (tenant_id, id)');
 		}
+
 		statements.push(...scimProfileStatements(plan));
 	}
 
@@ -414,9 +416,11 @@ import { User } from "../models/User.ts";
       const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
 
       ${rlsOn ? 'const demo = ' : ''}await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
+
       ${rlsOn ? 'const admin = ' : ''}await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});${
 				rlsOn
 					? `
+
       await selected.execute({
         text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active'), ($1, $3, 'owner', 'active')",
         params: [homeTenant.id, demo.id, admin.id],
@@ -519,6 +523,7 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 	if (plan.decisions.saml || plan.decisions.oidc) {
 		ordered.push('auth_external_identities');
 	}
+
 	if (plan.decisions.scim) {
 		ordered.push('auth_scim_profiles');
 	}
@@ -632,10 +637,12 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 		up.push(...enterpriseIdentityStatements(after));
 		down.push('DROP TABLE auth_external_identities');
 	}
+
 	if (after.decisions.scim && !before.decisions.scim) {
 		if (!after.decisions.rls) {
 			up.push('CREATE UNIQUE INDEX idx_users_tenant_id ON users (tenant_id, id)');
 		}
+
 		up.push(...scimProfileStatements(after));
 		down.unshift(
 			'DROP TABLE auth_scim_profiles',

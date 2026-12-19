@@ -124,6 +124,7 @@ export function readStripeSubscription(event: StripeWebhookEvent) {
   }
 
   const { id, customer, status, current_period_end: periodEnd } = event.data.object;
+
   const statuses = ["incomplete", "incomplete_expired", "trialing", "active", "past_due", "canceled", "unpaid", "paused"];
 
   if (typeof id !== "string" || id.length > 255 || !/^sub_[A-Za-z0-9]+$/u.test(id) ||
@@ -188,8 +189,10 @@ import { APPLICATION_BILLING } from "@getstrata/bootstrap/application";
     }
 
     const body = await request.clone().text();
+
     verifyStripeWebhookSignature(body, request.headers.get("stripe-signature"), secret);
     const event = readStripeEvent(body);
+
     const subscription = readStripeSubscription(event);
 
     if (!subscription) {
@@ -206,6 +209,7 @@ ${
         params: [subscription.customer],
       }),
     );
+
     return workspace?.tenant_id ?? jsonResponse({ error: "Stripe customer is not linked to a workspace." }, { status: 409 });
 `
 		: '\n    return 1;\n'
@@ -217,6 +221,7 @@ ${
 		actions
 			? `export function billingApiRoutes({ kernel, dependencies }: ModuleRouteContext): AppRouteDeclarations {
     const { enabled, stripeSecret } = dependencies.container.get(APPLICATION_BILLING);
+
     const controller = new BillingController(enabled, stripeSecret);`
 			: `const billingModule: AppModule = {
   name: "billing",
@@ -233,6 +238,7 @@ ${
 					'stripeWebhook',
 					`async (request, ports) => {
           const event = readStripeEvent(await request.text());
+
           const applied = await ports.database.transaction(async (database) => {
             const recorded = await database.execute<{ recorded: number }>({
               text: "INSERT INTO stripe_webhook_event (id, event_type${tenant ? ', tenant_id' : ''}) VALUES ($1, $2${tenant ? ', $3' : ''}) ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
@@ -244,6 +250,7 @@ ${
             }
 
             await applyStripeWebhook(event, { ...ports, database });
+
             return true;
           });
 
@@ -293,7 +300,7 @@ function renderBillingHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null
 
 	const construction = `  constructor(private readonly billingEnabled: boolean, private readonly secret: string | undefined) {}
 
-  readonly verifyStripeTenant: VerifiedTenantResolver = ${verify.replace('=> {', '=> {\n    const { billingEnabled, secret } = this;')};`;
+  readonly verifyStripeTenant: VerifiedTenantResolver = ${verify.replace('=> {', '=> {\n    const { billingEnabled, secret } = this;\n')};`;
 
 	const controllerSupport = support
 		.replace(

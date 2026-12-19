@@ -31,6 +31,7 @@ function loginDenied(error: PasswordLoginDenial["error"]): Response {
 			? `
 function ssoLoginResponse(outcome: SsoLoginOutcome, label: string, request?: Request): Response {
   const failure = (status: number, error: string) => request ? enterpriseFailureResponse(request, status, error) : privateJsonResponse({ error }, { status });
+
   switch (outcome.status) {
     case "not-provisioned":
       return failure(403, \`\${label} user is not provisioned.\`);
@@ -587,6 +588,7 @@ ${
             };
             const profile = await authServices.saml(_ports).consumePost(typeof samlResponse === "string" ? samlResponse : "", relayState).catch((error: unknown) => {
               recordEnterpriseFailure(authServices.events, "saml", "response", error);
+
               return null;
             });
             if (!profile) {
@@ -707,11 +709,14 @@ ${
 
             const authorization = await provider.createAuthorization(issued.state).catch((error: unknown) => {
               recordEnterpriseFailure(authServices.events, "oidc", "start", error);
+
               return null;
             });
+
             if (!authorization) {
               return enterpriseFailureResponse(request, 503, "OIDC sign-in is unavailable.");
             }
+
             const { url, handshake } = authorization;
 
             const redirect = new Response(null, { status: 302, headers: { location: url } });
@@ -760,7 +765,9 @@ ${
             if (url.searchParams.has("error") || !code) {
               recordEnterpriseFailure(authServices.events, "oidc", url.searchParams.has("error") ? "cancel" : "response");
               const refused = enterpriseFailureResponse(request, 400, "OIDC sign-in did not complete.");
+
               refused.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
+
               return refused;
             }
 
@@ -770,6 +777,7 @@ ${
               .exchangeCode(code, redirectUri, pkce)
               .catch((error: unknown) => {
                 recordEnterpriseFailure(authServices.events, "oidc", "response", error);
+
                 return null;
               });
 
@@ -802,7 +810,7 @@ ${
 
             const change = await parseJsonBody(request, parseWorkspaceChange);
 
-            const changed = await _ports.database.transaction((database) => changeWorkspaceMember(database, user, change));
+            const changed = await changeWorkspaceMember(_ports.database, user, change);
 
             return changed
               ? privateJsonResponse({ ok: true })

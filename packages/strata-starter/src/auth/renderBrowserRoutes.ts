@@ -13,7 +13,10 @@ function validateFields<T>(fields: Record<string, string>, parse: (fields: Recor
   try {
     return { valid: true as const, data: parse(fields) };
   } catch (error) {
-    if (!(error instanceof ValidationError)) throw error;
+    if (!(error instanceof ValidationError)) {
+      throw error;
+    }
+
     return { valid: false as const, errors: normalizeFieldErrors(error.details) };
   }
 }
@@ -246,6 +249,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             const { fields } = await parseFormBody(request);
 
             const input = validateFields(fields, parseLoginCredentials);
+
             if (!input.valid) {
               return views.render("login", { layout: { title: "Sign in" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? ""${enterpriseLoginProps} }, { request, status: 422 });
             }
@@ -283,6 +287,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             const { fields } = await parseFormBody(request);
 
             const input = validateFields(fields, parseRegisterCredentials);
+
             if (!input.valid) {
               return views.render("register", { layout: { title: "Create account" }, errors: input.errors, name: fields.name?.slice(0, 200) ?? "", email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
             }
@@ -313,6 +318,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             const { fields } = await parseFormBody(request);
 
             const input = validateFields(fields, parseForgotPasswordEmail);
+
             if (!input.valid) {
               return views.render("forgot-password", { layout: { title: "Forgot password" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
             }

@@ -116,10 +116,16 @@ export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
 /** Only an owner can grant or withdraw administrator rights. Owner transfer
  * is a separate operation. Repeating an invitation never restores access. */
 export async function changeWorkspaceMember(
-	db: TransactionSession,
+	db: SelectedSession,
 	actor: AuthUser,
 	change: WorkspaceChange,
 ) {
+	if (!('afterCommit' in db)) {
+		return db.transaction((transaction): Promise<boolean> =>
+			changeWorkspaceMember(transaction, actor, change),
+		);
+	}
+
 	const role = await requireWorkspaceRole(db, actor, 'admin');
 
 	if (actor.tokenId !== undefined && !actor.abilities?.includes('workspace:manage')) {

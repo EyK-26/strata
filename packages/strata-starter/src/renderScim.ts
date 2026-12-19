@@ -15,15 +15,20 @@ export class ScimController {
 
 const routes = `export function scimApiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
   const { kernel, dependencies } = context;
+
   const services = dependencies.container.resolve(STARTER_AUTH_SERVICES);
+
   const controller = new ScimController(services);
+
   const scim = [kernel.scimThrottle({
     namespace: services.config.throttleNamespace,
     resolveTenant: services.config.scimTenantForToken,
     maxAttempts: 120,
     decaySeconds: 60,
   })];
+
   const dispatch = kernel.route(controller.dispatch, { scim, csrf: "exempt" });
+
   return {
     "/scim/v2/ServiceProviderConfig": { GET: dispatch },
     "/scim/v2/Schemas": { GET: dispatch },
