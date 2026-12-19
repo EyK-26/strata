@@ -13,14 +13,72 @@ const PRIVATE_KEYS = new Set([
 	'SCIM_BEARER_TOKEN',
 ]);
 
-const SETTING = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=.*$/gm;
+// Match Bun's assignment boundaries. node:util parseEnv returns values, so it loses duplicate
+// keys and the original source spans we need for appending settings without rewriting them.
+const SETTING =
+	/(?:^|(?<=[\r\n]))[ \t\v\f]*(?:export[ \t\v\f\r\n]+)?([\w.-]+)[ \t\v\f\r\n]*(?:=|:[ \t\v\f\r\n])/g;
 
-/** The line for `key`: a fresh private value, or the example line unchanged. */
-function freshLine(line: string, key: string): string {
+const QUOTED_VALUE =
+	/[ \t\v\f\r\n]*(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|`(?:[^`\\]|\\[\s\S])*`)/y;
+
+const LINE_TAIL = /[^\r\n]*/y;
+
+interface EnvironmentSetting {
+	start: number;
+	end: number;
+	comment: string;
+}
+
+function environmentSettings(content: string): Map<string, EnvironmentSetting> {
+	const source = content.replace(/^\uFEFF/, '');
+
+	const offset = content.length - source.length;
+
+	const settings = new Map<string, EnvironmentSetting>();
+
+	const assignments = new RegExp(SETTING);
+
+	for (let match = assignments.exec(source); match; match = assignments.exec(source)) {
+		const key = match[1] ?? '';
+
+		if (settings.has(key)) {
+			throw new Error(`Duplicate environment setting: ${key}`);
+		}
+
+		QUOTED_VALUE.lastIndex = assignments.lastIndex;
+		LINE_TAIL.lastIndex = QUOTED_VALUE.test(source)
+			? QUOTED_VALUE.lastIndex
+			: assignments.lastIndex;
+		const tail = LINE_TAIL.exec(source)?.[0] ?? '';
+
+		const commentAt = tail.indexOf('#');
+
+		const comment = commentAt === -1 ? '' : tail.slice(commentAt);
+
+		assignments.lastIndex = LINE_TAIL.lastIndex;
+		settings.set(key, {
+			start: offset + match.index,
+			end: offset + assignments.lastIndex,
+			comment,
+		});
+	}
+
+	return settings;
+}
+
+/** Use a fresh private value where needed and otherwise copy the full original assignment. */
+function freshSetting(
+	example: string,
+	key: string,
+	{ start, end, comment }: EnvironmentSetting,
+): string {
+	// Docker --env-file treats inline comments as part of the value. Keep them on their own line.
+	const note = comment ? `${comment}${example.includes('\r\n') ? '\r\n' : '\n'}` : '';
+
 	if (key === 'KMS_ENCRYPTION_KEYRING') {
 		// Unquoted: Docker --env-file keeps quotes literally, and compact JSON holds no
 		// whitespace, # or $ that dotenv would treat differently.
-		return `${key}=${JSON.stringify({
+		return `${note}${key}=${JSON.stringify({
 			version: 2,
 			activeKeyId: 'local',
 			encryptionKeys: { local: randomBytes(32).toString('hex') },
@@ -28,29 +86,35 @@ function freshLine(line: string, key: string): string {
 		})}`;
 	}
 
-	return PRIVATE_KEYS.has(key) ? `${key}=${randomBytes(32).toString('hex')}` : line;
+	return PRIVATE_KEYS.has(key)
+		? `${note}${key}=${randomBytes(32).toString('hex')}`
+		: example.slice(start, end);
 }
 
 /** `.env.example` content with every placeholder secret and the keyring replaced by fresh values. */
 function withFreshSecrets(example: string): string {
-	return example.replace(SETTING, freshLine);
+	return renderFreshEnvironment(example, environmentSettings(example));
+}
+
+function renderFreshEnvironment(
+	example: string,
+	settings: ReadonlyMap<string, EnvironmentSetting>,
+): string {
+	let content = '';
+
+	let end = 0;
+
+	for (const [key, setting] of settings) {
+		content += example.slice(end, setting.start) + freshSetting(example, key, setting);
+		end = setting.end;
+	}
+
+	return content + example.slice(end);
 }
 
 /** The keys that `content` sets, ignoring comments. */
 function settingKeys(content: string): Set<string> {
-	const keys = new Set<string>();
-
-	for (const match of content.matchAll(SETTING)) {
-		const key = match[1] ?? '';
-
-		if (keys.has(key)) {
-			throw new Error(`Duplicate environment setting: ${key}`);
-		}
-
-		keys.add(key);
-	}
-
-	return keys;
+	return new Set(environmentSettings(content).keys());
 }
 
 /**
@@ -73,14 +137,14 @@ function initEnvironmentFile(
 	const target = join(root, '.env');
 
 	if (!existsSync(target)) {
-		const added = [...settingKeys(example)];
+		const settings = environmentSettings(example);
 
-		const content = withFreshSecrets(example);
+		const content = renderFreshEnvironment(example, settings);
 
 		// wx: a .env created meanwhile is never replaced.
 		writeFileSync(target, content, { flag: 'wx', mode: 0o600 });
 
-		return { created: true, added };
+		return { created: true, added: [...settings.keys()] };
 	}
 
 	const current = readFileSync(target, 'utf8');
@@ -96,22 +160,23 @@ function initEnvironmentFile(
 
 /** Build the change without touching disk so installers can stage it with their files. */
 export function environmentAddition(example: string, current: string, only?: ReadonlySet<string>) {
-	settingKeys(example);
-
 	const present = settingKeys(current);
 
-	const missing = Array.from(example.matchAll(SETTING), (match) => ({
-		line: match[0],
-		key: match[1] ?? '',
-	})).filter(({ key }) => !present.has(key) && (only === undefined || only.has(key)));
+	const missing = [...environmentSettings(example)].filter(
+		([key]) => !present.has(key) && (only === undefined || only.has(key)),
+	);
 
-	const lines = missing.map(({ line, key }) => freshLine(line, key));
+	const lines = missing.map(([key, setting]) => freshSetting(example, key, setting));
 
-	const prefix = current === '' || current.endsWith('\n') ? '' : '\n';
+	const eol = current.includes('\r\n') ? '\r\n' : '\n';
 
-	const addition = lines.length ? `${prefix}# Added from .env.example\n${lines.join('\n')}\n` : '';
+	const prefix = current === '' || current.endsWith('\n') ? '' : eol;
 
-	return { addition, added: missing.map(({ key }) => key) };
+	const addition = lines.length
+		? `${prefix}# Added from .env.example${eol}${lines.join(eol)}${eol}`
+		: '';
+
+	return { addition, added: missing.map(([key]) => key) };
 }
 
 /** `bun strata env:init`: a working local .env for a fresh clone, without touching existing keys. */

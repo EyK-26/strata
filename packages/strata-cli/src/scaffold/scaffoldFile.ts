@@ -1,5 +1,5 @@
 import type { Stats } from 'node:fs';
-import { lstat, mkdir, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** Extensions the application's own `bun fmt` formats; scaffold output must pass its check. */
@@ -63,11 +63,12 @@ function scaffoldNameParts(
 }
 
 /** Exclusive creation; never overwrite existing files or follow existing output symlinks. */
-async function writeScaffoldFile(
+async function createScaffoldFile(
 	segments: string[],
 	content: string,
 	label: string,
-	createdDirectories?: string[],
+	createdFiles: string[],
+	createdDirectories: string[],
 ): Promise<string> {
 	const target = resolve(process.cwd(), ...segments);
 
@@ -94,7 +95,7 @@ async function writeScaffoldFile(
 			const created = await mkdir(directory, { recursive: true });
 
 			if (created === directory) {
-				createdDirectories?.push(directory);
+				createdDirectories.push(directory);
 			}
 
 			entry = await lstat(directory);
@@ -113,14 +114,21 @@ async function writeScaffoldFile(
 
 	const formatted = formatScaffoldContent(path, content);
 
-	try {
-		await writeFile(path, formatted, { flag: 'wx' });
-	} catch (error) {
+	const file = await open(path, 'wx').catch((error: unknown) => {
 		if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
 			throw new Error(`${label} already exists: ${path}; overwrite refused.`, { cause: error });
 		}
 
 		throw error;
+	});
+
+	// An exclusive open creates the file, even if a subsequent write fails partway through.
+	createdFiles.push(path);
+
+	try {
+		await file.writeFile(formatted);
+	} finally {
+		await file.close();
 	}
 
 	return path;
@@ -132,15 +140,33 @@ interface ScaffoldOutput {
 	label: string;
 }
 
+async function writeScaffoldFile(
+	segments: string[],
+	content: string,
+	label: string,
+): Promise<string> {
+	return writeWithRollback((files, directories) =>
+		createScaffoldFile(segments, content, label, files, directories),
+	);
+}
+
 async function writeScaffoldFiles(outputs: readonly ScaffoldOutput[]): Promise<void> {
+	await writeWithRollback(async (files, directories) => {
+		for (const { segments, content, label } of outputs) {
+			await createScaffoldFile(segments, content, label, files, directories);
+		}
+	});
+}
+
+async function writeWithRollback<T>(
+	write: (files: string[], directories: string[]) => Promise<T>,
+): Promise<T> {
 	const files: string[] = [];
 
 	const directories: string[] = [];
 
 	try {
-		for (const { segments, content, label } of outputs) {
-			files.push(await writeScaffoldFile(segments, content, label, directories));
-		}
+		return await write(files, directories);
 	} catch (error) {
 		const cleanupErrors: unknown[] = [];
 

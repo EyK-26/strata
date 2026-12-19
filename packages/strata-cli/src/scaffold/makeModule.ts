@@ -48,10 +48,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const moduleIdentifier = toCamelCase(name);
 
-	if (!moduleName || !moduleIdentifier || !moduleSlug) {
-		throw new Error('make:module requires a valid module name.');
-	}
-
 	const choices = await scaffoldChoices();
 
 	if (withWeb && choices?.views === false) {
