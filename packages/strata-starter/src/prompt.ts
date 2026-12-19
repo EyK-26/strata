@@ -294,6 +294,7 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 
 	layers.registration =
 		flags.registration ?? (await prompter.confirm('Allow public registration?', false));
+
 	if (
 		flags.passkeys ??
 		(await prompter.confirm('Offer passkeys (WebAuthn) alongside passwords?', false))
