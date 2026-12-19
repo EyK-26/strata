@@ -5,7 +5,10 @@ import { join } from 'node:path';
 
 import { runCli } from '@getstrata/cli';
 
-import { migrateCommand } from '../../../packages/strata-cli/src/commands/migrate.ts';
+import {
+	migrateCommand,
+	testDatabaseEnvironment,
+} from '../../../packages/strata-cli/src/commands/migrate.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	renderMigrateTs,
@@ -362,5 +365,93 @@ test('a failing command points at --verbose when its error has a cause', async (
 	} finally {
 		output.restore();
 		await rm(root, { force: true, recursive: true });
+	}
+});
+
+test('migrate --test points every connection at the test databases', () => {
+	const environment = testDatabaseEnvironment({
+		APP_ENV: 'local',
+		DATABASE_URL: 'postgres://app@localhost/shop',
+		MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop',
+		OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/shop',
+		TEST_DATABASE_URL: ' postgres://app@localhost/shop_test ',
+		TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+	});
+
+	expect(environment).toMatchObject({
+		APP_ENV: 'test',
+		NODE_ENV: 'test',
+		DATABASE_URL: 'postgres://app@localhost/shop_test',
+		APP_DATABASE_URL: 'postgres://app@localhost/shop_test',
+		MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+		OPERATIONS_DATABASE_URL: undefined,
+	});
+	expect(Object.isFrozen(environment)).toBe(true);
+	expect(
+		testDatabaseEnvironment({
+			TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
+			TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+			TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/shop_test',
+		}).OPERATIONS_DATABASE_URL,
+	).toBe('postgres://ops@localhost/shop_test');
+});
+
+test('migrate --test refuses to fall back to the development databases', () => {
+	for (const missing of ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL']) {
+		const input: Record<string, string> = {
+			DATABASE_URL: 'postgres://app@localhost/shop',
+			MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop',
+			TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
+			TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+		};
+
+		input[missing] = ' ';
+		expect(() => testDatabaseEnvironment(input)).toThrow(
+			'migrate --test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL',
+		);
+	}
+});
+
+test('migrate --test hands the test databases to the migration entry', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-migrate-test-'));
+
+	const output = captureConsole();
+
+	const previous = {
+		TEST_DATABASE_URL: process.env.TEST_DATABASE_URL,
+		TEST_MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL,
+	};
+
+	try {
+		const path = join(root, 'migrate.ts');
+
+		await writeFile(
+			path,
+			`
+export function migrate(environment){
+  console.log(environment.APP_ENV + " " + environment.MIGRATION_DATABASE_URL);
+  return 0;
+}
+`,
+		);
+		process.env.TEST_DATABASE_URL = 'postgres://app@localhost/shop_test';
+		process.env.TEST_MIGRATION_DATABASE_URL = 'postgres://owner@localhost/shop_test';
+		await migrateCommand({ root, migrate: path }, ['--test']);
+		expect(output.logs).toEqual([
+			'test postgres://owner@localhost/shop_test',
+			'No pending migrations.',
+		]);
+	} finally {
+		output.restore();
+
+		for (const [key, value] of Object.entries(previous)) {
+			if (value === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = value;
+			}
+		}
+
+		await rm(root, { recursive: true, force: true });
 	}
 });

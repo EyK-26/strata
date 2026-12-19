@@ -27,8 +27,41 @@ async function closeEntry(entry: MigrateModule): Promise<void> {
 	}
 }
 
+/**
+ * The test databases that `bun test` reads through testEnvironment(): TEST_DATABASE_URL for the
+ * runtime role, TEST_MIGRATION_DATABASE_URL for the owner and, with RLS,
+ * TEST_OPERATIONS_DATABASE_URL.
+ */
+export function testDatabaseEnvironment(
+	input: Readonly<Record<string, string | undefined>>,
+): Readonly<Record<string, string | undefined>> {
+	const runtime = input.TEST_DATABASE_URL?.trim();
+
+	const migration = input.TEST_MIGRATION_DATABASE_URL?.trim();
+
+	if (!runtime || !migration) {
+		throw new Error(
+			'migrate --test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL (see .env.example).',
+		);
+	}
+
+	const operations = input.TEST_OPERATIONS_DATABASE_URL?.trim();
+
+	return Object.freeze({
+		...input,
+		APP_ENV: 'test',
+		NODE_ENV: 'test',
+		DATABASE_URL: runtime,
+		APP_DATABASE_URL: runtime,
+		MIGRATION_DATABASE_URL: migration,
+		OPERATIONS_DATABASE_URL: operations || undefined,
+	});
+}
+
 async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	const environment = Object.freeze({ ...process.env });
+	const environment = args.includes('--test')
+		? testDatabaseEnvironment(process.env)
+		: Object.freeze({ ...process.env });
 
 	if (!app.migrate) {
 		throw new Error(

@@ -135,9 +135,10 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'migrate',
-		description: 'Apply pending migrations; --seed also runs the seed entry',
-		usage: '[--seed]',
-		flags: ['--seed'],
+		description:
+			'Apply pending migrations; --seed also runs the seed entry; --test targets the TEST_* databases',
+		usage: '[--seed] [--test]',
+		flags: ['--seed', '--test'],
 		mode: 'cli',
 		entry: 'migrate',
 		handler:
