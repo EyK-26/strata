@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { chmodSync, existsSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -129,28 +129,24 @@ describe('create-strata arguments', () => {
 		expect(parseCreateStrataArgs(['a', '--yes']).projectName).toBe('a');
 	});
 
-	test('docker services no selected option uses are dropped with a warning', () => {
-		const warn = spyOn(console, 'warn').mockImplementation(() => {});
-
-		try {
-			const layers = layersFromFlags(
-				parseCreateStrataArgs(['o1', '--docker-services', 'mailpit,adminer', '--yes']),
-			);
-
-			expect(layers.docker.enabled).toBe(false);
-			expect(warn.mock.calls.map(([message]) => message)).toEqual([
-				'Ignoring --docker-services mailpit: no selected option uses it (cache=array, queue=sync, mail=log).',
-				'Ignoring --docker-services adminer: Adminer runs next to the postgres service; add postgres to the list.',
-			]);
-
-			warn.mockClear();
+	test('docker service subsets require a compatible feature and preserve explicit PostgreSQL', () => {
+		expect(() =>
 			layersFromFlags(
-				parseCreateStrataArgs(['o2', '--docker-services=postgres,adminer,mailpit', '--mail=smtp']),
-			);
-			expect(warn).not.toHaveBeenCalled();
-		} finally {
-			warn.mockRestore();
-		}
+				parseCreateStrataArgs(['app', '--docker', '--docker-services', 'redis', '--yes']),
+			),
+		).toThrow('--docker-services redis requires a selected feature');
+		expect(() =>
+			layersFromFlags(parseCreateStrataArgs(['app', '--docker-services=adminer'])),
+		).toThrow('adminer requires postgres');
+
+		const layers = layersFromFlags(
+			parseCreateStrataArgs(['app', '--docker-services=postgres,adminer,mailpit', '--mail=smtp']),
+		);
+
+		expect(layers.docker).toMatchObject({
+			enabled: true,
+			services: { postgres: true, adminer: true, mailpit: true, redis: false },
+		});
 	});
 });
 
@@ -509,4 +505,64 @@ describe('generated server minimums', () => {
 			'Servers: PostgreSQL 19 or newer, and Redis 8.12 or newer whenever REDIS_URL is set;',
 		);
 	});
+});
+
+test('unattended generation requires consent and validates conflicting options before writing', async () => {
+	const root = await tempDir();
+
+	const launch = (...argv: string[]) =>
+		Bun.spawnSync({
+			cmd: [process.execPath, join(repoRoot, 'packages/strata-starter/cli.ts'), ...argv],
+			cwd: root,
+			stdio: ['ignore', 'pipe', 'pipe'],
+		});
+
+	for (const [argv, error] of [
+		[['app'], 'Pass --yes'],
+		[['app', '--yes', '--docker', '--no-docker'], 'Conflicting options'],
+		[['app', '--yes', '--no-docker', '--docker-services=postgres'], 'Conflicting options'],
+		[['app', '--yes', '--registration', '--no-registration'], 'Conflicting options'],
+		[['app', '--yes', '--frontend=api', '--frontend=react'], 'Specify --frontend only once'],
+		[['app', '--frontend', '--yes'], 'Missing value for --frontend'],
+	] as const) {
+		const output = launch(...argv);
+
+		expect(output.exitCode).toBe(1);
+		expect(output.stderr.toString()).toContain(error);
+	}
+
+	expect(readdirSync(root)).toEqual([]);
+
+	const version = launch('--version');
+
+	expect(version.exitCode).toBe(0);
+	expect(version.stdout.toString()).toMatch(/^create-strata \d+\.\d+\.\d+/);
+	const generated = launch(
+		'app',
+		'--yes',
+		'--frontend=api',
+		'--no-docker',
+		'--api-tokens',
+		'--saml',
+	);
+
+	expect(generated.exitCode).toBe(0);
+	expect(generated.stderr.toString()).toContain('API apps already use bearer tokens');
+	expect(generated.stderr.toString()).toContain('Ignoring --saml');
+	expect(readdirSync(root)).toEqual(['app']);
+
+	const nested = Bun.spawnSync({
+		cmd: [
+			process.execPath,
+			join(repoRoot, 'packages/strata-starter/cli.ts'),
+			'misspelling',
+			'--yes',
+		],
+		cwd: join(root, 'app'),
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+
+	expect(nested.exitCode).toBe(1);
+	expect(nested.stderr.toString()).toContain('already a Strata project');
+	expect(existsSync(join(root, 'app/misspelling'))).toBe(false);
 });

@@ -628,3 +628,14 @@ test('Bun alone answers a bare HTML bundle by mode, which is why the framework s
 		}
 	}
 });
+
+test('named route maps identify both providers of a duplicate method', () => {
+	const handler = () => new Response('ok');
+
+	expect(() =>
+		composeRouteMaps(
+			{ name: 'auth/routes.ts', routes: { '/users': { GET: handler, POST: handler } } },
+			{ name: 'users/routes.ts', routes: { '/users': { GET: handler } } },
+		),
+	).toThrow('Duplicate route: GET /users (auth/routes.ts and users/routes.ts)');
+});

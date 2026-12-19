@@ -24,7 +24,7 @@ async function devCommand(
 
 	// STRATA_SUPERVISOR_PID lets the server notice this wrapper's death, even by SIGKILL, and
 	// stop through its graceful shutdown. Bun's --no-orphans would kill it before it drains.
-	const args = [...(app.preload ? ['--preload', app.preload] : []), '--watch', app.server];
+	const args = [...(app.preload ? ['--preload', app.preload] : []), app.server];
 
 	const code = await launch(app, args);
 

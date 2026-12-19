@@ -121,12 +121,31 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 }
 
 export function renderBrowserAuthRoutes(
-	{ htmlAuth, mfa, verify }: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify'>,
+	{
+		htmlAuth,
+		mfa,
+		verify,
+		github,
+		oidc,
+		saml,
+	}: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify' | 'github' | 'oidc' | 'saml'>,
 	actions?: ControllerActions,
 ): string {
 	if (!htmlAuth) {
 		return '';
 	}
+
+	const ssoLinks = [
+		...(github
+			? [
+					'githubLogin: Boolean(authServices.config.oauthEnabled && authServices.config.github.clientId && authServices.config.github.clientSecret)',
+				]
+			: []),
+		...(oidc ? ['oidcLogin: Boolean(authServices.config.oauthEnabled && authServices.oidc)'] : []),
+		...(saml ? ['samlLogin: authServices.config.samlEnabled'] : []),
+	]
+		.map((property) => `, ${property}`)
+		.join('');
 
 	const registered = `return flashResponse(
               redirectTo("/login"),
@@ -197,7 +216,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						actions,
 						'showLogin',
 						`async (request) =>
-            views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
+            views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: ""${ssoLinks} }, { request })`,
 					)}, { surface: "web", auth: "guest" }),
           POST: kernel.route(${renderAction(
 						actions,
@@ -210,7 +229,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             const outcome = await authServices.workflows.signInBrowser(_ports, request, { email, password, mfa_code });
 
             if (outcome.status === "denied") {
-              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
+              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: ""${ssoLinks} }, { request });
             }
 
             return outcome.response;

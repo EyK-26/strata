@@ -205,7 +205,7 @@ test('make:model bundles nested companions with an inferred record and matching 
 		await command('Shop/Product', '-mfsc', '--primary-key=sku', '--key-type=string');
 		const read = (file: string) => readFile(join(root, 'src', file), 'utf8');
 
-		expect(await read('models/Shop/Product.ts')).toContain('static $fillable = ["sku"]');
+		expect(await read('models/Shop/Product.ts')).toContain('static $fillable = ["sku", "name"]');
 		const factory = await read('db/factories/Shop/ProductFactory.ts');
 
 		expect(factory).toContain(
@@ -222,9 +222,10 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(migrations).toEqual([expect.stringMatching(/^\d{14}_create_shop_products\.ts$/)]);
 		const schema = await read(`db/migrations/${migrations[0]}`);
 
-		expect(schema).toContain(
-			'    schema.create("shop_products", (table) => {\n      table.text("sku").primary();\n    });',
-		);
+		expect(schema).toContain('schema.create("shop_products", (table) => {');
+		expect(schema).toContain('table.text("sku").primary();');
+		expect(schema).toContain('table.string("name", 120);');
+		expect(schema).toContain('table.timestamps();');
 		expect(schema).not.toContain('tenant_id');
 		expect(schema).toContain('schema.dropIfEmpty("shop_products", context);');
 	}));
@@ -249,7 +250,7 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		const model = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
 
 		expect(model).toContain('id: field.number(),\n    tenant_id: field.number(),');
-		expect(model).toContain('static $fillable = []');
+		expect(model).toContain('static $fillable = ["name"]');
 		const [file] = await readdir(join(root, 'src/db/migrations'));
 
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
@@ -312,31 +313,20 @@ for (const views of [true, false]) {
 			await writeFile(
 				path,
 				source.replace(
-					'@getstrata/core/http/response',
-					import.meta.resolve('@getstrata/core/http/response'),
+					'@getstrata/core/errors/http',
+					import.meta.resolve('@getstrata/core/errors/http'),
 				),
 			);
 			const { ProductController } = await import(path);
 
-			const handlers: Record<string, () => Response> = new ProductController();
+			const handlers: Record<string, (request: Request, ports: object) => never> =
+				new ProductController();
 
-			expect(Object.keys(handlers).sort()).toEqual(
-				[
-					'index',
-					'store',
-					'show',
-					'update',
-					'destroy',
-					...(views ? ['create', 'edit'] : []),
-				].sort(),
-			);
+			expect(Object.keys(handlers).sort()).toEqual(['destroy', 'index', 'show', 'store', 'update']);
 			for (const [action, handler] of Object.entries(handlers)) {
-				const response = handler();
-
-				expect(response.status).toBe(501);
-				expect(await response.json()).toEqual({
-					message: `ProductController.${action} is not implemented.`,
-				});
+				expect(() => handler(new Request('https://example.com'), { database: {} })).toThrow(
+					`ProductController.${action} is not implemented.`,
+				);
 			}
 		}));
 }
@@ -394,7 +384,7 @@ test('every scaffold command reports its output relative to the application root
 		await mkdir(join(root, 'src/config'), { recursive: true });
 		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"none",views:true};');
 		const argumentsFor: Record<string, string[]> = {
-			'make:listener': ['WidgetShipped', 'widgets.shipped'],
+			'make:listener': ['WidgetShipped', '--event', 'widgets.shipped'],
 			'make:view': ['widgets/show'],
 			'make:module': ['Gadget', '--with-web'],
 			'make:model': ['Widget', '-mc'],

@@ -1,4 +1,4 @@
-import { relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { scaffoldChoices, toKebabCase, toPascalCase, webViewsDirectory } from './utils';
@@ -36,15 +36,21 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 
 	const title = JSON.stringify(parts.join(' / '));
 
-	const content = `export default function Page({ data }: { data: Record<string, unknown> }) {
-  const title = typeof data.title === "string" ? data.title : ${title};
+	const starterLayout = await Bun.file(
+		join(process.cwd(), 'resources/js/Layouts/App.tsx'),
+	).exists();
 
-  const message = typeof data.message === "string" ? data.message : "";
+	const layoutImport = `import { pageText, type PageProps } from "${'../'.repeat(parts.length)}Layouts/App.tsx";\n\n`;
+
+	const content = `${starterLayout ? layoutImport : ''}export default function Page({ data }: ${starterLayout ? 'PageProps' : '{ data: Record<string, unknown> }'}) {
+  const title = ${starterLayout ? `pageText(data.title) || ${title}` : `typeof data.title === "string" ? data.title : ${title}`};
+
+  const message = ${starterLayout ? 'pageText(data.message)' : 'typeof data.message === "string" ? data.message : ""'};
 
   return (
-    <section>
+    <section className="section">
       <h1>{title}</h1>
-      <p>{message}</p>
+      {message && <p>{message}</p>}
     </section>
   );
 }
@@ -57,8 +63,10 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 	);
 
 	console.log(`Created view: ${appRelativePath(path)}`);
+	const page = parts.map(toKebabCase).join('/');
+
 	console.log(
-		`Render as "${parts.map(toKebabCase).join('/')}" using the app's page renderer; no routes were added.`,
+		`In src/routes/web.ts, render with views.withPages<{ "${page}": { title: string; message: string } }>().render("${page}", { title: "Title", message: "Message" }, { request }).`,
 	);
 }
 

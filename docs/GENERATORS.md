@@ -24,47 +24,84 @@ By default, `make:model` creates only the model. Combine flags to add files in t
 
 The model bundle refuses to overwrite an existing file. You can group related classes with a name like `Shop/Product`. The table migration stays in the migration directory. Review the primary key and tenant policy, add your columns and the matching model fields, and choose which fields clients can set through `$fillable`. Add the class to `src/models/register.ts` and apply the migration with `bun strata migrate`.
 
-Use `bun strata make:controller ProductController --resource` when you already have the model. Resource actions start with HTTP 501 until you implement them. Register `index`, `show`, `store`, `update` and `destroy` on your routes as needed. Applications with server views also get `create` and `edit`. The separate `make:resource` command builds the JSON representation. For example, `ProductResource(product).toResponse()` exposes only the ID until you select more fields.
+Use `bun strata make:controller ProductController --resource` when you already have the model. Resource actions start with HTTP 501 until you implement them. Register `index`, `show`, `store`, `update` and `destroy` on your routes as needed. For browser forms, add actions that render the pages you need. The separate `make:resource` command builds the JSON representation. For example, `ProductResource(product).toResponse()` exposes only the ID until you select more fields.
 
 ## Command reference
 
 Prefix each example with `bun strata`. The application generators accept relative names and preserve an existing suffix such as `Seeder` in `ProductSeeder`.
 
-| Example                                  | Location                     | How to use it                                                                                                                                                                                                               |
-| ---------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make:model Product`                     | `src/models`                 | Add the model to the application model list.                                                                                                                                                                                |
-| `make:migration create_products`         | `src/db/migrations`          | Define both directions and run migrations explicitly.                                                                                                                                                                       |
-| `make:factory Product`                   | `src/db/factories`           | Use Product or ProductFactory. Create the model first and supply defaults and persistence.                                                                                                                                  |
-| `make:seeder Product`                    | `src/db/seeders`             | Call `await ProductSeeder(selected)` inside the development seed transaction in `src/db/seed.ts`. The seed runs in the booted application, so every registered model is available. Use the session argument for all writes. |
-| `make:observer Product`                  | `src/observers`              | Add `static $observers = [ProductObserver]` to the model. Include `ProductObserverService` in a provider's `services`.                                                                                                      |
-| `make:controller Product`                | `src/http/controllers`       | Bind actions to web or API routes.                                                                                                                                                                                          |
-| `make:middleware Trace`                  | `src/http/middleware`        | Add `TraceMiddleware` to the desired middleware chain.                                                                                                                                                                      |
-| `make:request StoreProduct`              | `src/http/requests`          | Define the validation schema for the action.                                                                                                                                                                                |
-| `make:rule Reference`                    | `src/rules`                  | Include `ReferenceRule` in the field's validation rules.                                                                                                                                                                    |
-| `make:exception InvalidProduct`          | `src/exceptions`             | Choose an HTTP status and client-safe message.                                                                                                                                                                              |
-| `make:resource Product`                  | `src/http/resources`         | Return the selected response fields from your API.                                                                                                                                                                          |
-| `make:policy Product`                    | `src/policies`               | Define and register the authorization policy.                                                                                                                                                                               |
-| `make:view products/index`               | `resources/js/Pages`         | Render a React page in an application with server views.                                                                                                                                                                    |
-| `make:event OrderPlaced`                 | `src/events`                 | Call `await new OrderPlaced(id).dispatch(events)` with your application's dispatcher.                                                                                                                                       |
-| `make:listener SendReceipt order-placed` | `src/listeners`              | Supply an event name. For a model event use its table and action, for example categories.created.                                                                                                                           |
-| `make:mail Receipt`                      | `src/mail`                   | Pass `ReceiptMail(to, subject, markdown)` to a configured mail sender.                                                                                                                                                      |
-| `make:notification Receipt`              | `src/notifications`          | Deliver `new ReceiptNotification(subject, body)` using a configured mail channel.                                                                                                                                           |
-| `make:job SendReceipt`                   | `src/jobs`                   | Implement SendReceiptJob.ts and start the worker for asynchronous delivery.                                                                                                                                                 |
-| `make:provider Catalog`                  | `src/providers`              | Add `CatalogProvider` to the `providers` array in `defineApp`.                                                                                                                                                              |
-| `make:command RefreshCatalog`            | `src/cli/commands`           | Choose the command name in `src/cli/register.ts`.                                                                                                                                                                           |
-| `make:test ProductTest`                  | `tests/feature`              | Replace the pending test with a behavior assertion. Use `--unit` for `tests/unit`.                                                                                                                                          |
-| `make:module Catalog`                    | Configured modules directory | Group the model, controller and routes by domain.                                                                                                                                                                           |
+| Example                                          | Location                     | How to use it                                                                                                                                                                                                               |
+| ------------------------------------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make:model Product`                             | `src/models`                 | Add the model to the application model list.                                                                                                                                                                                |
+| `make:migration create_products`                 | `src/db/migrations`          | Define both directions and run migrations explicitly.                                                                                                                                                                       |
+| `make:factory Product`                           | `src/db/factories`           | Use Product or ProductFactory. Create the model first and supply defaults and persistence.                                                                                                                                  |
+| `make:seeder Product`                            | `src/db/seeders`             | Call `await ProductSeeder(selected)` inside the development seed transaction in `src/db/seed.ts`. The seed runs in the booted application, so every registered model is available. Use the session argument for all writes. |
+| `make:observer Product`                          | `src/observers`              | Add `static $observers = [ProductObserver]` to the model. Include `ProductObserverService` in a provider's `services`.                                                                                                      |
+| `make:controller Product`                        | `src/http/controllers`       | Bind actions to web or API routes.                                                                                                                                                                                          |
+| `make:middleware Trace`                          | `src/http/middleware`        | Add `TraceMiddleware` to the desired middleware chain.                                                                                                                                                                      |
+| `make:request StoreProduct`                      | `src/http/requests`          | Define the validation schema for the action.                                                                                                                                                                                |
+| `make:rule Reference`                            | `src/rules`                  | Include `ReferenceRule` in the field's validation rules.                                                                                                                                                                    |
+| `make:exception InvalidProduct`                  | `src/exceptions`             | Choose an HTTP status and client-safe message.                                                                                                                                                                              |
+| `make:resource Product`                          | `src/http/resources`         | Return the selected response fields from your API.                                                                                                                                                                          |
+| `make:policy Product`                            | `src/policies`               | Define and register the authorization policy.                                                                                                                                                                               |
+| `make:view products/index`                       | `resources/js/Pages`         | Render a React page in an application with server views.                                                                                                                                                                    |
+| `make:event OrderPlaced`                         | `src/events`                 | Call `await dispatchOrderPlaced(events, { id })` with the application dispatcher. The event is named `order.placed`.                                                                                                        |
+| `make:listener SendReceipt --event=order.placed` | `src/listeners`              | For model events, use the table and action, for example `categories.created`. Add `--durable` to scaffold an outbox listener.                                                                                               |
+| `make:mail Receipt`                              | `src/mail`                   | Customize the subject and Markdown, then pass `ReceiptMail(to, appName)` to your mail sender.                                                                                                                               |
+| `make:notification Receipt`                      | `src/notifications`          | Deliver `new ReceiptNotification(subject, body)` using a configured mail channel.                                                                                                                                           |
+| `make:job SendReceipt`                           | `src/jobs`                   | Implement SendReceiptJob.ts and start the worker for asynchronous delivery.                                                                                                                                                 |
+| `make:provider Catalog`                          | `src/providers`              | Add `CatalogProvider` to the `providers` array in `defineApp`.                                                                                                                                                              |
+| `make:command RefreshCatalog`                    | `src/cli/commands`           | Set its name and argument declarations in the generated file. The starter discovers it automatically.                                                                                                                       |
+| `make:task RefreshCatalog`                       | `src/schedule`               | Call the exported registration function from `src/bootstrap/schedule.ts`.                                                                                                                                                   |
+| `make:test ProductTest`                          | `tests/feature`              | Extend the generated HTTP assertion with the feature behavior. Use `--unit` for `tests/unit`.                                                                                                                               |
+| `make:module Catalog`                            | Configured modules directory | Group the model, controller and routes by domain.                                                                                                                                                                           |
 
 Events, messages and observers can be generated without provisioning a mail service, connecting to Redis or changing the application configuration. Choose delivery channels and register dependencies when the feature needs them. Keep observer work safe for transaction rollback.
 
-To expose a custom CLI command, add a loader to the existing `commands` object in `src/cli/register.ts`.
+### Application commands
+
+The starter discovers named default exports under `src/cli/commands`. Declare positional
+arguments in order and mark optional ones with `optional: true`. Long options take
+`type: "string"` for values or `type: "boolean"` for switches. Strata generates the
+usage line from those declarations. Supply `usage` to customize that line.
 
 ```ts
-"catalog:refresh": async () =>
-  (await import("./commands/RefreshCatalogCommand.ts")).RefreshCatalogCommand,
+import type { ApplicationCommand } from '@getstrata/cli';
+
+export default {
+	name: 'catalog:refresh',
+	description: 'Refresh the catalog',
+	arguments: [{ name: 'catalog', description: 'Catalog to refresh' }],
+	options: { quiet: { type: 'boolean', description: 'Omit success output' } },
+	async run({ app, args, options }) {
+		await app.invoke({ kind: 'command' }, async ({ database }) => {
+			await database.execute({ text: 'SELECT 1', params: [] });
+		});
+
+		if (!options.quiet) {
+			console.log(`Refreshed ${args.catalog}`);
+		}
+	},
+} satisfies ApplicationCommand & { name: string };
 ```
 
-Run it with `bun strata catalog:refresh`.
+Run `bun strata catalog:refresh --help` to inspect the contract. Help imports command
+declarations without booting the app. A successful parse boots once with migrations
+disabled and disposes resources whether the command succeeds or fails. Keep module
+imports free of startup side effects. Built-in names are reserved and duplicate
+application commands report the conflicting owners.
+
+A command with a PostgreSQL RLS scaffold uses the supplied workspace ID to enter a
+tenant-scoped transaction. Use that selected session for workspace reads and writes.
+
+### Durable listeners
+
+Use `make:event OrderPlaced` and
+`make:listener SendReceipt --event=order.placed --durable` to generate a shared
+payload guard and a listener under `src/outbox/listeners`. Import the listener into
+`src/outbox/registry.ts`, publish through the application's outbox in your business
+transaction and run `bun strata outbox:work`. Delivery can be retried, so side
+effects must be idempotent.
 
 ## Module tables
 

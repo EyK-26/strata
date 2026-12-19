@@ -1,11 +1,9 @@
 function renderCliRegisterTs(): string {
-	return `import type { StrataCommandMap } from "@getstrata/cli";
+	return `import { discoverCommands } from "@getstrata/cli";
+import { join } from "node:path";
 
-// Application commands: name -> loader of the handler. The published CLI already provides
-// migrate, auth:provision-admin, encryption:rotate and the queue and outbox commands.
-const commands: StrataCommandMap = {};
-
-export { commands };
+// Each file in commands/ exports a named application command.
+export const commands = await discoverCommands(join(import.meta.dir, "commands"));
 `;
 }
 

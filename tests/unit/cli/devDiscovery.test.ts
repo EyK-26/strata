@@ -474,3 +474,86 @@ test('unexpected discovery errors reach the owner during the initial scan', asyn
 		),
 	).rejects.toBe(failure);
 });
+
+test('dev resumes after a changed route stops a boot and disposes its resources', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-boot-recovery-'));
+
+	const cli = join(cliSource, '../cli.ts');
+
+	await mkdir(join(root, 'src/routes'), { recursive: true });
+
+	const route = join(root, 'src/routes/api.ts');
+
+	await writeFile(route, 'export const valid = true;');
+	await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+	await writeFile(
+		join(root, 'server.ts'),
+		`
+import {appendFile,open,unlink} from "node:fs/promises";
+import {valid} from "./src/routes/api.ts";
+const lock=await open("active","wx");
+await lock.close();
+try {
+  if (!valid) {
+    await appendFile("events","failed\\n");
+    throw new Error("Route declaration is invalid.");
+  }
+
+  const keepAlive = setInterval(() => {}, 1000);
+  const stopped = new Promise(resolve => {
+    process.on("SIGTERM",resolve);
+    process.on("SIGINT",resolve);
+  });
+  await appendFile("events","started\\n");
+  await stopped;
+  clearInterval(keepAlive);
+} finally {
+  await unlink("active");
+  await appendFile("events","disposed\\n");
+}
+`,
+	);
+
+	const child = Bun.spawn([process.execPath, '--no-env-file', cli, 'dev'], {
+		cwd: root,
+		stdio: ['ignore', 'pipe', 'pipe'],
+		timeout: 12000,
+		killSignal: 'SIGKILL',
+	});
+
+	const output = Promise.all([
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+	]);
+
+	const records = async () =>
+		Bun.file(join(root, 'events'))
+			.exists()
+			.then((exists) => (exists ? Bun.file(join(root, 'events')).text() : ''));
+
+	try {
+		await until(async () => (await records()) === 'started\n');
+		await writeFile(route, 'export const valid = false;');
+		await until(async () => (await records()) === 'started\ndisposed\nfailed\ndisposed\n');
+		expect(child.exitCode).toBeNull();
+		expect(await Bun.file(join(root, 'active')).exists()).toBe(false);
+		await writeFile(route, 'export const valid = true;');
+		await until(async () => (await records()).endsWith('failed\ndisposed\nstarted\n'));
+		child.kill('SIGTERM');
+		expect(await child.exited).toBe(0);
+		expect(await records()).toBe('started\ndisposed\nfailed\ndisposed\nstarted\ndisposed\n');
+		expect((await output)[1]).toContain('Route declaration is invalid.');
+	} catch (error) {
+		child.kill('SIGTERM');
+		await child.exited;
+		throw new Error(
+			`Development recovery failed with events ${JSON.stringify(await records())} and stderr ${JSON.stringify((await output)[1])}`,
+			{ cause: error },
+		);
+	} finally {
+		child.kill('SIGTERM');
+		await child.exited;
+		await output;
+		await rm(root, { recursive: true, force: true });
+	}
+}, 15000);

@@ -326,7 +326,8 @@ changes that depend on the new schema.
 ## Factories
 
 `defineFactory` declares construction; `Factory.from(definition, dependencies?)`
-binds it. Builders support `count(n)`, `state(valuesOrFunction)`,
+binds it. The starter and maker use the simpler `createFactory({ definition, persist })`
+for factories that only need a record definition and a persistence callback. Builders support `count(n)`, `state(valuesOrFunction)`,
 `sequence(...items)`, `for(parent, foreignKey?)`, `has(childFactory, foreignKey?)`,
 `afterMaking` and `afterCreating`.
 

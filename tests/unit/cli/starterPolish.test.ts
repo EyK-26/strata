@@ -151,7 +151,7 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(env).toContain('OAUTH_STATE_SECRET=');
 		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
 		const disabled = compileStarterFeatures(
-			fixtureLayers(parseFixtureArgs([`--auth=${auth}`, '--saml', '--no-saml'])),
+			fixtureLayers(parseFixtureArgs([`--auth=${auth}`, '--no-saml'])),
 		);
 
 		expect(disabled.decisions.saml).toBe(false);

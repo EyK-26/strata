@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import type { StrataAppConfig, StrataCommandMap, StrataFileConfig } from './types.ts';
+import type { ApplicationCommandMap, StrataAppConfig, StrataFileConfig } from './types.ts';
 
 function firstExisting(root: string, candidates: string[]): string | undefined {
 	for (const candidate of candidates) {
@@ -49,6 +49,7 @@ async function resolveApp(cwd = process.cwd()): Promise<StrataAppConfig> {
 
 	return {
 		root,
+		capabilities: file.capabilities,
 		application: resolvePath(root, file.application, []),
 		schedule: resolvePath(root, file.schedule, []),
 		preload: resolvePath(root, file.preload, [
@@ -62,21 +63,60 @@ async function resolveApp(cwd = process.cwd()): Promise<StrataAppConfig> {
 	};
 }
 
-async function loadAppCommands(app: StrataAppConfig): Promise<StrataCommandMap> {
+async function loadRegisteredCommands(app: StrataAppConfig): Promise<ApplicationCommandMap> {
 	if (!app.commandsModule) {
 		return {};
 	}
 
 	const loaded = (await import(pathToFileURL(app.commandsModule).href)) as {
-		commands?: StrataCommandMap;
-		registerCommands?: () => StrataCommandMap | Promise<StrataCommandMap>;
+		commands?: ApplicationCommandMap;
+		registerCommands?: () => ApplicationCommandMap | Promise<ApplicationCommandMap>;
 	};
 
-	if (typeof loaded.registerCommands === 'function') {
-		return await loaded.registerCommands();
+	return typeof loaded.registerCommands === 'function'
+		? loaded.registerCommands()
+		: (loaded.commands ?? {});
+}
+
+/** Command discovery imports declarations without starting the application. */
+async function loadAppCommands(app: StrataAppConfig): Promise<ApplicationCommandMap> {
+	const commands = new Map(Object.entries(await loadRegisteredCommands(app)));
+
+	if (app.application && app.modulesDirectory && existsSync(app.modulesDirectory)) {
+		const loaded = (await import(pathToFileURL(app.application).href)) as {
+			loadAppModules?: () => Promise<
+				readonly {
+					readonly name: string;
+					readonly commands?: ApplicationCommandMap;
+				}[]
+			>;
+		};
+
+		const owners = new Map([...commands.keys()].map((name) => [name, appRelativeRegistry(app)]));
+
+		for (const module of (await loaded.loadAppModules?.()) ?? []) {
+			for (const [name, command] of Object.entries(module.commands ?? {}).sort(([a], [b]) =>
+				a.localeCompare(b),
+			)) {
+				const owner = `module "${module.name}"`;
+
+				if (commands.has(name)) {
+					throw new Error(
+						`Duplicate application command "${name}" in ${owners.get(name)} and ${owner}. Choose unique command names.`,
+					);
+				}
+
+				commands.set(name, command);
+				owners.set(name, owner);
+			}
+		}
 	}
 
-	return loaded.commands ?? {};
+	return Object.fromEntries(commands);
+}
+
+function appRelativeRegistry(app: StrataAppConfig): string {
+	return app.commandsModule ? relative(app.root, app.commandsModule) : 'application registry';
 }
 
 export { loadAppCommands, resolveApp };

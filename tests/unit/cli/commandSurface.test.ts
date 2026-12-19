@@ -93,6 +93,7 @@ async function invoke(
 			cwd,
 			argv: [...argv],
 			commands,
+			allowBuiltinOverrides: commands !== undefined,
 			contracts: commandContracts,
 			skipBoot: true,
 			exitProcess: false,

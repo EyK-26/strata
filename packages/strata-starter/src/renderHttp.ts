@@ -79,7 +79,7 @@ ${routes.map((route) => route.source).join('\n\n')}
 
 /** Register ${kind === 'api' ? 'API' : 'browser'} endpoints and their middleware here. */
 export function ${kind}Routes(${routes.length ? 'context' : '_context'}: ModuleRouteContext): AppRouteMap {
-  return composeRouteMaps(${routes.map((route) => `${route.name}(context)`).join(', ')});
+  return composeRouteMaps(${routes.map((route) => `{ name: "${route.name}", routes: ${route.name}(context) }`).join(', ')});
 }
 `;
 	}

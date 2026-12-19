@@ -34,6 +34,10 @@ async function runDevServer(
 
 	let generation = 0;
 
+	let resume: (() => void) | undefined;
+
+	const wake = () => resume?.();
+
 	let stopping = false;
 
 	let firstSignal: ParentSignal | undefined;
@@ -71,6 +75,7 @@ async function runDevServer(
 		firstSignal = received;
 		stopping = true;
 		controller.abort();
+		wake();
 
 		if (child?.application.state.phase === 'ready') {
 			void child.application.stop({ reason: received });
@@ -89,6 +94,7 @@ async function runDevServer(
 			app,
 			() => {
 				generation++;
+				wake();
 				stopReadyChild();
 			},
 			controller.signal,
@@ -97,6 +103,7 @@ async function runDevServer(
 		void watcher.completion.catch((error: unknown) => {
 			discoveryFailure = { error };
 			stopping = true;
+			wake();
 			stopReadyChild();
 		});
 
@@ -121,8 +128,18 @@ async function runDevServer(
 			code = await running;
 			child = undefined;
 
-			if (generation === observed) {
-				break;
+			if (generation === observed && !stopping) {
+				if (!app.server || code === 0) {
+					break;
+				}
+
+				console.error(
+					'Development server stopped. Waiting for an application file change to restart.',
+				);
+				await new Promise<void>((done) => {
+					resume = done;
+				});
+				resume = undefined;
 			}
 		}
 	} catch (error) {
