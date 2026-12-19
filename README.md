@@ -168,12 +168,11 @@ Redis suites require running services and test credentials.
 
 ### Qualify a release
 
-Use `bun run release:qualify` with disposable Compose services. It performs a
-frozen install, runs the full host suite and exercises the packed commercial
-storefront and installed pairwise profiles. After a successful host run on
-the same build, use `bun run verify:consumers:built` to repeat just those two
-consumer checks. Both commands use the fixture settings in
-`scripts/with-host-env.sh`.
+CI runs the full suite on every commit to main, and the release waits for it. Two
+heavier consumer checks run only by hand: after `bun run build:packages`, with
+disposable Compose services, `bun run verify:consumers:built` exercises the packed
+commercial storefront and the installed pairwise profiles, using the fixture settings
+in `scripts/with-host-env.sh`.
 
 Prepare version changes with `bun run bump <version> --notes "..."` only if
 needed. The release workflow checks the tag against the package versions and
