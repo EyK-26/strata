@@ -81,7 +81,11 @@ export async function createGeneratedSecurityApp(
 		throw new Error('Invalid generated fixture runtime URL protocol.');
 	}
 
-	const flags = [
+	const flagName = (arg: string) => arg.split('=', 1)[0]?.replace(/^--no-/, '--');
+
+	const explicitFlags = new Set(extraFlags.map(flagName));
+
+	const defaults = [
 		'--frontend=react',
 		`--tenancy=${tenancy}`,
 		'--api-tokens',
@@ -90,9 +94,10 @@ export async function createGeneratedSecurityApp(
 		'--email-verification',
 		'--scim',
 		'--metrics',
-		...extraFlags,
 		'--yes',
 	];
+
+	const flags = [...defaults.filter((arg) => !explicitFlags.has(flagName(arg))), ...extraFlags];
 
 	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags) : flags;
 
