@@ -1,4 +1,4 @@
-/** Compiled against source and packed bootstrap by the generated-app matrix. */
+/** Compiled against source and packed bootstrap by the generated-app gate. */
 import type { NativeServerOptions } from '@getstrata/bootstrap';
 import { createWebServer, type WebServerOptions } from '@getstrata/bootstrap/web/server';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
