@@ -1,13 +1,13 @@
 # create-strata changelog
 
-## 9.0.1
+## 10.0.0
 
-- Upgrade `@getstrata/core`, `@getstrata/bootstrap` and `@getstrata/cli` together. Published runtime dependencies and peers now use compatible caret ranges. Bun 1.5.0 remains the minimum.
-- New applications use a separate namespace for test databases. Before running `migrate --test` or `bun test` in an existing app, point all `TEST_*DATABASE_URL` settings at one dedicated database, separate from every development and deployment database. Use the same host spelling and port for all test connections. Existing databases are not renamed.
-- Environment checks validate the resolved PostgreSQL pool and RLS operations login before startup. Built-in migration startup provisions once. New demo seeds use an already migrated database. Existing seed files keep their original provisioning behavior. PostgreSQL logins are shared across a cluster, so keep credentials consistent or use separate clusters.
-- Lease renewals run one at a time per holder. Scheduler, Redis Streams, cache and outbox workers reject responses at or beyond the last confirmed deadline.
-- Capability installers recognize untouched 9.0.0 templates and roll back failed file and environment changes together. Module scaffolding cleans up partial writes. Generated Docker initialization files remain readable under a restrictive umask while `.env` stays private.
-- `env:init` preserves exported, quoted and multiline settings. Resolve duplicate keys before retrying. Rerunning account encryption rotation starts a new pass and skips current rows.
+- Use Bun 1.5.0 or later and PostgreSQL 19 or later. Upgrade the Strata runtime packages and CLI together. Package ranges now allow compatible updates within the same major.
+- React and API starters share account workflows. Registration, credential issuance and workspace admission are separate decisions. Browser MFA setup renders the QR code locally. Verification continues a browser session only for the matching account.
+- Generated applications include socket-free HTTP test clients, a dedicated test database configuration and typed request and response contracts. OpenAPI and client generation use the application's declared routes.
+- Workspace applications scope storage, jobs and webhook delivery. Development migrations initialize the local workspace. Production requires provisioned database roles, explicit workspace setup and a separate operations login.
+- Starter options reject conflicting choices. Incremental installation requires the same framework major and a recorded file inventory. Older templates are no longer reconstructed. Keep application-owned customizations under version control.
+- On Unix, generated Docker initialization files remain readable under a restrictive umask and `.env` stays private. Keep migration and test credentials out of the production runtime file.
 
 ## 9.0.0
 

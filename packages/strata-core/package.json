@@ -1,6 +1,6 @@
 {
 	"name": "@getstrata/core",
-	"version": "9.0.1",
+	"version": "10.0.0",
 	"description": "Laravel-inspired framework for Bun and TypeScript: models, authentication, queues, mail, and storage.",
 	"license": "MIT",
 	"author": "EyK-26",

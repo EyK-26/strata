@@ -931,7 +931,7 @@ describe('create-strata generate', () => {
 			scripts: Record<string, string>;
 		};
 
-		expect(pkg.dependencies['@getstrata/core']).toBe('^9.0.1');
+		expect(pkg.dependencies['@getstrata/core']).toBe('^10.0.0');
 		expect(pkg.scripts.dev).toBe('strata dev');
 		expect(pkg.scripts['queue:work']).toBeUndefined();
 		expect(existsSync(join(app, 'src/cli/register.ts'))).toBe(true);

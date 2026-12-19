@@ -1,6 +1,6 @@
 {
 	"name": "@getstrata/bootstrap",
-	"version": "9.0.1",
+	"version": "10.0.0",
 	"description": "Application startup, routing, middleware, and service configuration for Strata.",
 	"license": "MIT",
 	"author": "EyK-26",
@@ -230,7 +230,7 @@
 		"prepublishOnly": "bun run build"
 	},
 	"peerDependencies": {
-		"@getstrata/core": "^9.0.1",
+		"@getstrata/core": "^10.0.0",
 		"@simplewebauthn/server": "^14.2.1"
 	},
 	"peerDependenciesMeta": {
