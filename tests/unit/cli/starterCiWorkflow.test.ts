@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -115,3 +116,14 @@ for (const rls of [false, true]) {
 		);
 	});
 }
+
+test('the feature plan refuses a CI provider other than GitHub', () => {
+	// Layers parsed from JSON, as an untyped caller passes them.
+	const layers = JSON.parse(
+		JSON.stringify({ ...layersFromFlags(parseCreateStrataArgs(['app'])), ci: 'gitlab' }),
+	);
+
+	expect(() => compileStarterFeatures(layers)).toThrow(
+		'Invalid CI setting: only github is supported.',
+	);
+});

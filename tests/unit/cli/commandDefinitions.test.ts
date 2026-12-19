@@ -85,6 +85,7 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 	await expect(run(commands, 'encryption:rotate', 'extra')).rejects.toThrow(
 		'Usage: bun strata encryption:rotate',
 	);
+	await expect(run(commands, 'env:init', 'extra')).rejects.toThrow('env:init takes no arguments.');
 });
 
 test('the migration and account commands need what defineApp returns', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { access, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -309,5 +309,24 @@ console.log("missing-redis-before-application");
 		} finally {
 			fixtures.close();
 		}
+	});
+	test('loadAppCommands calls a registerCommands export', async () => {
+		const root = await tempDir();
+
+		await mkdir(join(root, 'src/cli'), { recursive: true });
+		await writeFile(
+			join(root, 'src/cli/register.ts'),
+			[
+				'export const commands = { ignored: { description: "ignored", run: () => 0 } };',
+				'export async function registerCommands() {',
+				'\treturn { "report:daily": { description: "Daily report", run: () => 0 } };',
+				'}',
+				'',
+			].join('\n'),
+		);
+
+		const commands = await loadAppCommands(await resolveApp(root));
+
+		expect(Object.keys(commands)).toEqual(['report:daily']);
 	});
 });
