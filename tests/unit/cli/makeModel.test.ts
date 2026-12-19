@@ -430,3 +430,44 @@ test('every scaffold command reports its output relative to the application root
 			expect(existsSync(join(root, path)), line).toBe(true);
 		}
 	}));
+
+test('migrations created within one second run in the order they were created', () =>
+	workspace(async (root, command) => {
+		const directory = join(root, 'src/db/migrations');
+
+		// A later migration already exists for this second, and one after it: the new files
+		// sort after both, whatever the wall clock says.
+		await mkdir(directory, { recursive: true });
+		await writeFile(join(directory, '0001_starter_schema.ts'), '');
+		await writeFile(join(directory, '29991231235959_zz_existing.ts'), '');
+		await command('Task', '-m');
+		await makeMigrationCommand('add_due_to_tasks');
+		await makeMigrationCommand('add_owner_to_tasks');
+
+		const created = (await readdir(directory)).sort();
+
+		expect(created).toEqual([
+			'0001_starter_schema.ts',
+			'29991231235959_zz_existing.ts',
+			'30000101000000_create_tasks.ts',
+			'30000101000001_add_due_to_tasks.ts',
+			'30000101000002_add_owner_to_tasks.ts',
+		]);
+		expect(await readFile(join(directory, created[3] ?? ''), 'utf8')).toContain(
+			'name: "30000101000001_add_due_to_tasks"',
+		);
+	}));
+
+test('a migration created in a new second takes the current timestamp', () =>
+	workspace(async (root) => {
+		const directory = join(root, 'src/db/migrations');
+
+		await mkdir(directory, { recursive: true });
+		await writeFile(join(directory, '20000101000000_old.ts'), '');
+		await makeMigrationCommand('create_widgets');
+
+		const [, created] = (await readdir(directory)).sort();
+
+		expect(created).toMatch(/^\d{14}_create_widgets\.ts$/);
+		expect(created?.slice(0, 4)).toBe(String(new Date().getUTCFullYear()));
+	}));

@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,6 +42,47 @@ function timestampForFilename(date: Date = new Date()): string {
 	];
 
 	return parts.join('');
+}
+
+/**
+ * The timestamp prefix for a new migration in `directory`: the current second, or one second
+ * after the newest existing timestamp prefix when that is not earlier. Migrations run in
+ * lexical order, so two created within one second still run in the order they were created.
+ */
+function nextMigrationTimestamp(directory: string, now: Date = new Date()): string {
+	let entries: string[];
+
+	try {
+		entries = readdirSync(directory);
+	} catch (error) {
+		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+			return timestampForFilename(now);
+		}
+
+		throw error;
+	}
+
+	const candidate = timestampForFilename(now);
+
+	const newest = entries
+		.map((entry) => /^(\d{14})_/.exec(entry)?.[1])
+		.filter((stamp): stamp is string => stamp !== undefined)
+		.sort()
+		.at(-1);
+
+	if (newest === undefined || candidate > newest) {
+		return candidate;
+	}
+
+	const [year, month, day, hour, minute, second] = [0, 4, 6, 8, 10, 12].map((start) =>
+		Number(newest.slice(start, start === 0 ? 4 : start + 2)),
+	);
+
+	return timestampForFilename(
+		new Date(
+			Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1, hour ?? 0, minute ?? 0, (second ?? 0) + 1),
+		),
+	);
 }
 
 async function ensureDirectory(path: string): Promise<void> {
@@ -98,6 +140,7 @@ export {
 	moduleDirectory,
 	RLS_MODULE_TABLE_PREFIX,
 	scaffoldChoices,
+	nextMigrationTimestamp,
 	timestampForFilename,
 	toCamelCase,
 	toKebabCase,

@@ -13,8 +13,8 @@ import {
 	assertUnreservedTableName,
 	migrationDirectory,
 	moduleDirectory,
+	nextMigrationTimestamp,
 	scaffoldChoices,
-	timestampForFilename,
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
@@ -95,7 +95,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	};
 
 	if (withRls) {
-		const migrationName = `${timestampForFilename()}_create_${moduleSlug.replaceAll('-', '_')}`;
+		const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${moduleSlug.replaceAll('-', '_')}`;
 
 		const { files, migration } = renderRlsModuleScaffold(options, migrationName);
 

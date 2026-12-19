@@ -7,8 +7,9 @@ import { renderTableMigration } from './renderTableMigration';
 import { scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile';
 import {
 	assertUnreservedTableName,
+	migrationDirectory,
+	nextMigrationTimestamp,
 	scaffoldChoices,
-	timestampForFilename,
 	toKebabCase,
 	toPascalCase,
 } from './utils';
@@ -79,7 +80,7 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 		);
 	}
 
-	const migrationName = `${timestampForFilename()}_create_${table}`;
+	const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${table}`;
 
 	const primaryKey = `"${key}" ${keyType === 'string' ? 'TEXT' : 'SERIAL'} PRIMARY KEY`;
 
