@@ -123,50 +123,5 @@ function checkReleaseReadiness(input: {
 	return { version, errors };
 }
 
-function checkReleaseTarget(input: {
-	ref: string;
-	refResolved: boolean;
-	refVersion: string | null;
-	workingTreeVersion: string | null;
-	headOnRef: boolean;
-}): string[] {
-	const errors: string[] = [];
-
-	if (!input.refResolved) {
-		errors.push(
-			`Could not read package versions from ${input.ref}. Run \`git fetch origin main\` first.`,
-		);
-
-		return errors;
-	}
-
-	if (input.refVersion === null) {
-		errors.push(`Package versions on ${input.ref} are not in lockstep.`);
-
-		return errors;
-	}
-
-	if (input.workingTreeVersion !== null && input.refVersion !== input.workingTreeVersion) {
-		errors.push(
-			`${input.ref} is at ${input.refVersion} but this working tree is at ${input.workingTreeVersion}. ` +
-				`Tagging ${input.ref} would publish ${input.refVersion}. Merge the bump first.`,
-		);
-	}
-
-	if (!input.headOnRef) {
-		errors.push(
-			`HEAD is not contained in ${input.ref}, so the code verified here is not the code that would be tagged.`,
-		);
-	}
-
-	return errors;
-}
-
 export type { PackageVersion, ReleaseReadiness };
-export {
-	checkPackagePeerCompatibility,
-	checkReleaseReadiness,
-	checkReleaseTarget,
-	parseReleaseTag,
-	resolveLockstepVersion,
-};
+export { checkPackagePeerCompatibility, checkReleaseReadiness, parseReleaseTag };

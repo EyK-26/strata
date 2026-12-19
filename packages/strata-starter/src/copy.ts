@@ -133,7 +133,7 @@ function removeIfExists(path: string): void {
 
 /** Only call on a newly rendered tree owned by the generator. */
 export function formatGeneratedTree(directory: string): void {
-	// Bun 1.4.5 needs a second pass for nested method chains in the account controller.
+	// Bun 1.5.0 still needs a second pass for nested method chains in the account controller.
 	for (let pass = 0; pass < 2; pass++) {
 		const result = Bun.spawnSync([process.execPath, 'fmt', '--no-script'], {
 			cwd: directory,

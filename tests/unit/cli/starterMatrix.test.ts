@@ -124,10 +124,8 @@ test('192 renderer fixtures produce consistent, parseable output', async () => {
 										expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
 											frontend === 'react' && cookie,
 										);
-										expect(envAssignments(env).FEATURE_MFA).toBe(extras ? 'true' : undefined);
-										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION).toBe(
-											extras ? 'true' : undefined,
-										);
+										expect(envAssignments(env).FEATURE_MFA).toBeUndefined();
+										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION).toBeUndefined();
 										// The framework enforces both unless "false"; the config every
 										// environment reads, a container included, states the app's choice.
 										const { default: config } = await import(

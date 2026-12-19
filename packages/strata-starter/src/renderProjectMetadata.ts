@@ -2,11 +2,11 @@ import { BUN_TYPES_RANGE, SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 /**
- * Third-party packages a generated app may declare, each at the oldest release it is tested with.
- * The manifest writes them as `>=` minimums with no upper bound. Keep a package the framework
- * repository also installs equal to the version its `bun.lock` resolves.
+ * Third-party packages a generated app may declare, each at the release it is tested with. The
+ * manifest writes caret ranges, so a fresh install never picks up an untested major. Keep a
+ * package the framework repository also installs equal to the version its `bun.lock` resolves.
  */
-const GENERATED_DEPENDENCY_MINIMUMS = Object.freeze({
+const GENERATED_DEPENDENCY_VERSIONS = Object.freeze({
 	typescript: '7.1.2',
 	react: '19.3.1',
 	'react-dom': '19.3.1',
@@ -16,8 +16,8 @@ const GENERATED_DEPENDENCY_MINIMUMS = Object.freeze({
 	'@node-saml/node-saml': '5.2.0',
 });
 
-function minimum(name: keyof typeof GENERATED_DEPENDENCY_MINIMUMS): string {
-	return `>=${GENERATED_DEPENDENCY_MINIMUMS[name]}`;
+function caret(name: keyof typeof GENERATED_DEPENDENCY_VERSIONS): string {
+	return `^${GENERATED_DEPENDENCY_VERSIONS[name]}`;
 }
 
 function renderGitignore(): string {
@@ -25,7 +25,8 @@ function renderGitignore(): string {
 .env
 .env.*
 !.env.example
-/storage/
+/storage/*
+!/storage/.gitkeep
 dist
 coverage
 logs/
@@ -52,28 +53,29 @@ function renderPackageJson(
 
 	const devDependencies: Record<string, string> = {
 		'@types/bun': BUN_TYPES_RANGE,
-		typescript: minimum('typescript'),
+		typescript: caret('typescript'),
 	};
 
 	if (options.plan?.decisions.serverViews) {
-		coreDeps.react = minimum('react');
-		coreDeps['react-dom'] = minimum('react-dom');
-		devDependencies['@types/react'] = minimum('@types/react');
-		devDependencies['@types/react-dom'] = minimum('@types/react-dom');
+		coreDeps.react = caret('react');
+		coreDeps['react-dom'] = caret('react-dom');
+		devDependencies['@types/react'] = caret('@types/react');
+		devDependencies['@types/react-dom'] = caret('@types/react-dom');
 	}
 
 	if (options.plan?.layers.passkeys) {
-		coreDeps['@simplewebauthn/server'] = minimum('@simplewebauthn/server');
+		coreDeps['@simplewebauthn/server'] = caret('@simplewebauthn/server');
 	}
 
 	if (options.plan?.decisions.saml) {
-		coreDeps['@node-saml/node-saml'] = minimum('@node-saml/node-saml');
+		coreDeps['@node-saml/node-saml'] = caret('@node-saml/node-saml');
 	}
 
 	const scripts: Record<string, string> = {
 		dev: 'strata dev',
 		start: 'strata start',
 		'db:migrate': 'strata migrate',
+		'db:migrate:test': 'strata migrate --test',
 		'db:seed:demo': 'bun run src/db/seed.ts',
 		'db:fresh': 'strata migrate:fresh',
 		'queue:work': 'strata queue:work',
@@ -113,6 +115,7 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 				database: 'postgres',
 				auth: layers.auth,
 				...(layers.passkeys ? { passkeys: true } : {}),
+				...(layers.ci ? { ci: layers.ci } : {}),
 				...(layers.registration ? { registration: true } : {}),
 				tenancy: layers.tenancy,
 				cache: layers.cache,
@@ -129,4 +132,4 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 	)}\n`;
 }
 
-export { GENERATED_DEPENDENCY_MINIMUMS, renderGitignore, renderLayersManifest, renderPackageJson };
+export { GENERATED_DEPENDENCY_VERSIONS, renderGitignore, renderLayersManifest, renderPackageJson };

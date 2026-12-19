@@ -6,7 +6,11 @@ import { RedisClient } from 'bun';
  */
 const MINIMUM_REDIS_VERSION = Object.freeze({ major: 8, minor: 12 });
 
-type RedisVersionClient = Pick<RedisClient, 'send' | 'close'>;
+/** The two methods the check calls; a Bun `RedisClient` satisfies it. */
+interface RedisVersionClient {
+	send(command: string, args: string[]): Promise<unknown>;
+	close(): void;
+}
 
 interface RedisServerVersionOptions {
 	readonly timeoutMs?: number;

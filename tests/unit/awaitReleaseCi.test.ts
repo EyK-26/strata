@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
 	admission,
 	awaitReleaseCi,
-	checkTagAdmission,
 	githubRunsFetcher,
 	REQUIRED_WORKFLOWS,
 	TransientApiError,
@@ -253,33 +252,8 @@ describe('githubRunsFetcher', () => {
 	});
 });
 
-describe('pre-tag admission', () => {
-	const options = { commit, main: commit, clean: true, fetchRuns: async () => [run()] };
-
-	test('requires a clean checkout at the exact live main tip', async () => {
-		for (const bad of [{ clean: false }, { main: 'b'.repeat(40) }, { commit: '', main: '' }]) {
-			await expect(checkTagAdmission({ ...options, ...bad })).rejects.toThrow('clean checkout');
-		}
-	});
-
-	test('reports both skipped push workflows without waiting or dispatching', async () => {
-		const queried: string[] = [];
-
-		await expect(
-			checkTagAdmission({
-				...options,
-				fetchRuns: async (workflow, sha) => {
-					queried.push(workflow);
-					expect(sha).toBe(commit);
-
-					return [];
-				},
-			}),
-		).rejects.toThrow(/Do not tag .*ci.yml \(not started\).*security.yml \(not started\)/);
-		expect(queried).toEqual(['ci.yml', 'security.yml']);
-	});
-
-	test('rejects alternate events, failed runs, missing Security and transient API failures', async () => {
+describe('release gate inputs', () => {
+	test('admits only successful push runs of both workflows on the tagged commit', async () => {
 		for (const security of [
 			[],
 			[run({ event: 'workflow_dispatch' })],
@@ -289,24 +263,10 @@ describe('pre-tag admission', () => {
 			[run({ status: 'queued' })],
 		]) {
 			await expect(
-				checkTagAdmission({
-					...options,
-					fetchRuns: async (workflow) => (workflow === 'ci.yml' ? [run()] : security),
-				}),
+				awaitReleaseCi(base(async (workflow) => (workflow === 'ci.yml' ? [run()] : security))),
 			).rejects.toThrow('security.yml');
 		}
 
-		await expect(
-			checkTagAdmission({
-				...options,
-				fetchRuns: async () => {
-					throw new TransientApiError('API unavailable');
-				},
-			}),
-		).rejects.toThrow('API unavailable');
-	});
-
-	test('admits only after both exact push runs succeed', async () => {
-		await expect(checkTagAdmission(options)).resolves.toBeUndefined();
+		await expect(awaitReleaseCi(base(async () => [run()]))).resolves.toBeUndefined();
 	});
 });

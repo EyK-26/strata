@@ -3,6 +3,7 @@ import { join, relative, sep } from 'node:path';
 
 import { renderModuleScaffold } from './renderModule';
 import { renderRlsModuleScaffold } from './renderRlsModule';
+import { renderTableMigration } from './renderTableMigration';
 import {
 	appRelativePath,
 	scaffoldArguments,
@@ -13,8 +14,8 @@ import {
 	assertUnreservedTableName,
 	migrationDirectory,
 	moduleDirectory,
+	nextMigrationTimestamp,
 	scaffoldChoices,
-	timestampForFilename,
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
@@ -95,7 +96,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	};
 
 	if (withRls) {
-		const migrationName = `${timestampForFilename()}_create_${moduleSlug.replaceAll('-', '_')}`;
+		const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${moduleSlug.replaceAll('-', '_')}`;
 
 		const { files, migration } = renderRlsModuleScaffold(options, migrationName);
 
@@ -159,9 +160,24 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	console.log(
 		`The module registers ${moduleName} and grants administrators ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
 	);
-	console.log(`Next: bun strata make:migration create_${tableName}`);
+	const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${tableName}`;
+
+	const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
+
+	await writeScaffoldFile(
+		relative(process.cwd(), migrationFile).split(sep),
+		renderTableMigration({
+			name: migrationName,
+			table: tableName,
+			key: 'id',
+			keyType: 'serial',
+			nameColumn: true,
+		}),
+		'Migration',
+	);
+	console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 	console.log(
-		`Edit the migration to create ${tableName} with an id primary key and a name column. Define rollback before running bun strata migrate.`,
+		`Review the migration, then run bun strata migrate. Its rollback refuses while ${tableName} holds rows.`,
 	);
 }
 

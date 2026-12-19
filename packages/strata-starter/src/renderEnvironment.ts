@@ -14,10 +14,6 @@ import {
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { starterRuntimeGrants } from './renderRuntimeGrants.ts';
 
-function envFlag(value: boolean): string {
-	return value ? 'true' : 'false';
-}
-
 function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	return [
 		`# Runtime DATABASE_URL is ${GENERATED_POSTGRES_APP_ROLE} (NOSUPERUSER NOBYPASSRLS).`,
@@ -29,6 +25,11 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 			? '# RLS is selected in src/config/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'
 			: '# This app has no tenancy; runtime traffic still requires the restricted PostgreSQL role.',
 	];
+}
+
+/** The same server and roles, on the database name with a `_test` suffix (63 bytes at most). */
+function testDatabaseUrl(url: string): string {
+	return url.replace(/\/([^/]+)$/, (_, name: string) => `/${name.slice(0, 58)}_test`);
 }
 
 function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeaturePlan): string {
@@ -73,6 +74,14 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
 				]
 			: []),
+		'# bun test uses its own database; `bun run db:migrate:test` creates and migrates it.',
+		`TEST_DATABASE_URL=${testDatabaseUrl(defaultDatabaseUrl(projectName))}`,
+		`TEST_MIGRATION_DATABASE_URL=${testDatabaseUrl(defaultMigrationDatabaseUrl(projectName))}`,
+		...(decisions.rls
+			? [
+					`TEST_OPERATIONS_DATABASE_URL=${testDatabaseUrl(defaultOperationsDatabaseUrl(projectName))}`,
+				]
+			: []),
 		`FRONTEND_MODE=${layers.frontend}`,
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
@@ -82,7 +91,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# kernel.route(handler, { auth: "public-read" }) defaults to requiring login.',
 		'TENANT_DEV_HEADERS=false',
 		'TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch',
-		`FEATURE_REGISTRATION=${envFlag(layers.registration === true)}`,
+		'# Features chosen at generation are defaults in src/config/app.ts; FEATURE_* here overrides.',
 	];
 
 	if (decisions.bearerApi) {
@@ -98,10 +107,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'SAML_ACS_URL=',
 			'SAML_IDP_ISSUER=',
 		);
-	}
-
-	if (decisions.github || decisions.oidc) {
-		lines.push('FEATURE_OAUTH=true');
 	}
 
 	if (decisions.github) {
@@ -128,7 +133,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	if (layers.extras.billing) {
-		lines.push('FEATURE_BILLING=true', 'STRIPE_WEBHOOK_SECRET=whsec_change-me');
+		lines.push('STRIPE_WEBHOOK_SECRET=whsec_change-me');
 	}
 
 	if (layers.extras.webhooks) {
@@ -152,22 +157,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 	}
 
-	if (decisions.token) {
-		lines.push('FEATURE_API_TOKENS=true', 'API_TOKEN_DEFAULT_EXPIRY_DAYS=30');
-	}
-
 	if (decisions.mfa) {
 		lines.push(
-			'FEATURE_MFA=true',
 			'FEATURE_FIELD_ENCRYPTION=false',
 			'# Keep lookupKey stable when rotating activeKeyId and retain old encryptionKeys for reads.',
 			'# The CLI creates private per-app keys in .env. Supply separate production keys.',
 			'KMS_ENCRYPTION_KEYRING=',
 		);
-	}
-
-	if (decisions.emailVerification) {
-		lines.push('FEATURE_EMAIL_VERIFICATION=true');
 	}
 
 	if (layers.extras.metrics) {
@@ -176,7 +172,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 
 	if (decisions.scim) {
 		lines.push(
-			'FEATURE_SCIM=true',
 			'SCIM_BEARER_TOKEN=dev-scim-token-change-me',
 			'# Tenant-only credentials: remove SCIM_BEARER_TOKEN and set SCIM_TENANT_TOKENS.',
 		);
@@ -200,4 +195,4 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	return `${lines.join('\n')}\n`;
 }
 
-export { renderEnvExample, renderPostgresAppRoleInitSql };
+export { renderEnvExample, renderPostgresAppRoleInitSql, testDatabaseUrl };

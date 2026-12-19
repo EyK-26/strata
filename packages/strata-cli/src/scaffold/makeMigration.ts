@@ -5,7 +5,7 @@ import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import {
 	assertUnreservedTableName,
 	migrationDirectory,
-	timestampForFilename,
+	nextMigrationTimestamp,
 	toKebabCase,
 } from './utils';
 
@@ -30,9 +30,9 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 		assertUnreservedTableName(createdTable, 'make:migration');
 	}
 
-	const fileBaseName = `${timestampForFilename()}_${normalizedName}`;
-
 	const directory = migrationDirectory();
+
+	const fileBaseName = `${nextMigrationTimestamp(directory)}_${normalizedName}`;
 
 	const filePath = join(directory, `${fileBaseName}.ts`);
 

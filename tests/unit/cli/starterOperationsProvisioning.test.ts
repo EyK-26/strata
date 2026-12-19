@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,11 +55,10 @@ for (const tenancy of ['rls', 'none'] as const) {
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
 
-		expect(await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8')).toBe(
-			sql,
-		);
+		// One role script: Compose mounts it as the init script, so the copies cannot drift.
+		expect(existsSync(join(app, 'docker/postgres-init'))).toBe(false);
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
-			'./docker/postgres-init:/docker-entrypoint-initdb.d:ro',
+			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
 		);
 		expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS');
 
@@ -72,8 +72,8 @@ for (const tenancy of ['rls', 'none'] as const) {
 			expect(helper).toContain('import { runtimeGrants } from "../db/runtimeGrants.ts";');
 			// The repeatable role script manages the app's declared tables like the migrations.
 			expect(sql).toContain("WHEN 'initial_admin_provisioning' THEN NULL");
-			expect(await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8')).toContain(
-				'{ ...controls, environment, runtimeGrants }',
+			expect(await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8')).toContain(
+				'migrations: { directory: "src/db/migrations", runtimeGrants }',
 			);
 			expect(sql).toContain(`CREATE ROLE "${operationsRoleName('local-ops')}"`);
 			expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS');

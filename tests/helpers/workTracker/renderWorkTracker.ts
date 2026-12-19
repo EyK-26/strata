@@ -1,5 +1,9 @@
-import { ControllerActions, renderAction, type RenderedHttpFeature } from './controllerActions.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import {
+	ControllerActions,
+	renderAction,
+	type RenderedHttpFeature,
+} from '../../../packages/strata-starter/src/controllerActions.ts';
+import type { StarterFeaturePlan } from '../../../packages/strata-starter/src/featurePlan.ts';
 
 export function renderWorkTrackerModels(): string {
 	return `import { BaseRepository } from "@getstrata/core/database/baseRepository";

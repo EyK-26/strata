@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -63,9 +63,119 @@ describe('published secrets:check', () => {
 		expect(String(failure)).not.toContain(placeholder);
 	});
 
+	test('applies the SCIM bearer token length at its 32-character limit', async () => {
+		const scim = { ...production, FEATURE_SCIM: 'true' };
+
+		await expect(
+			secretsCheckCommand({ ...scim, SCIM_BEARER_TOKEN: 's'.repeat(31) }),
+		).rejects.toThrow(
+			/Production startup blocked: SCIM_BEARER_TOKEN must be at least 32 characters/,
+		);
+
+		const output = captureConsole();
+
+		try {
+			await secretsCheckCommand({ ...scim, SCIM_BEARER_TOKEN: 's'.repeat(32) });
+		} finally {
+			output.restore();
+		}
+	});
+
+	test('refuses the published test API tokens', async () => {
+		await expect(
+			secretsCheckCommand({
+				...production,
+				ADMIN_API_TOKEN: 'strata-admin-test-token',
+				MEMBER_API_TOKEN: 'rotated-member-token',
+			}),
+		).rejects.toThrow(
+			/Production startup blocked: rotate ADMIN_API_TOKEN and MEMBER_API_TOKEN away from published test defaults/,
+		);
+	});
+
 	test('validates framework settings before the secret rules', async () => {
 		await expect(secretsCheckCommand({ ...production, PORT: 'eighty' })).rejects.toBeInstanceOf(
 			EnvValidationError,
+		);
+	});
+
+	test("resolves the environment through the application's checkEnvironment, with its defaults", async () => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-secrets-check-app-'));
+
+		const application = join(root, 'createApp.ts');
+
+		const seen: Record<string, string | undefined>[] = [];
+
+		const key = `secretsCheck${crypto.randomUUID().replaceAll('-', '')}`;
+
+		Object.assign(globalThis, { [key]: seen });
+		await writeFile(
+			application,
+			`export function checkEnvironment(environment) {
+	globalThis.${key}.push(environment);
+	if (environment.REFUSE) throw new Error("Production startup blocked: refused by the application.");
+}
+`,
+		);
+
+		const output = captureConsole();
+
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+
+		try {
+			// The raw environment lacks MAIL_DRIVER=smtp, which only the application's default
+			// supplies: the framework-only check would refuse it.
+			const { MAIL_DRIVER: _mail, ...withoutMail } = production;
+
+			await secretsCheckCommand(withoutMail, application);
+			await expect(
+				secretsCheckCommand({ ...withoutMail, REFUSE: '1' }, application),
+			).rejects.toThrow('refused by the application');
+			await expect(secretsCheckCommand(withoutMail)).rejects.toThrow('MAIL_DRIVER');
+		} finally {
+			warn.mockRestore();
+			output.restore();
+			Reflect.deleteProperty(globalThis, key);
+			await rm(root, { force: true, recursive: true });
+		}
+
+		expect(seen).toHaveLength(2);
+		expect(Object.isFrozen(seen[0])).toBe(true);
+		expect(seen[0]?.MAIL_DRIVER).toBeUndefined();
+		expect(output.logs).toEqual([
+			'Production settings and secrets checks passed for this environment.',
+		]);
+	});
+
+	test('says when the application entry cannot apply its defaults, then checks the environment alone', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-secrets-check-old-app-'));
+
+		const application = join(root, 'createApp.ts');
+
+		await writeFile(application, 'export function bootstrapApp() {}\n');
+
+		const output = captureConsole();
+
+		const warnings: string[] = [];
+
+		const warn = spyOn(console, 'warn').mockImplementation((message: unknown) => {
+			warnings.push(String(message));
+		});
+
+		try {
+			await secretsCheckCommand(production, application);
+			await secretsCheckCommand(production);
+		} finally {
+			warn.mockRestore();
+			output.restore();
+			await rm(root, { force: true, recursive: true });
+		}
+
+		expect(warnings).toContain(
+			`${application} does not export checkEnvironment from defineApp, so the application's defaults are not applied. Export it next to bootstrapApp.`,
+		);
+		expect(warnings).toContain(
+			'No application entry in strata.config.ts, so only the environment is checked, without application defaults.',
 		);
 	});
 

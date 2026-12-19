@@ -181,7 +181,7 @@ function renderModelsRegister(plan: StarterFeaturePlan): string {
 	return `${names.map((name) => `import { ${name} } from "./${name}";`).join('\n')}
 
 export const modelDefinitions = Object.freeze([${names.join(', ')}]);
-${plan.decisions.workTracker ? '\n// This optional domain example supplies custom data-access repositories.\nexport { workTrackerRepositories as repositoryDefinitions } from "./workTracker.ts";\n' : ''}`;
+`;
 }
 
 export {

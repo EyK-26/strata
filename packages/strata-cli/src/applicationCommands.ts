@@ -26,11 +26,7 @@ import {
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import { applicationHandlers } from './commandDefinitions';
-import {
-	createOpenApiCheckCommand,
-	createOpenApiGenerateCommand,
-	createOpenApiValidateCommand,
-} from './openapi';
+import { createOpenApiCheckCommand, createOpenApiGenerateCommand } from './openapi';
 import { createOutboxFailedCommands } from './outboxFailed';
 import { runOutboxWorkerCommand } from './outboxWorker';
 import { createQueueFailedCommands } from './queueFailed';
@@ -54,7 +50,6 @@ interface ApplicationRuntime {
 	readonly queueFlushQuarantined: StrataCommandLoader;
 	readonly queueRecoverQuarantined: StrataCommandLoader;
 	readonly openapiGenerate: StrataCommandLoader;
-	readonly openapiValidate: StrataCommandLoader;
 	readonly openapiCheck: StrataCommandLoader;
 	scheduleRun(schedulePath: string): StrataCommandLoader;
 }
@@ -117,7 +112,6 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		queueFlushQuarantined: async () => quarantine().queueFlushQuarantinedCommand,
 		queueRecoverQuarantined: async () => quarantine().queueRecoverQuarantinedCommand,
 		openapiGenerate: openapi(createOpenApiGenerateCommand),
-		openapiValidate: openapi(createOpenApiValidateCommand),
 		openapiCheck: openapi(createOpenApiCheckCommand),
 		scheduleRun: (schedulePath) => async () => async () => {
 			const environment = Object.freeze({ ...process.env });

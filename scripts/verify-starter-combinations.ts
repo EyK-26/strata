@@ -8,12 +8,9 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes.t
 
 const mode = process.argv[2] ?? 'sso';
 
-// The engine argument stays positional so callers keep their argument order.
-const engine = process.argv[3] ?? 'postgres';
+const frontend = process.argv[3] ?? (mode === 'sso' ? 'react' : 'api');
 
-const frontend = process.argv[4] ?? (mode === 'sso' ? 'react' : 'api');
-
-const queue = process.argv[5] ?? 'sync';
+const queue = process.argv[4] ?? 'sync';
 
 const publishedVersion = process.argv
 	.find((arg) => arg.startsWith('--published='))
@@ -21,10 +18,6 @@ const publishedVersion = process.argv
 
 assert.ok(['sso', 'http', 'webhook', 'orm'].includes(mode));
 assert.ok(queue === 'sync' || queue === 'redis');
-
-if (engine !== 'postgres') {
-	throw new Error(`Unknown SQL engine "${engine}": PostgreSQL is the only database.`);
-}
 
 assert.ok(['api', 'react'].includes(frontend));
 assert.ok(mode !== 'sso' || frontend === 'react', 'Browser SSO requires React server views.');
@@ -102,7 +95,7 @@ async function run(command: string[], env: Record<string, string | undefined>): 
 	process.stdout.write(out);
 	process.stderr.write(err);
 	active = undefined;
-	assert.equal(code, 0, `Installed ${mode}/${engine}/${frontend}/${queue} consumer failed`);
+	assert.equal(code, 0, `Installed ${mode}/${frontend}/${queue} consumer failed`);
 }
 
 try {
@@ -177,7 +170,6 @@ try {
 		JSON.stringify({
 			acceptance: 'starter-combinations',
 			mode,
-			engine,
 			frontend,
 			queue,
 			packageSource: publishedVersion ?? 'packed candidate',

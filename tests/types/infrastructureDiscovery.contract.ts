@@ -3,7 +3,7 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 const jobRegistry = new JobRegistry();
 
 import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap';
-/** Compiled against packed public declarations in every generated-app/compiler combination. */
+/** Compiled against packed public declarations in every generated-app case. */
 import { discoverJobs, type JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
 import { discoverModels } from '@getstrata/bootstrap/discoverModels';

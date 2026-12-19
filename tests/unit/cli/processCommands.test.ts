@@ -50,13 +50,13 @@ for (const [name, command] of [
 				`${name} supports only --migrate`,
 			);
 			await expect(command({ root })).rejects.toThrow('No server entry');
-			const migrate = join(root, 'migration.ts');
+			const application = join(root, 'createApp.ts');
 
 			const marker = join(root, 'ready');
 
 			await Bun.write(
-				migrate,
-				`export async function migrate(){await Bun.write(${JSON.stringify(marker)},'ready');}`,
+				application,
+				`export const migrations = { async migrate(){await Bun.write(${JSON.stringify(marker)},'ready');}, async rollback(){return 0;}, async status(){return [];}, async fresh(){} };`,
 			);
 			const calls: (readonly string[])[] = [];
 
@@ -68,7 +68,7 @@ for (const [name, command] of [
 				return config.preload ? 23 : 0;
 			};
 
-			const app = { root, server: 'server.ts', migrate };
+			const app = { root, server: 'server.ts', application };
 
 			await command(app, [], launch);
 			expect(process.exitCode).toBe(previous);

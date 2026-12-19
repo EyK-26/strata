@@ -115,16 +115,20 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 			await writeFile(
 				join(root, 'strata.config.ts'),
 				`
-export default {server:"server.ts",migrate:"migrate.ts",modulesDirectory:"domains"};
+export default {server:"server.ts",application:"createApp.ts",modulesDirectory:"domains"};
 `,
 			);
 			await writeFile(
-				join(root, 'migrate.ts'),
+				join(root, 'createApp.ts'),
 				`
 import {appendFile} from "node:fs/promises";
 await appendFile("migration-events","import\\n");
-export async function migrate(){await appendFile("migration-events","migrate\\n");}
-export async function close(){await appendFile("migration-events","close\\n");}
+export const migrations={
+  async migrate(){await appendFile("migration-events","migrate\\n");},
+  async rollback(){return 0;},
+  async status(){return [];},
+  async fresh(){},
+};
 `,
 			);
 			await writeFile(
@@ -270,9 +274,7 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			expect(await Bun.file(join(root, 'active')).exists()).toBe(false);
 
 			if (migrate) {
-				expect(await readFile(join(root, 'migration-events'), 'utf8')).toBe(
-					'import\nmigrate\nclose\n',
-				);
+				expect(await readFile(join(root, 'migration-events'), 'utf8')).toBe('import\nmigrate\n');
 			} else {
 				expect(await Bun.file(join(root, 'migration-events')).exists()).toBe(false);
 			}

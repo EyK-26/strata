@@ -18,7 +18,7 @@ import { captureConsole } from './helpers';
 
 const fixturePath = join(import.meta.dir, '../../fixtures/cli-command-surface.json');
 
-const ENTRIES = ['application', 'schedule', 'migrate', 'fresh', 'migrateStatus', 'rollback'];
+const ENTRIES = ['application', 'schedule', 'seed'];
 
 /** Argument lists that exercise every rule of the argument parser. */
 const ARGUMENTS: readonly (readonly string[])[] = [

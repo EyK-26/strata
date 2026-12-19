@@ -1,38 +1,41 @@
 #!/usr/bin/env sh
+# Repository secret and pattern scan. Each rule is a Perl-compatible `git grep` over tracked
+# files; a match outside the rule's allowed paths fails the scan.
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
+cd "$(dirname "$0")/.."
 FAILED=0
 
-echo "Scanning for default published test credential literals outside approved paths..."
+# rule <description> <pattern> <pathspec>...
+rule() {
+  description=$1
+  pattern=$2
+  shift 2
+  if matches=$(git grep --untracked -nP -e "$pattern" -- "$@"); then
+    echo "$description:" >&2
+    echo "$matches" >&2
+    FAILED=1
+  fi
+}
 
-if ! command -v rg >/dev/null 2>&1; then
-  echo "ripgrep (rg) is required for scripts/security-scan.sh" >&2
-  exit 1
-fi
+rule 'Default published test credential literals outside approved paths' \
+  'strata-(admin|member|scim)-test-token' \
+  . ':!.env*' ':!scripts/security-scan.sh' ':!tests/' ':!src/domain/' \
+  ':!src/bootstrap/secretsGuard.ts' ':!src/db/seeders/' ':!docs/'
 
-PATTERN='strata-(admin|member|scim)-test-token'
+rule 'Hard-coded bearer tokens outside test fixtures' \
+  'Bearer strata-[a-z-]+' \
+  '*.ts' '*.tsx' ':!tests/' ':!src/domain/'
 
-if rg -n \
-  --glob '!.env*' \
-  --glob '!README.md' \
-  --glob '!scripts/security-scan.sh' \
-  --glob '!scripts/smoke-test.ts' \
-  --glob '!tests/**' \
-  --glob '!src/domain/**' \
-  --glob '!src/bootstrap/secretsGuard.ts' \
-  --glob '!src/db/seeders/**' \
-  --glob '!docs/**' \
-  "${PATTERN}" \
-  "${ROOT}" >/tmp/strata-secret-scan.txt 2>/dev/null; then
-  echo "Default credential literals found outside approved paths:" >&2
-  cat /tmp/strata-secret-scan.txt >&2
-  FAILED=1
-else
-  echo "No default credential literals detected outside approved paths."
-fi
+rule 'The removed saml:email:name login stub' \
+  "saml:[^\"'\\s]+:[^\"'\\s]+" \
+  '*.ts' '*.tsx' ':!tests/'
 
-if [ "${FAILED}" -ne 0 ]; then
+rule 'Generated SCIM user queries without a tenant scope' \
+  'SELECT id, name, email FROM users(?! WHERE)' \
+  'packages/strata-starter/src/'
+
+if [ "$FAILED" -ne 0 ]; then
   exit 1
 fi
 

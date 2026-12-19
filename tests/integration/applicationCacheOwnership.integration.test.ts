@@ -32,7 +32,10 @@ const options = (namespace = `m23:${randomUUID()}:`) => ({
 	ttlMs: 60000,
 	maxEntries: 50,
 	redis: {
-		leaseMs: 60,
+		// The lease equals the fill deadline: its local expiry timer is created after the fill
+		// timer and is never due earlier, so a stalled event loop still runs the fill timeout
+		// first. A shorter lease let a late heartbeat lose the lease and start a second loader.
+		leaseMs: 150,
 		fillTimeoutMs: 150,
 		waitTimeoutMs: 1000,
 		pollMs: 5,

@@ -3,14 +3,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../../../packages/strata-starter/src/generate.ts';
+import { resolveTemplateRoot } from '../../../packages/strata-starter/src/generate.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
-import { renderWorkTrackerMigration } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import {
+	generateWorkTrackerProject,
+	WORK_TRACKER_ARTIFACTS,
+	workTrackerPlan,
+} from '../../helpers/workTracker/generateWorkTracker.ts';
+import { renderWorkTrackerMigration } from '../../helpers/workTracker/renderWorkTracker.ts';
 
 const owned: string[] = [];
 
@@ -26,11 +27,10 @@ test('reference requirements fail before output is acquired', () => {
 	const targetDir = join(root, 'app');
 
 	expect(() =>
-		generateProject({
+		generateWorkTrackerProject({
 			projectName: 'app',
 			targetDir,
 			layers: defaultLayers(),
-			reference: 'work-tracker',
 			templateRoot: resolveTemplateRoot(),
 		}),
 	).toThrow('Work tracker requires user authentication and tenant isolation');
@@ -56,28 +56,23 @@ for (const [frontend, auth] of [
 			]),
 		);
 
-		const plan = compileStarterFeatures(layers, 'work-tracker');
-
-		expect(plan.requirements).toContainEqual({
-			feature: 'reference:work-tracker',
-			capability: 'auth:users',
-		});
-		expect(plan.requirements).toContainEqual({
-			feature: 'reference:work-tracker',
-			capability: 'tenancy:enabled',
-		});
-		generateProject({
+		const plan = generateWorkTrackerProject({
 			projectName: 'app',
 			targetDir,
 			layers,
-			reference: 'work-tracker',
 			templateRoot: resolveTemplateRoot(),
 		});
-		for (const artifact of plan.artifacts) {
+
+		const artifacts = [...plan.artifacts, ...WORK_TRACKER_ARTIFACTS];
+
+		const manifest = JSON.parse(readFileSync(join(targetDir, '.strata/generator.json'), 'utf8'));
+
+		for (const artifact of artifacts) {
 			expect(existsSync(join(targetDir, artifact))).toBe(true);
+			expect(manifest.emittedArtifacts).toContain(artifact);
 		}
 
-		for (const artifact of plan.artifacts.filter((path) => /\.tsx?$/.test(path))) {
+		for (const artifact of artifacts.filter((path) => /\.tsx?$/.test(path))) {
 			expect(() =>
 				new Bun.Transpiler({ loader: artifact.endsWith('.tsx') ? 'tsx' : 'ts' }).transformSync(
 					readFileSync(join(targetDir, artifact), 'utf8'),
@@ -94,6 +89,15 @@ for (const [frontend, auth] of [
 			'workTrackerRepositories as repositoryDefinitions',
 		);
 		expect(read('src/outbox/registry.ts')).toContain('[workTrackerListener]');
+		for (const [kind, name] of [
+			['api', 'workTrackerApiRoutes'],
+			['web', 'workTrackerWebRoutes'],
+		]) {
+			expect(read(`src/routes/${kind}.ts`)).toMatch(
+				new RegExp(`return composeRouteMaps\\(.*${name}\\(context\\)\\);`),
+			);
+		}
+
 		expect(read('src/domain/workTracker.ts')).toContain(
 			'await gate(tx).authorize("work","mutateTask",principal,organizationId)',
 		);
@@ -115,7 +119,7 @@ for (const [frontend, auth] of [
 test('the RLS work tracker checks tenant ownership without a session bypass', () => {
 	const layers = fixtureLayers(parseFixtureArgs(['--yes', '--auth=token', '--tenancy=rls']));
 
-	const sql = renderWorkTrackerMigration(compileStarterFeatures(layers, 'work-tracker'));
+	const sql = renderWorkTrackerMigration(workTrackerPlan({ layers }));
 
 	expect(sql).toContain(
 		'CREATE POLICY work_tenant_scope ON work_tasks USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id())',

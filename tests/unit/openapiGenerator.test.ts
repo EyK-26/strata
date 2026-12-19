@@ -60,6 +60,14 @@ function operation(
 }
 
 describe('generateOpenApiSpec', () => {
+	test('a colon inside a segment is literal, as Bun routes it', () => {
+		const spec = generateOpenApiSpec([
+			{ method: 'POST', path: '/api/v1/files:batchGet/:id', middleware: ['global', 'api'] },
+		]);
+
+		expect(Object.keys(spec.paths)).toEqual(['/api/v1/files:batchGet/{id}']);
+	});
+
 	test('maps registered routes into an OpenAPI document', () => {
 		const previousName = process.env.APP_NAME;
 

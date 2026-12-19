@@ -14,25 +14,6 @@ const checkedPackages = [
 	),
 ].map((match) => match[1] ?? '');
 
-/** The build:* scripts the hook runs, directly or through its loop over package names. */
-function hookBuilds(): Set<string> {
-	const builds = new Set<string>();
-
-	for (const [, name] of prePush.matchAll(/bun run "?build:([a-z-]+)"?/g)) {
-		builds.add(`build:${name}`);
-	}
-
-	if (prePush.includes('bun run "build:$package"')) {
-		const loop = /for package in ([a-z -]+); do/.exec(prePush);
-
-		for (const name of loop?.[1]?.split(' ') ?? []) {
-			builds.add(`build:${name}`);
-		}
-	}
-
-	return builds;
-}
-
 test('the export check reads at least the core, bootstrap and CLI packages', () => {
 	expect(checkedPackages).toEqual([
 		'packages/strata-core/package.json',
@@ -41,8 +22,8 @@ test('the export check reads at least the core, bootstrap and CLI packages', () 
 	]);
 });
 
-test('the pre-push hook builds every package whose dist/ the export check reads', () => {
-	const builds = hookBuilds();
+test('the hook builds every package whose dist/ the export check reads', () => {
+	expect(prePush).toContain('bun run build:packages');
 
 	for (const path of checkedPackages) {
 		const { name } = JSON.parse(readFileSync(path, 'utf8')) as { name: string };
@@ -51,20 +32,26 @@ test('the pre-push hook builds every package whose dist/ the export check reads'
 			(key) => rootScripts[key] === `bun run --filter ${name} build`,
 		);
 
-		expect({ name, script, built: script !== undefined && builds.has(script) }).toEqual({
+		expect({
 			name,
-			script,
-			built: true,
+			inBuildPackages: rootScripts['build:packages']?.includes(`bun run ${script}`),
+		}).toEqual({
+			name,
+			inBuildPackages: true,
 		});
 	}
 });
 
 test('the hook builds before it checks the built exports', () => {
-	const lastBuild = Math.max(
-		prePush.lastIndexOf('bun run "build:$package"'),
-		prePush.lastIndexOf('bun run build:'),
-	);
+	const build = prePush.indexOf('bun run build:packages');
 
-	expect(lastBuild).toBeGreaterThan(-1);
-	expect(prePush.indexOf('bun run verify:exports:built')).toBeGreaterThan(lastBuild);
+	expect(build).toBeGreaterThan(-1);
+	expect(prePush.indexOf('bun run verify:exports:built')).toBeGreaterThan(build);
+});
+
+test('the hook runs only checks that need no services', () => {
+	const commands = [...prePush.matchAll(/^bun run ([a-z:-]+)/gm)].map((match) => match[1]);
+
+	expect(commands).toEqual(['validate:static', 'test:tooling', 'verify:exports:built', 'unit']);
+	expect(prePush).not.toContain('docker');
 });

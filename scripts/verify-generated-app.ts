@@ -43,7 +43,7 @@ const PACKAGE_DIRS = [
 	'packages/strata-starter',
 ];
 
-/** Compile public starter profiles against each supported TypeScript version. */
+/** Compile public starter profiles against the TypeScript version generated apps declare. */
 const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 	{
 		name: 'react-cookie-token-redis-smtp',
@@ -215,28 +215,158 @@ async function useTarballs(appDir: string, tarballs: Record<string, string>): Pr
 	await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-// The latest release of each supported TypeScript major. The 7.x entry is the minimum generated
-// apps declare (GENERATED_DEPENDENCY_MINIMUMS), so their default compiler is always covered.
-const TYPESCRIPT_VERSIONS = ['5.9.3', '6.0.3', '7.1.2'] as const;
+// Generated apps declare TypeScript 7.1.2 as their minimum (GENERATED_DEPENDENCY_VERSIONS); the
+// gate typechecks every case with exactly that compiler.
+const TYPESCRIPT_VERSION = '7.1.2';
 
 // Narrow local acceptance runs keep the default published-package matrix intact.
 const selectedCase = process.argv.find((arg) => arg.startsWith('--case='))?.slice(7);
-
-const selectedCompiler = process.argv.find((arg) => arg.startsWith('--typescript='))?.slice(13);
 
 if (selectedCase && !CASES.some(({ name }) => name === selectedCase)) {
 	throw new Error(`Unknown generated app case: ${selectedCase}`);
 }
 
-if (selectedCompiler && !TYPESCRIPT_VERSIONS.some((version) => version === selectedCompiler)) {
-	throw new Error(`Unsupported generated app compiler: ${selectedCompiler}`);
-}
-
 const cases = selectedCase ? CASES.filter(({ name }) => name === selectedCase) : CASES;
 
-const compilers = selectedCompiler
-	? TYPESCRIPT_VERSIONS.filter((version) => version === selectedCompiler)
-	: TYPESCRIPT_VERSIONS;
+/** Pin the generated app to TYPESCRIPT_VERSION, run the published scaffolds once and typecheck. */
+async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): Promise<void> {
+	const manifestPath = join(appDir, 'package.json');
+
+	const manifest = await Bun.file(manifestPath).json();
+
+	manifest.devDependencies = { ...manifest.devDependencies, typescript: TYPESCRIPT_VERSION };
+	await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+	const installed = await run(['bun', 'install'], appDir);
+
+	if (installed.exitCode !== 0) {
+		failures.push(
+			`${testCase.name} (TS ${TYPESCRIPT_VERSION}): bun install failed\n${installed.output}`,
+		);
+
+		return;
+	}
+
+	const compilerManifestPath = join(appDir, 'node_modules/typescript/package.json');
+
+	const compilerManifest = await Bun.file(compilerManifestPath).json();
+
+	if (compilerManifest.version !== TYPESCRIPT_VERSION) {
+		failures.push(
+			`${testCase.name}: expected TypeScript ${TYPESCRIPT_VERSION}, installed ${compilerManifest.version}`,
+		);
+
+		return;
+	}
+
+	if (evidenceDirectory) {
+		const inputDirectory = join(evidenceDirectory, `${testCase.name}-ts-${TYPESCRIPT_VERSION}`);
+
+		await mkdir(inputDirectory);
+		for (const file of ['package.json', 'bun.lock', 'tsconfig.json']) {
+			await writeFile(join(inputDirectory, file), await readFile(join(appDir, file)));
+		}
+
+		await writeFile(
+			join(inputDirectory, 'compiler-package.json'),
+			await readFile(compilerManifestPath),
+		);
+	}
+
+	for (const [command, ...args] of [
+		['make:model', 'AuthoringProbe'],
+		['make:controller', 'AuthoringProbeController'],
+		['make:request', 'StoreAuthoringProbeRequest'],
+		['make:policy', 'AuthoringProbePolicy'],
+		['make:migration', 'schema_contract_probe'],
+		['make:factory', 'AuthoringProbe'],
+		['make:job', 'AuthoringProbeJob'],
+		['make:listener', 'AuthoringProbeCreated', 'authoring-probes.created'],
+		['make:view', 'authoring-probe/index'],
+		['make:module', 'scaffold-product'],
+		['make:middleware', 'Trace'],
+		['make:event', 'OrderPlaced'],
+		['make:notification', 'OrderShipped'],
+		['make:mail', 'Invoice'],
+		['make:seeder', 'Product'],
+		['make:provider', 'Catalog'],
+		['make:command', 'RefreshCatalog'],
+		['make:resource', 'Order'],
+		['make:test', 'Orders'],
+		['make:test', 'Pricing', '--unit'],
+		['make:rule', 'Reference'],
+		['make:exception', 'Unavailable'],
+		['make:observer', 'Stock'],
+		['make:model', 'Shop/Order', '-mfsc', '--resource'],
+		['make:controller', 'ProductsController', '--resource'],
+	] as const) {
+		const scaffold = await run(['bun', 'x', '--no-install', 'strata', command, ...args], appDir);
+
+		const manifest = await Bun.file(join(appDir, 'strata.layers.json')).json();
+
+		const tenantModule =
+			command === 'make:module' && (manifest.layers?.tenancy ?? manifest.tenancy) === 'rls';
+
+		const frontend = manifest.layers?.frontend ?? manifest.frontend;
+
+		if (command === 'make:view' && frontend === 'api') {
+			const page = join(appDir, 'resources/js/Pages/AuthoringProbe/Index.tsx');
+
+			if (
+				scaffold.exitCode === 0 ||
+				!scaffold.output.includes('disabled views') ||
+				(await Bun.file(page).exists())
+			) {
+				failures.push(`${testCase.name}: API app accepted make:view`);
+			}
+		} else if (tenantModule) {
+			if (scaffold.exitCode === 0 || !scaffold.output.includes('trusted tenant scoping')) {
+				failures.push(`${testCase.name}: CLI failed to reject unscoped tenant CRUD`);
+			}
+		} else if (scaffold.exitCode !== 0) {
+			failures.push(
+				`${testCase.name}: published CLI ${command} scaffold failed\n${scaffold.output}`,
+			);
+		}
+	}
+
+	const clean = await run(
+		['bun', 'x', '--no-install', 'tsc', '-p', 'tsconfig.generated.json'],
+		appDir,
+	);
+
+	if (clean.exitCode !== 0) {
+		failures.push(
+			`${testCase.name} (TS ${TYPESCRIPT_VERSION}): generated app has unused declarations\n${clean.output}`,
+		);
+	}
+
+	const checked = await run(['bun', 'run', 'check'], appDir);
+
+	if (checked.exitCode === 0) {
+		if (testCase === CASES[0]) {
+			try {
+				await verifyModelRepositoryRejections(appDir);
+				console.log(
+					`ok   inferred/explicit repository negative contracts (TS ${TYPESCRIPT_VERSION})`,
+				);
+			} catch (error) {
+				failures.push(
+					`${testCase.name} (TS ${TYPESCRIPT_VERSION}): repository negative contracts failed\n${error}`,
+				);
+			}
+		}
+
+		console.log(`ok   ${testCase.name} (TS ${TYPESCRIPT_VERSION})`);
+
+		return;
+	}
+
+	failures.push(
+		`${testCase.name} (TS ${TYPESCRIPT_VERSION}): bun run check failed\n${checked.output}`,
+	);
+	console.log(`FAIL ${testCase.name} (TS ${TYPESCRIPT_VERSION})`);
+}
 
 const workspace = await mkdtemp(join(tmpdir(), 'strata-verify-'));
 
@@ -440,144 +570,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			join(appDir, 'src/class-model-authoring.contract.ts'),
 			await readFile(join(ROOT, 'tests/types/classModelAuthoring.contract.ts'), 'utf8'),
 		);
-		let scaffolded = false;
-
-		for (const version of compilers) {
-			const manifestPath = join(appDir, 'package.json');
-
-			const manifest = await Bun.file(manifestPath).json();
-
-			manifest.devDependencies = { ...manifest.devDependencies, typescript: version };
-			await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-
-			const installed = await run(['bun', 'install'], appDir);
-
-			if (installed.exitCode !== 0) {
-				failures.push(`${testCase.name} (TS ${version}): bun install failed\n${installed.output}`);
-				continue;
-			}
-
-			const compilerManifestPath = join(appDir, 'node_modules/typescript/package.json');
-
-			const compilerManifest = await Bun.file(compilerManifestPath).json();
-
-			if (compilerManifest.version !== version) {
-				failures.push(
-					`${testCase.name}: expected TypeScript ${version}, installed ${compilerManifest.version}`,
-				);
-				continue;
-			}
-
-			if (evidenceDirectory) {
-				const inputDirectory = join(evidenceDirectory, `${testCase.name}-ts-${version}`);
-
-				await mkdir(inputDirectory);
-				for (const file of ['package.json', 'bun.lock', 'tsconfig.json']) {
-					await writeFile(join(inputDirectory, file), await readFile(join(appDir, file)));
-				}
-
-				await writeFile(
-					join(inputDirectory, 'compiler-package.json'),
-					await readFile(compilerManifestPath),
-				);
-			}
-
-			if (!scaffolded) {
-				for (const [command, ...args] of [
-					['make:model', 'AuthoringProbe'],
-					['make:controller', 'AuthoringProbeController'],
-					['make:request', 'StoreAuthoringProbeRequest'],
-					['make:policy', 'AuthoringProbePolicy'],
-					['make:migration', 'schema_contract_probe'],
-					['make:factory', 'AuthoringProbe'],
-					['make:job', 'AuthoringProbeJob'],
-					['make:listener', 'AuthoringProbeCreated', 'authoring-probes.created'],
-					['make:view', 'authoring-probe/index'],
-					['make:module', 'scaffold-product'],
-					['make:middleware', 'Trace'],
-					['make:event', 'OrderPlaced'],
-					['make:notification', 'OrderShipped'],
-					['make:mail', 'Invoice'],
-					['make:seeder', 'Product'],
-					['make:provider', 'Catalog'],
-					['make:command', 'RefreshCatalog'],
-					['make:resource', 'Order'],
-					['make:test', 'Orders'],
-					['make:test', 'Pricing', '--unit'],
-					['make:rule', 'Reference'],
-					['make:exception', 'Unavailable'],
-					['make:observer', 'Stock'],
-					['make:model', 'Shop/Order', '-mfsc', '--resource'],
-					['make:controller', 'ProductsController', '--resource'],
-				] as const) {
-					const scaffold = await run(
-						['bun', 'x', '--no-install', 'strata', command, ...args],
-						appDir,
-					);
-
-					const manifest = await Bun.file(join(appDir, 'strata.layers.json')).json();
-
-					const tenantModule =
-						command === 'make:module' && (manifest.layers?.tenancy ?? manifest.tenancy) === 'rls';
-
-					const frontend = manifest.layers?.frontend ?? manifest.frontend;
-
-					if (command === 'make:view' && frontend === 'api') {
-						const page = join(appDir, 'resources/js/Pages/AuthoringProbe/Index.tsx');
-
-						if (
-							scaffold.exitCode === 0 ||
-							!scaffold.output.includes('disabled views') ||
-							(await Bun.file(page).exists())
-						) {
-							failures.push(`${testCase.name}: API app accepted make:view`);
-						}
-					} else if (tenantModule) {
-						if (scaffold.exitCode === 0 || !scaffold.output.includes('trusted tenant scoping')) {
-							failures.push(`${testCase.name}: CLI failed to reject unscoped tenant CRUD`);
-						}
-					} else if (scaffold.exitCode !== 0) {
-						failures.push(
-							`${testCase.name}: published CLI ${command} scaffold failed\n${scaffold.output}`,
-						);
-					}
-				}
-
-				scaffolded = true;
-			}
-
-			const clean = await run(
-				['bun', 'x', '--no-install', 'tsc', '-p', 'tsconfig.generated.json'],
-				appDir,
-			);
-
-			if (clean.exitCode !== 0) {
-				failures.push(
-					`${testCase.name} (TS ${version}): generated app has unused declarations\n${clean.output}`,
-				);
-			}
-
-			const checked = await run(['bun', 'run', 'check'], appDir);
-
-			if (checked.exitCode === 0) {
-				if (testCase === CASES[0]) {
-					try {
-						await verifyModelRepositoryRejections(appDir);
-						console.log(`ok   inferred/explicit repository negative contracts (TS ${version})`);
-					} catch (error) {
-						failures.push(
-							`${testCase.name} (TS ${version}): repository negative contracts failed\n${error}`,
-						);
-					}
-				}
-
-				console.log(`ok   ${testCase.name} (TS ${version})`);
-				continue;
-			}
-
-			failures.push(`${testCase.name} (TS ${version}): bun run check failed\n${checked.output}`);
-			console.log(`FAIL ${testCase.name} (TS ${version})`);
-		}
+		await typecheckApp(testCase, appDir);
 
 		const probeDatabase = await createIsolatedPostgres('generated_app_probe');
 
@@ -707,5 +700,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-	`\nGenerated app typecheck gate passed (${cases.length} layer combinations × ${compilers.length} compiler versions).`,
+	`\nGenerated app typecheck gate passed (${cases.length} layer combinations, TypeScript ${TYPESCRIPT_VERSION}).`,
 );

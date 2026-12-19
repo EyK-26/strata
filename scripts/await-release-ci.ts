@@ -153,30 +153,6 @@ async function awaitReleaseCi(options: AwaitOptions): Promise<void> {
 	}
 }
 
-/** Read-only preflight for the maintainer. Never dispatch or wait for a missing workflow. */
-export async function checkTagAdmission(options: {
-	commit: string;
-	main: string;
-	clean: boolean;
-	fetchRuns: AwaitOptions['fetchRuns'];
-}): Promise<void> {
-	const { commit, main, clean, fetchRuns } = options;
-
-	if (!clean || !/^[0-9a-f]{40}$/.test(commit) || commit !== main) {
-		throw new Error('Use a clean checkout at the current origin/main commit.');
-	}
-
-	const result = await readAdmission(commit, REQUIRED_WORKFLOWS, fetchRuns);
-
-	if (result.state !== 'passed') {
-		const reasons = result.state === 'pending' ? result.waitingFor : result.failures;
-
-		throw new Error(
-			`Do not tag ${commit}. Required main push checks have not passed: ${reasons.join(', ')}. A skipped push needs a new, unskipped main commit.`,
-		);
-	}
-}
-
 function githubRunsFetcher(
 	repository: string,
 	token: string,

@@ -1,62 +1,109 @@
 import { pathToFileURL } from 'node:url';
 
+import type { MigrationCommands } from '@getstrata/bootstrap/application';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import type { StrataAppConfig } from '../types.ts';
 
-type MigrateModule = {
-	migrate?: (
-		environment?: Readonly<Record<string, string | undefined>>,
-	) => Promise<number> | Promise<void> | number | void;
-	seed?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
-	fresh?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
-	close?: () => Promise<void> | void;
-};
+type Environment = Readonly<Record<string, string | undefined>>;
 
-async function importEntry(path: string): Promise<MigrateModule> {
-	return (await import(pathToFileURL(path).href)) as MigrateModule;
-}
+const MIGRATION_OPERATIONS = ['migrate', 'rollback', 'status', 'fresh'] as const;
 
-/**
- * Pooled drivers keep the event loop alive, so a migrate that
- * finished its work would otherwise hang until the process is killed.
- */
-async function closeEntry(entry: MigrateModule): Promise<void> {
-	if (typeof entry.close === 'function') {
-		await entry.close();
-	}
-}
+/** The schema commands the CLI runs. */
+type SchemaCommands = Pick<MigrationCommands, (typeof MIGRATION_OPERATIONS)[number]>;
 
-async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	const environment = Object.freeze({ ...process.env });
-
-	if (!app.migrate) {
+/** The module strata.config.ts names in `application`: what `defineApp` returned. */
+async function importApplication(app: StrataAppConfig): Promise<{ path: string; module: object }> {
+	if (!app.application) {
 		throw new Error(
-			'No migrate entry found. Add src/db/migrate.ts or set migrate in strata.config.ts.',
+			'No application entry found. Set application in strata.config.ts to the module that exports what defineApp returns.',
 		);
 	}
 
-	const entry = await importEntry(app.migrate);
+	return { path: app.application, module: await import(pathToFileURL(app.application).href) };
+}
 
-	if (typeof entry.migrate !== 'function') {
-		throw new Error(`${app.migrate} must export a migrate() function.`);
+function isMigrationCommands(value: unknown): value is SchemaCommands {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		MIGRATION_OPERATIONS.every((name) => typeof Reflect.get(value, name) === 'function')
+	);
+}
+
+/** The schema commands `defineApp` derives from the application's migrations. */
+async function applicationMigrations(app: StrataAppConfig): Promise<SchemaCommands> {
+	const { path, module } = await importApplication(app);
+
+	const migrations: unknown = Reflect.get(module, 'migrations');
+
+	if (!isMigrationCommands(migrations)) {
+		throw new Error(`${path} must export migrations from defineApp, next to bootstrapApp.`);
 	}
 
-	if (args.includes('--seed') && typeof entry.seed !== 'function') {
-		throw new Error('--seed requires a seed() export on the migration entry.');
+	return migrations;
+}
+
+/** The development seed entry: strata.config.ts `seed`, or src/db/seed.ts. */
+async function seedEntry(app: StrataAppConfig): Promise<(environment: Environment) => unknown> {
+	const loaded: object | undefined = app.seed
+		? await import(pathToFileURL(app.seed).href)
+		: undefined;
+
+	const seed: unknown = loaded && Reflect.get(loaded, 'seed');
+
+	if (typeof seed !== 'function') {
+		throw new Error(
+			'--seed needs a seed entry that exports seed(): add src/db/seed.ts or set seed in strata.config.ts.',
+		);
 	}
 
-	let applied: unknown;
+	return (environment) => Reflect.apply(seed, undefined, [environment]);
+}
 
-	try {
-		applied = await entry.migrate(environment);
+/**
+ * The test databases that `bun test` reads through testEnvironment(): TEST_DATABASE_URL for the
+ * runtime role, TEST_MIGRATION_DATABASE_URL for the owner and, with RLS,
+ * TEST_OPERATIONS_DATABASE_URL.
+ */
+export function testDatabaseEnvironment(input: Environment): Environment {
+	const runtime = input.TEST_DATABASE_URL?.trim();
 
-		if (args.includes('--seed') && typeof entry.seed === 'function') {
-			await entry.seed(environment);
-		}
-	} finally {
-		await closeEntry(entry);
+	const migration = input.TEST_MIGRATION_DATABASE_URL?.trim();
+
+	if (!runtime || !migration) {
+		throw new Error(
+			'migrate --test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL (see .env.example).',
+		);
 	}
+
+	const operations = input.TEST_OPERATIONS_DATABASE_URL?.trim();
+
+	return Object.freeze({
+		...input,
+		APP_ENV: 'test',
+		NODE_ENV: 'test',
+		DATABASE_URL: runtime,
+		APP_DATABASE_URL: runtime,
+		MIGRATION_DATABASE_URL: migration,
+		OPERATIONS_DATABASE_URL: operations || undefined,
+	});
+}
+
+async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+	const environment = args.includes('--test')
+		? testDatabaseEnvironment(process.env)
+		: Object.freeze({ ...process.env });
+
+	const migrations = await applicationMigrations(app);
+
+	// A missing seed entry fails before any schema change.
+	const seed = args.includes('--seed') ? await seedEntry(app) : undefined;
+
+	const applied = await migrations.migrate(environment);
+
+	await seed?.(environment);
+
 	console.log(
 		typeof applied === 'number'
 			? applied === 0
@@ -77,46 +124,48 @@ async function migrateFreshCommand(app: StrataAppConfig, args: string[]): Promis
 		throw new Error('migrate:fresh is only available in development/test environments.');
 	}
 
-	if (app.fresh) {
-		const entry = await importEntry(app.fresh);
+	const migrations = await applicationMigrations(app);
 
-		if (typeof entry.fresh !== 'function') {
-			throw new Error(`${app.fresh} must export a fresh() function.`);
-		}
+	const seed = args.includes('--seed') ? await seedEntry(app) : undefined;
 
-		const seedEntry = args.includes('--seed')
-			? typeof entry.seed === 'function'
-				? entry
-				: app.migrate
-					? await importEntry(app.migrate)
-					: undefined
-			: undefined;
-
-		if (args.includes('--seed') && typeof seedEntry?.seed !== 'function') {
-			throw new Error('--seed requires a seed() export on the migration or fresh entry.');
-		}
-
-		try {
-			await entry.fresh(environment);
-
-			if (seedEntry?.seed) {
-				await seedEntry.seed(environment);
-			}
-		} finally {
-			await closeEntry(entry);
-
-			if (seedEntry && seedEntry !== entry) {
-				await closeEntry(seedEntry);
-			}
-		}
-		console.log('Database reset and migrated.');
-
-		return;
-	}
-
-	throw new Error(
-		'No migrate:fresh entry found. Add src/db/fresh.ts or register a migrate:fresh command.',
-	);
+	await migrations.fresh(environment);
+	await seed?.(environment);
+	console.log('Database reset and migrated.');
 }
 
-export { migrateCommand, migrateFreshCommand };
+async function migrateStatusCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+	if (args.length > 0) {
+		throw new Error('migrate:status takes no arguments.');
+	}
+
+	const rows = await (await applicationMigrations(app)).status(Object.freeze({ ...process.env }));
+
+	console.log('Migrations:');
+
+	for (const row of rows) {
+		const batch = row.batch == null ? '' : ` (batch ${row.batch})`;
+
+		console.log(`- [${row.status}] ${row.name}${batch}`);
+	}
+}
+
+async function migrateRollbackCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+	if (args.some((arg) => arg !== '--force')) {
+		throw new Error('migrate:rollback takes no arguments other than --force.');
+	}
+
+	// The arguments were validated against this environment: --force is confirmed.
+	const rolledBack = await (
+		await applicationMigrations(app)
+	).rollback(Object.freeze({ ...process.env }), { force: args.includes('--force') });
+
+	console.log(rolledBack === 0 ? 'Nothing to roll back.' : 'Rolled back last migration batch.');
+}
+
+export {
+	importApplication,
+	migrateCommand,
+	migrateFreshCommand,
+	migrateRollbackCommand,
+	migrateStatusCommand,
+};

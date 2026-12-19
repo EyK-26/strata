@@ -3,12 +3,18 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { outdatedBunRefusal } from '../../packages/strata-cli/src/bunVersion.ts';
 import { assertBootstrapImport, bootstrapSourceFor } from '../../scripts/build-bootstrap.ts';
 import {
 	rewriteDeclarationSource,
 	rewriteDeclarationTree,
 } from '../../scripts/rewrite-declaration-specifiers.ts';
-import { runtimeGuardBanner, unsupportedRuntimeMessage } from '../../scripts/runtime-guard.ts';
+import {
+	bunMinimum,
+	outdatedBunMessage,
+	runtimeGuardBanner,
+	unsupportedRuntimeMessage,
+} from '../../scripts/runtime-guard.ts';
 import {
 	bareImports,
 	DISTINCT_EXPORTS,
@@ -136,18 +142,66 @@ describe('bootstrap single-graph build', () => {
 
 describe('runtime guard', () => {
 	test('names the package and the Bun range', () => {
-		expect(unsupportedRuntimeMessage('@getstrata/core', '>=1.4.5')).toBe(
-			'@getstrata/core requires Bun >= 1.4.5. It does not run on Node.js or other runtimes; run it with bun.',
+		expect(unsupportedRuntimeMessage('@getstrata/core', '>=1.5.0')).toBe(
+			'@getstrata/core requires Bun >= 1.5.0. It does not run on Node.js or other runtimes; run it with bun.',
 		);
 	});
 
-	test('the banner throws only outside Bun', () => {
-		const banner = runtimeGuardBanner('@getstrata/core', '>=1.4.5');
+	test('the banner throws outside Bun', () => {
+		const banner = runtimeGuardBanner('@getstrata/core', '>=1.5.0');
 
 		expect(() => new Function(banner)()).not.toThrow();
 		// A foreign runtime: the banner sees a global object without Bun.
 		expect(() => new Function('globalThis', banner)({})).toThrow(
-			'@getstrata/core requires Bun >= 1.4.5',
+			'@getstrata/core requires Bun >= 1.5.0',
+		);
+	});
+
+	test('the banner refuses a Bun older than the minimum and accepts it and later releases', () => {
+		const banner = runtimeGuardBanner('@getstrata/core', '>=1.5.0');
+
+		const load = (version: string) => () =>
+			new Function('globalThis', banner)({ Bun: { version, semver: Bun.semver } });
+
+		for (const older of ['1.4.5', '1.4.999', '1.5.0-canary.1', '0.9.0']) {
+			expect(load(older)).toThrow(outdatedBunMessage('@getstrata/core', '>=1.5.0', older));
+		}
+
+		for (const supported of ['1.5.0', '1.5.1', '1.6.0-canary.3+abc', '2.0.0']) {
+			expect(load(supported)).not.toThrow();
+		}
+
+		expect(outdatedBunMessage('@getstrata/core', '>=1.5.0', '1.4.5')).toBe(
+			'@getstrata/core requires Bun >= 1.5.0, but this is Bun 1.4.5. Run bun upgrade.',
+		);
+	});
+
+	test('the banner needs a bare ">=" minimum', () => {
+		expect(bunMinimum('>= 1.5.0')).toBe('1.5.0');
+		for (const range of ['^1.5.0', '>=1.5', '>=1.5.0 <2', '1.5.0']) {
+			expect(() => runtimeGuardBanner('@getstrata/core', range)).toThrow(
+				`engines.bun must be a ">=" minimum, got "${range}".`,
+			);
+		}
+	});
+
+	test("the CLI refuses a Bun older than its engines minimum with the packages' message", async () => {
+		const manifest = await Bun.file(
+			join(import.meta.dir, '../../packages/strata-cli/package.json'),
+		).json();
+
+		for (const older of ['1.4.5', '1.5.0-canary.1']) {
+			expect(outdatedBunRefusal(older)).toBe(
+				outdatedBunMessage(manifest.name, manifest.engines.bun, older),
+			);
+		}
+
+		for (const supported of [bunMinimum(manifest.engines.bun), '1.6.0-canary.3', Bun.version]) {
+			expect(outdatedBunRefusal(supported)).toBeUndefined();
+		}
+
+		expect(outdatedBunRefusal('1.5.9', '>=1.6.0')).toBe(
+			'@getstrata/cli requires Bun >= 1.6.0, but this is Bun 1.5.9. Run bun upgrade.',
 		);
 	});
 

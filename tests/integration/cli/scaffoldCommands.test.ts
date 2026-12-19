@@ -63,11 +63,21 @@ describe('makeModuleCommand', () => {
 			expect(output.logs.some((line) => line.includes('Created module scaffold in:'))).toBe(true);
 			expect(output.logs).toContain('Created module scaffold in: src/modules/billing-widget/');
 			expect(output.logs.some((line) => line.includes(workspace))).toBe(false);
-			expect(
-				output.logs.some((line) =>
-					line.includes('bun strata make:migration create_billing_widgets'),
-				),
-			).toBe(true);
+			// The module's table comes with its migration, in the template make:model -m uses.
+			const [migration, ...others] = await Array.fromAsync(
+				new Bun.Glob('*_create_billing_widgets.ts').scan(join(workspace, 'src/db/migrations')),
+			);
+
+			expect(others).toEqual([]);
+			expect(output.logs).toContain(`Created migration: src/db/migrations/${migration}`);
+			const source = await Bun.file(join(workspace, 'src/db/migrations', migration ?? '')).text();
+
+			expect(source).toContain('export default defineMigration({');
+			expect(source).toContain(
+				'    schema.create("billing_widgets", (table) => {\n      table.id();\n      table.string("name", 120);\n    });',
+			);
+			expect(source).toContain('schema.dropIfEmpty("billing_widgets", context);');
+			expect(source).not.toContain('tenant_id');
 			expect(output.logs.some((line) => line.includes('&& strata migrate'))).toBe(false);
 		});
 	});
@@ -218,7 +228,7 @@ export const repositoryDefinitions = [NoteRepository];
 
 			expect(files).toHaveLength(1);
 			expect(await Bun.file(join(migrations, files[0] ?? '')).text()).toContain(
-				'enableTenantRlsSql',
+				'schema.enableTenantRls("module_ticket");',
 			);
 		});
 	});

@@ -6,10 +6,7 @@ import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets';
-import {
-	renderRollbackTs,
-	renderStarterSchemaMigration,
-} from '../../../packages/strata-starter/src/renderMigrations';
+import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../../helpers/nativePersistenceApplication';
 
@@ -109,14 +106,4 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 		await fixture.close();
 		await isolated.drop();
 	}
-});
-
-test('generated rollback reports progress before execution and success only for a completed batch', () => {
-	const source = renderRollbackTs();
-
-	expect(source).toContain('Rolling back ');
-	expect(source).not.toContain('rolled back ');
-	expect(source).toMatch(
-		/if \(rolledBack === 0\) \{\s*console.log\("Nothing to roll back."\);\s*\} else \{\s*console.log\("Rolled back last migration batch."\);/,
-	);
 });

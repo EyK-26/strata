@@ -7,7 +7,6 @@ import { generateOpenApiSpec, renderOpenApiDocument } from '@getstrata/core/open
 
 import {
 	createOpenApiCheckCommand,
-	createOpenApiValidateCommand,
 	registerAppOpenApiRoutes,
 } from '../../../packages/strata-cli/src/openapi';
 
@@ -27,8 +26,6 @@ const close = () => {
 };
 
 const registerOpenApiRoutes = () => registerAppOpenApiRoutes(bootstrap);
-
-const openapiValidateCommand = createOpenApiValidateCommand(bootstrap, close);
 
 const openapiCheckCommand = createOpenApiCheckCommand(bootstrap, close);
 
@@ -61,23 +58,6 @@ async function withOpenApiWorkspace(
 	process.chdir(tempDirectory);
 	await run();
 }
-
-describe('openapiValidateCommand', () => {
-	test('validates the generated OpenAPI spec', async () => {
-		const output = captureConsole();
-
-		try {
-			await openapiValidateCommand();
-		} finally {
-			output.restore();
-		}
-
-		expect(cleanupRuns).toBe(1);
-		expect(output.errors).toHaveLength(0);
-		expect(output.logs).toHaveLength(1);
-		expect(output.logs[0]).toMatch(/^OpenAPI spec valid \(\d+ routes\)\.$/);
-	});
-});
 
 describe('openapiCheckCommand', () => {
 	test('passes when committed OpenAPI file matches generated spec', async () => {
@@ -123,8 +103,6 @@ describe('openapiCheckCommand', () => {
 });
 
 describe('openapi CLI validation failures', () => {
-	let invalidOpenapiValidateCommand: typeof openapiValidateCommand;
-
 	let invalidOpenapiCheckCommand: typeof openapiCheckCommand;
 
 	beforeAll(async () => {
@@ -134,32 +112,11 @@ describe('openapi CLI validation failures', () => {
 
 		const commands = await import('../../../packages/strata-cli/src/openapi');
 
-		invalidOpenapiValidateCommand = commands.createOpenApiValidateCommand(bootstrap, close);
 		invalidOpenapiCheckCommand = commands.createOpenApiCheckCommand(bootstrap, close);
 	});
 
 	afterAll(() => {
 		mock.restore();
-	});
-
-	test('openapiValidateCommand fails when generated OpenAPI spec is invalid', async () => {
-		const output = captureConsole();
-
-		const exit = mockProcessExit();
-
-		try {
-			await expect(invalidOpenapiValidateCommand()).rejects.toThrow('process.exit');
-		} finally {
-			output.restore();
-			exit.restore();
-		}
-
-		expect(cleanupRuns).toBe(1);
-		expect(exit.getCode()).toBe(1);
-		expect(output.errors.some((line) => line.includes('OpenAPI validation failed:'))).toBe(true);
-		expect(output.errors.some((line) => line.includes('Missing bearerAuth security scheme.'))).toBe(
-			true,
-		);
 	});
 
 	test('openapiCheckCommand fails when generated OpenAPI spec is invalid', async () => {

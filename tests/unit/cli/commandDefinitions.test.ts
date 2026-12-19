@@ -8,6 +8,9 @@ import {
 	COMMAND_DEFINITIONS,
 	commandContract,
 } from '../../../packages/strata-cli/src/commandDefinitions';
+import { provisionAdminCommand } from '../../../packages/strata-cli/src/commands/accounts';
+
+import { captureConsole } from './helpers';
 
 async function run(
 	commands: ReturnType<typeof cliCommands>,
@@ -39,31 +42,19 @@ test('each command name is defined once, so no definition hides another', () => 
 test('strata.config.ts entries register the commands that need them', () => {
 	const root = '/app';
 
-	expect(Object.keys(cliCommands({ root })).sort()).toEqual([
-		'dev',
-		'run',
-		'secrets:check',
-		'start',
-	]);
-	expect(Object.keys(cliCommands({ root, migrate: '', fresh: '' })).sort()).toEqual([
-		'dev',
-		'run',
-		'secrets:check',
-		'start',
-	]);
+	const withoutApplication = ['dev', 'env:init', 'run', 'secrets:check', 'start'];
+
+	expect(Object.keys(cliCommands({ root })).sort()).toEqual(withoutApplication);
+	expect(Object.keys(cliCommands({ root, application: '' })).sort()).toEqual(withoutApplication);
 	expect(
 		Object.keys(
-			cliCommands({
-				root,
-				migrate: '/app/migrate.ts',
-				fresh: '/app/fresh.ts',
-				migrateStatus: '/app/status.ts',
-				rollback: '/app/rollback.ts',
-				schedule: '/app/schedule.ts',
-			}),
+			cliCommands({ root, application: '/app/createApp.ts', schedule: '/app/schedule.ts' }),
 		).sort(),
 	).toEqual([
+		'auth:provision-admin',
 		'dev',
+		'encryption:rotate',
+		'env:init',
 		'migrate',
 		'migrate:fresh',
 		'migrate:rollback',
@@ -75,7 +66,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 });
 
 test('the CLI handlers pass their arguments to the commands they wrap', async () => {
-	const commands = cliCommands({ root: '/app', fresh: '/app/fresh.ts' });
+	const commands = cliCommands({ root: '/app', application: '/app/createApp.ts' });
 
 	await expect(run(commands, 'dev')).rejects.toThrow('No server entry found.');
 	await expect(run(commands, 'dev', '--seed')).rejects.toThrow('dev supports only --migrate.');
@@ -85,42 +76,126 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 	await expect(run(commands, 'migrate:fresh', '--force')).rejects.toThrow(
 		'migrate:fresh supports only --seed.',
 	);
+	await expect(run(commands, 'migrate:status', 'extra')).rejects.toThrow(
+		'migrate:status takes no arguments.',
+	);
+	await expect(run(commands, 'migrate:rollback', '--seed')).rejects.toThrow(
+		'migrate:rollback takes no arguments other than --force.',
+	);
+	await expect(run(commands, 'encryption:rotate', 'extra')).rejects.toThrow(
+		'Usage: bun strata encryption:rotate',
+	);
+	await expect(run(commands, 'env:init', 'extra')).rejects.toThrow('env:init takes no arguments.');
 });
 
-test('migration status and rollback entries refuse extra arguments, check exports and close', async () => {
+test('the migration and account commands need what defineApp returns', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-command-definitions-'));
 
 	const empty = join(root, 'empty.ts');
 
-	const failing = join(root, 'failing.ts');
-
 	try {
 		await writeFile(empty, 'export const unrelated = 1;');
+
+		const commands = cliCommands({ root, application: empty });
+
+		for (const [name, args] of [
+			['migrate', []],
+			['migrate:status', []],
+			['migrate:rollback', ['--force']],
+			['migrate:fresh', []],
+		] as const) {
+			await expect(run(commands, name, ...args)).rejects.toThrow(
+				`${empty} must export migrations from defineApp, next to bootstrapApp.`,
+			);
+		}
+
+		for (const name of ['auth:provision-admin', 'encryption:rotate']) {
+			await expect(run(commands, name)).rejects.toThrow(
+				`${empty} must export accountCommands from defineApp; pass the account directory as auth.accounts.`,
+			);
+		}
+	} finally {
+		await rm(root, { force: true, recursive: true });
+	}
+});
+
+test('the account commands report what the application did and refuse what it lacks', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-account-commands-'));
+
+	const application = join(root, 'createApp.ts');
+
+	const output = captureConsole();
+
+	try {
 		await writeFile(
-			failing,
-			`export const closed: string[] = [];
-export async function status() { throw new Error("status failed"); }
-export async function close() { closed.push("closed"); }`,
+			application,
+			`const calls = [];
+let rotated = [undefined, 3];
+export const accountCommands = {
+	tenantRequired: false,
+	async provisionInitialAdmin(admin, environment) {
+		calls.push({ admin, frozen: Object.isFrozen(environment) });
+	},
+	async rotateEncryption() {
+		return rotated.shift();
+	},
+};
+export { calls };
+`,
 		);
+		const app = { root, application };
 
-		const missing = cliCommands({ root, migrateStatus: empty, rollback: empty });
+		const input = (async function* () {
+			yield new TextEncoder().encode('Provision!Password123\n');
+		})();
 
-		await expect(run(missing, 'migrate:status', 'extra')).rejects.toThrow(
-			'migrate:status takes no arguments.',
+		await provisionAdminCommand(
+			app,
+			['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin'],
+			input,
 		);
-		await expect(run(missing, 'migrate:rollback', '--seed')).rejects.toThrow(
-			'migrate:rollback takes no arguments other than --force.',
+		const { calls } = await import(application);
+
+		expect(calls).toEqual([
+			{
+				admin: { email: 'admin@example.test', name: 'Admin', password: 'Provision!Password123' },
+				frozen: true,
+			},
+		]);
+		const commands = cliCommands(app);
+
+		await run(commands, 'encryption:rotate');
+		await run(commands, 'encryption:rotate');
+		expect(output.logs).toEqual([
+			'Initial admin provisioned. Complete email verification and MFA through the application.',
+			'Nothing to rotate: no account field is encrypted.',
+			'Encryption rotation complete: 3 user(s) rewritten, audit passed.',
+		]);
+
+		const rotationOnly = join(root, 'rotationOnly.ts');
+
+		await writeFile(
+			rotationOnly,
+			'export const accountCommands = { tenantRequired: false, rotateEncryption: async () => 0 };',
 		);
-		await expect(run(missing, 'migrate:status')).rejects.toThrow(`${empty} must export status().`);
-		await expect(run(missing, 'migrate:rollback', '--force')).rejects.toThrow(
-			`${empty} must export rollback().`,
-		);
+		// Refused before the password is read: the input is never consumed.
+		const unread: AsyncIterable<Uint8Array> = {
+			[Symbol.asyncIterator]() {
+				throw new Error('the password must not be read');
+			},
+		};
 
 		await expect(
-			run(cliCommands({ root, migrateStatus: failing }), 'migrate:status'),
-		).rejects.toThrow('status failed');
-		expect((await import(failing)).closed).toEqual(['closed']);
+			provisionAdminCommand(
+				{ root, application: rotationOnly },
+				['--email', 'admin@example.test', '--name', 'Admin', '--password-stdin'],
+				unread,
+			),
+		).rejects.toThrow(
+			'This application does not provision an initial admin: it needs email verification, MFA and the initial_admin_provisioning migration, then auth.initialAdmin in defineApp.',
+		);
 	} finally {
+		output.restore();
 		await rm(root, { force: true, recursive: true });
 	}
 });

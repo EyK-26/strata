@@ -171,12 +171,7 @@ describe('fixture entrypoints run with a hostile environment', () => {
 				command.includes('reset-test-fixture.ts') || command.includes('STRATA_SCHEMA=fixture'),
 		);
 
-		expect(fixture.map(([name]) => name).sort()).toEqual([
-			'fixture:fresh',
-			'integration',
-			'test:host',
-			'validate:host',
-		]);
+		expect(fixture.map(([name]) => name).sort()).toEqual(['fixture:fresh', 'integration']);
 
 		for (const [name, command] of fixture) {
 			expect({

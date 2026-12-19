@@ -1,13 +1,17 @@
 version: 2
 updates:
+  # One pull request per weekly batch: each pull request runs the full CI.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - '*'
+  # No docker or docker-compose entries: the Dockerfile's only image, oven/bun, moves with
+  # .bun-version (bunRuntimePolicy.test.ts), and the Postgres and Redis images are
+  # minimum-version claims that are bumped on purpose.
   - package-ecosystem: bun
     directory: /
     schedule:

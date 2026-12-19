@@ -1,54 +1,58 @@
-function renderTableMigration(
-	migrationName: string,
-	table: string,
-	primaryKey: string,
-	rls?: { index: string; key: string; extraColumns: string },
-) {
-	return `import type { Migration } from "@getstrata/core/database/migrations/types";
-${rls ? 'import { enableTenantRlsSql } from "@getstrata/core/tenant/enableTenantRls";\n' : ''}
-const migration: Migration = {
-  name: "${migrationName}",
-
-  async up(db) {
-${
-	rls
-		? `    // One PostgreSQL query publishes the table and its policy atomically.
-    // Foreign keys bypass row-level security. A child table references this one within its
-    // tenant through the unique key: FOREIGN KEY (tenant_id, parent_id) REFERENCES
-    // "${table}" (tenant_id, ${rls.key}) (constrainedToTenant() in the schema builder).
-    await db.unsafe([
-      'CREATE TABLE "${table}" (${primaryKey}, tenant_id INTEGER NOT NULL REFERENCES tenant(id)${rls.extraColumns});',
-      'CREATE UNIQUE INDEX "${rls.index}" ON "${table}" (tenant_id, ${rls.key});',
-      enableTenantRlsSql("${table}"),
-    ].join("\\n"));`
-		: `    await db.unsafe('CREATE TABLE "${table}" (${primaryKey})');`
+interface TableMigration {
+	/** The migration's name, also its file name. */
+	readonly name: string;
+	readonly table: string;
+	readonly key: string;
+	/** `serial`: an auto-incrementing integer key; `text`: a caller-chosen text key. */
+	readonly keyType: 'serial' | 'text';
+	/** Adds the `name VARCHAR(120) NOT NULL` column of a module resource. */
+	readonly nameColumn?: boolean;
+	/** RLS: the name of the unique (tenant_id, key) constraint that child tables reference. */
+	readonly tenantKey?: string;
 }
+
+/**
+ * The create-table migration of `make:model -m` and `make:module`, through the schema builder.
+ * Rollback refuses while the table holds rows; `migrate:fresh` drops it.
+ */
+function renderTableMigration(migration: TableMigration): string {
+	const { table, key, tenantKey } = migration;
+
+	const columns = [
+		migration.keyType === 'text'
+			? `table.text("${key}").primary();`
+			: key === 'id'
+				? 'table.id();'
+				: `table.id("${key}");`,
+		...(tenantKey ? ['table.foreignId("tenant_id", "integer").constrained("tenant");'] : []),
+		...(migration.nameColumn ? ['table.string("name", 120);'] : []),
+		...(tenantKey
+			? [
+					'// Foreign keys bypass row-level security. A child table references this one within',
+					`// its tenant: table.foreignId("${table}_id", "integer").constrainedToTenant("${table}").`,
+					`table.unique(["tenant_id", "${key}"], "${tenantKey}");`,
+				]
+			: []),
+	];
+
+	return `import { defineMigration } from "@getstrata/core/database/migrations";
+
+export default defineMigration({
+  name: "${migration.name}",
+
+  up(schema) {
+    schema.create("${table}", (table) => {
+${columns.map((line) => `      ${line}`).join('\n')}
+    });${tenantKey ? `\n    schema.enableTenantRls("${table}");` : ''}
   },
 
-  async down(db, context) {
-    if (context?.operation === "fresh") {
-      await db.unsafe('DROP TABLE "${table}"');
-
-      return;
-    }
-
-    await db.unsafe(\`
-SET LOCAL row_security = off;
-DO $rollback$
-BEGIN
-  LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE;
-  IF EXISTS (SELECT 1 FROM "${table}") THEN
-    RAISE EXCEPTION 'Cannot roll back ${table} while it contains data.';
-  END IF;
-  DROP TABLE "${table}";
-END
-$rollback$;
-\`);
+  down(schema, _db, context) {
+    // Refuses while ${table} holds rows; migrate:fresh drops it.
+    schema.dropIfEmpty("${table}", context);
   },
-};
-
-export default migration;
+});
 `;
 }
 
+export type { TableMigration };
 export { renderTableMigration };

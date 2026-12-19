@@ -61,7 +61,7 @@ test('generator metadata is an exact inventory while choices have one metadata o
 
 	const choices = JSON.parse(readFileSync(join(directory, 'strata.layers.json'), 'utf8'));
 
-	expect(Object.keys(metadata).sort()).toEqual(['emittedArtifacts', 'version']);
+	expect(Object.keys(metadata).sort()).toEqual(['emittedArtifacts', 'starter', 'version']);
 	expect(metadata.version).toBe(plan.version);
 	expect(metadata.emittedArtifacts).toEqual(inventory(directory));
 	expect(choices.layers).toEqual({ ...plan.layers, database: 'postgres' });
@@ -74,8 +74,13 @@ test('default generation omits unused integration settings, providers, routes an
 
 	const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
-	expect(env).toContain('FEATURE_MFA=true');
-	expect(env).toContain('FEATURE_EMAIL_VERIFICATION=true');
+	const config = readFileSync(join(directory, 'src/config/app.ts'), 'utf8');
+
+	// Generation-time features are application defaults, not .env lines a container never sees.
+	expect(config).toContain('"FEATURE_MFA": "true"');
+	expect(config).toContain('"FEATURE_EMAIL_VERIFICATION": "true"');
+	expect(config).toContain('"FEATURE_REGISTRATION": "false"');
+	expect(env).not.toMatch(/^FEATURE_(MFA|EMAIL_VERIFICATION|REGISTRATION)=/m);
 
 	for (const name of [
 		'SAML_',
@@ -144,7 +149,7 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(env).toContain('FEATURE_SAML=false');
 		expect(env).toContain('SAML_IDP_CERT=');
 		expect(env).toContain('OAUTH_STATE_SECRET=');
-		expect(manifest.dependencies['@node-saml/node-saml']).toBe('>=5.2.0');
+		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
 		const disabled = compileStarterFeatures(
 			fixtureLayers(parseFixtureArgs([`--auth=${auth}`, '--saml', '--no-saml'])),
 		);

@@ -26,7 +26,7 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { dockerImageName } from '../../../packages/strata-starter/src/renderDocker.ts';
 import { GENERATED_REDIS_MINIMUM } from '../../../packages/strata-starter/src/renderDocumentation.ts';
-import { GENERATED_DEPENDENCY_MINIMUMS } from '../../../packages/strata-starter/src/renderProjectMetadata.ts';
+import { GENERATED_DEPENDENCY_VERSIONS } from '../../../packages/strata-starter/src/renderProjectMetadata.ts';
 import { MINIMUM_REDIS_VERSION } from '../../../src/bootstrap/redisServerVersion.ts';
 
 const repoRoot = join(import.meta.dir, '../../..');
@@ -115,9 +115,9 @@ describe('database names derived from project names', () => {
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
 			'POSTGRES_DB: user_app',
 		);
-		expect(
-			await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8'),
-		).toContain('user_app');
+		expect(await readFile(join(app, 'db/ensure-postgres-app-role.sql'), 'utf8')).toContain(
+			'user_app',
+		);
 	});
 });
 
@@ -250,7 +250,7 @@ describe('generated file modes', () => {
 		expect(statSync(app).mode & 0o777).toBe(0o755);
 		visit(app);
 		expect(wrong).toEqual([]);
-		expect(existsSync(join(app, 'docker/postgres-init/01-strata-app-role.sql'))).toBe(true);
+		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 	});
 
 	test('the image makes source readable by its non-root user without changing ownership', async () => {
@@ -277,7 +277,7 @@ describe('Bun pins', () => {
 		expect(SUPPORTED_BUN_VERSION).toBe(
 			(await readFile(join(repoRoot, '.bun-version'), 'utf8')).trim(),
 		);
-		expect(BUN_TYPES_RANGE).toBe(`>=${SUPPORTED_BUN_VERSION}`);
+		expect(BUN_TYPES_RANGE).toBe(`~${SUPPORTED_BUN_VERSION}`);
 		const root = await tempDir();
 
 		const app = join(root, 'pinned');
@@ -288,11 +288,13 @@ describe('Bun pins', () => {
 		expect(manifest.devDependencies['@types/bun']).toBe(BUN_TYPES_RANGE);
 		expect(manifest.overrides['bun-types']).toBe(BUN_TYPES_RANGE);
 
-		for (const later of ['1.4.6', '1.5.0', '2.0.0']) {
-			expect(Bun.semver.satisfies(later, manifest.devDependencies['@types/bun'])).toBe(true);
+		expect(Bun.semver.satisfies('1.5.1', manifest.devDependencies['@types/bun'])).toBe(true);
+
+		for (const later of ['1.6.0', '2.0.0']) {
+			expect(Bun.semver.satisfies(later, manifest.devDependencies['@types/bun'])).toBe(false);
 		}
 
-		expect(Bun.semver.satisfies('1.4.4', manifest.devDependencies['@types/bun'])).toBe(false);
+		expect(Bun.semver.satisfies('1.4.5', manifest.devDependencies['@types/bun'])).toBe(false);
 		expect(await readFile(join(app, '.bun-version'), 'utf8')).toBe(`${SUPPORTED_BUN_VERSION}\n`);
 		expect(await readFile(join(app, 'Dockerfile'), 'utf8')).toContain(
 			`FROM oven/bun:${SUPPORTED_BUN_VERSION}-slim AS runtime`,
@@ -301,7 +303,7 @@ describe('Bun pins', () => {
 });
 
 describe('generated dependency ranges', () => {
-	test('every third-party package is a minimum at its tested release; Strata stays on one major', async () => {
+	test('every third-party package stays on its tested major; Strata stays on one major', async () => {
 		const root = await tempDir();
 
 		const app = join(root, 'ranges');
@@ -325,7 +327,7 @@ describe('generated dependency ranges', () => {
 				'@getstrata/core',
 				'@types/bun',
 				'bun-types',
-				...Object.keys(GENERATED_DEPENDENCY_MINIMUMS),
+				...Object.keys(GENERATED_DEPENDENCY_VERSIONS),
 			].sort(),
 		);
 
@@ -345,14 +347,15 @@ describe('generated dependency ranges', () => {
 				continue;
 			}
 
-			const minimum = /^>=(\d+\.\d+\.\d+)$/.exec(range)?.[1];
+			// A fresh install without a lockfile must not resolve an untested major.
+			const tested = /^[\^~](\d+)\.\d+\.\d+$/.exec(range)?.[1];
 
-			expect(minimum, `${name}: ${range}`).toBeDefined();
-			expect(Bun.semver.satisfies('999.0.0', range), name).toBe(true);
+			expect(tested, `${name}: ${range}`).toBeDefined();
+			expect(Bun.semver.satisfies(`${Number(tested) + 1}.0.0`, range), name).toBe(false);
 		}
 
-		for (const [name, version] of Object.entries(GENERATED_DEPENDENCY_MINIMUMS)) {
-			expect(ranges[name], name).toBe(`>=${version}`);
+		for (const [name, version] of Object.entries(GENERATED_DEPENDENCY_VERSIONS)) {
+			expect(ranges[name], name).toBe(`^${version}`);
 		}
 	});
 
@@ -362,7 +365,7 @@ describe('generated dependency ranges', () => {
 		};
 
 		const shared = Object.entries({
-			...GENERATED_DEPENDENCY_MINIMUMS,
+			...GENERATED_DEPENDENCY_VERSIONS,
 			'@types/bun': SUPPORTED_BUN_VERSION,
 		}).filter(([name]) => lock.packages[name] !== undefined);
 
@@ -396,9 +399,9 @@ describe('generated README', () => {
 			`Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL 19 or newer and, whenever \`REDIS_URL\` is set, Redis 8.12 or newer (boot refuses an older server); later patch, minor and major releases of each are accepted.`,
 		);
 		expect(readme).toContain(
-			`the \`bun-types\` override, \`>=${SUPPORTED_BUN_VERSION}\`), are minimums with no upper bound`,
+			'Packages in `package.json` use caret ranges on the majors this app was tested with (the Bun types follow the pinned Bun minor)',
 		);
-		expect(readme).not.toContain(`~${SUPPORTED_BUN_VERSION}`);
+		expect(readme).not.toContain('are minimums with no upper bound');
 	});
 
 	test('deploy commands use a valid Docker image name for any project name', async () => {

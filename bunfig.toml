@@ -10,16 +10,7 @@ coveragePath = ["src", "packages/strata-cli", "packages/strata-starter"]
 # Keep coverage thresholds in scripts/assert-core-coverage.ts. It checks src/ at
 # 100% and reports each published package against its own source baseline.
 # See scripts/assert-core-coverage.ts and scripts/coverage-baseline.ts.
-coveragePathIgnorePatterns = [
-	"tests/**",
-	"packages/*/dist/**",
-
-	# Package surfaces and test harness
-	"src/testing/webViewSmoke.ts",
-
-	# Event listeners (side-effect wiring)
-	"src/listeners/**",
-]
+coveragePathIgnorePatterns = ["tests/**", "packages/*/dist/**"]
 
 [fmt]
 printWidth = 100
@@ -36,7 +27,6 @@ sortPackageJson = true
 ignorePatterns = [
 	"**/docs/openapi.json",
 	"**/sdk/typescript/client.ts",
-	"templates/scaffold/",
 	"packages/strata-starter/templates/",
 ]
 

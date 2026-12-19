@@ -78,7 +78,8 @@ async function command(args: string[], overrides: Record<string, string> = {}) {
 
 const migrate = () => command(['node_modules/@getstrata/cli/cli.ts', 'migrate']);
 
-const status = (overrides: Record<string, string> = {}) => command(['src/db/status.ts'], overrides);
+const status = (overrides: Record<string, string> = {}) =>
+	command(['node_modules/@getstrata/cli/cli.ts', 'migrate:status'], overrides);
 
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
@@ -283,7 +284,7 @@ try {
 			REVOKE ALL ON tenant_keep FROM strata_app;
 			GRANT SELECT, DELETE, TRUNCATE ON operator_keep TO strata_app;
 		`);
-			const result = await command(['src/db/rollback.ts']);
+			const result = await command(['node_modules/@getstrata/cli/cli.ts', 'migrate:rollback']);
 
 			assert.equal(result.exit, 0, result.stderr);
 			const [row] = await admin.unsafe(

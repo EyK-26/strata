@@ -145,11 +145,9 @@ before comparing branches. The focused run needs a disposable test database
 when integration tests are selected. Run `bun run validate:host` for full coverage,
 generated package checks and all end-to-end tests.
 
-The Compose `redis` service, the production Compose file and generated apps run Redis 8.12
-(`redis:8.12-alpine`). Strata requires Redis 8.12 or newer, so CI also runs the integration
-suites that use Redis against Redis 8.12.0 (`redis:8.12.0-alpine`), the oldest supported release. To do the same locally, stop the `redis` service (both bind port 6379),
-then run `docker compose --profile redis-minimum up -d redis-minimum --wait` and
-`scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run`.
+The Compose `redis` service runs Redis 8.12.0 (`redis:8.12.0-alpine`), the oldest release
+Strata supports, so the local suites and CI test the minimum. The production Compose file
+and generated apps run the latest 8.12 patch (`redis:8.12-alpine`).
 
 CI runs every job for code changes. A change that touches only Markdown at the root or
 under `docs/` runs the build, static checks and unit suite and skips the service-backed
@@ -159,36 +157,33 @@ run; runs on main always finish.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
-tests without database services. `bun run verify:exports` builds the core
+tests without database services. `bun run verify:framework` builds the core
 package and checks declared exports against the built JavaScript. The pre-push
-hook always runs those checks and adds `validate:host` when Docker is
-reachable. Database and Redis suites require running services and test credentials.
+hook runs the static checks, the tooling tests, the package builds with the export
+check, and the unit suite; none of them needs services. The service-backed suites run
+in CI, or locally with `bun run test:related` or `bun run validate:host`. Database and
+Redis suites require running services and test credentials.
 
 ### Qualify a release
 
-Use `bun run release:qualify` with disposable Compose services. It performs a
-frozen install, runs the full host suite and exercises the packed commercial
-storefront and installed pairwise profiles. After a successful host run on
-the same build, use `bun run verify:consumers:built` to repeat just those two
-consumer checks. Both commands use the fixture settings in
-`scripts/with-host-env.sh`.
+CI runs the full suite on every commit to main, and the release waits for it. Two
+heavier consumer checks run only by hand: after `bun run build:packages`, with
+disposable Compose services, `bun run verify:consumers:built` exercises the packed
+commercial storefront and the installed pairwise profiles, using the fixture settings
+in `scripts/with-host-env.sh`.
 
 Prepare version changes with `bun run bump <version> --notes "..."` only if
-needed. `bun run release:check v<version> --check-npm` verifies package and
-registry conditions. GitHub admission is a separate step.
+needed. The release workflow checks the tag against the package versions and
+skips versions that are already on npm.
 
-1. Fetch `origin/main` and check out its exact commit in a clean working tree.
-2. Run `bun run release:admission v<version>` with a read-only `GITHUB_TOKEN`
-   for Actions in `EyK-26/strata`. This checks package versions, npm availability
-   and both successful GitHub push runs on main at HEAD. It does not start workflows.
-3. If the main push used `[skip ci]`, wait for available Actions capacity.
-   A maintainer can then push an unskipped qualification commit through the
-   approved main-branch process. An empty commit preserves the tested tree.
-   Verify the tree, wait for both CI and Security, then repeat admission for the
-   **new** SHA. A PR run or a different commit cannot qualify the tag.
-4. Only after admission succeeds should the maintainer tag the exact printed
-   commit. Pushing the tag starts publication. The release workflow checks
-   both runs again.
+1. Push the version commit to main and let CI and Security finish.
+2. Tag that commit and push the tag (`git tag v<version> <commit>`, then
+   `git push origin v<version>`). Pushing the tag starts publication.
+3. The release workflow's `main-ci` job waits for successful push runs of CI and
+   Security on the tagged commit and stops before anything is published if either
+   failed or never ran. If the main push used `[skip ci]`, push an unskipped commit
+   through the approved main-branch process and tag that one instead; a PR run or
+   a different commit cannot qualify the tag.
 
 ### Individual tests
 

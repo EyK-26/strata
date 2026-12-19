@@ -234,7 +234,7 @@ describe('run-scoped candidate archives', () => {
 });
 
 describe('mandatory E2E CI phases', () => {
-	test('the serial shards and isolated phase execute every real file exactly once', () => {
+	test('the serial and isolated phases execute every real file exactly once', () => {
 		const files = Array.from(
 			new Bun.Glob('tests/e2e/**/*').scanSync(join(import.meta.dir, '../..')),
 		)
@@ -244,8 +244,7 @@ describe('mandatory E2E CI phases', () => {
 		const plan = e2eTestPlan(files);
 
 		const selected = [
-			selectE2ePhase(plan, ['--phase=serial', '--shard=1/2']),
-			selectE2ePhase(plan, ['--phase=serial', '--shard=2/2']),
+			selectE2ePhase(plan, ['--phase=serial']),
 			selectE2ePhase(plan, ['--phase=parallel']),
 		];
 
@@ -255,38 +254,30 @@ describe('mandatory E2E CI phases', () => {
 		expect(new Set(actual).size).toBe(files.length);
 		expect(selectE2ePhase(plan, [])).toEqual(plan);
 		expect(selectE2ePhase(plan, ['--phase=all'])).toEqual(plan);
-		expect(selectE2ePhase(plan, ['--phase=serial']).serial).toEqual(plan.serial);
 	});
 
-	test('new serial files stay mandatory and sharding does not depend on discovery order', () => {
+	test('new serial files stay mandatory and the order does not depend on discovery', () => {
 		const serial = ['tests/e2e/z-new.test.ts', 'tests/e2e/a-new.test.ts'];
 
 		const parallel = ['tests/e2e/generatedRuntime.test.ts'];
 
-		expect(selectE2ePhase({ serial, parallel }, ['--phase=serial', '--shard=1/2'])).toEqual({
-			serial: ['tests/e2e/a-new.test.ts'],
+		const expected = {
+			serial: ['tests/e2e/a-new.test.ts', 'tests/e2e/z-new.test.ts'],
 			parallel: [],
-		});
-		expect(
-			selectE2ePhase({ serial: [...serial].reverse(), parallel }, [
-				'--phase=serial',
-				'--shard=1/2',
-			]),
-		).toEqual({ serial: ['tests/e2e/a-new.test.ts'], parallel: [] });
+		};
+
+		expect(selectE2ePhase({ serial, parallel }, ['--phase=serial'])).toEqual(expected);
+		expect(selectE2ePhase({ serial: [...serial].reverse(), parallel }, ['--phase=serial'])).toEqual(
+			expected,
+		);
 	});
 
 	test.each([
 		'--phase=missing',
 		'--unknown',
 		'--phase=serial --phase=serial',
-		'--phase=serial --shard=1/2 --shard=2/2',
-		'--shard=1/2',
-		'--phase=parallel --shard=1/2',
-		'--phase=serial --shard=0/2',
-		'--phase=serial --shard=2/1',
-		'--phase=serial --shard=1/9',
-		'--phase=serial --shard=1/0',
-		'--phase=serial --shard=NaN',
+		'--phase=serial --phase=parallel',
+		'--phase=serial --shard=1/2',
 	])('rejects invalid CI phase selection: %s', (flags) => {
 		expect(() =>
 			selectE2ePhase(

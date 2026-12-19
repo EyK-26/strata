@@ -1,6 +1,5 @@
 /** Bounded installed-candidate qualification; never substitutes planning coverage for execution. */
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,39 +49,9 @@ const root = await mkdtemp(join(tmpdir(), 'strata-pairwise-'));
 
 const rootOwner = new StarterQualificationRoot(root);
 
-const output = process.argv.find((arg) => arg.startsWith('--output='))?.slice(9);
-
 const compileOnly = process.argv.includes('--compile-only');
 
 const records: Array<{ name: string; stages: Record<string, string>; error?: string }> = [];
-
-const receipt = {
-	sourceHead: Bun.spawnSync(['git', 'rev-parse', 'HEAD'], {
-		cwd: join(import.meta.dir, '..'),
-		stdout: 'pipe',
-	})
-		.stdout.toString()
-		.trim(),
-	startedAt: new Date().toISOString(),
-	finishedAt: '',
-	interrupted: false,
-	rootDisposition: 'owned',
-	summary: {} as Record<string, number>,
-	kind: 'installed-candidate-pairwise-qualification',
-	profileSha256: createHash('sha256').update(JSON.stringify(profiles)).digest('hex'),
-	profiles: records,
-	limits: {
-		concurrency: 2,
-		compiler: 'installed TypeScript 7',
-		externalProviders: false,
-		mailDelivery: false,
-		dockerStartup: false,
-		commandTimeoutMs: 90000,
-		secretOverrides: ['TOKEN_HASH_PEPPER', 'KMS_ENCRYPTION_KEYRING'],
-		databaseIsolation: 'one owned empty database per profile',
-	},
-	archives: {} as unknown,
-};
 
 const runtimeEnv = installerEnvironment();
 
@@ -94,7 +63,6 @@ let unresolvedChild = false;
 
 const terminate = () => {
 	stopping = true;
-	receipt.interrupted = true;
 	process.exitCode = 143;
 	for (const child of children) {
 		child.kill('SIGTERM');
@@ -162,18 +130,6 @@ async function run(
 	return stdout + stderr;
 }
 
-let saving = Promise.resolve();
-
-function save() {
-	const snapshot = `${JSON.stringify(receipt, null, 2)}\n`;
-
-	if (output) {
-		saving = saving.then(() => writeFile(output, snapshot));
-	}
-
-	return saving;
-}
-
 try {
 	if (!compileOnly) {
 		starterLocalFixtureUrl(process.env.REDIS_URL, ['redis:', 'rediss:']);
@@ -184,7 +140,6 @@ try {
 	await mkdir(archives);
 	await rootOwner.prepare(archives);
 	process.env.STRATA_TEST_PACKAGE_DIR = archives;
-	receipt.archives = JSON.parse(await readFile(join(archives, 'manifest.json'), 'utf8'));
 	const installs = new Map<string, string>();
 
 	const apps: Array<{
@@ -262,7 +217,6 @@ try {
 					item.record.stages.typecheck = 'fail';
 					(item.record as (typeof records)[number]).error = String(error);
 				}
-				await save();
 			}
 		}),
 	);
@@ -375,21 +329,11 @@ try {
 							}
 						}
 					}
-					await save();
 				}
 			}),
 		);
 	}
 
-	receipt.summary = {
-		generated: records.filter((r) => r.stages.generation === 'pass').length,
-		installedGraphs: installs.size,
-		typechecked: records.filter((r) => r.stages.typecheck === 'pass').length,
-		migrated: records.filter((r) => r.stages.migration === 'pass').length,
-		booted: records.filter((r) => r.stages.boot === 'pass').length,
-		httpTests: records.filter((r) => r.stages.httpTest === 'pass').length,
-	};
-	await save();
 	const failures = records.filter((record) => record.error);
 
 	console.log(
@@ -403,7 +347,6 @@ try {
 				booted: records.filter((r) => r.stages.boot === 'pass').length,
 				httpTests: records.filter((r) => r.stages.httpTest === 'pass').length,
 				failures: failures.map((r) => ({ name: r.name, error: r.error })),
-				output,
 			},
 			null,
 			2,
@@ -414,14 +357,12 @@ try {
 		process.exitCode = 1;
 	}
 } finally {
-	receipt.finishedAt = new Date().toISOString();
-	receipt.rootDisposition = await rootOwner.cleanup(children.size > 0 || unresolvedChild);
+	const rootDisposition = await rootOwner.cleanup(children.size > 0 || unresolvedChild);
 
-	if (receipt.rootDisposition === 'retained') {
+	if (rootDisposition === 'retained') {
 		console.error(`Unconfirmed child remains; retained qualification root: ${root}`);
 	}
 
-	await save();
 	process.off('SIGTERM', terminate);
 	process.off('SIGINT', terminate);
 }

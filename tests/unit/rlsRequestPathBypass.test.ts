@@ -262,19 +262,15 @@ describe('request-path RLS bypass fence', () => {
 		).toHaveLength(0);
 	});
 
-	test('initial-admin privilege stays in the operator command with live role checks and cleanup', async () => {
-		const command = await readFile(join(generated.rls, 'src/cli/initialAdmin.ts'), 'utf8');
+	test('initial-admin privilege stays in the operator command with the operations role and cleanup', async () => {
+		// The boot that runs it refuses a runtime role that can bypass RLS (databaseReadiness.ts).
+		const command = await readFile(join(repoRoot, 'src/bootstrap/accountCommands.ts'), 'utf8');
 
 		expect(unboundedPolicies(command)).toHaveLength(0);
-		expect(command).toContain('policy: "cli.initial-admin"');
-		expect(command).toContain('await assertRlsLiveDatabaseRole(');
-		expect(command.indexOf('await assertRlsLiveDatabaseRole(')).toBeLessThan(
-			command.indexOf('const invoke = app.operations'),
-		);
-		expect(command).toContain('const invoke = app.operations');
-		expect(command).toContain('if (!invoke)');
-		expect(command).toContain('OPERATIONS_DATABASE_URL');
-		expect(command).toContain('await ports.database.transaction(provision)');
+		expect(command).toContain("policy: 'cli.initial-admin'");
+		expect(command).toContain('if (!app.operations)');
+		expect(command).toContain('requires OPERATIONS_DATABASE_URL');
+		expect(command).toContain('await database.transaction(provision)');
 		expect(command).toContain('const provision = async (db: TransactionSession)');
 		expect(command).toMatch(/finally\s*\{\s*await app.context.dispose\(\)/);
 		for (const app of [generated.rls, generated.team]) {
@@ -334,7 +330,7 @@ describe('request-path RLS bypass fence', () => {
 	});
 
 	test('generated seed operations are development-only and own their application', async () => {
-		const seed = await readFile(join(generated.rls, 'src/db/migrate.ts'), 'utf8');
+		const seed = await readFile(join(generated.rls, 'src/db/seed.ts'), 'utf8');
 
 		expect(unboundedPolicies(seed)).toHaveLength(0);
 		expect(seed).toMatch(

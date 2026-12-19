@@ -1,4 +1,5 @@
-import type { MigrationDatabase } from '../migrations/types.ts';
+import { assertSafeIdentifier, enableTenantRlsSql } from '../../tenant/tenantRlsPolicy.ts';
+import type { MigrationDatabase, MigrationDownContext } from '../migrations/types.ts';
 
 import { Blueprint } from './blueprint.ts';
 import { PostgresGrammar } from './grammars/postgresGrammar.ts';
@@ -32,6 +33,51 @@ class SchemaBuilder {
 		const blueprint = new Blueprint(table, 'drop');
 
 		this.#statements.push(...PostgresGrammar.compile(blueprint));
+
+		return this;
+	}
+
+	/**
+	 * Enable and force row-level security on `table`: its rows are visible and writable only
+	 * where `tenant_id` equals the current tenant. Needs a `tenant_id` column and the
+	 * `app_current_tenant_id()` function of a tenancy application.
+	 */
+	enableTenantRls(table: string): this {
+		this.#statements.push(enableTenantRlsSql(table));
+
+		return this;
+	}
+
+	/**
+	 * Drop `table` only while it holds no rows, so a rollback never discards data. The check
+	 * locks the table and reads it with row security off: rows a policy would hide still count,
+	 * and a role that row security applies to fails instead of seeing an empty table. With the
+	 * `fresh` context of `migrate:fresh`, which resets the whole database, it drops the table.
+	 */
+	dropIfEmpty(table: string, context?: MigrationDownContext): this {
+		const name = assertSafeIdentifier(table);
+
+		if (context?.operation === 'fresh') {
+			this.#statements.push(`DROP TABLE "${name}"`);
+
+			return this;
+		}
+
+		// Row security is off for the check only: consecutive downs share one transaction, so a
+		// transaction-wide setting would reach every later down of the batch.
+		this.#statements.push(`DO $rollback$
+DECLARE
+  previous text := current_setting('row_security');
+BEGIN
+  PERFORM set_config('row_security', 'off', true);
+  LOCK TABLE "${name}" IN ACCESS EXCLUSIVE MODE;
+  IF EXISTS (SELECT 1 FROM "${name}") THEN
+    RAISE EXCEPTION 'Cannot roll back ${name} while it contains data.';
+  END IF;
+  DROP TABLE "${name}";
+  PERFORM set_config('row_security', previous, true);
+END
+$rollback$`);
 
 		return this;
 	}

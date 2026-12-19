@@ -325,8 +325,15 @@ Schema details worth deciding before migration:
   pass them as bigints or strings, because filters and writes reject a number
   beyond `Number.MAX_SAFE_INTEGER` (see [exact numbers](ORM-REFERENCE.md#query-builder)).
 - Unsupported alterations reject rather than disappear.
-- `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
-  data must prevent a rollback.
+- `schema.drop` uses PostgreSQL CASCADE. Use `schema.dropIfEmpty(table, context)` in a
+  `down(schema, db, context)` when existing rows must prevent a rollback: it locks the
+  table, checks for rows with row security off (rows a policy hides still count, and a
+  role that row security applies to fails instead of seeing none) and refuses with
+  `Cannot roll back <table> while it contains data.`. Under `migrate:fresh` it drops the
+  table. `make:model -m` and `make:module` generate this rollback.
+- `schema.enableTenantRls(table)` enables and forces the tenant isolation policy
+  (`tenant_id = app_current_tenant_id()`) of a tenancy application on a table with a
+  `tenant_id` column, in the same migration that creates it.
 - Index names longer than PostgreSQL's 63-byte limit, default or explicit, keep a
   prefix and receive a stable hash suffix. `dropIndex(name)` resolves a long name
   the same way. A database migrated before this holds the name PostgreSQL truncated:

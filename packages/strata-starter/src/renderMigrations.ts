@@ -322,26 +322,8 @@ export default migration;
 `;
 }
 
-function renderMigrationRuntimeTs(plan: StarterFeaturePlan): string {
-	return `import { join } from "node:path";
-import { loadMigrationsFromDirectory } from "@getstrata/core/database/migrations";
-import type { MigrationDatabase } from "@getstrata/core/database/migrations/types";
-import { withMigrationDatabase as runMigrationDatabase } from "@getstrata/bootstrap/databaseCommands";
-import { databaseOptions, databaseEnvironment } from "../bootstrap/database.ts";${plan.decisions.rls ? '\nimport { runtimeGrants } from "./runtimeGrants.ts";' : ''}
-
-export function loadStarterMigrations() {
-  return loadMigrationsFromDirectory(join(import.meta.dir, "migrations"));
-}
-
-export function withMigrationDatabase<T>(operation: (db: MigrationDatabase) => Promise<T>, controls: { grantRuntimePrivileges?: boolean; environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<T> {
-  const environment = { ...databaseEnvironment(controls.environment ?? process.env), TENANCY_DRIVER: "${plan.layers.tenancy}" };
-
-  return runMigrationDatabase(databaseOptions(environment), operation, { ...controls, environment${plan.decisions.rls ? ', runtimeGrants' : ''} });
-}
-`;
-}
-
-function renderMigrateTs(plan: StarterFeaturePlan): string {
+/** The development-only demo seed: `bun run db:seed:demo` or `strata migrate --seed`. */
+function renderSeedTs(plan: StarterFeaturePlan): string {
 	const verifyOn = plan.decisions.emailVerification;
 
 	const rlsOn = plan.decisions.rls;
@@ -410,10 +392,8 @@ import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
 
 	return `${imports}${ENSURE_IMPORT}${applicationImports}
 import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
-import { migrateDatabase } from "@getstrata/core/database/migrations";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { databaseEnvironment } from "../bootstrap/database.ts";
-import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
 
 /** An explicit development-only command owns its own canonical Application. */
 export async function seed(input: Readonly<Record<string, string | undefined>> = process.env) {
@@ -439,19 +419,21 @@ ${invocation}
   }
 }
 
-export async function migrate(input: Readonly<Record<string, string | undefined>> = process.env) {
-  const environment = databaseEnvironment(input);
-${ensureCall()}  return withMigrationDatabase(async (db) => {
-    return migrateDatabase(db, await loadStarterMigrations(), {
-      onMigration: (name) => console.log(\`Migrating \${name}...\`),
-    });
-  }, { environment });
-}
-
 if (import.meta.main) {
-  const applied = await migrate();
-
-  console.log(applied ? \`Applied \${applied} migration(s).\` : "No pending migrations.");
+  try {
+    await seed();
+    console.log("Demo database seeded.");
+  } catch (error) {
+    // One line, like the strata CLI; --verbose prints the error with its causes and stack.
+    console.error(
+      process.argv.includes("--verbose")
+        ? error
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    );
+    process.exitCode = 1;
+  }
 }
 `;
 }
@@ -484,117 +466,6 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 	}
 
 	return ordered;
-}
-
-function renderFreshTs(): string {
-	return `${ENSURE_IMPORT}import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
-import { freshDatabase } from "@getstrata/core/database/migrations";
-import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
-import { databaseEnvironment } from "../bootstrap/database.ts";
-
-export async function fresh(input: Readonly<Record<string, string | undefined>> = process.env) {
-  const environment = databaseEnvironment(input);
-
-  if (isProductionEnv(environment)) {
-    throw new Error("migrate:fresh is only available in development/test environments.");
-  }
-
-${ensureCall()}  await withMigrationDatabase(async (db) => {
-    await freshDatabase(db, await loadStarterMigrations(), { destructive: true, environment });
-  }, { environment });
-}
-
-if (import.meta.main) {
-  await fresh();
-  console.log("Database reset and migrated.");
-  process.exit(0);
-}
-`;
-}
-
-function renderSeedTs(): string {
-	return `import { seed } from "./migrate.ts";
-
-export { seed };
-
-if (import.meta.main) {
-  await seed();
-  console.log("Demo database seeded.");
-}
-`;
-}
-
-function renderStatusTs(): string {
-	return `${ENSURE_IMPORT}import { getMigrationStatus } from "@getstrata/core/database/migrations";
-import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
-import { databaseEnvironment } from "../bootstrap/database.ts";
-
-export async function status(input: Readonly<Record<string, string | undefined>> = process.env) {
-  const environment = databaseEnvironment(input);
-${ensureCall(false)}  const rows = await withMigrationDatabase(async (db) => {
-    return getMigrationStatus(db, await loadStarterMigrations());
-  }, { environment, grantRuntimePrivileges: false });
-
-  console.log("Migrations:");
-  for (const row of rows) {
-    const batch = row.batch == null ? "" : \` (batch \${row.batch})\`;
-
-    console.log(\`- [\${row.status}] \${row.name}\${batch}\`);
-  }
-}
-
-if (import.meta.main) {
-  await status();
-  process.exit(0);
-}
-`;
-}
-
-function renderRollbackTs(): string {
-	return `${ENSURE_IMPORT}import { rollbackDatabase } from "@getstrata/core/database/migrations";
-import { effectiveAppEnv, isProductionEnv } from "@getstrata/core/runtime/appEnv";
-import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
-import { databaseEnvironment } from "../bootstrap/database.ts";
-
-/** Outside local, development and test environments a rollback runs only with force. */
-export async function rollback(
-  input: Readonly<Record<string, string | undefined>> = process.env,
-  options: { force?: boolean } = {},
-) {
-  const environment = databaseEnvironment(input);
-
-  if (isProductionEnv(environment) && options.force !== true) {
-    throw new Error(\`Rollback changes the database schema in the \${effectiveAppEnv(environment)} environment; pass --force to confirm.\`);
-  }
-${ensureCall(false)}  const rolledBack = await withMigrationDatabase(async (db) => {
-    return rollbackDatabase(db, await loadStarterMigrations(), {
-      onMigration: (name) => {
-        console.log(\`Rolling back \${name}...\`);
-      },
-      onRolledBack: (name) => {
-        console.log(\`Rolled back \${name}.\`);
-      },
-    });
-  }, { environment });
-
-  if (rolledBack === 0) {
-    console.log("Nothing to roll back.");
-  } else {
-    console.log("Rolled back last migration batch.");
-  }
-}
-
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-
-  if (args.some((arg) => arg !== "--force")) {
-    throw new Error("rollback.ts takes no arguments other than --force.");
-  }
-
-  await rollback(process.env, { force: args.includes("--force") });
-  process.exit(0);
-}
-`;
 }
 
 function renderAccountStateMigration(plan: StarterFeaturePlan): string {
@@ -726,12 +597,7 @@ export {
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,
 	renderCapabilityMigration,
-	renderFreshTs,
-	renderMigrateTs,
-	renderMigrationRuntimeTs,
 	renderOutboxMigration,
-	renderRollbackTs,
 	renderSeedTs,
 	renderStarterSchemaMigration,
-	renderStatusTs,
 };

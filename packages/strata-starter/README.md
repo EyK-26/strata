@@ -1,6 +1,6 @@
 # @getstrata/starter
 
-The application generator for [Strata](https://github.com/EyK-26/strata/blob/main/README.md), a Laravel-inspired Bun and TypeScript framework. Requires Bun >=1.4.5, as do the applications it generates.
+The application generator for [Strata](https://github.com/EyK-26/strata/blob/main/README.md), a Laravel-inspired Bun and TypeScript framework. Requires Bun >=1.5.0, as do the applications it generates.
 
 Use the short package name:
 
@@ -16,9 +16,9 @@ bunx @getstrata/starter my-app
 
 React apps use browser sessions. Add `--api-tokens` for external clients. Choose `--frontend=api` for a JSON API with opaque tokens. Use `--yes` for unattended generation. Public registration is opt-in with `--registration`. Both starters include MFA and verification.
 
-For optional WebAuthn, use `--passkeys` on either frontend or run `bunx create-strata install:passkeys` in your project. [Passkey setup and recovery](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).
+For optional WebAuthn, use `--passkeys` on either frontend or run `bunx create-strata@<major> install:passkeys` in your project. [Passkey setup and recovery](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).
 
-From the project directory, `bunx create-strata install:api` adds external tokens to React. Use `install:oidc` or `install:saml` for browser sign-in and `install:scim` for provisioning. Review the diff, configure the new environment settings, install dependencies and migrate.
+From the project directory, `bunx create-strata@<major> install:api` adds external tokens to React, where `<major>` is the create-strata major recorded in `.strata/generator.json`; an installer from another major refuses to run. Use `install:oidc` or `install:saml` for browser sign-in and `install:scim` for provisioning. An installer adds the settings it introduces to `.env` with fresh local values and leaves existing lines alone. Review the diff, install dependencies and migrate.
 
 ```bash
 bunx @getstrata/starter my-app --yes --frontend=react --docker
@@ -28,7 +28,7 @@ Use `--help` for supported flags. A target can be a project name or directory pa
 
 Generated apps contain model classes in `src/models`, named controllers in `src/http/controllers`, and explicit browser/API routes in `src/routes/web.ts` and `src/routes/api.ts`. Application configuration lives in `src/config/app.ts` and `src/bootstrap/createApp.ts`. Selected features determine the authentication routes, views, migrations, and integrations included.
 
-Follow the generated README to configure the environment, start selected services, install dependencies, migrate, and run the app. Choices are recorded in `strata.layers.json`; `.strata/generator.json` records the generator version, the formatter and the generated file inventory. SAML is opt-in with `--saml` for React/cookie apps. Generated scripts include `test`, `format` and `format:check`; use the project’s pinned Bun version.
+Follow the generated README to configure the environment (`bun strata env:init` creates `.env` from `.env.example` when it is missing), start selected services, install dependencies, migrate, and run the app. Choices are recorded in `strata.layers.json`; `.strata/generator.json` records the generator version, the formatter and the generated file inventory. SAML is opt-in with `--saml` for React/cookie apps. Generated scripts include `test`, `db:migrate:test`, `format` and `format:check`; `--ci github` adds a GitHub Actions workflow that runs them on a PostgreSQL service. Use the project’s pinned Bun version.
 
 See the [project README](https://github.com/EyK-26/strata/blob/main/README.md), [starter and layer options](https://github.com/EyK-26/strata/blob/main/docs/STARTER.md), [authentication](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md), [integrations](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md), and [production](https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md).
 

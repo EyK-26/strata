@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
@@ -10,9 +10,8 @@ import {
 	writeText,
 } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
-import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import { installCapability } from './installCapability.ts';
+import { appendNewSettings, currentEnvExample, installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
@@ -28,12 +27,17 @@ import {
 	renderServerTs,
 	renderStrataConfigTs,
 } from './renderBootstrap.ts';
+import { CI_WORKFLOW, renderCiWorkflow } from './renderCi.ts';
 import { renderCliRegisterTs } from './renderCli.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
-import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
+import {
+	POSTGRES_ROLE_SCRIPT,
+	renderDockerCompose,
+	renderDockerfile,
+	renderDockerignore,
+} from './renderDocker.ts';
 import {
 	encryptionRotationMigrationName,
-	renderEncryptionRotationCommand,
 	renderEncryptionRotationMigration,
 } from './renderEncryptionRotation.ts';
 import {
@@ -46,7 +50,7 @@ import {
 	renderReadme,
 } from './renderEnv.ts';
 import { renderHttpFiles } from './renderHttp.ts';
-import { renderInitialAdminCommand, renderInitialAdminMigration } from './renderInitialAdmin.ts';
+import { renderInitialAdminMigration } from './renderInitialAdmin.ts';
 import {
 	billingMigrationName,
 	renderApplyStripeWebhook,
@@ -59,14 +63,9 @@ import {
 import {
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,
-	renderFreshTs,
-	renderMigrateTs,
-	renderMigrationRuntimeTs,
 	renderOutboxMigration,
-	renderRollbackTs,
 	renderSeedTs,
 	renderStarterSchemaMigration,
-	renderStatusTs,
 } from './renderMigrations.ts';
 import {
 	renderApiTokenModel,
@@ -78,13 +77,8 @@ import {
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
-import {
-	renderWorkTrackerDomain,
-	renderWorkTrackerGuide,
-	renderWorkTrackerMigration,
-	renderWorkTrackerModels,
-} from './renderWorkTracker.ts';
 import type { GenerateOptions } from './types.ts';
+import { STARTER_VERSION } from './version.ts';
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/i;
 
@@ -156,6 +150,12 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, 'strata.layers.json'), renderLayersManifest(projectName, plan));
 	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(plan));
 
+	if (plan.layers.ci === 'github') {
+		writeText(join(targetDir, CI_WORKFLOW), renderCiWorkflow(projectName, plan));
+	} else {
+		removeIfExists(join(targetDir, CI_WORKFLOW));
+	}
+
 	writeText(join(targetDir, 'Dockerfile'), renderDockerfile());
 	writeText(join(targetDir, '.dockerignore'), renderDockerignore());
 
@@ -169,13 +169,8 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	const postgresInit = renderPostgresAppRoleInitSql(projectName, plan);
 
-	writeText(join(targetDir, 'db/ensure-postgres-app-role.sql'), postgresInit);
-
-	if (usesComposePostgres(plan)) {
-		writeText(join(targetDir, 'docker/postgres-init/01-strata-app-role.sql'), postgresInit);
-	} else {
-		removeIfExists(join(targetDir, 'docker/postgres-init'));
-	}
+	// Compose mounts this one file as its init script; rerun it by hand on an existing volume.
+	writeText(join(targetDir, POSTGRES_ROLE_SCRIPT), postgresInit);
 
 	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
 	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
@@ -187,26 +182,21 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
 	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs(plan));
-	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs(plan));
-	const initialAdminCommand = renderInitialAdminCommand(plan);
-
+	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs());
 	const initialAdminMigration = renderInitialAdminMigration(plan);
 
-	if (initialAdminCommand && initialAdminMigration) {
-		writeText(join(src, 'cli/initialAdmin.ts'), initialAdminCommand);
+	if (initialAdminMigration) {
 		writeText(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'), initialAdminMigration);
 	} else {
-		removeIfExists(join(src, 'cli/initialAdmin.ts'));
 		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
 	}
 
-	writeText(join(src, 'cli/encryptionRotation.ts'), renderEncryptionRotationCommand(plan));
 	writeText(
 		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
 		renderEncryptionRotationMigration(plan),
 	);
 
-	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
+	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs());
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
@@ -221,8 +211,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'policies/register.ts'), renderPoliciesRegisterTs());
 	writeText(join(src, 'models/register.ts'), renderModelsRegister(plan));
-	writeText(join(src, 'db/migrate.ts'), renderMigrateTs(plan));
-	writeText(join(src, 'db/migrationRuntime.ts'), renderMigrationRuntimeTs(plan));
 
 	if (decisions.rls) {
 		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs(plan));
@@ -255,10 +243,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
 	}
 
-	writeText(join(src, 'db/fresh.ts'), renderFreshTs());
-	writeText(join(src, 'db/seed.ts'), renderSeedTs());
-	writeText(join(src, 'db/status.ts'), renderStatusTs());
-	writeText(join(src, 'db/rollback.ts'), renderRollbackTs());
+	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}
@@ -289,21 +274,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		for (const [path, source] of Object.entries(renderReactPages(plan, projectName))) {
 			writeText(join(targetDir, path), source);
 		}
-	}
-
-	if (decisions.workTracker) {
-		writeText(join(targetDir, 'docs/WORK_TRACKER.md'), renderWorkTrackerGuide());
-		const readmePath = join(targetDir, 'README.md');
-
-		writeText(
-			readmePath,
-			readFileSync(readmePath, 'utf8') +
-				'\n## Work tracker reference\n\nOpen `/work` after signing in to the server app. See [the reference workflow](docs/WORK_TRACKER.md) for roles, API actions and the durable worker.\n',
-		);
-		writeText(join(src, 'domain/workTracker.ts'), renderWorkTrackerDomain());
-		writeText(join(src, 'models/workTracker.ts'), renderWorkTrackerModels());
-
-		writeText(join(src, 'db/migrations/0007_work_tracker.ts'), renderWorkTrackerMigration(plan));
 	}
 
 	mkdirSync(join(targetDir, 'storage'), { recursive: true });
@@ -399,7 +369,7 @@ function claimTarget(targetDir: string): ReadonlySet<string> | undefined {
 
 function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFeaturePlan {
 	assertProjectName(options.projectName);
-	const plan = compileStarterFeatures(options.layers, options.reference);
+	const plan = compileStarterFeatures(options.layers);
 
 	mkdirSync(dirname(options.targetDir), { recursive: true });
 	const adopted = claimTarget(options.targetDir);
@@ -436,6 +406,7 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 			JSON.stringify(
 				{
 					version: plan.version,
+					starter: STARTER_VERSION,
 					formatter,
 					emittedArtifacts: [
 						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
@@ -494,13 +465,22 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 				throw new Error('Run the installer without options in the project directory.');
 			}
 
+			const previousExample = currentEnvExample(cwd);
+
 			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
 
 			if (files.length === 0) {
 				console.log('Capability already installed.');
 			} else {
 				console.log(files.join('\n'));
-				console.log('Review .env.example, configure .env, run bun install and bun run db:migrate.');
+
+				const added = appendNewSettings(cwd, previousExample);
+
+				if (added.length > 0) {
+					console.log(`Added to .env with fresh local values: ${added.join(', ')}.`);
+				}
+
+				console.log('Review .env and .env.example, run bun install and bun run db:migrate.');
 			}
 
 			return 0;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -106,25 +106,6 @@ describe('database portability', () => {
 		expect(ensure).toContain('from "@getstrata/bootstrap/databaseCommands"');
 		expect(ensure).not.toContain('CREATE DATABASE');
 	});
-
-	test('migrate and fresh use a finally-owned migration connection', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['myclose', '--yes']);
-
-		const runtime = await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8');
-
-		expect(runtime).toContain('export function withMigrationDatabase<T>');
-		expect(runtime).toContain('runMigrationDatabase(databaseOptions(environment), operation');
-		for (const file of ['migrate', 'fresh']) {
-			const source = await readFile(join(app, `src/db/${file}.ts`), 'utf8');
-
-			expect(source).toContain(
-				`${file === 'fresh' ? 'await' : 'return'} withMigrationDatabase(async (db)`,
-			);
-			expect(source).not.toContain('closeDatabase');
-		}
-	});
 });
 
 describe('database name resolution', () => {
@@ -137,9 +118,14 @@ describe('database name resolution', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
+		// Only the dedicated test URLs name the _test database; the app's own never do.
 		expect(ensure).not.toContain('_test');
-		expect(env).not.toContain('_test');
-		expect(env).toContain('/acme_postgres');
+		expect(env).toMatch(/^DATABASE_URL=.*\/acme_postgres$/m);
+		expect(env).toMatch(/^MIGRATION_DATABASE_URL=.*\/acme_postgres$/m);
+		expect(env).toMatch(/^TEST_DATABASE_URL=postgresql:\/\/strata_app:.*\/acme_postgres_test$/m);
+		expect(env).toMatch(
+			/^TEST_MIGRATION_DATABASE_URL=postgresql:\/\/postgres:.*\/acme_postgres_test$/m,
+		);
 	});
 
 	test('APP_DATABASE_URL stays the documented override', async () => {
@@ -401,7 +387,7 @@ describe('generated API docs', () => {
 
 			const run = readme.split('## Run it')[1]?.split('Open http://localhost:3000')[0] ?? '';
 
-			const http = readme.split('## HTTP tests')[1]?.split('## Layers')[0] ?? '';
+			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
 
 			const sql = "INSERT INTO tenant (slug) VALUES ('default') RETURNING id;";
 
@@ -416,18 +402,11 @@ describe('generated API docs', () => {
 			expect(readme).toContain('existing approved workspace ID');
 			expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).toContain('create workspace 1');
 
-			expect(http).toContain(`export DATABASE_URL="\${TEST_DATABASE_URL:?required}"`);
-			expect(http).toContain('export APP_DATABASE_URL="$DATABASE_URL"');
-			expect(http).toContain(
-				`export MIGRATION_DATABASE_URL="\${TEST_MIGRATION_DATABASE_URL:?required}"`,
-			);
-			expect(http).toContain(
-				`export OPERATIONS_DATABASE_URL="\${TEST_OPERATIONS_DATABASE_URL:?required}"`,
-			);
+			// The test database is migrated by one command, then gets its own workspace 1.
 			expect(http).toContain('const url = Bun.env.TEST_OPERATIONS_DATABASE_URL;');
-			expect(http).toContain('bun run db:migrate');
-			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate'));
-			expect(http.indexOf('bun test tests/http.test.ts')).toBeGreaterThan(http.indexOf(sql));
+			expect(http).toContain('bun run db:migrate:test');
+			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate:test'));
+			expect(http.indexOf('Then run `bun test`')).toBeGreaterThan(http.indexOf(sql));
 		});
 	}
 
@@ -438,7 +417,7 @@ describe('generated API docs', () => {
 
 		expect(readme).not.toContain('INSERT INTO tenant');
 		expect(readme).not.toContain('TEST_OPERATIONS_DATABASE_URL');
-		expect(readme).toContain('TEST_MIGRATION_DATABASE_URL');
+		expect(readme).toContain('bun run db:migrate:test');
 		expect(readme).toContain('bun run db:migrate\nbun run dev');
 	});
 
@@ -616,8 +595,8 @@ describe('production defaults', () => {
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(createApp).toContain('defineApp({');
-		expect(createApp).toContain('  migrate,');
-		expect(createApp).not.toContain('await migrate()');
+		expect(createApp).toContain('migrations: { directory: "src/db/migrations" }');
+		expect(createApp).not.toContain('migrate: true');
 	});
 
 	test('HTML apps explain the FEATURE_PUBLIC_READS default they ship', async () => {
@@ -641,8 +620,22 @@ describe('production defaults', () => {
 		expect(readme).toContain('FEATURE_PUBLIC_READS');
 		expect(readme).toContain('default requires login');
 		expect(readme).toContain('kernel.route(handler, { auth: "public-read" })');
-		expect(readme).toContain('CORE_PUBLIC_TENANCY_TOKEN');
+		// Only a tenancy app has a host resolver to configure.
+		expect(readme).not.toContain('createPublicTenancy');
 		expect(readme).toContain('TENANT_DEV_HEADERS=false');
+
+		const rls = generateFromArgs(root, ['pr-rls', '--frontend=react', '--tenancy=rls', '--yes']);
+
+		const rlsReadme = await readFile(join(rls, 'README.md'), 'utf8');
+
+		const composition = await readFile(join(rls, 'src/bootstrap/createApp.ts'), 'utf8');
+
+		// Guests on any host but APP_URL's answer 403 in production: say where to map hosts.
+		expect(rlsReadme).toContain(
+			'only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403',
+		);
+		expect(composition).toContain('createPublicTenancy: ({ environment }) => {');
+		expect(composition).toContain('if (!isProductionEnv(environment)) {');
 	});
 
 	test('api apps ship the production-safe default', async () => {
@@ -697,15 +690,16 @@ describe('generated deploy files', () => {
 
 		const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
 
-		expect(dockerfile).toContain('FROM oven/bun:1.4.5 AS deps');
-		expect(await readFile(join(app, '.bun-version'), 'utf8')).toBe('1.4.5\n');
+		expect(dockerfile).toContain('FROM oven/bun:1.5.0 AS deps');
+		expect(await readFile(join(app, '.bun-version'), 'utf8')).toBe('1.5.0\n');
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		expect(manifest.engines.bun).toBe('>=1.4.5');
-		expect(manifest.overrides['bun-types']).toBe('>=1.4.5');
+		expect(manifest.engines.bun).toBe('>=1.5.0');
+		expect(manifest.overrides['bun-types']).toBe('~1.5.0');
 		expect(dockerfile).toContain('bun install --frozen-lockfile --production');
 		expect(dockerfile).toContain('ENV APP_ENV=production');
-		expect(dockerfile).toContain('ENV AUTH_DEV_HEADERS=false');
+		// BuildKit flags secret-like ENV names; the app's defaults state AUTH_DEV_HEADERS instead.
+		expect(dockerfile).not.toContain('AUTH_DEV_HEADERS');
 		expect(dockerfile).toContain('USER bun');
 		expect(dockerfile).toContain('    && mkdir -p storage && chown bun:bun storage\nUSER bun');
 		expect(dockerfile).not.toContain('chown -R');
@@ -736,7 +730,7 @@ describe('generated deploy files', () => {
 		expect(readme).toContain('## Deploy');
 		expect(readme).toContain('docker build -t deploy-lite .');
 		expect(readme).toContain('docker run --rm --stop-timeout 35');
-		expect(readme).toContain('longer than the application’s `SHUTDOWN_TIMEOUT_MS`');
+		expect(readme).toContain('Choose a stop timeout longer than `SHUTDOWN_TIMEOUT_MS`');
 		expect(readme).not.toContain('mount a volume');
 	});
 
@@ -754,6 +748,8 @@ describe('generated deploy files', () => {
 			'logs/runtime.log',
 			'.env.example',
 			'.strata/generator.json',
+			// The kept placeholder reaches the repository, so a clone has storage/.
+			'storage/.gitkeep',
 		];
 
 		const ignored = Bun.spawnSync(['git', 'check-ignore', '--stdin'], {
@@ -763,6 +759,28 @@ describe('generated deploy files', () => {
 
 		expect(ignored.exitCode).toBe(0);
 		expect(ignored.stdout.toString().trim().split('\n')).toEqual(cases.slice(0, 5));
+	});
+
+	test('a refused demo seed prints one line, and the stack only with --verbose', async () => {
+		const app = generateFromArgs(await tempDir(), ['seed-refusal', '--yes']);
+
+		// The real seed() refuses production before touching the database; keep only that,
+		// with the generated entrypoint that reports it.
+		const generated = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
+
+		await writeFile(
+			join(app, 'src/db/seed.ts'),
+			`export async function seed() {\n  throw new Error("Demo seeding is disabled in production and staging.");\n}\n\n${generated.slice(generated.indexOf('if (import.meta.main)'))}`,
+		);
+		const quiet = Bun.spawnSync([process.execPath, 'src/db/seed.ts'], { cwd: app });
+
+		expect(quiet.exitCode).toBe(1);
+		expect(quiet.stderr.toString()).toBe('Demo seeding is disabled in production and staging.\n');
+		expect(quiet.stdout.toString()).toBe('');
+		const verbose = Bun.spawnSync([process.execPath, 'src/db/seed.ts', '--verbose'], { cwd: app });
+
+		expect(verbose.exitCode).toBe(1);
+		expect(verbose.stderr.toString()).toContain('at seed');
 	});
 
 	test('combined React app ships server pages without a client build or volume', async () => {
@@ -785,9 +803,9 @@ describe('generated deploy files', () => {
 
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		expect(manifest.engines.bun).toBe('>=1.4.5');
-		expect(manifest.devDependencies['@types/bun']).toBe('>=1.4.5');
-		expect(manifest.overrides['bun-types']).toBe('>=1.4.5');
+		expect(manifest.engines.bun).toBe('>=1.5.0');
+		expect(manifest.devDependencies['@types/bun']).toBe('~1.5.0');
+		expect(manifest.overrides['bun-types']).toBe('~1.5.0');
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);

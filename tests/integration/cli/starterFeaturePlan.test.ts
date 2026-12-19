@@ -106,13 +106,16 @@ describe('starter feature compilation', () => {
 		expect('unvalidated' in compileStarterFeatures(unknown).layers).toBe(false);
 	});
 
-	test('rejects missing layers and unknown references from untyped callers', () => {
+	test('rejects missing layers, and no extra argument selects a reference domain', () => {
 		// @ts-expect-error Runtime callers can omit the required layer manifest.
 		expect(() => compileStarterFeatures()).toThrow('Starter layers are required.');
-		// @ts-expect-error An unknown reference must not silently select a default domain.
-		expect(() => compileStarterFeatures(defaultLayers(), 'unknown')).toThrow(
-			'Unknown reference domain.',
-		);
+		// The published generator has no reference domains; an old caller's argument changes nothing.
+		for (const reference of ['work-tracker', 'unknown']) {
+			// @ts-expect-error The reference parameter was removed.
+			expect(compileStarterFeatures(defaultLayers(), reference)).toEqual(
+				compileStarterFeatures(defaultLayers()),
+			);
+		}
 	});
 
 	test.each([

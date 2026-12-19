@@ -1,0 +1,270 @@
+import { hashPassword } from '@getstrata/core/auth/password';
+import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import {
+	createFieldEncryptionCodec,
+	resolveFieldEncryptionKeyring,
+} from '@getstrata/core/crypto/fieldEncryption';
+import {
+	type FieldEncryptionRotationOptions,
+	fieldEncryptionRotationRepository,
+	runFieldEncryptionRotationBatch,
+} from '@getstrata/core/crypto/fieldEncryptionRotation';
+import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
+import { defineRepository } from '@getstrata/core/database/definitions';
+import type { TransactionSession } from '@getstrata/core/database/session';
+import { defineTable } from '@getstrata/core/database/table';
+
+import type { AccountDirectoryDefinition } from './auth/accountDirectory';
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+/** What a command boot of the application gives the account commands. */
+interface AccountCommandApp {
+	readonly invoke: PersistenceInvocation;
+	/** The separately validated operations authority; RLS applications have one. */
+	readonly operations?: PersistenceInvocation;
+	readonly context: { dispose(): Promise<void> };
+}
+
+interface AccountCommandOptions {
+	readonly accounts: AccountDirectoryDefinition;
+	/** The environment the boot resolves, with the application's defaults. */
+	readonly environment: Environment;
+	/** Boots the application in command mode, with extra repositories for the command. */
+	readonly boot: (
+		repositories: NonNullable<DatabaseDefinition['repositories']>,
+	) => Promise<AccountCommandApp>;
+}
+
+interface InitialAdminInput {
+	readonly email: string;
+	readonly name: string;
+	readonly password: string;
+	readonly tenantId?: number;
+}
+
+/** RLS writes every tenant's rows through the operations role; the runtime role cannot. */
+function commandInvocation(app: AccountCommandApp, rls: boolean, purpose: string) {
+	if (!rls) {
+		return app.invoke;
+	}
+
+	if (!app.operations) {
+		throw new Error(
+			`RLS ${purpose} requires OPERATIONS_DATABASE_URL with a separately validated operations role.`,
+		);
+	}
+
+	return app.operations;
+}
+
+/**
+ * Create the first administrator: one transaction that records the one-time claim, refuses
+ * when an admin or the account already exists and, with tenancy, when the tenant does not.
+ * Email verification and MFA stay unenrolled; the application's own flows complete them.
+ */
+async function provisionInitialAdmin(
+	{ accounts, environment, boot }: AccountCommandOptions,
+	input: InitialAdminInput,
+): Promise<void> {
+	// Hash before acquiring the database claim; only the official auth helper owns crypto.
+	const passwordHash = await hashPassword(input.password);
+
+	// The stored email follows FEATURE_FIELD_ENCRYPTION like every other account write.
+	const columns = accounts
+		.bindEmails(createFieldEncryptionCodec(environment))
+		.emailColumns(input.email);
+
+	const lookup: readonly [string, string] = columns.email_lookup
+		? ['email_lookup', columns.email_lookup]
+		: ['email', columns.email];
+
+	// With tenancy the operator names the tenant; a tenant column without it is the home tenant.
+	const tenantId = accounts.rls ? input.tenantId : accounts.schema.tenantColumn ? 1 : undefined;
+
+	const values: [string, unknown][] = [
+		['name', input.name],
+		...Object.entries(columns),
+		['password', passwordHash],
+		['is_admin', true],
+	];
+
+	if (tenantId !== undefined) {
+		values.push(['tenant_id', tenantId]);
+	}
+
+	const app = await boot([]);
+
+	try {
+		const invoke = commandInvocation(app, accounts.rls, 'initial-admin provisioning');
+
+		const provision = async (db: TransactionSession) => {
+			// The singleton primary key serializes bootstrap commands across all tenants/processes.
+			await db.execute({
+				text: 'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1)',
+				params: [columns.email],
+			});
+
+			if (
+				(
+					await db.execute({
+						text: 'SELECT id FROM users WHERE is_admin = TRUE LIMIT 1',
+						params: [],
+					})
+				).length
+			) {
+				throw new Error('An admin already exists.');
+			}
+
+			if (
+				(
+					await db.execute({
+						text: `SELECT id FROM users WHERE ${lookup[0]} = $1`,
+						params: [lookup[1]],
+					})
+				).length
+			) {
+				throw new Error('The account already exists; provisioning never promotes accounts.');
+			}
+
+			if (
+				accounts.rls &&
+				!(await db.execute({ text: 'SELECT id FROM tenant WHERE id = $1', params: [tenantId] }))
+					.length
+			) {
+				throw new Error('The tenant does not exist.');
+			}
+
+			await db.execute({
+				text: `INSERT INTO users (${values.map(([column]) => column).join(', ')}) VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})`,
+				params: values.map(([, value]) => value),
+			});
+
+			if (accounts.rls) {
+				const owned = await db.execute({
+					text: `UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1 AND user_id = (SELECT id FROM users WHERE ${lookup[0]} = $2) RETURNING user_id`,
+					params: [tenantId, lookup[1]],
+				});
+
+				if (owned.length !== 1) {
+					throw new Error('Initial workspace membership is missing.');
+				}
+			}
+		};
+
+		await invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'cli.initial-admin' } },
+			async ({ database }) => {
+				await database.transaction(provision);
+			},
+		);
+	} finally {
+		await app.context.dispose();
+	}
+}
+
+type EncryptedUserColumns = {
+	id: number;
+	email: string;
+	email_lookup: string;
+	mfa_secret: string | null;
+};
+
+/** Only the encrypted account columns and their lookup; rotation reads and writes nothing else. */
+const encryptedUsers = defineRepository({
+	name: 'bootstrap.encryptedAccounts',
+	table: defineTable<EncryptedUserColumns, 'id'>({
+		name: 'users',
+		primaryKey: 'id',
+		columns: ['id', 'email', 'email_lookup', 'mfa_secret'],
+	}),
+	dependencies: [] as const,
+	create: (binding) => new BaseRepository(binding),
+});
+
+type RotatedFields = FieldEncryptionRotationOptions<EncryptedUserColumns, 'id'>['fields'];
+
+/**
+ * Re-encrypt the account fields under the active key, then audit that every row reads under it.
+ * Run it with every HTTP process, worker and command stopped, after deploying the keyring to all
+ * of them. Committed batches stay done, so a rerun after a failure resumes. Returns the number
+ * of rewritten accounts, or undefined when there is nothing to rotate.
+ */
+async function rotateAccountEncryption({
+	accounts,
+	environment,
+	boot,
+}: AccountCommandOptions): Promise<number | undefined> {
+	const configured = resolveFieldEncryptionKeyring(environment);
+
+	if (!configured) {
+		throw new Error('encryption:rotate needs KMS_ENCRYPTION_KEYRING.');
+	}
+
+	const emailsEncrypted =
+		accounts.emailLookup && createFieldEncryptionCodec(environment).isFieldEncryptionEnabled();
+
+	const fields: RotatedFields = [
+		...(emailsEncrypted
+			? ([
+					{
+						column: 'email',
+						purpose: 'email',
+						lookupColumn: 'email_lookup',
+						plaintext: 'encrypt',
+					},
+				] as const)
+			: []),
+		...(accounts.schema.mfa ? ([{ column: 'mfa_secret', purpose: 'mfa' }] as const) : []),
+	];
+
+	if (fields.length === 0) {
+		return undefined;
+	}
+
+	const keyring = configured.keyring;
+
+	// Distinct per invocation; a rerun starts a fresh pass that skips rows already current.
+	const run = Date.now().toString(36);
+
+	const app = await boot([fieldEncryptionRotationRepository, encryptedUsers]);
+
+	try {
+		const invoke = commandInvocation(app, accounts.rls, 'encryption rotation');
+
+		let changed = 0;
+
+		for (const mode of ['rotate', 'audit'] as const) {
+			for (let completed = false; !completed;) {
+				const batch = await invoke(
+					{ kind: 'command', actor: { kind: 'system', policy: 'cli.encryption-rotation' } },
+					({ database }) =>
+						runFieldEncryptionRotationBatch({
+							session: database,
+							tenantId: null,
+							repository: encryptedUsers,
+							runId: `users-${mode}-${run}`,
+							scopeId: 'users',
+							maintenanceMode: true,
+							source: keyring,
+							target: keyring,
+							fields,
+							mode,
+							batchSize: 100,
+						}),
+				);
+
+				changed += batch.changed;
+				completed = batch.completed;
+			}
+		}
+
+		return changed;
+	} finally {
+		await app.context.dispose();
+	}
+}
+
+export type { AccountCommandApp, AccountCommandOptions, InitialAdminInput };
+export { provisionInitialAdmin, rotateAccountEncryption };

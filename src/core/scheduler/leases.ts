@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import type { RedisClient } from 'bun';
-
 import {
 	createRedisCommandChannel,
 	type RedisCommandChannel,
+	type RedisCommandClient,
 } from '../runtime/redisCommandChannel';
 
 import { LEASE_SCRIPT } from './leaseScript.ts';
@@ -47,7 +46,7 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 		redisUrl: string;
 		namespace: string;
 		commandTimeoutMs?: number;
-		client?: Pick<RedisClient, 'send'>;
+		client?: RedisCommandClient;
 	}) {
 		this.namespace = options.namespace.trim();
 

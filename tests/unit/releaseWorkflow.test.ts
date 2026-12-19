@@ -52,7 +52,7 @@ function hostScimEnvironment(env: Record<string, string | undefined>) {
 	return result.stdout.toString().split('\n');
 }
 
-test.each(['ci.yml', 'security.yml', 'release.yml'])(
+test.each(['ci.yml', 'release.yml'])(
 	'%s checks lockfile dedupe and pins actions without persisting credentials',
 	async (name) => {
 		const workflow = Bun.YAML.parse(await workflowSource(name)) as Workflow;
@@ -71,7 +71,9 @@ test.each(['ci.yml', 'security.yml', 'release.yml'])(
 				}
 
 				if (step.uses) {
-					expect(step.uses).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+					expect(step.uses).toMatch(
+						/^(?:[\w-]+\/[\w-]+@[0-9a-f]{40}|\.\/\.github\/actions\/[\w-]+)$/,
+					);
 				}
 
 				if (step.uses?.startsWith('actions/checkout@')) {
@@ -85,16 +87,13 @@ test.each(['ci.yml', 'security.yml', 'release.yml'])(
 );
 
 describe('ci.yml quality gate', () => {
-	test('the local host wrapper defaults to the CI SCIM fixture', async () => {
-		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
+	test('the host wrapper, which CI uses too, defaults to the SCIM fixture', async () => {
+		const example = await readFile(join(import.meta.dir, '../../.env.example'), 'utf8');
 
-		const feature = workflow.env?.FEATURE_SCIM ?? '';
+		const token = /^SCIM_BEARER_TOKEN=(.+)$/m.exec(example)?.[1] ?? '';
 
-		const token = workflow.env?.SCIM_BEARER_TOKEN ?? '';
-
-		expect(feature).toBe('true');
 		expect(token).toBeTruthy();
-		expect(hostScimEnvironment({})).toEqual([feature, token]);
+		expect(hostScimEnvironment({})).toEqual(['true', token]);
 	});
 
 	test('the host wrapper preserves explicit and tenant-only SCIM settings', () => {
@@ -119,35 +118,27 @@ describe('ci.yml quality gate', () => {
 		expect(hostScimEnvironment(env)).toEqual(['unset', 'unset']);
 	});
 
-	test('the existing coverage job provides the test-parallel required check', async () => {
-		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
-
-		const coverage = workflow.jobs.coverage;
-
-		expect(coverage?.name).toBe('test-parallel');
-		expect(coverage?.steps).toContainEqual({
-			name: 'Full unit and integration coverage',
-			run: 'scripts/with-host-env.sh bun run test:coverage',
-		});
-		expect(workflow.jobs.test?.needs).toContain('coverage');
-	});
-
-	test('The application runtime is strata_app on compose, not the postgres service URL', async () => {
+	test('the application runtime is strata_app on compose, not the postgres service URL', async () => {
 		const text = await workflowSource('ci.yml');
 
 		expect(text).toContain('docker compose up -d postgres redis --wait');
-		expect(text).toContain(
-			'DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test',
+		expect(text).not.toMatch(/DATABASE_URL|REDIS_URL/);
+
+		const wrapper = Bun.spawnSync(
+			[
+				'sh',
+				join(import.meta.dir, '../../scripts/with-host-env.sh'),
+				'sh',
+				'-c',
+				'printf "%s\\n%s" "$APP_DATABASE_URL" "$DATABASE_URL"',
+			],
+			{ env: { PATH: process.env.PATH }, stdout: 'pipe' },
 		);
-		expect(text).toContain(
-			'MIGRATION_DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
-		);
-		expect(text).toContain(
-			'APP_DATABASE_URL: postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
-		);
-		expect(text).not.toMatch(/APP_DATABASE_URL: postgresql:\/\/postgres:/);
-		expect(text).not.toContain('@localhost:5432/strata_fixture');
-		expect(text).not.toContain('@localhost:5432/strata_test');
+
+		expect(wrapper.stdout.toString().split('\n')).toEqual([
+			'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
+			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test',
+		]);
 	});
 
 	test('the workflows release admission requires run on every push to main', async () => {
@@ -175,23 +166,19 @@ describe('release.yml admission', () => {
 		expect(admission?.permissions).toEqual({ actions: 'read', contents: 'read' });
 		expect(admission?.['continue-on-error']).not.toBe(true);
 
-		const tagCheckIndex = (admission?.steps ?? []).findIndex(
-			(step) => step.name === 'Check tag matches package versions',
+		expect(admission?.steps.some((step) => step.run === 'bun scripts/await-release-ci.ts')).toBe(
+			true,
 		);
-
-		const awaitIndex = (admission?.steps ?? []).findIndex(
-			(step) => step.run === 'bun scripts/await-release-ci.ts',
-		);
-
-		expect(tagCheckIndex).toBeGreaterThan(-1);
-		expect(awaitIndex).toBeGreaterThan(tagCheckIndex);
 
 		expect(publisher).toBeDefined();
 		expect(publisher?.needs).toEqual(['main-ci']);
-		expect(publisher?.if).toBe(admission?.if);
+		expect(admission?.if).toBeUndefined();
+		expect(publisher?.if).toBeUndefined();
 		expect(publisher?.['continue-on-error']).not.toBe(true);
 
 		const steps = publisher?.steps ?? [];
+
+		const buildIndex = steps.findIndex((step) => step.run === 'bun run build:packages');
 
 		const dryRunIndex = steps.findIndex(
 			(step) => step.run === 'bun scripts/release-publication.ts dry-run',
@@ -201,7 +188,8 @@ describe('release.yml admission', () => {
 			(step) => step.run === 'bun scripts/release-publication.ts publish',
 		);
 
-		expect(dryRunIndex).toBeGreaterThan(-1);
+		expect(buildIndex).toBeGreaterThan(-1);
+		expect(dryRunIndex).toBeGreaterThan(buildIndex);
 		expect(publishIndex).toBeGreaterThan(dryRunIndex);
 		for (const step of [...(admission?.steps ?? []), steps[dryRunIndex], steps[publishIndex]]) {
 			expect(step?.if).toBeUndefined();
@@ -215,11 +203,17 @@ describe('release.yml admission', () => {
 		expect(source).not.toContain('release-archives');
 	});
 
-	test('the GitHub release and container image wait for publication, so for main CI too', async () => {
+	test('the GitHub release waits for publication, so for main CI too', async () => {
 		const workflow = Bun.YAML.parse(await workflowSource('release.yml')) as Workflow;
 
 		expect(workflow.jobs['github-release']?.needs).toEqual(['publish-framework']);
-		expect(workflow.jobs.container?.needs).toEqual(['publish-framework']);
+	});
+
+	test('the release publishes no container image', async () => {
+		const source = await workflowSource('release.yml');
+
+		expect(source).not.toContain('ghcr.io');
+		expect(source).not.toContain('docker push');
 	});
 
 	test('release permissions are limited to what each job needs', async () => {
@@ -227,7 +221,11 @@ describe('release.yml admission', () => {
 
 		expect(workflow.permissions).toEqual({});
 		expect(workflow.jobs['github-release']?.permissions).toEqual({ contents: 'write' });
-		expect(workflow.jobs.container?.permissions).toEqual({ contents: 'read', packages: 'write' });
+		expect(Object.keys(workflow.jobs).sort()).toEqual([
+			'github-release',
+			'main-ci',
+			'publish-framework',
+		]);
 		expect(workflow.jobs['publish-framework']?.permissions).toEqual({
 			contents: 'read',
 			'id-token': 'write',

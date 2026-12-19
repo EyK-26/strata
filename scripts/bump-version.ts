@@ -3,12 +3,6 @@ import { parseStableVersion } from './stable-version.ts';
 const STRATA_CARET_PIN_PATTERN =
 	/((["'])(?:@getstrata\/[a-z-]+|create-strata)\2[^\n]{0,40}?(["']))\^\d+\.\d+\.\d+(\3)/g;
 
-const EXPECTED_ENTRY_PATTERN =
-	/((["'])(?:@getstrata\/[a-z-]+|create-strata)\2\s*:\s*(["']))\d+\.\d+\.\d+(\3)/g;
-
-const EXPECTED_BLOCK_PATTERN =
-	/(const EXPECTED:\s*Record<string,\s*string>\s*=\s*\{)([\s\S]*?)(\n\};)/;
-
 const PACKAGE_VERSION_PATTERN = /^(\s*"version"\s*:\s*")\d+\.\d+\.\d+(",?\s*)$/m;
 
 function parseVersion(value: string): [number, number, number] | null {
@@ -43,12 +37,6 @@ function retargetStrataPins(text: string, version: string): string {
 	return text.replace(STRATA_CARET_PIN_PATTERN, `$1^${version}$4`);
 }
 
-function setExpectedVersions(text: string, version: string): string {
-	return text.replace(EXPECTED_BLOCK_PATTERN, (_all, open: string, body: string, close: string) => {
-		return `${open}${body.replace(EXPECTED_ENTRY_PATTERN, `$1${version}$4`)}${close}`;
-	});
-}
-
 const README_PACKAGE_VERSION_PATTERN = /Package version: \*\*\d+\.\d+\.\d+\*\*/;
 
 function setReadmePackageVersion(text: string, version: string): string {
@@ -80,7 +68,6 @@ export {
 	insertChangelogEntry,
 	parseVersion,
 	retargetStrataPins,
-	setExpectedVersions,
 	setPackageVersion,
 	setReadmePackageVersion,
 };

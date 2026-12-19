@@ -1,0 +1,292 @@
+import { describe, expect, test } from 'bun:test';
+
+import {
+	type AccountCommandApp,
+	provisionInitialAdmin,
+	rotateAccountEncryption,
+} from '../../../src/bootstrap/accountCommands.ts';
+import { defineAccountDirectory } from '../../../src/bootstrap/auth/accountDirectory.ts';
+import { verifyPassword } from '../../../src/core/auth/password.ts';
+import type { ExecutionEnvelope } from '../../../src/core/contracts/application.ts';
+import { defineModel, field } from '../../../src/core/database/model.ts';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
+
+class User extends defineModel({
+	table: 'users',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		email: field.string(),
+		email_lookup: field.string(),
+		password: field.string(),
+		is_admin: field.boolean(),
+		is_active: field.boolean(),
+		auth_version: field.number(),
+		tenant_id: field.number(),
+		mfa_secret: field.nullable(field.string()),
+		mfa_enabled: field.boolean(),
+		mfa_recovery_codes: field.nullable(field.string()),
+		mfa_last_totp_step: field.nullable(field.string()),
+		session_valid_after: field.nullable(field.timestamp()),
+		email_verified_at: field.nullable(field.timestamp()),
+	},
+}) {}
+
+class AuthOneTimeToken extends defineModel({
+	table: 'auth_one_time_tokens',
+	fields: {
+		id: field.number(),
+		purpose: field.string(),
+		user_id: field.number(),
+		token_hash: field.string(),
+		expires_at: field.timestamp(),
+		consumed_at: field.nullable(field.timestamp()),
+	},
+}) {}
+
+function directory(options: {
+	rls: boolean;
+	emailLookup?: boolean;
+	mfa?: boolean;
+	tenantColumn?: boolean;
+}) {
+	return defineAccountDirectory({ model: User, oneTimeTokenModel: AuthOneTimeToken, ...options });
+}
+
+interface Statement {
+	readonly text: string;
+	readonly params: readonly unknown[];
+}
+
+/**
+ * A command boot whose transaction answers each statement from `rows`: the first pattern the
+ * statement contains decides the rows it returns. Records the statements, the authority used and
+ * whether the boot was disposed.
+ */
+function fakeBoot(
+	rows: Readonly<Record<string, readonly unknown[]>>,
+	options: { operations?: boolean } = {},
+) {
+	const statements: Statement[] = [];
+
+	const authorities: { authority: string; envelope: ExecutionEnvelope }[] = [];
+
+	const booted: unknown[] = [];
+
+	let disposed = 0;
+
+	const session = {
+		execute: async (statement: Statement) => {
+			statements.push(statement);
+
+			return Object.entries(rows).find(([pattern]) => statement.text.includes(pattern))?.[1] ?? [];
+		},
+	};
+
+	const authority =
+		(name: string): AccountCommandApp['invoke'] =>
+		async (envelope, work) => {
+			authorities.push({ authority: name, envelope });
+
+			return work({
+				database: {
+					transaction: async (provision: (db: typeof session) => unknown) => provision(session),
+				},
+			} as never);
+		};
+
+	const boot = async (repositories: readonly unknown[]): Promise<AccountCommandApp> => {
+		booted.push(repositories);
+
+		return {
+			invoke: authority('runtime'),
+			...(options.operations === false ? {} : { operations: authority('operations') }),
+			context: {
+				dispose: async () => {
+					disposed++;
+				},
+			},
+		};
+	};
+
+	return {
+		boot,
+		statements,
+		authorities,
+		booted,
+		disposed: () => disposed,
+	};
+}
+
+const admin = { email: ' Admin@Example.TEST ', name: 'Admin', password: 'Provision!Password123' };
+
+const plaintext = { APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' };
+
+describe('initial admin provisioning', () => {
+	test('without tenancy it claims, checks and inserts through the runtime authority', async () => {
+		const fake = fakeBoot({});
+
+		await provisionInitialAdmin(
+			{ accounts: directory({ rls: false }), environment: plaintext, boot: fake.boot },
+			admin,
+		);
+
+		expect(fake.booted).toEqual([[]]);
+		expect(fake.authorities).toEqual([
+			{
+				authority: 'runtime',
+				envelope: { kind: 'command', actor: { kind: 'system', policy: 'cli.initial-admin' } },
+			},
+		]);
+		expect(fake.statements.map(({ text }) => text)).toEqual([
+			'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1)',
+			'SELECT id FROM users WHERE is_admin = TRUE LIMIT 1',
+			'SELECT id FROM users WHERE email = $1',
+			'INSERT INTO users (name, email, password, is_admin) VALUES ($1, $2, $3, $4)',
+		]);
+		const insert = fake.statements.at(-1)?.params ?? [];
+
+		expect(insert[0]).toBe('Admin');
+		expect(insert[1]).toBe('admin@example.test');
+		expect(insert[3]).toBe(true);
+		expect(await verifyPassword(admin.password, String(insert[2]))).toBe(true);
+		expect(fake.statements[2]?.params).toEqual(['admin@example.test']);
+		expect(fake.disposed()).toBe(1);
+	});
+
+	test('a tenant column without tenancy places the admin in the home tenant', async () => {
+		const fake = fakeBoot({});
+
+		await provisionInitialAdmin(
+			{
+				accounts: directory({ rls: false, tenantColumn: true }),
+				environment: plaintext,
+				boot: fake.boot,
+			},
+			{ ...admin, tenantId: 9 },
+		);
+
+		expect(fake.statements.at(-1)?.text).toBe(
+			'INSERT INTO users (name, email, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5)',
+		);
+		expect(fake.statements.at(-1)?.params.at(-1)).toBe(1);
+	});
+
+	test('with tenancy it writes through operations into the named tenant and makes the admin its owner', async () => {
+		const fake = fakeBoot({
+			'FROM tenant': [{ id: 4 }],
+			'UPDATE workspace_memberships': [{ user_id: 1 }],
+		});
+
+		const environment = { APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
+
+		await provisionInitialAdmin(
+			{ accounts: directory({ rls: true, emailLookup: true }), environment, boot: fake.boot },
+			{ ...admin, tenantId: 4 },
+		);
+
+		expect(fake.authorities.map(({ authority }) => authority)).toEqual(['operations']);
+		const texts = fake.statements.map(({ text }) => text);
+
+		expect(texts[2]).toBe('SELECT id FROM users WHERE email_lookup = $1');
+		expect(texts[3]).toBe('SELECT id FROM tenant WHERE id = $1');
+		expect(texts[4]).toBe(
+			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5, $6)',
+		);
+		expect(texts[5]).toContain(
+			"UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1",
+		);
+		const [, email, lookup] = fake.statements[4]?.params ?? [];
+
+		// Field encryption is on by default with a keyring: the stored email is ciphertext.
+		expect(email).not.toBe('admin@example.test');
+		expect(fake.statements[2]?.params).toEqual([lookup]);
+		expect(fake.statements[5]?.params).toEqual([4, lookup]);
+	});
+
+	for (const [refusal, rows, rls] of [
+		['An admin already exists.', { 'is_admin = TRUE': [{ id: 1 }] }, false],
+		[
+			'The account already exists; provisioning never promotes accounts.',
+			{ 'WHERE email = $1': [{ id: 2 }] },
+			false,
+		],
+		['The tenant does not exist.', {}, true],
+		['Initial workspace membership is missing.', { 'FROM tenant': [{ id: 1 }] }, true],
+	] as const) {
+		test(`refuses inside the transaction: ${refusal}`, async () => {
+			const fake = fakeBoot(rows);
+
+			await expect(
+				provisionInitialAdmin(
+					{ accounts: directory({ rls }), environment: plaintext, boot: fake.boot },
+					{ ...admin, tenantId: 1 },
+				),
+			).rejects.toThrow(refusal);
+			expect(fake.disposed()).toBe(1);
+		});
+	}
+
+	test('with tenancy and no operations authority it refuses before any statement', async () => {
+		const fake = fakeBoot({}, { operations: false });
+
+		await expect(
+			provisionInitialAdmin(
+				{ accounts: directory({ rls: true }), environment: plaintext, boot: fake.boot },
+				{ ...admin, tenantId: 1 },
+			),
+		).rejects.toThrow(
+			'RLS initial-admin provisioning requires OPERATIONS_DATABASE_URL with a separately validated operations role.',
+		);
+		expect(fake.statements).toEqual([]);
+		expect(fake.disposed()).toBe(1);
+	});
+});
+
+describe('account encryption rotation', () => {
+	const keyed = { APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
+
+	test('needs a keyring before booting', async () => {
+		const fake = fakeBoot({});
+
+		await expect(
+			rotateAccountEncryption({
+				accounts: directory({ rls: false, emailLookup: true, mfa: true }),
+				environment: { APP_ENV: 'local' },
+				boot: fake.boot,
+			}),
+		).rejects.toThrow('encryption:rotate needs KMS_ENCRYPTION_KEYRING.');
+		expect(fake.booted).toEqual([]);
+	});
+
+	test('has nothing to rotate when no account field is encrypted', async () => {
+		for (const [accounts, environment] of [
+			[directory({ rls: false }), keyed],
+			[
+				directory({ rls: false, emailLookup: true }),
+				{ ...keyed, FEATURE_FIELD_ENCRYPTION: 'false' },
+			],
+		] as const) {
+			const fake = fakeBoot({});
+
+			expect(
+				await rotateAccountEncryption({ accounts, environment, boot: fake.boot }),
+			).toBeUndefined();
+			expect(fake.booted).toEqual([]);
+		}
+	});
+
+	test('with tenancy and no operations authority it refuses and disposes the boot', async () => {
+		const fake = fakeBoot({}, { operations: false });
+
+		await expect(
+			rotateAccountEncryption({
+				accounts: directory({ rls: true, mfa: true }),
+				environment: keyed,
+				boot: fake.boot,
+			}),
+		).rejects.toThrow('RLS encryption rotation requires OPERATIONS_DATABASE_URL');
+		expect(fake.booted).toHaveLength(1);
+		expect(fake.disposed()).toBe(1);
+	});
+});

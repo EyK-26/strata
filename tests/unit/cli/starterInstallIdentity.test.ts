@@ -8,7 +8,7 @@ test('profile dependency sharing rejects changed archive, optional peers, hooks 
 		dependencies: { '@getstrata/core': 'file:/owned/core.tgz' },
 		devDependencies: { typescript: '7.0.2' },
 		scripts: { check: 'tsc --noEmit' },
-		overrides: { 'bun-types': '>=1.4.4' },
+		overrides: { 'bun-types': '>=1.5.0' },
 	};
 
 	const same = {
@@ -25,7 +25,7 @@ test('profile dependency sharing rejects changed archive, optional peers, hooks 
 		{ optionalDependencies: { 'optional-adapter': '1.0.0' } },
 		{ peerDependencies: { 'optional-adapter': '2.0.0' } },
 		{ scripts: { ...base.scripts, postinstall: 'bun setup.ts' } },
-		{ overrides: { 'bun-types': '1.4.5' } },
+		{ overrides: { 'bun-types': '1.5.0' } },
 		{ trustedDependencies: ['native-adapter'] },
 	]) {
 		expect(starterInstallIdentity({ ...base, ...change })).not.toBe(starterInstallIdentity(base));

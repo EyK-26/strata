@@ -10,10 +10,8 @@ import {
 	publishedCommandDescriptions,
 } from '../../../packages/strata-cli/src/commands/help';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 import { commands, contracts } from '../../../src/cli/register';
-import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
 import { captureConsole } from './helpers';
 
@@ -38,7 +36,6 @@ describe('repository CLI help', () => {
 			'dev',
 			'start',
 			'run',
-			'new',
 			'route:list',
 			'openapi:check',
 			'migrate:status',
@@ -139,17 +136,11 @@ test('published help describes exactly the commands a generated application regi
 			join(root, 'strata.config.ts'),
 			`export default {
 			application: './sentinel.ts', schedule: './sentinel.ts', preload: './sentinel.ts',
-			migrate: './sentinel.ts', fresh: './sentinel.ts', migrateStatus: './sentinel.ts', rollback: './sentinel.ts',
+			seed: './sentinel.ts',
 		};`,
 		);
 		await writeFile(join(root, 'sentinel.ts'), sentinel);
-		await writeFile(join(root, 'src/cli/initialAdmin.ts'), sentinel);
-		await writeFile(
-			join(root, 'src/cli/register.ts'),
-			renderCliRegisterTs(
-				compileStarterFeatures(fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes']))),
-			),
-		);
+		await writeFile(join(root, 'src/cli/register.ts'), renderCliRegisterTs());
 
 		expect(await runCli({ cwd: root, exitProcess: false, argv: ['help'] })).toBe(0);
 		const listed = [...(output.logs.at(-1) ?? '').matchAll(/^- (\S+) — (.*)$/gm)];

@@ -222,10 +222,10 @@ beforeAll(async () => {
 	process.env.APP_ENV_METRICS = 'local';
 	process.env.METRICS_TOKEN = '';
 
-	const migrations = await import(`${appRoot}/src/db/migrate.ts`);
+	const { migrations } = await import(`${appRoot}/src/bootstrap/createApp.ts`);
 
-	await migrations.migrate();
-	await migrations.seed();
+	await migrations.migrate({ ...process.env });
+	await (await import(`${appRoot}/src/db/seed.ts`)).seed();
 	const migrationUrl = process.env.MIGRATION_DATABASE_URL?.trim();
 
 	if (!migrationUrl) {

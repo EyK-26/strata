@@ -15,9 +15,10 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 - `bun run validate:static`: types, format, lint, import boundaries, cast and
   ambient-env ratchets, docs links, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.
-- `bun run verify:framework` / `bun run verify:bootstrap`: build the packages and check
-  exports, canonical modules, cold imports of the compiled package and class identity
-  (every class compared with `instanceof` and every exported error class).
+- `bun run verify:framework`: builds core and checks exports, shared and standalone
+  subpaths, cold imports of the compiled package and optional peers.
+- `bun run verify:bootstrap`: builds bootstrap and checks class identity (every class
+  compared with `instanceof` and every exported error class has one definition).
 - `bun run verify:packed` (after `bun run build:packages`): installs the packed core,
   bootstrap and CLI tarballs in a consumer outside the repository and checks declarations
   under bundler and nodenext with `skipLibCheck` off, one identity per export across all
@@ -55,20 +56,11 @@ never pipe a check through `grep` in the same command that commits.
 
 ## Standalone maintainer tools
 
-- `bash scripts/resolve-bun-version.sh` resolves the repository Bun pin.
 - `bun scripts/audit-public-api-surface.ts` lists root exports without local
   imports. Check external consumers before changing a public export.
-- `bun scripts/report-starter-pairwise.ts` reports planning coverage only.
-  After building packages, `bun scripts/verify-starter-pairwise.ts --compile-only`
+- After building packages, `bun scripts/verify-starter-pairwise.ts --compile-only`
   exercises installed candidates. Omit the flag for full local service checks
   with disposable PostgreSQL and Redis.
-- `bun scripts/verify-nested-morph-ownership.ts --evidence=<new-directory>`
-  exercises nested morph ownership against the installed package with a disposable
-  PostgreSQL database. The output directory must not already exist.
-- `scripts/backup-db.sh` uses pg_dump with DATABASE_URL and writes SQL to
-  BACKUP_DIR (default `./backups`). Protect that directory as sensitive data.
-  `scripts/restore-db.sh <backup.sql>` executes SQL against DATABASE_URL.
-  Use only trusted backups and confirm the intended target before restoring.
 
 ## Package rules
 

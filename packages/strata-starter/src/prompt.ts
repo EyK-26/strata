@@ -241,38 +241,50 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 
 	const layers = layersFromFlags({ ...flags, frontend, apiTokens, extras: {} });
 
-	layers.tenancy = await prompter.select(
-		'Tenancy',
-		[
-			{ value: 'none', label: 'none: no tenant table' },
-			{ value: 'rls', label: 'rls: Postgres row-level security plus a tenant table' },
-		],
-		layers.tenancy,
-	);
-	layers.cache = await prompter.select(
-		'Cache',
-		[
-			{ value: 'array', label: 'array: in-process' },
-			{ value: 'redis', label: 'redis' },
-		],
-		layers.cache,
-	);
-	layers.queue = await prompter.select(
-		'Queue',
-		[
-			{ value: 'sync', label: 'sync: run jobs inline' },
-			{ value: 'redis', label: 'redis: background worker' },
-		],
-		layers.queue,
-	);
-	layers.mail = await prompter.select(
-		'Mail',
-		[
-			{ value: 'log', label: 'log: print messages' },
-			{ value: 'smtp', label: 'smtp' },
-		],
-		layers.mail,
-	);
+	// A layer given as a flag is decided; asking would only offer an answer the flag overrides.
+	if (flags.tenancy === undefined) {
+		layers.tenancy = await prompter.select(
+			'Tenancy',
+			[
+				{ value: 'none', label: 'none: no tenant table' },
+				{ value: 'rls', label: 'rls: Postgres row-level security plus a tenant table' },
+			],
+			layers.tenancy,
+		);
+	}
+
+	if (flags.cache === undefined) {
+		layers.cache = await prompter.select(
+			'Cache',
+			[
+				{ value: 'array', label: 'array: in-process' },
+				{ value: 'redis', label: 'redis' },
+			],
+			layers.cache,
+		);
+	}
+
+	if (flags.queue === undefined) {
+		layers.queue = await prompter.select(
+			'Queue',
+			[
+				{ value: 'sync', label: 'sync: run jobs inline' },
+				{ value: 'redis', label: 'redis: background worker' },
+			],
+			layers.queue,
+		);
+	}
+
+	if (flags.mail === undefined) {
+		layers.mail = await prompter.select(
+			'Mail',
+			[
+				{ value: 'log', label: 'log: print messages' },
+				{ value: 'smtp', label: 'smtp' },
+			],
+			layers.mail,
+		);
+	}
 
 	layers.extras = await promptExtras(prompter, layers.extras, layers, flags);
 
@@ -282,6 +294,13 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 
 	layers.registration =
 		flags.registration ?? (await prompter.confirm('Allow public registration?', false));
+
+	if (
+		flags.passkeys ??
+		(await prompter.confirm('Offer passkeys (WebAuthn) alongside passwords?', false))
+	) {
+		layers.passkeys = true;
+	}
 
 	return applyFlagOverrides(layers, flags);
 }
@@ -325,9 +344,10 @@ async function promptDockerLayer(
 	}
 
 	if (services.postgres) {
+		// Adminer is an explicit choice, as with --docker-services.
 		services.adminer = await prompter.confirm(
 			`Docker Compose for ${DOCKER_SERVICE_LABELS.adminer}?`,
-			true,
+			false,
 		);
 	}
 

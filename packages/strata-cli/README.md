@@ -1,6 +1,6 @@
 # @getstrata/cli
 
-The application-local `strata` command for [Strata](https://github.com/EyK-26/strata/blob/main/README.md): development servers, migrations, scaffolding, workers, OpenAPI, and scheduling. Requires Bun >=1.4.5.
+The application-local `strata` command for [Strata](https://github.com/EyK-26/strata/blob/main/README.md): development servers, migrations, scaffolding, workers, OpenAPI, and scheduling. Requires Bun >=1.5.0.
 
 Generated applications include the CLI. To install it in an existing Strata app:
 
@@ -22,7 +22,7 @@ bun strata make:migration create_tasks
 
 Add `--verbose` to any command to print the full error, with its causes and stack, when it fails. Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate`. The binary is installed locally; use these scripts or `bun strata` inside the app.
 
-Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment without booting the application. Generated files are formatted with the application's `bun fmt` settings.
+Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment, with the application's `defineApp` defaults, without booting the application. In a fresh clone, `bun strata env:init` creates `.env` from `.env.example` with new local secrets; on later runs it adds only the keys `.env` lacks and never changes existing ones. Generated files are formatted with the application's `bun fmt` settings.
 
 Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
@@ -32,11 +32,11 @@ Controller actions are readonly arrow fields, so detached handlers retain their 
 
 `strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.
 
-Migrations remain explicit: `strata dev --migrate` runs them once before the initial launch. Discovery restarts never re-run migrations; after adding one, run `strata migrate` yourself. Generated migration entries print each migration as it starts, followed by the applied count or `No pending migrations.` on success. A custom migration entry returning no count retains the generic success message.
+Migrations remain explicit: `strata dev --migrate` runs them once before the initial launch. Discovery restarts never re-run migrations; after adding one, run `strata migrate` yourself. `strata migrate` prints each migration as it starts, followed by the applied count or `No pending migrations.` on success. An application whose own `migrate` returns no count keeps the generic success message.
 
 `make:factory ModelName` generates a typed definition callback and accepts optional persistence from the active invocation. Supply the record's default attributes in that callback, then use factory states/overrides for variations. The scaffold does not guess arbitrary required model attributes or open a global database connection.
 
-`strata.config.ts` selects application, server, schedule, migration, and custom-command entry points. Custom commands come from `src/cli/register.ts`. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
+`strata.config.ts` selects application, server, schedule, seed, and custom-command entry points. The migration and account commands run what the application module's `defineApp` returns. Custom commands come from `src/cli/register.ts`. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
 
 To create a whole application, use `bunx create-strata my-app`.
 

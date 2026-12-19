@@ -290,9 +290,10 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
 	const emitted = await readFile(join(fixture.app, 'db/ensure-postgres-app-role.sql'), 'utf8');
 
-	assert.equal(
-		emitted,
-		await readFile(join(fixture.app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8'),
+	// Compose mounts this same file as its init script; there is no second copy to drift.
+	assert.match(
+		await readFile(join(fixture.app, 'docker-compose.yml'), 'utf8'),
+		/\.\/db\/ensure-postgres-app-role\.sql:\/docker-entrypoint-initdb\.d\/01-strata-app-role\.sql:ro/,
 	);
 	const originalName = emitted.match(
 		/GRANT CONNECT ON DATABASE "([A-Za-z_][A-Za-z0-9_]*)" TO "strata_app";/,

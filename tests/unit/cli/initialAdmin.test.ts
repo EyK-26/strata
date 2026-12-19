@@ -3,11 +3,7 @@ import { expect, test } from 'bun:test';
 import { type InitialAdminInput, runInitialAdminCommand } from '@getstrata/cli/initialAdmin';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
-import {
-	renderInitialAdminCommand,
-	renderInitialAdminMigration,
-} from '../../../packages/strata-starter/src/renderInitialAdmin.ts';
+import { renderInitialAdminMigration } from '../../../packages/strata-starter/src/renderInitialAdmin.ts';
 import { AUTH_STACKS } from '../../../packages/strata-starter/src/types.ts';
 import { fixtureLayers, parseFixtureArgs, publicAuthFlags } from '../../helpers/starterFixture.ts';
 
@@ -126,18 +122,13 @@ test('tenant selection is explicit and credential-bearing provider errors are re
 	}
 });
 
-test('only fully equipped account starters generate the explicit admin command and claim migration', () => {
+test('only fully equipped account starters generate the one-time admin claim migration', () => {
 	for (const auth of AUTH_STACKS) {
 		const layers = fixtureLayers(
 			parseFixtureArgs(['admin-test', ...publicAuthFlags(auth), '--yes']),
 		);
 
-		const generated = renderInitialAdminCommand(compileStarterFeatures(layers));
-
 		expect(layers.auth).toBe(auth);
-		expect(generated).toContain('hashPassword(input.password)');
-		expect(generated).not.toContain('seed()');
-		expect(renderCliRegisterTs(compileStarterFeatures(layers))).toContain('auth:provision-admin');
 		expect(renderInitialAdminMigration(compileStarterFeatures(layers))).toContain(
 			'table.integer("id").primary()',
 		);
@@ -145,14 +136,12 @@ test('only fully equipped account starters generate the explicit admin command a
 });
 
 test.each([[], ['--mfa'], ['--email-verification']].map((flags) => ({ flags })))(
-	'incomplete custom account profile cannot provision admins %j',
+	'incomplete custom account profile has no admin claim table %j',
 	({ flags }) => {
 		const plan = compileStarterFeatures(
 			fixtureLayers(parseFixtureArgs(['admin-test', '--auth=cookie', ...flags])),
 		);
 
-		expect(renderInitialAdminCommand(plan)).toBeNull();
 		expect(renderInitialAdminMigration(plan)).toBeNull();
-		expect(renderCliRegisterTs(plan)).not.toContain('auth:provision-admin');
 	},
 );

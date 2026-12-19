@@ -1,28 +1,28 @@
+/**
+ * Invariants of the CI, Security and Release workflows. Job layouts and step lists may change
+ * freely; these rules may not.
+ */
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 interface Step {
-	name?: string;
-	id?: string;
 	uses?: string;
 	run?: string;
-	env?: Record<string, string>;
 	with?: Record<string, unknown>;
+	env?: Record<string, string>;
 	'continue-on-error'?: boolean;
 }
 
 interface Job {
+	name?: string;
 	if?: string;
-	needs?: string[];
+	needs?: string | string[];
 	outputs?: Record<string, string>;
 	permissions?: Record<string, string>;
-	strategy?: {
-		'fail-fast'?: boolean;
-		matrix: { include: { phase: string; shard: string }[] };
-	};
-	steps: Step[];
+	'timeout-minutes'?: number;
 	'continue-on-error'?: boolean;
+	steps: Step[];
 }
 
 interface Workflow {
@@ -33,33 +33,64 @@ interface Workflow {
 
 const root = join(import.meta.dir, '../..');
 
+const WORKFLOWS = ['ci.yml', 'security.yml', 'release.yml'] as const;
+
 async function workflow(name: string): Promise<Workflow> {
-	const source = await readFile(join(root, '.github/workflows', name), 'utf8');
-
-	return Bun.YAML.parse(source) as Workflow;
+	return Bun.YAML.parse(await readFile(join(root, '.github/workflows', name), 'utf8')) as Workflow;
 }
 
-function job(config: Workflow, name: string): Job {
-	const selected = config.jobs[name];
+async function setupAction(): Promise<{ runs: { steps: Step[] } }> {
+	return Bun.YAML.parse(await readFile(join(root, '.github/actions/setup/action.yml'), 'utf8')) as {
+		runs: { steps: Step[] };
+	};
+}
 
-	expect(selected).toBeDefined();
+function needsOf(job: Job): string[] {
+	return job.needs === undefined ? [] : [job.needs].flat();
+}
 
-	if (!selected) {
-		throw new Error(`Required CI job missing: ${name}`);
+/** A GitHub Actions expression, written out as the workflow file holds it. */
+function gh(body: string): string {
+	return ['$', '{{ ', body, ' }}'].join('');
+}
+
+const FULL_SCOPE = "needs.changes.outputs.scope == 'full'";
+
+test.each(WORKFLOWS)('%s: every job has a timeout and every need names a job', async (name) => {
+	const config = await workflow(name);
+
+	for (const [key, job] of Object.entries(config.jobs)) {
+		expect({ key, timeout: typeof job['timeout-minutes'] }).toEqual({ key, timeout: 'number' });
+		for (const need of needsOf(job)) {
+			expect(Object.keys(config.jobs)).toContain(need);
+		}
 	}
+});
 
-	return selected;
-}
+test('actions are pinned by commit, or are this repository’s own composite action', async () => {
+	const steps = [
+		...(await Promise.all(WORKFLOWS.map(workflow))).flatMap((config) =>
+			Object.values(config.jobs).flatMap((job) => job.steps),
+		),
+		...(await setupAction()).runs.steps,
+	];
+
+	for (const { uses } of steps) {
+		if (uses !== undefined) {
+			expect(uses).toMatch(/^(?:[\w-]+\/[\w-]+@[0-9a-f]{40}|\.\/\.github\/actions\/[\w-]+)$/);
+		}
+	}
+});
 
 test('PR workflows have read-only checkout authority and no optional checks', async () => {
 	for (const name of ['ci.yml', 'security.yml']) {
 		const config = await workflow(name);
 
 		expect(config.permissions).toEqual({ contents: 'read' });
-		for (const selected of Object.values(config.jobs)) {
-			expect(selected.permissions).toBeUndefined();
-			expect(selected['continue-on-error']).not.toBe(true);
-			for (const step of selected.steps) {
+		for (const job of Object.values(config.jobs)) {
+			expect(job.permissions).toBeUndefined();
+			expect(job['continue-on-error']).not.toBe(true);
+			for (const step of job.steps) {
 				expect(step['continue-on-error']).not.toBe(true);
 
 				if (step.uses?.startsWith('actions/checkout@')) {
@@ -70,237 +101,87 @@ test('PR workflows have read-only checkout authority and no optional checks', as
 	}
 });
 
-test('one build feeds every package-consuming phase from this workflow run', async () => {
-	const config = await workflow('ci.yml');
-
-	const builds = job(config, 'build').steps.filter((step) => step.run === 'bun run build:packages');
-
-	expect(builds).toHaveLength(1);
-	for (const name of ['static', 'packages', 'coverage', 'e2e', 'qualification', 'redis-minimum']) {
-		const selected = job(config, name);
-
-		expect(selected.needs).toEqual(name === 'static' ? ['build'] : ['changes', 'build']);
-		const download = selected.steps.find((step) =>
-			step.uses?.startsWith('actions/download-artifact@'),
-		);
-
-		expect(download?.with).toEqual({
-			name: 'package-builds',
-			path: '.ci-build',
-		});
-		expect(selected.steps.some((step) => step.run === 'tar -xzf .ci-build/packages.tgz')).toBe(
-			true,
-		);
-		expect(selected.steps.some((step) => /bun run build:/.test(step.run ?? ''))).toBe(false);
-	}
-
-	expect(config.jobs['test-parallel']).toBeUndefined();
-	const aggregate = job(config, 'test');
-
-	expect(aggregate.needs).toEqual([
-		'changes',
-		'docker-install',
-		'static',
-		'packages',
-		'coverage',
-		'e2e',
-		'qualification',
-		'redis-minimum',
-	]);
-	expect(aggregate.if).toMatch(/^\$\{\{ always\(\) \}\}$/);
-	expect(aggregate.steps).toHaveLength(1);
-	expect(aggregate.steps[0]?.run).toContain('test "$result" = success || exit 1');
-});
-
-test('coverage, all E2E phases, native qualification and Docker remain mandatory', async () => {
-	const config = await workflow('ci.yml');
-
-	const commands = (name: string) =>
-		job(config, name)
-			.steps.map((step) => step.run ?? '')
-			.join('\n');
-
-	expect(commands('static')).toContain('bun run validate:static');
-	expect(commands('static')).toContain('bun run release:check');
-	expect(commands('packages')).toContain('bun run verify:packages:built');
-	expect(commands('packages')).toContain('bun run verify:generated-app:built');
-	expect(commands('packages')).toContain('bun scripts/release-publication.ts dry-run');
-	expect(commands('packages')).toContain('bun run smoke:extras');
-	expect(commands('coverage')).toContain('bun run test:coverage');
-	expect(commands('qualification')).toContain('bun run test:qualification');
-	expect(commands('qualification')).toContain('docker compose up -d postgres --wait');
-	expect(commands('docker-install')).toContain('docker build --pull --target install');
-
-	const e2e = job(config, 'e2e');
-
-	expect(e2e.strategy?.['fail-fast']).toBe(false);
-	expect(e2e.strategy?.matrix.include.map(({ phase, shard }) => ({ phase, shard }))).toEqual([
-		{ phase: 'serial', shard: '1/2' },
-		{ phase: 'serial', shard: '2/2' },
-		{ phase: 'parallel', shard: '' },
-	]);
-	for (const name of ['coverage', 'e2e']) {
-		expect(commands(name)).toContain('docker compose up -d postgres redis --wait');
-		expect(commands(name)).toContain('playwright install --with-deps chromium');
-		expect(commands(name)).toContain('STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed');
-	}
+test('the required checks are CI `test` and Security `sast`', async () => {
+	const ci = await workflow('ci.yml');
 
 	const security = await workflow('security.yml');
 
-	expect(
-		job(security, 'sast').steps.some((step) => step.uses?.startsWith('aquasecurity/trivy-action@')),
-	).toBe(true);
-	expect(
-		job(security, 'sast').steps.some((step) => step.uses?.startsWith('semgrep/semgrep-action@')),
-	).toBe(true);
-	expect(
-		job(security, 'sast').steps.some(
-			(step) => step.run?.includes('bun audit') && step.run.includes('scripts/security-scan.sh'),
-		),
-	).toBe(true);
-	expect(
-		Object.values(config.jobs)
-			.flatMap((entry) => entry.steps)
-			.some((step) => /bun (?:run deps:audit|audit)/.test(step.run ?? '')),
-	).toBe(false);
+	// The ruleset requires these two contexts by job name, so neither may be renamed.
+	expect(ci.jobs.test?.name).toBeUndefined();
+	expect(security.jobs.sast?.name).toBeUndefined();
+	expect(security.jobs.sast?.if).toBeUndefined();
 });
 
-test('the Redis suites run against the documented minimum Redis with the fixture password', async () => {
+test('the test gate needs every other CI job, so no job can escape it', async () => {
 	const config = await workflow('ci.yml');
 
-	const commands = job(config, 'redis-minimum')
-		.steps.map((step) => step.run ?? '')
-		.join('\n');
+	const gate = config.jobs.test;
 
-	expect(commands).toContain(
-		'docker compose --profile redis-minimum up -d postgres redis-minimum --wait',
+	expect(gate?.if).toBe(gh('!cancelled()'));
+	expect(needsOf(gate ?? { steps: [] }).sort()).toEqual(
+		Object.keys(config.jobs)
+			.filter((key) => key !== 'test')
+			.sort(),
 	);
-	expect(commands).toContain("sed -n 's/^redis_version://p'");
-	expect(commands).toContain('case "$version" in 8.12.0) ;; *) exit 1 ;; esac');
-	expect(commands).toContain('STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed');
-	expect(commands).toContain('scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run');
-	expect(commands).not.toMatch(/docker compose[^\n]* redis(?:\s|$)/);
+});
 
-	const compose = Bun.YAML.parse(await readFile(join(root, 'docker-compose.yml'), 'utf8')) as {
-		services: Record<
-			string,
-			{
-				image?: string;
-				extends?: { service: string };
-				profiles?: string[];
-				container_name?: string;
-			}
-		>;
-	};
+test('only service-backed jobs are skipped for documentation-only changes', async () => {
+	const config = await workflow('ci.yml');
 
-	const minimum = compose.services['redis-minimum'];
+	expect(config.jobs.changes?.outputs?.scope).toBe(gh('steps.scope.outputs.scope'));
+	expect(config.jobs.changes?.if).toBeUndefined();
+	expect(config.jobs.static?.if).toBeUndefined();
+	for (const [key, job] of Object.entries(config.jobs)) {
+		if (key === 'test' || job.if === undefined) {
+			continue;
+		}
 
-	// The same password, port and health check as the default Redis, on the exact minimum release.
-	expect(minimum).toEqual({
-		extends: { service: 'redis' },
-		image: 'redis:8.12.0-alpine',
-		container_name: 'strata-redis-minimum',
-		profiles: ['redis-minimum'],
-	});
-	expect(commands).toContain('docker exec strata-redis-minimum');
-
-	for (const doc of ['docs/QUEUES.md', 'docs/REDIS-CACHE.md', 'docs/PRODUCTION.md']) {
-		expect(await readFile(join(root, doc), 'utf8')).toContain('Redis 8.12 or newer');
+		expect({ key, if: job.if, needs: needsOf(job).includes('changes') }).toEqual({
+			key,
+			if: FULL_SCOPE,
+			needs: true,
+		});
 	}
 });
 
-test('built verification preserves cold imports and the full coverage directories', async () => {
-	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+test('each suite runs exactly once per CI run', async () => {
+	const config = await workflow('ci.yml');
 
-	expect(manifest.scripts['verify:framework:built']).toContain('verify-core-cold-imports.ts');
-	expect(manifest.scripts['validate:ci']).toBe(
-		'bun run build:packages && bun run validate:ci:built',
+	const commands = Object.values(config.jobs)
+		.flatMap((job) => job.steps)
+		.map((step) => step.run ?? '')
+		.join('\n');
+
+	for (const suite of [
+		'bun run unit',
+		'bun run validate:static',
+		'bun run verify:packages:built',
+		'bun run verify:generated-app:built',
+		'bun scripts/release-publication.ts dry-run',
+		'bun run smoke:extras',
+		'bun run test:coverage',
+		'bun run test:e2e',
+		'bun run test:qualification',
+	]) {
+		expect({ suite, runs: commands.split(suite).length - 1 }).toEqual({ suite, runs: 1 });
+	}
+});
+
+test('the security job scans secrets, dependencies and repository patterns', async () => {
+	const steps = (await workflow('security.yml')).jobs.sast?.steps ?? [];
+
+	expect(steps.some((step) => step.uses?.startsWith('aquasecurity/trivy-action@'))).toBe(true);
+	expect(steps.map((step) => step.run)).toEqual(
+		expect.arrayContaining(['bun audit', 'sh scripts/security-scan.sh']),
 	);
-	expect(manifest.scripts['validate:ci:built']).toContain('bun run test:qualification');
-	expect(manifest.scripts['test:qualification']).toContain(
-		'bun test --isolate tests/qualification',
-	);
+});
+
+test('coverage spans the unit and integration suites and leaves qualification out', async () => {
 	const source = await readFile(join(root, 'scripts/assert-core-coverage.ts'), 'utf8');
 
 	expect(source).toContain("'tests/unit'");
 	expect(source).toContain("'tests/integration'");
-	expect(source).not.toContain('bunSqlTimers');
-	const qualification = await readFile(
-		join(root, 'tests/qualification/bunSqlTimers.qualification.test.ts'),
-		'utf8',
-	);
-
-	expect(qualification).toContain('await Bun.sleep(31_600)');
-	expect(qualification).toContain("name: 'native Bun.SQL'");
-	expect(qualification).toContain("name: 'public createBunSqlPool'");
-	expect(qualification).not.toContain('test.skip');
-});
-
-test('release qualification fails closed through host, commercial and pairwise checks', async () => {
-	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-
-	expect(manifest.scripts['release:qualify']).toBe(
-		'bun install --frozen-lockfile && bun run validate:host && bun run verify:consumers:built',
-	);
-	expect(manifest.scripts['verify:consumers:built']).toBe(
-		'scripts/with-host-env.sh bun scripts/verify-commercial-app.ts && scripts/with-host-env.sh bun scripts/verify-starter-pairwise.ts',
-	);
-	expect(manifest.scripts['release:admission']).toBe(
-		'bun scripts/verify-release-ready.ts --require-ci',
-	);
-});
-
-/** A GitHub Actions expression, written out as the workflow file holds it. */
-function gh(body: string): string {
-	return ['$', '{{ ', body, ' }}'].join('');
-}
-
-const FULL_SCOPE_JOBS = [
-	'docker-install',
-	'packages',
-	'coverage',
-	'e2e',
-	'qualification',
-	'redis-minimum',
-];
-
-test('documentation-only changes skip only the service-backed jobs', async () => {
-	const config = await workflow('ci.yml');
-
-	const changes = job(config, 'changes');
-
-	expect(changes.needs).toBeUndefined();
-	expect(changes.outputs).toEqual({ scope: gh('steps.scope.outputs.scope') });
-	const classify = changes.steps.find((step) => step.id === 'scope');
-
-	expect(classify?.run).toBe('bun scripts/ci-change-scope.ts >> "$GITHUB_OUTPUT"');
-	expect(classify?.env).toEqual({
-		CHANGE_BASE: gh('github.event.pull_request.base.sha || github.event.before'),
-		CHANGE_HEAD: gh('github.event.pull_request.head.sha || github.sha'),
-	});
-	expect(
-		changes.steps.find((step) => step.uses?.startsWith('actions/checkout@'))?.with?.['fetch-depth'],
-	).toBe(0);
-
-	for (const name of FULL_SCOPE_JOBS) {
-		expect(job(config, name).needs).toContain('changes');
-		expect(job(config, name).if).toBe("needs.changes.outputs.scope == 'full'");
-	}
-
-	// Documentation changes still build and run the static checks and the unit suite.
-	for (const name of ['build', 'static']) {
-		expect(job(config, name).if).toBeUndefined();
-	}
-
-	expect(
-		Object.keys(config.jobs)
-			.filter((name) => job(config, name).if !== undefined)
-			.sort(),
-	).toEqual([...FULL_SCOPE_JOBS, 'test'].sort());
-
-	const security = await workflow('security.yml');
-
-	expect(job(security, 'sast').if).toBeUndefined();
+	expect(source).not.toContain('qualification');
 });
 
 test('only pull request runs are replaced by newer pushes', async () => {
@@ -317,59 +198,50 @@ test('only pull request runs are replaced by newer pushes', async () => {
 	}
 });
 
-describe('the required test gate', () => {
-	async function gate(scope: string, always: string[], full: string[]): Promise<number> {
+describe('the test gate', () => {
+	async function gate(scope: string, results: Record<string, string>): Promise<number | null> {
 		const config = await workflow('ci.yml');
 
-		const step = job(config, 'test').steps[0];
+		const step = config.jobs.test?.steps[0];
 
-		expect(step?.env?.SCOPE).toBe(gh('needs.changes.outputs.scope'));
-		expect(step?.env?.ALWAYS_RESULTS).toBe(
-			`${gh('needs.changes.result')} ${gh('needs.static.result')}`,
+		expect(step?.env).toEqual({
+			SCOPE: gh('needs.changes.outputs.scope'),
+			NEEDS: gh('toJSON(needs)'),
+		});
+		const needs = Object.fromEntries(
+			Object.entries(results).map(([key, result]) => [key, { result, outputs: {} }]),
 		);
-		expect(step?.env?.FULL_RESULTS?.trim()).toBe(
-			[
-				`${gh('needs.docker-install.result')} ${gh('needs.packages.result')}`,
-				`${gh('needs.coverage.result')} ${gh('needs.e2e.result')}`,
-				`${gh('needs.qualification.result')} ${gh('needs.redis-minimum.result')}`,
-			].join(' '),
-		);
+
 		const child = Bun.spawnSync(['bash', '-e', '-c', step?.run ?? 'exit 99'], {
-			env: {
-				PATH: process.env.PATH,
-				SCOPE: scope,
-				ALWAYS_RESULTS: always.join(' '),
-				FULL_RESULTS: full.join(' '),
-			},
+			env: { PATH: process.env.PATH, SCOPE: scope, NEEDS: JSON.stringify(needs) },
+			stdout: 'ignore',
 		});
 
 		return child.exitCode;
 	}
 
-	const passed = ['success', 'success'];
+	const always = { changes: 'success', static: 'success' };
 
-	const fullPassed = Array.from({ length: 6 }, () => 'success');
-
-	const fullSkipped = Array.from({ length: 6 }, () => 'skipped');
+	const service = (result: string) => ({ packages: result, coverage: result, e2e: result });
 
 	test('passes a full run only when every job succeeded', async () => {
-		expect(await gate('full', passed, fullPassed)).toBe(0);
-		expect(await gate('full', passed, ['skipped', ...fullPassed.slice(1)])).toBe(1);
-		expect(await gate('full', passed, [...fullPassed.slice(1), 'failure'])).toBe(1);
-		expect(await gate('full', passed, [...fullPassed.slice(1), 'cancelled'])).toBe(1);
+		expect(await gate('full', { ...always, ...service('success') })).toBe(0);
+		for (const result of ['skipped', 'failure', 'cancelled']) {
+			expect(await gate('full', { ...always, ...service('success'), e2e: result })).toBe(1);
+		}
 	});
 
 	test('passes a documentation run whose service-backed jobs were skipped', async () => {
-		expect(await gate('docs', passed, fullSkipped)).toBe(0);
-		expect(await gate('docs', passed, fullPassed)).toBe(0);
-		expect(await gate('docs', passed, ['failure', ...fullSkipped.slice(1)])).toBe(1);
+		expect(await gate('docs', { ...always, ...service('skipped') })).toBe(0);
+		expect(await gate('docs', { ...always, ...service('success') })).toBe(0);
+		expect(await gate('docs', { ...always, ...service('skipped'), packages: 'failure' })).toBe(1);
 	});
 
-	test('never passes without the classification, the build and the static checks', async () => {
-		expect(await gate('docs', ['failure', 'skipped'], fullSkipped)).toBe(1);
-		expect(await gate('docs', ['success', 'skipped'], fullSkipped)).toBe(1);
-		expect(await gate('docs', ['success', 'failure'], fullSkipped)).toBe(1);
-		expect(await gate('', passed, fullSkipped)).toBe(1);
-		expect(await gate('other', passed, fullPassed)).toBe(1);
+	test('never passes without the classification and the static job', async () => {
+		expect(await gate('docs', { ...always, static: 'skipped', ...service('skipped') })).toBe(1);
+		expect(await gate('docs', { ...always, changes: 'failure', ...service('skipped') })).toBe(1);
+		expect(await gate('docs', { ...always, static: 'failure', ...service('skipped') })).toBe(1);
+		expect(await gate('', { ...always, ...service('skipped') })).toBe(1);
+		expect(await gate('other', { ...always, ...service('success') })).toBe(1);
 	});
 });

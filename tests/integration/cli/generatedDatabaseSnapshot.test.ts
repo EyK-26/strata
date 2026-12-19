@@ -89,11 +89,11 @@ import { databaseOptions } from "./src/bootstrap/database.ts";
 import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
 import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";
-import { migrate, seed } from "./src/db/migrate.ts";
-import { fresh } from "./src/db/fresh.ts";
-import { status } from "./src/db/status.ts";
-import { rollback } from "./src/db/rollback.ts";
-import { withMigrationDatabase } from "./src/db/migrationRuntime.ts";
+import { withMigrationDatabase as withDatabase } from "@getstrata/bootstrap/databaseCommands";
+import { migrations } from "./src/bootstrap/createApp.ts";
+import { seed } from "./src/db/seed.ts";
+const { migrate, fresh, status, rollback } = migrations;
+const withMigrationDatabase = <T>(work: (db: import("@getstrata/core/database/migrations/types").MigrationDatabase) => Promise<T>, controls: { environment: Readonly<Record<string, string | undefined>> }) => withDatabase(databaseOptions(controls.environment), work, controls);
 const selected = ${JSON.stringify(database.url)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
 const countSql = "SELECT COUNT(*)::int AS count FROM users";
 // The demo seed boots the application, so the snapshot carries the generated app settings.
@@ -109,7 +109,7 @@ process.env.MIGRATION_DATABASE_URL=unexpected;
 process.env.APP_ENV="production";
 await migrate(snapshot);
 await seed(snapshot);
-await status(snapshot);
+assert.ok((await status(snapshot)).every((row) => row.status === "up"));
 const runtime=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:databaseOptions(snapshot)}})});
 try {
  await runtime.start();
@@ -158,14 +158,18 @@ test('CLI migration flags are parsed without being passed as environment argumen
 	await writeFile(
 		entry,
 		`let selected:unknown;
-export async function migrate(environment:unknown){if(!environment||typeof environment!=="object")throw new Error("migrate received flags");selected=environment;}
-export async function seed(environment:unknown){if(environment!==selected)throw new Error("seed received another snapshot");}
-export async function fresh(environment:unknown){if(!environment||typeof environment!=="object")throw new Error("fresh received flags");selected=environment;}`,
+export const migrations = {
+  async migrate(environment:unknown){if(!environment||typeof environment!=="object")throw new Error("migrate received flags");selected=environment;},
+  async fresh(environment:unknown){if(!environment||typeof environment!=="object")throw new Error("fresh received flags");selected=environment;},
+  async status(){return [];},
+  async rollback(){return 0;},
+};
+export async function seed(environment:unknown){if(environment!==selected)throw new Error("seed received another snapshot");}`,
 	);
 	const { migrateCommand, migrateFreshCommand } =
 		await import('../../../packages/strata-cli/src/commands/migrate');
 
-	const application = { root: directory, migrate: entry, fresh: entry };
+	const application = { root: directory, application: entry, seed: entry };
 
 	await migrateCommand(application, ['--seed']);
 	await migrateFreshCommand(application, ['--seed']);

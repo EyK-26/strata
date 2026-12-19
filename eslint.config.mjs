@@ -26,7 +26,6 @@ export default [
 		'**/docs/openapi.json',
 		'**/sdk/typescript/client.ts',
 		'packages/*/templates/',
-		'templates/',
 		'tests/fixtures/',
 		'.claude/',
 	]),
@@ -34,20 +33,10 @@ export default [
 		files: ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],
 		languageOptions: { parser: oxcParser },
 		plugins: { '@stylistic': stylistic },
+		// `bun fmt` already lays out braces (1tbs, one statement per line); ESLint adds the two
+		// rules it does not: braces around every block and blank lines between statements.
 		rules: {
 			curly: 'error',
-			'@stylistic/brace-style': ['error', '1tbs', { allowSingleLine: true }],
-			'@stylistic/curly-newline': [
-				'error',
-				{
-					consistent: true,
-					IfStatementConsequent: { minElements: 1, consistent: true },
-					IfStatementAlternative: { minElements: 1, consistent: true },
-					ForStatement: { minElements: 1, consistent: true },
-					ForInStatement: { minElements: 1, consistent: true },
-					ForOfStatement: { minElements: 1, consistent: true },
-				},
-			],
 			'@stylistic/padding-line-between-statements': [
 				'error',
 				{ blankLine: 'always', prev: 'import', next: '*' },

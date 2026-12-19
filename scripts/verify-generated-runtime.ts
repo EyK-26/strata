@@ -630,7 +630,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 	if (checkOpenApi) {
 		await run([cli, 'openapi:generate']);
-		await run([cli, 'openapi:validate']);
+		await run([cli, 'openapi:check']);
 		const specPath = join(fixture.app, 'docs/openapi.json');
 
 		const snapshot = await readFile(join(repoRoot, 'docs/openapi.json'), 'utf8');

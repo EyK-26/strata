@@ -1,12 +1,13 @@
 # Bun runtime
 
-The published framework packages and generated applications require Bun **>=1.4.5**,
-the version in `.bun-version`; generated applications also require the Bun types
-(`@types/bun` and the `bun-types` override) at `>=1.4.5`. These are minimums: later patch,
-minor and major releases are accepted. The repository, CI and generated Docker stages pin
-the tested toolchain, **1.4.5**, exactly.
+The published framework packages and generated applications require Bun **>=1.5.0**,
+the version in `.bun-version`. This is a minimum: later patch, minor and major releases are
+accepted. Generated applications take the Bun types (`@types/bun` and the `bun-types`
+override) at `~1.5.0`, the pinned minor, and their other dependencies at caret ranges. The
+repository, CI and generated Docker stages pin the tested toolchain, **1.5.0**, exactly.
 `bun run verify:versions` fails when a published `engines.bun` range or package README
-names another minimum.
+names another minimum. The built `@getstrata/core` and `@getstrata/bootstrap` files and the
+`strata` CLI refuse to load on an older Bun, naming the minimum and the running version.
 
 Changing a runtime pin requires validation against PostgreSQL,
 HTTP, streaming and image APIs. Installing a framework update does not rewrite an
