@@ -48,11 +48,12 @@ test('feature and unit tests can share a name and explicit suffixes are preserve
 		await make('test', 'ProductTest');
 		await make('test', '--unit', 'ProductTest');
 
-		for (const type of ['feature', 'unit']) {
-			expect(await readFile(`tests/${type}/ProductTest.test.ts`, 'utf8')).toContain(
-				'test.todo("ProductTest',
-			);
-		}
+		expect(await readFile('tests/feature/ProductTest.test.ts', 'utf8')).toContain(
+			'await createTestApp(',
+		);
+		expect(await readFile('tests/unit/ProductTest.test.ts', 'utf8')).toContain(
+			'test("ProductTest"',
+		);
 
 		await make('seeder', 'Shop/ProductSeeder');
 		await expect(make('seeder', 'Shop/Product')).rejects.toThrow('overwrite refused');
@@ -68,7 +69,9 @@ test('generated event dispatches to the selected bus and generated messages need
 		await make('mail', 'Receipt');
 		await make('notification', 'Receipt');
 
-		const { OrderPlaced } = await import(join(root, 'src/events/Shop/OrderPlaced.ts'));
+		const { OrderPlaced, dispatchOrderPlaced, isOrderPlacedPayload } = await import(
+			join(root, 'src/events/Shop/OrderPlaced.ts')
+		);
 
 		const { ReceiptMail } = await import(join(root, 'src/mail/ReceiptMail.ts'));
 
@@ -80,15 +83,18 @@ test('generated event dispatches to the selected bus and generated messages need
 
 		const received: unknown[] = [];
 
-		events.listen('shop-order-placed', (payload) => {
+		events.listen(OrderPlaced, (payload) => {
 			received.push(payload);
 		});
-		await new OrderPlaced(7).dispatch(events);
+		expect(OrderPlaced).toBe('shop.order.placed');
+		expect(isOrderPlacedPayload({ id: 7 })).toBe(true);
+		expect(isOrderPlacedPayload({ id: '7' })).toBe(false);
+		await dispatchOrderPlaced(events, { id: 7 });
 		expect(received).toEqual([{ id: 7 }]);
 
-		const receipt = ReceiptMail('a@example.com', 'Order', '**Paid**');
+		const receipt = ReceiptMail('a@example.com', 'Catalog');
 
-		expect(receipt.html).toContain('Paid');
+		expect(receipt.html).toContain('Sent by Catalog');
 		expect(receipt.to).toBe('a@example.com');
 		const notice = new ReceiptNotification('Order', 'Paid');
 
@@ -139,7 +145,7 @@ test('generated observer has one explicit token and provider and command exports
 
 		const { CatalogProvider } = await import(join(root, 'src/providers/CatalogProvider.ts'));
 
-		const { RefreshCatalogCommand } = await import(
+		const { default: RefreshCatalogCommand } = await import(
 			join(root, 'src/cli/commands/RefreshCatalogCommand.ts')
 		);
 
@@ -147,6 +153,7 @@ test('generated observer has one explicit token and provider and command exports
 		expect(StockObserverService.value.created).toBeFunction();
 		expect(CatalogProvider.name).toBe('catalog');
 		expect(CatalogProvider.services).toEqual([]);
-		expect(RefreshCatalogCommand).toBeFunction();
+		expect(RefreshCatalogCommand.name).toBe('refresh-catalog');
+		expect(RefreshCatalogCommand.run).toBeFunction();
 	});
 });

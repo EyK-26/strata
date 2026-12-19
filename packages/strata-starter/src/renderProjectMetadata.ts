@@ -88,7 +88,7 @@ function renderPackageJson(
 		'db:migrate:test': 'strata migrate --test',
 		'db:seed:demo': 'bun run src/db/seed.ts',
 		'db:fresh': 'strata migrate:fresh',
-		'queue:work': 'strata queue:work',
+		...(options.plan?.decisions.redisQueue ? { 'queue:work': 'strata queue:work' } : {}),
 		'outbox:work': 'strata outbox:work',
 		check: 'tsc --noEmit',
 		test: 'bun test',

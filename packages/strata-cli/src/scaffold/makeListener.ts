@@ -1,60 +1,142 @@
-import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
 import { singularize } from '@getstrata/core/database/inflection';
 
-import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
+import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffoldFile.ts';
+import { moduleDirectory, toKebabCase, toPascalCase } from './utils.ts';
 
-async function makeListenerCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:listener', args);
+const LIFECYCLE_EVENTS = new Set(['created', 'updated', 'deleted', 'restored', 'force-deleted']);
 
-	if (!parsed) {
-		return;
-	}
+function relativeImport(from: string, to: string): string {
+	const path = relative(from, to).split(sep).join('/');
 
-	const [name, resolvedEventName] = parsed;
+	return path.startsWith('.') ? path : `./${path}`;
+}
 
-	if (!resolvedEventName?.trim()) {
-		throw new Error('make:listener requires an event, such as products.created or order-placed.');
-	}
+function generatedEvent(name: string): { file: string; type: string } | undefined {
+	const directory = join(process.cwd(), 'src', 'events');
 
-	const listenerSlug = toKebabCase(name);
+	for (const file of new Bun.Glob('**/*.ts').scanSync({ cwd: directory, onlyFiles: true })) {
+		const parts = file.slice(0, -3).split(sep);
 
-	const directory = join(process.cwd(), 'src', 'listeners');
-
-	const listenerPath = join(directory, `${listenerSlug}.ts`);
-
-	try {
-		await access(listenerPath);
-		throw new Error(`Listener already exists: ${listenerPath}`);
-	} catch (error) {
-		if (error instanceof Error && error.message.startsWith('Listener already exists:')) {
-			throw error;
+		if (toKebabCase(parts.join('-')).replaceAll('-', '.') === name) {
+			return { file: join(directory, file), type: parts.at(-1) ?? '' };
 		}
 	}
+}
 
-	const [table, action, ...extra] = resolvedEventName.split('.');
+function durableListener(
+	name: string,
+	event: string,
+	linked?: { file: string; type: string },
+): string {
+	return `import type { DurableListener } from "@getstrata/core/events/outbox";
+${
+	linked
+		? `import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
+`
+		: ''
+}
+export const listener: DurableListener = {
+  name: "${name}",
+  event: ${linked?.type ?? JSON.stringify(event)},
+  async handle({ payload }, { database, signal }) {
+    signal.throwIfAborted();${
+			linked
+				? `
 
-	const modelEvent =
-		extra.length === 0 &&
-		['created', 'updated', 'deleted', 'restored', 'force-deleted'].includes(action ?? '');
+    if (!is${linked.type}Payload(payload)) {
+      throw new Error("Invalid ${event} payload.");
+    }
 
-	const modelName = toPascalCase(singularize(table ?? name));
+`
+				: '\n'
+		}
+    // Use this delivery's database. Make side effects safe to retry.
+    void database;
 
-	let modelImport = `../models/${modelName}.ts`;
+    void payload;
+  },
+};
+`;
+}
 
-	if (modelEvent) {
-		const candidates = [
+async function makeListenerCommand(...args: string[]): Promise<void> {
+	const eventFlag = args.findIndex((arg) => arg === '--event' || arg.startsWith('--event='));
+
+	const flag = args[eventFlag];
+
+	const separate = flag === '--event';
+
+	const optionValue = separate ? args[eventFlag + 1] : flag?.slice('--event='.length);
+
+	const durable = args.includes('--durable');
+
+	const positionals = args.filter(
+		(arg, index) =>
+			arg !== '--durable' && index !== eventFlag && (!separate || index !== eventFlag + 1),
+	);
+
+	if (
+		positionals.length !== 1 ||
+		!optionValue ||
+		!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(optionValue) ||
+		args.filter((arg) => arg === '--durable').length > 1
+	) {
+		throw new Error('Usage: bun strata make:listener <Name> --event <dotted.event> [--durable]');
+	}
+
+	const parts = scaffoldNameParts(positionals[0], 'make:listener').map(toPascalCase);
+
+	const name = parts.at(-1) ?? '';
+
+	const folders = [
+		'src',
+		...(durable ? ['outbox', 'listeners'] : ['listeners']),
+		...parts.slice(0, -1),
+	];
+
+	const directory = join(process.cwd(), ...folders);
+
+	const generated = generatedEvent(optionValue);
+
+	const linked = generated && {
+		type: generated.type,
+		file: relativeImport(directory, generated.file),
+	};
+
+	let content: string;
+
+	const [table, action, ...extra] = optionValue.split('.');
+
+	if (durable) {
+		content = durableListener(toKebabCase(parts.join('-')), optionValue, linked);
+	} else if (linked) {
+		content = `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
+import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
+
+export default defineEventListener(${linked.type}, async (payload) => {
+  if (!is${linked.type}Payload(payload)) {
+    throw new Error("Invalid ${optionValue} payload.");
+  }
+
+  // The payload is typed after validation.
+  void payload;
+});
+`;
+	} else if (table && action && extra.length === 0 && LIFECYCLE_EVENTS.has(action)) {
+		const modelName = toPascalCase(singularize(table));
+
+		const files = [
 			join(process.cwd(), 'src', 'models', `${modelName}.ts`),
 			join(await moduleDirectory(toKebabCase(modelName)), 'models', `${modelName}.ts`),
 		];
 
 		let modelPath: string | undefined;
 
-		for (const candidate of candidates) {
-			if (await Bun.file(candidate).exists()) {
-				modelPath = candidate;
+		for (const file of files) {
+			if (await Bun.file(file).exists()) {
+				modelPath = file;
 				break;
 			}
 		}
@@ -65,33 +147,37 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 			);
 		}
 
-		modelImport = relative(directory, modelPath).split(sep).join('/');
+		content = `import { defineModelListener } from "@getstrata/bootstrap/discoverListeners";
+import { ${modelName} } from "${relativeImport(directory, modelPath)}";
 
-		if (!modelImport.startsWith('.')) {
-			modelImport = `./${modelImport}`;
-		}
-	}
-
-	const content = modelEvent
-		? `import { defineModelListener } from "@getstrata/bootstrap/discoverListeners";
-import { ${modelName} } from "${modelImport}";
-
-export default defineModelListener(${modelName}, ${JSON.stringify(action)}, async row => {
-  void row;
+export default defineModelListener(${modelName}, ${JSON.stringify(action)}, async (record) => {
+  // Runs after the model change commits.
+  void record;
 });
-`
-		: `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
+`;
+	} else {
+		content = `import { defineEventListener } from "@getstrata/bootstrap/discoverListeners";
 
-export default defineEventListener(${JSON.stringify(resolvedEventName)}, async payload => {
+export default defineEventListener(${JSON.stringify(optionValue)}, async (payload) => {
+  // Validate this event's payload before processing it.
   void payload;
 });
 `;
+	}
 
-	await writeScaffoldFile(relative(process.cwd(), listenerPath).split(sep), content, 'Listener');
+	const path = await writeScaffoldFile([...folders, `${name}.ts`], content, 'Listener');
 
-	console.log(`Created listener in: ${appRelativePath(listenerPath)}`);
-	console.log(`Listening for event: ${resolvedEventName}`);
-	console.log('It will be auto-discovered from src/listeners/ on the next app boot.');
+	console.log(`Created listener: ${appRelativePath(path)}`);
+
+	if (durable) {
+		console.log(
+			'Register the listener in src/outbox/registry.ts. Publish the event through the application outbox and run bun strata outbox:work.',
+		);
+	} else {
+		console.log(
+			`Application startup discovers this listener for "${optionValue}" from src/listeners.`,
+		);
+	}
 }
 
 export { makeListenerCommand };

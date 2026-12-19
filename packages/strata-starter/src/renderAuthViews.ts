@@ -349,7 +349,7 @@ ${
       ) : (
         <>
           <p className="lede">You are signed in as <strong>{pageText(currentUser.email)}</strong>.</p>
-${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/modules</code>. This homepage is yours to restyle.</p>
+${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Edit browser routes in <code>src/routes/web.ts</code>.</p>
         </>
       )}
 `
@@ -375,7 +375,7 @@ ${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" sub
       <>
         {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
         <a href="/forgot-password">Forgot password</a>
-${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}\n' : ''}${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a>\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}      </>
+${plan.decisions.github ? '        {Boolean(data.githubLogin) && <a href="/auth/github">Sign in with GitHub</a>}\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}\n' : ''}      </>
     }>
       <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
       <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />

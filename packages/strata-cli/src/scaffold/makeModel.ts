@@ -86,6 +86,8 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 		segments: ['src', 'db', 'migrations', `${migrationName}.ts`],
 		content: renderTableMigration({
 			name: migrationName,
+			nameColumn: key !== 'name',
+			timestamps: true,
 			table,
 			key,
 			keyType: keyType === 'string' ? 'text' : 'serial',
@@ -146,12 +148,29 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 
 	const migration = options.has('migration');
 
-	const choices = migration || resource ? await scaffoldChoices() : undefined;
+	const choices = await scaffoldChoices();
 
-	const tenantField =
-		migration && choices?.tenancy === 'rls' ? '\n    tenant_id: field.number(),' : '';
+	const rls = choices?.tenancy === 'rls';
 
-	const fillable = keyType === 'string' ? JSON.stringify(key) : '';
+	if ((migration && ['created_at', 'updated_at'].includes(key)) || (rls && key === 'tenant_id')) {
+		throw new Error(
+			'Choose a model key distinct from generated timestamps and the RLS tenant key.',
+		);
+	}
+
+	const tenantField = rls ? '\n    tenant_id: field.number(),' : '';
+
+	const attributes = [
+		...(migration && key !== 'name' ? ['name: field.string(),'] : []),
+		...(migration ? ['created_at: field.timestamp(),', 'updated_at: field.timestamp(),'] : []),
+	];
+
+	const fillable = [
+		...(keyType === 'string' ? [key] : []),
+		...(migration && key !== 'name' ? ['name'] : []),
+	]
+		.map((name) => JSON.stringify(name))
+		.join(', ');
 
 	const content = `import { defineModel, field } from "@getstrata/core/database/model";
 
@@ -159,11 +178,11 @@ class ${className} extends defineModel({
   table: "${table}",
   primaryKey: "${key}",
   fields: {
-    ${key}: field.${keyType}(),${tenantField}
+    ${key}: field.${keyType}(),${tenantField}${attributes.map((line) => `\n    ${line}`).join('')}
   },
 }) {
   static $fillable = [${fillable}] as const;
-  static $timestamps = false;
+  static $timestamps = ${migration};
 }
 
 export { ${className} };
@@ -182,7 +201,16 @@ export { ${className} };
 	}
 
 	if (options.has('factory')) {
-		files.push(factoryScaffold(classParts));
+		const values = [
+			`${key}: ${keyType === 'string' ? 'crypto.randomUUID()' : '0'}`,
+			...(rls ? ['tenant_id: tenantId'] : []),
+			...(migration && key !== 'name' ? [`name: "${className} example"`] : []),
+			...(migration
+				? ['created_at: new Date().toISOString()', 'updated_at: new Date().toISOString()']
+				: []),
+		];
+
+		files.push(factoryScaffold(classParts, undefined, true, { values, rls }));
 	}
 
 	const name = parts.join('/');
@@ -192,7 +220,7 @@ export { ${className} };
 	}
 
 	if (options.has('controller') || resource) {
-		files.push(controllerScaffold(name, resource, choices?.views === true));
+		files.push(controllerScaffold(name, resource));
 	}
 
 	await writeScaffoldFiles(files);

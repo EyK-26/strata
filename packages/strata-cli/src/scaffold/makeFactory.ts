@@ -71,6 +71,7 @@ function factoryScaffold(
 	classParts: string[],
 	recordPath = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`,
 	modelClass = true,
+	defaults?: { readonly values: string[]; readonly rls: boolean },
 ) {
 	const segments = factorySegments(classParts);
 
@@ -94,12 +95,23 @@ type ${modelName}Record = ModelAttributes<FactoryModel>;`
 		: `import type { ${modelName}Record } from "${recordImport}";`
 }
 
-function create${modelName}Factory(definition: () => ${modelName}Record, persist?: FactoryPersist<${modelName}Record>) {
+${
+	defaults
+		? `export function create${modelName}Factory(${defaults.rls ? 'tenantId: number, ' : ''}persist?: FactoryPersist<${modelName}Record>) {
+  return createFactory<${modelName}Record>({
+    definition: () => ({ ${defaults.values.join(', ')} }),
+    persist,
+  });
+}`
+		: `// Define your model's required attributes here, or pass a shared fixture from your tests.
+export function create${modelName}Factory(definition: () => ${modelName}Record, persist?: FactoryPersist<${modelName}Record>) {
   return createFactory({ definition, persist });
+}`
 }
 
-// Supply persistence from the current invocation, e.g. async values => (await session.model(${modelName}).create(values)).toObject().
-export { create${modelName}Factory };
+// Use .make() for an in-memory record. For .create(), bind persist to the current session:
+// async values => (await database.model(${modelName}).create(values)).toObject()
+
 `;
 
 	return { segments, content, label: 'Factory' };

@@ -240,7 +240,7 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 	if (layers.extras.webhooks) {
 		lines.push(
 			'Create and test subscriptions with `/api/v1/webhooks`. Workspace management requires `workspace:manage` under RLS, or administrator access in a single-workspace app. Store the signing secret securely when the create response returns it. The sender uses the configured `KMS_ENCRYPTION_KEYRING` for secrets at rest.',
-			'Publish `webhook.publish` with `{ event, data }` inside your business transaction for durable application events. `src/outbox/registry.ts` registers its listener. Use an explicit public payload. Start `bun run outbox:work`; Redis delivery also requires `bun run queue:work`.',
+			'Publish `webhook.publish` with `{ event, data }` inside your business transaction for durable application events. `src/outbox/registry.ts` registers its listener. Use an explicit public payload. Start `bun run outbox:work` to deliver published events.',
 
 			'Each delivery is signed in one header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`): `t=<unix seconds>,id=<delivery id>,v1=<signature>`, where `v1` is the hex HMAC-SHA256 of `<t>.<id>.<raw body>` with the subscription secret. The id stays the same across retries. Receivers check it with `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` (five-minute tolerance by default) and drop ids they have already processed.',
 			'',

@@ -119,13 +119,19 @@ await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailur
 }
 
 function renderStrataConfigTs(): string {
-	return `export default {
+	return `import config from "./src/config/app.ts";
+
+export default {
   application: "./src/bootstrap/createApp.ts",
   server: "./src/bootstrap/server.ts",
   schedule: "./src/bootstrap/schedule.ts",
   modulesDirectory: "./src/modules",
   commands: "./src/cli/register.ts",
   seed: "./src/db/seed.ts",
+  capabilities: {
+    views: config.frontend.startsWith("react"),
+    redisQueue: (process.env.QUEUE_DRIVER ?? config.defaults.QUEUE_DRIVER).trim() === "redis",
+  },
 };
 `;
 }

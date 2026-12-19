@@ -281,16 +281,18 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		['make:migration', 'schema_contract_probe'],
 		['make:factory', 'AuthoringProbe'],
 		['make:job', 'AuthoringProbeJob'],
-		['make:listener', 'AuthoringProbeCreated', 'authoring-probes.created'],
+		['make:listener', 'AuthoringProbeCreated', '--event', 'authoring-probes.created'],
 		['make:view', 'authoring-probe/index'],
 		['make:module', 'scaffold-product'],
 		['make:middleware', 'Trace'],
 		['make:event', 'OrderPlaced'],
+		['make:listener', 'SendReceipt', '--event=order.placed', '--durable'],
 		['make:notification', 'OrderShipped'],
 		['make:mail', 'Invoice'],
 		['make:seeder', 'Product'],
 		['make:provider', 'Catalog'],
 		['make:command', 'RefreshCatalog'],
+		['make:task', 'RefreshCatalog'],
 		['make:resource', 'Order'],
 		['make:test', 'Orders'],
 		['make:test', 'Pricing', '--unit'],
@@ -314,7 +316,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 
 			if (
 				scaffold.exitCode === 0 ||
-				!scaffold.output.includes('disabled views') ||
+				!scaffold.output.includes('Unknown command: make:view') ||
 				(await Bun.file(page).exists())
 			) {
 				failures.push(`${testCase.name}: API app accepted make:view`);

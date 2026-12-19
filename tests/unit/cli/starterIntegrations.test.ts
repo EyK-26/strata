@@ -56,7 +56,7 @@ describe('create-strata integration extras', () => {
 		expect(text).toContain('--webhooks');
 	});
 
-	test('token API keeps billing and webhooks and drops GitHub OAuth', () => {
+	test('token API keeps billing and webhooks and omits explicitly selected GitHub OAuth', () => {
 		const layers = fixtureLayers(
 			parseFixtureArgs([
 				'app',
@@ -187,7 +187,7 @@ describe('create-strata integration extras', () => {
 		);
 	});
 
-	test('token API drops --oidc', () => {
+	test('token API omits --oidc', () => {
 		const layers = fixtureLayers(parseFixtureArgs(['app', '--frontend=api', '--oidc', '--yes']));
 
 		expect(layers.extras.oidc).toBe(false);

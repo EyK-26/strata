@@ -1,13 +1,14 @@
-import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
+import { renderTableMigration } from './renderTableMigration.ts';
+import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile.ts';
 import {
 	assertUnreservedTableName,
 	migrationDirectory,
 	nextMigrationTimestamp,
+	scaffoldChoices,
 	toKebabCase,
-} from './utils';
+} from './utils.ts';
 
 async function makeMigrationCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:migration', args);
@@ -24,10 +25,10 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 		throw new Error('make:migration requires a valid migration name.');
 	}
 
-	const createdTable = /^create_(.+)$/.exec(normalizedName)?.[1];
+	const table = /^create_(.+)$/.exec(normalizedName)?.[1];
 
-	if (createdTable !== undefined) {
-		assertUnreservedTableName(createdTable, 'make:migration');
+	if (table) {
+		assertUnreservedTableName(table, 'make:migration');
 	}
 
 	const directory = migrationDirectory();
@@ -36,35 +37,35 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 
 	const filePath = join(directory, `${fileBaseName}.ts`);
 
-	try {
-		await access(filePath);
-		throw new Error(`Migration already exists: ${filePath}`);
-	} catch (error) {
-		if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') {
-			if (error instanceof Error && error.message.startsWith('Migration already exists:')) {
-				throw error;
-			}
+	const tenantKey =
+		table && (await scaffoldChoices())?.tenancy === 'rls' ? `${table}_tenant_id_id_idx` : undefined;
 
-			throw error;
-		}
+	if ((table?.length ?? 0) > 63 || (tenantKey?.length ?? 0) > 63) {
+		throw new Error('Migration identifiers must fit the PostgreSQL 63-byte limit.');
 	}
 
-	const content = `import { defineMigration } from "@getstrata/core/database/migrations";
+	const content = table
+		? renderTableMigration({
+				name: fileBaseName,
+				table,
+				key: 'id',
+				keyType: 'serial',
+				timestamps: true,
+				tenantKey,
+			})
+		: `import { defineMigration } from "@getstrata/core/database/migrations";
 
 export default defineMigration({
   name: "${fileBaseName}",
 
-  up(schema, db) {
-    // Define schema.create(...) or schema.table(...) here.
-    // Use db.unsafe(...) for explicit data transformations.
-    void schema;
-    void db;
+  up(_schema) {
+    // Use schema.table("your_table", table => table.string("label").nullable()).
+    throw new Error("Implement the migration up step before applying it.");
   },
 
-  down(schema, db) {
-    // Reverse the schema changes; preserve business history.
-    void schema;
-    void db;
+  down(_schema) {
+    // Reverse the up step, for example schema.table("your_table", table => table.dropColumn("label")).
+    throw new Error("Implement the migration down step before rolling it back.");
   },
 });
 `;

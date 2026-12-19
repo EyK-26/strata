@@ -150,9 +150,10 @@ export function renderBrowserAuthRoutes(
 		htmlAuth,
 		mfa,
 		verify,
+		github,
 		oidc,
 		saml,
-	}: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify' | 'oidc' | 'saml'>,
+	}: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify' | 'github' | 'oidc' | 'saml'>,
 	actions?: ControllerActions,
 ): string {
 	if (!htmlAuth) {
@@ -167,7 +168,7 @@ export function renderBrowserAuthRoutes(
 	const resetForm = (errors: string, status = 200) =>
 		`views.render("reset-password", { layout: { title: "Reset password" }, errors: ${errors}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request, status: ${status} })`;
 
-	const enterpriseLoginProps = `${oidc ? ', oidcLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")' : ''}${saml ? ', samlLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")' : ''}`;
+	const enterpriseLoginProps = `${github ? ', githubLogin: Boolean(authServices.config.oauthEnabled && authServices.config.github.clientId && authServices.config.github.clientSecret)' : ''}${oidc ? ', oidcLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")' : ''}${saml ? ', samlLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")' : ''}`;
 
 	const loginErrors =
 		saml || oidc
@@ -235,7 +236,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
           GET: kernel.route(${renderAction(
 						actions,
 						'showLogin',
-						`async (request${enterpriseLoginProps ? ', _ports' : ''}) =>
+						`async (request${oidc || saml ? ', _ports' : ''}) =>
             views.render("login", { layout: { title: "Sign in" }, errors: ${loginErrors}, email: "", password: ""${enterpriseLoginProps} }, { request })`,
 					)}, { surface: "web", auth: "guest" }),
           POST: kernel.route(${renderAction(

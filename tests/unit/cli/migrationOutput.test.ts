@@ -174,6 +174,7 @@ test('a failing command points at --verbose when its error has a cause', async (
 				cwd: root,
 				exitProcess: false,
 				argv,
+				allowBuiltinOverrides: true,
 				commands: {
 					caused: async () => async () => {
 						throw new Error('Migration 0001_x failed during up.', { cause });

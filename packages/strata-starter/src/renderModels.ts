@@ -171,7 +171,7 @@ function renderModelsRegister(plan: StarterFeaturePlan): string {
 		names.push('ApiToken');
 	}
 
-	return `${names.map((name) => `import { ${name} } from "./${name}";`).join('\n')}
+	return `${names.map((name) => `import { ${name} } from "./${name}.ts";`).join('\n')}
 
 export const modelDefinitions = Object.freeze([${names.join(', ')}]);
 `;

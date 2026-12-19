@@ -7,10 +7,15 @@ import {
 	printCommandHelp,
 	validateCommandArguments,
 } from './commandArguments.ts';
-import { cliCommands, commandDefinition } from './commandDefinitions.ts';
+import { cliCommands, commandDefinition, scaffoldHandlers } from './commandDefinitions.ts';
 import { printHelp } from './commands/help.ts';
+import {
+	parseApplicationCommand,
+	printApplicationCommandHelp,
+	runApplicationCommand,
+	validateProjectCommand,
+} from './projectCommands.ts';
 import { loadAppCommands, resolveApp } from './resolveApp.ts';
-import { scaffoldCommands } from './scaffold/index.ts';
 import type { RunCliOptions, StrataCommandMap } from './types.ts';
 
 const HELP_FLAGS = new Set(['--help', '-h']);
@@ -26,35 +31,68 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 		return 0;
 	}
 
-	const app = await resolveApp(options.cwd ?? process.cwd());
-
-	const appCommands = options.commands ?? (await loadAppCommands(app));
-
-	const registry: StrataCommandMap = {
-		...cliCommands(app),
-		...(app.application ? (await import('./applicationCommands')).applicationCommands(app) : {}),
-		...scaffoldCommands,
-		...appCommands,
-	};
-
-	const commandNames = [...new Set(['help', ...Object.keys(registry)])];
-
-	const contracts = options.contracts;
-
-	registry.help = async () => async () => {
-		printHelp(commandNames, contracts);
-	};
-
 	const commandIndex = argv.findIndex((arg) => arg !== '--verbose');
 
 	const requested = argv[commandIndex] ?? 'help';
 
 	const command = HELP_FLAGS.has(requested) ? 'help' : requested;
 
+	const app = await resolveApp(options.cwd ?? process.cwd());
+
+	const appCommands = options.commands || command === 'dev' ? {} : await loadAppCommands(app);
+
+	for (const name of Object.keys(appCommands).sort()) {
+		if (commandDefinition(name)) {
+			throw new Error(
+				`Application command "${name}" conflicts with a built-in Strata command. Rename the application command.`,
+			);
+		}
+
+		const command = appCommands[name];
+
+		if (!command) {
+			throw new Error(`Missing application command definition for "${name}".`);
+		}
+
+		validateProjectCommand(name, command);
+	}
+
+	const contracts = Object.fromEntries([
+		...Object.entries(options.contracts ?? {}),
+		...Object.entries(appCommands).map(([name, { description }]) => [name, { description }]),
+	]);
+
+	if (!options.allowBuiltinOverrides) {
+		const conflict = [...Object.keys(options.commands ?? {}), ...Object.keys(contracts)]
+			.sort()
+			.find(commandDefinition);
+
+		if (conflict) {
+			throw new Error(`Command "${conflict}" is reserved by Strata. Choose a different name.`);
+		}
+	}
+
+	const registry: StrataCommandMap = {
+		...cliCommands(app),
+		...(app.application ? (await import('./applicationCommands')).applicationCommands(app) : {}),
+		...scaffoldHandlers(app),
+		...options.commands,
+	};
+
+	const commandNames = ['help', ...Object.keys(registry), ...Object.keys(appCommands)];
+
+	registry.help = async () => async () => {
+		printHelp(commandNames, contracts);
+	};
+
+	const applicationCommand = Object.hasOwn(appCommands, command) ? appCommands[command] : undefined;
+
 	const { args, literalArgs, scriptArgs, help, verbose } = parseCommandArguments(
 		command,
 		commandIndex < 0 ? [] : argv.slice(commandIndex + 1),
-		contracts,
+		applicationCommand
+			? { [command]: { description: applicationCommand.description, literalPositionals: true } }
+			: contracts,
 	);
 
 	const loadHandler = Object.hasOwn(registry, command) ? registry[command] : undefined;
@@ -69,7 +107,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 		return code;
 	};
 
-	if (!loadHandler) {
+	if (!loadHandler && !applicationCommand) {
 		console.error(`Unknown command: ${command}`);
 		printHelp(commandNames, contracts);
 
@@ -80,6 +118,8 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 		if (help) {
 			if (listsCommands) {
 				printHelp(commandNames, contracts);
+			} else if (applicationCommand) {
+				printApplicationCommandHelp(command, applicationCommand);
 			} else {
 				printCommandHelp(command, contracts);
 			}
@@ -87,15 +127,29 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 			return 0;
 		}
 
-		validateCommandArguments(command, args, literalArgs.length, process.env, contracts);
+		const input = applicationCommand
+			? parseApplicationCommand(
+					command,
+					applicationCommand,
+					literalArgs.length ? [...args, '--', ...literalArgs] : args,
+				)
+			: undefined;
 
-		if (!listsCommands && !options.skipBoot && app.preload) {
+		if (!applicationCommand) {
+			validateCommandArguments(command, args, literalArgs.length, process.env, contracts);
+		}
+
+		if (!listsCommands && command !== 'dev' && !options.skipBoot && app.preload) {
 			await import(pathToFileURL(app.preload).href);
 		}
 
-		const handler = await loadHandler();
+		if (loadHandler) {
+			const handler = await loadHandler();
 
-		await handler(...args, ...literalArgs, ...scriptArgs);
+			await handler(...args, ...literalArgs, ...scriptArgs);
+		} else if (applicationCommand && input) {
+			await runApplicationCommand(app, applicationCommand, input);
+		}
 
 		return typeof process.exitCode === 'number' ? process.exitCode : 0;
 	} catch (error) {

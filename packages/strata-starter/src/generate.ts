@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import {
@@ -491,6 +491,12 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 		return 1;
 	}
 
+	if (flags.version) {
+		console.log(`create-strata ${STARTER_VERSION}`);
+
+		return 0;
+	}
+
 	if (flags.help) {
 		console.log(usage());
 
@@ -498,6 +504,18 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	}
 
 	try {
+		if (
+			flags.projectName &&
+			!flags.projectName.startsWith('./') &&
+			!flags.projectName.startsWith('../') &&
+			!isAbsolute(flags.projectName) &&
+			existsSync(join(cwd, '.strata/generator.json'))
+		) {
+			throw new Error(
+				'This directory is already a Strata project. Use an install:* command or give an explicit path for a new app.',
+			);
+		}
+
 		const plan = await resolveStarterPlan(flags);
 
 		const { projectName, targetDir } = resolveProjectTarget(plan.projectName, cwd);

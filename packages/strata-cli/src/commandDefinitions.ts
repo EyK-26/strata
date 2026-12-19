@@ -31,7 +31,10 @@ type CommandEntry = 'application' | 'schedule';
  * One command of the published CLI: its name, help text and argument contract, how it runs and
  * where its handler comes from. Dispatch, argument parsing and help all read these records.
  */
-type CommandDefinition = CommandContract & { readonly name: string } & (
+type CommandDefinition = CommandContract & {
+	readonly name: string;
+	readonly capability?: 'redisQueue' | 'views';
+} & (
 		| {
 				/** Lists this invocation's commands, without the preload; applications cannot replace it. */
 				readonly mode: 'help';
@@ -55,6 +58,7 @@ type CommandDefinition = CommandContract & { readonly name: string } & (
 type ScaffoldDefinition = CommandContract & {
 	readonly name: string;
 	readonly mode: 'scaffold';
+	readonly capability?: 'views';
 	readonly handler: StrataCommandLoader;
 };
 
@@ -168,6 +172,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	...SCAFFOLD_DEFINITIONS,
 	{
 		name: 'queue:work',
+		capability: 'redisQueue',
 		description: 'Poll Redis for queued jobs; requires REDIS_URL',
 		mode: 'application',
 		handler: (runtime) => runtime.queueWork,
@@ -229,6 +234,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:quarantined',
+		capability: 'redisQueue',
 		description: 'List quarantined queue messages',
 		usage: '[limit]',
 		maxPositionals: 1,
@@ -237,6 +243,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:forget-quarantined',
+		capability: 'redisQueue',
 		description: 'Delete one quarantined message by id',
 		usage: '<id>',
 		maxPositionals: 1,
@@ -245,6 +252,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:flush-quarantined',
+		capability: 'redisQueue',
 		description: 'Delete quarantined messages; requires --force',
 		usage: '--force',
 		flags: ['--force'],
@@ -254,6 +262,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:recover-quarantined',
+		capability: 'redisQueue',
 		description:
 			'Record messages quarantined during a storage outage as failed jobs; requires --force',
 		usage: '--force',
@@ -390,7 +399,10 @@ function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime):
 	const commands: StrataCommandMap = {};
 
 	for (const definition of COMMAND_DEFINITIONS) {
-		if (definition.mode === 'application') {
+		if (
+			definition.mode === 'application' &&
+			(!definition.capability || app.capabilities?.[definition.capability] !== false)
+		) {
 			const path = entryPath(definition.entry, app);
 
 			if (path !== undefined) {
@@ -402,6 +414,14 @@ function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime):
 	return commands;
 }
 
+function scaffoldHandlers(app: StrataAppConfig): StrataCommandMap {
+	return Object.fromEntries(
+		SCAFFOLD_DEFINITIONS.filter(
+			({ capability }) => !capability || app.capabilities?.[capability] !== false,
+		).map(({ name, handler }) => [name, handler]),
+	);
+}
+
 export type { CommandDefinition, ScaffoldDefinition };
 export {
 	applicationHandlers,
@@ -409,4 +429,5 @@ export {
 	COMMAND_DEFINITIONS,
 	commandContract,
 	commandDefinition,
+	scaffoldHandlers,
 };

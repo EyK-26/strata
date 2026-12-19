@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,7 +13,7 @@ import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 import { commands, contracts } from '../../../src/cli/register';
 
-import { captureConsole } from './helpers';
+import { captureConsole, repoRoot } from './helpers';
 
 describe('repository CLI help', () => {
 	test('lists the published commands with the repository ones', async () => {
@@ -23,7 +23,14 @@ describe('repository CLI help', () => {
 
 		try {
 			expect(
-				await runCli({ cwd: root, commands, contracts, argv: ['help'], exitProcess: false }),
+				await runCli({
+					cwd: root,
+					commands,
+					allowBuiltinOverrides: true,
+					contracts,
+					argv: ['help'],
+					exitProcess: false,
+				}),
 			).toBe(0);
 		} finally {
 			output.restore();
@@ -140,6 +147,7 @@ test('published help describes exactly the commands a generated application regi
 		};`,
 		);
 		await writeFile(join(root, 'sentinel.ts'), sentinel);
+		await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
 		await writeFile(join(root, 'src/cli/register.ts'), renderCliRegisterTs());
 
 		expect(await runCli({ cwd: root, exitProcess: false, argv: ['help'] })).toBe(0);

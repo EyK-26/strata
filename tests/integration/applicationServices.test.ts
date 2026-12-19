@@ -530,7 +530,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 	});
 }
 
-test('application view data renders established users, guest state and captured OIDC availability', async () => {
+test('application view data renders established users and leaves provider selection to workspace login', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-user-view-'));
 
 	const env: Record<string, string | undefined> = {
@@ -598,7 +598,8 @@ test('application view data renders established users, guest state and captured 
 			const data = JSON.parse(rendered);
 
 			expect(data.app).toBe('Captured app');
-			expect(data.oidc).toBe(true);
+			// A global OIDC flag would advertise the provider on disallowed workspace hosts.
+			expect(data).not.toHaveProperty('oidc');
 			expect(data.user).toEqual(
 				user
 					? {

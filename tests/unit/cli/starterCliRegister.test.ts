@@ -111,7 +111,7 @@ describe('generated src/cli/register.ts', () => {
 		expect(register).not.toContain('@getstrata/bootstrap/context');
 		expect(register).not.toContain('createAppContext');
 		expect(config).toContain('commands: "./src/cli/register.ts"');
-		expect(pkg.scripts['queue:work']).toBe('strata queue:work');
+		expect(pkg.scripts['queue:work']).toBeUndefined();
 		expect(pkg.scripts['outbox:work']).toBe('strata outbox:work');
 		expect(await readFile(join(app, 'src/outbox/registry.ts'), 'utf8')).toContain(
 			'DurableListener',
@@ -145,6 +145,7 @@ describe('generated src/cli/register.ts', () => {
 
 		const app = generateFromArgs(root, ['admin-register', '--yes']);
 
+		await symlink(join(repoRoot, 'node_modules'), join(app, 'node_modules'), 'dir');
 		const commands = await loadAppCommands(await resolveApp(app));
 
 		// The published CLI owns auth:provision-admin; the application only names its accounts.
@@ -176,8 +177,14 @@ describe('generated src/cli/register.ts', () => {
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['cli-register-help', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'cli-register-help',
+			'--frontend=api',
+			'--queue=redis',
+			'--yes',
+		]);
 
+		await symlink(join(repoRoot, 'node_modules'), join(app, 'node_modules'), 'dir');
 		const resolved = await resolveApp(app);
 
 		const commands = await loadAppCommands(resolved);
@@ -204,9 +211,11 @@ describe('generated src/cli/register.ts', () => {
 
 		const help = output.logs.join('\n');
 
-		for (const command of PRODUCT_COMMANDS) {
+		for (const command of PRODUCT_COMMANDS.filter((name) => name !== 'make:view')) {
 			expect(help).toContain(command);
 		}
+
+		expect(help).not.toContain('make:view');
 
 		expect(help).toContain('queue:work');
 		expect(help).toContain('outbox:work');
@@ -217,7 +226,7 @@ describe('generated src/cli/register.ts', () => {
 		expect(readme).not.toContain('bunx strata');
 		expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).not.toContain('bunx strata');
 		expect(readme).toContain('apps that publish no durable events do not need it');
-		expect(readme).toContain('The synchronous queue handles jobs inline');
+		expect(readme).toContain('Redis jobs need');
 		expect(help).toContain('make:module');
 		expect(help).toContain('schedule:run');
 		expect(help).not.toContain('coreProviders');
@@ -226,7 +235,12 @@ describe('generated src/cli/register.ts', () => {
 	test('queue:work fails closed without REDIS_URL before booting', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['cli-register-redis', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'cli-register-redis',
+			'--frontend=api',
+			'--queue=redis',
+			'--yes',
+		]);
 
 		await symlink(join(repoRoot, 'node_modules'), join(app, 'node_modules'), 'dir');
 		const configPath = join(app, 'tsconfig.json');
@@ -254,8 +268,8 @@ import { resolveApp } from "@getstrata/cli";
 const queueWorkCommand = await applicationCommands(await resolveApp())["queue:work"]!();
 import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 let constructed = 0;
-await assert.rejects(queueWorkCommand(), {message:"queue:work requires REDIS_URL."});
-await assert.rejects(bootstrapApp({migrate:false,mode:"worker",onConstructed:()=>{constructed++;return undefined;}}), {message:"queue:work requires REDIS_URL."});
+await assert.rejects(queueWorkCommand(),  {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
+await assert.rejects(bootstrapApp({migrate:false,mode:"worker",onConstructed:()=>{constructed++;return undefined;}}),  {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
 assert.equal(constructed,0,"Missing Redis must reject before the Application is constructed or started");
 console.log("missing-redis-before-application");
 `,
@@ -268,7 +282,7 @@ console.log("missing-redis-before-application");
 			DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
 			APP_DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
 			CACHE_DRIVER: 'array',
-			QUEUE_DRIVER: 'sync',
+			QUEUE_DRIVER: 'redis',
 			SESSION_SECRET: 'generator-contracts-fixed-fixture-secret',
 		};
 
