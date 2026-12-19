@@ -167,7 +167,7 @@ async function loadMigrationsFromDirectory(directory: string): Promise<Migration
 
 				return { definition: module.default, checksum };
 			} catch (cause) {
-				throw new Error(`Migration ${file} failed to load.`, { cause });
+				throw new Error(`Migration ${basename(file)} failed to load.`, { cause });
 			}
 		}),
 	);

@@ -99,7 +99,11 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 						effects.construction++;
 					},
 				}),
-			).rejects.toThrow('require an explicit OPERATIONS_DATABASE_URL');
+			).rejects.toThrow(
+				APP_ENV === 'production' || APP_ENV === 'staging'
+					? 'set OPERATIONS_DATABASE_URL for RLS tenancy'
+					: 'require an explicit OPERATIONS_DATABASE_URL',
+			);
 			expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
 		}
 	});
@@ -174,7 +178,13 @@ test('application services cannot fall back to main or accept privileged authori
 
 	expect(() =>
 		createApplicationServices(
-			{ TENANCY_DRIVER: 'rls', CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
+			{
+				APP_ENV: 'test',
+				TENANCY_DRIVER: 'rls',
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				TOKEN_HASH_PEPPER: 'p'.repeat(48),
+			},
 			invoke,
 			tmpdir(),
 			{ operations },
