@@ -161,7 +161,12 @@ postgresAdminTest(
 			SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'module_ticket'::regclass
 		`,
 			).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
-			await admin`INSERT INTO tenant (id, slug) VALUES (1, 'default'), (2, 'second')`;
+			expect(await admin`SELECT id, slug FROM tenant ORDER BY id`).toEqual([
+				{ id: 1, slug: 'default' },
+			]);
+			expect(await admin`INSERT INTO tenant (slug) VALUES ('second') RETURNING id, slug`).toEqual([
+				{ id: 2, slug: 'second' },
+			]);
 
 			const abilities = ['list', 'view', 'create', 'update', 'delete'].map(
 				(action) => `tickets:${action}`,
@@ -182,10 +187,15 @@ postgresAdminTest(
 			`;
 
 				ok(user, 'Expected the fixture account to be created');
-				const memberships = await admin`UPDATE workspace_memberships SET role=${role}
-                    WHERE tenant_id=${tenant} AND user_id=${user.id} AND status='active' RETURNING role`;
+				const memberships = await admin`
+					INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+					VALUES (${tenant}, ${user.id}, ${role}, 'active')
+					RETURNING tenant_id, user_id, role, status
+				`;
 
-				expect(memberships).toEqual([{ role }]);
+				expect(memberships).toEqual([
+					{ tenant_id: tenant, user_id: user.id, role, status: 'active' },
+				]);
 				const hash = createHmac('sha256', pepper).update(token).digest('hex');
 
 				await admin`
