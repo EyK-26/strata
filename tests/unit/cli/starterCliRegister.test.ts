@@ -13,6 +13,7 @@ import {
 import { renderCreateAppTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
 import { createGeneratedSourceApps } from '../../helpers/generatedSourceApps.ts';
+import { restoreEnvVar } from '../../helpers/restoreEnv';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 import { captureConsole, repoRoot } from './helpers';
@@ -185,51 +186,59 @@ describe('generated src/cli/register.ts', () => {
 		]);
 
 		await symlink(join(repoRoot, 'node_modules'), join(app, 'node_modules'), 'dir');
-		const resolved = await resolveApp(app);
-
-		const commands = await loadAppCommands(resolved);
-
-		expect(resolved.commandsModule).toBe(join(app, 'src/cli/register.ts'));
-		// The published CLI provides every starter command; the registry is the app's own.
-		expect(Object.keys(commands)).toEqual([]);
-		expect(resolved.application).toBe(join(app, 'src/bootstrap/createApp.ts'));
-
-		const output = captureConsole();
+		const previous = process.env.QUEUE_DRIVER;
 
 		try {
-			const code = await runCli({
-				cwd: app,
-				argv: ['help'],
-				skipBoot: true,
-				exitProcess: false,
-			});
+			// Read the generated project's own Redis default even when the host uses a sync queue.
+			delete process.env.QUEUE_DRIVER;
+			const resolved = await resolveApp(app);
 
-			expect(code).toBe(0);
+			const commands = await loadAppCommands(resolved);
+
+			expect(resolved.commandsModule).toBe(join(app, 'src/cli/register.ts'));
+			// The published CLI provides every starter command; the registry is the app's own.
+			expect(Object.keys(commands)).toEqual([]);
+			expect(resolved.application).toBe(join(app, 'src/bootstrap/createApp.ts'));
+
+			const output = captureConsole();
+
+			try {
+				const code = await runCli({
+					cwd: app,
+					argv: ['help'],
+					skipBoot: true,
+					exitProcess: false,
+				});
+
+				expect(code).toBe(0);
+			} finally {
+				output.restore();
+			}
+
+			const help = output.logs.join('\n');
+
+			for (const command of PRODUCT_COMMANDS.filter((name) => name !== 'make:view')) {
+				expect(help).toContain(command);
+			}
+
+			expect(help).not.toContain('make:view');
+
+			expect(help).toContain('queue:work');
+			expect(help).toContain('outbox:work');
+			expect(help).toContain('dev/start do not start workers');
+			const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+			expect(readme).toContain('bun strata help');
+			expect(readme).not.toContain('bunx strata');
+			expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).not.toContain('bunx strata');
+			expect(readme).toContain('apps that publish no durable events do not need it');
+			expect(readme).toContain('Redis jobs need');
+			expect(help).toContain('make:module');
+			expect(help).toContain('schedule:run');
+			expect(help).not.toContain('coreProviders');
 		} finally {
-			output.restore();
+			restoreEnvVar('QUEUE_DRIVER', previous);
 		}
-
-		const help = output.logs.join('\n');
-
-		for (const command of PRODUCT_COMMANDS.filter((name) => name !== 'make:view')) {
-			expect(help).toContain(command);
-		}
-
-		expect(help).not.toContain('make:view');
-
-		expect(help).toContain('queue:work');
-		expect(help).toContain('outbox:work');
-		expect(help).toContain('dev/start do not start workers');
-		const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-		expect(readme).toContain('bun strata help');
-		expect(readme).not.toContain('bunx strata');
-		expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).not.toContain('bunx strata');
-		expect(readme).toContain('apps that publish no durable events do not need it');
-		expect(readme).toContain('Redis jobs need');
-		expect(help).toContain('make:module');
-		expect(help).toContain('schedule:run');
-		expect(help).not.toContain('coreProviders');
 	});
 
 	test('queue:work fails closed without REDIS_URL before booting', async () => {

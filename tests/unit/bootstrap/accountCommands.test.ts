@@ -2,15 +2,20 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	type AccountCommandApp,
+	createWorkspace,
 	provisionInitialAdmin,
 	resetAccountMfa,
 	rotateAccountEncryption,
 } from '../../../src/bootstrap/accountCommands.ts';
 import { defineAccountDirectory } from '../../../src/bootstrap/auth/accountDirectory.ts';
+import { createTestFixtures } from '../../../src/bootstrap/testing/fixtures';
 import { verifyPassword } from '../../../src/core/auth/password.ts';
 import type { ExecutionEnvelope } from '../../../src/core/contracts/application.ts';
+import { createMfaSecretCodec } from '../../../src/core/crypto/mfaSecret';
 import { defineModel, field } from '../../../src/core/database/model.ts';
 import { postgresDialect } from '../../../src/core/database/sqlDialects.ts';
+import { verifyTotp } from '../../../src/core/security/totp';
+import { currentTenant } from '../../../src/core/tenant/tenantContext';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 
 class User extends defineModel({
@@ -50,6 +55,7 @@ function directory(options: {
 	rls: boolean;
 	emailLookup?: boolean;
 	mfa?: boolean;
+	passkeys?: boolean;
 	tenantColumn?: boolean;
 }) {
 	return defineAccountDirectory({ model: User, oneTimeTokenModel: AuthOneTimeToken, ...options });
@@ -95,6 +101,18 @@ function fakeBoot(
 			authorities.push({ authority: name, envelope });
 
 			return work({
+				policy: {
+					run: (
+						_selected: unknown,
+						scope: { kind: string; tenantId: number },
+						run: (db: typeof session) => unknown,
+					) => {
+						expect(scope.kind).toBe('tenant');
+						expect(envelope.tenant?.id).toBe(scope.tenantId);
+
+						return run(session);
+					},
+				},
 				database: {
 					transaction: async (provision: (db: typeof session) => unknown) => provision(session),
 				},
@@ -352,5 +370,191 @@ describe('account encryption rotation', () => {
 			}),
 		});
 		expect(fake.disposed()).toBe(1);
+	});
+});
+
+describe('workspace commands and application fixtures', () => {
+	const environment = { ...plaintext, KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
+
+	const workspace = { id: 7, slug: 'north-east' };
+
+	const records = {
+		'INSERT INTO tenant': [workspace],
+		'INSERT INTO users': [{ id: 20 }],
+		'INSERT INTO workspace_memberships': [{ user_id: 20 }],
+	};
+
+	function scoped(rows: Record<string, readonly unknown[]> = records, rls = true) {
+		const fake = fakeBoot(rows);
+
+		return {
+			fake,
+			setup: async () =>
+				createTestFixtures({
+					...(await fake.boot([])),
+					environment,
+					accounts: directory({ rls, mfa: true, tenantColumn: rls }),
+					resolveTenant: async () => workspace,
+					outbox: { processNext: async () => false },
+				}),
+		};
+	}
+
+	test('workspace command and fixture creation share slug checks and operations ownership', async () => {
+		const { fake, setup } = scoped();
+
+		const command = { boot: fake.boot, accounts: directory({ rls: true }), environment };
+
+		expect(await createWorkspace(command, 'north-east')).toEqual(workspace);
+		expect(fake.disposed()).toBe(1);
+		expect(fake.statements[0]?.params).toEqual(['north-east']);
+		const fixtures = await setup();
+
+		for (const invalid of ['', 'a--b', 'A', 'a'.repeat(64)]) {
+			await expect(fixtures.workspaces.create(invalid)).rejects.toThrow('Workspace slug');
+		}
+
+		expect(fake.statements).toHaveLength(1);
+		expect(await fixtures.workspaces.create()).toEqual(workspace);
+		expect(fake.statements[1]?.params[0]).toMatch(/^test-[a-f0-9-]{36}$/);
+		expect(fake.authorities.every((entry) => entry.authority === 'operations')).toBe(true);
+		const duplicate = fakeBoot({});
+
+		await expect(
+			createWorkspace({ ...command, boot: duplicate.boot }, 'north-east'),
+		).rejects.toThrow('already exists');
+		expect(duplicate.disposed()).toBe(1);
+	});
+	test('workspace test reads use the runtime and cannot silently fall back to another workspace', async () => {
+		const { fake, setup } = scoped();
+
+		const fixtures = await setup();
+
+		await expect(fixtures.workspaces.run(0, () => true)).rejects.toThrow('positive workspace');
+		await expect(fixtures.workspaces.run(9, () => true)).rejects.toThrow('unavailable');
+		expect(
+			await fixtures.workspaces.run(7, (_db, selected) => {
+				expect(currentTenant()).toEqual(workspace);
+				expect(Object.isFrozen(selected)).toBe(true);
+
+				return selected.id;
+			}),
+		).toBe(7);
+		expect(currentTenant()).toBeNull();
+		expect(fake.authorities.map((x) => x.authority)).toEqual([
+			'operations',
+			'operations',
+			'runtime',
+		]);
+	});
+	test('privileged fixtures require verified accounts and a usable protected second factor', async () => {
+		const { fake, setup } = scoped();
+
+		const fixtures = await setup();
+
+		await expect(fixtures.users.create({ role: 'owner', verified: false })).rejects.toThrow(
+			'verification and MFA',
+		);
+		await expect(fixtures.users.create({ role: 'admin', mfa: false })).rejects.toThrow(
+			'verification and MFA',
+		);
+		await expect(fixtures.users.create({ role: 'root' as never })).rejects.toThrow(
+			'Invalid account fixture role',
+		);
+		const disabled = createTestFixtures({
+			...(await fake.boot([])),
+			environment: { ...environment, FEATURE_MFA: 'false' },
+			accounts: directory({ rls: false, mfa: true }),
+			resolveTenant: async () => null,
+			outbox: { processNext: async () => false },
+		});
+
+		await expect(disabled.users.create({ mfa: true })).rejects.toThrow('enabled application MFA');
+		await expect(disabled.users.create({ workspaceId: 1 })).rejects.toThrow(
+			'only in an RLS application',
+		);
+		expect(fake.statements).toHaveLength(0);
+		const user = await fixtures.users.create({ role: 'owner', workspaceId: 7 });
+
+		expect(user.id).toBe(20);
+		const values = fake.statements[0]!.params;
+
+		expect(await verifyPassword(user.password, String(values[2]))).toBe(true);
+		expect(values.slice(3, 7)).toEqual([true, expect.anything(), 7, true]);
+		const protectedSecret = String(values[7]);
+
+		const secret = createMfaSecretCodec(environment).revealMfaSecret(protectedSecret);
+
+		expect(secret).not.toBe(protectedSecret);
+		expect(verifyTotp(secret!, user.code()!)).toBe(true);
+		expect(fake.statements[1]?.params).toEqual(['owner', 7, 20]);
+	});
+	test('ordinary fixtures avoid privileged defaults and refuse missing writes', async () => {
+		const { fake, setup } = scoped(records, false);
+
+		const user = await (await setup()).users.create();
+
+		expect(user.code()).toBeUndefined();
+		expect(fake.statements[0]?.params.slice(3)).toEqual([false, null]);
+		expect(fake.authorities.map((x) => x.authority)).toEqual(['runtime']);
+		await expect((await scoped({}, false).setup()).users.create()).rejects.toThrow(
+			'returned no row',
+		);
+		await expect(
+			(await scoped({ 'INSERT INTO users': [{ id: 20 }] }).setup()).users.create({
+				workspaceId: 7,
+			}),
+		).rejects.toThrow('membership is missing');
+	});
+	test('local administrator enrollment returns the same factor stored under encryption', async () => {
+		const fake = fakeBoot({});
+
+		const config = { environment, boot: fake.boot, accounts: directory({ rls: false, mfa: true }) };
+
+		await expect(
+			provisionInitialAdmin(
+				{ ...config, environment: { ...environment, FEATURE_MFA: 'false' } },
+				{ ...admin, localMfa: true },
+			),
+		).rejects.toThrow('active application MFA');
+		expect(fake.booted).toHaveLength(0);
+		const result = await provisionInitialAdmin(config, { ...admin, localMfa: true });
+
+		const key = new URL(result!.otpauth).searchParams.get('secret');
+
+		const values = fake.statements.at(-1)!.params;
+
+		expect(values.at(-1)).toBeInstanceOf(Date);
+		expect(key).toBeTruthy();
+		expect(values.at(-2)).not.toBe(key);
+		expect(createMfaSecretCodec(environment).revealMfaSecret(String(values.at(-2)))).toBe(key);
+	});
+	test('MFA reset revokes passkey challenges and credentials only for the locked account', async () => {
+		const fake = fakeBoot({ 'FOR UPDATE': [{ id: 19 }] });
+
+		const config = {
+			environment,
+			boot: fake.boot,
+			accounts: directory({ rls: false, mfa: true, passkeys: true }),
+		};
+
+		await expect(
+			resetAccountMfa({ ...config, accounts: directory({ rls: false, mfa: false }) }, admin.email),
+		).rejects.toThrow('no MFA enrollment');
+		expect(fake.booted).toHaveLength(0);
+		await resetAccountMfa(config, admin.email);
+		expect(fake.statements.filter((s) => s.text.startsWith('DELETE FROM auth_passkey'))).toEqual(
+			['auth_passkey_challenges', 'auth_passkeys'].map((table) => ({
+				text: `DELETE FROM ${table} WHERE user_id = $1`,
+				params: [19],
+			})),
+		);
+		const missing = fakeBoot({});
+
+		await expect(resetAccountMfa({ ...config, boot: missing.boot }, admin.email)).rejects.toThrow(
+			'Active account not found',
+		);
+		expect(missing.statements).toHaveLength(1);
+		expect(missing.disposed()).toBe(1);
 	});
 });
