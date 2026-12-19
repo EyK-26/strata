@@ -65,6 +65,7 @@ export async function withPostgresProvisioningFixture<T>(
 		owner: SQL;
 		creator: SQL;
 		runtime: SQL;
+		connectionUrl: (role: string, database?: string) => string;
 		connection: (role: string, database?: string) => SQL;
 		ownRole: (name: string) => void;
 	}) => Promise<T>,
@@ -112,7 +113,7 @@ export async function withPostgresProvisioningFixture<T>(
 		ownedRoles.push(name);
 	}
 
-	function connection(role: string, database: string = databases[0]): SQL {
+	function connectionUrl(role: string, database: string = databases[0]): string {
 		const url = new URL(base);
 
 		url.pathname = `/${database}`;
@@ -122,7 +123,15 @@ export async function withPostgresProvisioningFixture<T>(
 			url.password = password;
 		}
 
-		const sql = new SQL({ ...postgresUrlOptions(url.href), max: 2, connectionTimeout: 5 });
+		return url.href;
+	}
+
+	function connection(role: string, database?: string): SQL {
+		const sql = new SQL({
+			...postgresUrlOptions(connectionUrl(role, database)),
+			max: 2,
+			connectionTimeout: 5,
+		});
 
 		clients.push(sql);
 
@@ -164,6 +173,7 @@ export async function withPostgresProvisioningFixture<T>(
 			owner: connection(ownerRole),
 			creator: connection(creatorRole),
 			runtime: connection(runtimeRole),
+			connectionUrl,
 			connection,
 			ownRole,
 		});

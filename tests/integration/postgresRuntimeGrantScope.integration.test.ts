@@ -131,12 +131,13 @@ postgresAdminTest(
 				return generatedRuntimeGrants(app);
 			});
 
-			const reapply = () =>
+			const reapply = (sharedRelations: readonly string[] = ['countries']) =>
 				grantPostgresAppRolePrivileges(f.admin, {
 					database,
 					role: f.runtimeRole,
 					rls: true,
 					runtimeGrants,
+					unisolatedTables: { exempt: sharedRelations },
 				});
 
 			// Broad grants, whatever their origin: every table and every future table.
@@ -189,6 +190,18 @@ postgresAdminTest(
 				GRANT TRUNCATE, REFERENCES, TRIGGER ON countries TO ${f.runtimeRole};
 				GRANT USAGE, UPDATE ON SEQUENCE countries_id_seq TO ${f.runtimeRole};
 			`);
+			await expect(reapply([])).rejects.toMatchObject({
+				errno: 'P0001',
+				message: expect.stringContaining(
+					'countries (table without forced row-level security or explicit shared ownership)',
+				),
+			});
+			expect(await tablePrivileges(f.admin, f.runtimeRole, 'countries')).toEqual([
+				'SELECT',
+				'TRUNCATE',
+				'REFERENCES',
+				'TRIGGER',
+			]);
 			await reapply();
 			await reapply(); // Every migrate applies the grants again.
 
@@ -223,7 +236,12 @@ postgresAdminTest(
 			const database = f.databases[0];
 
 			const reapply = () =>
-				grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+				grantPostgresAppRolePrivileges(f.admin, {
+					database,
+					role: f.runtimeRole,
+					rls: true,
+					unisolatedTables: { exempt: ['countries'] },
+				});
 
 			const dml = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
 

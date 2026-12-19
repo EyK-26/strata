@@ -349,7 +349,13 @@ test('application captures configuration before asynchronous provisioning and ho
 	expect(Object.isFrozen(snapshot)).toBe(true);
 	expect(boot.config.databaseUrl).toBe(database.url);
 	// The native HTTP transport owns /assets independently of application routes.
-	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
+	expect(Object.keys(boot.routes).sort()).toEqual([
+		'/document',
+		'/health',
+		'/live',
+		'/probe',
+		'/ready',
+	]);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
 	// The sync driver has no job IDs, deadlines or cancellation, so that capability is absent.
 	expect(boot.queueCapabilities.dispatcher).toBe(boot.queue);
@@ -993,7 +999,7 @@ test('production derived from defaults never provisions from a development datab
 	).rejects.toThrow(
 		[
 			'Production startup blocked by 2 problems; fix them all before restarting:',
-			'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+			'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
 			'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 		].join('\n'),
 	);
@@ -3659,9 +3665,11 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 	owners.push(boot.application);
 	environment.LOG_LEVEL = 'debug';
 	ok(boot.server);
+	const querySecret = 'fixture-query-redaction-marker';
+
 	expect(
 		(
-			await fetch(new URL('/log-probe?secret=private', boot.server.url), {
+			await fetch(new URL(`/log-probe?secret=${querySecret}`, boot.server.url), {
 				headers: { 'x-request-id': 'boot-log-request' },
 			})
 		).status,
@@ -3683,7 +3691,7 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 		tenantId: 1,
 	});
 	expect(JSON.parse(lines[1] ?? '{}').tenantId).toBe(1);
-	expect(lines.join('')).not.toContain('private');
+	expect(lines.join('')).not.toContain(querySecret);
 	expect(closed).toBe(1);
 });
 

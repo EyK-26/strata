@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { SQL } from 'bun';
 
 import {
 	type AppDefinition,
@@ -12,18 +13,26 @@ import {
 } from '../../src/bootstrap/application';
 import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import {
-	isolatedConnection,
-	type IsolatedPostgres,
-	UNOPENED_POSTGRES,
-} from '../helpers/isolatedPostgres';
-import { withMigrationPostgres } from '../helpers/migrationPostgres';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, () =>
-		withMigrationPostgres(verifyMigration, 'migration_opt_in'));
+		withPostgresProvisioningFixture((fixture) =>
+			verifyMigration({
+				runtimeUrl: fixture.connectionUrl(fixture.runtimeRole),
+				migrationUrl: fixture.connectionUrl(fixture.ownerRole),
+				ownerRole: fixture.ownerRole,
+				admin: fixture.admin,
+			}),
+		));
 
-	async function verifyMigration(database: IsolatedPostgres & { runtimeUrl: string }) {
+	async function verifyMigration(database: {
+		runtimeUrl: string;
+		migrationUrl: string;
+		ownerRole: string;
+		admin: Pick<SQL, 'unsafe'>;
+	}) {
 		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
 
 		const provisions: boolean[] = [];
@@ -31,6 +40,8 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 		let migrations = 0;
 
 		let databaseReads = 0;
+
+		const canProvision = APP_ENV === 'development' || APP_ENV === 'test';
 
 		const definition: AppDefinition<ApplicationAuthServices> = {
 			root,
@@ -41,7 +52,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			database: () => {
 				databaseReads++;
 
-				return { ...isolatedConnection(database), url: database.runtimeUrl };
+				return { url: database.runtimeUrl, max: 2 };
 			},
 			ensureDatabase: async ({ provision }) => {
 				provisions.push(provision);
@@ -84,7 +95,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			APP_URL: 'https://migration-opt-in.example.test',
 			// The app receives its isolated connection from database(), independent of defaults.
 			APP_DATABASE_URL: UNOPENED_POSTGRES.url,
-			MIGRATION_DATABASE_URL: database.url,
+			MIGRATION_DATABASE_URL: database.migrationUrl,
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',
@@ -119,15 +130,13 @@ export default {
 
 				try {
 					expect(migrations).toBe(options.migrate ? 1 : 0);
-					expect(provisions.at(-1)).toBe(
-						options.migrate === true && !['production', 'staging'].includes(APP_ENV),
-					);
+					expect(provisions.at(-1)).toBe(options.migrate === true && canProvision);
 				} finally {
 					expect((await boot.application.stop()).successful).toBe(true);
 				}
 			}
 
-			expect(provisions).toEqual([false, !['production', 'staging'].includes(APP_ENV)]);
+			expect(provisions).toEqual([false, canProvision]);
 			expect(databaseReads).toBe(2);
 			provisions.length = 0;
 			databaseReads = 0;
@@ -135,10 +144,17 @@ export default {
 			for (const options of [{}, { migrate: true }]) {
 				const boot = await builtIn.bootstrapApp({ ...options, environment });
 
-				expect((await boot.application.stop()).successful).toBe(true);
+				try {
+					expect(
+						await database.admin.unsafe(`SELECT pg_get_userbyid(relowner) AS owner
+						FROM pg_class WHERE oid = to_regclass('public.migration_witness')`),
+					).toEqual(options.migrate ? [{ owner: database.ownerRole }] : []);
+				} finally {
+					expect((await boot.application.stop()).successful).toBe(true);
+				}
 			}
 
-			expect(provisions).toEqual([false, true]);
+			expect(provisions).toEqual([false, canProvision]);
 			expect(databaseReads).toBe(2);
 
 			if (APP_ENV === 'test') {
