@@ -379,7 +379,8 @@ try {
 
 			assert.ok(persisted);
 			assert.match(persisted.get('email'), /^enc:v2:/, 'JIT provisioning encrypts the email.');
-			await persisted.update({ mfa_enabled: true });
+			persisted.set('mfa_enabled', true);
+			await persisted.save();
 		};
 
 		return database.transaction(work);

@@ -457,9 +457,14 @@ try {
 		const user = await me.json();
 
 		assert.ok(user !== null && typeof user === 'object' && !Array.isArray(user));
-		assert.ok('email' in user && 'role' in user && 'id' in user);
+		assert.ok('email' in user && 'platformRole' in user && 'id' in user && 'workspace' in user);
+		assert.ok(typeof user.id === 'number');
 		assert.equal(user.email, expectedEmail);
-		assert.equal(user.role, 'member');
+		assert.equal(user.platformRole, 'member');
+		assert.ok(user.workspace !== null && typeof user.workspace === 'object');
+		assert.ok('id' in user.workspace && 'slug' in user.workspace);
+		assert.equal(user.workspace.id, tenant.id);
+		assert.equal(user.workspace.slug, tenant.slug);
 		const replay = await request(issued.callback, issued.cookie);
 
 		await denied(replay, 400, 'Invalid OIDC response.');
@@ -546,7 +551,8 @@ try {
 
 		assert.ok(user);
 		assert.equal(user.get('tenant_id'), tenant.id);
-		await user.update({ mfa_enabled: true });
+		user.set('mfa_enabled', true);
+		await user.save();
 		const saved = await users.where({ id: demoId, tenant_id: tenant.id }).first();
 
 		assert.ok(saved);
@@ -575,7 +581,9 @@ try {
 
 		assert.ok(user);
 		assert.equal(user.get('tenant_id'), tenant.id);
-		await user.update({ mfa_enabled: false, is_active: false });
+		user.set('mfa_enabled', false);
+		user.set('is_active', false);
+		await user.save();
 		const saved = await users.where({ id: demoId, tenant_id: tenant.id }).first();
 
 		assert.ok(saved);
