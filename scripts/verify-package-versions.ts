@@ -12,14 +12,7 @@ const ROOT = join(import.meta.dir, '..');
 /** Author of every published package and holder of the repository copyright. */
 const AUTHOR = 'EyK-26';
 
-const EXPECTED: Record<string, string> = {
-	'@getstrata/core': '8.0.0',
-	'@getstrata/bootstrap': '8.0.0',
-	'@getstrata/cli': '8.0.0',
-	'@getstrata/starter': '8.0.0',
-	'create-strata': '8.0.0',
-};
-
+/** The framework packages release in lockstep at the version of the first entry, core. */
 const PACKAGE_DIRS: Record<string, string> = {
 	'@getstrata/core': 'packages/strata-core/package.json',
 	'@getstrata/bootstrap': 'packages/strata-bootstrap/package.json',
@@ -133,6 +126,14 @@ function checkDependencyRanges(
 	return mismatches;
 }
 
+async function releaseVersion(root: string): Promise<string> {
+	const core = JSON.parse(
+		await readFile(join(root, PACKAGE_DIRS['@getstrata/core'] ?? ''), 'utf8'),
+	) as { version: string };
+
+	return core.version;
+}
+
 /** Every mismatch between the publishable packages and the repository's metadata rules. */
 async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 	const mismatches: string[] = [];
@@ -161,6 +162,8 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 		mismatches.push(`package.json: engines.bun must be ${bunRange} to match .bun-version.`);
 	}
 
+	const release = await releaseVersion(root);
+
 	for (const [name, relativePath] of Object.entries(PACKAGE_DIRS)) {
 		const packageJson = JSON.parse(await readFile(join(root, relativePath), 'utf8')) as Manifest & {
 			name: string;
@@ -174,17 +177,13 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 
 		packages.push(packageJson);
 		mismatches.push(
-			...checkDependencyRanges(
-				relativePath,
-				packageJson,
-				locked,
-				(dependency) => `^${EXPECTED[dependency] ?? '?'}`,
-			),
+			...checkDependencyRanges(relativePath, packageJson, locked, () => `^${release}`),
 		);
-		const expected = EXPECTED[name];
 
-		if (packageJson.version !== expected) {
-			mismatches.push(`${name}: expected ${expected}, got ${packageJson.version}`);
+		if (packageJson.version !== release) {
+			mismatches.push(
+				`${name}: expected ${release} to match @getstrata/core (the packages release in lockstep), got ${packageJson.version}`,
+			);
 		}
 
 		const directory = dirname(relativePath);
@@ -290,10 +289,7 @@ if (import.meta.main) {
 	}
 
 	console.log(
-		'Package versions and metadata OK:',
-		Object.entries(EXPECTED)
-			.map(([k, v]) => `${k}@${v}`)
-			.join(', '),
+		`Package versions and metadata OK: ${Object.keys(PACKAGE_DIRS).join(', ')} at ${await releaseVersion(ROOT)}.`,
 	);
 }
 

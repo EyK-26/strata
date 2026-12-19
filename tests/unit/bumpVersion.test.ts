@@ -8,7 +8,6 @@ import {
 	insertChangelogEntry,
 	parseVersion,
 	retargetStrataPins,
-	setExpectedVersions,
 	setPackageVersion,
 	setReadmePackageVersion,
 } from '../../scripts/bump-version.ts';
@@ -114,7 +113,7 @@ expect(pkg.dependencies['@getstrata/core']).toBe('^2.0.0');`);
 		expect(retargetStrataPins(before, '1.0.7')).toBe(before);
 	});
 
-	test('leaves exact pins alone so the EXPECTED map is not double-edited', () => {
+	test('leaves exact pins alone', () => {
 		const before = '"@getstrata/core": "1.0.6"';
 
 		expect(retargetStrataPins(before, '1.0.7')).toBe(before);
@@ -130,39 +129,6 @@ expect(pkg.dependencies['@getstrata/core']).toBe('^2.0.0');`);
 		const once = retargetStrataPins('"@getstrata/core": "^1.0.6"', '1.0.7');
 
 		expect(retargetStrataPins(once, '1.0.7')).toBe(once);
-	});
-});
-
-describe('setExpectedVersions', () => {
-	const source = `const EXPECTED: Record<string, string> = {
-  "@getstrata/core": "1.0.6",
-  "create-strata": "1.0.6",
-};
-
-const OTHER = { "@getstrata/core": "1.0.6" };`;
-
-	test('rewrites entries inside the EXPECTED block only', () => {
-		const after = setExpectedVersions(source, '1.0.7');
-
-		expect(after).toContain('"@getstrata/core": "1.0.7",\n  "create-strata": "1.0.7",');
-		expect(after).toContain('const OTHER = { "@getstrata/core": "1.0.6" };');
-	});
-
-	test('is idempotent', () => {
-		const once = setExpectedVersions(source, '1.0.7');
-
-		expect(setExpectedVersions(once, '1.0.7')).toBe(once);
-	});
-
-	test('updates the formatted release matrix without changing unrelated entries', () => {
-		const formatted = source.replaceAll('"', "'");
-
-		expect(setExpectedVersions(formatted, '2.0.0')).toBe(`const EXPECTED: Record<string, string> = {
-  '@getstrata/core': '2.0.0',
-  'create-strata': '2.0.0',
-};
-
-const OTHER = { '@getstrata/core': '1.0.6' };`);
 	});
 });
 
@@ -315,10 +281,6 @@ describe('bump workspace install contract', () => {
 				await write(file, await readFile(join(import.meta.dir, '../..', file), 'utf8'));
 			}
 
-			await write(
-				'scripts/verify-package-versions.ts',
-				`const EXPECTED: Record<string, string> = {\n  "@getstrata/core": "1.0.0",\n};`,
-			);
 			await write('README.md', 'Package version: **1.0.0**');
 			for (const file of [
 				'packages/strata-starter/src/renderProjectMetadata.ts',

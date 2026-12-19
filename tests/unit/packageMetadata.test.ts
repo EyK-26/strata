@@ -97,6 +97,16 @@ test.each([
 		['@getstrata/cli: LICENSE must match the repository license.'],
 	],
 	[
+		'a package version out of lockstep',
+		(root: string) =>
+			edit(root, 'packages/strata-cli/package.json', (text) =>
+				text.replace(/"version": "[^"]*"/, '"version": "0.0.1"'),
+			),
+		[
+			`@getstrata/cli: expected ${releaseRange.slice(1)} to match @getstrata/core (the packages release in lockstep), got 0.0.1`,
+		],
+	],
+	[
 		'a missing author',
 		(root: string) => edit(root, core, (text) => text.replace(/\n\t"author": "[^"]*",/, '')),
 		['@getstrata/core: author must be "EyK-26".'],

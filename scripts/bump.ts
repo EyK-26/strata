@@ -8,7 +8,6 @@ import {
 	insertChangelogEntry,
 	parseVersion,
 	retargetStrataPins,
-	setExpectedVersions,
 	setPackageVersion,
 	setReadmePackageVersion,
 } from './bump-version.ts';
@@ -30,8 +29,6 @@ const PIN_FILES = [
 	'tests/integration/cli/starterGenerate.test.ts',
 	'tests/unit/cli/starterTemplate.test.ts',
 ];
-
-const EXPECTED_FILE = 'scripts/verify-package-versions.ts';
 
 const README_FILE = 'README.md';
 
@@ -90,7 +87,6 @@ for (const file of PIN_FILES) {
 	await edit(file, (text) => retargetStrataPins(text, version));
 }
 
-await edit(EXPECTED_FILE, (text) => setExpectedVersions(text, version));
 await edit(README_FILE, (text) => setReadmePackageVersion(text, version));
 
 for (const file of CHANGELOGS) {
