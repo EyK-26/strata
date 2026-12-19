@@ -10,7 +10,11 @@ import type {
 	AppRouteMap,
 	ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
-import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
+import {
+	createDatabaseReadinessBindings,
+	createTenantSchemaCheck,
+	migrationInventoryCheck,
+} from '@getstrata/bootstrap/databaseReadiness';
 import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import {
 	discoverListeners,
@@ -118,6 +122,7 @@ import {
 	type ApplicationDriverFactories,
 	createApplicationDriverProvider,
 	resolveApplicationDrivers,
+	validateApplicationDriverSettings,
 } from './application/drivers';
 import { createHttpAssembly } from './application/http';
 import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
@@ -149,7 +154,11 @@ import {
 	composeModuleModels,
 	withModuleAbilities,
 } from './moduleComposition';
-import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
+import {
+	assertOperationsDatabase,
+	OPERATIONS_TENANT_ACCESS_SQL,
+	resolveOperationsDatabase,
+} from './operationsDatabase';
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
@@ -330,6 +339,8 @@ export interface AppDefinition<
 		 * MFA: an administrator must complete both.
 		 */
 		readonly initialAdmin?: boolean;
+		/** A route signs links and requires a configured signing key in production. */
+		readonly signedUrls?: boolean;
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** Application policies share the authorization gate with module policies. */
@@ -477,8 +488,18 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 ) {
 	const { env, supplied, production } = resolveBootEnvironment(definition, environment);
 
-	// Every invalid value at once, before secrets checks, migrations or any connection.
-	validateEnv(frameworkEnvSchema, env);
+	// Report invalid typed values alongside missing production settings before opening resources.
+	if (production) {
+		assertProductionSecrets(env, {
+			signedUrls: definition.auth.signedUrls,
+			customMail: definition.mail !== undefined,
+			requireOperations: true,
+			validateEnvironment: (settings) => validateEnv(frameworkEnvSchema, settings),
+		});
+		warnDefaultPublicTenancy(definition, env);
+	} else {
+		validateEnv(frameworkEnvSchema, env);
+	}
 
 	const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
 
@@ -488,13 +509,6 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		throw new TypeError(
 			`TENANCY_DRIVER${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's schema tenancy "${definition.tenancy}".`,
 		);
-	}
-
-	// Every missing or unsafe production setting at once, before any reader below fails on the
-	// first one it needs.
-	if (production) {
-		assertProductionSecrets(env);
-		warnDefaultPublicTenancy(definition, env);
 	}
 
 	// Every deterministic setting is resolved here, before provisioning or migrations, and the
@@ -531,12 +545,11 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
 
-	const drivers = resolveApplicationDrivers(env, definition);
+	validateApplicationDriverSettings(env, definition);
 
 	return {
 		dbOptions,
 		privileged,
-		drivers,
 		production,
 		env,
 		frontendMode,
@@ -670,7 +683,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const durableListeners = definition.outbox.listeners;
 
-	const { commands: migrations, migrateFromBoot } = composeMigrationCommands({
+	const {
+		commands: migrations,
+		migrateFromBoot,
+		load,
+	} = composeMigrationCommands({
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
 		tenancy: definition.tenancy,
 		defaults: definition.defaults,
@@ -699,7 +716,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const {
 			dbOptions,
 			privileged,
-			drivers,
 			production,
 			env,
 			frontendMode,
@@ -711,6 +727,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			flash,
 			config,
 		} = resolveBootConfiguration(definition, options.environment ?? process.env);
+
+		const drivers = resolveApplicationDrivers(env, definition);
 
 		const logging = createApplicationLogging(env, options.logging);
 
@@ -846,6 +864,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		if (privileged) {
 			await assertOperationsDatabase(privileged, undefined, dbOptions);
 		}
+
+		const expectedMigrations = migrationInventoryCheck(definition.migrations ? await load() : []);
+
+		const inspectTenantSchema = createTenantSchemaCheck(env, definition.migrations?.runtimeGrants);
 
 		const listenerDeclarations = await discoverListeners({
 			directory: join(definition.root, 'src/listeners'),
@@ -1124,21 +1146,41 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								invoke: run,
 								redisUrl: env.REDIS_URL,
 								available: (): boolean => handle.application.state.phase === 'ready',
-								schemaCheck: (signal) =>
-									run(
+								schemaCheck: async (signal) => {
+									if (isolated) {
+										await operations(
+											{
+												kind: 'command',
+												actor: { kind: 'system', policy: 'http.operations-health' },
+												signal,
+											},
+											async ({ database }) => {
+												await database.execute({ text: OPERATIONS_TENANT_ACCESS_SQL, params: [] });
+											},
+										);
+									}
+
+									return run(
 										{
 											kind: 'command',
 											actor: { kind: 'system', policy: 'http.schema-health' },
 											signal,
 										},
 										async ({ database }) =>
-											definition.health ? await definition.health(database) : true,
-									),
+											(await expectedMigrations(database)) &&
+											((await inspectTenantSchema?.(database))?.length ?? 0) === 0 &&
+											(definition.health ? await definition.health(database) : true),
+									);
+								},
 							}),
-							...createDatabaseReadinessBindings('main', {
-								...env,
-								APP_DATABASE_URL: dbOptions.url,
-							}),
+							...createDatabaseReadinessBindings(
+								'main',
+								{
+									...env,
+									APP_DATABASE_URL: dbOptions.url,
+								},
+								inspectTenantSchema,
+							),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({
 								default: 'main',
@@ -1393,7 +1435,9 @@ export async function serveApplication(
 	installGracefulShutdownSignals(undefined, lifecycle, {
 		supervisorPid: app.config.supervisorPid,
 	});
-	console.log(`Listening on ${app.server.url.origin} (APP_URL ${app.config.appUrl})`);
+	console.log(
+		`Listening on ${app.server.hostname}:${app.server.port} (${app.config.environment ?? 'production'}, APP_URL ${new URL(app.config.appUrl).origin})`,
+	);
 
 	return app;
 }

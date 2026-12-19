@@ -5,6 +5,7 @@ import {
 	type MailDriver,
 	Mailer,
 	type MailSender,
+	resolveSmtpConfig,
 } from '@getstrata/core/mail/mailer';
 import {
 	assertStorageDriver,
@@ -27,6 +28,16 @@ export interface ApplicationDrivers {
 	readonly mail: MailSender;
 	/** The application's storage driver, or undefined to build the configured one. */
 	readonly storage: StorageDriver | undefined;
+}
+
+/** Validate built-in settings during preflight without invoking application factories. */
+export function validateApplicationDriverSettings(
+	environment: Environment,
+	factories: ApplicationDriverFactories,
+): void {
+	if (!factories.mail && environment.MAIL_DRIVER === 'smtp') {
+		resolveSmtpConfig(environment);
+	}
 }
 
 /**

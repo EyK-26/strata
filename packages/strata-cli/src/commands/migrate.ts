@@ -101,6 +101,27 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 
 	const migrations = await applicationMigrations(app);
 
+	if (args.includes('--pretend')) {
+		if (args.includes('--seed')) {
+			throw new Error('migrate --pretend cannot run with --seed.');
+		}
+
+		const rows = await migrations.status(environment);
+
+		if (rows.some(({ status }) => status === 'changed')) {
+			throw new Error(
+				'Applied migrations have changed. Run migrate:status to see the affected files.',
+			);
+		}
+
+		const pending = rows.filter(({ status }) => status === 'pending');
+
+		console.log(
+			pending.length ? pending.map(({ name }) => name).join('\n') : 'No pending migrations.',
+		);
+		return;
+	}
+
 	// A missing seed entry fails before any schema change.
 	const seed = args.includes('--seed') ? await seedEntry(app) : undefined;
 
@@ -138,30 +159,53 @@ async function migrateFreshCommand(app: StrataAppConfig, args: string[]): Promis
 }
 
 async function migrateStatusCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	if (args.length > 0) {
-		throw new Error('migrate:status takes no arguments.');
+	if (args.some((arg) => arg !== '--json' && arg !== '--check')) {
+		throw new Error('migrate:status supports --json and --check.');
 	}
 
 	const rows = await (await applicationMigrations(app)).status(Object.freeze({ ...process.env }));
 
-	console.log('Migrations:');
+	if (args.includes('--json')) {
+		console.log(JSON.stringify(rows));
+	} else {
+		console.log('Migrations:');
 
-	for (const row of rows) {
-		const batch = row.batch == null ? '' : ` (batch ${row.batch})`;
+		for (const row of rows) {
+			const batch = row.batch == null ? '' : ` (batch ${row.batch})`;
 
-		console.log(`- [${row.status}] ${row.name}${batch}`);
+			console.log(`- [${row.status}] ${row.name}${batch}`);
+		}
+	}
+
+	if (args.includes('--check') && rows.some(({ status }) => status !== 'up')) {
+		throw new Error('Migration status is incomplete. Resolve the reported migration entries.');
 	}
 }
 
 async function migrateRollbackCommand(app: StrataAppConfig, args: string[]): Promise<void> {
-	if (args.some((arg) => arg !== '--force')) {
-		throw new Error('migrate:rollback takes no arguments other than --force.');
+	const stepIndex = args.indexOf('--step');
+
+	const step = stepIndex < 0 ? undefined : Number(args[stepIndex + 1]);
+
+	if (
+		args.some(
+			(arg, index) =>
+				arg !== '--force' && arg !== '--step' && !(stepIndex >= 0 && index === stepIndex + 1),
+		)
+	) {
+		throw new Error('migrate:rollback supports --force and --step <count>.');
 	}
 
-	// The arguments were validated against this environment: --force is confirmed.
+	if (
+		step !== undefined &&
+		(!/^[1-9]\d*$/.test(args[stepIndex + 1] ?? '') || !Number.isSafeInteger(step))
+	) {
+		throw new RangeError('Rollback step must be a positive integer.');
+	}
+
 	const rolledBack = await (
 		await applicationMigrations(app)
-	).rollback(Object.freeze({ ...process.env }), { force: args.includes('--force') });
+	).rollback(Object.freeze({ ...process.env }), { force: args.includes('--force'), step });
 
 	console.log(rolledBack === 0 ? 'Nothing to roll back.' : 'Rolled back last migration batch.');
 }

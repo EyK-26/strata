@@ -20,8 +20,9 @@ function starterRuntimeGrants(plan: StarterFeaturePlan): PostgresRuntimeGrants {
 			: {}),
 		...(extras.webhooks
 			? {
-					webhook_deliveries: { privileges: ['INSERT'] },
-					webhooks: { privileges: ['SELECT'] },
+					// The generated outbound webhook registry and delivery history are application-wide.
+					webhook_deliveries: { privileges: ['INSERT'], shared: true },
+					webhooks: { privileges: ['SELECT'], shared: true },
 				}
 			: {}),
 	};
@@ -46,9 +47,9 @@ function renderRuntimeGrantsTs(plan: StarterFeaturePlan): string {
  * The runtime role's privileges on this app's own tables, applied after every migration
  * (TENANCY_DRIVER=rls). List a table here when it needs something other than the default:
  * a table that forces row-level security receives SELECT, INSERT, UPDATE, DELETE, and a
- * plain table keeps the grants its migration writes. \`forced\` grants only while the table
- * forces RLS, \`shared\` exempts a table every tenant may read from the isolation check, and
- * \`null\` withholds every runtime privilege.
+ * plain table keeps any explicit grants its migration writes. Declare every public
+ * table shared across tenants with \`shared: true\`. \`forced\` grants only while the
+ * table forces RLS and \`null\` withholds runtime privileges.
  */
 export const runtimeGrants: PostgresRuntimeGrants = ${entries.length ? `{\n${entries.join('\n')}\n}` : '{}'};
 `;

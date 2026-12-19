@@ -38,6 +38,7 @@ function enableUsersRlsSql(): string {
       OR email_lookup = app_bypass_identifier()
     )
   )`,
+		'tenant_id',
 	);
 }
 
@@ -75,6 +76,7 @@ function enableUserOwnedRlsSql(
 		return tenantIsolationPolicy(
 			table,
 			`${tenant} = (SELECT app_current_tenant_id()) OR ${userOwnedIdentifierPredicate(table, column, '(SELECT app_bypass_identifier())')}`,
+			tenant,
 		);
 	}
 
@@ -107,6 +109,7 @@ export {
 	type PostgresRuntimeGrants,
 	type PostgresRuntimePrivilege,
 	type PostgresRuntimeTableGrant,
+	assertPostgresApplicationDatabase,
 	assertPostgresRoleCannotBypassRls,
 	dropPostgresTablesAsAdmin,
 	ensurePostgresAppRole,
@@ -120,9 +123,11 @@ export {
 	POSTGRES_APP_ROLE_PASSWORD,
 	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_SUPERUSER_PASSWORD,
+	POSTGRES_SYSTEM_DATABASES,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
+	postgresTenantSchemaProblemsSql,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,

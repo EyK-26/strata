@@ -56,14 +56,15 @@ table. See the object grants and application runtime grants in the provisioning 
 for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
-The grant step then fails the migration when the runtime role can read or
-write a relation with a `tenant_id` column that RLS does not isolate: a table
-without forced row-level security, a view without `security_invoker`, or a
-materialized view in the `public` schema, through a direct, column-level or
-PUBLIC grant. Revoke the grant, force RLS or recreate the view
-`WITH (security_invoker = true)`. For a deliberately shared relation, list its
-name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment, or
-declare it `shared` in the application's runtime grants.
+Schema grants are validated atomically. Migration checks, runtime boot and
+readiness inspect public tables and relations reachable through runtime role
+privileges. A public relation that runtime can read or write must force RLS,
+be a security-invoker view, or be explicitly shared. Declare managed tables
+that everyone may read in `runtimeGrants` with `shared: true`. For a view or
+relation whose grants you manage in SQL, list its name in
+`RLS_UNISOLATED_TABLES` in the migration and runtime environment. These
+declarations establish shared ownership even when a relation uses a custom
+workspace column. Use `null` to withhold runtime grants from managed tables.
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
@@ -82,6 +83,16 @@ Policies filter what a query reads and writes. PostgreSQL does not apply them to
   in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
   The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model -m` in an RLS
   application and from `make:module --rls` have it. Pivot tables need the same key on both sides.
+  The schema check compares the actual PostgreSQL foreign-key column pairs between
+  forced-RLS tables in `public` when both tenant columns are known.
+  `enableTenantRls` records custom tenant columns in the policy comment. For a
+  hand-written policy, the convention is `tenant_id` or a `tenant_isolation`
+  policy comment of the form `strata:tenant-column=workspace_id`.
+  Models whose relationship intentionally crosses ownership domains can declare
+  this decision with `COMMENT ON CONSTRAINT ... ON ... IS 'strata:cross-domain'`.
+  Review the relationship's application policy and cascade behavior before using
+  the exception. The check cannot establish a relationship's intended ownership,
+  inspect function bodies, or infer tenant columns or policies in other schemas.
 - **Views** run with their owner's rights unless they are created
   `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
   every tenant's rows.

@@ -20,8 +20,6 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	return [
 		`# Runtime DATABASE_URL is ${GENERATED_POSTGRES_APP_ROLE} (NOSUPERUSER NOBYPASSRLS).`,
 		'# MIGRATION_DATABASE_URL belongs to the explicit migration/provisioning process, never HTTP/workers.',
-		'# Production provisioning also requires STRATA_APP_PASSWORD matching the restricted role credential.',
-		'# STRATA_APP_PASSWORD=',
 		'# db/ensure-postgres-app-role.sql is repeatable on an existing volume, not only docker-entrypoint-initdb.d.',
 		plan.decisions.rls
 			? '# RLS is selected in src/config/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'

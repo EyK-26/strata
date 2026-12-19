@@ -821,11 +821,10 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 				['fixture', 'hash', 'probe', 'lookup', 'claim', false],
 			);
 			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('administrative archival');
-			await expect(freshDatabase(db, [migration])).rejects.toThrow('administrative archival');
 			expect(await count()).toBe(1);
-			await freshDatabase(db, [migration], { destructive: true });
+			await freshDatabase(db, [migration]);
 			expect(await count()).toBe(0);
-			await freshDatabase(db, [migration], { destructive: true });
+			await freshDatabase(db, [migration]);
 		} finally {
 			await db.close();
 		}

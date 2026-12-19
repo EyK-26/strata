@@ -9,6 +9,7 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	const { layers, decisions } = plan;
 
 	const defaults = {
+		APP_KEY_PREFIX: projectName,
 		DATABASE_URL: defaultDatabaseUrl(projectName),
 		MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(projectName),
 		...(decisions.rls
@@ -53,7 +54,7 @@ const PUBLIC_TENANCY = `
   },`;
 
 function renderCreateAppTs(plan: StarterFeaturePlan): string {
-	return `import { applicationRoutes, defineApp, readyAfterMigration, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
+	return `import { applicationRoutes, defineApp, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
 import { resolve } from "node:path";
 import config from "../config/app.ts";
 import paths from "../../strata.config.ts";
@@ -80,14 +81,14 @@ const {
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
-  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
+  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
   models: modelDefinitions,
   policies,
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
   migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
   ensureDatabase: ensureAppDatabase,
   outbox: { listeners },
-  health: readyAfterMigration("0001_starter_schema"),${plan.decisions.rls ? PUBLIC_TENANCY : ''}
+${plan.decisions.rls ? PUBLIC_TENANCY : ''}
 });
 
 export {

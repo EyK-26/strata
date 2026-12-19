@@ -441,6 +441,16 @@ class HealthRoutes {
 		return this.#probes.close();
 	}
 
+	'/live' = (request?: Request) => {
+		if (request && request.method !== 'GET' && request.method !== 'HEAD') {
+			return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
+		}
+
+		return new Response(request?.method === 'HEAD' ? null : 'ok', {
+			headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' },
+		});
+	};
+
 	'/health' = async (request?: Request) => {
 		if (request && request.method !== 'GET' && request.method !== 'HEAD') {
 			return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
@@ -510,17 +520,23 @@ class HealthRoutes {
 			ready: false,
 		};
 
-		const [result, metadata] = await Promise.all([
+		const [result, schemaReady, metadata] = await Promise.all([
 			observe(this.#probes.check(), request?.signal, unavailable),
+			observe(this.#probes.schema(), request?.signal, false),
 			this.#debug ? observe(this.#probes.extra(), request?.signal, {}) : Promise.resolve({}),
 		]);
 
-		const ready = result.ready && this.#probes.available() && !request?.signal.aborted;
+		const ready =
+			result.ready && schemaReady && this.#probes.available() && !request?.signal.aborted;
+
+		const checks = this.#probes.hasSchema
+			? { ...result.checks, schema: schemaReady ? 'ok' : 'error' }
+			: result.checks;
 
 		return jsonResponse(
 			{
 				status: ready ? 'ready' : 'not_ready',
-				...(this.#debug ? { checks: result.checks, ...metadata } : {}),
+				...(this.#debug ? { checks, ...metadata } : {}),
 			},
 			{ status: ready ? 200 : 503, headers: { 'cache-control': 'no-store' } },
 		);

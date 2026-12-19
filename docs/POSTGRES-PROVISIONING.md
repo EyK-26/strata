@@ -24,7 +24,7 @@ When `MIGRATION_DATABASE_URL` is set, provisioning and migrations use that endpo
 
 ### Names
 
-Database and role names are quoted identifiers, so a name may be a reserved word (`user`), contain upper-case letters or start with a digit. PostgreSQL truncates identifiers longer than 63 bytes, so provisioning refuses a longer database or role name before connecting instead of creating a differently named object. Names must not be empty or contain a NUL character.
+Database and role names are quoted identifiers, so a name may be a reserved word (`user`), contain upper-case letters or start with a digit. PostgreSQL truncates identifiers longer than 63 bytes, so provisioning refuses a longer database or role name before connecting instead of creating a differently named object. Names must not be empty or contain a NUL character. Application and test database names must also exclude `postgres`, `template0` and `template1`. A migration URL may still name a maintenance database because the effective migration target is derived from the runtime URL.
 
 ### Temporary tables and large objects
 
@@ -32,45 +32,71 @@ PostgreSQL grants `TEMPORARY` on every database to PUBLIC. A runtime session tha
 
 ## Externally provisioned databases and roles
 
-An administrator or the provider may create the database and roles separately. Give the migration identity ownership of the application schema/objects (or the specific DDL rights its migrations need). A database owner with `NOCREATEDB NOCREATEROLE NOSUPERUSER NOBYPASSRLS` can then run the existing public migration API without provisioning roles:
+Production and staging use three independently provisioned identities. A cluster
+administrator creates logins and the application database before running Strata.
 
-```typescript
-import { join } from 'node:path';
-
-import { loadMigrationsFromDirectory, migrateDatabase } from '@getstrata/core/database/migrations';
-import {
-	grantPostgresAppRolePrivileges,
-	postgresDatabaseNameFromUrl,
-} from '@getstrata/core/tenant/enableTenantRls';
-import { SQL } from 'bun';
-
-const ownerUrl = process.env.MIGRATION_DATABASE_URL;
-const runtimeUrl = process.env.DATABASE_URL;
-if (!ownerUrl || !runtimeUrl) throw new Error('Explicit migration and runtime URLs required');
-// Both URLs must target the same, already provisioned application database.
-if (postgresDatabaseNameFromUrl(ownerUrl) !== postgresDatabaseNameFromUrl(runtimeUrl))
-	throw new Error('Migration and runtime databases must match');
-const owner = new SQL({ url: ownerUrl, max: 1 });
-try {
-	const migrations = await loadMigrationsFromDirectory(join(import.meta.dir, 'migrations'));
-	await migrateDatabase(owner, migrations, { advisoryLock: true });
-	await grantPostgresAppRolePrivileges(owner, {
-		database: postgresDatabaseNameFromUrl(runtimeUrl),
-		role: decodeURIComponent(new URL(runtimeUrl).username),
-		rls: true, // Use the grant profile that matches the application's tenancy.
-	});
-} finally {
-	await owner.close();
-}
+```sql
+CREATE ROLE app_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+CREATE ROLE app_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+CREATE ROLE app_operations LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS;
+CREATE DATABASE app_database OWNER app_owner TEMPLATE template0;
+REVOKE ALL ON DATABASE app_database FROM PUBLIC;
+GRANT CONNECT ON DATABASE app_database TO app_runtime, app_operations;
 ```
 
-The owner must be authorized to grant/revoke the requested database/schema/object privileges. This grant-only helper does not create/alter roles, rotate passwords or lock `pg_authid`. Its default privileges apply to objects subsequently created **by that same migration identity**; another object creator needs its own default ACLs. Include all generated application migrations, including tenancy/RLS migrations. If administrators manage runtime ACLs independently, they can apply their chosen policy instead of calling the convenience grant helper.
+Set each login's credential through your provider or administrator's credential
+workflow. On a managed PostgreSQL service, confirm that the administrator can create
+a restricted login with `BYPASSRLS`. Neither application login owns the database,
+schema or any table. Give them no role memberships with administrative authority.
+Keep the operations login outside the runtime role's membership graph.
 
-The generated PostgreSQL `migrate`/`migrate:fresh` convenience commands explicitly request provisioning before running migrations. Setting `MIGRATION_DATABASE_URL` to a restricted owner does not turn off that step. For externally provisioned deployments, retain an explicit schema-only command like the above rather than editing installed packages or adding a second provisioning API. Generated rollback avoids role creation/rotation but retains post-operation runtime privilege repair and requires the appropriate object-owner rights. Explicit migrate, fresh and rollback remain administrative operations even when they have no pending migration changes.
+1. Supply the owner URL as `MIGRATION_DATABASE_URL` and the restricted login URL as
+   `DATABASE_URL` to `bun strata migrate`. In production and staging the command
+   uses the existing owner and database. It applies the migrations and reconciles
+   runtime grants. The owner needs schema DDL, ownership of application objects
+   and authority to manage the database and schema ACLs. Run privileged extension
+   setup separately as an administrator.
+2. In the application database, grant the operations role only the access its
+   enabled features need. For the built-in workspace lookup, run as the schema
+   owner after the first migration:
+
+   ```sql
+   GRANT USAGE ON SCHEMA public TO app_operations;
+   GRANT SELECT (id, slug) ON public.tenant TO app_operations;
+   ```
+
+   Add the following grants for each enabled operation. Substitute the corresponding
+   names when the application uses custom tables or sequences.
+
+   | Operation                    | Additional privileges                                                                                                                                     |
+   | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Redis failed jobs and replay | `SELECT, INSERT, DELETE` on `failed_job`, `USAGE` on `failed_job_id_seq`                                                                                  |
+   | Outbox delivery and replay   | `SELECT` on `strata_outbox_event`, `SELECT, UPDATE` on `strata_outbox_delivery`                                                                           |
+   | Outbox pruning               | `UPDATE, DELETE` on `strata_outbox_event`, in addition to the outbox grants                                                                               |
+   | Audit export                 | `SELECT` on `audit_log`, `UPDATE (exported_at)` on `audit_log`                                                                                            |
+   | Initial admin                | `INSERT` on `initial_admin_provisioning`, `SELECT, INSERT` on `users`, `USAGE` on `users_id_seq`, and `SELECT, INSERT, UPDATE` on `workspace_memberships` |
+   | Account encryption rotation  | `SELECT, INSERT, UPDATE` on `strata_encryption_rotation`, `SELECT (id, email, email_lookup, mfa_secret)` and `UPDATE (email, mfa_secret)` on `users`      |
+
+   Grants for commands run once or on demand can be assigned only when needed.
+   Grant feature-specific object access after creating or recreating a table;
+   avoid broad default DML grants across all application tables. The local Compose
+   initializer is intended for a dedicated development database.
+
+3. Start HTTP and workers with `DATABASE_URL` and, for RLS,
+   `OPERATIONS_DATABASE_URL`. Boot validates the identity, role attributes and
+   the operations lookup on `public.tenant` when it exists. Readiness requires
+   the migrated schema and successful workspace lookup access. For SQLSTATE
+   `42501`, check schema USAGE and table or column SELECT as the configured
+   operations login. For `28P01`, check the operations credential and endpoint.
+
+For apps without RLS, provision only the owner and runtime roles. A developer
+command can use the published provisioning helpers when it has separate catalog
+administrator credentials. Existing custom login passwords belong to the
+administrator or provider's rotation workflow.
 
 ### Read-only migration status
 
-`bun strata migrate:status` inspects existing migration history without provisioning, DDL, ownership changes or runtime privilege repair. Its PostgreSQL connection needs database CONNECT, schema USAGE and SELECT on `framework_migrations`; it does not need schema CREATE, role administration or the authority to grant runtime privileges. The public `getMigrationStatus()` likewise reads existing history. Missing history or insufficient SELECT access produces the database error without creating a replacement table or treating lost history as an empty migration set. An existing empty history table still reports pending migrations. Initialize a new database through an explicit migration command first; investigate unexpectedly missing history instead of recreating it through status.
+`bun strata migrate:status` reads existing migration history using the configured migration login, or the runtime login when no migration URL is set. Use `--json` for JSON and `--check` for a nonzero exit when any entry is pending, missing or changed. Its PostgreSQL connection needs database CONNECT, schema USAGE and SELECT on `framework_migrations`; it does not need schema CREATE, role administration or the authority to grant runtime privileges. The public `getMigrationStatus()` likewise reads existing history. Missing history or insufficient SELECT access produces the database error without creating a replacement table or treating lost history as an empty migration set. An existing empty history table still reports pending migrations. Initialize a new database through an explicit migration command first; investigate unexpectedly missing history instead of recreating it through status.
 
 Boot an explicitly migrated generated app with `bootstrapApp({ migrate: false })`; this also disables automatic local provisioning. Production/staging runtime startup already resolves and validates the pre-existing runtime connection without provisioning. A custom migration requiring an extension, role, database or other privileged object still needs an administrator for that operation: the public runner cannot create privileges its connection lacks.
 
@@ -152,8 +178,8 @@ export const runtimeGrants: PostgresRuntimeGrants = {
 	initial_admin_provisioning: null,
 	stripe_webhook_event: { privileges: ['INSERT'], shared: true },
 	subscription: { privileges: ['SELECT'], forced: true },
-	webhook_deliveries: { privileges: ['INSERT'] },
-	webhooks: { privileges: ['SELECT'] },
+	webhook_deliveries: { privileges: ['INSERT'], shared: true },
+	webhooks: { privileges: ['SELECT'], shared: true },
 };
 ```
 
@@ -165,24 +191,18 @@ like a framework table: its runtime privileges are revoked and granted again on
 every run. Framework tables cannot be declared. Declarations apply only to RLS
 databases; without RLS every table receives DML.
 
-Every other table, with no row security, no policy and no declaration, belongs to the
-application. The renderer neither grants nor revokes its row privileges, and the RLS profile
-grants no default table or sequence privileges, so a new application table starts
-without runtime access. Grant what a custom platform-wide table needs (a lookup
-or reference table, for example) in the migration that creates it; the grant
-survives later migrations:
+An undeclared public table with no security policy starts without runtime
+access. For shared reference data, use an explicit declaration such as
+`countries: { privileges: ['SELECT'], shared: true }`. For relations whose
+grants you manage in SQL, place their names in `RLS_UNISOLATED_TABLES` in
+both the migration and runtime environment. The framework preserves the
+row privileges of undeclared tables; questionable grants cause validation
+to reject the transaction. Revoke a grant explicitly if an existing object
+should lose access.
 
-```ts
-await db.unsafe('CREATE TABLE countries (code TEXT PRIMARY KEY, name TEXT NOT NULL)');
-await db.unsafe('GRANT SELECT ON countries TO strata_app');
-```
-
-Use the runtime role your deployment provisions. A tenant-owned table needs a
-policy and forced RLS instead; the renderer then manages its grants and replaces
-any grant your migration writes for it. The renderer keeps the row privileges
-(`SELECT`, `INSERT`, `UPDATE`, `DELETE`) of application tables as your
-migrations wrote them, including grants from `ALL TABLES` statements or default
-privileges. Revoke them in a migration if the table should not be reachable at runtime.
+The grant batch checks the effective runtime ACL before committing.
+Startup and readiness check the deployed schema using the runtime login.
+See [tenancy safeguards](./TENANCY.md) for foreign keys and scope limits.
 
 Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
 the grant-only helper and generated init and repeatable SQL use these rules.
