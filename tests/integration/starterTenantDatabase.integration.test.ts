@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
+import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
 import { renderBillingMigration } from '../../packages/strata-starter/src/renderIntegrations';
 import {
 	renderAuthCredentialIndexesMigration,
@@ -14,14 +15,9 @@ import {
 import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants';
 import { renderWebhooksMigration } from '../../packages/strata-starter/src/renderWebhooks';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
-import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration } from '../../src/core/database/migrations/types';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
-import {
-	generatedRuntimeGrants,
-	withGeneratedStarterMigrations,
-} from '../helpers/generatedStarterMigrations';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
@@ -479,17 +475,19 @@ for (const tenancy of ['rls', 'none'] as const) {
 	);
 }
 
-/** The README's first-workspace step in one section, exactly as the generated README prints it. */
-function firstWorkspaceSnippet(readme: string, heading: string): string {
+/** Run the migration script shown in one section of the generated README. */
+function workspaceMigrationScript(readme: string, heading: string): string {
 	const section = readme.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
 
-	const blocks = [...section.matchAll(/```sh\n(bun - <<'JS'\n[\s\S]*?\nJS)\n```/g)].map(
-		(match) => match[1] ?? '',
+	const [script, ...extra] = [...section.matchAll(/^bun run (db:migrate(?::test)?)$/gm)].map(
+		(match) => match[1],
 	);
 
-	expect(blocks).toHaveLength(1);
+	if (!script || extra.length) {
+		throw new Error(`Expected one documented migration in ${heading}.`);
+	}
 
-	return blocks[0] ?? '';
+	return script;
 }
 
 postgresAdminTest(
@@ -499,10 +497,42 @@ postgresAdminTest(
 			const operationsRole = f.runtimeRole.replace('_app_', '_ops_');
 
 			f.ownRole(operationsRole);
+
 			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
 
-			await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+			const [development, testDatabase] = f.databases;
+
+			const url = (database: string, role = administrator.username) => {
+				const target = new URL(administrator);
+
+				target.pathname = `/${database}`;
+
+				if (role !== administrator.username) {
+					target.username = role;
+					target.password = f.password;
+				}
+
+				return target.href;
+			};
+
+			const root = await mkdtemp(join(tmpdir(), 'strata-workspace-migrations-'));
+
+			try {
+				const app = join(root, 'app');
+
+				generateProject({
+					projectName: 'workspace-migrations',
+					targetDir: app,
+					layers: fixtureLayers(
+						parseFixtureArgs(['workspace-migrations', '--yes', '--frontend=api', '--tenancy=rls']),
+					),
+					templateRoot: resolveTemplateRoot(),
+				});
+
 				const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+				expect(workspaceMigrationScript(readme, 'Run it')).toBe('db:migrate');
+				expect(workspaceMigrationScript(readme, 'Test')).toBe('db:migrate:test');
 
 				await symlink(
 					join(import.meta.dir, '../../node_modules'),
@@ -510,59 +540,25 @@ postgresAdminTest(
 					'dir',
 				);
 
-				// The development step runs after `bun run db:migrate`; the test step after the
-				// documented test migration. Each receives only the URLs its section documents.
-				for (const [database, heading, variable] of [
-					[f.databases[0], 'Run it', 'OPERATIONS_DATABASE_URL'],
-					[f.databases[1], 'Test', 'TEST_OPERATIONS_DATABASE_URL'],
-				] as const) {
-					const owner = f.connection(administrator.username, database);
+				const environment = {
+					PATH: `${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
+					APP_ENV: 'local',
+					NODE_ENV: 'development',
+					DATABASE_URL: url(development, f.runtimeRole),
+					APP_DATABASE_URL: url(development, f.runtimeRole),
+					MIGRATION_DATABASE_URL: url(development),
+					OPERATIONS_DATABASE_URL: url(development, operationsRole),
+					TEST_DATABASE_URL: url(testDatabase, f.runtimeRole),
+					TEST_MIGRATION_DATABASE_URL: url(testDatabase),
+					TEST_OPERATIONS_DATABASE_URL: url(testDatabase, operationsRole),
+					PGDATABASE: 'strata_unrelated_database',
+					PG_DATABASE: 'strata_unrelated_database',
+				};
 
-					await migrateDatabase(
-						{
-							begin: (work) =>
-								owner.begin(async (tx) =>
-									work({ unsafe: (query, params = []) => tx.unsafe(query, [...params]) }),
-								),
-							unsafe: (query, params = []) => owner.unsafe(query, [...params]),
-						},
-						[...migrations],
-					);
-					await grantPostgresAppRolePrivileges(owner, {
-						database,
-						role: f.runtimeRole,
-						rls: true,
-						runtimeGrants: await generatedRuntimeGrants(app),
-					});
-					const url = (role: string) => {
-						const target = new URL(administrator);
-
-						target.pathname = `/${database}`;
-						target.username = role;
-						target.password = f.password;
-
-						return target.href;
-					};
-
-					await ensureLocalPostgresOperationsRole(
-						owner,
-						{ database, role: operationsRole, password: f.password, url: url(operationsRole) },
-						{ APP_ENV: 'local' },
-					);
-					const runtime = url(f.runtimeRole);
-
-					const step = Bun.spawn(['sh', '-c', firstWorkspaceSnippet(readme, heading)], {
+				const run = async (script: string, overrides: Record<string, string> = {}) => {
+					const step = Bun.spawn([process.execPath, 'run', script], {
 						cwd: app,
-						env: {
-							PATH: `${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
-							DATABASE_URL: runtime,
-							APP_DATABASE_URL: runtime,
-							TEST_DATABASE_URL: runtime,
-							[variable]: url(operationsRole),
-							// Bun's URL-only constructor can silently pick this database instead.
-							PGDATABASE: 'strata_unrelated_database',
-							PG_DATABASE: 'strata_unrelated_database',
-						},
+						env: { ...environment, ...overrides },
 						stdout: 'pipe',
 						stderr: 'pipe',
 					});
@@ -573,17 +569,57 @@ postgresAdminTest(
 						step.exited,
 					]);
 
-					expect({ variable, exit, stdout, stderr }).toEqual({
-						variable,
-						exit: 0,
-						stdout: '1\n',
-						stderr: '',
-					});
+					return { exit, stdout, stderr };
+				};
+
+				for (const [database, heading] of [
+					[development, 'Run it'],
+					[testDatabase, 'Test'],
+				] as const) {
+					const script = workspaceMigrationScript(readme, heading);
+
+					const owner = f.connection(administrator.username, database);
+
+					expect(await owner.unsafe("SELECT to_regclass('public.tenant') AS relation")).toEqual([
+						{ relation: null },
+					]);
+
+					if (database === testDatabase) {
+						const refusal = await run(script, {
+							TEST_OPERATIONS_DATABASE_URL: environment.OPERATIONS_DATABASE_URL,
+						});
+
+						expect(refusal.exit).not.toBe(0);
+						expect(refusal.stderr).toContain('Check TEST_OPERATIONS_DATABASE_URL');
+						expect(await owner.unsafe("SELECT to_regclass('public.tenant') AS relation")).toEqual([
+							{ relation: null },
+						]);
+					}
+
+					expect(await run(script)).toMatchObject({ exit: 0 });
+					expect(await run(script)).toMatchObject({ exit: 0, stdout: 'No pending migrations.\n' });
 					expect(await owner.unsafe('SELECT id, slug FROM tenant')).toEqual([
 						{ id: 1, slug: 'default' },
 					]);
+					expect(await owner.unsafe('SELECT id FROM users')).toEqual([]);
+
+					const runtime = f.connection(f.runtimeRole, database);
+
+					await expect(
+						runtime.unsafe("INSERT INTO tenant (slug) VALUES ('runtime')"),
+					).rejects.toMatchObject({ errno: '42501' });
+
+					const operations = f.connection(operationsRole, database);
+
+					expect(
+						await operations.unsafe(
+							"INSERT INTO tenant (slug) VALUES ('operations') RETURNING id, slug",
+						),
+					).toEqual([{ id: 2, slug: 'operations' }]);
 				}
-			});
+			} finally {
+				await rm(root, { force: true, recursive: true });
+			}
 		});
 	},
 	60_000,
