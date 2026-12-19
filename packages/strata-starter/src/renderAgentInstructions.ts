@@ -110,6 +110,7 @@ ${services.docker.length ? `selected Docker services (${services.docker.join(', 
 bun install
 bun run check
 bun run format:check
+bun run db:migrate:test   # the TEST_* databases in .env, before bun run test
 bun run test
 bun run db:migrate
 ${decisions.rls ? '# On a fresh development database, create workspace 1 first (README.md, "Run it").\n' : ''}bun run dev
@@ -118,7 +119,8 @@ ${decisions.rls ? '# On a fresh development database, create workspace 1 first (
 Run migrations against the intended development database after reviewing the changes.
 db:fresh is destructive; never use it on shared or production data. Demo seeds are
 development-only. Use disposable test data. Use bun test with a file path for focused checks.
-Use bun run format to apply formatting, then inspect the diff.
+Use bun run format to apply formatting, then inspect the diff. There is no linter by default:
+bun run check typechecks and bun run format:check checks formatting.
 Inspect package.json for additional commands and add application tests where needed.
 
 Keep changes small and inspect the diff. Avoid reading unrelated files or repeatedly
