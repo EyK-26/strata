@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
+import { buildPaginationMeta, paginatedResponse } from '@getstrata/core/http/pagination';
 import {
+	defineJsonResource,
 	JsonResource,
+	paginatedResourceSchema,
 	serializeDate,
 	toPaginatedResourceCollection,
 	toResourceCollection,
@@ -74,6 +77,13 @@ describe('JsonResource', () => {
 		expect(JsonResource.make(callable).whenLoaded('role')).toBe('admin');
 	});
 
+	test('rejects a malformed toArray method when preparing the response', () => {
+		expect(() => JsonResource.make({ id: 1, toArray: 'invalid' }).toResponse()).toThrow(
+			new TypeError('Resource toArray must be a function.'),
+		);
+		expect(JsonResource.make({ id: 1 }).toResponse()).toEqual({ data: { id: 1 } });
+	});
+
 	test('subclasses read their own static wrap', () => {
 		class UserResource extends JsonResource<{ id: number }> {
 			static override wrap = 'user';
@@ -129,5 +139,49 @@ describe('resource helpers', () => {
 			data: ['#1', '#2'],
 			meta: { total: 2 },
 		});
+	});
+});
+
+test('paginated resource schemas describe the serialized item and page metadata', async () => {
+	const resource = defineJsonResource<{ id: number; draft: boolean }>()({
+		id: { schema: { type: 'integer' }, read: ({ id }) => id },
+	});
+
+	const schema = paginatedResourceSchema(resource.schema);
+
+	const meta = buildPaginationMeta({ page: 1, perPage: 15, total: 0 });
+
+	const response = paginatedResponse([], meta);
+
+	expect(await response.json()).toEqual({
+		data: [],
+		meta: { page: 1, per_page: 15, total: 0, last_page: 1 },
+	});
+	const entries = toPaginatedResourceCollection(
+		[{ id: 7, draft: true }],
+		buildPaginationMeta({ page: 2, perPage: 1, total: 2 }),
+		resource,
+	);
+
+	expect(await paginatedResponse(entries.data, entries.meta).json()).toEqual({
+		data: [{ id: 7 }],
+		meta: { page: 2, per_page: 1, total: 2, last_page: 2 },
+	});
+	expect(schema).toMatchObject({
+		type: 'object',
+		required: ['data', 'meta'],
+		properties: {
+			data: { type: 'array', items: resource.schema },
+			meta: {
+				type: 'object',
+				required: Object.keys(meta),
+				properties: {
+					page: { type: 'integer', minimum: 1 },
+					per_page: { type: 'integer', minimum: 1 },
+					total: { type: 'integer', minimum: 0 },
+					last_page: { type: 'integer', minimum: 1 },
+				},
+			},
+		},
 	});
 });
