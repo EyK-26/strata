@@ -99,7 +99,9 @@ describe('oauth browser state', () => {
 		expect(verifySamlState(request(`saml_state=${oauth.state}`), oauth.state, options)).toBe(false);
 		expect(saml.cookie).toContain('SameSite=None; Max-Age=600; Secure');
 		const second = createSamlStateCookie(options);
+
 		const concurrent = request(`${pair(saml.cookie)}; ${pair(second.cookie)}`);
+
 		expect(verifySamlState(concurrent, saml.state, options)).toBe(true);
 		expect(verifySamlState(concurrent, second.state, options)).toBe(true);
 		expect(verifySamlState(request(pair(second.cookie)), saml.state, options)).toBe(false);
@@ -236,6 +238,7 @@ describe('oauth browser state', () => {
 			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state)).toBe(true);
 			expect(clearOAuthStateCookie().startsWith('__Host-oauth_state=')).toBe(true);
 			const saml = createSamlStateCookie();
+
 			expect(clearSamlStateCookie(saml.state)).toStartWith(`__Host-saml_state_${saml.state}=;`);
 			expect(sealOidcPkceCookie(handshake).startsWith('__Host-oidc_pkce=')).toBe(true);
 			expect(clearOidcPkceCookie().startsWith('__Host-oidc_pkce=')).toBe(true);

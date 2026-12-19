@@ -51,6 +51,7 @@ function errorResponse(
 	if (scim) {
 		return jsonScimError(mappedError.message, mappedError.status);
 	}
+
 	const init = { status: mappedError.status, headers: { 'Cache-Control': 'no-store' } };
 
 	if (jsonErrorRenderer && request) {

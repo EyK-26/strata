@@ -28,6 +28,7 @@ export function enterpriseIdentityBinding(
 	const providerKey = createHash('sha256')
 		.update(JSON.stringify([mechanism, providerScope]))
 		.digest('hex');
+
 	const bindingKey = `sso:${createHash('sha256')
 		.update(JSON.stringify([workspaceId, providerKey, subject]))
 		.digest('hex')}`;
@@ -37,6 +38,7 @@ export function enterpriseIdentityBinding(
 
 export function enterpriseCallbackHost(callback: string, production: boolean) {
 	const url = new URL(callback);
+
 	const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 
 	if (
@@ -75,7 +77,9 @@ export function recordEnterpriseFailure(
 	cause?: unknown,
 ) {
 	const message = cause instanceof Error ? cause.message : '';
+
 	let reason: NonNullable<Parameters<AuthEvents['record']>[3]>;
+
 	switch (phase) {
 		case 'start':
 			reason = 'provider-unavailable';

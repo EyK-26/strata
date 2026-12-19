@@ -18,11 +18,13 @@ export function bindScimCredentialRevocation(
 				AND deleted_at IS NULL AND tenant_id = app_current_tenant_id() FOR UPDATE`,
 			params: [tenantId, userId],
 		});
+
 		if (!managed) {
 			throw new Error(
 				'SCIM credential revocation requires a managed account in the established workspace.',
 			);
 		}
+
 		// The account's credentials can include API tokens issued in other workspaces.
 		await owner.run(db, { kind: 'identifier', identifier: userId }, (account) =>
 			revokeUserSessions(account, userId),
@@ -36,8 +38,10 @@ export async function revokeScimCredentials(
 	userId: number,
 ) {
 	const revoke = revokers.get(policy);
+
 	if (!revoke) {
 		throw new Error('SCIM credential revocation requires an authorized SCIM request.');
 	}
+
 	await revoke(database, userId);
 }

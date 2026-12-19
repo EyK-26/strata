@@ -288,6 +288,7 @@ describe('SamlServiceProvider', () => {
 		});
 
 		const correlated = await solicited(provider, fixture);
+
 		const profile = await provider.consumePost(correlated.responseB64, RELAY);
 
 		expect(profile.email).toBe(fixture.email);
@@ -891,6 +892,7 @@ test('SAML captures validation config and exact store method; explicit instances
 		throw new Error('replaced consume must not run');
 	};
 	const correlated = await solicited(provider, fixture);
+
 	expect((await provider.consumePost(correlated.responseB64, RELAY)).email).toBeTruthy();
 	const unsigned = await createSignedSamlResponse({
 		audience: SP_ENTITY,
@@ -968,7 +970,9 @@ test('a supplied replay-store failure escapes the provider without replacement',
 
 test('correlates concurrent browser flows across service instances and supports one selected signature', async () => {
 	const material = await createSignedSamlResponse();
+
 	const requestCache = createMemorySamlRequestCache();
+
 	for (const signed of ['assertion', 'response'] as const) {
 		const config = {
 			idpSsoUrl: SSO,
@@ -981,17 +985,25 @@ test('correlates concurrent browser flows across service instances and supports 
 			requestCache,
 			replayStore,
 		};
+
 		const first = samlProvider(config);
+
 		const second = samlProvider(config);
+
 		const relayA = `${signed}-relay-a`;
+
 		const relayB = `${signed}-relay-b`;
+
 		const a = await first.authorizationUrl(relayA);
+
 		const b = await first.authorizationUrl(relayB);
+
 		const fixtureA = await createSignedSamlResponse({
 			...material,
 			signed,
 			requestId: samlFixtureRequestId(a),
 		});
+
 		const fixtureB = await createSignedSamlResponse({
 			...material,
 			signed,
@@ -1006,6 +1018,7 @@ test('correlates concurrent browser flows across service instances and supports 
 			first.consumePost(fixtureA.responseB64, relayA),
 			second.consumePost(fixtureA.responseB64, relayA),
 		]);
+
 		expect(duplicate.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
 	}
 });

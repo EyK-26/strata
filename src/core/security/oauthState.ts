@@ -238,7 +238,9 @@ function verifyBrowserState(
 /** Short RelayState and one signed host-only cookie per browser flow. */
 function createSamlStateCookie(options?: OAuthStateOptions): { state: string; cookie: string } {
 	const state = randomBytes(24).toString('hex');
+
 	const name = cookieName(`${SAML_STATE_COOKIE}_${state}`, options);
+
 	const proof = signState(state, Date.now(), 'saml-state', options);
 
 	return {
@@ -260,6 +262,7 @@ function verifySamlState(
 		request,
 		cookieName(`${SAML_STATE_COOKIE}_${returnedState}`, options),
 	);
+
 	return Boolean(
 		proof?.startsWith(`${returnedState}.`) && verifySignedState(proof, 'saml-state', options),
 	);

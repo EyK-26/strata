@@ -690,6 +690,7 @@ test('provider discovery caches are private to their owner', async () => {
 test('an authorized provider email hint can omit its verification flag but cannot assert false', async () => {
 	mockPublicDns();
 	const issuer = 'https://issuer.example.com';
+
 	const options = {
 		name: 'oidc',
 		issuer,
@@ -698,7 +699,9 @@ test('an authorized provider email hint can omit its verification flag but canno
 		redirectUri: 'https://app.example.test/auth/oidc/callback',
 		emailClaim: 'preferred_username',
 	};
+
 	const handshake = createOidcHandshake();
+
 	const claims = {
 		sub: 'stable',
 		iss: issuer,
@@ -706,11 +709,13 @@ test('an authorized provider email hint can omit its verification flag but canno
 		nonce: handshake.nonce,
 		preferred_username: 'owner@example.test',
 	};
+
 	mockOidcNetwork(signRs256IdToken({ ...claims, email_verified: undefined }));
 	await expect(
 		oidcProvider(options).exchangeCode('code', options.redirectUri, handshake),
 	).rejects.toThrow('email is not verified');
 	const trusted = oidcProvider({ ...options, trustProviderEmail: true });
+
 	await expect(trusted.exchangeCode('code', options.redirectUri, handshake)).resolves.toMatchObject(
 		{ providerUserId: 'stable', email: 'owner@example.test' },
 	);

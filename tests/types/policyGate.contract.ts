@@ -77,6 +77,7 @@ export function localPolicyResourceContracts() {
 
 export function recordPolicyContracts(ports: RouteModelBindingPorts) {
 	const policies = definePolicies({ documents: new DocumentPolicy() });
+
 	const edit = recordPolicy(policies, 'documents', 'edit');
 
 	securedBindRouteModel(
@@ -102,8 +103,11 @@ export function recordPolicyContracts(ports: RouteModelBindingPorts) {
 
 export function kernelRecordPolicyContracts(kernel: HttpKernel) {
 	const policies = definePolicies({ documents: new DocumentPolicy() });
+
 	const edit = recordPolicy(policies, 'documents', 'edit');
+
 	const findWrongModel = async () => ({ id: 1 });
+
 	const respond = () => new Response();
 
 	// @ts-expect-error The resolver must return a record accepted by the policy.

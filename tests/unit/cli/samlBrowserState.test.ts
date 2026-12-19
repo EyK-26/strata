@@ -120,7 +120,9 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 	const otherStart = await initiate();
 
 	const target = attackerStart.headers.get('location') ?? '';
+
 	const state = new URL(target).searchParams.get('RelayState') ?? '';
+
 	const response = await createSignedSamlResponse({
 		...assertion,
 		requestId: samlFixtureRequestId(target),

@@ -73,6 +73,7 @@ try {
 	let mode = 'valid';
 
 	let email = 'DEMO@EXAMPLE.COM';
+
 	let subject = 'owned-provider-user';
 
 	let tokenRequests = 0;
@@ -489,12 +490,14 @@ try {
 		JSON.stringify([issuer, 'q01-client', '']),
 		subject,
 	);
+
 	const [demo] = await withTenant((database) =>
 		database.execute<{ id: number }>({
 			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = $2',
 			params: [accountEmails.emailIdentifier('demo@example.com'), tenant.id],
 		}),
 	);
+
 	assert.ok(demo);
 	await run(({ database, policy }) =>
 		policy.run(
@@ -509,6 +512,7 @@ try {
 		),
 	);
 	const demoId = await login('demo@example.com');
+
 	assert.equal(demoId, demo.id);
 	email = 'renamed@example.test';
 	assert.equal(
@@ -519,6 +523,7 @@ try {
 	email = 'New.Q01@Example.Test';
 	subject = 'owned-provider-new-user';
 	const newId = await login('new.q01@example.test');
+
 	assert.notEqual(newId, demoId);
 	assert.equal(await login('new.q01@example.test'), newId);
 

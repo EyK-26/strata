@@ -301,7 +301,9 @@ async function client(
 
 		expect(page.status).toBe(200);
 		const html = await page.text();
+
 		const secret = html.match(/name="secret" value="([^"]+)"/)?.[1];
+
 		const proof = html.match(/name="proof" value="([^"]+)"/)?.[1];
 
 		if (!secret || !proof) {
@@ -532,6 +534,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					),
 				).toBe(committed.get('mfa_recovery_codes'));
 				const fresh = await client(origin, 'mfa@example.test', password, undeliveredCodes);
+
 				const enrolledPage = await fresh.request('/account/mfa');
 
 				expect(enrolledPage.status).toBe(200);
@@ -564,6 +567,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				) {
 					throw new Error('Missing replacement recovery codes');
 				}
+
 				const codes = result.recoveryCodes;
 
 				expect(codes).toHaveLength(undeliveredCodes.length);
@@ -682,6 +686,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 						},
 					),
 				);
+
 				await admin.unsafe(
 					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(3,$1,'member','active')",
 					[neighbor.get('id')],

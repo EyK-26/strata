@@ -55,6 +55,7 @@ interface VerifiedSamlAssertion {
 }
 
 const EMAIL_NAME_ID = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
+
 const TRANSIENT_NAME_ID = 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient';
 
 const CLOCK_SKEW_MS = 5000;
@@ -229,9 +230,11 @@ function samlBoolean(value: string | undefined, name: string, fallback: boolean)
 	if (value === undefined || value === '') {
 		return fallback;
 	}
+
 	if (value !== 'false' && value !== 'true') {
 		throw new TypeError(`${name} must be true or false.`);
 	}
+
 	return value === 'true';
 }
 
@@ -307,6 +310,7 @@ export type NodeSamlModule = {
 
 async function defaultLoadNodeSaml(): Promise<NodeSamlModule> {
 	const { SAML, ValidateInResponseTo } = await import('@node-saml/node-saml');
+
 	return {
 		SAML: class extends SAML {
 			constructor(options: NodeSamlOptions) {
@@ -370,12 +374,15 @@ class SamlServiceProvider {
 		requireSamlOption(config.spEntityId, 'spEntityId');
 		requireSamlOption(config.acsUrl, 'acsUrl');
 		requireSamlOption(config.idpIssuer, 'idpIssuer');
+
 		if (config.wantAssertionsSigned === false && config.wantAuthnResponseSigned === false) {
 			throw new TypeError('SAML requires an assertion signature, a response signature, or both.');
 		}
+
 		if (Boolean(config.spPrivateKey) !== Boolean(config.spCertificate)) {
 			throw new TypeError('Configure both the SAML SP signing key and its public certificate.');
 		}
+
 		this.options = Object.freeze(config);
 		this.identityScope = JSON.stringify([
 			config.idpIssuer,
@@ -414,9 +421,11 @@ class SamlServiceProvider {
 
 	async metadata(): Promise<string> {
 		const client = await this.getClient('');
+
 		if (!client.generateServiceProviderMetadata) {
 			throw new Error('SAML metadata generation is unavailable.');
 		}
+
 		return client.generateServiceProviderMetadata(null, this.options.spCertificate ?? null);
 	}
 
@@ -483,9 +492,11 @@ class SamlServiceProvider {
 		}
 
 		const subjectAttribute = this.options.subjectAttribute;
+
 		const subject = subjectAttribute
 			? readProfileAttribute(profile, subjectAttribute)
 			: profile.nameID;
+
 		if (
 			typeof subject !== 'string' ||
 			!subject.trim() ||

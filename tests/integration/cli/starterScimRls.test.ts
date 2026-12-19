@@ -232,6 +232,7 @@ postgresAdminTest(
 						text: "INSERT INTO tenant (slug) VALUES ('first'), ('second')",
 						params: [],
 					});
+
 					return selectedUsers(database).create(
 						{ name: 'Neighbor' },
 						{
@@ -261,6 +262,7 @@ postgresAdminTest(
 				}
 
 				const schema = 'urn:ietf:params:scim:schemas:core:2.0:User';
+
 				const created = await request('fixture-two', 'Users', 'POST', {
 					schemas: [schema],
 					userName: 'scim-target',
@@ -268,16 +270,23 @@ postgresAdminTest(
 					emails: [{ value: 'scim-target@example.test', primary: true, type: 'work' }],
 					displayName: 'Original',
 				});
+
 				expect(created.status).toBe(201);
 				const id = String(created.body.id);
+
 				const databaseId = await run(async (database) => {
 					const [managed] = await database.execute<{ user_id: number }>({
 						text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1 AND tenant_id = 2',
 						params: [id],
 					});
-					if (!managed) throw new Error('Missing provisioned account');
+
+					if (!managed) {
+						throw new Error('Missing provisioned account');
+					}
+
 					return managed.user_id;
 				});
+
 				observedUserId = databaseId;
 
 				const patch = (Operations: unknown) => ({

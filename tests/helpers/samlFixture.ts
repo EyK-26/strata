@@ -125,6 +125,7 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 	const name = options.name ?? 'SAML User';
 
 	const nameId = options.nameId ?? 'sample-persistent-subject';
+
 	const correlation = options.requestId ? ` InResponseTo="${options.requestId}"` : '';
 
 	const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${now.toISOString()}" Version="2.0">
@@ -166,6 +167,7 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 	if (options.signed !== false && options.signed !== 'response') {
 		xml = signSamlElement(xml, 'Assertion', privateKey, cert);
 	}
+
 	if (options.signed !== false && options.signed !== 'assertion') {
 		xml = signSamlElement(xml, 'Response', privateKey, cert);
 	}
@@ -180,11 +182,15 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 
 export function samlFixtureRequestId(authorizationUrl: string): string {
 	const request = new URL(authorizationUrl).searchParams.get('SAMLRequest');
+
 	const xml = inflateRawSync(Buffer.from(request ?? '', 'base64')).toString();
+
 	const id = /\bID="([_a-f\d]+)"/u.exec(xml)?.[1];
+
 	if (!id) {
 		throw new Error('The local fixture did not receive a SAML request id.');
 	}
+
 	return id;
 }
 

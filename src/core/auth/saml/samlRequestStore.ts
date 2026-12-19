@@ -24,7 +24,9 @@ export function createMemorySamlRequestCache(): SamlRequestCache {
 	return (scope) => {
 		function lookup(id: string, remove: boolean) {
 			const key = flowKey(scope, id);
+
 			const item = requests.get(key);
+
 			const expired = item && item.createdAt + SAML_REQUEST_TTL_MS <= Date.now();
 
 			if (remove || expired) {
@@ -37,6 +39,7 @@ export function createMemorySamlRequestCache(): SamlRequestCache {
 		return {
 			async saveAsync(id, value) {
 				const createdAt = Date.now();
+
 				for (const [key, request] of requests) {
 					if (request.createdAt + SAML_REQUEST_TTL_MS <= createdAt) {
 						requests.delete(key);
@@ -44,7 +47,9 @@ export function createMemorySamlRequestCache(): SamlRequestCache {
 				}
 
 				const item = { value, createdAt };
+
 				requests.set(flowKey(scope, id), item);
+
 				return item;
 			},
 			getAsync: async (id) => lookup(id, false),
@@ -72,6 +77,7 @@ export function createSqlSamlRequestCache(
 		return {
 			async saveAsync(id, value) {
 				const createdAt = Date.now();
+
 				await database.transaction(async (selected) => {
 					await selected.execute({
 						text: 'DELETE FROM auth_saml_requests WHERE expires_at <= CURRENT_TIMESTAMP',
@@ -82,6 +88,7 @@ export function createSqlSamlRequestCache(
 						params: [flowKey(scope, id), value, SAML_REQUEST_TTL_MS],
 					});
 				});
+
 				return { value, createdAt };
 			},
 			getAsync: (id) => lookup(id, false),

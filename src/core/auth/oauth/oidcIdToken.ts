@@ -295,12 +295,14 @@ function publicKeyFromJwk(jwk: JsonWebKeyLike, algorithm: OidcIdTokenAlgorithm):
 		if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.x || !jwk.y) {
 			return null;
 		}
+
 		return createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: jwk.crv, x: jwk.x, y: jwk.y } });
 	}
 
 	if (jwk.kty !== 'RSA' || !jwk.n || !jwk.e) {
 		return null;
 	}
+
 	return createPublicKey({ format: 'jwk', key: { kty: 'RSA', n: jwk.n, e: jwk.e } });
 }
 
@@ -311,6 +313,7 @@ function verifyOidcSignature(
 	key: KeyObject,
 ): boolean {
 	const verifier = createVerify('sha256');
+
 	verifier.update(input);
 	verifier.end();
 	const bytes = Buffer.from(signature, 'base64url');
@@ -457,6 +460,7 @@ async function verifyOidcIdToken(
 	for (const jwk of candidates) {
 		try {
 			const key = publicKeyFromJwk(jwk, algorithm);
+
 			if (key && verifyOidcSignature(algorithm, signingInput, parts[2], key)) {
 				verified = true;
 				break;

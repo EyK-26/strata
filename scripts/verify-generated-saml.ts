@@ -164,6 +164,7 @@ try {
 		);
 
 	const browserCookies = new Map<string, string>();
+
 	const requestIds = new Map<string, string>();
 
 	async function relay() {
@@ -238,22 +239,28 @@ try {
 	}
 
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
+
 	const { createFieldEncryptionCodec } = (await import(
 		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
 	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+
 	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
+
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+
 	const binding = enterpriseIdentityBinding(
 		1,
 		'saml',
 		JSON.stringify([issuer, audience, '', '']),
 		'sample-persistent-subject',
 	);
+
 	await run(async ({ database }) => {
 		const [demo] = await database.execute<{ id: number }>({
 			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = 1',
 			params: [accountEmails.emailIdentifier('demo@example.com')],
 		});
+
 		assert.ok(demo);
 		await database.execute({
 			text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 1, $3)',
@@ -262,7 +269,9 @@ try {
 	});
 
 	const assertionId = `q01_${crypto.randomUUID().replaceAll('-', '')}`;
+
 	const state = await relay();
+
 	const signed = await assertion(state, { email: 'DEMO@EXAMPLE.COM', assertionId });
 
 	await denied(await post(signed.responseB64, state, ''), 403, 'Invalid SAML state.');
@@ -314,6 +323,7 @@ try {
 		{ recipient: `${origin}/wrong-recipient` },
 	]) {
 		const state = await relay();
+
 		await denied(
 			await post((await assertion(state, options)).responseB64, state),
 			400,
@@ -322,6 +332,7 @@ try {
 	}
 
 	const otherMaterial = await createSignedSamlResponse();
+
 	const otherIdpState = await relay();
 
 	await denied(
@@ -338,6 +349,7 @@ try {
 		'Invalid SAML response.',
 	);
 	const freshState = await relay();
+
 	const fresh = await assertion(freshState, {
 		email: 'New.Saml@Example.Test',
 		nameId: 'new-persistent-subject',
@@ -386,6 +398,7 @@ try {
 		return database.transaction(work);
 	});
 	const mfaState = await relay();
+
 	const mfa = await post(
 		(await assertion(mfaState, { email: 'demo@example.com' })).responseB64,
 		mfaState,

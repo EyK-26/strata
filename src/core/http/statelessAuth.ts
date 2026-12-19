@@ -14,6 +14,7 @@ function requestUsesHeaderCredentials(request: Request): boolean {
 
 function readBearerToken(request: Request, scheme = 'bearer'): string | null {
 	const header = request.headers.get('authorization')?.trim() ?? '';
+
 	const prefix = `${scheme.toLowerCase()} `;
 
 	if (!header.toLowerCase().startsWith(prefix)) {

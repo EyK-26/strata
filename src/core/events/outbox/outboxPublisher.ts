@@ -56,6 +56,7 @@ class OutboxPublisher {
 
 			if ('tenantId' in options) {
 				const declared = ownField(options, 'tenantId');
+
 				const expected = declared === null ? null : positiveInteger(declared, 'tenantId');
 
 				if (expected !== tenantId) {

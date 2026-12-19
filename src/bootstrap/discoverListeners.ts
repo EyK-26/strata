@@ -108,6 +108,7 @@ export async function discoverListeners(
 			add(exports.default, file);
 		}
 	}
+
 	for (const [index, declarations] of additional.entries()) {
 		add(declarations, `module listener declarations[${index}]`);
 	}

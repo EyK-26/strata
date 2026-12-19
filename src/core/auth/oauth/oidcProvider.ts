@@ -185,10 +185,13 @@ class OidcProvider implements OAuthProvider {
 		});
 
 		const headers = new Headers({ 'content-type': 'application/x-www-form-urlencoded' });
+
 		if (this.options.tokenAuthMethod === 'client_secret_basic') {
 			const encode = (value: string) =>
 				new URLSearchParams({ value }).toString().slice('value='.length);
+
 			const credentials = `${encode(this.options.clientId)}:${encode(this.options.clientSecret)}`;
+
 			headers.set('authorization', `Basic ${Buffer.from(credentials).toString('base64')}`);
 		} else {
 			body.set('client_id', this.options.clientId);
@@ -228,6 +231,7 @@ class OidcProvider implements OAuthProvider {
 		});
 
 		const email = payload[this.options.emailClaim ?? 'email'];
+
 		const verified = payload[this.options.emailVerifiedClaim ?? 'email_verified'];
 
 		if (typeof email !== 'string' || !email.trim()) {

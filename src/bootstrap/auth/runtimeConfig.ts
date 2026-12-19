@@ -91,22 +91,30 @@ export function createAuthRuntimeConfig(
 	const saml = features.cookie && env.FEATURE_SAML === 'true' ? features.saml : undefined;
 
 	const scim = features.scim === true && env.FEATURE_SCIM === 'true';
+
 	const samlOptions = saml?.(env);
+
 	const oidcRedirectUri = oidc?.OIDC_REDIRECT_URI?.trim() || `${appUrl}/auth/oidc/callback`;
+
 	const oidcConfigured =
 		oidc?.OIDC_CLIENT_ID && oidc.OIDC_CLIENT_SECRET && env.FEATURE_OAUTH === 'true';
+
 	const idTokenAlgorithm = oidc?.OIDC_ID_TOKEN_ALGORITHM?.trim() || 'RS256';
+
 	const tokenAuthMethod = oidc?.OIDC_TOKEN_AUTH_METHOD?.trim() || 'client_secret_post';
+
 	const enterpriseWorkspaceId = Number(env.ENTERPRISE_SSO_WORKSPACE_ID?.trim() || '1');
 
 	if (!isOidcIdTokenAlgorithm(idTokenAlgorithm)) {
 		throw new TypeError('OIDC_ID_TOKEN_ALGORITHM must be RS256, PS256, or ES256.');
 	}
+
 	if (!isOidcTokenAuthMethod(tokenAuthMethod)) {
 		throw new TypeError(
 			'OIDC_TOKEN_AUTH_METHOD must be client_secret_post or client_secret_basic.',
 		);
 	}
+
 	if (
 		(oidcConfigured || samlOptions) &&
 		(!Number.isSafeInteger(enterpriseWorkspaceId) || enterpriseWorkspaceId < 1)
@@ -145,7 +153,9 @@ export function createAuthRuntimeConfig(
 				currentRequestMeta().forwardedHostTrusted === true
 					? request.headers.get('x-forwarded-host')
 					: null;
+
 			const host = forwarded ?? request.headers.get('host') ?? new URL(request.url).host;
+
 			return tenantId === enterpriseWorkspaceId && enterpriseHost[mechanism] === host.toLowerCase();
 		},
 		github: Object.freeze({

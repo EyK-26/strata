@@ -30,6 +30,7 @@ function body(data: unknown, contentType = 'application/scim+json') {
 
 test('SCIM stores distinct directory username, external ID, primary email and names', async () => {
 	const profile = readScimProfile(await readScimBody(body(sample), SCIM_USER));
+
 	expect(profile).toEqual({
 		userName: 'user-name',
 		email: 'primary@example.test',
@@ -58,6 +59,7 @@ test('SCIM stores distinct directory username, external ID, primary email and na
 
 test('SCIM accepts Entra dotted, filtered and string active operations and Okta pathless objects', () => {
 	const profile = readScimProfile(sample);
+
 	const deactivated = patchScimProfile(
 		{
 			Operations: [
@@ -76,6 +78,7 @@ test('SCIM accepts Entra dotted, filtered and string active operations and Okta 
 		'resource-id',
 		profile,
 	);
+
 	expect(deactivated).toMatchObject({
 		userName: 'user-name',
 		name: { givenName: 'Jordan' },
@@ -101,6 +104,7 @@ test('SCIM accepts Entra dotted, filtered and string active operations and Okta 
 		'resource-id',
 		deactivated,
 	);
+
 	expect(reactivated).toMatchObject({
 		userName: 'updated-name',
 		active: true,

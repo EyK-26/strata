@@ -72,6 +72,7 @@ describe('discoverModules', () => {
 			for (const name of ['remainder', 'example', 'disabled']) {
 				await mkdir(join(root, name));
 			}
+
 			await writeFile(join(root, 'remainder', '.ignored'), 'untracked branch artifact');
 			await writeFile(join(root, 'example', 'index.ts'), 'export default { name: "example" };');
 			await writeFile(

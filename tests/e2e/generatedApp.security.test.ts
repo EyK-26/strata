@@ -1343,6 +1343,7 @@ describe('Generated application security', () => {
 						userName: 'other-tenant@example.test',
 					}),
 				});
+
 				expect(created.status).toBe(201);
 
 				const list = await fetch(`${origin}/scim/v2/Users`, {
@@ -1556,15 +1557,19 @@ describe('Generated application security', () => {
 				try {
 					const startFlow = async () => {
 						const response = await fetch(`${origin}/auth/saml`, { redirect: 'manual' });
+
 						expect(response.status).toBe(302);
 						const url = response.headers.get('location') ?? '';
+
 						return {
 							response,
 							requestId: samlFixtureRequestId(url),
 							relay: new URL(url).searchParams.get('RelayState') ?? '',
 						};
 					};
+
 					const idpHeaders = { ...idpShapedHeaders(), accept: 'application/json' };
+
 					const signedFixture = (
 						flow: Awaited<ReturnType<typeof startFlow>>,
 						overrides: Parameters<typeof createSignedSamlResponse>[0] = {},
@@ -1577,7 +1582,9 @@ describe('Generated application security', () => {
 							requestId: flow.requestId,
 							...overrides,
 						});
+
 					const flow = await startFlow();
+
 					const start = flow.response;
 
 					expect(start.status).toBe(302);
@@ -1606,7 +1613,9 @@ describe('Generated application security', () => {
 						{ issuer: 'https://other.example/idp' },
 					]) {
 						const next = await startFlow();
+
 						const response = await signedFixture(next, options);
+
 						const refused = await fetch(`${origin}/auth/saml/acs`, {
 							method: 'POST',
 							headers: { ...idpHeaders, cookie: cookieHeader(next.response) },
@@ -1615,13 +1624,17 @@ describe('Generated application security', () => {
 								RelayState: next.relay,
 							}),
 						});
+
 						expect(refused.status).toBe(400);
 						expect(await refused.json()).toEqual({ error: 'Invalid SAML response.' });
 					}
 
 					const cookielessFlow = await startFlow();
+
 					const cookielessStart = cookielessFlow.response;
+
 					const cookielessRelay = cookielessFlow.relay;
+
 					const cookielessFixture = await signedFixture(cookielessFlow, {
 						email: 'demo@example.com',
 					});
@@ -1668,6 +1681,7 @@ describe('Generated application security', () => {
 						]),
 						'sample-persistent-subject',
 					);
+
 					await sql.unsafe(
 						"INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) SELECT $1,$2,1,id FROM users WHERE email = 'demo@example.com'",
 						[binding.bindingKey, binding.providerKey],
@@ -1687,8 +1701,11 @@ describe('Generated application security', () => {
 						[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
 					);
 					const mfaFlow = await startFlow();
+
 					const mfaStart = mfaFlow.response;
+
 					const mfaRelay = mfaFlow.relay;
+
 					const mfaFixture = await signedFixture(mfaFlow, { email: 'demo@example.com' });
 
 					const mfaAcs = await fetch(`${origin}/auth/saml/acs`, {

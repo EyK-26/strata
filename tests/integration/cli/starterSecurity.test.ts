@@ -282,6 +282,7 @@ describe('starter security flows', () => {
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.user-factory' } },
 				async ({ database }: ExecutionPersistence) => {
 					const users = database.model(User);
+
 					const factory = await createUserFactory(
 						'FactoryPassword!123',
 						1,
@@ -365,6 +366,7 @@ describe('starter security flows', () => {
 
 			expect(allowed.status).toBe(302);
 			const registrationCsrf = await jsonCsrfHeaders(origin);
+
 			const registration = await fetch(`${origin}/api/v1/auth/register`, {
 				method: 'POST',
 				headers: registrationCsrf.headers,
@@ -439,8 +441,11 @@ describe('starter security flows', () => {
 				).status,
 			).toBe(401);
 			const scimUsers = `${origin}/scim/v2/Users`;
+
 			const workspaceOne = { authorization: 'Bearer tenant-one-scim-token' };
+
 			const workspaceTwo = { authorization: 'Bearer tenant-two-scim-token' };
+
 			const provisioned = await fetch(scimUsers, {
 				method: 'POST',
 				headers: { ...workspaceTwo, 'content-type': 'application/scim+json' },
@@ -462,6 +467,7 @@ describe('starter security flows', () => {
 			) {
 				throw new Error('Missing SCIM resource identity');
 			}
+
 			const own = await fetch(`${scimUsers}/${scimUser.id}`, { headers: workspaceTwo });
 
 			expect(own.status).toBe(200);
@@ -470,6 +476,7 @@ describe('starter security flows', () => {
 				404,
 			);
 			const ownList = await fetch(`${scimUsers}?startIndex=1&count=1`, { headers: workspaceTwo });
+
 			const otherList = await fetch(`${scimUsers}?startIndex=1&count=1`, {
 				headers: workspaceOne,
 			});

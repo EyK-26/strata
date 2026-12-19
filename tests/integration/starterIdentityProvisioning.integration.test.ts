@@ -109,6 +109,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 				.digest('base64url');
 
 			const identity = challenges.get(code);
+
 			if (url.pathname !== '/token' || identity?.verifier !== verifier) {
 				return new Response('rejected', { status: 400 });
 			}
@@ -367,6 +368,7 @@ postgresAdminTest(
 				const scim = scimClient(origin);
 
 				const initialName = { formatted: 'Alice', givenName: 'Alice', familyName: 'Liddell' };
+
 				const alice = await scim('POST', '/Users', {
 					body: scimUser({
 						userName: 'Alice@Example.test',
@@ -396,6 +398,7 @@ postgresAdminTest(
 							FROM auth_scim_profiles p JOIN users u ON u.id = p.user_id WHERE p.id = $1`,
 					[aliceId],
 				);
+
 				expect([...storedProfile]).toEqual([
 					{ email: 'alice@example.test', email_lookup: 'alice@example.test', name_type: 'object' },
 				]);
@@ -462,9 +465,11 @@ postgresAdminTest(
 					`id eq "${aliceId}"`,
 				]) {
 					const found = await byFilter(filter);
+
 					expect(found.map((user) => user.id)).toEqual([aliceId]);
 					expect(found[0]?.name).toEqual(initialName);
 				}
+
 				expect(await byFilter('id eq "not-a-resource-id"')).toEqual([]);
 				expect(await byFilter('userName eq "alice@example.test"', 'fixture-two')).toEqual([]);
 
@@ -494,6 +499,7 @@ postgresAdminTest(
 
 				// Versions: a stale If-Match changes nothing.
 				const current = await scim('GET', `/Users/${aliceId}`);
+
 				expect(current.status).toBe(200);
 				expect(current.body?.name).toEqual(initialName);
 
@@ -506,6 +512,7 @@ postgresAdminTest(
 
 				expect(stale.status).toBe(412);
 				const replacementName = { ...initialName, formatted: 'Alice Liddell' };
+
 				const renamed = await scim('PUT', `/Users/${aliceId}`, {
 					headers: { 'if-match': etag },
 					body: scimUser({ userName: 'alice@example.test', name: replacementName }),
@@ -538,6 +545,7 @@ postgresAdminTest(
 				const updatedName = await patch([
 					{ op: 'replace', path: 'name.formatted', value: 'Alice L.' },
 				]);
+
 				expect(updatedName.status).toBe(200);
 				expect(updatedName.body?.name).toEqual({ ...replacementName, formatted: 'Alice L.' });
 				expect(await state()).toEqual([{ verified: true, auth_version: epoch }]);
@@ -593,7 +601,9 @@ postgresAdminTest(
 			let { http, origin } = await boot();
 
 			const password = 'Fixture!Password123';
+
 			const localEmail = 'local@example.test';
+
 			const provider = { subject: 'directory-employee', email: 'Fresh@Example.test' };
 
 			const tenant = { 'x-tenant-id': '1' };
@@ -638,6 +648,7 @@ postgresAdminTest(
 				const session = await fetch(`${origin}/api/v1/auth/me`, {
 					headers: { ...tenant, cookie: mergeCookies(response) },
 				});
+
 				expect(session.status).toBe(200);
 				expect(await session.json()).toMatchObject(expected);
 			}
@@ -663,16 +674,22 @@ postgresAdminTest(
 					).status,
 				).toBe(201);
 				const localToken = await token(localEmail, password);
+
 				expect(localToken).not.toBeNull();
 				expect(await signedIn({ authorization: `Bearer ${localToken}` })).toBe(200);
 				const [before] = await account(localEmail);
-				if (!before) throw new Error('Registration did not create an account.');
+
+				if (!before) {
+					throw new Error('Registration did not create an account.');
+				}
+
 				expect(before.verified).toBe(false);
 
 				const collision = await sso(origin, {
 					subject: 'unlinked-directory-user',
 					email: localEmail,
 				});
+
 				expect(collision.status).toBe(403);
 				expect(await collision.json()).toEqual({ error: 'OIDC user is not provisioned.' });
 				expect(await signedIn({ cookie: mergeCookies(collision) })).toBe(401);
@@ -681,24 +698,33 @@ postgresAdminTest(
 				expect(await token(localEmail, password)).not.toBeNull();
 
 				const first = await sso(origin, provider);
+
 				expect(first.status).toBe(302);
 				const freshEmail = 'fresh@example.test';
+
 				const [provisioned] = await account(freshEmail);
-				if (!provisioned) throw new Error('OIDC did not provision an account.');
+
+				if (!provisioned) {
+					throw new Error('OIDC did not provision an account.');
+				}
+
 				expect(provisioned.verified).toBe(true);
 				const expectedUser = { id: provisioned.id, email: freshEmail };
+
 				await expectSsoAccount(first, expectedUser);
 
 				await expectSsoAccount(await sso(origin, { ...provider, email: localEmail }), expectedUser);
 				expect(await account(localEmail)).toEqual([before]);
 				expect(await account(freshEmail)).toEqual([provisioned]);
 				const otherSubject = await sso(origin, { ...provider, subject: 'other-directory-user' });
+
 				expect(otherSubject.status).toBe(403);
 				expect(await otherSubject.json()).toEqual({ error: 'OIDC user is not provisioned.' });
 				expect(await signedIn({ cookie: mergeCookies(otherSubject) })).toBe(401);
 				const bindings = await admin.unsafe<{ workspace_id: number; user_id: number }[]>(
 					'SELECT workspace_id, user_id FROM auth_external_identities',
 				);
+
 				expect([...bindings]).toEqual([{ workspace_id: 1, user_id: provisioned.id }]);
 				expect(events.filter((event) => event.mechanism === 'oidc')).toEqual([
 					{ event: 'auth.login', outcome: 'denied', mechanism: 'oidc' },
@@ -708,9 +734,11 @@ postgresAdminTest(
 				]);
 
 				const directoryEmail = 'scim@example.test';
+
 				const directoryAccount = await scimClient(origin)('POST', '/Users', {
 					body: scimUser({ userName: directoryEmail }),
 				});
+
 				expect(directoryAccount.status).toBe(201);
 				const directoryId = userId(directoryAccount);
 

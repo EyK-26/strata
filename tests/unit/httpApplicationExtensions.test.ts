@@ -110,6 +110,7 @@ test('the declared hook precedes authentication and framework JSON errors retain
 		expect(response.headers.has('x-request-id')).toBe(true);
 		expect(await response.json()).toMatchObject({ status: 401, path: '/items' });
 	}
+
 	const guestWrite = await handle(new Request('https://example.test/items', { method: 'POST' }));
 
 	expect(guestWrite.status).toBe(401);
@@ -142,6 +143,7 @@ test('the declared hook precedes authentication and framework JSON errors retain
 
 test('a custom record action is awaited with the model and its selected database', async () => {
 	let selected: SelectedSession | undefined;
+
 	let handled = 0;
 
 	class TaskPolicy extends Policy {
@@ -192,10 +194,12 @@ test('a custom record action is awaited with the model and its selected database
 		);
 
 		expect(response.status).toBe(status);
+
 		if (status !== 200) {
 			expect(await response.json()).toMatchObject({ status });
 		}
 	}
+
 	expect(handled).toBe(1);
 });
 

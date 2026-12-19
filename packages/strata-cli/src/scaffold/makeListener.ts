@@ -6,6 +6,7 @@ import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffol
 import { moduleDirectory, toKebabCase, toPascalCase } from './utils.ts';
 
 const LIFECYCLE_EVENTS = new Set(['created', 'updated', 'deleted', 'restored', 'force-deleted']);
+
 const USAGE = 'Usage: bun strata make:listener <Name> --event <dotted.event> [--durable]';
 
 function relativeImport(from: string, to: string): string {
@@ -16,6 +17,7 @@ function relativeImport(from: string, to: string): string {
 
 function generatedEvent(name: string): { file: string; type: string } | undefined {
 	const directory = join(process.cwd(), 'src', 'events');
+
 	let entries: string[];
 
 	try {
