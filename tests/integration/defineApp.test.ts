@@ -235,6 +235,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		'DATABASE_URL',
 		'MIGRATION_DATABASE_URL',
 		'OPERATIONS_DATABASE_URL',
+		'RLS_TEST_DATABASE_URL',
 		'FRONTEND_MODE',
 		'TENANCY_DRIVER',
 		'REDIS_URL',
@@ -2102,7 +2103,7 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 	async (cancelFrom) => {
 		const started = Promise.withResolvers<void>();
 
-		const disconnected = Promise.withResolvers<void>();
+		const disconnected = Promise.withResolvers<{ reason: unknown }>();
 
 		const resume = Promise.withResolvers<void>();
 
@@ -2112,14 +2113,20 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 
 		const caller = new AbortController();
 
+		const callerAbort = new Error('The caller cancelled the host lookup.');
+
 		let queryCompleted = false;
+
+		let lookupError: unknown;
 
 		const { request } = await startPublicTenantServer(undefined, undefined, ({ invoke }) => ({
 			async resolveTenantId() {
 				const signal = currentRequestMeta().request?.signal;
 
 				ok(signal, 'Expected a native request signal');
-				signal.addEventListener('abort', () => disconnected.resolve(), { once: true });
+				signal.addEventListener('abort', () => disconnected.resolve({ reason: signal.reason }), {
+					once: true,
+				});
 
 				try {
 					return await invoke(
@@ -2142,6 +2149,9 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 							return row?.id ?? null;
 						},
 					);
+				} catch (error) {
+					lookupError = error;
+					throw error;
 				} finally {
 					finished.resolve();
 				}
@@ -2152,35 +2162,36 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 
 		void response.catch(() => {});
 
-		const deadline = Promise.withResolvers<never>();
-
-		const timeout = setTimeout(() => {
-			deadline.reject(new Error('The server did not observe the expected request event.'));
-		}, 2_000);
-
-		try {
+		async function observeAbort() {
 			await Promise.race([
 				started.promise,
-				deadline.promise,
 				response.then(() => {
 					throw new Error('The request completed before the lookup started.');
 				}),
 			]);
 
 			if (cancelFrom === 'caller') {
-				caller.abort();
-			} else {
-				client.abort();
-				await Promise.race([disconnected.promise, deadline.promise]);
+				caller.abort(callerAbort);
+
+				return { reason: callerAbort };
 			}
-		} finally {
-			clearTimeout(timeout);
-			resume.resolve();
+
+			client.abort();
+
+			return disconnected.promise;
 		}
 
-		await finished.promise;
-		await response.catch(() => {});
+		const { reason } = await bounded(observeAbort(), 'host lookup start and cancellation').finally(
+			() => resume.resolve(),
+		);
+
+		await bounded(finished.promise, 'host lookup completion');
+		await bounded(
+			response.catch(() => {}),
+			'HTTP request completion',
+		);
 		expect(queryCompleted).toBe(false);
+		expect(lookupError).toBe(reason);
 	},
 );
 
