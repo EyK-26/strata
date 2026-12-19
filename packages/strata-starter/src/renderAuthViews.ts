@@ -484,9 +484,14 @@ export default function ConfirmPassword({ data }: PageProps) {
 			addPage(
 				'auth/mfa-setup',
 				'MfaSetup',
-				`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+				`import { QRCodeSVG } from "qrcode.react";
+import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function MfaSetup({ data }: PageProps) {
+  const otpauth = pageText(data.otpauth);
+  const secret = pageText(data.secret);
+  // The setup URI is ASCII. Level L can encode up to 2,953 bytes.
+  const canScan = otpauth.length > 0 && otpauth.length <= 2953;
   const recoveryCodes = Array.isArray(data.recoveryCodes)
     ? data.recoveryCodes.filter((code): code is string => typeof code === "string")
     : [];
@@ -500,10 +505,13 @@ export default function MfaSetup({ data }: PageProps) {
         </section>
       ) : (
         <AuthForm data={data} title="Authenticator app" action="/account/mfa" submit="Enable MFA">
-          <p className="muted">Open the setup link in your authenticator or enter the setup key manually.</p>
-          <p><a href={pageText(data.otpauth)}>Open authenticator</a></p>
-          <p><code>{pageText(data.secret)}</code></p>
-          <input type="hidden" name="secret" value={pageText(data.secret)} />
+          <p className="muted">{canScan ? "Scan this code with your authenticator app, open the setup link, or enter the setup key manually." : "Open the setup link in your authenticator or enter the setup key manually."}</p>
+          {canScan && (
+            <p><QRCodeSVG value={otpauth} title="Authenticator setup QR code" size={224} level="L" marginSize={4} /></p>
+          )}
+          <p><a href={otpauth}>Open authenticator</a></p>
+          <p>Setup key: <code>{secret}</code></p>
+          <input type="hidden" name="secret" value={secret} />
           <input type="hidden" name="proof" value={pageText(data.proof)} />
           <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
         </AuthForm>

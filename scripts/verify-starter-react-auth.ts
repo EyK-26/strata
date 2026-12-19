@@ -483,6 +483,25 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		const secret = await browserPage.locator('input[name="secret"]').inputValue();
 
 		assert.ok(secret);
+		const setupQr = browserPage
+			.getByRole('img', { name: 'Authenticator setup QR code', exact: true })
+			.and(browserPage.locator('svg'));
+
+		await setupQr.waitFor({ state: 'visible' });
+		assert.ok(await setupQr.locator('path[d]').count(), 'Setup QR code must contain vector paths');
+		const setupUri = await browserPage
+			.getByRole('link', { name: 'Open authenticator', exact: true })
+			.getAttribute('href');
+
+		assert.ok(
+			setupUri?.startsWith('otpauth://totp/') &&
+				new URL(setupUri).searchParams.get('secret') === secret,
+			'The authenticator link must carry the setup key',
+		);
+		assert.ok(
+			(await browserPage.getByText('Setup key:').locator('code').textContent()) === secret,
+			'The setup key must also be available for manual entry',
+		);
 		await browserPage.goto(`${origin}/confirm-password`);
 		await browserPage.getByLabel('Current password', { exact: true }).fill('StrataDemo!ChangeMe');
 		await browserPage.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -504,6 +523,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			.fill(generateTotp(confirmedSecret));
 		await enroll.click();
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
+		assert.equal(await setupQr.count(), 0, 'Enrollment removes the setup QR code');
 		const firstCode = browserPage.locator('li code').first();
 
 		await firstCode.waitFor({ state: 'visible' });

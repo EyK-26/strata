@@ -8,6 +8,7 @@ import type { StarterFeaturePlan } from './featurePlan.ts';
  */
 const GENERATED_DEPENDENCY_VERSIONS = Object.freeze({
 	typescript: '7.1.2',
+	'qrcode.react': '4.2.0',
 	react: '19.3.1',
 	'react-dom': '19.3.1',
 	'@types/react': '19.3.4',
@@ -71,6 +72,10 @@ function renderPackageJson(
 		coreDeps['react-dom'] = caret('react-dom');
 		devDependencies['@types/react'] = caret('@types/react');
 		devDependencies['@types/react-dom'] = caret('@types/react-dom');
+	}
+
+	if (options.plan?.decisions.htmlAuth && options.plan.decisions.mfa) {
+		coreDeps['qrcode.react'] = caret('qrcode.react');
 	}
 
 	if (options.plan?.layers.passkeys) {

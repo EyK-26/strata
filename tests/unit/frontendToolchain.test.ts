@@ -41,13 +41,12 @@ describe('frontend toolchain', () => {
 				expect(manifest.scripts.start).toBe('strata start');
 				expect(manifest.scripts['frontend:build']).toBeUndefined();
 				expect(manifest.scripts['frontend:dev']).toBeUndefined();
-				// The exact lists: React is the only page renderer, and no bundler or other
-				// template engine comes with either starter.
+				// The React starter includes the page renderer and the authenticator setup QR code.
 				expect(Object.keys(manifest.dependencies).sort()).toEqual([
 					'@getstrata/bootstrap',
 					'@getstrata/cli',
 					'@getstrata/core',
-					...(mode === 'react' ? ['react', 'react-dom'] : []),
+					...(mode === 'react' ? ['qrcode.react', 'react', 'react-dom'] : []),
 				]);
 				expect(Object.keys(manifest.devDependencies).sort()).toEqual([
 					'@types/bun',
