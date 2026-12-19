@@ -489,7 +489,7 @@ postgresAdminTest(
 				// documented test migration. Each receives only the URLs its section documents.
 				for (const [database, heading, variable] of [
 					[f.databases[0], 'Run it', 'OPERATIONS_DATABASE_URL'],
-					[f.databases[1], 'HTTP tests', 'TEST_OPERATIONS_DATABASE_URL'],
+					[f.databases[1], 'Test', 'TEST_OPERATIONS_DATABASE_URL'],
 				] as const) {
 					const owner = f.connection(administrator.username, database);
 
