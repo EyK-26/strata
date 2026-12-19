@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Browser, Page, Response as BrowserResponse } from 'playwright';
+import type { Browser, Locator, Page, Response as BrowserResponse } from 'playwright';
 
 import {
 	availablePort,
@@ -107,6 +107,27 @@ const http = supervisor.fetch;
 const responseTasks = new Set<Promise<void>>();
 
 const responseFailures: unknown[] = [];
+
+function headerFields(value: string | undefined): string[] {
+	return (
+		value
+			?.toLowerCase()
+			.split(',')
+			.map((field) => field.trim()) ?? []
+	);
+}
+
+function assertNoStore(response: Pick<BrowserResponse, 'headers' | 'url'> | null): void {
+	assert.ok(response, 'Expected a network response');
+	const cacheControl = response.headers()['cache-control'];
+
+	const directives = headerFields(cacheControl);
+
+	assert.ok(
+		directives.includes('no-store') && !directives.includes('public'),
+		`Expected no-store for ${new URL(response.url()).pathname}, received ${cacheControl}`,
+	);
+}
 
 function hasExited(owner: OwnedServer): boolean {
 	return owner.terminal?.status === 'fulfilled' || owner.child.exitCode !== null;
@@ -307,6 +328,10 @@ import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes({kernel}){return {
 '/api/v1/acceptance-identity':{GET:kernel.route(async(request,ports)=>{const user=await ports.auth.requireUser(request);return jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}});}, { auth: "required" })},
 '/api/v1/acceptance-notes':{POST:kernel.route(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});}, { auth: "required" })}
+};},webRoutes({kernel}){return {
+'/acceptance-cache-policy': {GET: kernel.route(() => new Response('<!DOCTYPE html><title>Cache policy</title>', {
+  headers: {'Content-Type':'text/html','Cache-Control':'private, max-age=60','Vary':'Accept-Language'},
+}), {surface:'web',auth:'required'})}
 };}} satisfies AppModule;`,
 	);
 	await installQualificationNotes(fixture.app, tenancy);
@@ -392,7 +417,15 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	assert.equal(home.status(), 200);
 	assert.match(await home.text(), /<!DOCTYPE html>/i);
 	await browserPage.getByRole('heading', { name: /^Welcome to / }).waitFor();
-	await browserPage.goto(`${origin}/login`);
+	const stylesheet = await browserPage.request.get(`${origin}/assets/site.css`);
+
+	assert.equal(stylesheet.status(), 200);
+	assert.deepEqual(headerFields(stylesheet.headers()['cache-control']).sort(), [
+		'max-age=0',
+		'must-revalidate',
+		'public',
+	]);
+	assertNoStore(await browserPage.goto(`${origin}/login`));
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
 	const signIn = browserPage.getByRole('button', { name: 'Sign in', exact: true });
 
@@ -407,32 +440,58 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	const { token: csrfToken } = (await csrfResponse.json()) as { token: string };
 
 	assert.equal(csrfResponse.status(), 200);
-	assert.equal(
-		(
-			await browserPage.request.post(`${origin}/api/v1/auth/login`, {
-				headers: { origin: 'https://untrusted.example.test', 'x-csrf-token': csrfToken },
-				data: { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' },
-			})
-		).status(),
-		403,
-		'Cross-site JSON login must retain CSRF refusal',
-	);
-	async function login(password = 'StrataDemo!ChangeMe') {
-		await browserPage.getByLabel('Email', { exact: true }).fill('demo@example.com');
-		await browserPage.getByLabel('Password', { exact: true }).fill(password);
-		await signIn.click();
+	assertNoStore(csrfResponse);
+	const csrfRefusal = await browserPage.request.post(`${origin}/api/v1/auth/login`, {
+		headers: { origin: 'https://untrusted.example.test', 'x-csrf-token': csrfToken },
+		data: { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' },
+	});
+
+	assert.equal(csrfRefusal.status(), 403, 'Cross-site JSON login must retain CSRF refusal');
+	assertNoStore(csrfRefusal);
+	async function submit(button: Locator, path: string) {
+		const [response] = await Promise.all([
+			browserPage.waitForResponse(
+				(candidate) =>
+					candidate.url() === `${origin}${path}` && candidate.request().method() === 'POST',
+			),
+			button.click(),
+		]);
+
+		return response;
 	}
 
-	await login('Wrong!Password123');
+	const emailField = browserPage.getByLabel('Email', { exact: true });
+
+	const passwordField = browserPage.getByLabel('Password', { exact: true });
+
+	async function login(password = 'StrataDemo!ChangeMe') {
+		await emailField.fill('demo@example.com');
+		await passwordField.fill(password);
+
+		return submit(signIn, '/login');
+	}
+
+	const tooLongPassword = 'form-validation-only'.repeat(60);
+
+	const invalidLogin = await login(tooLongPassword);
+
+	assert.equal(invalidLogin.status(), 422);
+	assertNoStore(invalidLogin);
+	await loginForm.getByRole('alert').waitFor();
+	assert.equal(await emailField.inputValue(), 'demo@example.com');
+	assert.ok(!(await passwordField.inputValue()), 'Validation must leave the password field empty');
+	assert.equal(await passwordField.getAttribute('aria-invalid'), 'true');
+	assert.ok(
+		!(await invalidLogin.text()).includes(tooLongPassword),
+		'Validation must omit the submitted password',
+	);
+	assertNoStore(await login('Wrong!Password123'));
 	await browserPage
 		.getByText('These credentials do not match our records.', { exact: true })
 		.waitFor();
-	assert.equal(await browserPage.getByLabel('Password', { exact: true }).inputValue(), '');
-	assert.equal(
-		await browserPage.getByLabel('Email', { exact: true }).getAttribute('aria-invalid'),
-		'true',
-	);
-	await login();
+	assert.equal(await passwordField.inputValue(), '');
+	assert.equal(await emailField.getAttribute('aria-invalid'), 'true');
+	assertNoStore(await login());
 	await browserPage.waitForURL(`${origin}/`);
 	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	await browserPage.getByText('demo@example.com', { exact: true }).first().waitFor();
@@ -474,11 +533,23 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		assert.ok(notes.data.every((note) => note.tenant_id === 1));
 	}
 
-	await browserPage.reload();
+	const authenticatedHome = await browserPage.reload();
+
+	assert.ok(authenticatedHome);
+	assert.equal(authenticatedHome.status(), 200);
+	assertNoStore(authenticatedHome);
+	assert.ok(headerFields(authenticatedHome.headers()['cache-control']).includes('private'));
 	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+	const explicitPolicy = await browserPage.request.get(`${origin}/acceptance-cache-policy`);
+
+	assert.equal(explicitPolicy.status(), 200);
+	assert.equal(explicitPolicy.headers()['cache-control'], 'private, max-age=60');
+	const vary = headerFields(explicitPolicy.headers().vary);
+
+	assert.ok(['accept-language', 'cookie', 'authorization'].every((field) => vary.includes(field)));
 
 	if (mfa) {
-		await browserPage.goto(`${origin}/account/mfa`);
+		assertNoStore(await browserPage.goto(`${origin}/account/mfa`));
 		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
 		const secret = await browserPage.locator('input[name="secret"]').inputValue();
 
@@ -502,9 +573,14 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			(await browserPage.getByText('Setup key:').locator('code').textContent()) === secret,
 			'The setup key must also be available for manual entry',
 		);
-		await browserPage.goto(`${origin}/confirm-password`);
+		assertNoStore(await browserPage.goto(`${origin}/confirm-password`));
 		await browserPage.getByLabel('Current password', { exact: true }).fill('StrataDemo!ChangeMe');
-		await browserPage.getByRole('button', { name: 'Confirm', exact: true }).click();
+		assertNoStore(
+			await submit(
+				browserPage.getByRole('button', { name: 'Confirm', exact: true }),
+				'/confirm-password',
+			),
+		);
 		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
 
 		// Confirmation redirects back to setup, which issues a new secret.
@@ -521,7 +597,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await browserPage
 			.getByLabel('Confirmation code', { exact: true })
 			.fill(generateTotp(confirmedSecret));
-		await enroll.click();
+		assertNoStore(await submit(enroll, '/account/mfa'));
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
 		assert.equal(await setupQr.count(), 0, 'Enrollment removes the setup QR code');
 		const firstCode = browserPage.locator('li code').first();
@@ -565,33 +641,39 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			recoveryToken && recoveryToken !== setupToken,
 			'Enrollment must rotate the form token',
 		);
-		const [recoveryPageLogout] = await Promise.all([
-			browserPage.waitForResponse(
-				(response) =>
-					response.url() === `${origin}/logout` && response.request().method() === 'POST',
-			),
-			signOut.click(),
-		]);
+		const recoveryPageLogout = await submit(signOut, '/logout');
 
 		assert.equal(
 			recoveryPageLogout.status(),
 			302,
 			'The recovery code page can sign out immediately',
 		);
+		assertNoStore(recoveryPageLogout);
 		assert.equal(
 			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 			401,
 		);
 		await browserPage.goto(`${origin}/login`);
-		await login();
+		const [challengePage, challengeRedirect] = await Promise.all([
+			browserPage.waitForResponse(
+				(response) =>
+					response.url() === `${origin}/login/mfa` && response.request().method() === 'GET',
+			),
+			login(),
+		]);
+
+		assertNoStore(challengeRedirect);
+		assertNoStore(challengePage);
 		await browserPage.getByRole('heading', { name: 'Two-factor code', exact: true }).waitFor();
+		const continueMfa = browserPage.getByRole('button', { name: 'Continue', exact: true });
+
 		await browserPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
-		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
+		assertNoStore(await submit(continueMfa, '/login/mfa'));
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).click();
 		await browserPage.goto(`${origin}/login`);
 		await login();
 		await browserPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
-		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
+		assertNoStore(await submit(continueMfa, '/login/mfa'));
 		await browserPage.getByText('That code is not valid.', { exact: true }).waitFor();
 		await browserPage
 			.getByLabel('Authenticator or recovery code', { exact: true })
@@ -616,7 +698,17 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	}
 
-	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).click();
+	const logout = await submit(
+		browserPage.getByRole('button', { name: 'Sign out', exact: true }),
+		'/logout',
+	);
+
+	assert.equal(logout.status(), 302);
+	assertNoStore(logout);
+	await browserPage
+		.getByRole('navigation', { name: 'Account' })
+		.getByRole('link', { name: 'Sign in', exact: true })
+		.waitFor();
 	assert.equal(
 		(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 		401,
@@ -631,7 +723,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		LOGIN_RATE_LIMIT_WINDOW_SECONDS: '60',
 		AUTH_BASIC_ENABLED: 'true',
 	});
-	await browserPage.goto(`${origin}/forgot-password`);
+	assertNoStore(await browserPage.goto(`${origin}/forgot-password`));
 	const csrfField = await browserPage.locator('input[name="_token"]').inputValue();
 
 	const limitEmail = `credential-limit-${crypto.randomUUID()}@example.test`;
@@ -646,6 +738,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	assert.equal(browserReset.status(), 302);
 	assert.equal(browserReset.headers().location, '/forgot-password');
+	assertNoStore(browserReset);
 	const requestJsonReset = (email: string) =>
 		browserPage.request.post(`${origin}/api/v1/auth/forgot-password`, {
 			headers: apiHeaders,
@@ -792,5 +885,5 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 }
 throwFailures(failures, 'Server-rendered React verification and cleanup failed.');
 console.log(
-	`PASS server-rendered postgres/${tenancy}/${frontend}/${auth}${mfa ? '/mfa' : ''}: native forms, CSRF, session guard, reload, logout, account state and confirmed cleanup`,
+	`PASS server-rendered postgres/${tenancy}/${frontend}/${auth}${mfa ? '/mfa' : ''}: native forms, CSRF, cache policy, session guard, reload, logout, account state and confirmed cleanup`,
 );
