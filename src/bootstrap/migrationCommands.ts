@@ -45,6 +45,8 @@ interface MigrationCommandOptions {
 	}) => Promise<unknown>;
 	/** RLS: the runtime role's privileges on the application's own tables. */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
+	/** Initialize workspace 1 on an empty generated RLS database in local/test environments. */
+	readonly initializeLocalWorkspace?: boolean;
 	/** Replaces the apply step; rollback, status and fresh always read `directory`. */
 	readonly migrate?: (environment?: Environment) => Promise<void> | Promise<number>;
 }
@@ -159,6 +161,37 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
+	async function initializeWorkspace(
+		db: MigrationDatabase,
+		environment: Environment,
+	): Promise<void> {
+		if (!options.initializeLocalWorkspace || tenancy !== 'rls' || isProductionEnv(environment)) {
+			return;
+		}
+
+		if (!db.begin) {
+			throw new Error('Workspace initialization requires a migration transaction.');
+		}
+
+		await db.begin(async (transaction) => {
+			await transaction.unsafe('LOCK TABLE tenant IN SHARE ROW EXCLUSIVE MODE');
+
+			if ((await transaction.unsafe('SELECT id FROM tenant LIMIT 1')).length) {
+				return;
+			}
+
+			const [workspace] = await transaction.unsafe<{ id: number }>(
+				"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
+			);
+
+			if (workspace?.id !== 1) {
+				throw new Error(
+					'The local default workspace must use ID 1. Restore it explicitly or reset the disposable database with migrate:fresh.',
+				);
+			}
+		});
+	}
+
 	function validator(environment: Environment, url: string) {
 		if (tenancy !== 'rls') {
 			return undefined;
@@ -195,11 +228,14 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		return withDatabase(
 			environment,
 			true,
-			async (db) =>
-				migrateDatabase(db, await load(), {
+			async (db) => {
+				const applied = await migrateDatabase(db, await load(), {
 					onMigration: (name) => log(`Migrating ${name}...`),
 					validate: validator(environment, selected.url),
-				}),
+				});
+				await initializeWorkspace(db, environment);
+				return applied;
+			},
 			true,
 			selected,
 		);
@@ -273,11 +309,13 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			await withDatabase(
 				environment,
 				true,
-				async (db) =>
-					freshDatabase(db, await load(), {
+				async (db) => {
+					await freshDatabase(db, await load(), {
 						environment,
 						validate: validator(environment, connection.url),
-					}),
+					});
+					await initializeWorkspace(db, environment);
+				},
 				true,
 				connection,
 			);

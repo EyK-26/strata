@@ -20,6 +20,8 @@ const production = Object.freeze({
 	AUTH_DEV_HEADERS: 'false',
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring('d'.repeat(64)),
 	MAIL_DRIVER: 'smtp',
+	MAIL_HOST: 'mail.example.com',
+	MAIL_FROM: 'noreply@example.com',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
 	REDIS_URL: 'redis://cache.example:6379',
@@ -42,11 +44,15 @@ describe('published secrets:check', () => {
 		);
 	});
 
-	test('refuses to check an environment that is not production', async () => {
-		for (const APP_ENV of ['local', 'development', 'test']) {
-			await expect(secretsCheckCommand({ ...production, APP_ENV })).rejects.toThrow(
-				'secrets:check applies the production rules. Run it with the deployment environment, for example APP_ENV=production bun strata secrets:check.',
+	test('reports a successful local check without claiming production validation', async () => {
+		const output = captureConsole();
+		try {
+			await secretsCheckCommand({ ...production, APP_ENV: 'local' });
+			expect(output.logs.at(-1)).toContain(
+				'Settings checks passed. Use the deployment environment',
 			);
+		} finally {
+			output.restore();
 		}
 	});
 
@@ -185,11 +191,13 @@ describe('published secrets:check', () => {
 		const output = captureConsole();
 
 		const previous = process.env.APP_ENV;
+		const previousMfa = process.env.FEATURE_MFA;
 
 		try {
 			process.env.APP_ENV = 'local';
-			expect(await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check'] })).toBe(1);
-			expect(output.errors.at(-1)).toContain('secrets:check applies the production rules');
+			process.env.FEATURE_MFA = 'false';
+			expect(await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check'] })).toBe(0);
+			expect(output.logs.at(-1)).toContain('Settings checks passed.');
 			expect(
 				await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check', 'extra'] }),
 			).toBe(1);
@@ -200,6 +208,9 @@ describe('published secrets:check', () => {
 			} else {
 				process.env.APP_ENV = previous;
 			}
+
+			if (previousMfa === undefined) delete process.env.FEATURE_MFA;
+			else process.env.FEATURE_MFA = previousMfa;
 
 			output.restore();
 			await rm(root, { force: true, recursive: true });

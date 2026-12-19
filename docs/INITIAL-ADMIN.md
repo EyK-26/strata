@@ -6,7 +6,7 @@ All public starters can run `bun strata auth:provision-admin`. The operator must
 
 1. Apply migrations separately with the deployment migration owner. The generated `0004_initial_admin_provisioning` migration uses the official Schema API.
 2. Keep the HTTP server and workers stopped during provisioning. For RLS, configure the restricted runtime login in `DATABASE_URL` and a separate operations login in `OPERATIONS_DATABASE_URL`. The command verifies the runtime role and uses the operations connection for the application-wide claim. Keep the command out of HTTP routes. See [database roles](TENANCY.md).
-3. For tenant-enabled applications, provision/approve the tenant through the application's administrative procedure first. Pass an existing positive safe-integer ID. The command creates neither tenants nor domain mappings and never silently assigns tenant 1. Omit `--tenant` for applications without tenant tables.
+3. For RLS applications, create the approved workspace with `bun strata workspace:create <slug>` and configure its host mapping. Pass an existing positive safe-integer ID. Pass the returned workspace ID as `--tenant`. Omit the flag for applications without RLS.
 4. Provide a private password from your secret manager through a pipe or an ephemeral restricted secret mount. Use a unique secret of at least 16 Unicode code points and at most 256 UTF-8 bytes. One final LF/CRLF is accepted; embedded control characters, malformed UTF-8, the published demo password and oversized inputs are refused. The command hashes new credentials with Bun’s native Argon2id implementation. Do not put the password in command arguments, shell history, repository files or application environment defaults. Interactive terminal input is refused to avoid echoing it.
 
 For example, with an operator-only secret-manager mount:
@@ -19,9 +19,21 @@ bun strata auth:provision-admin \
   --password-stdin < /run/secrets/initial_admin_password
 ```
 
-Replace the tenant ID with the approved existing tenant, or omit that flag for a non-tenant app. The command validates input before accessing SQL, hashes using the official asynchronous authentication helper, opens only database infrastructure, and closes its connection on success or failure. It does not start HTTP, queue workers or application providers, migrate schema, seed data, print credentials, or send mail.
+Replace the tenant ID with the approved existing tenant, or omit that flag for a non-tenant app. The command validates input before accessing SQL, hashes the password and runs in a command boot. The boot closes its resources on success or failure. Apply migrations separately.
 
-Email is trimmed/lowercased; names are trimmed. The command does not set `email_verified_at`, enroll MFA, create API tokens, or mint a session/JWT. Complete verification and MFA through the application's normal flows, and resume admission after checking the account. Verification-enabled apps need their normal mail service and resend flow available. Restrict the secret mount to the operator and remove it according to the secret manager's lifecycle after provisioning.
+The production command creates the initial unverified account. Complete verification and MFA through the application's normal flows and resume admission after checking the account. Verification-enabled apps need their normal mail service and resend flow available. Restrict the secret mount to the operator and remove it according to the secret manager's lifecycle after provisioning.
+
+## Local development
+
+Run migrations to create the default workspace in an empty local RLS database.
+Add `--local-mfa` to the provisioning command with your private local password.
+Pass `--tenant 1` for the default workspace in an RLS app. The command records a
+verified account with an enrolled authenticator in the same one-time claim
+transaction and prints a private `otpauth://` URI. Import it into your
+authenticator and sign in with a current code. Keep the URI out of shell logs
+and shared output. Production and staging refuse this option.
+
+Use `bun run db:seed:demo` separately after migrating for a sample member account.
 
 ## Atomic one-time claim
 

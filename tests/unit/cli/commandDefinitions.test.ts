@@ -63,6 +63,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 		'run',
 		'secrets:check',
 		'start',
+		'workspace:create',
 	]);
 });
 

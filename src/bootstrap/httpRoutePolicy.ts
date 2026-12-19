@@ -27,10 +27,13 @@ type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 type RouteThrottleName = 'login' | 'register' | (string & {});
 
 interface HttpRouteOptions<T extends Request = Request> {
+	/** Choose HTML behavior for a browser route or JSON behavior for an API route. */
 	readonly surface?: 'web' | 'api';
+	/** Set the route's sign-in or verification requirement. Public reads follow the app setting. */
 	readonly auth?: 'guest' | 'required' | 'verified' | 'public-read';
 	readonly allowAnonymous?: boolean;
 	readonly home?: WebGuestHome;
+	/** Use account identity for a route that handles its own verification or credential proof. */
 	readonly identity?: boolean;
 	/** Signature-authenticated integration. Selects tenant identity independently of HTTP host and credentials. */
 	readonly verifiedTenant?: import('./persistenceContracts').VerifiedTenantResolver<T>;
@@ -51,6 +54,7 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly throttle?: RouteThrottleName;
 	readonly onThrottled?: BusinessRouteHandler<T>;
 	readonly scim?: readonly Middleware[];
+	/** Bypass cookie CSRF protection for an independently authenticated integration. */
 	readonly csrf?: 'exempt';
 	readonly request?: RouteRequestPolicy;
 	readonly middleware?: readonly Middleware[];

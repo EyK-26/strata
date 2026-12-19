@@ -12,7 +12,9 @@ export const workerApplicationShutdown: unique symbol = Symbol(
 
 interface OutboxWorkerTransport {
 	readonly transport: TransportDefinition;
+	/** Begin polling and return the completion promise, which settles when the worker exits. */
 	start(): Promise<void>;
+	/** Stop admission and wait for the active polling loop and its admitted work to settle. */
 	stop(): Promise<void>;
 	readonly completion: Promise<void>;
 }

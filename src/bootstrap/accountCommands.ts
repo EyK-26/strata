@@ -10,14 +10,18 @@ import {
 	fieldEncryptionRotationRepository,
 	runFieldEncryptionRotationBatch,
 } from '@getstrata/core/crypto/fieldEncryptionRotation';
+import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { buildOtpauthUrl, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import { forgetPasskeys } from './auth/passkeys';
+import { insertWorkspace } from './workspaceCommands';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -44,6 +48,33 @@ interface InitialAdminInput {
 	readonly name: string;
 	readonly password: string;
 	readonly tenantId?: number;
+	readonly localMfa?: boolean;
+}
+
+const initialAdminRefusals = Object.freeze({
+	alreadyProvisioned: 'The one-time initial admin has already been provisioned.',
+	existingAdmin: 'An admin already exists.',
+	existingAccount: 'The account already exists; provisioning never promotes accounts.',
+	missingWorkspace:
+		'The workspace does not exist. Create it with bun strata workspace:create first.',
+	localOnly: 'Pre-enrolled MFA is available only in a local or test environment.',
+	disabledMfa: 'Pre-enrollment requires active application MFA.',
+});
+
+const initialAdminMessages = new WeakMap<object, string>();
+
+class InitialAdminRefusal extends Error {
+	constructor(reason: keyof typeof initialAdminRefusals) {
+		const message = initialAdminRefusals[reason];
+		super(message);
+		this.name = 'InitialAdminRefusal';
+		initialAdminMessages.set(this, message);
+	}
+}
+
+/** Return the static diagnostic only for a refusal issued by the framework. */
+export function initialAdminRefusalMessage(error: unknown): string | undefined {
+	return typeof error === 'object' && error !== null ? initialAdminMessages.get(error) : undefined;
 }
 
 /** RLS writes every tenant's rows through the operations role; the runtime role cannot. */
@@ -64,12 +95,23 @@ function commandInvocation(app: AccountCommandApp, rls: boolean, purpose: string
 /**
  * Create the first administrator: one transaction that records the one-time claim, refuses
  * when an admin or the account already exists and, with tenancy, when the tenant does not.
- * Email verification and MFA stay unenrolled; the application's own flows complete them.
+ * The application completes assurance, except when an operator explicitly selects local MFA.
  */
 async function provisionInitialAdmin(
 	{ accounts, environment, boot }: AccountCommandOptions,
 	input: InitialAdminInput,
-): Promise<void> {
+): Promise<{ readonly otpauth: string } | undefined> {
+	if (input.localMfa && isProductionEnv(environment)) {
+		throw new InitialAdminRefusal('localOnly');
+	}
+
+	if (input.localMfa && (!accounts.schema.mfa || environment.FEATURE_MFA === 'false')) {
+		throw new InitialAdminRefusal('disabledMfa');
+	}
+
+	const secret = input.localMfa ? generateTotpSecret() : undefined;
+	const localMfa = secret ? createMfaSecretCodec(environment).protectMfaSecret(secret) : undefined;
+
 	// Hash before acquiring the database claim; only the official auth helper owns crypto.
 	const passwordHash = await hashPassword(input.password);
 
@@ -96,6 +138,10 @@ async function provisionInitialAdmin(
 		values.push(['tenant_id', tenantId]);
 	}
 
+	if (localMfa) {
+		values.push(['mfa_enabled', true], ['mfa_secret', localMfa], ['email_verified_at', new Date()]);
+	}
+
 	const app = await boot([]);
 
 	try {
@@ -103,10 +149,14 @@ async function provisionInitialAdmin(
 
 		const provision = async (db: TransactionSession) => {
 			// The singleton primary key serializes bootstrap commands across all tenants/processes.
-			await db.execute({
-				text: 'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1)',
+			const [claim] = await db.execute<{ id: number }>({
+				text: 'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1) ON CONFLICT (id) DO NOTHING RETURNING id',
 				params: [columns.email],
 			});
+
+			if (!claim) {
+				throw new InitialAdminRefusal('alreadyProvisioned');
+			}
 
 			if (
 				(
@@ -116,7 +166,7 @@ async function provisionInitialAdmin(
 					})
 				).length
 			) {
-				throw new Error('An admin already exists.');
+				throw new InitialAdminRefusal('existingAdmin');
 			}
 
 			if (
@@ -127,7 +177,7 @@ async function provisionInitialAdmin(
 					})
 				).length
 			) {
-				throw new Error('The account already exists; provisioning never promotes accounts.');
+				throw new InitialAdminRefusal('existingAccount');
 			}
 
 			if (
@@ -135,7 +185,7 @@ async function provisionInitialAdmin(
 				!(await db.execute({ text: 'SELECT id FROM tenant WHERE id = $1', params: [tenantId] }))
 					.length
 			) {
-				throw new Error('The tenant does not exist.');
+				throw new InitialAdminRefusal('missingWorkspace');
 			}
 
 			const [created] = await db.execute<{ id: number }>({
@@ -160,6 +210,27 @@ async function provisionInitialAdmin(
 			async ({ database }) => {
 				await database.transaction(provision);
 			},
+		);
+
+		return secret
+			? Object.freeze({
+					otpauth: buildOtpauthUrl({ issuer: 'Strata Local', account: input.email, secret }),
+				})
+			: undefined;
+	} finally {
+		await app.context.dispose();
+	}
+}
+
+/** Create a workspace explicitly through the already validated operations role. */
+async function createWorkspace({ accounts, boot }: AccountCommandOptions, slug: string) {
+	const app = await boot([]);
+
+	try {
+		const invoke = commandInvocation(app, accounts.rls, 'workspace creation');
+		return await invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'cli.workspace-create' } },
+			({ database }) => database.transaction((db) => insertWorkspace(db, slug)),
 		);
 	} finally {
 		await app.context.dispose();
@@ -324,4 +395,4 @@ async function rotateAccountEncryption({
 }
 
 export type { AccountCommandApp, AccountCommandOptions, InitialAdminInput };
-export { provisionInitialAdmin, resetAccountMfa, rotateAccountEncryption };
+export { createWorkspace, provisionInitialAdmin, resetAccountMfa, rotateAccountEncryption };

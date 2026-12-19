@@ -12,7 +12,7 @@ The runner continues with later due tasks after an individual task fails. At the
 
 Run `bun strata schedule:list` to see the registered expressions and next nominal runs without claiming any leases. Run `bun strata schedule:run` once per minute from the application directory, including in development when you want scheduled maintenance. The HTTP process does not start a scheduler.
 
-Register work on the instance returned by `createAppSchedule` in `src/bootstrap/schedule.ts`. Use `schedule.task` for application-wide work with the runtime database. RLS applications can use the dedicated operations connection to page through active workspaces. Each callback runs separately with the runtime role, a tenant transaction and a tenant-local cache scope.
+The starter defines `createSchedule` in `src/bootstrap/schedule.ts`. Register work there on the instance returned by `createAppSchedule`. Use `schedule.task` for application-wide work with the runtime database. RLS applications can use the dedicated operations connection to page through active workspaces. Each callback runs separately with the runtime role, a tenant transaction and a tenant-local cache scope.
 
 ```ts
 schedule.forEachTenant(

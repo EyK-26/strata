@@ -391,39 +391,34 @@ import { User } from "../models/User.ts";
 
 	const tenant = plan.decisions.schemaTenants
 		? `
-    const [existingTenant] = await selected.execute<{id:number}>({text:"SELECT id FROM tenant ORDER BY id LIMIT 1",params:[]});
-
-    const [homeTenant] = existingTenant ? [existingTenant] : await selected.execute<{id:number}>({
-      text:"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
-      params:[],
+    const [homeTenant] = await selected.execute<{ id: number }>({
+      text: "SELECT id FROM tenant WHERE id = 1",
+      params: [],
     });
 
     if (!homeTenant) {
-      throw new Error("Demo seeding could not find a home workspace.");
+      throw new Error("Default workspace is unavailable. Run bun strata migrate first.");
     }`
 		: '';
 
 	const users = `
-
     const users = selected.model(User);
+    const email = "demo@example.com";
+    const { emailColumns, emailWhere } = accounts.bindEmails(createFieldEncryptionCodec(environment));
 
-    if ((await users.query().value("id")) === null) {
-      // Demo accounts follow FEATURE_FIELD_ENCRYPTION like every other account write.
-      const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+    if (await users.where(emailWhere(email)).first()) return false;
 
-      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
-
-      ${rlsOn ? 'const demo = ' : ''}await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
-      ${rlsOn ? 'const admin = ' : ''}await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});${
-				rlsOn
-					? `
-      await selected.execute({
-        text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active'), ($1, $3, 'owner', 'active')",
-        params: [homeTenant.id, demo.id, admin.id],
-      });`
-					: ''
-			}
-    }`;
+    const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
+    ${rlsOn ? 'const demo = ' : ''}await factory.create({ name: "Demo User", email, is_admin: false${verifyOn ? ', email_verified_at: selected.dialect.timestampValue(new Date())' : ''} });${
+			rlsOn
+				? `
+    await selected.execute({
+      text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active')",
+      params: [homeTenant.id, demo.id],
+    });`
+				: ''
+		}
+    return true;`;
 
 	// Seeders run in the application itself: every registered model, repository and provider
 	// service (model observers included) is available to them.
@@ -471,12 +466,13 @@ ${openApplication}
   try {
 ${invocation}
 
-    await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database}) => {
+    const created = await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database}) => {
       const writeSeed = async (selected: DatabaseSession | TransactionSession) => {${tenant}${users}
       };
 
       return database.transaction(writeSeed);
     });
+    console.log(created ? "Created demo@example.com." : "Skipped demo seed because demo@example.com already exists.");
   } finally {
     await app.application.stop();
   }
@@ -485,7 +481,6 @@ ${invocation}
 if (import.meta.main) {
   try {
     await seed();
-    console.log("Demo database seeded.");
   } catch (error) {
     // One line, like the strata CLI; --verbose prints the error with its causes and stack.
     console.error(

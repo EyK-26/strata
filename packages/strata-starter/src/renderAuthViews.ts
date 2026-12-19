@@ -349,7 +349,7 @@ ${
       ) : (
         <>
           <p className="lede">You are signed in as <strong>{pageText(currentUser.email)}</strong>.</p>
-${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/modules</code>. This homepage is yours to restyle.</p>
+${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
         </>
       )}
 `

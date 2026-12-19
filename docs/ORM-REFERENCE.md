@@ -11,19 +11,19 @@ for other import paths. The installed declarations provide precise generic types
 Select a registered class with `database.model(Note)` or `tx.model(Note)`.
 The selected facade, its models and its queries belong to that execution.
 
-| Operation                                                        | Contract                                                                                        |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                            |
-| `create(values)`                                                 | Build and save one model; returns the persisted instance.                                       |
-| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                        |
-| `model.fill(values)`                                             | Apply mass assignment without writing.                                                          |
-| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                   |
-| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                          |
-| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                            |
-| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key. |
-| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                          |
-| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.      |
-| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.       |
+| Operation                                                        | Contract                                                                                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                                                     |
+| `create(values, guarded?)`                                       | Save one model and return it. The optional second argument supplies trusted non-fillable values, such as a workspace ID. |
+| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                                                 |
+| `model.fill(values)`                                             | Apply mass assignment without writing.                                                                                   |
+| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                                            |
+| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                                                   |
+| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                                                     |
+| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key.                          |
+| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                                                   |
+| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.                               |
+| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.                                |
 
 Declare `$fillable` or `$guarded` before using mass assignment. Explicit
 `set` is a trusted application operation, not a way to accept arbitrary request
@@ -40,26 +40,31 @@ relations recursively. A cyclic relationship graph raises a `TypeError`. Instanc
 operation, before commit; use model listeners or `afterCommit` for commit-aware
 effects. See [observer ordering](DATABASE.md#select-models-from-the-current-session).
 
+After `with('category')`, read the eager value with `product.loaded('category')`.
+For a dynamic relation declaration you can provide the expected type as
+`product.loaded<Category>('category')`. `withCount('comments')` places the
+count under `comments_count`. Supply a second argument to rename the attribute.
+
 ## Query builder
 
 Obtain a builder with `database.model(Note).query()`. Add filters before a
 terminal operation. Builders are mutable; use separate builders for separate
 plans. Each terminal captures its inputs when called.
 
-| Builder                                                        | Meaning                                                                                             |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `where({ column: value })`, `orWhere(...)`                     | Equality/predicate filters; object entries are ANDed.                                               |
-| `where(builder => { ... })`                                    | Explicit grouped predicates with `where`/`orWhere`.                                                 |
-| `whereNull(column)`, `whereNotNull(column)`                    | SQL null predicates.                                                                                |
-| `whereIn(column, values)`, `whereNotIn(column, values)`        | Membership; an empty IN matches none, empty NOT IN adds no restriction.                             |
-| `orderBy({ id: 'desc' })`                                      | Shorthand ordering.                                                                                 |
-| `orderBy([{ column: 'id', direction: 'ASC', nulls: 'last' }])` | Ordered items with explicit null placement.                                                         |
-| `limit(n)`, `offset(n)`                                        | Bound the result; use cursor traversal for changing batches.                                        |
-| `select('id', 'body')`                                         | Plain projected records with casts, not model instances; supports `get`, `first`, `keysetPaginate`. |
-| `with('category', 'category.owner')`, `withCount('comments')`  | Eager relations/counts.                                                                             |
-| `has(name)`, `doesntHave(name)`, `whereHas(name, constrain?)`  | Relation existence; relation constraints remain scoped.                                             |
-| `lockForUpdate({ wait: 'skipLocked', of: ['notes'] })`         | Row lock in an owned transaction. `sharedLock` uses a share lock.                                   |
-| `whereDynamic(...)`, `whereExists(sql, params)`                | Explicit advanced escape hatches; validate names and bind values.                                   |
+| Builder                                                               | Meaning                                                                                             |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `where({ column: value })`, `orWhere(...)`                            | Equality/predicate filters; object entries are ANDed.                                               |
+| `where(builder => { ... })`                                           | Explicit grouped predicates with `where`/`orWhere`.                                                 |
+| `whereNull(column)`, `whereNotNull(column)`                           | SQL null predicates.                                                                                |
+| `whereIn(column, values)`, `whereNotIn(column, values)`               | Membership; an empty IN matches none, empty NOT IN adds no restriction.                             |
+| `orderBy({ id: 'desc' })`                                             | Shorthand ordering.                                                                                 |
+| `orderBy([{ column: 'id', direction: 'ASC', nulls: 'last' }])`        | Ordered items with explicit null placement.                                                         |
+| `limit(n)`, `offset(n)`                                               | Bound the result; use cursor traversal for changing batches.                                        |
+| `select('id', 'body')`                                                | Plain projected records with casts, not model instances; supports `get`, `first`, `keysetPaginate`. |
+| `with('category', 'category.owner')`, `withCount('comments', alias?)` | Eager relations/counts.                                                                             |
+| `has(name)`, `doesntHave(name)`, `whereHas(name, constrain?)`         | Relation existence; relation constraints remain scoped.                                             |
+| `lockForUpdate({ wait: 'skipLocked', of: ['notes'] })`                | Row lock in an owned transaction. `sharedLock` uses a share lock.                                   |
+| `whereDynamic(...)`, `whereExists(sql, params)`                       | Explicit advanced escape hatches; validate names and bind values.                                   |
 
 Pass ordinary scalar values to `where({ column: value })` for equality. Build
 other comparisons with `op` from `@getstrata/core/database/model`.

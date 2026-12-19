@@ -218,6 +218,20 @@ and any `tokenId`. Allow unsigned application jobs only by name in
 `queueIdentity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
 always admitted. Keep system actors separate from user actions.
 
+For example, set `queueIdentity` with a dedicated application key and stable audience:
+
+```ts
+import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
+
+const queueIdentity = {
+	handoff: createQueueHandoff({ key: queueSigningKey, audience: 'orders' }),
+	systemJobs: ['orders.expire'],
+};
+```
+
+Pass `queueIdentity` to `defineApp`. Obtain `queueSigningKey` from your deployment
+secrets and use the same bytes and audience in all producers and workers.
+
 Inside an ordinary job handler pass its verified context to the following
 helper. A command supplies its trusted principal and tenant alongside its
 database and policy ports. Never take authority from an action payload.
@@ -309,8 +323,8 @@ stored under their own `global:` namespace, so a global key that happens to spel
 
 Commands and scheduled tasks are application-wide work: they run outside any tenant, even
 when the execution envelope names one. To do per-tenant work in a command or scheduled task,
-enter the tenant with `runWithTenantDatabase(database, policy, tenant, work)`. That
-establishes the tenant database scope and the tenant context together, so cache reads and
+import `runWithTenantDatabase` from `@getstrata/core/tenant/tenantDatabaseScope` and
+call it with `(database, policy, tenant, work)`. It establishes the tenant database scope and the tenant context together, so cache reads and
 writes inside it use that tenant's partition. Without it, they use the application-wide
 cache.
 

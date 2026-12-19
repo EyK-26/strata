@@ -19,7 +19,7 @@ async function applicationCheck(applicationPath: string): Promise<CheckEnvironme
 }
 
 /**
- * Apply the production boot's settings and secrets rules to the caller's environment without
+ * Apply the boot's settings and secrets rules to the caller's environment without
  * booting the application. With the application entry from strata.config.ts, its own defaults
  * apply exactly as at boot. Values are never printed.
  */
@@ -27,12 +27,6 @@ async function secretsCheckCommand(
 	environment: EnvRecord,
 	applicationPath?: string,
 ): Promise<void> {
-	if (!isProductionEnv(environment)) {
-		throw new Error(
-			'secrets:check applies the production rules. Run it with the deployment environment, for example APP_ENV=production bun strata secrets:check.',
-		);
-	}
-
 	const check = applicationPath ? await applicationCheck(applicationPath) : undefined;
 
 	if (check) {
@@ -54,7 +48,11 @@ async function secretsCheckCommand(
 		assertProductionSecrets({ ...environment });
 	}
 
-	console.log('Production settings and secrets checks passed for this environment.');
+	console.log(
+		isProductionEnv(environment)
+			? 'Production settings and secrets checks passed for this environment.'
+			: 'Settings checks passed. Use the deployment environment to apply production secrets rules.',
+	);
 }
 
 export { secretsCheckCommand };

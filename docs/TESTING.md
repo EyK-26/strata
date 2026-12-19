@@ -1,102 +1,170 @@
-# Application HTTP tests
+# Testing applications
 
-Import createTestApp and createTestClient from @getstrata/bootstrap/testing. They are
-test-only exports; application boot, authentication, authorization and middleware remain
-the same as in production. No database, migrations, users, listener or persistence
-authority is created implicitly.
+Use `@getstrata/bootstrap/testing` to boot your real HTTP routes, middleware and
+credentials in process. Start with the generated `tests/http.test.ts`.
 
-    import { createTestApp } from '@getstrata/bootstrap/testing';
-    import { createApp } from './src/bootstrap/createApp';
+## Prepare a disposable database
 
-    const test = await createTestApp({
-      environment: testEnvironment,
-      origin: 'https://app.test',
-      start: environment => createApp({ environment, migrate: false }),
-    });
-
-    try {
-      const guest = test.client();
-      const browser = test.client();
-      await browser.withCsrf();
-      await browser.postJson('/api/v1/auth/login', { email, password });
-      const response = await browser.get('/api/v1/auth/me');
-      // Assert status and body with your normal test runner.
-    } finally {
-      await test.stop();
-    }
-
-The factory receives a frozen copy of the explicitly supplied environment. The helper
-owns the application returned by that factory and stops it after draining its clients.
-Use the normal command boot (createApp's default) to avoid a socket. Schema preparation
-and fixtures are separate, explicit test setup. A minimal application can supply its
-own already-composed route map and Application without any persistence bindings.
-
-Requests run in process through the same route/method conversion, request metadata,
-body limits, deadlines and composed application middleware as native HTTP. Standard
-static paths, named parameters and terminal wildcards are supported. Transport-only
-file/directory/HTML bundles, WebSockets and handlers requiring a native server are
-rejected explicitly; use native HTTP tests for those and for proxy/socket behavior.
-No socket peer is invented. Redirects are returned without following them.
-
-Each client has its own cookie jar, bearer credential and CSRF token. Cookie path,
-expiry and Secure restrictions are honored for its one configured origin. Cross-origin
-URLs, conflicting Host headers and cookies for another host are rejected. The helper
-does not emulate a full browser or run JavaScript.
-
-actingAs({ bearer: token }) mutates only that client, clears prior cookies/CSRF state
-and supplies the real bearer credential. The application's guard must authenticate it;
-there is no user-object impersonation, development-header toggle or authorization
-bypass. It works with production settings. Use real login routes for cookie sessions.
-asGuest() mutates the client and clears all cookies, bearer credentials and CSRF state.
-Already admitted requests keep their captured credentials, and their late responses
-cannot restore a cleared session.
-
-withCsrf(path?) performs a real GET to a JSON endpoint returning { token }. The default
-path is /api/v1/auth/csrf. Its response cookie stays in the jar. Later writes send the
-token in X-CSRF-Token and the client's origin in Origin. Nothing is signed or minted
-by the helper. CSRF is explicit: writes without withCsrf still exercise normal refusal.
-postJson and postForm set their appropriate content types; request accepts RequestInit
-for other methods, headers and cancellation.
-
-Consume response bodies as usual. Client close cancels unread bodies and request
-signals and waits for actual producers, including work surviving a response deadline.
-close() closes only that client. Test-app stop closes every client before stopping the
-application, is idempotent and reports real cleanup failures. New requests are rejected
-after client or application shutdown. createTestClient borrows an already running
-application; close it and stop that application through its original owner.
-
-To call one handler without the client, read it out of a route map with routeHandler
-from the same module: `routeHandler(routes, '/api/v1/orders', 'POST')`, with the
-`routes` a boot returns, gives `(request) => Promise<Response>`. A bare handler serves GET and HEAD (every method on a
-`/*` path) and a static `Response` serves a fresh copy per call. It throws when the map
-has no handler for that method, and the returned function rejects when the handler
-produces no `Response`. It calls the handler directly: the server's transport (request
-budgets, CORS, the not-found fallback) does not run.
-
-Generated React SSR and API applications include tests/http.test.ts and bun test.
-Export `TEST_DATABASE_URL` (runtime role) and `TEST_MIGRATION_DATABASE_URL`
-(migration owner) in a private shell for the same dedicated test database. RLS
-apps also need `TEST_OPERATIONS_DATABASE_URL` for its separate operations role.
-Keep development and production databases separate. From the generated app root,
-run migrations in a subshell so the overrides expire when the command exits.
-Omit the operations line for apps without RLS.
+Set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` in the private test
+environment. For RLS, also set `TEST_OPERATIONS_DATABASE_URL`. Each connection
+uses its normal separate role and points at the same dedicated test database.
+From the app directory, run:
 
 ```sh
-(
-  export DATABASE_URL="${TEST_DATABASE_URL:?required}"
-  export APP_DATABASE_URL="$DATABASE_URL"
-  export MIGRATION_DATABASE_URL="${TEST_MIGRATION_DATABASE_URL:?required}"
-  export OPERATIONS_DATABASE_URL="${TEST_OPERATIONS_DATABASE_URL:?required}"
-  bun run db:migrate
-)
+bun install
+bun strata env:init
+bun run db:migrate:test
+bun test
 ```
 
-`TEST_MIGRATION_DATABASE_URL` is only a shell variable for this example. The HTTP
-test needs no migration credentials. Guest requests in RLS apps require the default workspace. On a
-freshly migrated empty test database run
-`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;` once through
-`TEST_OPERATIONS_DATABASE_URL` (the runtime role cannot write `tenant`) and confirm ID 1.
-Run `bun test tests/http.test.ts`. Missing test runtime or required operations URLs skip the example. Keep the application
-secrets from your private test environment; the helper does not supply production
-credentials or provision roles. The example uses the array cache, synchronous queue and
-log mail explicitly, verifies readiness and, for React, renders the real home page.
+A generated RLS app initializes workspace 1 when the database is empty. The smoke
+test checks `/ready` against the application's migration inventory and exercises
+its real authentication routes. A missing required test URL skips the generated
+smoke test. Require these settings in CI when a suite depends on them.
+
+Keep suite data isolated by giving concurrent test processes separate databases.
+For a clean schema in a sequential suite, call `resetTestDatabase(migrations,
+process.env, { rls: true })` before boot, or after all connections to that test
+database have stopped. Import `migrations` from `src/bootstrap/createApp.ts`.
+The helper requires all relevant `TEST_*` URLs, checks them against application
+targets, replaces the test public schema, and applies the current migrations.
+For individual tests, create distinct workspaces and fixture accounts. Fixture
+work commits before the request so handlers can read it through their own
+connections.
+
+## Real credentials and workspace fixtures
+
+```ts
+import { createTestApp, testEnvironment } from '@getstrata/bootstrap/testing';
+
+import { createApp } from '../src/bootstrap/createApp.ts';
+
+const environment = testEnvironment(process.env, { rls: true });
+if (!environment) throw new Error('Configure the test database URLs.');
+
+const test = await createTestApp({
+	environment,
+	start: (environment) => createApp({ environment, testing: {} }),
+});
+
+try {
+	const fixtures = test.app.testFixtures;
+	if (!fixtures) throw new Error('Enable testing in the boot options.');
+
+	const account = await fixtures.users.create({ workspaceId: 1, role: 'owner' });
+	const browser = test.client();
+	await browser.withCsrf();
+	const login = await browser.postJson('/api/v1/auth/login', {
+		email: account.email,
+		password: account.password,
+		mfa_code: account.code(),
+	});
+	if (!login.ok) throw new Error(`Login failed with HTTP ${login.status}`);
+	await login.text();
+
+	const response = await browser.get('/api/v1/auth/me');
+	// Assert the returned identity or call your own workspace route.
+	await response.text();
+} finally {
+	await test.stop();
+}
+```
+
+This example uses a cookie application with RLS and MFA. In an API-only bearer
+app, send login JSON directly to `/api/v1/auth/login` and pass the issued token
+to `client.actingAs({ bearer: token })`. In a React app with API tokens, request
+one through `/api/v1/auth/tokens`. Request each token ability your route enforces.
+The test client uses real sessions and opaque tokens. Each client owns a separate
+cookie jar. TOTP code generation respects the application’s normal replay rule.
+Create a fresh account when testing independent sign-ins in the same time step.
+
+`fixtures.users.create({ verified: true })` creates a verified member. For
+`role: 'admin'` and `role: 'owner'`, boot with verification and MFA configured.
+The fixture saves the real account credentials and active workspace membership.
+The application's workspace policy and token abilities still gate each action.
+
+Create another workspace with `await fixtures.workspaces.create()` and run work
+through the restricted runtime role with `fixtures.workspaces.run(id, work)`.
+For example, within a test with a registered `Product` model:
+
+```ts
+const workspace = await fixtures.workspaces.create();
+const product = await fixtures.workspaces.run(workspace.id, (db, tenant) =>
+	db.model(Product).create({ name: 'Test product' }, { tenant_id: tenant.id }),
+);
+```
+
+A generated factory can wrap the same bound model call in its persistence
+callback. Pass workspace ownership through the guarded argument when the column
+is outside `$fillable`. Keep other workspaces out of the selected transaction.
+The generated host resolver defaults to workspace 1 in test. To exercise HTTP
+against more workspaces, configure a `createPublicTenancy` resolver in the app
+that maps each test origin to its fixture workspace.
+
+## Background work
+
+Supply a per-boot mail recorder to assert actual messages produced by the
+application. Access the real boot through `test.app`.
+
+```ts
+import { createMailRecorder, createTestApp, runTestSchedule } from '@getstrata/bootstrap/testing';
+
+const mail = createMailRecorder();
+const test = await createTestApp({
+	environment,
+	start: (environment) => createApp({ environment, testing: { mail: mail.driver } }),
+});
+
+try {
+	// Make a request and consume its response. The transaction must commit before delivery.
+	const fixtures = test.app.testFixtures;
+	if (!fixtures) throw new Error('Enable testing in the boot options.');
+	const { processed, reachedLimit } = await fixtures.outbox.drain({ maxDeliveries: 20 });
+	const deliveredMail = mail.sent();
+	// Assert processed, reachedLimit and deliveredMail for the workflow under test.
+
+	const schedule = createSchedule(test.app, environment);
+	const ran = await runTestSchedule(schedule, new Date('2026-01-05T12:00:00Z'));
+	// Assert ran and the scheduled task’s persisted effects.
+} finally {
+	await test.stop();
+}
+```
+
+Import `createSchedule` from your generated `src/bootstrap/schedule.ts`.
+`runTestSchedule` runs the real tasks due at the supplied time with in-memory
+leases. Reuse the same schedule to verify that an occurrence runs once. Test
+Redis coordination separately when leases across processes are part of the feature.
+
+`outbox.drain()` runs the SQL worker’s real claims and listener transactions for
+currently due deliveries. The number processed includes attempted deliveries.
+Check their persisted effects or failure records to assert success. Delayed
+retries remain pending. A `reachedLimit` result means the drain stopped at its
+bound, so another delivery may still be due. You can assert that a rolled-back
+publish delivers zero events. The long-running outbox transport's `start()`
+returns its completion promise. Use the bounded drain for feature tests.
+
+The default test queue runs registered jobs inline through the normal executor.
+Dispatch the job as usual, then assert its database changes or recorded mail.
+In-process events also run their real listeners when you await `events.dispatch`.
+A dedicated `TEST_REDIS_URL` and `testEnvironment(process.env,
+{ rls: true, redis: { queue: true, cache: true } })` opt into Redis tests with
+an isolated application key prefix. Reuse the resulting environment for both
+boots. Start the second app with `mode: 'worker'`, call
+`await workerApp.worker.processNext()` to handle one eligible message, and
+stop it when done. A fresh Redis server keeps queue tests independent.
+
+## Client and application cleanup
+
+Use `withCsrf()` for cookie JSON writes. It fetches `/api/v1/auth/csrf`, stores
+the cookie and sends the token in `X-CSRF-Token` with the originating URL.
+Use `request`, `postJson` or `postForm` for other methods and inputs. Redirects
+are returned as responses. The client handles one origin and honors cookie
+paths, expiry and the Secure attribute.
+
+`test.stop()` closes all its clients, drains active responses and stops the
+application. When borrowing an application with `createTestClient`, close the
+client and stop that application through `app.application.stop()` yourself.
+Use native HTTP tests for WebSockets, native static bundles, proxy behavior
+and socket-specific behavior. `routeHandler(routes, path, method)` calls one
+registered handler directly when you need to omit transport behavior.
