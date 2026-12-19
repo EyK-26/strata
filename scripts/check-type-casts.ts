@@ -28,7 +28,7 @@ type CastCounts = Readonly<{ double: number; single: number }>;
 
 /** Exact measured counts for the two published source graphs. */
 const PUBLISHED_CAST_LIMITS: Readonly<Record<PublishedSourceId, CastCounts | null>> = {
-	cli: { double: 0, single: 7 },
+	cli: { double: 0, single: 5 },
 	starter: { double: 1, single: 11 },
 };
 
