@@ -1,6 +1,6 @@
 # Production deployment
 
-Use Bun >=1.4.5 for generated apps. They pin the tested Bun 1.4.5 runtime. Qualify the actual Linux image, database service, Redis, mail provider, and ingress used by your deployment. Package checks do not certify a hosting provider or application configuration.
+Use Bun >=1.5.0 for generated apps. They pin the tested Bun 1.5.0 runtime. Qualify the actual Linux image, database service, Redis, mail provider, and ingress used by your deployment. Package checks do not certify a hosting provider or application configuration.
 
 ## Build and release
 

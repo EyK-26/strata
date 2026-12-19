@@ -288,11 +288,11 @@ describe('Bun pins', () => {
 		expect(manifest.devDependencies['@types/bun']).toBe(BUN_TYPES_RANGE);
 		expect(manifest.overrides['bun-types']).toBe(BUN_TYPES_RANGE);
 
-		for (const later of ['1.4.6', '1.5.0', '2.0.0']) {
+		for (const later of ['1.5.1', '1.6.0', '2.0.0']) {
 			expect(Bun.semver.satisfies(later, manifest.devDependencies['@types/bun'])).toBe(true);
 		}
 
-		expect(Bun.semver.satisfies('1.4.4', manifest.devDependencies['@types/bun'])).toBe(false);
+		expect(Bun.semver.satisfies('1.4.5', manifest.devDependencies['@types/bun'])).toBe(false);
 		expect(await readFile(join(app, '.bun-version'), 'utf8')).toBe(`${SUPPORTED_BUN_VERSION}\n`);
 		expect(await readFile(join(app, 'Dockerfile'), 'utf8')).toContain(
 			`FROM oven/bun:${SUPPORTED_BUN_VERSION}-slim AS runtime`,

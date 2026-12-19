@@ -1,6 +1,6 @@
 # @getstrata/starter
 
-The application generator for [Strata](https://github.com/EyK-26/strata/blob/main/README.md), a Laravel-inspired Bun and TypeScript framework. Requires Bun >=1.4.5, as do the applications it generates.
+The application generator for [Strata](https://github.com/EyK-26/strata/blob/main/README.md), a Laravel-inspired Bun and TypeScript framework. Requires Bun >=1.5.0, as do the applications it generates.
 
 Use the short package name:
 

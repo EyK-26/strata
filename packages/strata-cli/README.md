@@ -1,6 +1,6 @@
 # @getstrata/cli
 
-The application-local `strata` command for [Strata](https://github.com/EyK-26/strata/blob/main/README.md): development servers, migrations, scaffolding, workers, OpenAPI, and scheduling. Requires Bun >=1.4.5.
+The application-local `strata` command for [Strata](https://github.com/EyK-26/strata/blob/main/README.md): development servers, migrations, scaffolding, workers, OpenAPI, and scheduling. Requires Bun >=1.5.0.
 
 Generated applications include the CLI. To install it in an existing Strata app:
 

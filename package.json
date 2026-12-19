@@ -80,7 +80,7 @@
 		"@node-saml/node-saml": ">=5.2.0",
 		"@simplewebauthn/server": ">=14.2.1",
 		"@stylistic/eslint-plugin": ">=6.1.0",
-		"@types/bun": ">=1.4.5",
+		"@types/bun": ">=1.5.0",
 		"eslint": ">=10.17.0",
 		"eslint-parser-oxc": ">=0.1.1",
 		"lefthook": ">=2.3.3",
@@ -89,9 +89,9 @@
 		"xml-crypto": ">=6.4.0"
 	},
 	"overrides": {
-		"bun-types": ">=1.4.5"
+		"bun-types": ">=1.5.0"
 	},
 	"engines": {
-		"bun": ">=1.4.5"
+		"bun": ">=1.5.0"
 	}
 }

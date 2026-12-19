@@ -7,7 +7,7 @@ const FORMATTED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.json', '.m
 
 /**
  * Format new scaffold content with the application's formatter settings, so generated files
- * pass `bun run format:check`. Bun 1.4.5 needs a second pass for some nested chains.
+ * pass `bun run format:check`. Bun 1.5.0 still needs a second pass for some nested chains.
  */
 function formatScaffoldContent(path: string, content: string): string {
 	if (!FORMATTED_EXTENSIONS.has(extname(path))) {

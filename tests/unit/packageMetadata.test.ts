@@ -123,34 +123,34 @@ test.each([
 		'a package engine below .bun-version',
 		(root: string) =>
 			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
-				text.replace('"bun": ">=1.4.5"', '"bun": ">=1.4.4"'),
+				text.replace('"bun": ">=1.5.0"', '"bun": ">=1.4.5"'),
 			),
-		['@getstrata/bootstrap: engines.bun must be >=1.4.5 to match .bun-version.'],
+		['@getstrata/bootstrap: engines.bun must be >=1.5.0 to match .bun-version.'],
 	],
 	[
 		'a workspace engine below .bun-version',
 		(root: string) =>
-			edit(root, 'package.json', (text) => text.replace('"bun": ">=1.4.5"', '"bun": ">=1.4.4"')),
-		['package.json: engines.bun must be >=1.4.5 to match .bun-version.'],
+			edit(root, 'package.json', (text) => text.replace('"bun": ">=1.5.0"', '"bun": ">=1.4.5"')),
+		['package.json: engines.bun must be >=1.5.0 to match .bun-version.'],
 	],
 	[
 		'a README that names another minimum',
 		(root: string) =>
 			edit(root, 'packages/strata-starter/README.md', (text) =>
-				text.replace('Requires Bun >=1.4.5', 'Requires Bun >=1.4.4'),
+				text.replace('Requires Bun >=1.5.0', 'Requires Bun >=1.4.5'),
 			),
-		['@getstrata/starter: README must state "Requires Bun >=1.4.5".'],
+		['@getstrata/starter: README must state "Requires Bun >=1.5.0".'],
 	],
 	[
 		'a .bun-version that moves without the engines',
 		async (root: string) => {
-			await writeFile(join(root, '.bun-version'), '1.4.6\n');
+			await writeFile(join(root, '.bun-version'), '1.5.1\n');
 		},
 		[
-			'package.json: engines.bun must be >=1.4.6 to match .bun-version.',
+			'package.json: engines.bun must be >=1.5.1 to match .bun-version.',
 			...Object.keys(PACKAGE_DIRS).flatMap((name) => [
-				`${name}: engines.bun must be >=1.4.6 to match .bun-version.`,
-				`${name}: README must state "Requires Bun >=1.4.6".`,
+				`${name}: engines.bun must be >=1.5.1 to match .bun-version.`,
+				`${name}: README must state "Requires Bun >=1.5.1".`,
 			]),
 		],
 	],
@@ -178,9 +178,9 @@ test.each([
 		'a tilde range',
 		(root: string) =>
 			edit(root, 'package.json', (text) =>
-				text.replace('"bun-types": ">=1.4.5"', '"bun-types": "~1.4.5"'),
+				text.replace('"bun-types": ">=1.5.0"', '"bun-types": "~1.5.0"'),
 			),
-		['package.json: overrides.bun-types must be a ">=" minimum with no upper bound, got "~1.4.5".'],
+		['package.json: overrides.bun-types must be a ">=" minimum with no upper bound, got "~1.5.0".'],
 	],
 	[
 		'a minimum with an upper bound',

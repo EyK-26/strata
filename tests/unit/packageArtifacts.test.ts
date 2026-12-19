@@ -136,18 +136,18 @@ describe('bootstrap single-graph build', () => {
 
 describe('runtime guard', () => {
 	test('names the package and the Bun range', () => {
-		expect(unsupportedRuntimeMessage('@getstrata/core', '>=1.4.5')).toBe(
-			'@getstrata/core requires Bun >= 1.4.5. It does not run on Node.js or other runtimes; run it with bun.',
+		expect(unsupportedRuntimeMessage('@getstrata/core', '>=1.5.0')).toBe(
+			'@getstrata/core requires Bun >= 1.5.0. It does not run on Node.js or other runtimes; run it with bun.',
 		);
 	});
 
 	test('the banner throws only outside Bun', () => {
-		const banner = runtimeGuardBanner('@getstrata/core', '>=1.4.5');
+		const banner = runtimeGuardBanner('@getstrata/core', '>=1.5.0');
 
 		expect(() => new Function(banner)()).not.toThrow();
 		// A foreign runtime: the banner sees a global object without Bun.
 		expect(() => new Function('globalThis', banner)({})).toThrow(
-			'@getstrata/core requires Bun >= 1.4.5',
+			'@getstrata/core requires Bun >= 1.5.0',
 		);
 	});
 

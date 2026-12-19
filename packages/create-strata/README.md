@@ -1,6 +1,6 @@
 # create-strata
 
-Create a Laravel-inspired Bun and TypeScript application with [Strata](https://github.com/EyK-26/strata/blob/main/README.md). Requires Bun >=1.4.5, as do the applications it generates.
+Create a Laravel-inspired Bun and TypeScript application with [Strata](https://github.com/EyK-26/strata/blob/main/README.md). Requires Bun >=1.5.0, as do the applications it generates.
 
 ```bash
 bunx create-strata my-app
