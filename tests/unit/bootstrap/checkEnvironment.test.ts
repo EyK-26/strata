@@ -10,6 +10,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
 import { secretsCheckCommand } from '../../../packages/strata-cli/src/commands/secretsCheck';
 import { defineApp } from '../../../src/bootstrap/application.ts';
+import { createGuestServices, defineAuth } from '../../../src/bootstrap/auth/accounts';
 import { resolveDatabaseOptions } from '../../../src/bootstrap/databaseCommands.ts';
 
 const runtimeUrl =
@@ -443,4 +444,85 @@ export const bootstrapApp = options => globalThis.${key}.app.bootstrapApp({ ...o
 		Reflect.deleteProperty(globalThis, key);
 		await rm(root, { force: true, recursive: true });
 	}
+});
+
+test('a test database selection drops deployment-only DSNs and requires a distinct Redis endpoint', () => {
+	const selected = 'postgresql://test@localhost:5432/isolated_tests';
+
+	const defaults = {
+		DATABASE_URL: 'postgresql://runtime@localhost:5432/application',
+		MIGRATION_DATABASE_URL: 'postgresql://admin@localhost:5432/application',
+		OPERATIONS_DATABASE_URL: 'postgresql://ops@localhost:5432/application',
+		REDIS_URL: 'redis://127.0.0.1:6379/0',
+	};
+
+	const seen: Array<Readonly<Record<string, string | undefined>>> = [];
+
+	const app = defineApp(
+		definition({
+			defaults,
+			database(environment) {
+				seen.push(environment);
+
+				return { url: environment.APP_DATABASE_URL ?? runtimeUrl };
+			},
+		}),
+	);
+
+	const environment = { APP_ENV: 'test', APP_DATABASE_URL: selected, TEST_DATABASE_URL: selected };
+
+	app.checkEnvironment(environment);
+	expect(seen[0]?.APP_DATABASE_URL).toBe(selected);
+	expect(seen[0]?.MIGRATION_DATABASE_URL).toBeUndefined();
+	expect(seen[0]?.OPERATIONS_DATABASE_URL).toBeUndefined();
+	expect(seen[0]?.REDIS_URL).toBeUndefined();
+
+	expect(() =>
+		app.checkEnvironment({ ...environment, REDIS_URL: 'redis://fixture@localhost:6379/1' }),
+	).toThrow('TEST_REDIS_URL must use a separate Redis server from REDIS_URL.');
+	app.checkEnvironment({ ...environment, REDIS_URL: 'redis://localhost:6380' });
+	expect(seen.at(-1)?.REDIS_URL).toBe('redis://localhost:6380');
+});
+
+test('defineApp rejects non-callable HTTP extension values before resolving services', () => {
+	const base = definition({
+		database: () => {
+			throw new Error('must not resolve');
+		},
+	});
+
+	for (const hook of ['beforeAuthentication', 'renderError'] as const) {
+		expect(() =>
+			Reflect.apply(defineApp, undefined, [{ ...base, http: { [hook]: true } }]),
+		).toThrow(`The HTTP ${hook} extension must be a function.`);
+	}
+});
+
+test('a stateless application refuses an auth factory that enables a session guard', async () => {
+	const base = definition({ tenancy: 'none' });
+
+	const app = defineApp({
+		...base,
+		auth: {
+			...base.auth,
+			session: false,
+			create: (options) =>
+				createGuestServices(options, {
+					...defineAuth({ guards: [] }),
+					tenantTable: false,
+					serverViews: false,
+					cookie: true,
+				}),
+		},
+	});
+
+	await expect(
+		app.createApp({
+			environment: {
+				APP_ENV: 'test',
+				APP_DATABASE_URL: runtimeUrl,
+				SESSION_SECRET: 'session-secret-for-auth-fixture-long-enough',
+			},
+		}),
+	).rejects.toThrow('Expected auth services without a session guard.');
 });
