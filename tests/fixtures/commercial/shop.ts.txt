@@ -1,6 +1,11 @@
-import type { AppRouteMap, ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import type { AppModule } from '@getstrata/bootstrap/contracts';
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
-import { ConflictError } from '@getstrata/core/errors/http';
+import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
+import { defineModel, field } from '@getstrata/core/database/model';
+import { ConflictError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
+import { FormRequest } from '@getstrata/core/http/formRequest';
+import { paginatedResponse, parsePaginationQuery } from '@getstrata/core/http/pagination';
+import { parsePositiveIntParam } from '@getstrata/core/http/validation';
 import { createMailDriver } from '@getstrata/core/mail/mailer';
 import { transformImageContents } from '@getstrata/core/media/imageTransform';
 import {
@@ -9,26 +14,73 @@ import {
 	NotificationDispatcher,
 } from '@getstrata/core/notifications';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
+import {
+	maxLength,
+	positiveIntegerRule,
+	required,
+	stringRule,
+} from '@getstrata/core/validation/rules';
 
-import type { BootstrappedApp } from './bootstrap/createApp.ts';
+import type { BootstrappedApp } from '../../bootstrap/createApp.ts';
 
-const catalog: BusinessRouteHandler = async (_request, { database }) => {
-	const products = await database.execute({
-		text: 'SELECT p.id,c.name,p.stock,octet_length(p.thumbnail) AS bytes FROM products p JOIN categories c USING(tenant_id) WHERE c.id=p.category_id',
-		params: [],
-	});
-	return Response.json(products);
+class Category extends defineModel({
+	table: 'categories',
+	fields: { id: field.number(), tenant_id: field.number(), name: field.string() },
+}) {
+	static $fillable = ['name'] as const;
+	static $timestamps = false;
+}
+
+class Product extends defineModel({
+	table: 'products',
+	fields: {
+		id: field.number(),
+		tenant_id: field.number(),
+		category_id: field.number(),
+		stock: field.number(),
+		thumbnail: field.binary().nullable(),
+	},
+}) {
+	category() {
+		return this.belongsTo(Category, 'category_id');
+	}
+}
+
+const CheckoutRequest = FormRequest.rules({
+	product: [required(), positiveIntegerRule()],
+	reference: [required(), stringRule(), maxLength(80)],
+});
+
+const RenameCategoryRequest = FormRequest.rules({
+	name: [required(), stringRule(), maxLength(120)],
+});
+
+const catalog: BusinessRouteHandler = async (request, { database }) => {
+	const { data, meta } = await database
+		.model(Product)
+		.with('category')
+		.orderBy({ id: 'asc' })
+		.paginate(parsePaginationQuery(request));
+
+	return paginatedResponse(
+		data.map((product) => ({
+			id: product.get('id'),
+			name: product.loaded<Category>('category')?.get('name'),
+			stock: product.get('stock'),
+			bytes: product.get('thumbnail')?.byteLength ?? null,
+		})),
+		meta,
+		{ headers: { 'cache-control': 'private, no-store' } },
+	);
 };
 
-const upload: BusinessRouteHandler = async (request, { database, established }) => {
-	const member = established.memberships.find((m) => m.organization_id === established.tenant.id);
-	if (
-		(member?.role !== 'owner' && member?.role !== 'admin') ||
-		!established.auth.user?.abilities?.includes('workspace:manage')
-	)
-		return new Response(null, { status: 403 });
+const upload: BusinessRouteHandler = async (request, { database }) => {
 	const file = (await request.formData()).get('photo');
-	if (!(file instanceof File)) return new Response(null, { status: 422 });
+	if (!(file instanceof File)) throw new ValidationError('A photo is required.');
+	const product = parsePositiveIntParam(
+		new URL(request.url).searchParams.get('product') ?? '',
+		'product',
+	);
 	const image = await transformImageContents(await file.bytes(), {
 		width: 128,
 		format: 'webp',
@@ -36,16 +88,14 @@ const upload: BusinessRouteHandler = async (request, { database, established }) 
 	});
 	const products = await database.execute({
 		text: 'UPDATE products SET thumbnail=$1 WHERE id=$2 RETURNING id',
-		params: [image.body, new URL(request.url).searchParams.get('product')],
+		params: [image.body, product],
 	});
 	return new Response(null, { status: products.length ? 204 : 404 });
 };
 
 const checkout: BusinessRouteHandler = async (request, { auth, database, established }) => {
 	const user = await auth.requireUser(request);
-	const { product, reference } = (await request.json()) as { product: number; reference: string };
-	if (!Number.isSafeInteger(product) || typeof reference !== 'string' || !reference)
-		return new Response(null, { status: 422 });
+	const { product, reference } = await new CheckoutRequest().validate(request);
 	return database.transaction(async (tx) => {
 		const sold = await tx.execute({
 			text: 'UPDATE products SET stock=stock-1 WHERE id=$1 AND stock>0 RETURNING id',
@@ -61,15 +111,44 @@ const checkout: BusinessRouteHandler = async (request, { auth, database, establi
 	});
 };
 
-export function shopRoutes({ kernel }: ModuleRouteContext): AppRouteMap {
-	return {
-		'/api/products': {
-			GET: kernel.route(catalog, { auth: 'required' }),
-			POST: kernel.route(upload, { auth: 'required' }),
-		},
-		'/api/orders': { POST: kernel.route(checkout, { auth: 'required' }) },
-	};
-}
+const renameCategory: BusinessRouteHandler = async (request, { database }) => {
+	const { name } = await new RenameCategoryRequest().validate(request);
+	const id = parsePositiveIntParam(new URL(request.url).searchParams.get('id') ?? '');
+	const category = await database.model(Category).findOrFail(id, () => new NotFoundError());
+	await category.update({ name });
+	return Response.json({ id, name });
+};
+
+export default {
+	name: 'shop',
+	models: [Category, Product],
+	routes({ apiPrefix = '', cachedJson, kernel }) {
+		const manage = { auth: 'verified', ability: 'workspace:manage' } as const;
+		const categories: BusinessRouteHandler = (request, { database }) =>
+			cachedJson(
+				'shop.categories',
+				async () =>
+					(await database.model(Category).query().orderBy({ id: 'asc' }).get()).map((category) => ({
+						id: category.get('id'),
+						name: category.get('name'),
+					})),
+				['categories'],
+				request,
+			);
+
+		return {
+			[`${apiPrefix}/products`]: {
+				GET: kernel.route(catalog, { auth: 'required' }),
+				POST: kernel.route(upload, manage),
+			},
+			[`${apiPrefix}/categories`]: {
+				GET: kernel.route(categories, { auth: 'required' }),
+				PATCH: kernel.route(renameCategory, manage),
+			},
+			[`${apiPrefix}/orders`]: { POST: kernel.route(checkout, { auth: 'required' }) },
+		};
+	},
+} satisfies AppModule;
 
 type Receipt = { email: string; id: number; reference: string };
 class OrderReceipt extends Notification {
@@ -89,9 +168,10 @@ class OrderReceipt extends Notification {
 
 export function registerReceipts(app: BootstrappedApp, environment: NodeJS.ProcessEnv) {
 	const dispatcher = new NotificationDispatcher(createMailDriver(environment));
+	const { revealEmail } = createFieldEncryptionCodec(environment);
 	const resolve = ({ email, id, reference }: Receipt) => ({
 		dispatcher,
-		notifiable: { getNotificationKey: () => id, routeNotificationFor: () => email },
+		notifiable: { getNotificationKey: () => id, routeNotificationFor: () => revealEmail(email) },
 		notification: new OrderReceipt(reference),
 	});
 	const delivery = createNotificationDelivery<Receipt>({

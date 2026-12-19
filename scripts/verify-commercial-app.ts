@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
+
+import { installerEnvironment } from './installer-environment';
 
 const repo = dirname(import.meta.dir);
 
@@ -24,6 +27,8 @@ const prefix = `commercial-${crypto.randomUUID()}`;
 const redisUrl = process.env.REDIS_URL;
 
 assert.ok(redisUrl, 'A disposable Redis server is required.');
+
+const installEnv = installerEnvironment();
 
 async function clearOwnedKeys() {
 	const redis = new RedisClient(redisUrl);
@@ -64,19 +69,25 @@ try {
 		join(root, 'package.json'),
 		JSON.stringify({ private: true, dependencies: { 'create-strata': `file:./${packed}` } }),
 	);
-	run(root, ['bun', 'install', '--prefer-offline']);
-	run(root, [
-		'bun',
-		'node_modules/create-strata/dist/cli.js',
-		'shop',
-		'--api-tokens',
-		'--passkeys',
-		'--tenancy=rls',
-		'--queue=redis',
-		'--mail=smtp',
-		'--yes',
-		'--no-docker',
-	]);
+	run(root, ['bun', 'install', '--prefer-offline'], installEnv);
+	run(
+		root,
+		[
+			'bun',
+			'node_modules/create-strata/dist/cli.js',
+			'shop',
+			'--api-tokens',
+			'--passkeys',
+			'--mfa',
+			'--email-verification',
+			'--tenancy=rls',
+			'--queue=redis',
+			'--mail=smtp',
+			'--yes',
+			'--no-docker',
+		],
+		installEnv,
+	);
 	const shop = join(root, 'shop');
 
 	const candidates = await Bun.file(join(fixture.app, 'package.json')).json();
@@ -95,36 +106,18 @@ try {
 	}
 
 	await Bun.write(manifest, JSON.stringify(project));
-	run(shop, ['bun', 'install', '--prefer-offline']);
-	for (const name of ['src/shop.ts', 'src/db/migrations/0010_shop.ts', 'tests/shop.test.ts']) {
-		await copyFile(
-			join(repo, 'tests/fixtures/commercial', `${name.split('/').at(-1)}.txt`),
-			join(shop, name),
-		);
+	run(shop, ['bun', 'install', '--prefer-offline'], installEnv);
+	const sources = {
+		'shop.ts.txt': 'src/modules/shop/index.ts',
+		'0010_shop.ts.txt': 'src/db/migrations/0010_shop.ts',
+		'shop.test.ts.txt': 'tests/shop.test.ts',
+	};
+	for (const [source, target] of Object.entries(sources)) {
+		const destination = join(shop, target);
+
+		await mkdir(dirname(destination), { recursive: true });
+		await copyFile(join(repo, 'tests/fixtures/commercial', source), destination);
 	}
-
-	const api = Bun.file(join(shop, 'src/routes/api.ts'));
-
-	const routes = await api.text();
-
-	assert.ok(routes.includes('composeRouteMaps(authApiRoutes(context), passkeyRoutes(context))'));
-	await Bun.write(
-		api,
-		'import { shopRoutes } from "../shop.ts";\n' +
-			routes.replace(
-				'composeRouteMaps(authApiRoutes(context), passkeyRoutes(context))',
-				'composeRouteMaps(authApiRoutes(context), passkeyRoutes(context),shopRoutes(context))',
-			),
-	);
-	run(shop, [
-		'bun',
-		'x',
-		'--no-install',
-		'tsc',
-		'--noEmit',
-		'--noUnusedLocals',
-		'--noUnusedParameters',
-	]);
 	const mail = await startOwnedMailpit(
 		(args) => run(repo, ['docker', ...args]),
 		`commercial-${crypto.randomUUID()}`,
@@ -132,23 +125,19 @@ try {
 
 	try {
 		const env = {
-			...process.env,
+			PATH: process.env.PATH,
 			DATABASE_URL: fixture.runtimeUrl,
-			APP_DATABASE_URL: fixture.runtimeUrl,
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl,
-			MIGRATION_DATABASE_URL: fixture.migrationUrl,
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			APP_ENV: 'local',
 			APP_KEY_PREFIX: prefix,
-			FRONTEND_MODE: 'react',
-			TENANCY_DRIVER: 'rls',
-			AUTH_DEV_HEADERS: 'false',
 			TENANT_DEV_HEADERS: 'true',
+			OTEL_SDK_DISABLED: 'true',
 			SESSION_SECRET: crypto.randomUUID(),
 			TOKEN_HASH_PEPPER: crypto.randomUUID(),
 			SIGNED_URL_SECRET: crypto.randomUUID(),
-			CACHE_DRIVER: 'array',
-			QUEUE_DRIVER: 'redis',
-			MAIL_DRIVER: 'smtp',
+			CACHE_DRIVER: 'redis',
+			REDIS_URL: redisUrl,
 			MAIL_HOST: '127.0.0.1',
 			MAIL_PORT: String(mail.smtpPort),
 			MAIL_SECURE: 'false',
@@ -159,9 +148,48 @@ try {
 			MAIL_API: `http://127.0.0.1:${mail.httpPort}`,
 		};
 
-		run(shop, ['bun', 'test', 'tests/shop.test.ts'], env);
+		const migrationEnv = {
+			...env,
+			MIGRATION_DATABASE_URL: fixture.migrationUrl,
+		};
+		const migrate = ['bun', '--no-env-file', 'run', 'db:migrate'];
+
+		run(shop, migrate, migrationEnv);
+		const composition = [
+			'src/bootstrap/createApp.ts',
+			'src/models/register.ts',
+			'src/routes/api.ts',
+		];
+		const readComposition = () =>
+			Promise.all(composition.map((path) => Bun.file(join(shop, path)).text()));
+		const original = await readComposition();
+		const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
+
+		run(shop, [...strata, 'make:module', 'Promotion', '--rls'], env);
+		await copyFile(
+			join(repo, 'tests/fixtures/commercial/PromotionPolicy.ts.txt'),
+			join(shop, 'src/modules/promotion/policies/PromotionPolicy.ts'),
+		);
+		assert.deepEqual(await readComposition(), original);
+		run(shop, migrate, migrationEnv);
+		run(
+			shop,
+			['bun', 'x', '--no-install', 'tsc', '--noEmit', '--noUnusedLocals', '--noUnusedParameters'],
+			installEnv,
+		);
+		run(shop, [...strata, 'openapi:generate'], env);
+		run(shop, [...strata, 'openapi:check'], env);
+		const { paths } = await Bun.file(join(shop, 'docs/openapi.json')).json();
+
+		assert.ok(paths['/api/v1/products'].get);
+		assert.ok(paths['/api/v1/promotions'].post);
+		assert.ok(paths['/api/v1/promotions/{id}'].patch);
+		run(shop, ['bun', '--no-env-file', 'test', 'tests/shop.test.ts'], {
+			...env,
+			SHOP_FIXTURE_SEED_URL: fixture.migrationUrl,
+		});
 		console.log(
-			'Commercial application passed strict compilation and installed HTTP, order, delivery and recovery checks.',
+			'Packed shop passed migrations, strict compilation, OpenAPI and storefront acceptance.',
 		);
 	} finally {
 		await Promise.all([mail.close(), clearOwnedKeys()]);
