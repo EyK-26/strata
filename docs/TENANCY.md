@@ -71,6 +71,12 @@ Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
 public operations invocation. A tenant-scoped job uses the ordinary connection
 even if a system process scheduled it.
 
+Pass values as parameters whenever you execute hand-written SQL. The runtime
+connection is trusted to set transaction-local tenant context, so callers must
+keep SQL statement text under application control. Generated serial IDs share
+a sequence across tenants. Use a separate public identifier if your application
+needs to conceal aggregate allocation patterns.
+
 ### What row-level security does not cover
 
 Policies filter what a query reads and writes. PostgreSQL does not apply them to:

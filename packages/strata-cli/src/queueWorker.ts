@@ -212,7 +212,14 @@ async function runQueueWorkerCommand(options: {
 			}
 
 			if (metrics) {
-				metricsServer = serveQueueMetrics(metrics, application);
+				const appKeyPrefix = application.config?.appKeyPrefix;
+
+				const queueKeys = appKeyPrefix
+					? resolveQueueRuntimeConfig({ ...options.environment, APP_KEY_PREFIX: appKeyPrefix })
+							.queueKeys
+					: metrics.queueKeys;
+
+				metricsServer = serveQueueMetrics({ ...metrics, queueKeys }, application);
 				console.log(`[queue:work] Serving metrics at ${new URL('/metrics', metricsServer.url)}`);
 			}
 

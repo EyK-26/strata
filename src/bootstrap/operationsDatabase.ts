@@ -166,7 +166,10 @@ const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 )
 SELECT session_user AS login_role, current_database() AS database_name,
 	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
-	to_regclass('public.tenant') IS NOT NULL AS tenant_exists,
+	EXISTS (
+		SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'public' AND c.relname = 'tenant'
+	) AS tenant_exists,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
 		WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL}

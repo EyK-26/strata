@@ -305,6 +305,33 @@ describe('postgresAppRole', () => {
 		expect(tried).toEqual([migrationUrl]);
 	});
 
+	test('system database paths are reserved for maintenance connections', async () => {
+		for (const database of ['postgres', 'template0', 'tem%70late1']) {
+			const runtimeUrl = `postgresql://runtime@db.local/${database}`;
+
+			await expect(
+				ensurePostgresDatabaseAndAppRole({
+					runtimeUrl,
+					production: false,
+					connect() {
+						throw new Error('provisioning must stop before connecting');
+					},
+				}),
+			).rejects.toThrow('system database');
+
+			expect(() => resolvePostgresAdminUrl('invalid runtime URL', runtimeUrl)).toThrow(
+				'system database',
+			);
+		}
+
+		expect(
+			resolvePostgresAdminUrl(
+				'postgresql://runtime@db.local/Postgres',
+				'postgresql://owner@db.local/postgres',
+			),
+		).toBe('postgresql://owner@db.local/Postgres');
+	});
+
 	test('SQL creates the role idempotently and grants existing tables', () => {
 		const sql = postgresAppRoleSql({ database: 'strata_db' });
 
