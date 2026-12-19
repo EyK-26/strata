@@ -825,7 +825,14 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 			expect(await count()).toBe(1);
 			await freshDatabase(db, [migration]);
 			expect(await count()).toBe(0);
+			await migration.down(db, { operation: 'fresh' });
+			const [dropped] = await db.unsafe<{ name: string | null }[]>(
+				"SELECT to_regclass('strata_encryption_rotation') AS name",
+			);
+
+			expect(dropped?.name).toBeNull();
 			await freshDatabase(db, [migration]);
+			expect(await count()).toBe(0);
 		} finally {
 			await db.close();
 		}

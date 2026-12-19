@@ -363,3 +363,37 @@ test('validation infers and normalizes nested form values, defaults and labels',
 	);
 	expect(stringRule()('title', '\ud800', {})).toBe('"title" must be well-formed Unicode.');
 });
+
+test('typed form inputs preserve normalization and reject malformed values', () => {
+	const tags = ['one', 'two'];
+
+	const result = validateObject(
+		{ enabled: '1', tags },
+		{ enabled: [booleanRule()], tags: [arrayRule()] },
+	);
+
+	expect(result).toEqual({ enabled: true, tags: ['one', 'two'] });
+	expect(result.tags).not.toBe(tags);
+	expect(enumRule(['active'])('status', null, {})).toBeUndefined();
+	expect(() => optional().default(null)).toThrow('An optional field default must be present.');
+	expect(pattern(/^post$/i)('slug', 'POST', {})).toBeUndefined();
+	expect(pattern(/^post$/i)).not.toHaveProperty('schema');
+	expect(urlRule()('address', 'https://example.test/\0', {})).toContain('absolute HTTP(S) URL');
+	expect(dateRule()('when', '2025-1-3', {})).toContain('valid ISO date');
+	expect(arrayRule()('items', 'one,two', {})).toContain('must be an array');
+	expect(numberRule({ allowNumericStrings: false })('amount', '2', {})).toContain('finite number');
+});
+
+test('nested fields propagate unexpected application rule failures', () => {
+	const failure = new Error('rule unavailable');
+
+	const nested = objectRule({
+		value: [
+			() => {
+				throw failure;
+			},
+		],
+	});
+
+	expect(() => validateObject({ item: { value: 'valid' } }, { item: [nested] })).toThrow(failure);
+});

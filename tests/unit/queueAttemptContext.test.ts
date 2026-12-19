@@ -255,3 +255,50 @@ test('stored failure reasons never expose arbitrary messages or private stack fr
 		'See worker diagnostics',
 	);
 });
+
+test('a completed handler followed by failed finalization records the execution stage', async () => {
+	const registry = new JobRegistry();
+
+	const order: string[] = [];
+
+	const failure = new Error('transaction finalization failed');
+
+	registry.register(
+		'finalize',
+		() =>
+			new (class extends Job {
+				override readonly maxAttempts = 1;
+				async handle() {
+					order.push('handled');
+				}
+			})(),
+	);
+	const services: Pick<QueueServices, 'runAttempt' | 'recordFailure'> = {
+		async runAttempt(_job, context, work) {
+			await work(context);
+			order.push('finalize');
+			throw failure;
+		},
+		async recordFailure(input) {
+			order.push(failedJobReason(input.exception));
+
+			return {
+				id: 1,
+				job_name: input.jobName,
+				job_id: input.jobId ?? null,
+				payload: input.payload,
+				exception: input.exception,
+				failed_at: new Date(),
+			};
+		},
+	};
+
+	await expect(
+		runQueueJob(
+			{ name: 'finalize', payload: {}, jobId: 'queue:finalize', attempts: 0 },
+			services,
+			registry,
+		),
+	).rejects.toBe(failure);
+	expect(order).toEqual(['handled', 'finalize', 'Execution finalization failed']);
+});
