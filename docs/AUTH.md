@@ -210,12 +210,9 @@ class ProjectPolicy extends Policy {
 
 const policies = definePolicies({ projects: new ProjectPolicy() });
 
-const findProject = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
-	database.model(Project).find(id);
-
 const archive = kernel.bindModel(
 	'id',
-	findProject,
+	(id, _request, { database }) => database.model(Project).find(id),
 	{ ...recordPolicy(policies, 'projects', 'archive'), requireIfMatch: true },
 	controller.archive,
 	{ auth: 'required' },
@@ -225,8 +222,7 @@ const archive = kernel.bindModel(
 The list controller can use `policies.projects.visibleTo(user, database)` before
 pagination. This keeps the record membership test and the list constraint in the
 same policy. Import `Policy`, `definePolicies` and `recordPolicy` from
-`@getstrata/core/auth/policy`. Import `BusinessRequestPorts` and `RecordPolicyContext`
-from `@getstrata/bootstrap/contracts`.
+`@getstrata/core/auth/policy` and `RecordPolicyContext` from `@getstrata/bootstrap/contracts`.
 
 Opaque API tokens use `Authorization: Bearer …` by default. Set
 `defineApp({ auth: { …, apiTokenScheme: 'Token' } })` to use `Authorization: Token …`.

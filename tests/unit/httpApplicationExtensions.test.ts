@@ -5,7 +5,6 @@ import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type {
 	ApplicationHttpExtensions,
-	BusinessRequestPorts,
 	RecordPolicyContext,
 } from '@getstrata/bootstrap/persistenceContracts';
 import { createInProcessHandler } from '@getstrata/bootstrap/web/server';
@@ -158,21 +157,19 @@ test('a custom record action is awaited with the model and its selected database
 
 	const { kernel } = fixture(policies, { renderError });
 
-	const findTask = async (id: number, _request: Request, { database }: BusinessRequestPorts) => {
-		selected = database;
-
-		return id < 3 ? { id } : null;
-	};
-
 	const complete = kernel.bindModel(
 		'id',
-		findTask,
+		async (id, _request, { database }) => {
+			selected = database;
+
+			return id < 3 ? { id } : null;
+		},
 		recordPolicy(policies, 'tasks', 'complete'),
 		(_request: RouteRequest<{ id: string }>, task, ports) => {
 			expect(ports.database === selected).toBe(true);
 			handled++;
 
-			return Response.json(task);
+			return Response.json({ id: task.id });
 		},
 		{ auth: 'required', csrf: 'exempt' },
 	);

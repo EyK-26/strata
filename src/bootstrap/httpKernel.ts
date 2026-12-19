@@ -186,7 +186,7 @@ class HttpKernel {
 			request: RouteRequest<Record<string, string>>,
 			ports: BusinessRequestPorts,
 		) => Promise<Model | null | undefined>,
-		authorization: RouteModelAuthorization<NoInfer<Model>>,
+		authorization: RouteModelAuthorization<Model>,
 		handler: (
 			request: RouteRequest<Params>,
 			model: Model,
