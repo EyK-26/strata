@@ -5,12 +5,46 @@ export function unsupportedRuntimeMessage(packageName: string, bunRange: string)
 	return `${packageName} requires Bun ${range}. It does not run on Node.js or other runtimes; run it with bun.`;
 }
 
+/** The minimum of an `engines.bun` range, which `verify:versions` keeps a bare `>=` minimum. */
+export function bunMinimum(bunRange: string): string {
+	const minimum = /^>=\s*(\d+\.\d+\.\d+)$/.exec(bunRange.trim())?.[1];
+
+	if (!minimum) {
+		throw new TypeError(`engines.bun must be a ">=" minimum, got "${bunRange}".`);
+	}
+
+	return minimum;
+}
+
+function outdatedBunParts(packageName: string, bunRange: string): [string, string] {
+	return [
+		`${packageName} requires Bun >= ${bunMinimum(bunRange)}, but this is Bun `,
+		'. Run bun upgrade.',
+	];
+}
+
+/** The message every Strata package entry throws when a Bun older than its minimum loads it. */
+export function outdatedBunMessage(packageName: string, bunRange: string, version: string): string {
+	const [before, after] = outdatedBunParts(packageName, bunRange);
+
+	return `${before}${version}${after}`;
+}
+
 /**
- * Statement placed first in every built file. Module bodies run dependencies first, so the first
- * Strata file a foreign runtime evaluates throws this, before any code reads `globalThis.Bun`.
+ * Statements placed first in every built file. Module bodies run dependencies first, so the first
+ * Strata file a foreign runtime, or a Bun older than the engines minimum, evaluates throws, before
+ * any other code reads `globalThis.Bun`. `semver.order` rather than `satisfies`, so a canary build
+ * of a later release (a prerelease version) is accepted.
  */
 export function runtimeGuardBanner(packageName: string, bunRange: string): string {
-	return `if (typeof globalThis.Bun === "undefined") throw new Error(${JSON.stringify(unsupportedRuntimeMessage(packageName, bunRange))});`;
+	const minimum = bunMinimum(bunRange);
+
+	const [before, after] = outdatedBunParts(packageName, bunRange);
+
+	return [
+		`if (typeof globalThis.Bun === "undefined") throw new Error(${JSON.stringify(unsupportedRuntimeMessage(packageName, bunRange))});`,
+		`if (globalThis.Bun.semver.order(globalThis.Bun.version, ${JSON.stringify(minimum)}) < 0) throw new Error(${JSON.stringify(before)} + globalThis.Bun.version + ${JSON.stringify(after)});`,
+	].join('\n');
 }
 
 /** Read a package manifest's name and Bun engine range. */
