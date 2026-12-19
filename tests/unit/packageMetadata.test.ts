@@ -69,6 +69,9 @@ async function edit(root: string, file: string, change: (text: string) => string
 
 const core = PACKAGE_DIRS['@getstrata/core'] ?? '';
 
+/** The framework range a published manifest uses for the release this checkout is on. */
+const releaseRange = `^${(await Bun.file(join(ROOT, core)).json()).version}`;
+
 test('the repository metadata passes', async () => {
 	expect(await verifyPackageMetadata()).toEqual([]);
 	expect(await verifyPackageMetadata(await metadataCopy())).toEqual([]);
@@ -222,14 +225,17 @@ test.each([
 		'a framework range that admits another major',
 		async (root: string) => {
 			await edit(root, 'packages/strata-bootstrap/package.json', (text) =>
-				text.replace('"@getstrata/core": "^7.0.0"', '"@getstrata/core": ">=7.0.0"'),
+				text.replace(
+					`"@getstrata/core": "${releaseRange}"`,
+					`"@getstrata/core": ">=${releaseRange.slice(1)}"`,
+				),
 			);
 			await edit(root, 'package.json', (text) =>
-				text.replace('"@getstrata/cli": "workspace:*"', '"@getstrata/cli": "^7.0.0"'),
+				text.replace('"@getstrata/cli": "workspace:*"', `"@getstrata/cli": "${releaseRange}"`),
 			);
 		},
 		[
-			'packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ^7.0.0; framework packages move together on one major.',
+			`packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ${releaseRange}; framework packages move together on one major.`,
 			'package.json: dependencies.@getstrata/cli must be workspace:*; framework packages move together on one major.',
 		],
 	],
