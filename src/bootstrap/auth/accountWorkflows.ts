@@ -12,7 +12,7 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
-import { FormRequest } from '@getstrata/core/http/formRequest';
+import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
 import { appLogger, type Logger } from '@getstrata/core/logging/logger';
 import {
 	type MailMessage,
@@ -53,9 +53,8 @@ const tokenAbility = /^[\w][\w.:-]{0,99}$/;
 
 const maximumTokenAbilities = 64;
 
-export const LoginCredentialsRequest = FormRequest.rules(loginRules);
-
-export const RegisterCredentialsRequest = FormRequest.rules({
+const LoginCredentialsRequest = FormRequest.rules(loginRules);
+const RegisterCredentialsRequest = FormRequest.rules({
 	name: [required(), stringRule(), maxLength(200)],
 	email: emailField,
 	password: [
@@ -65,14 +64,12 @@ export const RegisterCredentialsRequest = FormRequest.rules({
 		maxLength(PASSWORD_MAX_LENGTH),
 	],
 });
-
-export const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
-
+const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
 const TokenFieldsRequest = FormRequest.rules(tokenRules);
 
 const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
 
-export class TokenCredentialsRequest extends TokenRequestBase {
+class TokenCredentialsRequest extends TokenRequestBase {
 	static override get schema() {
 		return {
 			allOf: [
@@ -91,6 +88,15 @@ export class TokenCredentialsRequest extends TokenRequestBase {
 		};
 	}
 }
+
+export const accountRequestContracts: Readonly<
+	Record<'login' | 'register' | 'forgotPassword' | 'token', Pick<FormRequestClass, 'schema'>>
+> = Object.freeze({
+	login: LoginCredentialsRequest,
+	register: RegisterCredentialsRequest,
+	forgotPassword: ForgotPasswordRequest,
+	token: TokenCredentialsRequest,
+});
 
 export function parseLoginCredentials(payload: unknown) {
 	const body = new LoginCredentialsRequest().validatePayload(payload);

@@ -14,7 +14,7 @@ import type { HttpPersistenceOptions } from './persistenceContracts';
 
 interface HttpRouteContract extends OpenApiOperation {
 	/** Reuse the same class that validates the incoming JSON. */
-	readonly body?: FormRequestClass;
+	readonly body?: Pick<FormRequestClass, 'schema'>;
 	/** Declare the query accepted by parsePaginationQuery. */
 	readonly pagination?: boolean;
 	/** Use the schema from the same serializer returned by the handler. */

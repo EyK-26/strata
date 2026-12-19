@@ -163,7 +163,7 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse(issuedApiToken(outcome));
           }`,
-					)}, { identity: true, workspace: "account", openApi: { summary: "Issue an API token", body: TokenCredentialsRequest, resource: issuedApiToken, responses: { 401: { description: "Additional authentication required" } } } }),
+					)}, { identity: true, workspace: "account", openApi: { summary: "Issue an API token", body: accountRequestContracts.token, resource: issuedApiToken, responses: { 401: { description: "Additional authentication required" } } } }),
         },
         "/api/v1/auth/me": {
           GET: kernel.route(${showUser('showTokenUser')}, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Read the current account", resource: accountProfile } }),
@@ -198,7 +198,7 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true }, { status: 201 });
           }`,
-					)}, { throttle: "register", identity: true, workspace: "account", openApi: { summary: "Register an account", body: RegisterCredentialsRequest, responses: { 201: { description: "Registration request accepted" } } } }),
+					)}, { throttle: "register", identity: true, workspace: "account", openApi: { summary: "Register an account", body: accountRequestContracts.register, responses: { 201: { description: "Registration request accepted" } } } }),
         },`;
 
 	const apiUser = bearerApi
@@ -246,7 +246,7 @@ ${
 
             return outcome.status === "refused" ? outcome.response : privateJsonResponse({ ok: true });
           }`,
-					)}, { identity: true, workspace: "account", openApi: { summary: "Request a password reset", body: ForgotPasswordRequest } }),
+					)}, { identity: true, workspace: "account", openApi: { summary: "Request a password reset", body: accountRequestContracts.forgotPassword } }),
         },
         "/api/v1/auth/reset-password": {
           POST: kernel.route(${renderAction(
@@ -553,7 +553,7 @@ ${
 
             return authServices.workflows.rotateBrowserCsrf(payload);
           }`,
-					)}, { identity: true, workspace: "account", openApi: { summary: "Sign in with a browser session", body: LoginCredentialsRequest, responses: { 200: { description: "Session and refreshed CSRF cookies issued" }, 401: { description: "Additional authentication required" } } } }),
+					)}, { identity: true, workspace: "account", openApi: { summary: "Sign in with a browser session", body: accountRequestContracts.login, responses: { 200: { description: "Session and refreshed CSRF cookies issued" }, 401: { description: "Additional authentication required" } } } }),
         },`
 		: '';
 
