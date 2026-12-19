@@ -17,6 +17,8 @@ import {
 import { type AnyModelClass, modelEffects, modelTable } from '@getstrata/core/database/model';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
+import { appLogger } from '@getstrata/core/logging/logger';
+import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import { cacheTagsForModelWrite } from '../cache/modelCacheTags';
@@ -36,6 +38,7 @@ export function createModelCacheInvalidationEffects<
 	modules: readonly AppModule[],
 	tokens: { readonly cache: ServiceToken<C>; readonly queue: ServiceToken<Q> },
 	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
+	delivery: 'inline' | 'queued' = 'queued',
 ): ListenerDeclarations {
 	const services: ServiceDeclaration[] = [];
 
@@ -98,10 +101,32 @@ export function createModelCacheInvalidationEffects<
 
 								for (const [scope, tags] of collected) {
 									try {
-										await queue.dispatch(new InvalidateCacheTagsJob(cache), {
-											tags: [...tags],
-											scope,
-										});
+										const job = new InvalidateCacheTagsJob(cache);
+
+										const payload = { tags: [...tags], scope };
+
+										if (delivery === 'queued') {
+											await queue.dispatch(job, payload);
+											continue;
+										}
+
+										try {
+											await job.handle(payload);
+										} catch (inlineError) {
+											// Invalidation is idempotent. Only that operation may be repeated,
+											// never the original database write or arbitrary queue commands.
+											appLogger.warn('Cache invalidation needs recovery', {
+												codes: transportErrorCodes(inlineError),
+											});
+											try {
+												await queue.dispatch(job, payload);
+											} catch (dispatchError) {
+												throw new AggregateError(
+													[inlineError, dispatchError],
+													'Cache invalidation and recovery failed.',
+												);
+											}
+										}
 									} catch (error) {
 										errors.push(error);
 									}

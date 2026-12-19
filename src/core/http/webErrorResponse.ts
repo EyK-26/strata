@@ -93,7 +93,7 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		// Observer failures are summarised above by code only: their errors carry observer data.
 		// Any other failure is logged as itself, so the logger keeps its code, SQLSTATE and cause
 		// chain, and adds messages, stacks and constraint names where error details are enabled.
-		error: failures ? new Error(mappedError.message) : error,
+		...(failures ? { code: 'DATABASE_POST_COMMIT_FAILED' } : { error }),
 	});
 }
 
@@ -128,11 +128,16 @@ async function webErrorResponse(
 		{
 			status: mappedError.status,
 			title: errorPageTitle(mappedError.status, mappedError.message),
-			message: publicErrorMessage(
-				mappedError.status,
-				mappedError.message,
-				options.production ?? currentRequestMeta().webErrorsProduction ?? true,
-			),
+			message:
+				error instanceof PersistenceError &&
+				error.code === 'DATABASE_POST_COMMIT_FAILED' &&
+				error.data === 'committed'
+					? 'Your changes were saved. A follow-up action failed. Do not submit again.'
+					: publicErrorMessage(
+							mappedError.status,
+							mappedError.message,
+							options.production ?? currentRequestMeta().webErrorsProduction ?? true,
+						),
 			errors,
 			request,
 		},

@@ -64,6 +64,19 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	}
 
 	switch (failure.code) {
+		case 'DATABASE_POST_COMMIT_FAILED':
+			if (failure.data === 'committed') {
+				return preserveCause(
+					new InternalServerError(failure.message, {
+						code: failure.code,
+						data: 'committed',
+						retryable: false,
+					}),
+					error,
+				);
+			}
+
+			return preserveCause(new InternalServerError(failure.message), error);
 		case 'DATABASE_UNIQUE_CONSTRAINT':
 		case 'DATABASE_TRANSACTION_ROLLBACK_ONLY':
 			return preserveCause(new ConflictError(failure.message), error);

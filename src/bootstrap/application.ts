@@ -861,6 +861,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							modules,
 							{ cache: APPLICATION_CACHE, queue: APPLICATION_QUEUE },
 							models,
+							'inline',
 						),
 						...listenerDeclarations,
 					];

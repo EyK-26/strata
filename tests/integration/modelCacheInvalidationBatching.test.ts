@@ -45,10 +45,26 @@ async function withInvalidation(
 		dispatched: InvalidateCacheTagsPayload[],
 	) => Promise<void>,
 	dispatchFailure?: Error,
+	inlineFailures = 0,
 ): Promise<void> {
-	const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
-
 	const dispatched: InvalidateCacheTagsPayload[] = [];
+
+	const store = new SimpleCacheStore(new SimpleCache(60_000, 20));
+
+	const flush = store.flushTags.bind(store);
+
+	const delivery = inlineFailures > 0 ? 'inline' : 'queued';
+
+	store.flushTags = async (tags) => {
+		if (inlineFailures-- > 0) {
+			throw Object.assign(new Error('Synthetic cache interruption'), {
+				code: 'ERR_REDIS_CONNECTION_CLOSED',
+			});
+		}
+
+		await flush(tags);
+	};
+	const cache = new CacheRepository(store);
 
 	const queue = {
 		dispatch: async (job: InvalidateCacheTagsJob, payload: InvalidateCacheTagsPayload) => {
@@ -75,6 +91,7 @@ async function withInvalidation(
 		],
 		tokens,
 		[Organization, Report],
+		delivery,
 	);
 
 	const isolated = await createIsolatedPostgres('cache_batch');
@@ -431,4 +448,44 @@ test('standalone cache invalidation awaits dispatch and preserves its failure af
 			{ id: 1 },
 		]);
 	}, failure);
+});
+
+test('inline invalidation recovers once through the queue and later commits do not depend on a worker', async () => {
+	await withInvalidation(
+		async (database, cache, dispatched) => {
+			for (const id of [1, 2]) {
+				await cache.tags('organizations').put('list', 'old');
+				await database.transaction(async (tx) => {
+					await tx.model(Organization).create({ id });
+					expect(await cache.get('list')).toBe('old');
+				});
+				expect(await cache.get('list')).toBeUndefined();
+				expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+			}
+		},
+		undefined,
+		1,
+	);
+});
+test('failed inline invalidation and recovery retain both causes after commit', async () => {
+	const failure = new Error('queue unavailable');
+
+	await withInvalidation(
+		async (database) => {
+			const result = await database
+				.transaction((tx) => tx.model(Organization).create({ id: 1 }))
+				.catch((error: unknown) => error);
+
+			expect(result).toMatchObject({
+				code: 'DATABASE_POST_COMMIT_FAILED',
+				data: 'committed',
+				cause: { errors: [expect.any(Error), failure] },
+			});
+			expect(await database.execute({ text: 'SELECT id FROM organization', params: [] })).toEqual([
+				{ id: 1 },
+			]);
+		},
+		failure,
+		1,
+	);
 });

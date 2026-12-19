@@ -126,3 +126,48 @@ describe('Redis command channel', () => {
 		expect(client.closed).toBe(0);
 	});
 });
+
+test('replaces a previously healthy idle connection before admitting another command, without replay', async () => {
+	let opens = 0,
+		closes = 0,
+		commands = 0,
+		connected = true;
+
+	const reasons: unknown[] = [];
+
+	const channel = createRedisCommandChannel({
+		redisUrl: 'unused',
+		timeoutMs: 1000,
+		...errors,
+		onRetire: (error) => reasons.push(error),
+		connect: () => {
+			const id = ++opens;
+
+			return {
+				get connected() {
+					return id !== 1 || connected;
+				},
+				close() {
+					closes++;
+				},
+				async send() {
+					commands++;
+
+					return id;
+				},
+			};
+		},
+	});
+
+	try {
+		expect(await channel.run((client) => client.send('PING', []))).toBe(1);
+		connected = false;
+		expect(await channel.run((client) => client.send('PING', []))).toBe(2);
+		expect(commands).toBe(2);
+		expect(closes).toBe(1);
+		expect(reasons).toHaveLength(1);
+	} finally {
+		channel.close();
+	}
+	expect(closes).toBe(2);
+});

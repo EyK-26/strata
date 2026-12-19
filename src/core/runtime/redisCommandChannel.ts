@@ -11,6 +11,7 @@ interface RedisCommandClient {
 
 /** A connection the channel opens, and so may close. */
 interface RedisChannelConnection extends RedisCommandClient {
+	readonly connected?: boolean;
 	close(): void;
 }
 
@@ -110,6 +111,20 @@ function createRedisCommandChannel(options: RedisCommandChannelOptions): RedisCo
 	};
 
 	const acquire = (): OwnedConnection => {
+		// Bun can observe an idle socket closing between commands. Replace it
+		// before sending anything. Never replay a command with an unknown outcome.
+		if (current && current.active === 0 && current.connection.connected === false) {
+			const idle = current;
+
+			retire(
+				idle,
+				Object.assign(new Error('Redis connection closed while idle.'), {
+					code: 'ERR_REDIS_CONNECTION_CLOSED',
+				}),
+			);
+			closeConnection(idle);
+		}
+
 		if (!current) {
 			current = {
 				connection: connect(options.redisUrl, timeoutMs),

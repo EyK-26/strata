@@ -132,3 +132,19 @@ The default format is `strata:cache:v5:`; environment-selected namespaces use
 `APP_KEY_PREFIX:cache:v5:`. Old formats are neither read nor migrated. Drain old processes,
 deploy writers and invalidators together, and expect a cold cache. Operators may remove only
 the retired cache namespace during maintenance, preserving queues and other infrastructure.
+
+## Committed writes
+
+In applications built with `defineApp`, automatic model invalidation flushes
+each affected workspace's tags after commit. This works in development
+without a queue worker. If a flush fails, the framework logs the transport
+codes and dispatches the same invalidation for recovery. Run `queue:work`
+for Redis-backed recovery. A cache entry can remain stale until recovery
+or expiration. If both attempts fail, the operation reports a post-commit
+failure. Use the transactional outbox when cache recovery must survive
+a process exit between database commit and dispatch.
+
+A JSON response with `details.data` equal to `committed` and
+`details.retryable` equal to `false` means the write succeeded. Do not
+repeat the write. Refresh the resource and investigate failed observers.
+A connection failure alone gives no such assurance.

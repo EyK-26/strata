@@ -355,7 +355,10 @@ test('post-commit SMTP failures retain safe HTTP diagnostics without exposing ob
 			);
 
 			expect(response.status).toBe(500);
-			expect(await response.json()).toEqual({ error: 'Database work failed after commit.' });
+			expect(await response.json()).toEqual({
+				error: 'Database work failed after commit.',
+				details: { code: 'DATABASE_POST_COMMIT_FAILED', data: 'committed', retryable: false },
+			});
 			expect(lines).toHaveLength(1);
 			expect(lines[0]).not.toContain('private');
 			expect(lines[0]).toContain('SMTP_CONNECTION_FAILED');
