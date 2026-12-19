@@ -102,7 +102,11 @@ test('checkEnvironment throws what the boot throws, including a setting only a d
 test('a production tenancy app without public tenancy is warned that other hosts answer 403', () => {
 	const defaults = { MAIL_DRIVER: 'smtp', CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' };
 
-	defineApp(definition({ tenancy: 'rls', defaults })).checkEnvironment(PRODUCTION);
+	const operations = runtimeUrl.replace('runtime:', 'operations:');
+
+	const rlsEnvironment = { ...PRODUCTION, OPERATIONS_DATABASE_URL: operations };
+
+	defineApp(definition({ tenancy: 'rls', defaults })).checkEnvironment(rlsEnvironment);
 	expect(warnings.filter((line) => line.includes('no publicTenancy'))).toEqual([
 		'[production] Tenancy is on and defineApp has no publicTenancy: guests get tenant 1 on the APP_URL host (check.example.test) only, and guest requests for any other host answer 403. Pass publicTenancy or createPublicTenancy to defineApp to map hostnames to tenants.',
 	]);
@@ -113,14 +117,28 @@ test('a production tenancy app without public tenancy is warned that other hosts
 
 	defineApp(
 		definition({ tenancy: 'rls', defaults, publicTenancy: { resolveTenantId } }),
-	).checkEnvironment(PRODUCTION);
+	).checkEnvironment(rlsEnvironment);
 	defineApp(
 		definition({ tenancy: 'rls', defaults, createPublicTenancy: () => undefined }),
-	).checkEnvironment(PRODUCTION);
+	).checkEnvironment(rlsEnvironment);
 	defineApp(definition({ defaults })).checkEnvironment(PRODUCTION);
 	defineApp(definition({ tenancy: 'rls', defaults })).checkEnvironment({
-		...PRODUCTION,
+		...rlsEnvironment,
 		APP_ENV: 'development',
 	});
 	expect(warnings.filter((line) => line.includes('publicTenancy'))).toEqual([]);
+});
+
+test('RLS preflight checks the operations database before opening connections', () => {
+	const defaults = { MAIL_DRIVER: 'smtp', CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' };
+
+	const { checkEnvironment } = defineApp(definition({ tenancy: 'rls', defaults }));
+
+	expect(() => checkEnvironment(PRODUCTION)).toThrow('explicit OPERATIONS_DATABASE_URL');
+	expect(() => checkEnvironment({ ...PRODUCTION, OPERATIONS_DATABASE_URL: runtimeUrl })).toThrow(
+		'distinct PostgreSQL login role',
+	);
+	expect(() =>
+		checkEnvironment({ ...PRODUCTION, OPERATIONS_DATABASE_URL: runtimeUrl + '_other' }),
+	).toThrow('same PostgreSQL host');
 });

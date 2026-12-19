@@ -1141,7 +1141,7 @@ describe('create-strata generate', () => {
 		expect(
 			env
 				.split('\n')
-				.filter((line) => line.includes('acme_test'))
+				.filter((line) => /\/_strata_acme_[0-9a-f]{12}_test$/.test(line))
 				.map((line) => line.slice(0, line.indexOf('='))),
 		).toEqual(['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_OPERATIONS_DATABASE_URL']);
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);

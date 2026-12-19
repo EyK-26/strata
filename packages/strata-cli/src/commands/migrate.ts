@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
 import type { MigrationCommands } from '@getstrata/bootstrap/application';
+import { assertTestDatabaseTargets } from '@getstrata/bootstrap/testing';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import type { StrataAppConfig } from '../types.ts';
@@ -78,6 +79,8 @@ export function testDatabaseEnvironment(input: Environment): Environment {
 	}
 
 	const operations = input.TEST_OPERATIONS_DATABASE_URL?.trim();
+
+	assertTestDatabaseTargets(input, runtime, migration, operations);
 
 	return Object.freeze({
 		...input,

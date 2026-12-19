@@ -511,7 +511,13 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	const drivers = resolveApplicationDrivers(env, definition);
 
+	const dbOptions = definition.database(env);
+
+	const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
+
 	return {
+		dbOptions,
+		privileged,
 		drivers,
 		production,
 		env,
@@ -661,8 +667,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const buildRoutes = definition.routes ?? buildApplicationRoutes;
 
-	const databaseOptions = definition.database;
-
 	/** Boots the application in `options.mode` (command when omitted) and returns that mode's result. */
 	function bootstrapApp(options: BootOptionsFor<'http'>): Promise<HttpBootstrappedApp>;
 	function bootstrapApp(options: BootOptionsFor<'worker'>): Promise<WorkerBootstrappedApp>;
@@ -678,6 +682,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const profile = bootProfile(options.mode ?? 'command');
 
 		const {
+			dbOptions,
+			privileged,
 			drivers,
 			production,
 			env,
@@ -742,10 +748,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			production,
 			configuredTenancy,
 		);
-
-		const dbOptions = databaseOptions(env);
-
-		const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
 
 		const isolated = privileged
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
@@ -824,7 +826,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
 		}
 
-		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
+		// The built-in migration command owns its provisioning step.
+		if (!runMigrate || definition.migrate) {
+			await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
+		}
 
 		// Schema commands finish and close their own separate resources before runtime starts.
 		if (runMigrate) {

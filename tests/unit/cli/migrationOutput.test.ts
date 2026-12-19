@@ -283,3 +283,20 @@ test('migrate --test hands the test databases to the migrations', async () => {
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+test('migrate --test rejects a live alias or a different migration target before connecting', () => {
+	const urls = {
+		TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
+		TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+	};
+
+	expect(() =>
+		testDatabaseEnvironment({ ...urls, APP_DATABASE_URL: 'postgres://app@localhost/shop_test' }),
+	).toThrow('separate from APP_DATABASE_URL');
+	expect(() =>
+		testDatabaseEnvironment({
+			...urls,
+			TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop',
+		}),
+	).toThrow('same test database');
+});

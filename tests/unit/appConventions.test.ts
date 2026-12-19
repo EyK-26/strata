@@ -78,27 +78,27 @@ test('readiness checks one bound migration through the supplied session', async 
 
 test('test setup never falls back to deployment databases or Redis', () => {
 	const input = {
-		DATABASE_URL: 'live',
-		APP_DATABASE_URL: 'live',
-		OPERATIONS_DATABASE_URL: 'live',
-		MIGRATION_DATABASE_URL: 'live',
+		DATABASE_URL: 'postgres://app@localhost/live',
+		APP_DATABASE_URL: 'postgres://app@localhost/live',
+		OPERATIONS_DATABASE_URL: 'postgres://app@localhost/live',
+		MIGRATION_DATABASE_URL: 'postgres://app@localhost/live',
 		REDIS_URL: 'live',
 		AUTH_DEV_HEADERS: 'true',
 	};
 
 	expect(testEnvironment(input, { rls: false })).toBeUndefined();
-	const fixture = { ...input, TEST_DATABASE_URL: ' test ' };
+	const fixture = { ...input, TEST_DATABASE_URL: ' postgres://app@localhost/test ' };
 
 	expect(testEnvironment(fixture, { rls: true })).toBeUndefined();
 	const environment = testEnvironment(
-		{ ...fixture, TEST_OPERATIONS_DATABASE_URL: ' ops ' },
+		{ ...fixture, TEST_OPERATIONS_DATABASE_URL: ' postgres://ops@localhost/test ' },
 		{ rls: true },
 	);
 
 	expect(environment).toMatchObject({
-		APP_DATABASE_URL: 'test',
-		DATABASE_URL: 'test',
-		OPERATIONS_DATABASE_URL: 'ops',
+		APP_DATABASE_URL: 'postgres://app@localhost/test',
+		DATABASE_URL: 'postgres://app@localhost/test',
+		OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -107,7 +107,25 @@ test('test setup never falls back to deployment databases or Redis', () => {
 	});
 	expect(environment?.MIGRATION_DATABASE_URL).toBeUndefined();
 	expect(
-		testEnvironment({ ...fixture, TEST_OPERATIONS_DATABASE_URL: 'ops' }, { rls: false })
+		testEnvironment({ ...fixture, TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test' }, { rls: false })
 			?.OPERATIONS_DATABASE_URL,
 	).toBeUndefined();
+});
+
+test('test connections cannot point at a live database under a different role', () => {
+	const input = {
+		DATABASE_URL: 'postgres://app@localhost/shop',
+		TEST_DATABASE_URL: 'postgresql://test@LOCALHOST:5432/sh%6Fp',
+	};
+
+	expect(() => testEnvironment(input, { rls: false })).toThrow('separate from DATABASE_URL');
+	expect(() =>
+		testEnvironment(
+			{
+				TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
+				TEST_OPERATIONS_DATABASE_URL: input.DATABASE_URL,
+			},
+			{ rls: true },
+		),
+	).toThrow('same test database');
 });

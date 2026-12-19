@@ -9,7 +9,7 @@ type ConnectionIdentity = Readonly<{
 	database: string;
 }>;
 
-function connectionIdentity(raw: string): ConnectionIdentity {
+export function connectionIdentity(raw: string): ConnectionIdentity {
 	try {
 		const url = new URL(raw);
 
