@@ -23,7 +23,13 @@ if (process.argv.includes('--boot-failure')) {
 	await runOutboxWorkerCommand({
 		boot: () =>
 			new Promise<never>((_resolve, reject) => {
-				process.once('SIGTERM', () => reject(failure));
+				// A real boot holds sockets open while it waits. A signal listener alone does not keep
+				// Bun 1.5 alive: the unsettled top-level await would exit with code 13 before SIGTERM.
+				const keepAlive = setInterval(() => {}, 60_000);
+				process.once('SIGTERM', () => {
+					clearInterval(keepAlive);
+					reject(failure);
+				});
 				console.log('BOOTING');
 			}),
 	});
