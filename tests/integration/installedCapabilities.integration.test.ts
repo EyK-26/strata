@@ -69,7 +69,7 @@ for (const tenancy of ['none', 'rls']) {
 					}
 				}
 
-				expect(await migrate()).toBe(tenancy === 'rls' ? 2 : 3);
+				expect(await migrate()).toBe(4);
 				expect(await migrate()).toBe(0);
 				expect(await database.unsafe('SELECT name, tenant_id FROM users')).toEqual([
 					{ name: 'Buyer', tenant_id: 1 },
@@ -81,6 +81,10 @@ for (const tenancy of ['none', 'rls']) {
 						"INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES (1, 'client', 'fixture', $1)";
 
 					await expect(database.unsafe(insert, [2])).rejects.toMatchObject({ errno: '23503' });
+					await expect(database.unsafe(insert, [1])).rejects.toMatchObject({ errno: '23503' });
+					await database.unsafe(
+						"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES (1,1,'member','active')",
+					);
 					await database.unsafe(insert, [1]);
 					await database.unsafe('DELETE FROM workspace_memberships WHERE tenant_id = 1');
 					expect(await database.unsafe('SELECT id FROM api_tokens')).toHaveLength(0);

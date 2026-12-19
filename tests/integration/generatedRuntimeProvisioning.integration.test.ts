@@ -15,7 +15,9 @@ import {
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
@@ -207,9 +209,12 @@ for (const [frontend, auth, tenancy] of [
 					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
 					['private tenant one', 'private tenant two'],
 				);
-				await owner.unsafe(
-					`GRANT CONNECT ON DATABASE ${name} TO ${role}; REVOKE TEMPORARY ON DATABASE ${name} FROM PUBLIC; GRANT USAGE ON SCHEMA public TO ${role}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${role}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
-				);
+				await grantPostgresAppRolePrivileges(owner, {
+					database: name,
+					role,
+					rls: tenancy === 'rls',
+					...(tenancy === 'rls' ? { runtimeGrants: await generatedRuntimeGrants(app) } : {}),
+				});
 				// Fault injection: accidental admin provisioning must fail BEFORE it could alter shared roles.
 				const helper = join(app, 'src/bootstrap/ensureDatabase.ts');
 
@@ -372,7 +377,7 @@ try {
 
 						expect(exit).not.toBe(0);
 						expect(stderr).toContain(
-							'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
+							'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 						);
 					}
 

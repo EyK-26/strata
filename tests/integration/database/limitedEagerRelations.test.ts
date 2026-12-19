@@ -240,8 +240,18 @@ test('limited relation applies an explicitly selected qualified predicate', asyn
 	});
 });
 
+test('zero limit returns no eager rows for any parent', async () => {
+	await fixture(async ({ children, visible }) => {
+		const result = await children.loadHasManyForParents(
+			parents,
+			{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
+			visible({ limit: 0 }),
+		);
+
+		expect([...result.values()]).toEqual([[], [], []]);
+	});
+});
 for (const options of [
-	{ limit: 0 },
 	{ limit: 1, groupBy: ['owner_id'] },
 	{ limit: 1, having: { score: 1 } },
 	{ limit: -1 },

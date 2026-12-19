@@ -100,7 +100,7 @@ describe('ORM numbers bind exactly or not at all', () => {
 					{ big: op({ lte: value }) },
 					{ big: op({ in: [1, value] }) },
 					{ big: op({ notIn: [value] }) },
-					{ big: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] as never },
+					{ big: op({ notIn: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] }) },
 					{ big: op({ in: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] }) },
 				];
 

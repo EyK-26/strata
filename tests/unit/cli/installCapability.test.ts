@@ -119,9 +119,9 @@ test('installers compose, preserve registration and leave applied migrations and
 		expect(await runCreateStrata(['install:api'], root)).toBe(0);
 		expect(await runCreateStrata(['install:api', '--force'], root)).toBe(1);
 		expect(install('install:oidc')).toContain('src/config/auth.ts');
-		expect(install('install:saml')).toContain('src/db/migrations/0044_install_saml.ts');
+		expect(install('install:saml')).toContain('src/db/migrations/0045_install_saml.ts');
 		expect(install('install:scim')).toContain('src/config/auth.ts');
-		expect(read('src/db/migrations/0044_install_saml.ts')).toContain('auth_saml_assertions');
+		expect(read('src/db/migrations/0045_install_saml.ts')).toContain('auth_saml_assertions');
 		expect(read('package.json')).toContain('@node-saml/node-saml');
 		expect(read('src/config/auth.ts')).toContain('oidc: true');
 		expect(read('src/config/auth.ts')).toContain('scim: true');
@@ -875,7 +875,7 @@ for (const frontend of ['react', 'api']) {
 					expect(install(command)).toEqual([]);
 
 					if (tenancy === 'rls') {
-						expect(read('README.md')).toContain('createBunSqlPool({ url })');
+						expect(read('README.md')).toContain('bun strata workspace:create approved-slug');
 					}
 
 					const after = JSON.parse(read('package.json'));

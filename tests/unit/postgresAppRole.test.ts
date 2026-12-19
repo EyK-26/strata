@@ -421,7 +421,7 @@ describe('postgresAppRole', () => {
 		const audit = postgresTenantSchemaProblemsSql(options);
 
 		expect(audit).toContain(
-			"'auth_saml_assertions', 'framework_migrations', 'event_ids', 'shared_lookup', 'o''r'",
+			"'auth_saml_assertions', 'auth_saml_requests', 'framework_migrations', 'event_ids', 'shared_lookup', 'o''r'",
 		);
 		expect(audit).toContain('NOT r.forced AND NOT r.security_invoker');
 		expect(audit).toContain("has_any_column_privilege(m.oid, r.oid, 'SELECT, INSERT, UPDATE')");

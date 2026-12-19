@@ -275,13 +275,23 @@ postgresAdminTest(
 				"INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('foreign','created',1,2,'{}',0,'token')",
 				"INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','different','pending',3,0)",
 				"INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'attempt','request')",
-				"UPDATE subscription SET plan='private' WHERE tenant_id=2",
 			]) {
-				await expect(inTenant((sql) => sql.unsafe(query))).rejects.toMatchObject({
+				await expect(
+					inTenant((sql) => sql.unsafe(query)),
+					query,
+				).rejects.toMatchObject({
 					errno: '42501',
 				});
 			}
 
+			expect(
+				await inTenant((sql) =>
+					sql.unsafe("UPDATE subscription SET plan='private' WHERE tenant_id=2 RETURNING id"),
+				),
+			).toEqual([]);
+			expect(await operations.unsafe('SELECT plan FROM subscription WHERE tenant_id=2')).toEqual([
+				{ plan: 'free' },
+			]);
 			await expect(f.runtime.unsafe("SELECT nextval('failed_job_id_seq')")).rejects.toMatchObject({
 				errno: '42501',
 			});

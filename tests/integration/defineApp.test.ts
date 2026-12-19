@@ -1515,7 +1515,7 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 
 	expect(degraded.status).toBe(503);
 	expect(await degraded.text()).toBe('degraded');
-	expect((await fetch(new URL('/ready', url))).status).toBe(200);
+	expect((await fetch(new URL('/ready', url))).status).toBe(503);
 	process.env.METRICS_TOKEN = 'different-after-start';
 	expect((await fetch(new URL('/metrics', url))).status).toBe(200);
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
@@ -1854,6 +1854,8 @@ async function startPublicTenantServer(
 		APP_URL: appUrl,
 		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
 		DATABASE_URL: UNOPENED_POSTGRES.url,
+		POSTGRES_PASSWORD: crypto.randomUUID(),
+		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -2046,6 +2048,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
+				RLS_UNISOLATED_TABLES: 'approved_domains',
 				DATABASE_URL: configured[name].connection.url,
 				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
@@ -2314,6 +2317,8 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		APP_URL: 'https://app.example.test',
 		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
 		DATABASE_URL: UNOPENED_POSTGRES.url,
+		POSTGRES_PASSWORD: crypto.randomUUID(),
+		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',

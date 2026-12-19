@@ -311,7 +311,9 @@ describe('create-strata integration extras', () => {
 		expect(billing).toContain('tenant_id = $1');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('HTML admin and storefront paths are not');
+		expect(readme).toContain(
+			'verifies the Stripe signature before it resolves the linked workspace',
+		);
 	});
 
 	test('billing after webhooks uses 0003 for the billing migration', async () => {

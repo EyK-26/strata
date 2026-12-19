@@ -351,7 +351,11 @@ for (const selected of ['member', 'admin', 'admin-header', 'anonymous-default'] 
 
 				return tenant;
 			}),
-		).rejects.toThrow('Tenant not found.');
+		).rejects.toThrow(
+			selected === 'anonymous-default'
+				? 'Default workspace is unavailable. Run bun strata migrate locally or bun strata migrate --test for the test database.'
+				: 'Tenant not found.',
+		);
 		expect(resolutions).toEqual([selected === 'anonymous-default' ? 1 : 7]);
 		expect(accountLookups).toEqual(selected === 'anonymous-default' ? [] : [42]);
 		expect(consumers).toBe(0);

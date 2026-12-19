@@ -1168,10 +1168,14 @@ for (const tenancy of ['rls'] as const) {
 
 					const reset = (request: Request) =>
 						invoke(async (ports) => {
-							const outcome = await workflows.resetPassword(ports, request, {
-								email: new URL(request.url).searchParams.get('email'),
-								password: 'Replacement!Password123',
-							});
+							const outcome = await workflows.resetPassword(
+								{ ...ports, established: { tenant: { id: 1 } } },
+								request,
+								{
+									email: new URL(request.url).searchParams.get('email'),
+									password: 'Replacement!Password123',
+								},
+							);
 
 							return outcome.status === 'reset';
 						});
@@ -1189,7 +1193,7 @@ for (const tenancy of ['rls'] as const) {
 					const resend = () =>
 						invoke((ports) =>
 							workflows.sendVerification(
-								ports,
+								{ ...ports, established: { tenant: { id: 1 } } },
 								new Request('http://app.test/email/verification-notification'),
 								{ id, authVersion: 0 },
 								{ link: '/email/verify' },
@@ -1198,7 +1202,13 @@ for (const tenancy of ['rls'] as const) {
 
 					const verifyLink = (link: Request) =>
 						invoke(
-							async (ports) => (await workflows.verifyEmail(ports, link)).status === 'verified',
+							async (ports) =>
+								(
+									await workflows.verifyEmail(
+										{ ...ports, established: { tenant: { id: 1 } } },
+										link,
+									)
+								).status === 'verified',
 						);
 
 					// The insert must succeed and the deferred trigger must fail at COMMIT.
