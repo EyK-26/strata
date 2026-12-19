@@ -120,7 +120,11 @@ const html = renderToString(<Summary data={{ title: "Příliš žluťoučký", m
 assert.ok(html.includes("Příliš žluťoučký"));
 assert.ok(html.includes("&lt;script&gt;"));
 assert.ok(!html.includes("<script>"));
-for (const Page of [Card, NotFound]) assert.ok(renderToString(<Page data={{}} />).includes("<section>"));
+for (const [Page, title] of [[Card, "Partials / Card"], [NotFound, "Errors / 404"]] as const) {
+  const page = renderToString(<Page data={{}} />);
+  assert.match(page, /^<section(?:\\s|>)/);
+  assert.ok(page.includes("<h1>" + title + "</h1>"));
+}
 console.log(JSON.stringify({ installedView: true, escaped: true, accented: true }));
 `,
 	);
