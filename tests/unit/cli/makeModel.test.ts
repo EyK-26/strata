@@ -463,3 +463,29 @@ test('a migration created in a new second takes the current timestamp', () =>
 		expect(created).toMatch(/^\d{14}_create_widgets\.ts$/);
 		expect(created?.slice(0, 4)).toBe(String(new Date().getUTCFullYear()));
 	}));
+
+test('standalone factories omit timestamps and scoped string keys generate composite guidance', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls"};');
+		await command('Category', '--factory');
+		await command('InventoryItem', '-m', '--primary-key=sku', '--key-type=string');
+
+		const factory = await readFile(join(root, 'src/db/factories/CategoryFactory.ts'), 'utf8');
+
+		expect(factory).toContain('tenant_id: tenantId');
+		expect(factory).not.toContain('created_at');
+		expect(factory).not.toContain('updated_at');
+
+		const [file] = await readdir(join(root, 'src/db/migrations'));
+
+		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
+
+		expect(migration).toContain('table.text("sku").primary();');
+		expect(migration).toContain(
+			'table.unique(["tenant_id", "sku"], "inventory_items_tenant_id_sku_idx");',
+		);
+		expect(migration).toContain(
+			'declare a foreign key on ["tenant_id", "inventory_item_id"] targeting ["tenant_id", "sku"]',
+		);
+	}));

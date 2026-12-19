@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
+
+import { runInitialAdminCommand } from '@getstrata/cli/initialAdmin';
 
 import {
 	type AccountCommandApp,
@@ -477,7 +480,9 @@ describe('workspace commands and application fixtures', () => {
 		const user = await fixtures.users.create({ role: 'owner', workspaceId: 7 });
 
 		expect(user.id).toBe(20);
-		const values = fake.statements[0]!.params;
+		const values = fake.statements[0]?.params;
+
+		assert.ok(values);
 
 		expect(await verifyPassword(user.password, String(values[2]))).toBe(true);
 		expect(values.slice(3, 7)).toEqual([true, expect.anything(), 7, true]);
@@ -486,7 +491,11 @@ describe('workspace commands and application fixtures', () => {
 		const secret = createMfaSecretCodec(environment).revealMfaSecret(protectedSecret);
 
 		expect(secret).not.toBe(protectedSecret);
-		expect(verifyTotp(secret!, user.code()!)).toBe(true);
+		const code = user.code();
+
+		assert.ok(secret);
+		assert.ok(code);
+		expect(verifyTotp(secret, code)).toBe(true);
 		expect(fake.statements[1]?.params).toEqual(['owner', 7, 20]);
 	});
 	test('ordinary fixtures avoid privileged defaults and refuse missing writes', async () => {
@@ -517,12 +526,33 @@ describe('workspace commands and application fixtures', () => {
 				{ ...admin, localMfa: true },
 			),
 		).rejects.toThrow('active application MFA');
+		async function* passwordInput() {
+			yield new TextEncoder().encode(admin.password);
+		}
+
+		await expect(
+			runInitialAdminCommand(
+				['--email', admin.email, '--name', admin.name, '--password-stdin', '--local-mfa'],
+				{
+					tenantRequired: false,
+					input: passwordInput(),
+					provision: (input) =>
+						provisionInitialAdmin(
+							{ ...config, environment: { ...environment, FEATURE_MFA: 'false' } },
+							input,
+						),
+				},
+			),
+		).rejects.toThrow('Pre-enrollment requires active application MFA.');
 		expect(fake.booted).toHaveLength(0);
 		const result = await provisionInitialAdmin(config, { ...admin, localMfa: true });
 
-		const key = new URL(result!.otpauth).searchParams.get('secret');
+		assert.ok(result);
+		const key = new URL(result.otpauth).searchParams.get('secret');
 
-		const values = fake.statements.at(-1)!.params;
+		const values = fake.statements.at(-1)?.params;
+
+		assert.ok(values);
 
 		expect(values.at(-1)).toBeInstanceOf(Date);
 		expect(key).toBeTruthy();

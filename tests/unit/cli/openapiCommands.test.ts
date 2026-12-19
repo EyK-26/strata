@@ -104,6 +104,46 @@ describe('openapiCheckCommand', () => {
 		]);
 	});
 
+	test('reports malformed JSON and releases the application before failing', async () => {
+		const output = captureConsole();
+
+		const exit = mockProcessExit();
+
+		try {
+			await withOpenApiWorkspace('{"openapi":', async () => {
+				await expect(openapiCheckCommand()).rejects.toThrow('process.exit');
+			});
+		} finally {
+			output.restore();
+			exit.restore();
+		}
+
+		expect(cleanupRuns).toBe(1);
+		expect(exit.getCode()).toBe(1);
+		expect(output.errors).toEqual([
+			'docs/openapi.json is not valid JSON.',
+			'Run `bun strata openapi:generate` and commit docs/openapi.json.',
+		]);
+	});
+
+	test('preserves filesystem failures after releasing the application', async () => {
+		const output = captureConsole();
+
+		try {
+			await withOpenApiWorkspace('{}', async () => {
+				await rm('docs/openapi.json');
+				await mkdir('docs/openapi.json');
+				await expect(openapiCheckCommand()).rejects.toMatchObject({ code: 'EISDIR' });
+			});
+		} finally {
+			output.restore();
+		}
+
+		expect(cleanupRuns).toBe(1);
+		expect(output.errors).toEqual([]);
+		expect(output.logs).toEqual([]);
+	});
+
 	test('fails when committed OpenAPI file drifts from generated spec', async () => {
 		const output = captureConsole();
 

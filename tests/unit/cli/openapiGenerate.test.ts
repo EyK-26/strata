@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -71,6 +71,47 @@ describe('createOpenApiGenerateCommand', () => {
 			);
 		});
 	});
+
+	test('a failed formatter preserves the committed document and releases the application', () =>
+		withTempWorkspace(async (workspace) => {
+			await mkdir('docs');
+			await writeFile('docs/openapi.json', '{"openapi":"fixture"}');
+
+			let cleanupRuns = 0;
+
+			const command = createOpenApiGenerateCommand(
+				async () => ({ routes: { '/items': () => Response.json([]) } }),
+				() => {
+					cleanupRuns++;
+				},
+			);
+
+			const spawn = Bun.spawn;
+
+			const formatter = spyOn(Bun, 'spawn').mockImplementationOnce(() =>
+				spawn([process.execPath, '--eval', 'console.error("formatter failed"); process.exit(7)'], {
+					stdout: 'pipe',
+					stderr: 'pipe',
+				}),
+			);
+
+			const output = captureConsole();
+
+			try {
+				await expect(command()).rejects.toThrow(
+					'Could not format docs/openapi.json. formatter failed',
+				);
+			} finally {
+				formatter.mockRestore();
+				output.restore();
+			}
+
+			expect(cleanupRuns).toBe(1);
+			expect(output.logs).toEqual([]);
+			expect(await readFile(join(workspace, 'docs/openapi.json'), 'utf8')).toBe(
+				'{"openapi":"fixture"}',
+			);
+		}));
 
 	test('still writes docs/openapi.json when docs/ already exists', async () => {
 		await withTempWorkspace(async (workspace) => {

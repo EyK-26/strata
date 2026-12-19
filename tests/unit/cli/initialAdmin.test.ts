@@ -145,3 +145,29 @@ test.each([[], ['--mfa'], ['--email-verification']].map((flags) => ({ flags })))
 		expect(renderInitialAdminMigration(plan)).toBeNull();
 	},
 );
+
+test('invalid operator names are refused before consuming the secret', async () => {
+	let reads = 0;
+
+	async function* unread() {
+		reads++;
+		yield new TextEncoder().encode(secret);
+	}
+
+	for (const name of [' ', 'a'.repeat(201), 'Operator\u0007']) {
+		await expect(
+			runInitialAdminCommand(
+				['--email', 'operator@example.test', '--name', name, '--password-stdin'],
+				{
+					tenantRequired: false,
+					input: unread(),
+					provision: async () => {
+						throw new Error('an invalid identity cannot be provisioned');
+					},
+				},
+			),
+		).rejects.toThrow('A nonempty initial-admin name without control characters is required.');
+	}
+
+	expect(reads).toBe(0);
+});

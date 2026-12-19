@@ -303,3 +303,153 @@ test('migrate --test rejects a live alias or a different migration target', asyn
 		}),
 	).rejects.toThrow('same test database');
 });
+
+test('pretend inspects migration history without applying migrations or loading the seed', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-migrate-pretend-'));
+
+	const output = captureConsole();
+
+	try {
+		const application = join(root, 'createApp.ts');
+
+		const seed = join(root, 'seed.ts');
+
+		await writeFile(seed, 'throw new Error("seed must not load in pretend mode");');
+		await writeFile(
+			application,
+			`
+let calls = 0;
+export const migrations = {
+	async migrate() { throw new Error("pretend must not change the schema"); },
+	async rollback() {},
+	async fresh() {},
+	async status(environment) {
+		if (!Object.isFrozen(environment)) throw new Error("expected an immutable environment");
+		return [
+			[{ name: 'first', status: 'up' }, { name: 'second', status: 'pending' }, { name: 'third', status: 'pending' }],
+			[{ name: 'first', status: 'up' }],
+			[{ name: 'first', status: 'changed' }],
+		][calls++];
+	},
+};
+export { calls };
+`,
+		);
+		const app = { root, application, seed };
+
+		await expect(migrateCommand(app, ['--pretend', '--seed'])).rejects.toThrow(
+			'migrate --pretend cannot run with --seed.',
+		);
+
+		const migrations = await import(application);
+
+		expect(migrations.calls).toBe(0);
+		await migrateCommand(app, ['--pretend']);
+		await migrateCommand(app, ['--pretend']);
+		await expect(migrateCommand(app, ['--pretend'])).rejects.toThrow(
+			'Applied migrations have changed. Run migrate:status to see the affected files.',
+		);
+		expect(migrations.calls).toBe(3);
+		expect(output.logs).toEqual(['second\nthird', 'No pending migrations.']);
+	} finally {
+		output.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});
+
+test('missing application and invalid seed entries refuse before schema changes', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-migrate-missing-entry-'));
+
+	try {
+		await expect(migrateCommand({ root }, [])).rejects.toThrow(
+			'No application entry found. Set application in strata.config.ts',
+		);
+
+		const application = await writeApplication(
+			root,
+			'async migrate() { throw new Error("schema must not change"); },',
+		);
+
+		const seed = join(root, 'seed.ts');
+
+		await writeFile(seed, 'export const seed = "not callable";');
+		for (const app of [
+			{ root, application },
+			{ root, application, seed },
+		]) {
+			await expect(migrateCommand(app, ['--seed'])).rejects.toThrow(
+				'--seed needs a seed entry that exports seed(): add src/db/seed.ts or set seed in strata.config.ts.',
+			);
+		}
+	} finally {
+		await rm(root, { force: true, recursive: true });
+	}
+});
+
+test('schema commands preserve status and rollback operands and refuse unsafe requests', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-schema-commands-'));
+
+	const output = captureConsole();
+
+	const previous = process.env.APP_ENV;
+
+	try {
+		await writeFile(join(root, 'strata.config.ts'), 'export default { application: "./app.ts" };');
+		await writeFile(
+			join(root, 'app.ts'),
+			`const calls = [];
+let rows = [{ name: 'first', status: 'changed', batch: 1 }];
+export function resolveHistory() { rows[0].status = 'up'; }
+export { calls };
+export const migrations = {
+	async migrate() { throw new Error("unexpected migration"); },
+	async fresh() { throw new Error("production schema must not be reset"); },
+	async status() { return rows; },
+	async rollback(environment, options) {
+		calls.push({ appEnv: environment.APP_ENV, frozen: Object.isFrozen(environment), options });
+		return 2;
+	},
+};`,
+		);
+		const run = (...argv: string[]) => runCli({ cwd: root, exitProcess: false, argv });
+
+		process.env.APP_ENV = 'production';
+		expect(await run('migrate:fresh')).toBe(1);
+		expect(output.errors.at(-1)).toBe(
+			'migrate:fresh is only available in development/test environments.',
+		);
+
+		for (const value of ['0', '1.5', '9007199254740992']) {
+			expect(await run('migrate:rollback', '--force', '--step', value)).toBe(1);
+			expect(output.errors.at(-1)).toBe('Rollback step must be a positive integer.');
+		}
+
+		const { calls, resolveHistory } = await import(join(root, 'app.ts'));
+
+		expect(calls).toEqual([]);
+		expect(output.logs).toEqual([]);
+		expect(await run('migrate:status', '--json', '--check')).toBe(1);
+		expect(output.errors.at(-1)).toBe(
+			'Migration status is incomplete. Resolve the reported migration entries.',
+		);
+		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"changed","batch":1}]');
+		resolveHistory();
+		expect(await run('migrate:status', '--json', '--check')).toBe(0);
+		expect(output.logs.at(-1)).toBe('[{"name":"first","status":"up","batch":1}]');
+
+		expect(await run('migrate:rollback', '--force', '--step', '2')).toBe(0);
+		expect(calls).toEqual([
+			{ appEnv: 'production', frozen: true, options: { force: true, step: 2 } },
+		]);
+		expect(output.logs.at(-1)).toBe('Rolled back 2 migration(s).');
+	} finally {
+		if (previous === undefined) {
+			delete process.env.APP_ENV;
+		} else {
+			process.env.APP_ENV = previous;
+		}
+
+		output.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});

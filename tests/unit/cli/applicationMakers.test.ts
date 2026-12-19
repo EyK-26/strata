@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,6 +44,8 @@ async function inApp(check: (root: string) => Promise<void>) {
 
 test('feature and unit tests can share a name and explicit suffixes are preserved', async () => {
 	await inApp(async () => {
+		await make('test', '--help');
+		await expect(readdir('tests')).rejects.toMatchObject({ code: 'ENOENT' });
 		await expect(make('test', 'Product', '--unit', '--unit')).rejects.toThrow('only once');
 		await make('test', 'ProductTest');
 		await make('test', '--unit', 'ProductTest');
@@ -187,4 +189,126 @@ test('the task scaffold runs with an invocation-scoped scheduler session in an R
 			['@daily', 'reports-daily-report'],
 			{ text: 'SELECT 1', params: [] },
 		]);
+	}));
+
+test('a generated RLS command validates workspace identity and uses the selected database', () =>
+	inApp(async (root) => {
+		await Bun.write(join(root, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
+		await make('command', 'Reports/RefreshCatalog');
+
+		const { default: command } = await import(
+			join(root, 'src/cli/commands/Reports/RefreshCatalogCommand.ts')
+		);
+
+		const calls: unknown[] = [];
+
+		const selected = {
+			execute(query: unknown) {
+				calls.push(query);
+			},
+		};
+
+		const database = {
+			execute: () => {
+				throw new Error('expected a selected tenant database');
+			},
+		};
+
+		const policy = {
+			run(connection: unknown, selection: unknown, work: (selected: object) => Promise<void>) {
+				expect(connection).toBe(database);
+				calls.push(selection);
+
+				return work(selected);
+			},
+		};
+
+		const app = {
+			invoke(selection: unknown, work: (ports: object) => Promise<void>) {
+				calls.push(selection);
+
+				return work({ database, policy });
+			},
+		};
+
+		expect(command.arguments).toEqual([
+			{ name: 'workspace-id', description: 'Workspace for this command' },
+		]);
+		await expect(command.run({ app, args: { 'workspace-id': '0' }, options: {} })).rejects.toThrow(
+			'workspace-id must be a positive integer.',
+		);
+		expect(calls).toEqual([]);
+
+		await command.run({ app, args: { 'workspace-id': '17' }, options: { quiet: true } });
+		expect(calls).toEqual([
+			{ kind: 'command', tenant: { id: 17 } },
+			{ kind: 'tenant', tenantId: 17 },
+			{ text: 'SELECT 1', params: [] },
+		]);
+	}));
+
+test('generated event listeners bind the declared event and validate its payload', () =>
+	inApp(async (root) => {
+		await make('event', 'Shop/OrderPlaced');
+		await make('listener', 'Shop/SendReceipt', '--event', 'shop.order.placed');
+		await make('listener', 'Shop/RetryReceipt', '--event', 'shop.order.placed', '--durable');
+		await make('listener', 'ExternalStock', '--event', 'external.stock', '--durable');
+
+		const localFile = join(root, 'src/listeners/Shop/SendReceipt.ts');
+
+		const localSource = await Bun.file(localFile).text();
+
+		expect(localSource).toContain('from "../../events/Shop/OrderPlaced.ts";');
+		expect(localSource).toContain('defineEventListener(OrderPlaced, async (payload) =>');
+		expect(localSource).toContain('if (!isOrderPlacedPayload(payload))');
+
+		const { listener: linked } = await import(
+			join(root, 'src/outbox/listeners/Shop/RetryReceipt.ts')
+		);
+
+		const { listener: external } = await import(
+			join(root, 'src/outbox/listeners/ExternalStock.ts')
+		);
+
+		const ports = { signal: new AbortController().signal, database: {} };
+
+		expect(linked.event).toBe('shop.order.placed');
+		await expect(linked.handle({ payload: { id: 'invalid' } }, ports)).rejects.toThrow(
+			'Invalid shop.order.placed payload.',
+		);
+		await expect(linked.handle({ payload: { id: 17 } }, ports)).resolves.toBeUndefined();
+		expect(external.event).toBe('external.stock');
+		await expect(external.handle({ payload: { sku: 'A-17' } }, ports)).resolves.toBeUndefined();
+	}));
+
+test('listener discovery reports ambiguous events and missing lifecycle models before writing', () =>
+	inApp(async (root) => {
+		await make('event', 'Shop/OrderPlaced');
+		await make('event', 'ShopOrderPlaced');
+
+		await expect(make('listener', 'Receipt', '--event', 'shop.order.placed')).rejects.toThrow(
+			'The event "shop.order.placed" matches multiple source files: Shop/OrderPlaced.ts, ShopOrderPlaced.ts.',
+		);
+		await expect(make('listener', 'Receipt', '--event', 'orders.created')).rejects.toThrow(
+			'Model Order was not found. Create it with make:model or make:module before make:listener.',
+		);
+		expect(await Bun.file(join(root, 'src/listeners/Receipt.ts')).exists()).toBe(false);
+	}));
+
+test('listener scaffolds distinguish absent discovery roots from filesystem errors', () =>
+	inApp(async (root) => {
+		await make('listener', 'ReadStock', '--event', 'external.stock');
+		expect(await Bun.file(join(root, 'src/listeners/ReadStock.ts')).text()).toContain(
+			'defineEventListener("external.stock",',
+		);
+
+		await mkdir(join(root, 'src'), { recursive: true });
+		await writeFile(join(root, 'src/events'), 'not a directory');
+		await expect(
+			make('listener', 'MissingStock', '--event', 'external.stock'),
+		).rejects.toMatchObject({
+			code: 'ENOTDIR',
+			path: join(root, 'src/events'),
+		});
+		expect(await Bun.file(join(root, 'src/listeners/MissingStock.ts')).exists()).toBe(false);
 	}));

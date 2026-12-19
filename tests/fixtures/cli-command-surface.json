@@ -45,7 +45,7 @@
 			"arguments": [
 				"[] → 0 [[]]",
 				"[\"--typo\"] → 1 \"Unknown option for auth:reset-mfa: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"auth:reset-mfa received too many arguments. Use --help for usage.\"",
+				"[\"Name\"] → 0 [[\"Name\"]]",
 				"[\"one\",\"two\",\"three\"] → 1 \"auth:reset-mfa received too many arguments. Use --help for usage.\"",
 				"[\"--force\"] → 1 \"Unknown option for auth:reset-mfa: --force. Use --help for usage.\"",
 				"[\"--force=yes\"] → 1 \"Unknown option for auth:reset-mfa: --force. Use --help for usage.\"",

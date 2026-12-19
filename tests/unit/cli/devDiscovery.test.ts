@@ -600,3 +600,51 @@ test('dev exits when the package runner dies while it waits for an edit', async 
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+test('revision discovery propagates invalid entry paths and stops on a failed snapshot', async () => {
+	const controller = new AbortController();
+
+	let notifications = 0;
+
+	await expect(
+		watchDevDiscovery(
+			{ root: tmpdir(), server: 'invalid\u0000server.ts' },
+			() => {
+				notifications++;
+			},
+			controller.signal,
+			scanWithoutEntries,
+		),
+	).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+	expect(notifications).toBe(0);
+});
+
+async function* scanWithoutEntries(): AsyncIterable<string> {
+	yield* [];
+}
+
+test('revision discovery publishes a stable edit of an existing server entry', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-server-edit-'));
+
+	const server = join(root, 'server.ts');
+
+	await writeFile(server, 'export const version = 1;');
+
+	let changes = 0;
+
+	const watcher = await watchDevDiscovery(
+		{ root, server },
+		() => {
+			changes++;
+		},
+		new AbortController().signal,
+	);
+
+	try {
+		await writeFile(server, 'export const version = 2;');
+		await until(async () => changes === 1);
+	} finally {
+		await watcher.close();
+		await rm(root, { force: true, recursive: true });
+	}
+});

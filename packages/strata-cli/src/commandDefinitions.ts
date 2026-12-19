@@ -352,6 +352,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		name: 'auth:reset-mfa',
 		description: 'Reset a recovered account’s MFA and revoke its credentials',
 		usage: '<account-email>',
+		maxPositionals: 1,
 		mode: 'cli',
 		entry: 'application',
 		handler:
