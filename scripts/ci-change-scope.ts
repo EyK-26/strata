@@ -3,7 +3,7 @@
 /**
  * CI change scope: decide whether a change only touches documentation.
  *
- * A documentation-only change runs the build, the static checks and the unit suite, which
+ * A documentation-only pull request runs the build, the static checks and the unit suite, which
  * read the repository docs (links, examples, command lists). The service-backed suites run
  * for every other change. Anything this script cannot classify runs the full suite.
  */
@@ -67,6 +67,11 @@ function resolveScope(
 	env: Readonly<Record<string, string | undefined>>,
 	listFiles: (base: string, head: string) => string[] = changedFiles,
 ): ChangeScope {
+	// Release admission accepts a successful push on main. Always qualify that exact tree.
+	if (env.GITHUB_EVENT_NAME === 'push') {
+		return 'full';
+	}
+
 	const range = diffRange(env);
 
 	if (!range) {

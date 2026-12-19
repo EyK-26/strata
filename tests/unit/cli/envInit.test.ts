@@ -127,3 +127,20 @@ test('strata env:init is a registered command that needs .env.example and takes 
 		'Added to .env from .env.example: NEW_SETTING. Existing settings were left unchanged.',
 	]);
 });
+
+test('env:init preserves spaced assignments and refuses duplicates', async () => {
+	const current = ' export SESSION_SECRET = mine\n  APP_NAME=shop\n';
+
+	const root = await app({ '.env.example': EXAMPLE, '.env': current });
+
+	const { added } = initEnvironmentFile(root);
+
+	expect(added).not.toContain('SESSION_SECRET');
+	expect(added).not.toContain('APP_NAME');
+	expect((await readFile(join(root, '.env'), 'utf8')).startsWith(current)).toBe(true);
+	const duplicate = current + 'SESSION_SECRET=other\n';
+
+	await writeFile(join(root, '.env'), duplicate);
+	expect(() => initEnvironmentFile(root)).toThrow('Duplicate environment setting: SESSION_SECRET');
+	expect(await readFile(join(root, '.env'), 'utf8')).toBe(duplicate);
+});

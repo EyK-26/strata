@@ -13,7 +13,7 @@ const PRIVATE_KEYS = new Set([
 	'SCIM_BEARER_TOKEN',
 ]);
 
-const SETTING = /^([A-Z_][A-Z0-9_]*)=.*$/gm;
+const SETTING = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=.*$/gm;
 
 /** The line for `key`: a fresh private value, or the example line unchanged. */
 function freshLine(line: string, key: string): string {
@@ -38,7 +38,19 @@ function withFreshSecrets(example: string): string {
 
 /** The keys that `content` sets, ignoring comments. */
 function settingKeys(content: string): Set<string> {
-	return new Set(Array.from(content.matchAll(SETTING), (match) => match[1] ?? ''));
+	const keys = new Set<string>();
+
+	for (const match of content.matchAll(SETTING)) {
+		const key = match[1] ?? '';
+
+		if (keys.has(key)) {
+			throw new Error(`Duplicate environment setting: ${key}`);
+		}
+
+		keys.add(key);
+	}
+
+	return keys;
 }
 
 /**
@@ -61,15 +73,30 @@ function initEnvironmentFile(
 	const target = join(root, '.env');
 
 	if (!existsSync(target)) {
+		const added = [...settingKeys(example)];
+
 		const content = withFreshSecrets(example);
 
 		// wx: a .env created meanwhile is never replaced.
 		writeFileSync(target, content, { flag: 'wx', mode: 0o600 });
 
-		return { created: true, added: [...settingKeys(content)] };
+		return { created: true, added };
 	}
 
 	const current = readFileSync(target, 'utf8');
+
+	const { addition, added } = environmentAddition(example, current, only);
+
+	if (addition) {
+		appendFileSync(target, addition);
+	}
+
+	return { created: false, added };
+}
+
+/** Build the change without touching disk so installers can stage it with their files. */
+export function environmentAddition(example: string, current: string, only?: ReadonlySet<string>) {
+	settingKeys(example);
 
 	const present = settingKeys(current);
 
@@ -78,16 +105,13 @@ function initEnvironmentFile(
 		key: match[1] ?? '',
 	})).filter(({ key }) => !present.has(key) && (only === undefined || only.has(key)));
 
-	if (missing.length > 0) {
-		const lines = missing.map(({ line, key }) => freshLine(line, key));
+	const lines = missing.map(({ line, key }) => freshLine(line, key));
 
-		appendFileSync(
-			target,
-			`${current === '' || current.endsWith('\n') ? '' : '\n'}# Added from .env.example\n${lines.join('\n')}\n`,
-		);
-	}
+	const prefix = current === '' || current.endsWith('\n') ? '' : '\n';
 
-	return { created: false, added: missing.map(({ key }) => key) };
+	const addition = lines.length ? `${prefix}# Added from .env.example\n${lines.join('\n')}\n` : '';
+
+	return { addition, added: missing.map(({ key }) => key) };
 }
 
 /** `bun strata env:init`: a working local .env for a fresh clone, without touching existing keys. */

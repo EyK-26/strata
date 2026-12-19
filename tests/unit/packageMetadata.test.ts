@@ -158,10 +158,10 @@ test.each([
 		'an exact external version',
 		(root: string) =>
 			edit(root, core, (text) =>
-				text.replace('"@opentelemetry/api": ">=1.10.0"', '"@opentelemetry/api": "1.10.0"'),
+				text.replace('"@opentelemetry/api": "^1.10.0"', '"@opentelemetry/api": "1.10.0"'),
 			),
 		[
-			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a ">=" minimum with no upper bound, got "1.10.0".',
+			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a caret range, got "1.10.0".',
 		],
 	],
 	[
@@ -187,12 +187,12 @@ test.each([
 		(root: string) =>
 			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
 				text.replace(
-					'"@simplewebauthn/server": ">=14.2.1"',
+					'"@simplewebauthn/server": "^14.2.1"',
 					'"@simplewebauthn/server": ">=14.2.1 <15.0.0"',
 				),
 			),
 		[
-			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a ">=" minimum with no upper bound, got ">=14.2.1 <15.0.0".',
+			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a caret range, got ">=14.2.1 <15.0.0".',
 		],
 	],
 	[
@@ -212,14 +212,14 @@ test.each([
 		'a minimum below or above the version bun.lock resolves',
 		async (root: string) => {
 			await edit(root, core, (text) =>
-				text.replace('"@node-saml/node-saml": ">=5.2.0"', '"@node-saml/node-saml": ">=5.1.0"'),
+				text.replace('"@node-saml/node-saml": "^5.2.0"', '"@node-saml/node-saml": "^5.1.0"'),
 			);
 			await edit(root, 'package.json', (text) =>
 				text.replace('"typescript": ">=7.1.2"', '"typescript": ">=7.2.0"'),
 			);
 		},
 		[
-			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got ">=5.1.0".',
+			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got "^5.1.0".',
 			'package.json: devDependencies.typescript must start at 7.1.2, the version bun.lock resolves, got ">=7.2.0".',
 		],
 	],

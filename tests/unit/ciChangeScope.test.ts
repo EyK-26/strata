@@ -137,3 +137,12 @@ describe('CI change scope', () => {
 		}
 	});
 });
+
+test('documentation-only pushes still provide full release evidence', () => {
+	const env = { CHANGE_BASE: 'a', CHANGE_HEAD: 'b' };
+
+	const docs = () => ['README.md'];
+
+	expect(resolveScope({ ...env, GITHUB_EVENT_NAME: 'push' }, docs)).toBe('full');
+	expect(resolveScope({ ...env, GITHUB_EVENT_NAME: 'pull_request' }, docs)).toBe('docs');
+});

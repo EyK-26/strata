@@ -1,6 +1,5 @@
 import {
 	chmodSync,
-	existsSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -14,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
-import { initEnvironmentFile, settingKeys } from '../../strata-cli/src/environmentFile.ts';
+import { environmentAddition, settingKeys } from '../../strata-cli/src/environmentFile.ts';
 
 import { formatGeneratedTree } from './copy.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
@@ -132,7 +131,7 @@ function parseInventory(source: string) {
 
 	if (
 		data.version !== 1 ||
-		(data.starter !== undefined && majorOf(data.starter) === undefined) ||
+		(data.starter !== undefined && !/^\d+\.\d+\.\d+$/.test(data.starter)) ||
 		(data.formatter !== undefined && data.formatter !== 'bun') ||
 		!Array.isArray(data.emittedArtifacts) ||
 		!data.emittedArtifacts.every((item) => typeof item === 'string')
@@ -141,6 +140,29 @@ function parseInventory(source: string) {
 	}
 
 	return data;
+}
+
+/** Recreate release-specific bytes without accepting edits elsewhere in an owned file. */
+function recordedTemplate(file: string, text: string, version: string): string {
+	if (file === 'README.md') {
+		return text.replace(`\`create-strata\` ${STARTER_VERSION}.`, `\`create-strata\` ${version}.`);
+	}
+
+	if (file === 'package.json') {
+		return text.replace(
+			/("@getstrata\/(?:core|bootstrap|cli)": "\^)\d+\.\d+\.\d+"/g,
+			`$1${version}"`,
+		);
+	}
+
+	return text;
+}
+
+/** The first 9.0 templates used a plain suffix. Preserve those existing local settings. */
+function originalTestNames(template: string): string {
+	const name = /^DATABASE_URL=.*\/([a-z0-9_]+)$/m.exec(template)?.[1];
+
+	return template.replace(/^(TEST_\w*DATABASE_URL=.*\/)\w+$/gm, `$1${name?.slice(0, 58)}_test`);
 }
 
 function changesFor(
@@ -192,15 +214,29 @@ function changesFor(
 			continue;
 		}
 
-		const expected = read(oldDir, file);
+		const template = read(oldDir, file);
 
-		const content = required(newDir, file);
+		const version = starter ?? STARTER_VERSION;
+
+		let expected = template === undefined ? undefined : recordedTemplate(file, template, version);
+
+		let content = recordedTemplate(file, required(newDir, file), version);
 
 		if (expected === content) {
 			continue;
 		}
 
 		const original = read(root, file);
+
+		if (
+			file === '.env.example' &&
+			expected &&
+			original !== expected &&
+			original === originalTestNames(expected)
+		) {
+			expected = original;
+			content = originalTestNames(content);
+		}
 
 		if (original !== expected || (expected !== undefined && !owned.has(file))) {
 			throw new Error(`Cannot update ${file}. Resolve local changes before installing.`);
@@ -339,27 +375,25 @@ function assertSameMajor(root: string, command: string): void {
 	);
 }
 
-/**
- * After an install, append to .env the settings the install added to .env.example, with fresh
- * secrets. Settings .env already has, and every other line, stay as they are.
- */
-export function appendNewSettings(root: string, previousExample: string | undefined): string[] {
-	if (!existsSync(join(root, '.env'))) {
-		return [];
+/** Stage the local secrets in the same private transaction as the capability manifest. */
+function stageSettings(root: string, changes: Change[]): void {
+	const example = changes.find((change) => change.file === '.env.example');
+
+	const original = read(root, '.env');
+
+	if (!example || original === undefined) {
+		return;
 	}
 
-	const before = settingKeys(previousExample ?? '');
+	const before = settingKeys(example.original ?? '');
 
-	const introduced = [...settingKeys(read(root, '.env.example') ?? '')].filter(
-		(key) => !before.has(key),
-	);
+	const introduced = new Set([...settingKeys(example.content)].filter((key) => !before.has(key)));
 
-	return introduced.length === 0 ? [] : initEnvironmentFile(root, new Set(introduced)).added;
-}
+	const { addition } = environmentAddition(example.content, original, introduced);
 
-/** The app's .env.example before an install, to tell which settings the install adds. */
-export function currentEnvExample(root: string): string | undefined {
-	return read(root, '.env.example');
+	if (addition) {
+		changes.push({ file: '.env', original, content: original + addition });
+	}
 }
 
 export function installCapability(
@@ -367,6 +401,7 @@ export function installCapability(
 	command: string,
 	templateRoot: string,
 	render: Render,
+	updateEnvironment = false,
 ): string[] {
 	const data: { generatedBy: string; name: string; layers: StarterLayers } = JSON.parse(
 		required(root, manifest),
@@ -401,6 +436,10 @@ export function installCapability(
 		const after = render({ ...base, layers, targetDir: newDir });
 
 		const changes = changesFor(root, command, oldDir, newDir, before, after);
+
+		if (updateEnvironment) {
+			stageSettings(root, changes);
+		}
 
 		applyChanges(root, changes);
 

@@ -828,7 +828,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		// The built-in migration command owns its provisioning step.
 		if (!runMigrate || definition.migrate) {
-			await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
+			const provision = !production && runMigrate;
+
+			await definition.ensureDatabase?.({ provision, environment: env });
 		}
 
 		// Schema commands finish and close their own separate resources before runtime starts.

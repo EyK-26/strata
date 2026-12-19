@@ -106,10 +106,9 @@ test('test setup never falls back to deployment databases or Redis', () => {
 		AUTH_DEV_HEADERS: 'false',
 	});
 	expect(environment?.MIGRATION_DATABASE_URL).toBeUndefined();
-	expect(
-		testEnvironment({ ...fixture, TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test' }, { rls: false })
-			?.OPERATIONS_DATABASE_URL,
-	).toBeUndefined();
+	const settings = { ...fixture, TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test' };
+
+	expect(testEnvironment(settings, { rls: false })?.OPERATIONS_DATABASE_URL).toBeUndefined();
 });
 
 test('test connections cannot point at a live database under a different role', () => {

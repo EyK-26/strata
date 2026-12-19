@@ -284,7 +284,7 @@ test('migrate --test hands the test databases to the migrations', async () => {
 	}
 });
 
-test('migrate --test rejects a live alias or a different migration target before connecting', () => {
+test('migrate --test rejects a live alias or a different migration target', () => {
 	const urls = {
 		TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
 		TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',

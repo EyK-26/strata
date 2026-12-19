@@ -123,7 +123,9 @@ describe('database name resolution', () => {
 		expect(ensure).not.toContain('_test');
 		expect(env).toMatch(/^DATABASE_URL=.*\/acme_postgres$/m);
 		expect(env).toMatch(/^MIGRATION_DATABASE_URL=.*\/acme_postgres$/m);
-		expect(env).toMatch(/^TEST_DATABASE_URL=postgresql:\/\/strata_app:.*\/_strata_acme_postgres_[0-9a-f]{12}_test$/m);
+		expect(env).toMatch(
+			/^TEST_DATABASE_URL=postgresql:\/\/strata_app:.*\/_strata_acme_postgres_[0-9a-f]{12}_test$/m,
+		);
 		expect(env).toMatch(
 			/^TEST_MIGRATION_DATABASE_URL=postgresql:\/\/postgres:.*\/_strata_acme_postgres_[0-9a-f]{12}_test$/m,
 		);

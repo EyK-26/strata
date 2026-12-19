@@ -11,7 +11,7 @@ import {
 } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import { appendNewSettings, currentEnvExample, installCapability } from './installCapability.ts';
+import { installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
@@ -465,19 +465,15 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 				throw new Error('Run the installer without options in the project directory.');
 			}
 
-			const previousExample = currentEnvExample(cwd);
-
-			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
+			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject, true);
 
 			if (files.length === 0) {
 				console.log('Capability already installed.');
 			} else {
 				console.log(files.join('\n'));
 
-				const added = appendNewSettings(cwd, previousExample);
-
-				if (added.length > 0) {
-					console.log(`Added to .env with fresh local values: ${added.join(', ')}.`);
+				if (files.includes('.env')) {
+					console.log('Added new settings to .env with fresh local values.');
 				}
 
 				console.log('Review .env and .env.example, run bun install and bun run db:migrate.');
