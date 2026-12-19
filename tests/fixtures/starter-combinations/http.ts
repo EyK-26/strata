@@ -75,7 +75,11 @@ try {
 
 		assert.match(home, /<!DOCTYPE html>/i);
 		assert.match(home, /Welcome to /);
-		assert.match(await probe('/login', 200), /<form[^>]+action="\/login"/);
+		const login = await probe('/login', 200);
+		// With no action, a POST submits to the current (mounted) login URL.
+		assert.match(login, /<form method="post">/);
+		assert.match(login, /name="_token" value="[^"]+"/);
+		assert.match(login, /name="password"/);
 		assert.ok((await probe('/assets/site.css', 200)).length > 0);
 		await probe('/assets/not-a-route.css', 404);
 		// Unknown pages negotiate: browsers get the HTML page, JSON clients JSON.

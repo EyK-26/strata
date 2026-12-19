@@ -96,9 +96,7 @@ try {
 	}
 	async function dispatch(event: string, url: string) {
 		const hook = await subscribe(url, event);
-		await run((database) =>
-			webhooks.dispatch(database, queue.capabilities.dispatcher, event, { probe: event }),
-		);
+		await run((database) => webhooks.dispatch(database, queue, event, { probe: event }));
 		await drain();
 		return hook;
 	}

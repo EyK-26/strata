@@ -60,7 +60,7 @@ import {modelEffects,type AfterCommitRepositoryListener} from '@getstrata/core/d
 import {APPLICATION_QUEUE,APPLICATION_WEBHOOKS} from '@getstrata/bootstrap/application';
 import {Note,type NoteRecord} from '../models/Note.ts';
 const created=createServiceToken<AfterCommitRepositoryListener<NoteRecord>>('qualification.notes.created');
-export default {services:[service(created,{lifetime:'application',dependencies:[APPLICATION_QUEUE,APPLICATION_WEBHOOKS],create:(queue,webhooks)=>async(data,{database})=>{await webhooks.dispatch(database,queue.capabilities.dispatcher,'notes.created',data);}})],repositoryEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
+export default {services:[service(created,{lifetime:'application',dependencies:[APPLICATION_QUEUE,APPLICATION_WEBHOOKS],create:(queue,webhooks)=>async(data,{database})=>{await webhooks.dispatch(database,queue,'notes.created',data);}})],repositoryEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
 `,
 		);
 		// A native sink fault: delivery rows for the "recording" event fail after the delivery.

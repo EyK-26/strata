@@ -111,6 +111,9 @@ async function withTestWorkers<T>(
 
 	const owner = `strata-workers-${crypto.randomUUID()}`;
 
+	// Production-mode fixtures reject the starter's development credentials.
+	const redisPassword = crypto.randomUUID();
+
 	const names: string[] = [];
 
 	let interrupted = false;
@@ -147,7 +150,7 @@ async function withTestWorkers<T>(
 		}
 
 		if (service === 'redis') {
-			args.push(images.redis, 'redis-server', '--requirepass', 'dev-redis-change-me');
+			args.push(images.redis, 'redis-server', '--requirepass', redisPassword);
 		}
 
 		await command(args);
@@ -176,7 +179,7 @@ async function withTestWorkers<T>(
 						'-Atc',
 						'SELECT 1',
 					]
-				: ['docker', 'exec', '-e', 'REDISCLI_AUTH=dev-redis-change-me', name, 'redis-cli', 'ping'];
+				: ['docker', 'exec', '-e', `REDISCLI_AUTH=${redisPassword}`, name, 'redis-cli', 'ping'];
 
 		let last: unknown;
 
@@ -255,7 +258,7 @@ async function withTestWorkers<T>(
 				MIGRATION_DATABASE_URL: `postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/strata_test`,
 				APP_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/strata_test`,
 				RLS_TEST_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/strata_test`,
-				REDIS_URL: `redis://:dev-redis-change-me@127.0.0.1:${redis}`,
+				REDIS_URL: `redis://:${redisPassword}@127.0.0.1:${redis}`,
 				POSTGRES_PASSWORD: PASSWORD,
 				STRATA_APP_PASSWORD: APP_PASSWORD,
 			};

@@ -124,6 +124,7 @@ try {
 		},
 		{
 			method: 'HEAD',
+			implicitHead: true,
 			path: '/contracts/shared',
 			middleware: ['global', 'api'],
 			openApi: { summary: 'Read contract' },
