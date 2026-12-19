@@ -15,8 +15,25 @@ function relativeImport(from: string, to: string): string {
 
 function generatedEvent(name: string): { file: string; type: string } | undefined {
 	const directory = join(process.cwd(), 'src', 'events');
+	let entries: string[];
 
-	const files = Array.from(new Bun.Glob('**/*.ts').scanSync({ cwd: directory, onlyFiles: true }))
+	try {
+		entries = Array.from(new Bun.Glob('**/*.ts').scanSync({ cwd: directory, onlyFiles: true }));
+	} catch (error) {
+		if (
+			error instanceof Error &&
+			'code' in error &&
+			error.code === 'ENOENT' &&
+			'path' in error &&
+			error.path === directory
+		) {
+			return undefined;
+		}
+
+		throw error;
+	}
+
+	const files = entries
 		.filter((file) => !/\.(?:d|test|spec)\.ts$/.test(file))
 		.filter(
 			(file) => toKebabCase(file.slice(0, -3).split(sep).join('-')).replaceAll('-', '.') === name,

@@ -308,7 +308,7 @@ describe('compiled decision consumption', () => {
 		expect(plan.decisions.dedicatedSigningSecret).toBe(true);
 		expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 		expect(env).not.toContain('\nSESSION_SECRET=');
-		expect(env).toContain('\nCSRF_SECRET=');
+		expect(env).not.toContain('\nCSRF_SECRET=');
 		expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
 		const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
 
@@ -362,13 +362,17 @@ describe('compiled decision consumption', () => {
 });
 
 test.each([false, true])(
-	'packaged route assembly includes enabled module builders (views=%s)',
+	'generated route assembly includes enabled module builders (views=%s)',
 	async (views) => {
 		const options = fixture();
 
 		options.layers.frontend = views ? 'react' : 'api';
 		options.layers.auth = views ? 'cookie' : 'token';
 		generateProject(options);
+		writeFileSync(
+			join(options.targetDir, '.env'),
+			readFileSync(join(options.targetDir, '.env.example')),
+		);
 		const moduleDirectory = join(options.targetDir, 'src/modules/owned');
 
 		mkdirSync(moduleDirectory, { recursive: true });

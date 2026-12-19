@@ -35,7 +35,7 @@ assert.ok(!cachedJson || withWeb, 'Cache context qualification needs both API an
 const apiPrefix =
 	process.argv.find((arg) => arg.startsWith('--api-prefix='))?.slice(13) ?? '/api/v1';
 
-const apiBase = withWeb ? `${apiPrefix}/targets` : '/targets';
+const apiBase = `${apiPrefix}/targets`;
 
 const crud = process.argv.includes('--crud');
 

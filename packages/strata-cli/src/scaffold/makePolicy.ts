@@ -64,7 +64,9 @@ export default ${className};
 	console.log(
 		`Import ${className} in src/policies/register.ts and add to policies: "${resource}": new ${className}().`,
 	);
-	console.log(`Use policyResource(policies, "${resource}") in routes for checked resource names.`);
+	console.log(
+		`Use routePolicy(policies, "${resource}", "viewAny") on collection routes and recordPolicy(policies, "${resource}", "view") on bound record routes.`,
+	);
 }
 
 export { makePolicyCommand };
