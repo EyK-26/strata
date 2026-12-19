@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
+import { gitEnvironment } from '../../scripts/git-environment.ts';
 import { LEGACY_APP_NAME } from '../helpers/legacyNames';
 
 const ROOT = join(import.meta.dir, '../..');
@@ -9,7 +10,11 @@ const ROOT = join(import.meta.dir, '../..');
 const HISTORY = /(?:^|\/)CHANGELOG\.md$/;
 
 test('tracked files and paths use Strata names, not those of the original application', async () => {
-	const listed = Bun.spawnSync(['git', 'ls-files', '-z'], { cwd: ROOT, stdout: 'pipe' });
+	const listed = Bun.spawnSync(['git', 'ls-files', '-z'], {
+		cwd: ROOT,
+		env: gitEnvironment(process.env),
+		stdout: 'pipe',
+	});
 
 	expect(listed.exitCode).toBe(0);
 	const offenders: string[] = [];

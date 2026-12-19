@@ -7,6 +7,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 
+import { gitEnvironment } from './git-environment';
+
 const ROOT = join(import.meta.dir, '..');
 
 const REPOSITORY_URL =
@@ -146,7 +148,10 @@ function brokenLinks(root: string, file: string, markdown: string): string[] {
 
 /** Tracked Markdown files that the check covers, relative to `root`. */
 function markdownFiles(root: string): string[] {
-	const listed = Bun.spawnSync(['git', 'ls-files', '-z', '--', '*.md'], { cwd: root });
+	const listed = Bun.spawnSync(['git', 'ls-files', '-z', '--', '*.md'], {
+		cwd: root,
+		env: gitEnvironment(process.env),
+	});
 
 	if (!listed.success) {
 		throw new Error(`git ls-files failed: ${listed.stderr.toString().trim()}`);

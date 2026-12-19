@@ -8,6 +8,8 @@
  * for every other change. Anything this script cannot classify runs the full suite.
  */
 
+import { gitEnvironment } from './git-environment';
+
 type ChangeScope = 'docs' | 'full';
 
 /** Docs that a service-backed or packed-package check reads. Changing one runs everything. */
@@ -49,6 +51,7 @@ function changedFiles(base: string, head: string, cwd?: string): string[] {
 		['git', 'diff', '--name-only', '--no-renames', `${base}...${head}`],
 		{
 			cwd,
+			env: gitEnvironment(process.env),
 		},
 	);
 

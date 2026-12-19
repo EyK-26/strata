@@ -209,14 +209,29 @@ describe('existing target directories', () => {
 });
 
 describe('generated file modes', () => {
-	test('generation under umask 0077 writes 0644 files, 0755 directories and a 0600 .env', async () => {
+	test.each([
+		['react', '0077'],
+		['react', '0022'],
+		['api', '0077'],
+		['api', '0022'],
+	])('%s under umask %s has the expected modes', async (frontend, mask) => {
 		const root = await tempDir();
+
+		const parentMode = statSync(root).mode;
 
 		const generated = Bun.spawnSync({
 			cmd: [
 				'sh',
 				'-c',
-				`umask 077 && exec "${process.execPath}" "${join(repoRoot, 'packages/strata-starter/cli.ts')}" umask-app --yes --docker`,
+				'umask "$1" && shift && exec "$@"',
+				'strata-umask',
+				mask,
+				process.execPath,
+				join(repoRoot, 'packages/strata-starter/cli.ts'),
+				'umask-app',
+				'--yes',
+				'--docker',
+				`--frontend=${frontend}`,
 			],
 			cwd: root,
 			stdout: 'pipe',
@@ -247,10 +262,26 @@ describe('generated file modes', () => {
 			}
 		};
 
+		expect(statSync(root).mode).toBe(parentMode);
 		expect(statSync(app).mode & 0o777).toBe(0o755);
 		visit(app);
 		expect(wrong).toEqual([]);
-		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
+
+		const dotenv = statSync(join(app, '.env'));
+
+		const postgresDir = statSync(join(app, 'db'));
+
+		const postgresInit = statSync(join(app, 'db/ensure-postgres-app-role.sql'));
+
+		expect(dotenv.isFile()).toBe(true);
+		expect(dotenv.mode & 0o7777).toBe(0o600);
+		expect(postgresDir.isDirectory()).toBe(true);
+		expect(postgresDir.mode & 0o7777).toBe(0o755);
+		expect(postgresInit.isFile()).toBe(true);
+		expect(postgresInit.mode & 0o7777).toBe(0o644);
+		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
+			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
+		);
 	});
 
 	test('the image makes source readable by its non-root user without changing ownership', async () => {

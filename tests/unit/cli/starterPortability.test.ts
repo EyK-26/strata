@@ -13,6 +13,8 @@ import {
 } from '../../../packages/strata-starter/src/generate.ts';
 import { parseCreateStrataArgs } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { testDatabaseUrl } from '../../../packages/strata-starter/src/renderEnvironment.ts';
+import { gitEnvironment } from '../../../scripts/git-environment.ts';
+import { git } from '../../helpers/git.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
@@ -742,7 +744,7 @@ describe('generated deploy files', () => {
 
 		const app = generateFromArgs(root, ['deploy-ignore', '--yes']);
 
-		expect(Bun.spawnSync(['git', 'init', '--quiet'], { cwd: app }).exitCode).toBe(0);
+		git(app, 'init', '--quiet');
 		const cases = [
 			'.env',
 			'.env.local',
@@ -757,6 +759,7 @@ describe('generated deploy files', () => {
 
 		const ignored = Bun.spawnSync(['git', 'check-ignore', '--stdin'], {
 			cwd: app,
+			env: gitEnvironment(process.env),
 			stdin: Buffer.from(`${cases.join('\n')}\n`),
 		});
 

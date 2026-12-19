@@ -11,6 +11,7 @@ import {
 	FULL_SCOPE_DOCS,
 	resolveScope,
 } from '../../scripts/ci-change-scope.ts';
+import { git as runGit } from '../helpers/git.ts';
 
 const root = join(import.meta.dir, '../..');
 
@@ -99,13 +100,7 @@ describe('CI change scope', () => {
 	test('the git diff compares against the merge base and lists both sides of a rename', async () => {
 		const repo = await mkdtemp(join(tmpdir(), 'strata-change-scope-'));
 
-		const git = (...args: string[]) => {
-			const result = Bun.spawnSync(['git', ...args], { cwd: repo });
-
-			expect(result.exitCode, result.stderr.toString()).toBe(0);
-
-			return result.stdout.toString().trim();
-		};
+		const git = (...args: string[]) => runGit(repo, ...args);
 
 		try {
 			git('init', '-q', '-b', 'main');

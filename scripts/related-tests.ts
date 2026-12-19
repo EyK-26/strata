@@ -12,6 +12,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
+import { gitEnvironment } from './git-environment';
+
 const repository = join(import.meta.dir, '..');
 
 const ALIASES: readonly (readonly [string, string])[] = Object.entries(
@@ -138,7 +140,10 @@ export type GitRunner = (args: readonly string[]) => {
 };
 
 const runGit: GitRunner = (args) => {
-	const result = Bun.spawnSync(['git', ...args], { cwd: repository });
+	const result = Bun.spawnSync(['git', ...args], {
+		cwd: repository,
+		env: gitEnvironment(process.env),
+	});
 
 	return {
 		exitCode: result.exitCode,
