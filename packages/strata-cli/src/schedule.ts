@@ -7,6 +7,7 @@ import {
 	runDueScheduledTasks,
 	type Schedule,
 	type SchedulerCoordinationSettings,
+	schedulerFailures,
 	type SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
 
@@ -25,6 +26,7 @@ function createScheduleRunCommand(
 	loadSchedule: LoadAppSchedule,
 	close: CloseScheduledApp | undefined,
 	options: {
+		listOnly?: boolean;
 		lifecycle?: LifecycleCoordinator;
 		timeoutMs?: number;
 		ownerTimeoutMs?: () => number | undefined;
@@ -111,7 +113,25 @@ function createScheduleRunCommand(
 				// One instant decides what is due and which occurrence runs.
 				const now = new Date();
 
-				if (schedule.dueTasks(now).length === 0) {
+				if (options.listOnly) {
+					for (const task of schedule.tasksList()) {
+						const next = Bun.cron.parse(task.expression, now);
+
+						console.log(
+							`${task.name}  ${task.expression}  next ${next?.toISOString() ?? 'unknown'}`,
+						);
+					}
+
+					return;
+				}
+
+				if (
+					schedule.dueOccurrences(
+						now,
+						options.scheduler.coordination,
+						options.scheduler.completedRetentionMs,
+					).length === 0
+				) {
 					console.log('No scheduled tasks due.');
 
 					return;
@@ -136,18 +156,24 @@ function createScheduleRunCommand(
 							console.log(`Running scheduled task: ${task.name}`);
 						},
 					});
-				} finally {
-					owned?.close();
 
-					if (started === 0) {
+					if (started === 0 && !stopping) {
 						console.log(
 							'No scheduled task started here: each due task already ran or is running elsewhere.',
 						);
 					}
+				} finally {
+					owned?.close();
 				}
 			})();
 			await execution;
 		} catch (error) {
+			const diagnostics = schedulerFailures(error);
+
+			if (diagnostics) {
+				console.error(JSON.stringify({ message: 'Scheduled tasks failed', diagnostics }));
+			}
+
 			failed = true;
 			failure = error;
 		}

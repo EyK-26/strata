@@ -449,6 +449,10 @@ await fire();
 	expect(JSON.parse(err)).toMatchObject({
 		message: 'In-process scheduler occurrence failed',
 		failedTasks: ['send-receipts', 'refresh-index'],
+		diagnostics: [
+			{ taskName: 'send-receipts', stage: 'handler', errorName: 'Error' },
+			{ taskName: 'refresh-index', stage: 'handler', errorName: 'Error' },
+		],
 	});
 	expect(err).not.toContain('confidential');
 });

@@ -352,6 +352,8 @@ Test allowed and denied requests with each supported credential and keep token s
 
 \`dev\` and \`start\` run HTTP only; workers are separate processes. ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`).' : 'The synchronous queue handles jobs inline; no queue worker is needed.'} For durable events, add listeners in \`src/outbox/registry.ts\` and run \`bun run outbox:work\` in another terminal; apps that publish no durable events do not need it. HTTP and workers share the same environment, database, Redis URL and \`APP_KEY_PREFIX\`. Stop them before resetting the development database with \`bun run db:fresh\`.
 
+Register periodic work in \`src/bootstrap/schedule.ts\`. Inspect it with \`bun strata schedule:list\` and invoke \`bun strata schedule:run\` every minute from cron in the app directory, with the same environment as the workers. This includes credential pruning. In development you can run one tick manually. Production uses Redis coordination by default. Missed minutes are skipped unless a task opts into a bounded Redis catch-up window.
+
 Migrations: \`bun run db:migrate\`, \`bun strata migrate:status\` and \`bun strata migrate:rollback\` (outside local, development and test it needs \`--force\`). The starter's own migrations keep stable numbers, so gaps such as 0002 or 0007 belong to features this app did not select.
 
 The starter schema includes \`audit_log\`${plan.decisions.rls ? ', with tenant RLS' : ''}. Write domain events with \`writeAuditEvent\` in the same transaction as the business change; see [audit events and SIEM](https://github.com/EyK-26/strata/blob/main/docs/AUDIT.md).

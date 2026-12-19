@@ -1,7 +1,7 @@
 import { appLogger } from '../logging/logger';
 
 import { compileCronExpression, isCronDue } from './cronMatch';
-import { failedTaskNames } from './failures';
+import { failedTaskNames, schedulerFailures } from './failures';
 
 const DEFAULT_SCHEDULE_RUN_EXPRESSION = '* * * * *';
 
@@ -73,7 +73,7 @@ function registerInProcessScheduleRunner(
 			const failedTasks = failedTaskNames(error);
 
 			appLogger.error('In-process scheduler occurrence failed', {
-				...(failedTasks ? { failedTasks } : {}),
+				...(failedTasks ? { failedTasks, diagnostics: schedulerFailures(error) } : {}),
 				error,
 			});
 		}

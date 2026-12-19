@@ -155,7 +155,7 @@ import type { BootstrappedApp } from "./createApp.ts";
 
 export function createSchedule(app: Pick<BootstrappedApp, "invoke" | "auditExport"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
   return createAppSchedule({
-    invoke: app.invoke,
+    invoke: app.invoke,${plan.decisions.rls ? '\n    operations: app.operations,' : ''}
     auditExport: app.auditExport,
     environment,${pruning}
   });

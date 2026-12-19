@@ -6,6 +6,7 @@ import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import {
 	createIsolatedPostgres,
 	isolatedConnection,
@@ -177,7 +178,7 @@ describe('bootstrap schedule', () => {
 							throw new Error('Schedule application has not started');
 						}
 
-						return app.run(envelope, () => work());
+						return createPersistenceInvocation(app, 'main')(envelope, work);
 					},
 				});
 			};

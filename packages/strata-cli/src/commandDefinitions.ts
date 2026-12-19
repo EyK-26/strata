@@ -268,6 +268,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		handler: (runtime) => runtime.openapiCheck,
 	},
 	{
+		name: 'schedule:list',
+		description: 'List registered tasks and next scheduled runs',
+		mode: 'application',
+		entry: 'schedule',
+		handler: (runtime, path) => runtime.scheduleRun(path, true),
+	},
+	{
 		name: 'schedule:run',
 		description: 'Run due scheduled tasks once',
 		mode: 'application',

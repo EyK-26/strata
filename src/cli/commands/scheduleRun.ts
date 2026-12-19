@@ -10,6 +10,7 @@ import { bootQueueApplication } from './queueApplication';
 
 async function scheduleRunCommand(
 	env: Readonly<Record<string, string | undefined>> = process.env,
+	listOnly = false,
 ): Promise<void> {
 	const environment = Object.freeze({ ...env });
 
@@ -18,13 +19,13 @@ async function scheduleRunCommand(
 	await createScheduleRunCommand(
 		async () => {
 			app = await bootQueueApplication(false, { environment });
-			const invoke = app.operations ?? app.context.invoke;
 
 			return createAppSchedule({
 				environment,
 				// The application's own exporter: operations authority and caller cancellation.
 				auditExport: app.auditExport,
-				invoke: (envelope, work) => invoke(envelope, () => work()),
+				invoke: app.context.invoke,
+				operations: app.operations,
 			});
 		},
 		async () => {
@@ -35,6 +36,7 @@ async function scheduleRunCommand(
 			}
 		},
 		{
+			listOnly,
 			scheduler: createScheduleRunOptions(environment),
 			timeoutMs: resolveShutdownTimeoutMs(environment),
 			ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,

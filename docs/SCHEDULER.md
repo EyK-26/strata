@@ -8,6 +8,27 @@ The application registers `audit-export` every minute only when `FEATURE_SIEM_EX
 
 The runner continues with later due tasks after an individual task fails. At the end it throws a `SchedulerRunError`, an `AggregateError` subclass. Import it from `@getstrata/core` or `@getstrata/core/scheduler/schedule` and narrow it with `instanceof`. Its frozen, non-enumerable `failedTasks` array pairs each `failedTasks[i]` with the original `errors[i]`. If recording a failed task also fails, that task name appears twice. The error message names the failed tasks, for example `Scheduled tasks failed: export, prune.` In-process cron logs these identifiers separately from redacted error details. Use stable task names free of sensitive data. Custom callback errors cannot supply their own `failedTasks` log field.
 
+## Application tasks
+
+Run `bun strata schedule:list` to see the registered expressions and next nominal runs without claiming any leases. Run `bun strata schedule:run` once per minute from the application directory, including in development when you want scheduled maintenance. The HTTP process does not start a scheduler.
+
+Register work on the instance returned by `createAppSchedule` in `src/bootstrap/schedule.ts`. Use `schedule.task` for application-wide work with the runtime database. RLS applications can use the dedicated operations connection to page through active workspaces. Each callback runs separately with the runtime role, a tenant transaction and a tenant-local cache scope.
+
+```ts
+schedule.forEachTenant(
+	'0 * * * *',
+	'orders.expire',
+	async ({ database, tenant, signal, occurrenceId }) => {
+		await expireOrders(database, tenant.id, signal, occurrenceId);
+	},
+	{ catchUpMinutes: 5 },
+);
+```
+
+Design the work to be idempotent by workspace and occurrence. A failure stops iteration. Earlier workspaces may already have committed. Ownership is checked before each workspace and before its transaction commits. For external effects, use a durable outbox. Logs identify the failure stage and transport codes without recording arbitrary task messages.
+
+With Redis, the optional fourth argument on `task`, `forEachTenant` or `command` can include `catchUpMinutes` from 0 to 60. Each tick also checks those preceding minutes against the same occurrence records, oldest first for each task. This includes minutes before first deployment. Retain completion records longer than the entire window. A manual failed-occurrence retry targets only the supplied minute.
+
 ## Redis coordination
 
 `schedule:run` and the in-process cron read the settings from the environment they are given: `SCHEDULER_COORDINATION` (Redis in production, one runner elsewhere), `REDIS_URL`, and the namespace `<APP_KEY_PREFIX>:schedule`. `schedule:run` requires `REDIS_URL` when there is due work; the in-process cron requires it when it is built. Namespaces are trimmed, nonempty and at most 512 characters.
@@ -37,7 +58,7 @@ Each task has an active overlap lease, a minute occurrence lease, and a record f
 
 Defaults are 30-second leases, renewal every 10 seconds, command timeout one second, and retention of completed and failed records seven days. `leaseMs` supports 100–3,600,000 ms; `renewalMs` and `commandTimeoutMs` must be positive integers no greater than one third of the lease. Completion retention must be at least the lease and at most 2,147,483,647 ms. `commandTimeoutMs` is a setting of `createSchedulerLeaseStore`, checked against the `leaseMs` given there; the others are `SchedulerRunOptions`. Choose budgets with enough headroom for event-loop pauses and infrastructure latency. Deduplication ends when the record's TTL expires. Use durable application idempotency for longer-lived effects.
 
-Run multiple schedulers against the same Redis coordination store and namespace. A task holding its overlap lease excludes later minute occurrences until it completes, fails or loses ownership. Skipped overlapping minutes are not queued. The scheduler is a due-task coordinator, not a durable workflow queue: it does not automatically backfill missed minutes or recover old occurrences after restart. A handler failure records the occurrence as failed and frees the overlap lease: no runner starts that occurrence again, however late it reaches the task, and the next minute runs as usual. To retry a failed occurrence deliberately, an operator or recovery process calls the runner with the original `now` and `retryFailed: true`; only failed occurrences run again, and the record becomes completed or stays failed. An occurrence whose runner died, or whose lease expired, has no record and can be claimed again by a runner with that `now`. The ordinary next tick evaluates the new current minute.
+Run multiple schedulers against the same Redis coordination store and namespace. A task holding its overlap lease excludes later minute occurrences until it completes, fails or loses ownership. Skipped overlapping minutes are not queued. By default the scheduler skips missed minutes after a restart. A handler failure records the occurrence as failed and frees the overlap lease: no runner starts that occurrence again, however late it reaches the task, and the next minute runs as usual. To retry a failed occurrence deliberately, an operator or recovery process calls the runner with the original `now` and `retryFailed: true`; only failed occurrences run again, and the record becomes completed or stays failed. An occurrence whose runner died, or whose lease expired, has no record and can be claimed again by a runner with that `now`. The ordinary next tick evaluates the new current minute.
 
 ## Handler contract and replay
 

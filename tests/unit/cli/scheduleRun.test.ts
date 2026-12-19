@@ -185,3 +185,40 @@ describe('scheduled app startup', () => {
 		expect(closed).toBe(2);
 	});
 });
+
+test('scheduler listing never claims jobs and an unavailable lease store is not reported as another runner', async () => {
+	const output = captureConsole();
+
+	const schedule = new Schedule().command('* * * * *', 'probe', () => {
+		throw Error('must never start');
+	});
+
+	const store = new RedisSchedulerLeaseStore({ redisUrl: 'redis://localhost', namespace: 'probe' });
+
+	const acquire = spyOn(store, 'acquire').mockRejectedValue(
+		Object.assign(new Error('private-detail'), { code: 'ECONNREFUSED' }),
+	);
+
+	const options = {
+		scheduler: { coordination: 'redis', namespace: 'probe', leaseStore: store },
+	} as const;
+
+	try {
+		await createScheduleRunCommand(() => schedule, undefined, { ...options, listOnly: true })();
+		expect(acquire).not.toHaveBeenCalled();
+		await expect(createScheduleRunCommand(() => schedule, undefined, options)()).rejects.toThrow(
+			SchedulerRunError,
+		);
+		expect(acquire).toHaveBeenCalledTimes(1);
+	} finally {
+		store.close();
+		output.restore();
+	}
+	expect(output.logs).toHaveLength(1);
+	expect(output.logs[0]).toMatch(/probe .* next \d{4}-/);
+	const diagnostics = output.errors.join('');
+
+	expect(diagnostics).toContain('lease coordination');
+	expect(diagnostics).toContain('ECONNREFUSED');
+	expect(diagnostics).not.toContain('private-detail');
+});

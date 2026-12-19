@@ -51,7 +51,7 @@ interface ApplicationRuntime {
 	readonly queueRecoverQuarantined: StrataCommandLoader;
 	readonly openapiGenerate: StrataCommandLoader;
 	readonly openapiCheck: StrataCommandLoader;
-	scheduleRun(schedulePath: string): StrataCommandLoader;
+	scheduleRun(schedulePath: string, listOnly?: boolean): StrataCommandLoader;
 }
 
 function applicationRuntime(applicationPath: string): ApplicationRuntime {
@@ -113,29 +113,33 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		queueRecoverQuarantined: async () => quarantine().queueRecoverQuarantinedCommand,
 		openapiGenerate: openapi(createOpenApiGenerateCommand),
 		openapiCheck: openapi(createOpenApiCheckCommand),
-		scheduleRun: (schedulePath) => async () => async () => {
-			const environment = Object.freeze({ ...process.env });
+		scheduleRun:
+			(schedulePath, listOnly = false) =>
+			async () =>
+			async () => {
+				const environment = Object.freeze({ ...process.env });
 
-			let app: CommandApp | undefined;
+				let app: CommandApp | undefined;
 
-			await createScheduleRunCommand(
-				async () => {
-					app = await boot();
-					const { createSchedule } = await import(pathToFileURL(schedulePath).href);
+				await createScheduleRunCommand(
+					async () => {
+						app = await boot();
+						const { createSchedule } = await import(pathToFileURL(schedulePath).href);
 
-					return createSchedule(app, environment);
-				},
-				async () => {
-					await app?.context.dispose();
-				},
-				{
-					scheduler: createScheduleRunOptions(environment),
-					timeoutMs: resolveShutdownTimeoutMs(environment),
-					ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
-					supervisorPid: resolveSupervisorPid(environment, process.ppid),
-				},
-			)();
-		},
+						return createSchedule(app, environment);
+					},
+					async () => {
+						await app?.context.dispose();
+					},
+					{
+						listOnly,
+						scheduler: createScheduleRunOptions(environment),
+						timeoutMs: resolveShutdownTimeoutMs(environment),
+						ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
+						supervisorPid: resolveSupervisorPid(environment, process.ppid),
+					},
+				)();
+			},
 	};
 }
 

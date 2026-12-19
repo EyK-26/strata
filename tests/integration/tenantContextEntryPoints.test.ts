@@ -55,7 +55,7 @@ describe('tenant context in commands and scheduled tasks', () => {
 			environment: { FEATURE_SIEM_EXPORT: 'true' },
 			auditExport: async () => 0,
 			invoke: (envelope, work) =>
-				invoke(envelope, async () => {
+				invoke(envelope, async (ports) => {
 					expect(envelope).toMatchObject({
 						kind: 'job',
 						externalId: 'fixture',
@@ -64,7 +64,7 @@ describe('tenant context in commands and scheduled tasks', () => {
 					});
 					observed = currentTenant();
 
-					return work();
+					return work(ports);
 				}),
 		});
 
@@ -185,4 +185,76 @@ describe('tenant context in commands and scheduled tasks', () => {
 
 		expect(job).toBe(7);
 	});
+});
+
+test('workspace schedules enumerate active work separately and roll back on lost ownership', async () => {
+	const settings: string[] = [];
+
+	const base = { invoke, environment: {}, auditExport: async () => 0 };
+
+	expect(() =>
+		createAppSchedule(base).forEachTenant('* * * * *', 'unconfigured', () => {}),
+	).toThrow('operations');
+	const schedule = createAppSchedule({ ...base, operations: invoke });
+
+	const taskContext = {
+		taskName: 'sweep',
+		signal: new AbortController().signal,
+		scheduledAt: new Date(),
+		occurrenceId: 'due',
+		assertOwnership: async () => {},
+	};
+
+	schedule.task('* * * * *', 'sweep', async ({ database }) => {
+		expect(currentTenant()).toBeNull();
+		await database.execute({
+			text: 'CREATE TABLE tenant(id integer PRIMARY KEY, slug text, status text, processed integer DEFAULT 0)',
+			params: [],
+		});
+		await database.execute({
+			text: "INSERT INTO tenant SELECT id, id::text, CASE WHEN id=2 THEN 'suspended' ELSE 'active' END, 0 FROM generate_series(1,102) id",
+			params: [],
+		});
+	});
+	schedule.forEachTenant('* * * * *', 'per workspace', async ({ database, tenant }) => {
+		expect(currentTenant()?.id).toBe(tenant.id);
+		const rows = await database.execute<{ slug: string }>({
+			text: "UPDATE tenant SET processed=processed+1 WHERE id=current_setting('app.tenant_id')::integer RETURNING slug",
+			params: [],
+		});
+
+		expect(rows[0]?.slug).toEqual(tenant.slug);
+		settings.push(tenant.slug);
+	});
+	const [globalTask, scoped] = schedule.tasksList();
+
+	if (!globalTask || !scoped) {
+		throw new Error('Missing tasks');
+	}
+
+	await globalTask.run(taskContext);
+	await expect(
+		scoped.run({
+			...taskContext,
+			assertOwnership: async () => {
+				if (settings.length) {
+					throw Error('lease lost');
+				}
+			},
+		}),
+	).rejects.toThrow('lease lost');
+	settings.length = 0;
+	await scoped.run(taskContext);
+	expect(settings).toHaveLength(101);
+	expect(settings).not.toContain('2');
+	expect(settings.at(-1)).toEqual('102');
+	expect(currentTenant()).toBeNull();
+	expect(
+		await invoke(systemCommand, ({ database }) =>
+			database.execute({
+				text: "SELECT id FROM tenant WHERE processed <> (status='active')::integer",
+				params: [],
+			}),
+		),
+	).toHaveLength(0);
 });

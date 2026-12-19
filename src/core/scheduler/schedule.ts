@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
+import { failureDiagnostics } from '../logging/transportErrorCodes';
 import { isProductionEnv } from '../runtime/appEnv';
 import { runLeaseHeartbeat } from '../runtime/leaseHeartbeat';
 
-import { SchedulerRunError } from './failures';
+import { failedSchedule, type TaskDiagnostic } from './failures';
 
-export { SchedulerRunError } from './failures';
+export { SchedulerRunError, schedulerFailures } from './failures';
 import {
 	RedisSchedulerLeaseStore,
 	type SchedulerLeaseStore,
@@ -24,7 +25,12 @@ type ScheduledTaskContext = {
 	assertOwnership(): Promise<void>;
 };
 
-type ScheduledTask = {
+type ScheduledTaskOptions = {
+	/** Replay due minutes within this window, using the original Redis occurrence keys. */
+	readonly catchUpMinutes?: number;
+};
+
+type ScheduledTask = ScheduledTaskOptions & {
 	expression: string;
 	name: string;
 	run: (context: ScheduledTaskContext) => void | Promise<void>;
@@ -84,7 +90,12 @@ class SchedulerLeaseLostError extends Error {
 
 class Schedule {
 	private readonly tasks: ScheduledTask[] = [];
-	command(expression: string, name: string, run: ScheduledTask['run']): this {
+	command(
+		expression: string,
+		name: string,
+		run: ScheduledTask['run'],
+		options: ScheduledTaskOptions = {},
+	): this {
 		assertScheduleExpression(expression);
 
 		if (typeof run !== 'function') {
@@ -107,12 +118,63 @@ class Schedule {
 			throw new RangeError('A schedule supports at most 4096 tasks.');
 		}
 
-		this.tasks.push(Object.freeze({ expression, name: normalized, run }));
+		const catchUpMinutes = bounded(options.catchUpMinutes ?? 0, 0, 60, 'catchUpMinutes');
+
+		this.tasks.push(
+			Object.freeze({
+				expression,
+				name: normalized,
+				run,
+				...(catchUpMinutes ? { catchUpMinutes } : {}),
+			}),
+		);
 
 		return this;
 	}
 	dueTasks(now = new Date()): ScheduledTask[] {
 		return this.tasks.filter((task) => isScheduleExpressionDue(task.expression, now));
+	}
+	dueOccurrences(
+		now: Date,
+		coordination: SchedulerCoordination,
+		retention = 7 * 86400_000,
+		catchUp = true,
+	) {
+		const current = Math.floor(now.getTime() / 60_000) * 60_000;
+
+		const due: { task: ScheduledTask; occurrenceId: string }[] = [];
+
+		for (const task of this.tasks) {
+			const window = task.catchUpMinutes ?? 0;
+
+			if (!window || !catchUp) {
+				continue;
+			}
+
+			if (
+				coordination !== 'redis' ||
+				!Number.isSafeInteger(retention) ||
+				retention < (window + 1) * 60_000
+			) {
+				throw new Error(
+					'Scheduler catch-up requires Redis coordination with retention covering the entire window.',
+				);
+			}
+
+			for (let offset = window; offset > 0; offset--) {
+				const minute = current - offset * 60_000;
+
+				if (isScheduleExpressionDue(task.expression, new Date(minute))) {
+					due.push({ task, occurrenceId: String(minute) });
+				}
+			}
+		}
+
+		for (const task of this.dueTasks(now)) {
+			due.push({ task, occurrenceId: String(current) });
+		}
+
+		return due;
 	}
 	tasksList(): ScheduledTask[] {
 		return [...this.tasks];
@@ -250,7 +312,7 @@ async function runDueScheduledTasks(
 		'completedRetentionMs',
 	);
 
-	const due = schedule.dueTasks(now);
+	const due = schedule.dueOccurrences(now, coordination, retention, !options.retryFailed);
 
 	if (!due.length || options.signal?.aborted) {
 		return 0;
@@ -258,20 +320,26 @@ async function runDueScheduledTasks(
 
 	const store = options.leaseStore ?? singleRunnerStore(schedule);
 
-	const occurrenceId = String(Math.floor(timestamp / 60_000) * 60_000);
-
 	let completed = 0;
 
 	const errors: unknown[] = [];
 
 	const failedTasks: string[] = [];
 
-	const recordFailure = (task: ScheduledTask, error: unknown) => {
+	const diagnostics: TaskDiagnostic[] = [];
+
+	const recordFailure = (task: ScheduledTask, error: unknown, stage: string) => {
+		diagnostics.push({
+			taskName: task.name,
+			coordination,
+			stage,
+			...failureDiagnostics(error),
+		});
 		failedTasks.push(task.name);
 		errors.push(error);
 	};
 
-	for (const task of due) {
+	for (const { task, occurrenceId } of due) {
 		if (options.signal?.aborted) {
 			break;
 		}
@@ -313,6 +381,8 @@ async function runDueScheduledTasks(
 					),
 			});
 
+			let stage = 'handler';
+
 			try {
 				options.onTaskStart?.({ name: task.name, scheduledAt: new Date(Number(occurrenceId)) });
 				await task.run({
@@ -329,6 +399,7 @@ async function runDueScheduledTasks(
 						}
 					},
 				});
+				stage = 'lease completion';
 				await heartbeat.stop();
 
 				if (!heartbeat.check() || lost || !(await store.complete(lease, retention))) {
@@ -338,23 +409,23 @@ async function runDueScheduledTasks(
 				completed++;
 			} catch (error) {
 				await heartbeat.stop();
-				recordFailure(task, error);
+				recordFailure(task, error, lost ? 'lease ownership' : stage);
 				// The occurrence was attempted. Record it so no runner starts it again
 				// (a failure that releases it would let each replica retry it in turn).
 				try {
 					await store.fail(lease, retention);
 				} catch (recordError) {
-					recordFailure(task, recordError);
+					recordFailure(task, recordError, 'failure recording');
 				}
 			}
 		} catch (error) {
-			recordFailure(task, error);
+			recordFailure(task, error, 'lease coordination');
 		}
 	}
 
 	if (errors.length > 0) {
 		// Keep original failure identities (including secondary release errors) for callers.
-		throw new SchedulerRunError(errors, failedTasks);
+		throw failedSchedule(errors, failedTasks, diagnostics);
 	}
 
 	return completed;
@@ -364,6 +435,7 @@ export type { SchedulerAcquireOptions, SchedulerLease, SchedulerLeaseStore } fro
 export type {
 	ScheduledTask,
 	ScheduledTaskContext,
+	ScheduledTaskOptions,
 	SchedulerCoordination,
 	SchedulerCoordinationSettings,
 	SchedulerRunOptions,

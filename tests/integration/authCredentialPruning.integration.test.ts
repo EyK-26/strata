@@ -33,7 +33,9 @@ test('credential pruning rejects an unknown table at schedule creation', () => {
 		createAppSchedule({
 			environment: {},
 			auditExport: async () => 0,
-			invoke: async (_envelope, work) => work(),
+			invoke: async () => {
+				throw new Error('Unexpected job');
+			},
 			// @ts-expect-error JavaScript callers must also be restricted to credential tables.
 			authCredentialPruning: { tables: ['users'] },
 		}),

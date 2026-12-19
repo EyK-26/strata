@@ -75,6 +75,7 @@ const PRODUCT_COMMANDS = [
 	'queue:recover-quarantined',
 	'openapi:generate',
 	'openapi:check',
+	'schedule:list',
 	'schedule:run',
 ] as const;
 
