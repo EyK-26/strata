@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { setImmediate as yieldTurn } from 'node:timers/promises';
 
 import RedisCacheStore from '@getstrata/core/cache/redisCacheStore';
 import { createRedisThrottleConsumer } from '@getstrata/core/http/redisThrottleStore';
@@ -11,8 +12,8 @@ import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scripte
 
 /**
  * The Redis command contract every store that owns its connection keeps (CLAUDE.md rule 9).
- * The scripted server never answers a stalled command, so every deadline below waits on a
- * timer alone, never on a timer racing I/O.
+ * Keep the socket and the runner watchdog real. Only the command timers are driven by
+ * the test, so scheduling the loopback server cannot exhaust a healthy call's deadline.
  */
 
 class ContractJob extends Job {
@@ -107,7 +108,12 @@ type Fault = 'stall' | 'error' | 'malformed' | 'hold';
 
 const cleanup: (() => void)[] = [];
 
+beforeEach(() => {
+	jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
 afterEach(() => {
+	jest.useRealTimers();
 	for (const release of cleanup.splice(0)) {
 		release();
 	}
@@ -177,7 +183,7 @@ function serve(user: ChannelUser) {
 /** Waits for the server to see a socket close; the close event follows the client's close. */
 async function closedConnections(server: ScriptedRedisServer, count: number) {
 	while (server.connections.closed < count) {
-		await Bun.sleep(1);
+		await yieldTurn();
 	}
 }
 
@@ -197,7 +203,24 @@ for (const user of users) {
 			plan.push('stall');
 			const started = performance.now();
 
-			await expect(store.op()).rejects.toThrow(user.deadline);
+			let settled = false;
+
+			const pending = store.op().finally(() => {
+				settled = true;
+			});
+
+			const timedOut = expect(pending).rejects.toThrow(user.deadline);
+
+			while (heads() < 2) {
+				await yieldTurn();
+			}
+
+			jest.advanceTimersByTime(TIMEOUT_MS - 1);
+			await yieldTurn();
+			expect(settled).toBe(false);
+			expect(server.connections.closed).toBe(0);
+			jest.advanceTimersByTime(1);
+			await timedOut;
 			expect(performance.now() - started).toBeLessThan(2000);
 			await store.op();
 			expect(server.connections.opened).toBe(2);
@@ -228,7 +251,7 @@ for (const user of users) {
 			const pending = store.op();
 
 			while (heads() < 2) {
-				await Bun.sleep(1);
+				await yieldTurn();
 			}
 
 			server.disconnect();
@@ -250,7 +273,7 @@ for (const user of users) {
 			await expect(failing).rejects.toThrow();
 
 			while (heads() < 3) {
-				await Bun.sleep(1);
+				await yieldTurn();
 			}
 
 			// The retired connection stays open for the call still on it.
@@ -270,7 +293,7 @@ for (const user of users) {
 			const pending = store.op();
 
 			while (heads() < 2) {
-				await Bun.sleep(1);
+				await yieldTurn();
 			}
 
 			store.close();
