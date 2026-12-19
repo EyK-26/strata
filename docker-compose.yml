@@ -17,8 +17,9 @@ services:
       retries: 20
       start_period: 2s
 
+  # The oldest Redis Strata supports, pinned so every local and CI run tests the minimum.
   redis:
-    image: redis:8.12-alpine
+    image: redis:8.12.0-alpine
     container_name: strata-redis
     environment:
       REDIS_PASSWORD: dev-redis-change-me
@@ -34,16 +35,6 @@ services:
       timeout: 5s
       retries: 20
       start_period: 2s
-
-  # The oldest Redis Strata supports (8.12.0), with the same password and port as `redis`. CI runs the
-  # Redis integration suites against it: docker compose --profile redis-minimum up -d redis-minimum
-  redis-minimum:
-    extends:
-      service: redis
-    image: redis:8.12.0-alpine
-    container_name: strata-redis-minimum
-    profiles:
-      - redis-minimum
 
   adminer:
     image: adminer:5.4.2

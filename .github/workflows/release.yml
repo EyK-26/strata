@@ -28,6 +28,7 @@ jobs:
   github-release:
     needs: [publish-framework]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
@@ -46,6 +47,7 @@ jobs:
   container:
     needs: [publish-framework]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -157,6 +159,7 @@ jobs:
     needs: [main-ci]
     if: ${{ github.event_name == 'push' || inputs.tag != '' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write

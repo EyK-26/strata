@@ -75,29 +75,14 @@ function e2eTestPlan(files: readonly string[]) {
 function selectE2ePhase(plan: ReturnType<typeof e2eTestPlan>, args: readonly string[]) {
 	const phaseArgs = args.filter((arg) => arg.startsWith('--phase='));
 
-	const shardArgs = args.filter((arg) => arg.startsWith('--shard='));
-
-	assert.ok(phaseArgs.length <= 1 && shardArgs.length <= 1, 'Duplicate E2E phase options');
-	assert.equal(args.length, phaseArgs.length + shardArgs.length, 'Unknown E2E option');
+	assert.ok(phaseArgs.length <= 1, 'Duplicate E2E phase options');
+	assert.equal(args.length, phaseArgs.length, 'Unknown E2E option');
 	const phase = phaseArgs[0]?.slice('--phase='.length) ?? 'all';
 
 	assert.ok(['all', 'serial', 'parallel'].includes(phase), 'Unknown E2E phase');
-	let serial = phase === 'parallel' ? [] : [...plan.serial].sort();
+	const serial = phase === 'parallel' ? [] : [...plan.serial].sort();
 
 	const parallel = phase === 'serial' ? [] : [...plan.parallel].sort();
-
-	if (shardArgs.length) {
-		assert.equal(phase, 'serial', 'Only serial E2E phases may be sharded');
-		const match = /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(shardArgs[0] ?? '');
-
-		assert.ok(match, 'Expected E2E shard index/count');
-		const index = Number(match[1]);
-
-		const count = Number(match[2]);
-
-		assert.ok(count <= 8 && index <= count, 'E2E shard is outside its bounded partition');
-		serial = serial.filter((_, position) => position % count === index - 1);
-	}
 
 	assert.ok(serial.length + parallel.length > 0, 'Selected E2E phase is empty');
 

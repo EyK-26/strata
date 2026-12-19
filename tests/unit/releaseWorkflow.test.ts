@@ -71,7 +71,9 @@ test.each(['ci.yml', 'security.yml', 'release.yml'])(
 				}
 
 				if (step.uses) {
-					expect(step.uses).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+					expect(step.uses).toMatch(
+						/^(?:[\w-]+\/[\w-]+@[0-9a-f]{40}|\.\/\.github\/actions\/[\w-]+)$/,
+					);
 				}
 
 				if (step.uses?.startsWith('actions/checkout@')) {
@@ -85,16 +87,13 @@ test.each(['ci.yml', 'security.yml', 'release.yml'])(
 );
 
 describe('ci.yml quality gate', () => {
-	test('the local host wrapper defaults to the CI SCIM fixture', async () => {
-		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
+	test('the host wrapper, which CI uses too, defaults to the SCIM fixture', async () => {
+		const example = await readFile(join(import.meta.dir, '../../.env.example'), 'utf8');
 
-		const feature = workflow.env?.FEATURE_SCIM ?? '';
+		const token = /^SCIM_BEARER_TOKEN=(.+)$/m.exec(example)?.[1] ?? '';
 
-		const token = workflow.env?.SCIM_BEARER_TOKEN ?? '';
-
-		expect(feature).toBe('true');
 		expect(token).toBeTruthy();
-		expect(hostScimEnvironment({})).toEqual([feature, token]);
+		expect(hostScimEnvironment({})).toEqual(['true', token]);
 	});
 
 	test('the host wrapper preserves explicit and tenant-only SCIM settings', () => {
@@ -119,35 +118,27 @@ describe('ci.yml quality gate', () => {
 		expect(hostScimEnvironment(env)).toEqual(['unset', 'unset']);
 	});
 
-	test('the existing coverage job provides the test-parallel required check', async () => {
-		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
-
-		const coverage = workflow.jobs.coverage;
-
-		expect(coverage?.name).toBe('test-parallel');
-		expect(coverage?.steps).toContainEqual({
-			name: 'Full unit and integration coverage',
-			run: 'scripts/with-host-env.sh bun run test:coverage',
-		});
-		expect(workflow.jobs.test?.needs).toContain('coverage');
-	});
-
-	test('The application runtime is strata_app on compose, not the postgres service URL', async () => {
+	test('the application runtime is strata_app on compose, not the postgres service URL', async () => {
 		const text = await workflowSource('ci.yml');
 
 		expect(text).toContain('docker compose up -d postgres redis --wait');
-		expect(text).toContain(
-			'DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test',
+		expect(text).not.toMatch(/DATABASE_URL|REDIS_URL/);
+
+		const wrapper = Bun.spawnSync(
+			[
+				'sh',
+				join(import.meta.dir, '../../scripts/with-host-env.sh'),
+				'sh',
+				'-c',
+				'printf "%s\\n%s" "$APP_DATABASE_URL" "$DATABASE_URL"',
+			],
+			{ env: { PATH: process.env.PATH }, stdout: 'pipe' },
 		);
-		expect(text).toContain(
-			'MIGRATION_DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test',
-		);
-		expect(text).toContain(
-			'APP_DATABASE_URL: postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
-		);
-		expect(text).not.toMatch(/APP_DATABASE_URL: postgresql:\/\/postgres:/);
-		expect(text).not.toContain('@localhost:5432/strata_fixture');
-		expect(text).not.toContain('@localhost:5432/strata_test');
+
+		expect(wrapper.stdout.toString().split('\n')).toEqual([
+			'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test',
+			'postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test',
+		]);
 	});
 
 	test('the workflows release admission requires run on every push to main', async () => {

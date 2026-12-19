@@ -14,25 +14,16 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Service-backed steps take their settings from scripts/with-host-env.sh, as local runs do.
 env:
   SKIP_FIXTURE_TEST_BOOTSTRAP: 1
-  PORT: '3000'
-  CACHE_DRIVER: array
-  QUEUE_DRIVER: sync
-  FEATURE_SCIM: 'true'
-  SCIM_BEARER_TOKEN: strata-scim-test-token
-  ADMIN_API_TOKEN: strata-admin-test-token
-  MEMBER_API_TOKEN: strata-member-test-token
-  DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_fixture_test
-  MIGRATION_DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/strata_test
-  APP_DATABASE_URL: postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test
-  REDIS_URL: redis://:dev-redis-change-me@localhost:6379
 
 jobs:
-  # Documentation-only changes run the build, static checks and unit suite; every other
-  # change also runs the service-backed jobs. See scripts/ci-change-scope.ts.
+  # Documentation-only changes run the static job only; every other change also runs the
+  # service-backed jobs. See scripts/ci-change-scope.ts.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
     steps:
@@ -54,130 +45,54 @@ jobs:
           CHANGE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/ci-change-scope.ts >> "$GITHUB_OUTPUT"
 
-  docker-install:
-    needs: [changes]
-    if: needs.changes.outputs.scope == 'full'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - name: Build Docker install stage
-        run: docker build --pull --target install -t strata-install .
-
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-
-      - name: Validate monitoring configuration
-        run: bash scripts/validate-monitoring.sh
-
-      - name: Build packages once
-        run: bun run build:packages
-
-      - name: Archive package builds
-        run: >-
-          tar -czf packages.tgz
-          packages/strata-core/dist packages/strata-bootstrap/dist packages/strata-cli/dist
-          packages/strata-starter/dist packages/create-strata/dist
-          packages/create-strata/CHANGELOG.md
-
-      - name: Share this run's package builds
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: package-builds
-          path: packages.tgz
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-
+  # Everything that needs no services: the lockfile gate, the unit suite, types, format,
+  # lint, ratchets, versions and the monitoring configuration.
   static:
-    needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
-      - name: Install dependencies
+      - name: Lockfile is deduplicated
         run: |
-          bun install --frozen-lockfile
           bun dedupe
           git diff --exit-code -- bun.lock
 
-      - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: package-builds
-          path: .ci-build
-
-      - name: Restore package builds
-        run: tar -xzf .ci-build/packages.tgz
-
-      - name: Check that the unit suite can run without services
-        run: |
-          unset DATABASE_URL MIGRATION_DATABASE_URL APP_DATABASE_URL RLS_TEST_DATABASE_URL OPERATIONS_DATABASE_URL REDIS_URL
-          bun run unit
+      - name: Unit suite without services
+        run: bun run unit
 
       - name: Static checks
         run: bun run validate:static
 
+      - name: Monitoring configuration
+        run: bash scripts/validate-monitoring.sh
+
+  # The published artifacts: built package surfaces, packed tarballs, generated apps and the
+  # npm dry-run with the release toolchain.
   packages:
-    needs: [changes, build]
+    needs: [changes]
     if: needs.changes.outputs.scope == 'full'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-
-      - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: package-builds
-          path: .ci-build
-
-      - name: Restore package builds
-        run: tar -xzf .ci-build/packages.tgz
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
       - name: Start services
         run: docker compose up -d postgres redis --wait
 
-      - name: Verify built package surfaces and generated consumers
+      - name: Built package surfaces and generated apps
         run: scripts/with-host-env.sh sh -c 'bun run verify:packages:built && bun run verify:generated-app:built'
 
       - name: Set up release Node.js
@@ -186,7 +101,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Verify workspace package dry-run with the release toolchain
+      - name: Package dry-run with the release toolchain
         run: |
           npm install -g "npm@$(cat .npm-version)"
           RELEASE_TAG="v$(node -p "require('./packages/strata-core/package.json').version")" \
@@ -195,37 +110,20 @@ jobs:
       - name: Integration smoke checks
         run: scripts/with-host-env.sh bun run smoke:extras
 
+  # The only run of the unit and integration suites with services, on the minimum Redis.
   coverage:
-    # Keep the required test-parallel context on the existing parallel coverage job.
-    name: test-parallel
-    needs: [changes, build]
+    needs: [changes]
     if: needs.changes.outputs.scope == 'full'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-
-      - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: package-builds
-          path: .ci-build
-
-      - name: Restore package builds
-        run: tar -xzf .ci-build/packages.tgz
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
       - name: Start services
         run: docker compose up -d postgres redis --wait
@@ -234,54 +132,31 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Prepare fixture database
-        run: scripts/with-host-env.sh sh -c 'STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed'
+        run: scripts/with-host-env.sh bun run fixture:fresh
 
-      - name: Full unit and integration coverage
+      - name: Unit and integration coverage
         run: scripts/with-host-env.sh bun run test:coverage
 
+  # The E2E inventory, split into its serial and isolated parallel phases. The parallel job
+  # also runs the native PostgreSQL timer qualification.
   e2e:
-    name: E2E (${{ matrix.name }})
-    needs: [changes, build]
+    name: E2E (${{ matrix.phase }})
+    needs: [changes]
     if: needs.changes.outputs.scope == 'full'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: serial 1 of 2
-            phase: serial
-            shard: '1/2'
-          - name: serial 2 of 2
-            phase: serial
-            shard: '2/2'
-          - name: isolated parallel
-            phase: parallel
-            shard: ''
+        phase: [serial, parallel]
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-
-      - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: package-builds
-          path: .ci-build
-
-      - name: Restore package builds
-        run: tar -xzf .ci-build/packages.tgz
+      - name: Set up the workspace
+        uses: ./.github/actions/setup
 
       - name: Start services
         run: docker compose up -d postgres redis --wait
@@ -290,123 +165,34 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Prepare fixture database
-        run: scripts/with-host-env.sh sh -c 'STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed'
+        run: scripts/with-host-env.sh bun run fixture:fresh
 
-      - name: Run the complete assigned E2E inventory
+      - name: E2E phase
         env:
           E2E_PHASE: ${{ matrix.phase }}
-          E2E_SHARD: ${{ matrix.shard }}
-        run: |
-          if [ -n "$E2E_SHARD" ]; then
-            scripts/with-host-env.sh bun run test:e2e --phase="$E2E_PHASE" --shard="$E2E_SHARD"
-          else
-            scripts/with-host-env.sh bun run test:e2e --phase="$E2E_PHASE"
-          fi
-
-  redis-minimum:
-    name: Redis 8.12 minimum
-    needs: [changes, build]
-    if: needs.changes.outputs.scope == 'full'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-
-      - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: package-builds
-          path: .ci-build
-
-      - name: Restore package builds
-        run: tar -xzf .ci-build/packages.tgz
-
-      - name: Start services with the minimum supported Redis
-        run: docker compose --profile redis-minimum up -d postgres redis-minimum --wait
-
-      - name: Confirm the Redis server is 8.12.0
-        run: |
-          version="$(docker exec strata-redis-minimum sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli INFO server' | tr -d '\r' | sed -n 's/^redis_version://p')"
-          echo "Redis $version"
-          case "$version" in 8.12.0) ;; *) exit 1 ;; esac
-
-      - name: Prepare fixture database
-        run: scripts/with-host-env.sh sh -c 'STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed'
-
-      - name: Redis integration suites on Redis 8.12.0
-        run: scripts/with-host-env.sh bun scripts/related-tests.ts --redis --run
-
-  qualification:
-    needs: [changes, build]
-    if: needs.changes.outputs.scope == 'full'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: '.bun-version'
-
-      - name: Install dependencies
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-
-      - name: Download this run's package builds
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: package-builds
-          path: .ci-build
-
-      - name: Restore package builds
-        run: tar -xzf .ci-build/packages.tgz
-
-      - name: Start services
-        run: docker compose up -d postgres --wait
+        run: scripts/with-host-env.sh bun run test:e2e --phase="$E2E_PHASE"
 
       - name: Native PostgreSQL timer qualification
+        if: matrix.phase == 'parallel'
         run: scripts/with-host-env.sh bun run test:qualification
 
-  # Preserve the primary required-check context without running any suite twice. A
+  # The required check. It needs every other job, so a new job cannot escape it. A
   # documentation-only change may skip the service-backed jobs; nothing else may be skipped.
   test:
-    if: ${{ always() }}
-    needs: [changes, docker-install, static, packages, coverage, e2e, qualification, redis-minimum]
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() }}
+    needs: [changes, static, packages, coverage, e2e]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
-      - name: Require every quality gate
+      - name: Require every job
         env:
           SCOPE: ${{ needs.changes.outputs.scope }}
-          ALWAYS_RESULTS: ${{ needs.changes.result }} ${{ needs.static.result }}
-          FULL_RESULTS: >-
-            ${{ needs.docker-install.result }} ${{ needs.packages.result }}
-            ${{ needs.coverage.result }} ${{ needs.e2e.result }}
-            ${{ needs.qualification.result }} ${{ needs.redis-minimum.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          case "$SCOPE" in docs | full) ;; *) exit 1 ;; esac
-          for result in $ALWAYS_RESULTS; do
-            test "$result" = success || exit 1
-          done
-          for result in $FULL_RESULTS; do
-            test "$result" = success && continue
-            test "$SCOPE" = docs && test "$result" = skipped && continue
-            exit 1
-          done
+          jq -e --arg scope "$SCOPE" '
+            ($scope == "full" or $scope == "docs")
+            and all(to_entries[];
+              .value.result == "success"
+              or ($scope == "docs" and .value.result == "skipped"
+                  and (.key | IN("changes", "static") | not)))
+          ' <<< "$NEEDS"

@@ -85,7 +85,7 @@ describe('docker-compose.prod.yml', () => {
 				await readFile(join(import.meta.dir, '../..', file), 'utf8'),
 			) as { services: { redis: { image: string; volumes?: string[] } } };
 
-			expect(compose.services.redis.image, file).toBe('redis:8.12-alpine');
+			expect(compose.services.redis.image, file).toMatch(/^redis:8\.12[.-]/);
 			expect(compose.services.redis.volumes, file).toEqual(['/data']);
 		}
 	});
