@@ -9,6 +9,7 @@ import { appLogger } from '../logging/logger';
 import { describeThrownValue, failureDiagnostics } from '../logging/transportErrorCodes';
 import { validTraceparent } from '../tracing/traceContext';
 
+import { type FailureStage, jobFailureReasons } from './failedJobService';
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
 import {
@@ -317,6 +318,8 @@ async function runQueueJob(
 
 	options.context?.signal.throwIfAborted();
 
+	const startedAt = performance.now();
+
 	const attempts = envelope.attempts;
 
 	const context = options.context ?? {
@@ -354,6 +357,12 @@ async function runQueueJob(
 				handlerError = error;
 				throw error;
 			}
+		});
+		appLogger.debug('Queue job completed', {
+			jobName: envelope.name,
+			jobId: context.jobId,
+			attempt: attempts + 1,
+			durationMs: performance.now() - startedAt,
 		});
 	} catch (error) {
 		options.context?.signal.throwIfAborted();
@@ -395,7 +404,22 @@ async function runQueueJob(
 				? nextAttempt
 				: retryPolicy.maxAttempts;
 
-		const attempt = { jobName: envelope.name, jobId: context.jobId, attempt: nextAttempt };
+		const stage: FailureStage = tenantFailure
+			? 'tenant'
+			: unknownJob
+				? 'unregistered'
+				: factoryFailure
+					? 'factory'
+					: handlerFailed
+						? 'handler'
+						: 'execution';
+
+		const attempt = {
+			jobName: envelope.name,
+			jobId: context.jobId,
+			attempt: nextAttempt,
+			reason: jobFailureReasons[stage],
+		};
 
 		if (nextAttempt < maxAttempts) {
 			const backoffMs = (job?.backoffMs ?? retryPolicy.backoffMs) * nextAttempt;
@@ -452,7 +476,7 @@ async function runQueueJob(
 			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
 			jobId: context.jobId,
 			payload: envelope.payload,
-			exception: describeThrownValue(error),
+			exception: attempt.reason + '\n' + describeThrownValue(error),
 		});
 
 		options.onFailureRecorded?.();

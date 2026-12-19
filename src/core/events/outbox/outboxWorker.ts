@@ -513,7 +513,27 @@ class OutboxWorker {
 							? deliveryFailure('delivery_cancelled')
 							: (lease.diagnostic ?? deliveryFailure('listener_failed'));
 
-				await this.finish(claim, failure, signal);
+				const settled = await this.finish(claim, failure, signal);
+
+				if (failure && settled) {
+					const terminal = settled.status === 'failed';
+
+					const fields = {
+						eventId: claim.id,
+						listener: claim.listener_name,
+						attempt: claim.attempts,
+						maxAttempts: Number(claim.max_attempts),
+						nextDelayMs: terminal ? null : settled.delay,
+						reason: failure.code,
+						...failureDiagnostics(outcome.listenerFailure?.error ?? lease.renewalFailure?.error),
+					};
+
+					if (terminal) {
+						appLogger.error('Outbox delivery failed', fields);
+					} else {
+						appLogger.warn('Outbox delivery will retry', fields);
+					}
+				}
 			}
 		} catch (error) {
 			if (failures.length) {
@@ -717,14 +737,10 @@ class OutboxWorker {
 		});
 	}
 
-	private async finish(
-		claim: Claim,
-		failure: DeliveryFailure | null,
-		signal: AbortSignal,
-	): Promise<void> {
+	private async finish(claim: Claim, failure: DeliveryFailure | null, signal: AbortSignal) {
 		const success = failure === null;
 
-		await this.context.privileged(
+		return this.context.privileged(
 			'finish',
 			async (db) => {
 				if (success && signal.aborted) {
@@ -768,6 +784,8 @@ class OutboxWorker {
 						failure?.message ?? null,
 					],
 				);
+
+				return { status, delay };
 			},
 			{ execution: success ? { drainOnStop: true } : undefined, retrySignal: signal },
 		);

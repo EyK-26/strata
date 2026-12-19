@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { Logger, type LogLevel, runWithLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext } from '@getstrata/core/queue';
+import { failedJobReason } from '@getstrata/core/queue/failedJobService';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
@@ -56,6 +57,9 @@ for (const inline of [false, true]) {
 		const services: Pick<QueueServices, 'runAttempt' | 'recordFailure'> = {
 			runAttempt: (_job, context, work) => work(context),
 			async recordFailure(input) {
+				expect(failedJobReason(input.exception)).toBe('Job handler failed');
+				expect(input.exception).toContain('confidential application error');
+
 				return {
 					id: 1,
 					job_name: input.jobName,
@@ -87,6 +91,7 @@ for (const inline of [false, true]) {
 
 			await expect(run()).rejects.toBe(failure);
 		});
+		expect(lines.every((line) => JSON.parse(line).reason === 'Job handler failed')).toBe(true);
 		expect(delays).toEqual(inline ? [] : [750, 1750]);
 		const diagnostics = {
 			errorName: 'LedgerUnavailableError',
@@ -217,13 +222,36 @@ test('one-based attempts share logical identity across synchronous retries', asy
 		},
 	};
 
-	await runQueueJob(
-		{ name, jobId: 'attempt-1', attempts: 0, payload: {} },
-		failedJobs,
-		jobRegistry,
+	const lines: string[] = [];
+
+	const logger = new Logger('queue', {
+		sink: {
+			write: (line) => {
+				lines.push(line);
+			},
+		},
+	});
+
+	await runWithLogger(logger, () =>
+		runQueueJob({ name, jobId: 'attempt-1', attempts: 0, payload: {} }, failedJobs, jobRegistry),
 	);
+	const successes = lines
+		.map((line) => JSON.parse(line))
+		.filter((line) => line.message === 'Queue job completed');
+
+	expect(successes).toEqual([
+		expect.objectContaining({ attempt: 3, jobId: 'attempt-1', durationMs: expect.any(Number) }),
+	]);
 	expect(seen.map((context) => context.attempt)).toEqual([1, 2, 3]);
 	expect(new Set(seen.map((context) => context.jobId)).size).toBe(1);
 	expect(new Set(seen.map((context) => context.signal)).size).toBe(1);
 	expect(failures).toEqual([]);
+});
+
+test('stored failure reasons never expose arbitrary messages or private stack frames', () => {
+	expect(failedJobReason('Streams job cancelled')).toEqual('Streams job cancelled');
+	expect(failedJobReason('Job handler failed\nError: private')).toEqual('Job handler failed');
+	expect(failedJobReason('Job handler failed with private details')).toEqual(
+		'See worker diagnostics',
+	);
 });

@@ -268,7 +268,7 @@ describe('queueFailedCommand', () => {
 		try {
 			await queueFailedCommand(fixture.boot);
 			expect(output.logs).toEqual([
-				`#${row.id} webhooks.dispatch failed at ${row.failed_at.toISOString()}`,
+				`#${row.id} webhooks.dispatch failed at ${row.failed_at.toISOString()} [${row.job_id}] See worker diagnostics`,
 			]);
 		} finally {
 			output.restore();

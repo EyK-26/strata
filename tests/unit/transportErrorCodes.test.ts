@@ -190,3 +190,14 @@ describe('describing a thrown value', () => {
 		);
 	});
 });
+
+test('permission failures retain the safe operation category without SQL or parameters', () => {
+	const failure = Object.assign(new Error('private query'), {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '42501',
+	});
+	expect(failureDiagnostics(failure)).toEqual({
+		errorName: 'Error',
+		codes: ['ERR_POSTGRES_INSUFFICIENT_PRIVILEGE'],
+	});
+});

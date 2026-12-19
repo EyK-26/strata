@@ -866,8 +866,30 @@ describe('durable SQL outbox', () => {
 				const { publish, delivery } = fixture;
 
 				await publish(outbox);
-				await outbox.processNext();
-				await outbox.processNext();
+				const logs: string[] = [];
+
+				const logger = new Logger('outbox', {
+					sink: {
+						write: (line) => {
+							logs.push(line);
+						},
+					},
+				});
+
+				await runWithLogger(logger, async () => {
+					await outbox.processNext();
+					await outbox.processNext();
+				});
+				expect(logs.join('')).not.toContain('provider-secret');
+				expect(logs.map((line) => JSON.parse(line))).toContainEqual(
+					expect.objectContaining({
+						message: 'Outbox delivery failed',
+						listener: 'second',
+						attempt: 1,
+						nextDelayMs: null,
+						reason: 'listener_failed',
+					}),
+				);
 				expect((await delivery()).map((row) => [row.status, row.error_code])).toEqual([
 					['completed', null],
 					['failed', 'listener_failed'],

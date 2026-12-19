@@ -1,7 +1,7 @@
 import type { Application } from '@getstrata/core/contracts/application';
 import type { QueueCapabilities } from '@getstrata/core/queue';
 import type { QueueInvocation, QueueServices } from '@getstrata/core/queue/createAppQueue';
-import { assertFailedJobId } from '@getstrata/core/queue/failedJobService';
+import { assertFailedJobId, failedJobReason } from '@getstrata/core/queue/failedJobService';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
 import type { QueueWorkerConnectionMetrics } from '@getstrata/core/queue/queueWorkerTransport';
@@ -74,7 +74,11 @@ async function queueFailedCommand(boot: QueueFailedBoot): Promise<void> {
 		}
 
 		for (const job of jobs) {
-			console.log(`#${job.id} ${job.job_name} failed at ${job.failed_at.toISOString()}`);
+			const id = /^[a-zA-Z0-9._:-]{1,128}$/.test(job.job_id) ? job.job_id : '[custom]';
+
+			console.log(
+				`#${job.id} ${job.job_name} failed at ${job.failed_at.toISOString()} [${id}] ${failedJobReason(job.exception)}`,
+			);
 		}
 	});
 }

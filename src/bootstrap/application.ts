@@ -383,6 +383,8 @@ export interface AppDefinition<
 	) => AppRouteDeclarations;
 	readonly outbox: {
 		readonly listeners: readonly DurableListener[];
+		readonly maxAttempts?: number;
+		readonly retryDelayMs?: number;
 		readonly token?: ServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>;
 		/** Registered only for command boots. */
 		readonly operationsToken?: ServiceToken<OutboxOperations>;
@@ -919,6 +921,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			connection: 'main',
 			tenancy: definition.tenancy,
 			listeners: durableListeners,
+			maxAttempts: definition.outbox.maxAttempts,
+			retryDelayMs: definition.outbox.retryDelayMs,
 			services: listenerServices.services,
 			resolveTenant: tenantResolver,
 		});
