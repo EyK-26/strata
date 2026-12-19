@@ -489,9 +489,12 @@ import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function MfaSetup({ data }: PageProps) {
   const otpauth = pageText(data.otpauth);
+
   const secret = pageText(data.secret);
+
   // The setup URI is ASCII. Level L can encode up to 2,953 bytes.
   const canScan = otpauth.length > 0 && otpauth.length <= 2953;
+
   const recoveryCodes = Array.isArray(data.recoveryCodes)
     ? data.recoveryCodes.filter((code): code is string => typeof code === "string")
     : [];
