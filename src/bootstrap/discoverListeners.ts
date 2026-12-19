@@ -69,6 +69,7 @@ function snapshot(value: unknown, location: string): ListenerDeclarations {
 
 export async function discoverListeners(
 	options: DiscoverListenersOptions = {},
+	additional: readonly ListenerDeclarations[] = [],
 ): Promise<readonly ListenerDeclarations[]> {
 	const result: ListenerDeclarations[] = [];
 
@@ -106,6 +107,9 @@ export async function discoverListeners(
 
 			add(exports.default, file);
 		}
+	}
+	for (const [index, declarations] of additional.entries()) {
+		add(declarations, `module listener declarations[${index}]`);
 	}
 
 	return Object.freeze(result);

@@ -10,7 +10,7 @@ abstract class Policy<TUser = unknown, TResource = unknown> {
 		return false;
 	}
 
-	view(_user: TUser, _resource: TResource): PolicyDecision {
+	view(_user: TUser, _resource: TResource, _context?: unknown): PolicyDecision {
 		return false;
 	}
 
@@ -18,11 +18,11 @@ abstract class Policy<TUser = unknown, TResource = unknown> {
 		return false;
 	}
 
-	update(_user: TUser, _resource: TResource): PolicyDecision {
+	update(_user: TUser, _resource: TResource, _context?: unknown): PolicyDecision {
 		return false;
 	}
 
-	delete(_user: TUser, _resource: TResource): PolicyDecision {
+	delete(_user: TUser, _resource: TResource, _context?: unknown): PolicyDecision {
 		return false;
 	}
 }
@@ -45,16 +45,36 @@ type PolicyArguments<T> = T extends (...args: infer Args) => PolicyDecision ? Ar
 /** Actions decided from the user alone, so a route can check them before loading a record. */
 type RoutePolicyAction<T> = {
 	[K in PolicyAction<T>]: T[K] extends (user: never) => PolicyDecision ? K : never;
-}[PolicyAction<T>];
+}[PolicyAction<T>] &
+	Exclude<PolicyAction<T>, BaseRecordAction>;
+
+type BaseRecordAction = 'view' | 'update' | 'delete';
+
+type RecordPolicyAction<T> =
+	| Extract<PolicyAction<T>, BaseRecordAction>
+	| Exclude<PolicyAction<T>, RoutePolicyAction<T> | 'viewAny' | 'create'>;
+
+type RecordPolicyModel<T> =
+	PolicyArguments<T> extends [unknown, infer Model, ...unknown[]] ? Model : unknown;
 
 // Module-owned: this canonical subpath is the one copy, as it is for the Policy class.
 const ROUTE_POLICY: unique symbol = Symbol('strata.routePolicy');
+const RECORD_POLICY: unique symbol = Symbol('strata.recordPolicy');
+declare const RECORD_MODEL: unique symbol;
 
 /** A route policy check built by `routePolicy`, against the application's own policy map. */
 interface CheckedRoutePolicy {
 	readonly resource: string;
 	readonly action: string;
 	readonly [ROUTE_POLICY]: true;
+}
+
+/** A checked policy action and the model type accepted by that action. */
+interface CheckedRecordPolicy<Model> {
+	readonly resource: string;
+	readonly action: string;
+	readonly [RECORD_POLICY]: true;
+	readonly [RECORD_MODEL]?: (model: Model) => void;
 }
 
 /**
@@ -97,6 +117,35 @@ function routePolicy<
 	Resource extends keyof Policies & string,
 	Action extends RoutePolicyAction<Policies[Resource]>,
 >(policies: Policies, resource: Resource, action: Action): CheckedRoutePolicy {
+	assertPolicyAction(policies, resource, action);
+
+	if (['view', 'update', 'delete'].includes(action)) {
+		throw new TypeError(`Policy action ${JSON.stringify(action)} requires a record.`);
+	}
+
+	return Object.freeze({ resource, action, [ROUTE_POLICY]: true as const });
+}
+
+/** Check a bound record's policy against the application's local policy map. */
+function recordPolicy<
+	Policies extends { [K in keyof Policies]: Policy },
+	Resource extends keyof Policies & string,
+	Action extends RecordPolicyAction<Policies[Resource]>,
+>(
+	policies: Policies,
+	resource: Resource,
+	action: Action,
+): CheckedRecordPolicy<RecordPolicyModel<Policies[Resource][Action]>> {
+	assertPolicyAction(policies, resource, action);
+
+	if (action === 'viewAny' || action === 'create') {
+		throw new TypeError(`Policy action ${JSON.stringify(action)} applies to a collection.`);
+	}
+
+	return Object.freeze({ resource, action, [RECORD_POLICY]: true as const });
+}
+
+function assertPolicyAction(policies: object, resource: string, action: string): void {
 	if (!Object.hasOwn(policies, resource)) {
 		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
 	}
@@ -114,12 +163,14 @@ function routePolicy<
 			`Unknown policy action ${JSON.stringify(String(action))} for ${JSON.stringify(resource)}.`,
 		);
 	}
-
-	return Object.freeze({ resource, action, [ROUTE_POLICY]: true as const });
 }
 
 function isCheckedRoutePolicy(policy: RoutePolicy): policy is CheckedRoutePolicy {
 	return Object.hasOwn(policy, ROUTE_POLICY);
+}
+
+function isCheckedRecordPolicy(policy: object): boolean {
+	return Object.hasOwn(policy, RECORD_POLICY);
 }
 
 /** Supply a policy map type (or constructor map) for typed custom actions and arguments. */
@@ -157,6 +208,14 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 			? Rest
 			: never
 	): Promise<boolean> {
+		return this.check(resource, action, [user, ...model]);
+	}
+
+	private async check(
+		resource: string,
+		action: string,
+		args: readonly unknown[],
+	): Promise<boolean> {
 		const policy = this.policies.get(resource);
 
 		if (!policy) {
@@ -177,7 +236,7 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 
 		// Preserve the policy receiver (including private fields). Rejections propagate
 		// to the caller as operational errors; only an exact true grants access.
-		return (await handler.call(policy, user, ...model)) === true;
+		return (await handler.call(policy, ...args)) === true;
 	}
 
 	async authorize<
@@ -195,29 +254,46 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 			throw new PolicyDeniedError();
 		}
 	}
+
+	/** The route binder already checked which action accepts the model it loaded. */
+	async authorizeRecord(
+		resource: string,
+		action: string,
+		user: unknown,
+		model: unknown,
+		context?: object,
+	): Promise<void> {
+		if (!(await this.check(resource, action, context ? [user, model, context] : [user, model]))) {
+			throw new PolicyDeniedError();
+		}
+	}
 }
 
 /** Consumer decisions and composition registration are separate capabilities. */
-type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize'>;
+type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize' | 'authorizeRecord'>;
 
 type PolicyRegistry = Pick<PolicyGate, 'register'>;
 
 export type {
 	CheckedRoutePolicy,
+	CheckedRecordPolicy,
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
 	PolicyGateOptions,
 	PolicyRegistry,
+	RecordPolicyAction,
 	RoutePolicy,
 	RoutePolicyAction,
 };
 export {
 	definePolicies,
+	isCheckedRecordPolicy,
 	isCheckedRoutePolicy,
 	Policy,
 	PolicyDeniedError,
 	PolicyGate,
 	policyResource,
+	recordPolicy,
 	routePolicy,
 };

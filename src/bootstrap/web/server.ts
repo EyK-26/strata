@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 
+import { NotFoundError } from '@getstrata/core/errors/http';
 import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 import {
 	type CorsOptions,
@@ -9,10 +10,12 @@ import {
 import { NO_PROXY_TRUST, type ProxyTrust } from '@getstrata/core/http/proxyTrust';
 import {
 	currentRequestMeta,
+	type JsonErrorRenderer,
 	type RequestMeta,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
+import { errorResponse } from '@getstrata/core/http/response';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
@@ -77,6 +80,7 @@ export interface WebServerOptions<T = unknown> {
 	publicDir?: string;
 	/** Owned renderer for transport fallbacks, including missing public assets. */
 	errorView?: WebErrorView;
+	renderJsonError?: JsonErrorRenderer;
 	onRequest?: (
 		request: Request,
 		server: Server<T>,
@@ -163,11 +167,7 @@ function directTransport<T>(): TransportEntry<T> {
  */
 async function missingRouteResponse(request: Request): Promise<Response> {
 	if (currentRequestMeta().viewsEnabled === false || requestPrefersJson(request)) {
-		const response = Response.json({ error: 'Not Found' }, { status: 404 });
-
-		response.headers.set('Cache-Control', 'no-store');
-
-		return response;
+		return errorResponse(new NotFoundError(), request);
 	}
 
 	return notFoundHtmlResponse();
@@ -600,6 +600,7 @@ function openWebServer<T>(
 						: undefined,
 			webErrorsProduction: responsePolicy.securityHeaders.production,
 			webErrorView: renderError,
+			jsonErrorRenderer: options.renderJsonError,
 		}),
 	};
 
@@ -908,6 +909,7 @@ export function createInProcessHandler(options: {
 	readonly routes: AppRouteDeclarations;
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly requestDeadlineMs?: number | false;
+	readonly renderJsonError?: JsonErrorRenderer;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
 
@@ -949,6 +951,7 @@ export function createInProcessHandler(options: {
 				forwardedHostTrusted: false,
 				viewsEnabled: policy.securityHeaders.frontendMode === 'react',
 				webErrorsProduction: policy.securityHeaders.production,
+				jsonErrorRenderer: options.renderJsonError,
 			}),
 		},
 		budgets,
@@ -966,7 +969,15 @@ export function createInProcessHandler(options: {
 		const response =
 			typeof selected === 'function'
 				? await selected(request)
-				: (selected ?? (await missingRouteResponse(request)));
+				: (selected ??
+					(await runWithRequestMeta(
+						{
+							...currentRequestMeta(),
+							viewsEnabled: policy.securityHeaders.frontendMode === 'react',
+							jsonErrorRenderer: options.renderJsonError,
+						},
+						() => missingRouteResponse(request),
+					)));
 
 		if (request.method !== 'HEAD') {
 			return response;

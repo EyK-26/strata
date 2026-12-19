@@ -182,7 +182,7 @@ describe('awaited policy decisions', () => {
 
 				return new Response('ok');
 			},
-			{ auth: guest, authorize: gate.authorize.bind(gate), etagEnabled: false },
+			{ auth: guest, authorize: gate.authorizeRecord.bind(gate), etagEnabled: false },
 		);
 
 		const input = request() as Request & { params: { id: string } };

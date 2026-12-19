@@ -10,6 +10,7 @@ import {
 	AuthManager,
 	type AuthOutcome,
 	CompositeGuard,
+	DatabaseTokenGuard,
 	invalidAuth,
 } from '@getstrata/core/auth/guard';
 import { signJwt } from '@getstrata/core/auth/jwt';
@@ -23,6 +24,31 @@ const request = (authorization?: string) =>
 	new Request('https://auth.example.test/', {
 		headers: authorization === undefined ? {} : { authorization },
 	});
+
+test('the opaque token guard can use a dedicated scheme without enabling session fallback', async () => {
+	const principal = { id: 7, isActive: true, authVersion: 0 };
+
+	const calls: string[] = [];
+
+	const directory = {
+		async resolveUserFromToken(token: string) {
+			calls.push(token);
+
+			return token === 'opaque' ? principal : null;
+		},
+	};
+
+	const auth = new AuthManager(new DatabaseTokenGuard(directory, 'Token'));
+
+	expect(await auth.authenticate(request('tOkEn opaque'))).toEqual(
+		authenticatedAuth(principal, 'bearer'),
+	);
+	expect(await auth.authenticate(request('Token rejected'))).toEqual(invalidAuth('bearer'));
+	expect(await auth.authenticate(request('Token'))).toEqual(invalidAuth('bearer'));
+	expect(await auth.authenticate(request('Bearer opaque'))).toEqual(invalidAuth('bearer'));
+	expect(calls).toEqual(['opaque', 'rejected']);
+	expect(() => new DatabaseTokenGuard(directory, 'Basic')).toThrow('scheme');
+});
 
 test('arbitrary guard names dispatch in registration order before the fallback', async () => {
 	const seen: string[] = [];

@@ -55,12 +55,33 @@ export interface BusinessRequestPorts {
 	readonly established: EstablishedRequest;
 }
 
+/** The database selected for a record action, including its workspace scope. */
+export interface RecordPolicyContext {
+	readonly database: BusinessRequestPorts['database'];
+}
+
 export type BusinessRouteHandler<TRequest extends Request = Request> = (
 	request: TRequest,
 	ports: BusinessRequestPorts,
 ) => Response | Promise<Response>;
 
+/** Request metadata available before admission to the authentication and persistence pipeline. */
+export interface BeforeAuthenticationRequest {
+	readonly method: string;
+	readonly url: string;
+	readonly signal: AbortSignal;
+	readonly headers: Readonly<Pick<Headers, 'get' | 'has'>>;
+}
+
+export interface ApplicationHttpExtensions {
+	/** Observe request metadata or throw an HTTP error before authentication. */
+	readonly beforeAuthentication?: (request: BeforeAuthenticationRequest) => void | Promise<void>;
+	/** Customize the JSON body of framework HTTP errors. */
+	readonly renderError?: import('@getstrata/core/http/requestMetaContext').JsonErrorRenderer;
+}
+
 export interface HttpPersistenceOptions {
+	readonly extensions?: ApplicationHttpExtensions;
 	readonly authEvents?: import('@getstrata/core/security/securityEvents').AuthEvents;
 	readonly metadata: MetadataFactory;
 	readonly features?: Readonly<{

@@ -2260,7 +2260,7 @@ test('public selected publication rejects malformed immutable origin and option 
 
 			await canonical({ kind: 'command', tenant: { id: 42 } }, (ports) =>
 				ports.database.transaction(async (selected) => {
-					for (const options of [{}, Object.create({ tenantId: 42 }), accessor]) {
+					for (const options of [Object.create({ tenantId: 42 }), accessor]) {
 						const before = statements;
 
 						await expect(
@@ -2313,7 +2313,7 @@ test('public selected publication rejects malformed immutable origin and option 
 						selected,
 						'orders.created',
 						{ accepted: true },
-						{ tenantId: 42, id: 'valid-origin' },
+						{ id: 'valid-origin' },
 					);
 				}),
 			);

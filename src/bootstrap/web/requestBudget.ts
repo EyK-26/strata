@@ -5,6 +5,7 @@ import {
 	resolveMaxBodyBytes,
 } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { errorResponse } from '@getstrata/core/http/response';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import { renderKernelErrorChrome } from '@getstrata/core/view';
@@ -76,15 +77,16 @@ async function edgeErrorResponse(
 		return jsonScimError(message, status, headers);
 	}
 
-	const html = await webErrorResponse(new HttpError(status, message), request, {
+	const error = new HttpError(status, message);
+
+	const html = await webErrorResponse(error, request, {
 		production: false,
 		logServerError: false,
 		// A failed deadline cannot depend on the application renderer finishing.
 		...(status === 504 ? { render: async (input) => renderKernelErrorChrome(input) } : {}),
 	});
 
-	const response =
-		html ?? Response.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });
+	const response = html ?? errorResponse(error, request, false);
 
 	for (const [name, value] of new Headers(headers)) {
 		response.headers.set(name, value);

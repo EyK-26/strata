@@ -27,6 +27,7 @@ export interface AuthRuntimeOptions {
 	readonly signatureSecret?: string;
 	readonly oauthStateSecret?: string;
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
+	readonly apiTokenScheme?: string;
 }
 
 export interface AuthRuntimeFeatures {
@@ -191,8 +192,8 @@ export function createAuthRuntimeConfig(
 				secretFor(features.cookie, ['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret'),
 			production,
 		}),
-		passwordConfirmation: Object.freeze(
-			options.passwordConfirmation
+		passwordConfirmation: Object.freeze({
+			...(options.passwordConfirmation
 				? { ...options.passwordConfirmation }
 				: {
 						secret: secretFor(
@@ -209,7 +210,8 @@ export function createAuthRuntimeConfig(
 						...(features.passwordConfirmFallbackPath
 							? { fallbackPath: features.passwordConfirmFallbackPath }
 							: {}),
-					},
-		),
+					}),
+			apiTokenScheme: options.apiTokenScheme ?? options.passwordConfirmation?.apiTokenScheme,
+		}),
 	});
 }

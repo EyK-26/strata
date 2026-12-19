@@ -58,12 +58,13 @@ export function wrapSecuredRouteModelByKey<
 >(
 	param: TParam,
 	resolver: (key: string, request: RouteRequest<TParams>) => Promise<TModel>,
-	authorization: {
-		resource: string;
-		action: 'view' | 'create' | 'update' | 'delete';
-		etag?: boolean;
-	},
-	handler: (request: RouteRequest<TParams>, model: TModel) => Response | Promise<Response>,
+	authorization: import('@getstrata/core/http/securedRouteModelBinding').RouteModelAuthorization<
+		NoInfer<NonNullable<TModel>>
+	>,
+	handler: (
+		request: RouteRequest<TParams>,
+		model: NonNullable<TModel>,
+	) => Response | Promise<Response>,
 	ports: RouteModelBindingPorts,
 ): RouteHandler {
 	const bound = securedBindRouteModelByKey(param, resolver, authorization, handler, ports);

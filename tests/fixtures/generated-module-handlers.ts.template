@@ -5,29 +5,31 @@ import type { CachedJson } from "@getstrata/core/contracts/di";
 import type { RouteRequest } from "@getstrata/core/http/route";
 import TargetController from "./http/controllers/TargetController";
 import { createTargetRoutes } from "./routes";
+import type { Target } from "./models/Target";
 
 export function generatedHandlerContracts(
   kernel: HttpKernel,
   cachedJson: CachedJson,
   ports: BusinessRequestPorts,
+  model: Target,
   plain: Request,
   item: RouteRequest<{ id: string }>,
   other: RouteRequest<{ slug: string }>,
 ): void {
-  const controller = new TargetController(kernel, cachedJson);
+  const controller = new TargetController(cachedJson);
   // @ts-expect-error The generated index reads pagination from its request.
   controller.index();
   // @ts-expect-error An application-lifetime action reads request state only from its ports.
   controller.index(plain);
   controller.index(plain, ports);
   controller.store(plain, ports);
-  controller.show(item, ports);
-  controller.update(item, ports);
-  controller.destroy(item, ports);
+  controller.show(item, model);
+  controller.update(item, model);
+  controller.destroy(item, model);
   // @ts-expect-error A model-bound read requires an id, not an unrelated parameter.
-  controller.show(other, ports);
+  controller.show(other, model);
   // @ts-expect-error A model-bound delete requires the actual id parameter.
-  controller.destroy(other, ports);
+  controller.destroy(other, model);
   for (const route of Object.values(createTargetRoutes(cachedJson, kernel))) {
     if ("POST" in route && route.POST) {
       const response: Response | Promise<Response> = route.POST(plain);

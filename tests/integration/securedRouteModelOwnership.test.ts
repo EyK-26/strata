@@ -7,7 +7,6 @@ import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceCon
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
-import type { Policy } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -95,12 +94,7 @@ for (const kind of ['numeric', 'key'] as const) {
 			const ports = {
 				auth,
 				etagEnabled: true,
-				async authorize(
-					_resource: string,
-					_action: keyof Policy,
-					user: AuthUser | null,
-					model: unknown,
-				) {
+				async authorize(_resource: string, _action: string, user: AuthUser | null, model: unknown) {
 					assert.strictEqual(this, ports);
 					assert.equal(user?.id, 7);
 					assert.strictEqual(model, row);
@@ -451,8 +445,11 @@ test('two actual composed applications retain their own gate, selected tenant an
 			allows: async () => {
 				throw new Error('Use the route model authorization port.');
 			},
-			authorize: async (resource, action, user, ...models) =>
-				authorizeWidget(resource, action, user as AuthUser | null, models[0]),
+			authorize: async () => {
+				throw new Error('Use the route model authorization port.');
+			},
+			authorizeRecord: async (resource, action, user, model) =>
+				authorizeWidget(resource, action, user as AuthUser | null, model),
 		});
 		const features = {
 			emailVerificationRequired: false,

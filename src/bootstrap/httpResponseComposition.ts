@@ -9,7 +9,7 @@ import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import { requestIdMiddleware } from '@getstrata/core/http/middleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createJsonErrorMiddleware, createWebErrorMiddleware } from '@getstrata/core/http/response';
 import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
 import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
@@ -113,6 +113,7 @@ function resolveHttpResponseSettings(
 	const configuredCsrfMiddleware = createCsrfMiddleware(csrf);
 
 	return {
+		renderError: http?.extensions?.renderError,
 		production: http?.production ?? true,
 		emailVerificationRequired,
 		viewsEnabled,
@@ -136,6 +137,19 @@ function createHttpResponseMiddleware(
 		// The transport handles synthesized preflights after finding the route.
 		createCorsMiddleware(settings.responsePolicy.cors, { handlePreflight: false }),
 		createSecurityHeadersMiddleware(settings.responsePolicy.securityHeaders),
+		...(settings.renderError
+			? [
+					(async (request, next) =>
+						await runWithRequestMeta(
+							{
+								...currentRequestMeta(),
+								request,
+								jsonErrorRenderer: settings.renderError,
+							},
+							next,
+						)) satisfies Middleware,
+				]
+			: []),
 		(request, next) => {
 			const meta = currentRequestMeta();
 

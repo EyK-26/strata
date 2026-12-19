@@ -20,7 +20,7 @@ import {
 	discoverListeners,
 	type ListenerDeclarations,
 } from '@getstrata/bootstrap/discoverListeners';
-import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
+import { createModuleDiscovery } from '@getstrata/bootstrap/discoverModules';
 import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import {
 	createHealthProbeBindings,
@@ -45,6 +45,7 @@ import {
 	resolveAbilitiesForRole,
 } from '@getstrata/core/auth/abilityCatalog';
 import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
+import { apiTokenScheme } from '@getstrata/core/auth/guard';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
@@ -154,12 +155,17 @@ import {
 	composeModuleModels,
 	withModuleAbilities,
 } from './moduleComposition';
+import { APPLICATION_OUTBOX } from './moduleServices';
 import {
 	assertOperationsDatabase,
 	OPERATIONS_TENANT_ACCESS_SQL,
 	resolveOperationsDatabase,
 } from './operationsDatabase';
-import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
+import type {
+	ApplicationHttpExtensions,
+	HttpPersistenceOptions,
+	MetadataPorts,
+} from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
 import { assertRuntimeConnection } from './resolvedDatabase';
@@ -233,6 +239,8 @@ export interface HttpBootstrappedApp extends BootstrappedAppFields, AbsentExcept
 export interface CommandBootstrappedApp
 	extends BootstrappedAppFields, AbsentExcept<'outboxOperations' | 'operations'> {
 	readonly mode: 'command';
+	/** The schedules declared by this application's modules, in module order. */
+	readonly moduleSchedules: readonly NonNullable<AppModule['schedule']>[];
 	/** Failed delivery inspection and replay. */
 	readonly outboxOperations: OutboxCommandOperations;
 	/** The separately validated operations authority; present only with one (RLS). */
@@ -331,6 +339,8 @@ export interface AppDefinition<
 		/** Explicitly omit cookie support for an API without browser sessions. */
 		readonly session?: boolean;
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
+		/** HTTP Authorization scheme for opaque API tokens; defaults to Bearer. */
+		readonly apiTokenScheme?: string;
 		/**
 		 * The account directory of the users table. With it, `defineApp` returns the
 		 * `accountCommands` behind `strata auth:provision-admin` and `strata encryption:rotate`.
@@ -399,6 +409,7 @@ export interface AppDefinition<
 	/** Resolve application tenant metadata for SCIM and durable delivery. */
 	readonly resolveTenant?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 	readonly frontend: FrontendMode;
+	readonly http?: ApplicationHttpExtensions;
 	/** Render a page using the application's server-side component registry. */
 	readonly renderPage?: PageRenderer;
 	/** Replace the default view provider using the frozen environment for this boot. */
@@ -414,6 +425,8 @@ export interface AppDefinition<
 	/** Explicit lists skip directory discovery, including when a list is empty. */
 	readonly discovery?: Readonly<{
 		modules?: readonly AppModule[];
+		/** Omit these child directory names before loading any module code. */
+		excludeModules?: readonly string[];
 		jobs?: readonly JobManifestEntry[];
 		listeners?: readonly ListenerDeclarations[];
 	}>;
@@ -607,6 +620,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 	return definition.auth.create({
 		environment: env,
 		authEvents,
+		apiTokenScheme: definition.auth.apiTokenScheme,
 		credentialAdmission,
 		resolveTenant,
 		dispatchPasswordReset,
@@ -635,6 +649,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	}
 
 	const identity = input.queueIdentity;
+	const httpExtensions = Object.freeze({ ...input.http });
+
+	for (const hook of ['beforeAuthentication', 'renderError'] as const) {
+		if (httpExtensions[hook] !== undefined && typeof httpExtensions[hook] !== 'function') {
+			throw new TypeError(`The HTTP ${hook} extension must be a function.`);
+		}
+	}
 
 	if (
 		identity !== undefined &&
@@ -656,7 +677,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				systemJobs: Object.freeze([...(identity.systemJobs ?? [])]),
 			}),
 		root: resolve(input.root),
-		auth: Object.freeze({ ...input.auth }),
+		auth: Object.freeze({
+			...input.auth,
+			apiTokenScheme: apiTokenScheme(input.auth.apiTokenScheme),
+		}),
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
 		discovery: Object.freeze({
@@ -664,6 +688,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				input.discovery?.modules === undefined
 					? undefined
 					: Object.freeze([...input.discovery.modules]),
+			excludeModules: Object.freeze([...(input.discovery?.excludeModules ?? [])]),
 			jobs:
 				input.discovery?.jobs === undefined ? undefined : Object.freeze([...input.discovery.jobs]),
 			listeners:
@@ -686,7 +711,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const modelDefinitions = definition.models;
 
-	const durableListeners = definition.outbox.listeners;
+	const moduleDiscovery = createModuleDiscovery({
+		directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+		manifest: definition.discovery.modules,
+		exclude: definition.discovery.excludeModules,
+	});
+
+	const loadAppModules = moduleDiscovery.load;
 
 	const {
 		commands: migrations,
@@ -811,6 +842,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			root: definition.root,
 			logger,
 			responsePolicy,
+			renderJsonError: httpExtensions.renderError,
 			serverOptions: options.server,
 			healthProbes: () => healthProbes,
 			buildRoutes: (dependencies) => buildRoutes(dependencies, modules, { frontend: frontendMode }),
@@ -838,10 +870,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		// Modules load before auth: their abilities join the role abilities auth is created with,
 		// and their models are composed before any connection, provisioning or migration.
-		const modules = await ensureModulesLoaded({
-			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
-			manifest: definition.discovery.modules,
-		});
+		const modules = await loadAppModules();
 
 		const models = composeModuleModels(modelDefinitions, modules);
 
@@ -878,10 +907,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const inspectTenantSchema = createTenantSchemaCheck(env, definition.migrations?.runtimeGrants);
 
-		const listenerDeclarations = await discoverListeners({
-			directory: join(definition.root, 'src/listeners'),
-			manifest: definition.discovery.listeners,
-		});
+		const listenerDeclarations = await discoverListeners(
+			{
+				directory: join(definition.root, 'src/listeners'),
+				manifest: definition.discovery.listeners,
+			},
+			modules.flatMap((module) => module.listeners ?? []),
+		);
 
 		const catalog =
 			definition.automaticModelCacheInvalidation === false
@@ -927,7 +959,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			operations: isolated && { connection: isolated.connection, invoke: operations },
 			connection: 'main',
 			tenancy: definition.tenancy,
-			listeners: durableListeners,
+			listeners: [
+				...definition.outbox.listeners,
+				...modules.flatMap((module) => module.durableListeners ?? []),
+			],
 			maxAttempts: definition.outbox.maxAttempts,
 			retryDelayMs: definition.outbox.retryDelayMs,
 			services: listenerServices.services,
@@ -959,6 +994,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			logger,
 			connection: 'main',
 			http: {
+				extensions: httpExtensions,
 				metadata: auth.metadata,
 				authEvents,
 				invalidSessionCookie: {
@@ -1044,6 +1080,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					},
 					...createApplicationProviders({
 						definition,
+						moduleJobs: modules.flatMap((module) => module.jobs ?? []),
 						env,
 						auth,
 						cache: scope.resolve(APPLICATION_CACHE),
@@ -1070,28 +1107,25 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						},
 					},
 					...modules.flatMap((module) => module.providers ?? []),
-					...(publisherToken || operationsToken
-						? ([
-								{
-									name: 'app.outbox',
-									register({ container }) {
-										if (publisherToken) {
-											container.set(publisherToken, publisher);
-										}
+					{
+						name: 'app.outbox',
+						register({ container }) {
+							container.set(APPLICATION_OUTBOX, publisher);
+							if (publisherToken) {
+								container.set(publisherToken, publisher);
+							}
 
-										if (operationsToken) {
-											container.set(
-												operationsToken,
-												Object.freeze({
-													getDelivery: coordinator.getDelivery.bind(coordinator),
-													replay: coordinator.replay.bind(coordinator),
-												}),
-											);
-										}
-									},
-								},
-							] satisfies ServiceProvider[])
-						: []),
+							if (operationsToken) {
+								container.set(
+									operationsToken,
+									Object.freeze({
+										getDelivery: coordinator.getDelivery.bind(coordinator),
+										replay: coordinator.replay.bind(coordinator),
+									}),
+								);
+							}
+						},
+					},
 					{
 						name: 'app.policies',
 						boot({ container }) {
@@ -1236,6 +1270,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				context.container.resolve(CORE_FAILED_JOB_REPLAYER_TOKEN),
 			);
 
+			const fields = modeAssembly.fields({
+				outbox: coordinator,
+				operations: isolated ? operations : undefined,
+			});
+
 			return {
 				application: handle.application,
 				auditExport,
@@ -1248,10 +1287,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				queueCapabilities,
 				queueServices: readyQueueServices,
 				registry: readyRegistry,
-				...modeAssembly.fields({
-					outbox: coordinator,
-					operations: isolated ? operations : undefined,
-				}),
+				...(fields.mode === 'command'
+					? {
+							...fields,
+							moduleSchedules: Object.freeze(
+								modules.flatMap((module) =>
+									module.schedule ? [module.schedule.bind(module)] : [],
+								),
+							),
+						}
+					: fields),
 			};
 		} catch (error) {
 			await handle.application.stop({ reason: 'STARTUP_FAILED' });
@@ -1336,6 +1381,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	return Object.freeze({
 		bootstrapApp,
+		loadAppModules,
 		checkEnvironment,
 		createApp,
 		createAppServer,
@@ -1473,6 +1519,7 @@ export type { ServeApplicationOptions };
 
 export { CORE_QUEUE_TOKEN as APPLICATION_QUEUE } from '@getstrata/core/contracts/serviceTokens';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
+export { APPLICATION_OUTBOX } from './moduleServices';
 export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';
 
 /** Register application routes alongside discovered modules, using the same middleware. */

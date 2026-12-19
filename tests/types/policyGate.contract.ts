@@ -5,7 +5,12 @@ import {
 	type PolicyDecision,
 	PolicyGate,
 	policyResource,
+	recordPolicy,
 } from '@getstrata/core/auth/policy';
+import {
+	type RouteModelBindingPorts,
+	securedBindRouteModel,
+} from '@getstrata/core/http/securedRouteModelBinding';
 
 class DocumentPolicy extends Policy {
 	readonly label = 'documents';
@@ -67,4 +72,29 @@ export function localPolicyResourceContracts() {
 	definePolicies({ invalid: {} });
 	// @ts-expect-error The registration map is immutable.
 	policies.documents = new DocumentPolicy();
+}
+
+export function recordPolicyContracts(ports: RouteModelBindingPorts) {
+	const policies = definePolicies({ documents: new DocumentPolicy() });
+	const edit = recordPolicy(policies, 'documents', 'edit');
+
+	securedBindRouteModel(
+		'id',
+		async () => ({ owner: 'writer' }),
+		edit,
+		() => new Response(),
+		ports,
+	);
+	securedBindRouteModel(
+		'id',
+		async () => ({ id: 1 }),
+		// @ts-expect-error The registered action expects a loaded document.
+		edit,
+		() => new Response(),
+		ports,
+	);
+	// @ts-expect-error Collection actions are declared through routePolicy.
+	recordPolicy(policies, 'documents', 'viewAny');
+	// @ts-expect-error Only actions on the registered DocumentPolicy are accepted.
+	recordPolicy(policies, 'documents', 'archive');
 }

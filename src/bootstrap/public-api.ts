@@ -1,5 +1,6 @@
 export {
 	APPLICATION_BILLING,
+	APPLICATION_OUTBOX,
 	APPLICATION_QUEUE,
 	APPLICATION_WEBHOOKS,
 	type AppDefinition,
@@ -78,6 +79,8 @@ export type {
 	AppContext,
 	AppDependencies,
 	AppModule,
+	ApplicationCommand,
+	ApplicationHttpExtensions,
 	AppNativeRouteValue,
 	AppRouteCallback,
 	AppRouteDeclarations,
@@ -86,6 +89,7 @@ export type {
 	AppRouteMethod,
 	AppRouteMethodMap,
 	AppRouteValue,
+	BeforeAuthenticationRequest,
 	CachedJson,
 	ConfigStore,
 	ModuleAbilities,
@@ -94,6 +98,7 @@ export type {
 	ModuleWorkspaceAbilities,
 	MutableAppDependencies,
 	ProviderContext,
+	RecordPolicyContext,
 	ServiceFactory,
 	ServiceProvider,
 } from './contracts.ts';
