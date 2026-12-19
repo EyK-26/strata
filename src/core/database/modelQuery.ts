@@ -18,6 +18,12 @@ import {
 	type RelationNameInput,
 	resolveModelRelation,
 } from './modelRelationLoader';
+import type {
+	ModelRelationFor,
+	ModelRelationInput,
+	ModelRelationName,
+} from './modelRelationTypes.ts';
+import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { AnyRelationQuery } from './relationQuery.ts';
 import type {
@@ -87,13 +93,14 @@ type ModelAttributes<TModel> = TModel extends { toObject(): infer TRecord extend
 type ModelIdentifier<TModel> = TModel extends { readonly id: infer TKey } ? TKey : unknown;
 
 type WithModelCount<TModel, TCount extends string> = {
+	readonly data: Readonly<Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>>;
 	toObject(): Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>;
 	get<K extends keyof (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>)>(
 		key: K,
 	): (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>)[K];
 } & TModel;
 
-type ModelQueryResult<TModel, TCounts extends string> = [TCounts] extends [never]
+type ModelQueryResult<TModel, TCounts extends string = never> = [TCounts] extends [never]
 	? TModel
 	: WithModelCount<TModel, TCounts>;
 
@@ -103,7 +110,9 @@ type ModelQueryResult<TModel, TCounts extends string> = [TCounts] extends [never
  * compiles them. Model and query find() share this one claim.
  */
 function primaryKeyWhere(primaryKey: string, id: unknown): QueryWhere<object> {
-	return { [primaryKey]: id } as QueryWhere<object>;
+	assertIdentifierValue(id);
+
+	return { [primaryKey]: id };
 }
 
 function castPluckedValue(modelClass: object, column: string, value: unknown): unknown {
@@ -204,7 +213,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return run(() => work(plan, captured));
 	}
 
-	with(...relations: RelationNameInput[]): this {
+	with(...relations: ModelRelationInput<TModel>[]): this {
 		const dummy = modelStatics(this.modelClass).newFromRecord({}, false);
 
 		for (const path of flattenRelationNames(relations)) {
@@ -441,19 +450,27 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
-	whereHas(name: string, constrain?: (query: AnyRelationQuery) => void): this {
+	whereHas<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
+	): this;
+	whereHas(name: string, constrain?: (query: never) => void): this {
 		return this.constrainExists(name, constrain, false);
 	}
 
-	has(name: string): this {
+	has(name: ModelRelationName<TModel>): this {
 		return this.constrainExists(name, undefined, false);
 	}
 
-	doesntHave(name: string): this {
+	doesntHave(name: ModelRelationName<TModel>): this {
 		return this.constrainExists(name, undefined, true);
 	}
 
-	whereDoesntHave(name: string, constrain?: (query: AnyRelationQuery) => void): this {
+	whereDoesntHave<Name extends ModelRelationName<TModel>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
+	): this;
+	whereDoesntHave(name: string, constrain?: (query: never) => void): this {
 		return this.constrainExists(name, constrain, true);
 	}
 
@@ -901,7 +918,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.get().then(onfulfilled ?? undefined, onrejected ?? undefined);
 	}
 
-	withCount<TName extends string, TAlias extends string = `${TName}_count`>(
+	withCount<TName extends ModelRelationName<TModel>, TAlias extends string = `${TName}_count`>(
 		name: TName,
 		alias?: TAlias,
 	): ModelQuery<TModel, TCounts | TAlias>;
@@ -940,7 +957,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	private constrainExists(
 		name: string,
-		constrain: ((query: AnyRelationQuery) => void) | undefined,
+		constrain: ((query: never) => void) | undefined,
 		not: boolean,
 	): this {
 		const statics = modelStatics(this.modelClass);
@@ -949,7 +966,9 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
-		constrain?.(relationQuery);
+		if (constrain) {
+			Reflect.apply(constrain, undefined, [relationQuery]);
+		}
 		const exists = relationQuery.toExistsClause(repository.getTable().name);
 
 		return not
@@ -958,7 +977,17 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 }
 
-export type { AnyModel, LoadableModel, ModelAttributes, ModelIdentifier, RelationNameInput };
+export type {
+	AnyModel,
+	LoadableModel,
+	ModelAttributes,
+	ModelIdentifier,
+	ModelQueryResult,
+	ModelRelationFor,
+	ModelRelationInput,
+	ModelRelationName,
+	RelationNameInput,
+};
 export {
 	flattenRelationNames,
 	loadNested,

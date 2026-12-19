@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import { WebFormRequest } from '@getstrata/core/http/webFormRequest';
+import { arrayRule, integerRule, required } from '@getstrata/core/validation/rules';
 
 class CreateWidgetRequest extends WebFormRequest<{ name: string }> {
 	constructor(private readonly allowed: boolean = true) {
@@ -163,4 +164,17 @@ describe('WebFormRequest', () => {
 			'unexpected parser failure',
 		);
 	});
+});
+
+test('schema-based web form requests preserve repeated fields for array rules', async () => {
+	const Choices = WebFormRequest.rules({ choices: [required(), arrayRule(integerRule())] });
+	const request = new Request('https://example.test/choices', {
+		method: 'POST',
+		body: new URLSearchParams([
+			['choices', '1'],
+			['choices', '2'],
+		]),
+	});
+
+	await expect(new Choices().validate(request)).resolves.toEqual({ choices: [1, 2] });
 });

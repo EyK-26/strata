@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -92,16 +92,16 @@ describe('ORM numbers bind exactly or not at all', () => {
 			for (const value of UNSAFE) {
 				const filters = [
 					{ big: value },
-					{ big: { eq: value } },
-					{ big: { ne: value } },
-					{ big: { gt: value } },
-					{ big: { gte: value } },
-					{ big: { lt: value } },
-					{ big: { lte: value } },
-					{ big: { in: [1, value] } },
-					{ big: { notIn: [value] } },
-					{ big: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] },
-					{ big: { in: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] } },
+					{ big: op({ eq: value }) },
+					{ big: op({ ne: value }) },
+					{ big: op({ gt: value }) },
+					{ big: op({ gte: value }) },
+					{ big: op({ lt: value }) },
+					{ big: op({ lte: value }) },
+					{ big: op({ in: [1, value] }) },
+					{ big: op({ notIn: [value] }) },
+					{ big: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] as never },
+					{ big: op({ in: [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)] }) },
 				];
 
 				for (const where of filters) {
@@ -180,7 +180,7 @@ describe('ORM numbers bind exactly or not at all', () => {
 			await refused(
 				() =>
 					Rows.query()
-						.where({ title: { ilike: '%\0%' } })
+						.where({ title: op({ ilike: '%\0%' }) })
 						.get(),
 				'WHERE ilike operand for title cannot contain a NUL character (U+0000).',
 			);
@@ -198,7 +198,7 @@ describe('ORM numbers bind exactly or not at all', () => {
 			expect(
 				await Rows.query()
 					.where({ title: 'n' })
-					.whereDynamic({ id: { gte: 2 } })
+					.whereDynamic({ id: op({ gte: 2 }) })
 					.whereExists(exists, ['$1'])
 					.count(),
 			).toBe(2);

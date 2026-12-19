@@ -1,7 +1,7 @@
 /** Compiled against source and packed public declarations; never executed. */
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type { BoundModel, RepositoryBinding } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import type { ModelWhere, ModelWriteValues } from '@getstrata/core/database/types';
 
@@ -59,13 +59,13 @@ export async function modelInputContracts(
 	await products.firstOrNew({ title: 'book' }, { note: null });
 	await products.firstOrCreate({ title: 'book' }, { price: 10 });
 	await products.updateOrCreate({ title: 'book' }, { price: 12 });
-	await products.where({ price: { gte: 10 }, active: true, note: { isNull: true } }).get();
+	await products.where({ price: op({ gte: 10 }), active: true, note: op({ isNull: true }) }).get();
 	await products
 		.query()
 		.where((builder) =>
 			builder
-				.where({ title: { ilike: '%book%' } })
-				.orWhereGroup((nested) => nested.where({ price: { in: [1, 2] } })),
+				.where({ title: op({ ilike: '%book%' }) })
+				.orWhereGroup((nested) => nested.where({ price: op({ in: [1, 2] }) })),
 		)
 		.get();
 	await products
@@ -93,7 +93,7 @@ export async function modelInputContracts(
 	products.newFromRecord({ title: 'unsaved' }, false);
 	await products
 		.query()
-		.whereDynamic({ 'products.price': { gte: 10 } })
+		.whereDynamic({ 'products.price': op({ gte: 10 }) })
 		.get();
 	const repo = new CustomRepository(binding);
 
@@ -101,7 +101,7 @@ export async function modelInputContracts(
 	await repo.upsert({ title: 'bulk' }, ['id']);
 	await repo
 		.query()
-		.where({ 'products.price': { gte: 10 } })
+		.where({ 'products.price': op({ gte: 10 }) })
 		.project(['id', 'title']);
 	const projection = products.query().where({ active: true }).select('title', 'price');
 
@@ -134,9 +134,9 @@ export async function modelInputContracts(
 	// @ts-expect-error Scalar values follow the field type.
 	await products.where({ price: '10' });
 	// @ts-expect-error Operator values follow the field type.
-	await products.query().where({ price: { gte: '10' } });
+	await products.query().where({ price: op({ gte: '10' }) });
 	// @ts-expect-error In operators follow the field type.
-	await products.query().where({ active: { in: [1] } });
+	await products.query().where({ active: op({ in: [1] }) });
 	await products.query().where((builder) =>
 		// @ts-expect-error Nested builders keep their typed filter.
 		builder.whereGroup((nested) => nested.where({ price: '10' })),

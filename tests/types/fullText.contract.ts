@@ -2,6 +2,7 @@
 import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type { BoundModel } from '@getstrata/core/database/definitions';
 import type { Model } from '@getstrata/core/database/model';
+import { op } from '@getstrata/core/database/model';
 import type { Blueprint, FullTextIndexOptions } from '@getstrata/core/database/schema';
 import type { FullTextOptions, ModelWhere, QuerySelectItem } from '@getstrata/core/database/types';
 
@@ -32,7 +33,7 @@ export function fullTextContracts(
 		.where((where) =>
 			where.whereFullText(['title', 'body'], 'query').orWhereFullText('title', 'other'),
 		);
-	const where: ModelWhere<Row> = { body: { tsMatch: { query: 'running', config: 'simple' } } };
+	const where: ModelWhere<Row> = { body: op({ tsMatch: { query: 'running', config: 'simple' } }) };
 
 	const rank: QuerySelectItem = {
 		kind: 'tsRank',

@@ -10,7 +10,7 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 
 	const named = (name?: string) => (name ? `CONSTRAINT ${quoteIdentifier(name)} ` : '');
 
-	const columns = (names: string[]) => names.map(quoteIdentifier).join(', ');
+	const columns = (names: readonly string[]) => names.map(quoteIdentifier).join(', ');
 
 	// A tenant-scoped key spans two columns, so it is a table constraint. SET NULL clears only
 	// the reference column: the row keeps its tenant.
@@ -29,11 +29,18 @@ function compileTableConstraints(blueprint: Blueprint): string[] {
 					: '';
 
 		return [
-			`FOREIGN KEY (${columns([key.tenantColumn, column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns([key.tenantColumn, key.referencesColumn])})${deletion}`,
+			`FOREIGN KEY (${columns([key.tenantColumn, column.name])}) REFERENCES ${quoteIdentifier(key.referencesTable)}(${columns([key.referencesTenantColumn ?? key.tenantColumn, key.referencesColumn])})${deletion}`,
 		];
 	});
 
+	const primary = blueprint.primaryKey;
+
+	if (primary && blueprint.columns.some((column) => column.isPrimary)) {
+		throw new TypeError('Use either a table primary key or a primary column.');
+	}
+
 	return [
+		...(primary ? [`PRIMARY KEY (${columns(primary)})`] : []),
 		...tenantKeys,
 		...blueprint.foreignKeys.map((key) => {
 			const deletion = key.onDelete ? ` ON DELETE ${key.onDelete.toUpperCase()}` : '';
@@ -127,6 +134,12 @@ function compileDropTable(tableName: string): string[] {
 	return [`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)} CASCADE`];
 }
 
+function postgresStringLiteral(value: string): string {
+	const quoted = value.replaceAll("'", "''");
+
+	return quoted.includes('\\') ? `E'${quoted.replaceAll('\\', '\\\\')}'` : `'${quoted}'`;
+}
+
 function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): string {
 	const quoteIdentifier = postgresDialect.quoteIdentifier;
 
@@ -146,6 +159,11 @@ function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): stri
 
 	if (column.isUnique) {
 		parts.push('UNIQUE');
+	}
+
+	if (column.allowedValues) {
+		const members = column.allowedValues.map(postgresStringLiteral).join(', ');
+		parts.push(`CHECK (${quoteIdentifier(column.name)} IN (${members}))`);
 	}
 
 	if (column.checkExpression) {

@@ -1,6 +1,10 @@
 import { fullTextColumns, fullTextConfig, type FullTextOptions } from '../fullText.ts';
 
-import { ColumnDefinition, ForeignIdColumnDefinition } from './columnDefinition.ts';
+import {
+	ColumnDefinition,
+	type ColumnKind,
+	ForeignIdColumnDefinition,
+} from './columnDefinition.ts';
 
 type IndexKind = 'index' | 'unique' | 'partial' | 'uniquePartial' | 'fullText' | 'gin';
 
@@ -43,6 +47,7 @@ class Blueprint {
 	readonly checks: TableCheckDefinition[] = [];
 	readonly droppedColumns: string[] = [];
 	readonly droppedIndexes: string[] = [];
+	primaryKey?: readonly string[];
 
 	constructor(table: string, action: BlueprintAction) {
 		this.table = table;
@@ -128,6 +133,89 @@ class Blueprint {
 		this.columns.push(column);
 
 		return column;
+	}
+
+	private addColumn(name: string, type: ColumnKind): ColumnDefinition {
+		const column = new ColumnDefinition(name, type);
+
+		this.columns.push(column);
+
+		return column;
+	}
+
+	decimal(name: string, precision?: number, scale?: number): ColumnDefinition {
+		if (
+			(precision !== undefined &&
+				(!Number.isInteger(precision) || precision < 1 || precision > 1000)) ||
+			(scale !== undefined &&
+				(precision === undefined || !Number.isInteger(scale) || scale < -1000 || scale > 1000))
+		) {
+			throw new RangeError(
+				'NUMERIC requires precision from 1 to 1000 and scale from -1000 to 1000.',
+			);
+		}
+
+		const column = this.addColumn(name, 'decimal');
+		column.precision = precision;
+		column.scale = scale;
+
+		return column;
+	}
+
+	float(name: string, precision?: number): ColumnDefinition {
+		if (
+			precision !== undefined &&
+			(!Number.isInteger(precision) || precision < 1 || precision > 53)
+		) {
+			throw new RangeError('FLOAT precision must be from 1 to 53.');
+		}
+
+		const column = this.addColumn(name, 'float');
+		column.precision = precision;
+
+		return column;
+	}
+
+	date(name: string): ColumnDefinition {
+		return this.addColumn(name, 'date');
+	}
+
+	time(name: string): ColumnDefinition {
+		return this.addColumn(name, 'time');
+	}
+
+	/** A column-local enum enforced by a PostgreSQL CHECK constraint. */
+	enum(name: string, values: readonly string[]): ColumnDefinition {
+		const members = Array.from(values);
+
+		if (
+			!members.length ||
+			new Set(members).size !== members.length ||
+			members.some(
+				(value) => typeof value !== 'string' || value.includes('\0') || !value.isWellFormed(),
+			)
+		) {
+			throw new TypeError('An enum needs distinct PostgreSQL text values.');
+		}
+
+		const column = this.addColumn(name, 'enum');
+		column.allowedValues = members;
+
+		return column;
+	}
+
+	binary(name: string): ColumnDefinition {
+		return this.addColumn(name, 'binary');
+	}
+
+	primary(columns: readonly string[]): void {
+		if (this.primaryKey || !columns.length || new Set(columns).size !== columns.length) {
+			throw new TypeError(
+				'A table primary key requires a single declaration with distinct columns.',
+			);
+		}
+
+		this.primaryKey = [...columns];
 	}
 
 	timestamp(name: string): ColumnDefinition {

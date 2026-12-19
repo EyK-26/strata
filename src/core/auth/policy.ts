@@ -5,24 +5,24 @@ type PolicyDecision = boolean | Promise<boolean>;
  * Deny-by-default resource decisions. `viewAny` and `create` decide before a record exists
  * (collection and creation routes); `view`, `update` and `delete` decide for one loaded record.
  */
-abstract class Policy {
-	viewAny(_user?: unknown): PolicyDecision {
+abstract class Policy<TUser = unknown, TResource = unknown> {
+	viewAny(_user?: TUser): PolicyDecision {
 		return false;
 	}
 
-	view(_user: unknown, _resource: unknown): PolicyDecision {
+	view(_user: TUser, _resource: TResource): PolicyDecision {
 		return false;
 	}
 
-	create(_user?: unknown): PolicyDecision {
+	create(_user?: TUser): PolicyDecision {
 		return false;
 	}
 
-	update(_user: unknown, _resource: unknown): PolicyDecision {
+	update(_user: TUser, _resource: TResource): PolicyDecision {
 		return false;
 	}
 
-	delete(_user: unknown, _resource: unknown): PolicyDecision {
+	delete(_user: TUser, _resource: TResource): PolicyDecision {
 		return false;
 	}
 }

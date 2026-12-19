@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { op } from '@getstrata/core/database/model';
 import { buildAdvancedWhereClause, buildSelectQuery } from '@getstrata/core/database/query';
 import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
@@ -53,7 +54,7 @@ test('full text configuration and options fail explicitly before emitting SQL', 
 		).toThrow(TypeError);
 		expect(() =>
 			buildSelectQuery(postgresDialect, table, {
-				where: { body: { tsMatch: { query: 'running', config: config as never } } },
+				where: { body: op({ tsMatch: { query: 'running', config: config as never } }) },
 			}),
 		).toThrow(TypeError);
 		expect(() =>
@@ -100,7 +101,7 @@ test('full text configuration and options fail explicitly before emitting SQL', 
 	for (const match of [null, 1, [], {}, { query: 1 }, { query: 'text', mode: 'raw' }]) {
 		expect(() =>
 			buildSelectQuery(postgresDialect, table, {
-				where: { body: { tsMatch: match as never } },
+				where: { body: op({ tsMatch: match as never }) },
 			}),
 		).toThrow(TypeError);
 	}

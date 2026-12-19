@@ -17,6 +17,7 @@ import {
 	resolveFieldEncryptionKeyring,
 } from '@getstrata/core/crypto/fieldEncryption';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
+import { op } from '@getstrata/core/database/model';
 import { buildWhereClause } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { EventBus } from '@getstrata/core/events';
@@ -216,13 +217,13 @@ describe('coverage gap helpers', () => {
 		expect(pattern(/^[a-z]+$/)('slug', 42, {})).toBeUndefined();
 
 		const { clause: nullClause } = buildWhereClause(postgresDialect, 'task', {
-			status: { eq: null },
+			status: op({ eq: null }),
 		});
 
 		expect(nullClause).toContain('IS NULL');
 
 		const { clause: valueClause } = buildWhereClause(postgresDialect, 'task', {
-			status: { eq: 'active' },
+			status: op({ eq: 'active' }),
 		});
 
 		expect(valueClause).toContain('=');

@@ -1,5 +1,6 @@
 import type BaseRepository from './baseRepository.ts';
 import { EAGER_ROW_NUMBER } from './query.ts';
+import { membership } from './queryExpression.ts';
 import { buildHasManyThroughQuery, buildPivotLookupQuery } from './relationQueries.ts';
 import {
 	type BelongsToManyRelation,
@@ -77,7 +78,7 @@ export async function loadHasMany<
 		return indexHasManyRelation(parents, [], relation);
 	}
 
-	const where = keyWhere<TEntity>({ [relation.foreignKey]: parentIds });
+	const where = keyWhere<TEntity>({ [relation.foreignKey]: membership(parentIds) });
 
 	const children = await findRelationRows(ports, where, options, relation.foreignKey);
 
@@ -195,7 +196,7 @@ export async function loadBelongsTo<
 
 	const parents = await ports
 		.related(parentRepository)
-		.findWhere(keyWhere<TParent>({ [relation.ownerKey]: ownerIds }), options);
+		.findWhere(keyWhere<TParent>({ [relation.ownerKey]: membership(ownerIds) }), options);
 
 	return indexBelongsToRelation(children, parents, relation);
 }
@@ -229,7 +230,7 @@ export async function loadMorphMany<
 		ports,
 		keyWhere<TEntity>({
 			[relation.morphTypeKey]: relation.morphType,
-			[relation.morphIdKey]: parentIds,
+			[relation.morphIdKey]: membership(parentIds),
 		}),
 		options,
 		relation.morphIdKey,
@@ -319,7 +320,7 @@ export async function loadMorphTo<
 
 			const parents = await ports
 				.related(repository)
-				.findWhere(keyWhere<TParent>({ [ownerKey]: [...ids] }), options);
+				.findWhere(keyWhere<TParent>({ [ownerKey]: membership([...ids]) }), options);
 
 			const indexed = new Map<string, TParent>();
 
@@ -424,7 +425,7 @@ export async function loadBelongsToMany<
 					{
 						kind: 'and',
 						where: keyWhere<TRelated>({
-							[`${relation.pivotTable}.${relation.foreignPivotKey}`]: parentIds,
+							[`${relation.pivotTable}.${relation.foreignPivotKey}`]: membership(parentIds),
 						}),
 					},
 				],
@@ -438,7 +439,7 @@ export async function loadBelongsToMany<
 
 	const relatedRows = await ports
 		.related(relatedRepository)
-		.findWhere(keyWhere<TRelated>({ [relation.relatedKey]: relatedIds }), bounded);
+		.findWhere(keyWhere<TRelated>({ [relation.relatedKey]: membership(relatedIds) }), bounded);
 
 	if (limited) {
 		return indexHasManyThroughRelation(

@@ -8,7 +8,9 @@ import BaseRepository, { getRepositoryBinding } from './baseRepository.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
+import { membership, op } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
+import { assertWhereObject } from './queryWhere.ts';
 import { assertRestrictedWrite } from './queryWrite.ts';
 import type {
 	BelongsToManyRelation,
@@ -20,7 +22,6 @@ import type {
 	MorphToRelation,
 } from './relationships.ts';
 import { getByRelationKey } from './relationships.ts';
-import { keyWhere } from './repositoryPorts.ts';
 import { iterateRowChunks } from './repositoryReads.ts';
 import type {
 	QueryFilterValue,
@@ -154,6 +155,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 			return this;
 		}
 
+		assertWhereObject(input);
 		this.whereNodes.push({ kind: 'and', where: { ...input } });
 
 		return this;
@@ -212,6 +214,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 			return this;
 		}
 
+		assertWhereObject(input);
 		this.whereNodes.push({ kind: 'or', where: input });
 
 		return this;
@@ -260,11 +263,11 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	whereNotNull(column: keyof TEntity & string): this {
-		return this.where(columnWhere<TEntity>(column, { isNull: false }));
+		return this.where(columnWhere<TEntity>(column, op({ isNull: false })));
 	}
 
 	whereNotIn(column: keyof TEntity & string, values: readonly unknown[]): this {
-		return this.where(keyWhere<TEntity>({ [column]: { notIn: values } }));
+		return this.where(columnWhere<TEntity>(column, membership(values, true)));
 	}
 
 	withSubqueryCount(alias: string, sql: string, params: readonly unknown[] = []): this {
@@ -287,7 +290,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	whereIn(column: keyof TEntity & string, values: readonly unknown[]): this {
-		return this.where(keyWhere<TEntity>({ [column]: values }));
+		return this.where(columnWhere<TEntity>(column, membership(values)));
 	}
 
 	whereExists(sql: string, params: readonly unknown[] = []): this {

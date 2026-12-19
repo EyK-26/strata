@@ -2,8 +2,8 @@ import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
 type CredentialSource = 'session' | 'bearer' | 'basic' | 'guest' | null;
 
-type AuthUser = {
-	id: number | string;
+type AuthUser<TId extends number | string = number | string> = {
+	id: TId;
 	readonly name?: string;
 	readonly email?: string;
 	role?: string;

@@ -421,7 +421,7 @@ for (const sameName of [false, true]) {
 for (const paths of [
 	['subject', 'subject.owner'],
 	['subject.owner', 'subject'],
-]) {
+] as const) {
 	test(`flat and nested registrations keep nested model hydration: ${paths.join(', ')}`, async () => {
 		await fixture(async (f) => {
 			const rows = await f.CommentModel.query().with(paths).orderBy({ column: 'id' }).get();
@@ -540,7 +540,7 @@ test('an already eager flat morph record can load a nested owner without refresh
 			throw new Error('Expected the first comment.');
 		}
 
-		expect(row.loaded('subject')).toEqual({ id: 1, owner_id: 1 });
+		expect(row.loaded<Record<string, unknown>>('subject')).toEqual({ id: 1, owner_id: 1 });
 		await f.Article.repository().updateById(1, { owner_id: 2 });
 		f.queries.length = 0;
 		await row.load('subject.owner');

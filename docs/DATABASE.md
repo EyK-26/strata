@@ -101,6 +101,8 @@ apply. Use a request validator before writing untrusted data.
 Inside a controller, command invocation or other owned execution:
 
 ```ts
+import { op } from '@getstrata/core/database/model';
+
 const notes = database.model(Note);
 const note = await notes.create({ body: 'First note', category_id: categoryId });
 const found = await notes.findOrFail(note.id);
@@ -154,7 +156,7 @@ const page = await notes
 
 const summaries = await notes
 	.query()
-	.where({ body: { ne: '' } })
+	.where({ body: op({ ne: '' }) })
 	.select('id', 'body')
 	.get(); // Array<Pick<NoteRecord, "id" | "body">>
 ```
@@ -165,10 +167,10 @@ does not remove explicitly selected columns: projection is SQL selection, not
 serialization. Column names and ordinary scalar inputs are checked by TypeScript;
 runtime validation and database constraints remain necessary.
 
-Filters include `eq`, `ne`, `in`, `notIn`, comparisons and `isNull`. PostgreSQL supports `ilike` and `tsMatch` (English full-text matching).
+Use `op` for `eq`, `ne`, `in`, `notIn`, comparison, `isNull`, `ilike` and `tsMatch` filters.
 Order items accept `nulls: "first" | "last"`.
 
-Undefined predicate values reject with `TypeError`, including undefined operator
+Undefined predicate values raise `QueryInputError`, including undefined operator
 operands and sparse/undefined array entries. Omit an optional filter deliberately
 or use null explicitly; reject missing ownership identifiers rather than broadening
 the query. See [filter rules](ORM-REFERENCE.md#query-builder).
@@ -187,6 +189,35 @@ and stops when the callback returns false; it is not one snapshot/transaction.
 Do not change primary keys while traversing. For advanced predicates, projections
 and cursor limits, consult
 [query and batch reference](ORM-REFERENCE.md#query-builder).
+
+## Validate form input
+
+A schema-based request infers its output from the same rules used by `validateObject`.
+
+```ts
+import { FormRequest } from '@getstrata/core/http/formRequest';
+import { booleanRule, optional, required, stringRule } from '@getstrata/core/validation/rules';
+
+class SaveNote extends FormRequest.rules({
+	title: { label: 'Title', rules: [required(), stringRule()] },
+	pinned: [booleanRule(), optional().default(false)],
+}) {}
+
+const values = await new SaveNote().validate(request);
+```
+
+Use `message(rule, text)` to customize a rule message. Validation reports the
+first failed rule per field. For database-backed checks, override `databaseRules()`
+and return `exists(value => query)` or `unique(value => query)` for the field.
+Build the query from the current `DatabaseSession` so it uses the request's tenant
+and transaction. Enforce uniqueness at the database as well to handle concurrent writes.
+
+## Conditional model requests
+
+A GET through `securedBindRouteModel` can return an `ETag` for the bound model.
+Send that value in `If-Match` for a protected PATCH or DELETE. An outdated value
+returns 412. A conditional GET with a matching `If-None-Match` returns 304.
+The model's attributes determine its version, including timestamps when present.
 
 ## Soft deletes and scopes
 
@@ -221,7 +252,7 @@ const sameCategory = await database
 ```
 
 Relationship `where()` accepts a plain predicate object, including inside
-`whereHas` callbacks. Pass `relation.where({ id: { in: ids } })` with an array
+`whereHas` callbacks. Pass `relation.where({ id: op({ in: ids }) })` with an array
 for either `in` or `notIn`. A callback or malformed membership operand throws
 when you compose the filter. Omit absent filter keys and use `null` for a null
 comparison. The relation copies the predicate when you add it, so later
@@ -231,7 +262,10 @@ Use eager loading (`with`) for lists to avoid a query per row. `withCount` adds
 relation counts without loading the related rows. Other builders include
 `hasMany`, `hasOne`, `belongsToMany`, through and polymorphic relationships;
 [relationship reference](ORM-REFERENCE.md#relationship-methods) specifies their keys and pivot options.
-Class-reference relationships preserve the related subclass. Heterogeneous
+Class-reference relationships preserve the related subclass. `note.loaded('category')`
+returns the related model, `null` when the relation has no matching row, or `undefined`
+when it has no loaded value. Use `ModelQueryResult<Note, 'comments_count'>` to name
+an eager count result in a function signature. Heterogeneous
 `morphTo` maps retain less specific typing. Eager loads take the relation and
 parent key from a single snapshot when the query runs. Eager child queries do
 not inherit a parent row lock. Relationships do not replace ownership checks

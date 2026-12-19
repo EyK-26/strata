@@ -19,10 +19,10 @@ export type ExtendedQueryOptions<TEntity extends object> = QueryOptions<TEntity>
 export type ErrorFactory<TValue> = (value: TValue) => Error;
 
 /**
- * Equality (scalar), IN (array) or cursor comparison filter over key columns whose values
+ * Equality or explicit comparison filter over key columns whose values
  * come from ids, cursors or loaded rows (`TEntity[K]`, `TParent[LocalKey]`, pivot keys).
  * QueryFilterValue cannot be related to arbitrary entity column types, but the where
- * compiler binds such scalars and arrays as parameters unchanged, so this only re-labels
+ * compiler admits the corresponding values before binding, so this only re-labels
  * the plan. It is the one place key-sourced filters enter the typed QueryWhere contract.
  */
 export function keyWhere<TTarget>(filter: Readonly<Record<string, unknown>>): QueryWhere<TTarget> {

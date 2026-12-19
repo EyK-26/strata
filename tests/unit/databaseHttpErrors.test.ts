@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { PersistenceError } from '@getstrata/core/database/errors';
+import { PersistenceError, QueryInputError } from '@getstrata/core/database/errors';
 import {
 	BadRequestError,
 	ConflictError,
@@ -138,7 +138,7 @@ describe('mapDatabaseHttpError', () => {
 		});
 
 		expect(error.status).toBe(500);
-		expect(error.message).toBe('Database operation failed.');
+		expect(error.message).toBe('Internal server error.');
 	});
 
 	test('reads five-digit sql states from numeric errno values', () => {
@@ -158,7 +158,7 @@ describe('mapDatabaseHttpError', () => {
 		});
 
 		expect(error.status).toBe(500);
-		expect(error.message).toBe('Database operation failed.');
+		expect(error.message).toBe('Internal server error.');
 	});
 
 	test('reads SQLSTATE from native errno values', () => {
@@ -193,7 +193,7 @@ describe('mapDatabaseHttpError', () => {
 		expect(failure('23503').message).toBe('Operation conflicts with related records.');
 		expect(failure('23502').message).toContain('Required field');
 		expect(failure('23514').message).toContain('database constraint');
-		expect(failure('99999').message).toBe('Database operation failed.');
+		expect(failure('99999').message).toBe('Internal server error.');
 	});
 });
 
@@ -262,4 +262,34 @@ test('direct terminal constraints retain safe transport status without rewriting
 			new PersistenceError('DATABASE_TRANSACTION_FAILED', { data: 'committed', cause: native }),
 		).status,
 	).toBe(500);
+});
+
+test('safe database input failures preserve their private cause', () => {
+	for (const input of [
+		new QueryInputError('private value'),
+		...['22001', '22003', '22007', '22008', '22025', '22P02', '22P05'].map((errno) => ({
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno,
+			message: 'private value',
+		})),
+	]) {
+		const error = mapDatabaseHttpError(input);
+
+		expect(error.status).toBe(400);
+		expect(error.cause).toBe(input);
+		expect(error.message).not.toContain('private value');
+	}
+
+	const divideByZero = mapDatabaseHttpError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '22012' });
+	expect(divideByZero.status).toBe(500);
+	expect(divideByZero.message).toBe('Internal server error.');
+});
+
+test('database unavailability maps a native connection failure to 503', () => {
+	const native = { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '08006', message: 'private host' };
+	const result = mapDatabaseHttpError(native);
+
+	expect(result.status).toBe(503);
+	expect(result.message).toBe('Database is temporarily unavailable.');
+	expect(result.cause).toBe(native);
 });

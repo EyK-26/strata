@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { defineModel, Model } from '@getstrata/core/database/model';
+import { defineModel, Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -276,7 +276,7 @@ test(
 			expect(
 				await owner
 					.tags()
-					.where({ id: { lte: 3 } })
+					.where({ id: op({ lte: 3 }) })
 					.orderBy({ id: 'ASC' })
 					.pluck('id'),
 			).toEqual([1, 3]);

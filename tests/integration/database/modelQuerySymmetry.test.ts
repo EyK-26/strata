@@ -224,9 +224,12 @@ test('a custom relation count refuses malformed SQL before touching the database
 			connection,
 		},
 		async (db) => {
-			expect(() => db.model(definition).query().withCount('impostor')).toThrow(
-				'did not return a relation query',
-			);
+			expect(() =>
+				db
+					.model(definition)
+					.query()
+					.withCount('impostor' as never),
+			).toThrow('did not return a relation query');
 			expect(() => db.model(definition).query().withCount('malformed')).toThrow(
 				'unexpected subquery shape',
 			);

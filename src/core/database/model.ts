@@ -45,7 +45,7 @@ import {
 	type ModelAttributes,
 	type ModelProjection,
 	ModelQuery,
-	type RelationNameInput,
+	type ModelQueryResult,
 } from './modelQuery.ts';
 import {
 	buildBelongsTo,
@@ -57,8 +57,16 @@ import {
 	buildMorphOne,
 	buildMorphTo,
 } from './modelRelationBuilders.ts';
-import type { ModelRelation, RelatedRef } from './modelRelationTypes';
+import type {
+	LoadedModelRelation,
+	ModelRelation,
+	ModelRelationInput,
+	ModelRelationName,
+	RelatedRef,
+} from './modelRelationTypes';
 import { serializeModel } from './modelSerialization.ts';
+import { escapeLike, op } from './queryExpression.ts';
+import type { QueryExpression } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type {
 	BelongsToManyRelationQuery,
@@ -76,7 +84,7 @@ import type {
 	HasManyRelation,
 	HasOneRelation,
 } from './relationships.ts';
-import type { QueryOptions } from './types.ts';
+import type { QueryJsonValue, QueryOptions } from './types.ts';
 
 /*
  * Model owns instance state (private fields) and its mutation/snapshot discipline. Facade,
@@ -107,6 +115,18 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		state: ModelState<TEntity>,
 		binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>,
 	) {
+		if (
+			state === null ||
+			typeof state !== 'object' ||
+			!binding ||
+			!state.attributes ||
+			!state.original
+		) {
+			throw new TypeError(
+				'Models require a database session. Use database.model(ModelClass).newRecord(values) or create(values).',
+			);
+		}
+
 		this.#binding = binding;
 		const owned = takeHydrationState(state);
 
@@ -249,6 +269,11 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return this.attributes[this.primaryKey()];
 	}
 
+	/** A typed snapshot of this instance’s current attributes. */
+	get data(): Readonly<TEntity> {
+		return this.toObject();
+	}
+
 	toObject(): TEntity {
 		return { ...this.attributes };
 	}
@@ -260,6 +285,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			visible: this.#visibleOverrides,
 			appended: this.#appended,
 			relations: this.#loadedRelations,
+			serializeRelatedModel: (value) => (value instanceof Model ? value.toJSON() : undefined),
 		});
 	}
 
@@ -791,12 +817,16 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return buildMorphTo(this, relatedByType, morphName, typeKey, idKey);
 	}
 
-	load(...names: RelationNameInput[]): Promise<this> {
+	load(...names: ModelRelationInput<this>[]): Promise<this> {
 		return loadRelations(this, this.#port(), names);
 	}
 
-	loaded<T = unknown>(name: string): T | undefined {
-		return this.#loadedRelations[name] as T | undefined;
+	loaded<Name extends ModelRelationName<this>>(
+		name: Name,
+	): LoadedModelRelation<this, Name> | undefined;
+	loaded<T = never>(name: [T] extends [never] ? never : string): T | undefined;
+	loaded(name: string): unknown {
+		return this.#loadedRelations[name];
 	}
 
 	setLoaded(name: string, value: unknown): this {
@@ -860,5 +890,8 @@ export {
 	MorphOneRelationQuery,
 	MorphToRelationQuery,
 } from './relationQuery.ts';
-export type { CastType, ModelAttributes, ModelProjection };
+export type { CastType, ModelAttributes, ModelProjection, ModelQueryResult };
 export { applyCasts, dehydrateValue, filterMassAssignable, hydrateValue, Model, ModelQuery };
+
+export type { QueryExpression, QueryJsonValue };
+export { escapeLike, op };

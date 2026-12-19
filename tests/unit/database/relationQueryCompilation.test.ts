@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository, type RepositoryBinding } from '@getstrata/core/database/definitions';
+import { op } from '@getstrata/core/database/model';
 import { belongsToMany, hasManyThrough } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
 import type { QueryOptions, QueryWhere } from '@getstrata/core/database/types';
@@ -221,7 +222,7 @@ for (const driver of ['pgsql'] as const) {
 						params: [2, 5],
 					});
 					expect(connection.calls[1]?.params).toEqual([20, 7]);
-					expect(related.scopes).toEqual([{ id: [20] }]);
+					expect(related.scopes).toEqual([{ id: op({ in: [20] }) }]);
 					expect(database.repository(scopedDefinition)).toBe(related);
 
 					const count = connection.calls.length;

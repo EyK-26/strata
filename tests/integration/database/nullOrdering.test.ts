@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { defineModel, Model } from '@getstrata/core/database/model';
+import { defineModel, Model, op } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
@@ -45,7 +45,7 @@ test('PostgreSQL keeps omitted placement, compiles explicit placement and reject
 	for (const direction of ['ASC', 'DESC'] as const) {
 		for (const nulls of ['first', 'last'] as const) {
 			const query = buildSelectQuery(postgresDialect, table, {
-				where: { id: { gt: 0 } },
+				where: { id: op({ gt: 0 }) },
 				orderBy: [{ column: 'attempted', direction, nulls }, { column: 'id' }],
 				limit: 2,
 			});
@@ -84,7 +84,7 @@ async function verify(repository: BaseRepository<Receipt, 'id'>) {
 
 		const rows = await repository
 			.query()
-			.where({ id: { gt: 0 } })
+			.where({ id: op({ gt: 0 }) })
 			.orderBy(orderBy)
 			.project(['id']);
 

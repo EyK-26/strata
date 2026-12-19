@@ -528,7 +528,9 @@ describe('Eloquent-style model relations', () => {
 				await user.load('applications');
 				expect(user.loaded<Array<{ id: unknown }>>('applications')?.[0]?.id).toBe(1);
 
-				await expect(user.load('missing')).rejects.toThrow('has no relation method missing()');
+				await expect(user.load('missing' as never)).rejects.toThrow(
+					'has no relation method missing()',
+				);
 
 				connection.queue([{ id: 1, name: 'Ada' }]);
 				connection.queue([{ id: 1, user_id: 1, position_id: 4, status_id: 1 }]);
@@ -558,7 +560,7 @@ describe('Eloquent-style model relations', () => {
 					withUser?.loaded<{ name?: string }>('user') ?? withUser?.loaded('user'),
 				).toBeDefined();
 
-				expect(() => UserModel.with('nope')).toThrow('has no relation method nope()');
+				expect(() => UserModel.with('nope' as never)).toThrow('has no relation method nope()');
 
 				const tagsRelation = user.tags();
 
@@ -627,11 +629,11 @@ describe('Eloquent-style model relations', () => {
 
 				connection.queue([]);
 				await UserModel.whereHas('tags', (query) => {
-					query.where?.({ name: 'bun' });
+					query.where({ name: 'bun' });
 				}).get();
 				expect(connection.calls.at(-1)?.query).toContain('user_tag');
 
-				expect(() => UserModel.has('missing')).toThrow('has no relation method missing()');
+				expect(() => UserModel.has('missing' as never)).toThrow('has no relation method missing()');
 
 				const pictured = PicturedUser.hydrate({ id: 4, name: 'Ada' });
 
@@ -1030,7 +1032,9 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		const connection = new FakeConnection();
 
 		await withShop(connection, async ({ ShopProductModel }) => {
-			expect(() => ShopProductModel.with('Category')).toThrow('has no relation method Category()');
+			expect(() => ShopProductModel.with('Category' as never)).toThrow(
+				'has no relation method Category()',
+			);
 		});
 	});
 });
