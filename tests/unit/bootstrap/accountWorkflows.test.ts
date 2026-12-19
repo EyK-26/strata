@@ -539,7 +539,7 @@ test('signed token action skips absent tokens and commits successful mutation in
 			},
 		});
 
-		expect(result).toBe(userId !== null);
+		expect(result).toBe(userId);
 		expect(mutations).toBe(userId === null ? 0 : 1);
 	}
 });

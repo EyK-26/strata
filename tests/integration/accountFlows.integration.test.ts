@@ -50,8 +50,12 @@ let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 let invoke: ReturnType<typeof createPersistenceInvocation>;
 
-function established(tenant = 1) {
-	return { tenant: { id: tenant, slug: 'one' }, memberships: [] } as never;
+function established(tenant = 1): AccountRequestPorts['established'] {
+	return {
+		auth: { user: null, credentialSource: null },
+		tenant: { id: tenant, slug: 'one' },
+		memberships: [],
+	};
 }
 
 function run<T>(work: (ports: AccountRequestPorts) => Promise<T>, tenant = 1): Promise<T> {
@@ -808,7 +812,10 @@ test('registration stays neutral and sends the verification link after commit', 
 
 	const link = request(new URL(lastLink()).pathname + new URL(lastLink()).search);
 
-	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'verified' });
+	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({
+		status: 'verified',
+		matchesBrowserSession: false,
+	});
 	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'invalid' });
 	expect(await run((ports) => flows.verifyEmail(ports, request('/email/verify')))).toEqual({
 		status: 'invalid',

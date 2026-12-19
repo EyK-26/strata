@@ -1552,8 +1552,11 @@ export function createAccountFlows(context: AccountFlowContext) {
 		async verifyEmail(
 			ports: AccountRequestPorts,
 			request: Request,
-		): Promise<{ readonly status: 'verified' } | { readonly status: 'invalid' }> {
-			const completed = await completeAccountToken(
+		): Promise<
+			| { readonly status: 'verified'; readonly matchesBrowserSession: boolean }
+			| { readonly status: 'invalid' }
+		> {
+			const verifiedUserId = await completeAccountToken(
 				ports,
 				request,
 				AUTH_ONE_TIME_PURPOSES.emailVerify,
@@ -1569,13 +1572,22 @@ export function createAccountFlows(context: AccountFlowContext) {
 				},
 			);
 
-			if (completed) {
-				recordSuccess(ports, 'email-verification', 'signed-link');
-			} else {
+			if (verifiedUserId === null) {
 				events.record('email-verification', 'denied', 'signed-link');
+
+				return { status: 'invalid' };
 			}
 
-			return completed ? { status: 'verified' } : { status: 'invalid' };
+			recordSuccess(ports, 'email-verification', 'signed-link');
+			const { credentialSource, user } = ports.established.auth;
+
+			return {
+				status: 'verified',
+				matchesBrowserSession:
+					credentialSource === 'session' &&
+					user !== null &&
+					String(user.id) === String(verifiedUserId),
+			};
 		},
 
 		/**

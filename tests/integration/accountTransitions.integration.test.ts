@@ -408,6 +408,7 @@ test('detailed registration atomically issues an identity credential and a verif
 		});
 		expect(await run((ports) => flows.verifyEmail(ports, new Request(link.href)))).toEqual({
 			status: 'verified',
+			matchesBrowserSession: false,
 		});
 		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, user), 2)).toBe(false);
 		expect(await run((ports) => flows.acceptWorkspaceInvitation(ports, user))).toBe(true);
@@ -502,6 +503,7 @@ test('email and password changes require current proof and retire only the affec
 
 		expect(await run((ports) => flows.verifyEmail(ports, firstVerification))).toEqual({
 			status: 'verified',
+			matchesBrowserSession: false,
 		});
 		const oldReset = await resetLink(fixture, email);
 
@@ -596,6 +598,7 @@ test('email and password changes require current proof and retire only the affec
 		expect(mails.map((message) => message.to)).toEqual([email, email, changedEmail]);
 		expect(await run((ports) => flows.verifyEmail(ports, new Request(mailLink().href)))).toEqual({
 			status: 'verified',
+			matchesBrowserSession: false,
 		});
 
 		const current = { ...user, authVersion: 1 };

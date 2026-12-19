@@ -313,7 +313,7 @@ export async function registerAccount<Ports, Result>(
 	}
 }
 
-/** Consume and mutate atomically so failed account changes leave the token usable. */
+/** Return the changed account after an atomic update. A failed update leaves the token usable. */
 export async function completeAccountToken<Ports>(
 	ports: Ports,
 	request: Request,
@@ -323,17 +323,17 @@ export async function completeAccountToken<Ports>(
 		consume: (child: Ports, request: Request, purpose: string) => Promise<number | null>;
 		update: (child: Ports, userId: number) => Promise<void>;
 	},
-): Promise<boolean> {
+): Promise<number | null> {
 	return options.transaction(ports, async (child) => {
 		const userId = await options.consume(child, request, purpose);
 
 		if (!userId) {
-			return false;
+			return null;
 		}
 
 		await options.update(child, userId);
 
-		return true;
+		return userId;
 	});
 }
 

@@ -195,6 +195,10 @@ export function renderBrowserAuthRoutes(
 
               const outcome = await authServices.workflows.verifyEmail(_ports, request);
 
+              if (outcome.status === "verified" && outcome.matchesBrowserSession) {
+                return flashResponse(redirectTo("/"), { level: "success", message: "Email verified." }, authServices.flash);
+              }
+
               return flashResponse(
                 redirectTo("/login"),
                 outcome.status === "verified"
