@@ -157,6 +157,8 @@ A Redis cache transport failure, command deadline, Redis error reply or malforme
 
 Retirement aborts active local fills. A command always completes on the connection it was sent on, never against a successor connection. A loader that ignores cancellation cannot publish its late value. Distributed ownership and invalidation generations continue to fence shared publication. Explicit `close()` remains permanent and forbids new connections. Each command retains its configured finite deadline; recovery is neither a process-local cache fallback nor a Redis durability/failover guarantee.
 
+If a Redis cache renewal detects that a different owner has taken over, the store aborts the loader and tries to read or claim again within the original wait deadline. A loader that finishes before that detection can return its value to its caller. The atomic publication check still refuses the write, so the value stays uncached and cannot replace a successor’s value. Treat loaders as repeatable reads and honor their cancellation signal.
+
 ### Outbox delivery inspection and replay
 
 In a `defineApp` application, import `OutboxOperations` from `@getstrata/bootstrap/application`. Create an application-owned `ServiceToken<OutboxOperations>` and pass it as `outbox.operationsToken`. Resolve the token from the booted application's context in command mode. The capability belongs to that boot's outbox. The default `app.outbox` and publisher token expose `publish`.
