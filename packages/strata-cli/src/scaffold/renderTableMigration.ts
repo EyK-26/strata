@@ -24,7 +24,11 @@ function renderTableMigration(migration: TableMigration): string {
 			: key === 'id'
 				? 'table.id();'
 				: `table.id("${key}");`,
-		...(tenantKey ? ['table.foreignId("tenant_id", "integer").constrained("tenant");'] : []),
+		...(tenantKey
+			? [
+					'table.foreignId("tenant_id", "integer").defaultRaw("app_current_tenant_id()").constrained("tenant");',
+				]
+			: []),
 		...(migration.nameColumn ? ['table.string("name", 120);'] : []),
 		...(tenantKey
 			? [

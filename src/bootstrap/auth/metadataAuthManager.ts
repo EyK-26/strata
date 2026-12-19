@@ -38,6 +38,7 @@ export interface MetadataAuthOptions {
 	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
 	readonly tokenPepper?: string;
+	readonly apiTokenScheme?: string;
 	readonly credentialAdmission?: CredentialAdmission;
 	readonly authEvents?: AuthEvents;
 	readonly hasSessionCredential?: (request: Request) => boolean;
@@ -77,6 +78,7 @@ export function createMetadataAuthManager(
 			'api',
 			new DatabaseTokenGuard(
 				requireAuthCapability<AuthBearerResolver>(directory, ['resolveUserFromToken'], 'API token'),
+				options.apiTokenScheme,
 			),
 		);
 

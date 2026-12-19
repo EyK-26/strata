@@ -36,10 +36,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const withRls = args.includes('--rls');
 
-	if (withRls && withWeb) {
-		throw new Error('make:module --rls is API-only and cannot be combined with --with-web.');
-	}
-
 	const [name] = parsed;
 
 	const moduleSlug = toKebabCase(name);
@@ -87,12 +83,17 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	if (withRls) {
 		const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${moduleSlug.replaceAll('-', '_')}`;
 
-		const { files, migration } = renderRlsModuleScaffold(options, migrationName);
+		const { files, migration, webFiles, viewFiles, collection } = renderRlsModuleScaffold(
+			options,
+			migrationName,
+		);
 
 		const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
 
 		await writeScaffoldFiles([
 			...moduleFiles(directory, files),
+			...(withWeb ? moduleFiles(webViewsDirectory(collection), viewFiles, 'Module view') : []),
+			...(withWeb ? moduleFiles(directory, webFiles) : []),
 			{
 				segments: relative(process.cwd(), migrationFile).split(sep),
 				content: migration,

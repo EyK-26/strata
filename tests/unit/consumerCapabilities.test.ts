@@ -51,6 +51,7 @@ test('consumer tokens accept dispatch-only event and queue adapters', async () =
 			return true;
 		},
 		async authorize() {},
+		async authorizeRecord() {},
 	});
 	const job = new ExampleJob();
 

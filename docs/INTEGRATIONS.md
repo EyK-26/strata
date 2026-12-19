@@ -86,21 +86,16 @@ The controller records the event id and applies the subscription update in the s
 
 Subscription creation returns `signingSecret` once. Pass it to the receiver and keep it in a secret manager. The database uses the configured `KMS_ENCRYPTION_KEYRING`. Keep the prior keys available until subscriptions using them have been recreated. The delivery log stores the exact signed body as text. The diagnostics response includes status and outcome while leaving the body and secret in database storage.
 
-Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The generated `src/outbox/registry.ts` includes a `webhook.publish` listener. Resolve `OUTBOX_PUBLISHER` from `src/outbox/registry.ts` in your route factory with `dependencies.container.resolve(OUTBOX_PUBLISHER)`. In commands you can use `app.outbox`. Write the event in the business transaction:
+Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The generated `src/outbox/registry.ts` includes a `webhook.publish` listener. Pass `services.outbox` from the route factory to the controller, or use `app.outbox` in commands. Write the event in the business transaction:
 
 ```ts
-await outbox.publish(
-	transaction,
-	'webhook.publish',
-	{
-		event: 'order.created',
-		data: { id: order.id },
-	},
-	{ tenantId: workspaceId },
-);
+await outbox.publish(transaction, 'webhook.publish', {
+	event: 'order.created',
+	data: { id: order.id },
+});
 ```
 
-Supply the transaction's workspace id for RLS or `null` for a single-workspace app. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. For effects already past their commit boundary, resolve `APPLICATION_WEBHOOKS` in a route or listener and call `webhooks.dispatch(database, queue, event, data)`. The example test route uses this method. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
+The outbox derives the workspace identity from the transaction. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. For effects already past their commit boundary, resolve `APPLICATION_WEBHOOKS` in a route or listener and call `webhooks.dispatch(database, queue, event, data)`. The example test route uses this method. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
 
 A durable event yields a stable delivery id per matching subscription. Queue retries and operator replay use the original delivery id and verified workspace. The receiver can deduplicate attempts with that id. Inspect permanent failures with `bun strata queue:failed` and retry through `bun strata queue:retry`. Delivery is at least once, so a receiver can see the same id again after a crash or when overlapping attempts complete.
 

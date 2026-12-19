@@ -144,12 +144,64 @@ JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to req
 A `Policy` decides before a record exists with `viewAny(user)` (may this user list products?) and `create(user)`, and for one loaded record with `view(user, product)`, `update(user, product)` and `delete(user, product)`. Every method denies until the policy overrides it.
 
 - A route's `policy` option checks a record-less action, because the route runs before anything is loaded: `policy: { resource: "products", action: "viewAny" }` on a collection, `action: "create"` on a creation route. The record actions `view`, `update` and `delete` are refused there when the route is declared.
-- For the rule “may this user change **this** product”, load the record through `securedBindRouteModel` from `@getstrata/core/http/securedRouteModelBinding` with `{ resource: "products", action: "update" }`. It authorizes the loaded model before your handler runs.
+- For the rule “may this user change **this** product”, declare the lookup and `recordPolicy(policies, "products", "update")` with `kernel.bindModel()`. The kernel loads the record and awaits the policy before calling the controller. A missing record maps to 404 and `PolicyDeniedError` maps to HTTP 403.
   Browser forms allowed by a `surface: 'web'` route can submit without `If-Match`.
   API writes require it by default. A route may explicitly set `requireIfMatch`
   for its writes. GET and HEAD use the same authorization without a required
   precondition.
 - An application action that needs no record, such as `exportAll(user)`, goes on a route through `routePolicy(policies, "products", "exportAll")` from `@getstrata/core/auth/policy`. It checks the resource and action against your policy map when the route is declared.
+
+Custom record actions accept the user and model. A third `RecordPolicyContext`
+argument gives the action the same scoped database session used by the loader
+and controller. For example, a project policy can consult an active membership
+in the current workspace:
+
+```ts
+class ProjectPolicy extends Policy {
+	override viewAny(user: AuthUser | null) {
+		return user !== null;
+	}
+
+	async archive(user: AuthUser | null, project: Project, { database }: RecordPolicyContext) {
+		if (!user) return false;
+
+		return (await this.visibleTo(user, database).where('id', project.get('id')).first()) !== null;
+	}
+
+	visibleTo(user: AuthUser, database: RecordPolicyContext['database']) {
+		return database
+			.model(Project)
+			.query()
+			.whereHas('memberships', (membership) =>
+				membership.where('user_id', user.id).where('status', 'active'),
+			);
+	}
+}
+
+const policies = definePolicies({ projects: new ProjectPolicy() });
+
+const findProject = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
+	database.model(Project).find(id);
+
+const archive = kernel.bindModel(
+	'id',
+	findProject,
+	{ ...recordPolicy(policies, 'projects', 'archive'), requireIfMatch: true },
+	controller.archive,
+	{ auth: 'required' },
+);
+```
+
+The list controller can use `policies.projects.visibleTo(user, database)` before
+pagination. This keeps the record membership test and the list constraint in the
+same policy. Import `Policy`, `definePolicies` and `recordPolicy` from
+`@getstrata/core/auth/policy`. Import `BusinessRequestPorts` and `RecordPolicyContext`
+from `@getstrata/bootstrap/contracts`.
+
+Opaque API tokens use `Authorization: Bearer …` by default. Set
+`defineApp({ auth: { …, apiTokenScheme: 'Token' } })` to use `Authorization: Token …`.
+Scheme names are case-insensitive. Session authentication, JWT and SCIM keep their
+own credential formats.
 
 For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 

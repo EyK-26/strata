@@ -42,6 +42,8 @@ import type { HttpKernel } from './httpKernel.ts';
 /** Application capabilities supplied directly to module controllers. */
 interface ModuleServices {
 	readonly queue: QueueDispatcher;
+	readonly outbox: Readonly<Pick<import('@getstrata/core/events/outbox').SqlOutbox, 'publish'>>;
+	readonly views: import('@getstrata/core/view').ViewRenderer;
 }
 
 interface ModuleRouteContext {
@@ -79,6 +81,34 @@ interface ModuleAbilities {
 	readonly workspace?: ModuleWorkspaceAbilities;
 }
 
+/** An application command and its CLI argument contract. */
+interface ApplicationCommand {
+	readonly description: string;
+	readonly usage?: string;
+	readonly arguments?: readonly {
+		readonly name: string;
+		readonly description?: string;
+		readonly optional?: boolean;
+	}[];
+	readonly options?: Readonly<
+		Record<
+			string,
+			{
+				readonly type: 'string' | 'boolean';
+				readonly description?: string;
+			}
+		>
+	>;
+	run(input: {
+		readonly app: Pick<
+			import('./application').CommandBootstrappedApp,
+			'invoke' | 'queue' | 'outbox' | 'config'
+		>;
+		readonly args: Readonly<Record<string, string | undefined>>;
+		readonly options: Readonly<Record<string, string | boolean | undefined>>;
+	}): void | Promise<void>;
+}
+
 interface AppModule {
 	/** Paths match this module's API route map before apiPrefix is applied. */
 	openApi?: OpenApiRouteMap;
@@ -93,6 +123,12 @@ interface AppModule {
 	models?: NonNullable<import('@getstrata/core/database/bindings').DatabaseDefinition['models']>;
 	/** Abilities this module grants, added to the application's role abilities. */
 	abilities?: ModuleAbilities;
+	/** Explicit declarations from this feature; no recursive discovery within a module. */
+	jobs?: readonly import('./discoverJobs').JobManifestEntry[];
+	listeners?: readonly import('./discoverListeners').ListenerDeclarations[];
+	durableListeners?: readonly import('@getstrata/core/events/outbox').DurableListener[];
+	commands?: Readonly<Record<string, ApplicationCommand>>;
+	schedule?(schedule: import('./schedule').ApplicationSchedule): undefined;
 	routes?(context: ModuleRouteContext): AppRouteDeclarations;
 	webRoutes?(context: ModuleRouteContext): AppRouteDeclarations;
 }
@@ -103,12 +139,16 @@ export type {
 	OpenApiSchema,
 } from '@getstrata/core/openapi/registeredRoute';
 export type {
+	ApplicationHttpExtensions,
+	BeforeAuthenticationRequest,
 	BusinessRequestPorts,
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
+	RecordPolicyContext,
 } from './persistenceContracts';
 export type {
 	AppModule,
+	ApplicationCommand,
 	ModuleAbilities,
 	ModuleRouteContext,
 	ModuleServices,

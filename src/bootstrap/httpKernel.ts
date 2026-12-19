@@ -8,12 +8,18 @@ import {
 import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
 import { selectThrottleStore } from '@getstrata/core/http/redisThrottleStore';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import type { RouteRequest } from '@getstrata/core/http/route';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import {
 	createScimThrottleMiddleware,
 	type ScimThrottleOptions,
 } from '@getstrata/core/http/scimThrottleMiddleware';
-import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
+import {
+	prepareModelAuthorization,
+	type RouteModelAuthorization,
+	type RouteModelBindingPorts,
+	securedBindRouteModel,
+} from '@getstrata/core/http/securedRouteModelBinding';
 import {
 	admissionMiddleware,
 	assertThrottlePolicy,
@@ -63,7 +69,12 @@ import {
 	type RouteServices,
 } from './httpRoutePolicy';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
-import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistenceContracts';
+import type {
+	BusinessRequestPorts,
+	BusinessRouteHandler,
+	HttpPersistenceOptions,
+	RecordPolicyContext,
+} from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 import { withRouteRequestPolicy } from './requestPolicy';
 
@@ -85,12 +96,31 @@ class HttpKernel {
 	private readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
 	private readonly responses: Readonly<Record<'json' | 'web', readonly Middleware[]>>;
 	private readonly persistence: ReturnType<typeof createHttpPersistence> | undefined;
+	private readonly beforeAuthentication: Middleware | undefined;
 	constructor(private readonly dependencies: AppDependencies) {
 		const http = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
 			? dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS)
 			: undefined;
 
 		const settings = resolveHttpResponseSettings(dependencies, http);
+		const beforeAuthentication = http?.extensions?.beforeAuthentication;
+
+		if (beforeAuthentication) {
+			this.beforeAuthentication = async ({ headers, method, url, signal }, next) => {
+				await beforeAuthentication({
+					method,
+					url,
+					signal,
+					headers: Object.freeze({
+						get: headers.get.bind(headers),
+						has: headers.has.bind(headers),
+					}),
+				});
+				signal.throwIfAborted();
+
+				return next();
+			};
+		}
 
 		this.etagEnabled = settings.etagEnabled;
 		this.responsePolicy = settings.responsePolicy;
@@ -128,17 +158,55 @@ class HttpKernel {
 		}
 	}
 
-	routeModelBindingPorts(auth: Pick<AuthReader, 'resolve'>): RouteModelBindingPorts {
+	routeModelBindingPorts(
+		auth: Pick<AuthReader, 'resolve'>,
+		context?: RecordPolicyContext,
+	): RouteModelBindingPorts {
 		const gate = this.dependencies.container.resolve(CORE_POLICY_GATE_TOKEN);
 
-		const authorize = gate.authorize;
+		const authorize = gate.authorizeRecord;
 
 		return Object.freeze({
 			auth,
 			authorize: (...args: Parameters<RouteModelBindingPorts['authorize']>) =>
-				authorize.call(gate, ...args),
+				authorize.call(gate, ...args, context),
 			etagEnabled: this.etagEnabled,
 		});
+	}
+
+	/** Declare a record route. Model lookup, policy and the controller receive the same request scope. */
+	bindModel<
+		const Param extends string,
+		Model extends object,
+		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
+	>(
+		param: Param,
+		resolve: (
+			id: number,
+			request: RouteRequest<Record<string, string>>,
+			ports: BusinessRequestPorts,
+		) => Promise<Model | null | undefined>,
+		authorization: RouteModelAuthorization<NoInfer<Model>>,
+		handler: (
+			request: RouteRequest<Params>,
+			model: Model,
+			ports: BusinessRequestPorts,
+		) => Response | Promise<Response>,
+		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
+	): ComposedRouteHandler<RouteRequest<Params>> {
+		const policy = prepareModelAuthorization(authorization);
+
+		return this.route<RouteRequest<Params>>(
+			(request, ports) =>
+				securedBindRouteModel<Params, Model | null | undefined, Param>(
+					param,
+					(id, request) => resolve(id, request, ports),
+					policy,
+					(request, model) => handler(request, model, ports),
+					this.routeModelBindingPorts(ports.auth, { database: ports.database }),
+				)(request),
+			options,
+		);
 	}
 
 	dispose(): void {
@@ -348,6 +416,7 @@ class HttpKernel {
 
 		const enter = withMiddleware(
 			...this.responses[format],
+			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
 			...(scim ?? []),
 		)((request: T, work: BusinessRouteHandler<T>) => {
 			return this.requirePersistence()(

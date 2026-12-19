@@ -1,6 +1,6 @@
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { AuthReader } from '@getstrata/core/auth/authReader';
-import type { Policy } from '@getstrata/core/auth/policy';
+import { type CheckedRecordPolicy, isCheckedRecordPolicy } from '@getstrata/core/auth/policy';
 import { BadRequestError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
 
 import { applyConditionalGet, assertIfMatch, etagFromModel } from './etag';
@@ -8,19 +8,21 @@ import { currentRequestMeta } from './requestMetaContext';
 import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
-interface RouteModelAuthorization {
-	resource: string;
-	action: keyof Policy;
-	requireIfMatch?: boolean;
+type RouteModelAuthorization<Model = unknown> = (
+	{ resource: string; action: 'view' | 'update' | 'delete' } | CheckedRecordPolicy<Model>
+) & {
+	readonly requireIfMatch?: boolean;
 	/** Opt in (`true`) or out (`false`) of GET ETags. HTML and composites are off by default. */
-	etag?: boolean;
-}
+	readonly etag?: boolean;
+};
+
+type ModelResponsePolicy = Pick<RouteModelAuthorization, 'action' | 'etag' | 'requireIfMatch'>;
 
 interface RouteModelBindingPorts {
 	readonly auth: Pick<AuthReader, 'resolve'>;
 	readonly authorize: (
 		resource: string,
-		action: keyof Policy,
+		action: string,
 		user: AuthUser | null,
 		model: unknown,
 	) => void | Promise<void>;
@@ -54,10 +56,12 @@ function snapshotPorts(ports: RouteModelBindingPorts): RouteModelBindingPorts {
 function enforceWritePrecondition(
 	request: Request,
 	model: unknown,
-	authorization: RouteModelAuthorization,
+	authorization: ModelResponsePolicy,
 ): void {
 	if (
-		(authorization.action === 'update' || authorization.action === 'delete') &&
+		(authorization.requireIfMatch === true ||
+			authorization.action === 'update' ||
+			authorization.action === 'delete') &&
 		!['GET', 'HEAD', 'OPTIONS'].includes(request.method)
 	) {
 		assertIfMatch(request, etagFromModel(model), {
@@ -91,7 +95,7 @@ function modelHasIdentity(model: unknown): boolean {
 function shouldApplyViewEtag(
 	response: Response,
 	model: unknown,
-	authorization: RouteModelAuthorization,
+	authorization: ModelResponsePolicy,
 ): boolean {
 	if (authorization.etag === false) {
 		return false;
@@ -110,7 +114,7 @@ function shouldApplyViewEtag(
 	return modelHasIdentity(model);
 }
 
-function requireResolvedModel<TModel>(model: TModel | null | undefined): TModel {
+function requireResolvedModel<TModel>(model: TModel): NonNullable<TModel> {
 	if (model == null) {
 		throw new NotFoundError();
 	}
@@ -125,41 +129,19 @@ function securedBindRouteModel<
 >(
 	param: TParam,
 	resolver: (id: number, request: RouteRequest<TParams>) => Promise<TModel>,
-	authorization: RouteModelAuthorization,
-	handler: (request: RouteRequest<TParams>, model: TModel) => Response | Promise<Response>,
+	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	handler: (
+		request: RouteRequest<TParams>,
+		model: NonNullable<TModel>,
+	) => Response | Promise<Response>,
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
-	const selected = snapshotPorts(ports);
-
-	authorization = Object.freeze({ ...authorization });
-
-	return async (request: RouteRequest<TParams>) => {
-		const id = modelId(String(request.params[param]), String(param));
-
-		const model = requireResolvedModel(await resolver(id, request));
-
-		const user = await selected.auth.resolve(request);
-
-		await selected.authorize(authorization.resource, authorization.action, user, model);
-
-		if (selected.etagEnabled) {
-			enforceWritePrecondition(request, model, authorization);
-		}
-
-		const response = await handler(request, model);
-
-		if (
-			selected.etagEnabled &&
-			authorization.action === 'view' &&
-			shouldApplyViewEtag(response, model, authorization)
-		) {
-			return applyConditionalGet(request, response, etagFromModel(model), {
-				etagEnabled: selected.etagEnabled,
-			});
-		}
-
-		return response;
-	};
+	return bindResolvedModel<RouteRequest<TParams>, TModel>(
+		(request) => resolver(modelId(String(request.params[param]), String(param)), request),
+		authorization,
+		handler,
+		ports,
+	);
 }
 
 function securedBindRouteModelByKey<
@@ -169,22 +151,54 @@ function securedBindRouteModelByKey<
 >(
 	param: TParam,
 	resolver: (key: string, request: RouteRequest<TParams>) => Promise<TModel>,
-	authorization: RouteModelAuthorization,
-	handler: (request: RouteRequest<TParams>, model: TModel) => Response | Promise<Response>,
+	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	handler: (
+		request: RouteRequest<TParams>,
+		model: NonNullable<TModel>,
+	) => Response | Promise<Response>,
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
+	return bindResolvedModel<RouteRequest<TParams>, TModel>(
+		(request) => {
+			const key = String(request.params[param] ?? '').trim();
+
+			if (!key) {
+				throw new BadRequestError(`Missing route parameter "${String(param)}".`);
+			}
+
+			return resolver(key, request);
+		},
+		authorization,
+		handler,
+		ports,
+	);
+}
+
+function prepareModelAuthorization<TModel>(
+	authorization: RouteModelAuthorization<TModel>,
+): RouteModelAuthorization<TModel> {
+	if (
+		!isCheckedRecordPolicy(authorization) &&
+		!['view', 'update', 'delete'].includes(authorization.action)
+	) {
+		throw new TypeError('Custom model authorization actions must come from recordPolicy().');
+	}
+
+	return Object.freeze({ ...authorization });
+}
+
+function bindResolvedModel<TRequest extends Request, TModel>(
+	resolver: (request: TRequest) => Promise<TModel>,
+	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	handler: (request: TRequest, model: NonNullable<TModel>) => Response | Promise<Response>,
+	ports: RouteModelBindingPorts,
+) {
 	const selected = snapshotPorts(ports);
 
-	authorization = Object.freeze({ ...authorization });
+	authorization = prepareModelAuthorization(authorization);
 
-	return async (request: RouteRequest<TParams>) => {
-		const key = String(request.params[param] ?? '').trim();
-
-		if (!key) {
-			throw new BadRequestError(`Missing route parameter "${String(param)}".`);
-		}
-
-		const model = requireResolvedModel(await resolver(key, request));
+	return async (request: TRequest): Promise<Response> => {
+		const model = requireResolvedModel<TModel>(await resolver(request));
 
 		const user = await selected.auth.resolve(request);
 
@@ -198,7 +212,8 @@ function securedBindRouteModelByKey<
 
 		if (
 			selected.etagEnabled &&
-			authorization.action === 'view' &&
+			(authorization.action === 'view' || authorization.etag === true) &&
+			(request.method === 'GET' || request.method === 'HEAD') &&
 			shouldApplyViewEtag(response, model, authorization)
 		) {
 			return applyConditionalGet(request, response, etagFromModel(model), {
@@ -211,4 +226,4 @@ function securedBindRouteModelByKey<
 }
 
 export type { RouteModelAuthorization, RouteModelBindingPorts };
-export { securedBindRouteModel, securedBindRouteModelByKey };
+export { prepareModelAuthorization, securedBindRouteModel, securedBindRouteModelByKey };

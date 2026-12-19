@@ -34,7 +34,7 @@ describe('bootstrap web routing', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 
@@ -88,7 +88,7 @@ describe('bootstrap web routing', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 
