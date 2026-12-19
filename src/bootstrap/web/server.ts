@@ -535,7 +535,8 @@ function openWebServer<T>(
 	const { websocket, ...native } = options.native ?? {};
 
 	const configuration = {
-		// Bun otherwise derives this from NODE_ENV, which production images often leave unset.
+		// The app environment decides the mode. Bun would otherwise run in production unless
+		// started with --hot or --watch.
 		development: !responsePolicy.securityHeaders.production,
 		...native,
 		error: native.error ?? ((error: Error) => unhandledErrorResponse(error, options.logger)),
