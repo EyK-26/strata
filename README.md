@@ -159,10 +159,12 @@ run; runs on main always finish.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
-tests without database services. `bun run verify:exports` builds the core
+tests without database services. `bun run verify:framework` builds the core
 package and checks declared exports against the built JavaScript. The pre-push
-hook always runs those checks and adds `validate:host` when Docker is
-reachable. Database and Redis suites require running services and test credentials.
+hook runs the static checks, the tooling tests, the package builds with the export
+check, and the unit suite; none of them needs services. The service-backed suites run
+in CI, or locally with `bun run test:related` or `bun run validate:host`. Database and
+Redis suites require running services and test credentials.
 
 ### Qualify a release
 
