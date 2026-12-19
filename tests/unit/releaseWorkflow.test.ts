@@ -52,7 +52,7 @@ function hostScimEnvironment(env: Record<string, string | undefined>) {
 	return result.stdout.toString().split('\n');
 }
 
-test.each(['ci.yml', 'security.yml', 'release.yml'])(
+test.each(['ci.yml', 'release.yml'])(
 	'%s checks lockfile dedupe and pins actions without persisting credentials',
 	async (name) => {
 		const workflow = Bun.YAML.parse(await workflowSource(name)) as Workflow;

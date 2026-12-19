@@ -167,6 +167,15 @@ test('each suite runs exactly once per CI run', async () => {
 	}
 });
 
+test('the security job scans secrets, dependencies and repository patterns', async () => {
+	const steps = (await workflow('security.yml')).jobs.sast?.steps ?? [];
+
+	expect(steps.some((step) => step.uses?.startsWith('aquasecurity/trivy-action@'))).toBe(true);
+	expect(steps.map((step) => step.run)).toEqual(
+		expect.arrayContaining(['bun audit', 'sh scripts/security-scan.sh']),
+	);
+});
+
 test('coverage spans the unit and integration suites and leaves qualification out', async () => {
 	const source = await readFile(join(root, 'scripts/assert-core-coverage.ts'), 'utf8');
 

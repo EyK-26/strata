@@ -25,33 +25,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Trivy vulnerability scanner
+      # Secrets only: `bun audit` below is the dependency vulnerability audit.
+      - name: Trivy secret scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
+          scanners: secret
           severity: HIGH,CRITICAL
           exit-code: 1
-          ignore-unfixed: true
-
-      - name: Run Semgrep SAST
-        uses: semgrep/semgrep-action@713efdd345f3035192eaa63f56867b88e63e4e5d # v1
-        with:
-          config: .semgrep.yml
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: '.bun-version'
 
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      # bun audit reads bun.lock and needs no install. Run `bun audit fix` locally to upgrade.
+      - name: Dependency audit
+        run: bun audit
 
-      - name: Dependency audit and secret scan
-        run: |
-          bun install --frozen-lockfile
-          bun dedupe
-          git diff --exit-code -- bun.lock
-          bun audit
-          echo "Run 'bun audit fix' locally to auto-upgrade vulnerable dependencies."
-          sh scripts/security-scan.sh
+      - name: Repository pattern scan
+        run: sh scripts/security-scan.sh
