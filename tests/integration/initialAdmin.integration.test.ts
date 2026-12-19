@@ -18,8 +18,10 @@ import {
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { renderInitialAdminMigration } from '../../packages/strata-starter/src/renderInitialAdmin.ts';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations.ts';
+import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
@@ -105,11 +107,12 @@ async function exercise(
 	await schema.up(db);
 	await claim.up(db);
 
-	await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtimeRole}`);
-	await db.unsafe(
-		`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${runtimeRole}`,
-	);
-	await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole}`);
+	await grantPostgresAppRolePrivileges(db, {
+		database: decodeURIComponent(new URL(url).pathname.slice(1)),
+		role: runtimeRole,
+		rls,
+		runtimeGrants: starterRuntimeGrants(compileStarterFeatures(layers)),
+	});
 
 	if (operations) {
 		await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${operations.role}`);

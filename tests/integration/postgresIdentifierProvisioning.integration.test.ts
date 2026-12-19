@@ -15,6 +15,7 @@ import { postgresAdminTest } from '../helpers/infrastructure';
 type Cluster = {
 	readonly admin: (database?: string) => SQL;
 	readonly url: (user: string, password: string, database: string) => string;
+	readonly createMigrationAuthority: () => Promise<string>;
 	readonly ownDatabase: (name: string) => void;
 	readonly ownRole: (name: string) => void;
 	readonly suffix: string;
@@ -61,6 +62,16 @@ async function withCluster(work: (cluster: Cluster) => Promise<void>): Promise<v
 		await work({
 			admin,
 			url,
+			async createMigrationAuthority() {
+				const role = `migration_admin_${suffix}`;
+
+				const password = crypto.randomUUID();
+
+				await control.unsafe(`CREATE ROLE ${role} SUPERUSER LOGIN PASSWORD '${password}'`);
+				roles.push(role);
+
+				return url(role, password, 'postgres');
+			},
 			ownDatabase: (name) => databases.push(name),
 			ownRole: (name) => roles.push(name),
 			suffix,
@@ -440,6 +451,8 @@ postgresAdminTest(
 		withCluster(async (cluster) => {
 			const control = cluster.admin();
 
+			const migrationUrl = await cluster.createMigrationAuthority();
+
 			const database = `restricted_missing_${cluster.suffix}`;
 
 			const runtime = `restricted_login_${cluster.suffix}`;
@@ -469,7 +482,7 @@ postgresAdminTest(
 				await expect(
 					ensureDatabase({
 						runtimeUrl: cluster.url(runtime, 'original-password', database),
-						migrationUrl: process.env.MIGRATION_DATABASE_URL,
+						migrationUrl,
 						production,
 						password: 'different-password-must-not-replace-original',
 						rls,
@@ -529,6 +542,8 @@ postgresAdminTest(
 		withCluster(async (cluster) => {
 			const control = cluster.admin();
 
+			const migrationUrl = await cluster.createMigrationAuthority();
+
 			const database = `restricted_objects_${cluster.suffix}`;
 
 			const runtime = `restricted_objects_login_${cluster.suffix}`;
@@ -558,7 +573,7 @@ postgresAdminTest(
 				await expect(
 					ensureDatabase({
 						runtimeUrl: cluster.url(runtime, 'original-password', database),
-						migrationUrl: process.env.MIGRATION_DATABASE_URL,
+						migrationUrl,
 						production: true,
 						password: 'must-not-rotate',
 						rls: true,
@@ -579,6 +594,10 @@ postgresAdminTest(
 			await reject('restricted PostgreSQL login');
 			await admin.unsafe(`REVOKE CREATE ON SCHEMA public FROM ${parent}`);
 			await admin.unsafe(`GRANT SELECT ON tenant TO ${parent}`);
+			await reject('fails tenant isolation validation: tenant');
+			await admin.unsafe(
+				'ALTER TABLE tenant ENABLE ROW LEVEL SECURITY; ALTER TABLE tenant FORCE ROW LEVEL SECURITY',
+			);
 			await reject('incompatible inherited or PUBLIC privileges');
 			await admin.unsafe(`REVOKE SELECT ON tenant FROM ${parent}`);
 			await admin.unsafe(`GRANT UPDATE (id) ON tenant TO ${parent}`);
@@ -599,6 +618,8 @@ postgresAdminTest(
 		withCluster(async (cluster) => {
 			const control = cluster.admin();
 
+			const migrationUrl = await cluster.createMigrationAuthority();
+
 			const parent = `restricted_safe_group_${cluster.suffix}`;
 
 			cluster.ownRole(parent);
@@ -614,7 +635,7 @@ postgresAdminTest(
 
 				await ensureDatabase({
 					runtimeUrl,
-					migrationUrl: process.env.MIGRATION_DATABASE_URL,
+					migrationUrl,
 					production: true,
 					password: 'original-password',
 					provision: true,
@@ -643,7 +664,7 @@ postgresAdminTest(
 
 				await ensureDatabase({
 					runtimeUrl,
-					migrationUrl: process.env.MIGRATION_DATABASE_URL,
+					migrationUrl,
 					production: true,
 					password: 'different-password-must-not-rotate',
 					provision: true,
