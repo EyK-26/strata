@@ -90,7 +90,7 @@ const {
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
   migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants, initializeLocalWorkspace: true' : ''} },
   ensureDatabase: ensureAppDatabase,
-  outbox: { listeners${plan.layers.extras.webhooks ? ', token: OUTBOX_PUBLISHER' : ''} },
+  outbox: { listeners },
 ${
 	plan.decisions.rls
 		? `

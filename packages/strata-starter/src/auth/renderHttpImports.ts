@@ -63,12 +63,12 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 
 /** The import declarations of a controller: one line per module, bindings in catalogue order. */
 export function renderAuthHttpImports(source: string): string {
-	// Words inside string literals (messages, route options) are not bindings.
+	// String values, member accesses and named properties in route metadata need no imports.
 	const code = source.replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
 
 	const lines = AUTH_IMPORT_CATALOGUE.flatMap(([module, names]) => {
 		const used = names.filter((name) =>
-			new RegExp(`\\b${name.replace(/^type /, '')}\\b`).test(code),
+			new RegExp(`(?<!\\.)\\b${name.replace(/^type /, '')}\\b(?!\\s*:)`).test(code),
 		);
 
 		if (!used.length) {

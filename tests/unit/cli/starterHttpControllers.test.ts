@@ -283,7 +283,7 @@ test('generated credential actions return the workflow refusal without a route-l
 test('controller imports name every catalogued binding the controller uses and nothing else', () => {
 	expect(
 		renderAuthHttpImports(
-			'const fields = await parseFormBody(request); throw new ConflictError("UnauthorizedError parseJsonBody");',
+			'const route = { required: true, handler: controller.changeWorkspaceMember }; const fields = await parseFormBody(request); throw new ConflictError("UnauthorizedError parseJsonBody");',
 		),
 	).toBe(
 		[
