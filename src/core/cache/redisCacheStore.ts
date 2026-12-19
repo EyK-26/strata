@@ -352,9 +352,8 @@ class RedisCacheStore implements CacheStore {
 				try {
 					const value = await load();
 
-					controller.signal.throwIfAborted();
-					done = true;
 					await heartbeat.stop();
+					controller.signal.throwIfAborted();
 					const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
 
 					await this.execute('publish', key, {

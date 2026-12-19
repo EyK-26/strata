@@ -13,6 +13,7 @@ type LeaseRenewalPurpose = 'heartbeat' | 'fence';
 interface LeaseHeartbeatOptions {
 	/** How long one renewal keeps the lease. */
 	readonly leaseMs: number;
+	/** Monotonic time in milliseconds. */
 	readonly now?: () => number;
 	/** Between renewals; at most a third of the lease, which is the default. */
 	readonly intervalMs?: number;
@@ -72,24 +73,37 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 	let expiry: ReturnType<typeof setTimeout> | undefined;
 
-	const lose = (loss: LeaseLoss) => {
-		if (lost) {
-			return;
-		}
+	const startedAt = now();
 
+	let deadline = startedAt + leaseMs;
+
+	const lose = (loss: LeaseLoss) => {
 		lost = loss;
 		clearInterval(ticker);
 		clearTimeout(expiry);
 		options.onLost(loss);
 	};
 
-	const watchExpiry = (remainingMs: number) => {
-		clearTimeout(expiry);
-		expiry = setTimeout(() => lose({ reason: 'expired' }), Math.max(0, remainingMs));
+	const ownershipEnded = (at: number) => {
+		if (!lost && at >= deadline) {
+			lose({ reason: 'expired' });
+		}
+
+		return lost !== undefined;
 	};
 
-	const renewOnce = (purpose: LeaseRenewalPurpose): Promise<void> => {
+	const watchExpiry = (at: number) => {
+		clearTimeout(expiry);
+		expiry = setTimeout(() => lose({ reason: 'expired' }), Math.ceil(deadline - at));
+	};
+
+	const renewOnce = (purpose: LeaseRenewalPurpose): Promise<void> | undefined => {
 		const sentAt = now();
+
+		// After a pause, the timer may not have reported that ownership already expired.
+		if (ownershipEnded(sentAt)) {
+			return;
+		}
 
 		due = false;
 
@@ -97,20 +111,26 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 			try {
 				const held = await options.renew(purpose);
 
+				const receivedAt = now();
+
+				// The previous confirmation must still be valid when this reply arrives.
+				if (ownershipEnded(receivedAt)) {
+					return;
+				}
+
 				if (!held) {
 					lose({ reason: 'lost' });
-				} else if (!lost) {
-					const remaining = sentAt + leaseMs - now();
+				} else {
+					deadline = sentAt + leaseMs;
 
-					// A paused event loop can deliver the reply before the overdue expiry timer.
-					if (remaining <= 0) {
-						lose({ reason: 'expired' });
-					} else if (!stopped) {
-						watchExpiry(remaining);
+					if (!stopped) {
+						watchExpiry(receivedAt);
 					}
 				}
 			} catch (error) {
-				lose({ reason: 'failed', error });
+				if (!ownershipEnded(now())) {
+					lose({ reason: 'failed', error });
+				}
 			}
 		})();
 
@@ -150,7 +170,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 		}
 	};
 
-	watchExpiry(leaseMs);
+	watchExpiry(startedAt);
 
 	const ticker = setInterval(tick, intervalMs);
 
@@ -179,8 +199,12 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 			return !lost;
 		},
 		async stop() {
-			stopped = true;
-			clearInterval(ticker);
+			if (!stopped) {
+				stopped = true;
+				clearInterval(ticker);
+				ownershipEnded(now());
+			}
+
 			await settled();
 			clearTimeout(expiry);
 		},
