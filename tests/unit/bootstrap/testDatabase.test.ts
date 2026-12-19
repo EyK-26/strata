@@ -30,11 +30,35 @@ test('test isolation compares the effective direct administrative database of a 
 	// Configured administrative databases remain protected alongside effective destinations.
 	expect(() =>
 		assertTestDatabaseTargets(
-			application,
-			'postgres://test@direct/postgres',
-			'postgres://owner@direct/postgres',
+			{ ...application, MIGRATION_DATABASE_URL: 'postgres://owner@direct/maintenance' },
+			'postgres://test@direct/maintenance',
+			'postgres://owner@direct/maintenance',
 		),
 	).toThrow('separate from MIGRATION_DATABASE_URL');
+});
+
+test('test isolation rejects PostgreSQL system databases even without an application conflict', () => {
+	for (const database of ['%70ostgres', 'template0', 'template1']) {
+		expect(() => assertTestDatabaseTargets({}, `postgres://test@direct/${database}`)).toThrow(
+			'A PostgreSQL system database cannot be used as an application database.',
+		);
+	}
+});
+
+test('test runtime, migration and operations roles must target the same database', () => {
+	const runtime = 'postgres://test@direct/shop_test';
+	const migration = 'postgres://owner@direct/shop_test';
+	const operations = 'postgres://operations@direct/shop_test';
+
+	expect(() =>
+		assertTestDatabaseTargets(application, runtime, migration, operations),
+	).not.toThrow();
+	expect(() =>
+		assertTestDatabaseTargets(application, runtime, 'postgres://owner@direct/shop', operations),
+	).toThrow('TEST_MIGRATION_DATABASE_URL');
+	expect(() =>
+		assertTestDatabaseTargets(application, runtime, migration, 'postgres://operations@direct/shop'),
+	).toThrow('TEST_OPERATIONS_DATABASE_URL');
 });
 
 test('effective administrative conflicts normalize local aliases and decode identifiers once', () => {

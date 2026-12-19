@@ -20,6 +20,8 @@ const production = Object.freeze({
 	AUTH_DEV_HEADERS: 'false',
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring('d'.repeat(64)),
 	MAIL_DRIVER: 'smtp',
+	MAIL_HOST: 'mail.example.com',
+	MAIL_FROM: 'noreply@example.com',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
 	REDIS_URL: 'redis://cache.example:6379',

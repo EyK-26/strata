@@ -139,7 +139,7 @@ test('RLS preflight checks the operations database before opening connections', 
 
 	const { checkEnvironment } = defineApp(definition({ tenancy: 'rls', defaults }));
 
-	expect(() => checkEnvironment(PRODUCTION)).toThrow('explicit OPERATIONS_DATABASE_URL');
+	expect(() => checkEnvironment(PRODUCTION)).toThrow('set OPERATIONS_DATABASE_URL for RLS tenancy');
 	expect(() => checkEnvironment({ ...PRODUCTION, OPERATIONS_DATABASE_URL: runtimeUrl })).toThrow(
 		'distinct PostgreSQL login role',
 	);
@@ -155,7 +155,7 @@ test('production and staging preflight and boot reject the same deterministic co
 
 	for (const APP_ENV of ['production', 'staging']) {
 		for (const [tenancy, supplied, message] of [
-			['rls', { OPERATIONS_DATABASE_URL: ' ' }, 'explicit OPERATIONS_DATABASE_URL'],
+			['rls', { OPERATIONS_DATABASE_URL: ' ' }, 'set OPERATIONS_DATABASE_URL for RLS tenancy'],
 			['rls', { OPERATIONS_DATABASE_URL: operations + '_other' }, 'same PostgreSQL host'],
 			['rls', { OPERATIONS_DATABASE_URL: runtimeUrl }, 'distinct PostgreSQL login role'],
 			['none', { OPERATIONS_DATABASE_URL: operations }, 'only supported by RLS'],
@@ -173,8 +173,67 @@ test('production and staging preflight and boot reject the same deterministic co
 	}
 });
 
-test('preflight passes one frozen snapshot to custom database and driver factories', async () => {
+test('preflight and boot report independent configuration failures together before resolving the database', async () => {
+	const base = definition();
+
+	let databaseResolutions = 0;
+
+	const app = defineApp({
+		...base,
+		tenancy: 'rls',
+		defaults: { MAIL_DRIVER: 'smtp', CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' },
+		auth: { ...base.auth, session: false, signedUrls: true },
+		database: (env) => {
+			databaseResolutions++;
+
+			return base.database(env);
+		},
+	});
+
+	const environment = {
+		...PRODUCTION,
+		PORT: 'eighty',
+		REDIS_URL: undefined,
+		MAIL_HOST: undefined,
+		MAIL_FROM: undefined,
+		SESSION_SECRET: undefined,
+		SIGNED_URL_SECRET: undefined,
+	};
+
+	let preflightFailure: unknown;
+
+	try {
+		app.checkEnvironment(environment);
+	} catch (error) {
+		preflightFailure = error;
+	}
+
+	if (!(preflightFailure instanceof Error)) {
+		throw new Error('Expected preflight to reject the supplied environment.');
+	}
+	const { message } = preflightFailure;
+
+	for (const setting of [
+		'PORT',
+		'OPERATIONS_DATABASE_URL for RLS tenancy',
+		'REDIS_URL for Redis cache or queues',
+		'MAIL_HOST for SMTP',
+		'MAIL_FROM for SMTP',
+		'SIGNED_URL_SECRET for signed routes',
+	]) {
+		expect(message).toContain(setting);
+	}
+
+	await expect(app.bootstrapApp({ environment })).rejects.toMatchObject({ message });
+	expect(databaseResolutions).toBe(0);
+});
+
+test('preflight resolves the database and boot shares its frozen environment with driver factories', async () => {
 	const read: Readonly<Record<string, string | undefined>>[] = [];
+	const stopBeforeAcquisition = new Error(
+		'Public tenancy is composed with live invocation at boot.',
+	);
+	let publicTenancyCalls = 0;
 
 	const app = defineApp(
 		definition({
@@ -185,7 +244,8 @@ test('preflight passes one frozen snapshot to custom database and driver factori
 			},
 			tenancy: 'rls',
 			createPublicTenancy: () => {
-				throw new Error('Public tenancy is composed with live invocation at boot.');
+				publicTenancyCalls++;
+				throw stopBeforeAcquisition;
 			},
 			database: (env) => {
 				read.push(env);
@@ -210,8 +270,8 @@ test('preflight passes one frozen snapshot to custom database and driver factori
 	};
 
 	app.checkEnvironment(environment);
-	expect(read).toHaveLength(2);
-	expect(read[0]).toBe(read[1]);
+	expect(read).toHaveLength(1);
+	expect(publicTenancyCalls).toBe(0);
 	expect(Object.isFrozen(read[0])).toBe(true);
 	expect(read[0]).toMatchObject({
 		CACHE_DRIVER: 'redis',
@@ -219,6 +279,12 @@ test('preflight passes one frozen snapshot to custom database and driver factori
 		TENANCY_DRIVER: 'rls',
 	});
 	expect(read[0]?.DATABASE_URL).toBeUndefined();
+	await expect(app.bootstrapApp({ environment })).rejects.toBe(stopBeforeAcquisition);
+	expect(read).toHaveLength(3);
+	expect(read[1]).toEqual(read[0]);
+	expect(read[1]).toBe(read[2]);
+	expect(Object.isFrozen(read[1])).toBe(true);
+	expect(publicTenancyCalls).toBe(1);
 	await expect(
 		app.bootstrapApp({
 			environment: { ...environment, CUSTOM_DATABASE_URL: 'mysql://hidden:secret@localhost/app' },
