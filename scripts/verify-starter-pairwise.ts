@@ -236,10 +236,12 @@ try {
 
 					const { app, record } = item;
 
-					let fixture: Awaited<ReturnType<typeof createStarterPairwiseDatabase>> | undefined;
+					const databases: Awaited<ReturnType<typeof createStarterPairwiseDatabase>>[] = [];
 
 					try {
-						fixture = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
+						const fixture = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
+
+						databases.push(fixture);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
 
 						for (const line of (await readFile(join(app, '.env.example'), 'utf8')).split('\n')) {
@@ -252,6 +254,10 @@ try {
 
 						Object.assign(env, {
 							DATABASE_URL: fixture.runtimeUrl,
+							MIGRATION_DATABASE_URL: undefined,
+							TEST_DATABASE_URL: undefined,
+							TEST_OPERATIONS_DATABASE_URL: undefined,
+							TEST_MIGRATION_DATABASE_URL: undefined,
 							APP_DATABASE_URL: fixture.runtimeUrl,
 							OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 							REDIS_URL: process.env.REDIS_URL,
@@ -279,9 +285,25 @@ try {
 						await run([process.execPath, probe], app, env);
 						record.stages.boot = 'pass';
 
+						// Exercise the generated test migration path without granting the HTTP test owner credentials.
+						const test = await createStarterPairwiseDatabase(item.profile.layers.tenancy);
+
+						databases.push(test);
+						const testing = {
+							...env,
+							TEST_DATABASE_URL: test.runtimeUrl,
+							TEST_OPERATIONS_DATABASE_URL: test.operationsUrl,
+						};
+
+						await run([process.execPath, 'run', 'db:migrate:test'], app, {
+							...testing,
+							TEST_MIGRATION_DATABASE_URL: test.migrationUrl,
+							STRATA_APP_PASSWORD: process.env.STRATA_APP_PASSWORD,
+						});
+
 						// The test uses guest routes. Provision only the documented default workspace.
 						if (item.profile.layers.tenancy === 'rls') {
-							const db = createNativePostgresPool({ url: fixture.migrationUrl, max: 1 });
+							const db = createNativePostgresPool({ url: test.migrationUrl, max: 1 });
 
 							try {
 								const [tenant] = await db.unsafe(
@@ -294,11 +316,11 @@ try {
 							}
 						}
 
-						const testOutput = await run([process.execPath, 'test', 'tests/http.test.ts'], app, {
-							...env,
-							TEST_DATABASE_URL: fixture.runtimeUrl,
-							TEST_OPERATIONS_DATABASE_URL: fixture.operationsUrl,
-						});
+						const testOutput = await run(
+							[process.execPath, 'test', 'tests/http.test.ts'],
+							app,
+							testing,
+						);
 
 						assert.match(testOutput, /\(pass\) application HTTP composition/);
 						record.stages.httpTest = 'pass';
@@ -313,14 +335,17 @@ try {
 
 						(record as (typeof records)[number]).error = String(error);
 					} finally {
-						if (fixture) {
+						for (const fixture of databases.reverse()) {
 							try {
 								assert.ok(
 									!unresolvedChild,
 									'Unconfirmed command termination; owned database retained',
 								);
 								await fixture.close();
-								record.stages.cleanup = 'pass';
+
+								if (record.stages.cleanup !== 'fail') {
+									record.stages.cleanup = 'pass';
+								}
 							} catch (error) {
 								record.stages.cleanup = 'fail';
 								const row = record as (typeof records)[number];
