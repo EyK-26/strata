@@ -56,6 +56,7 @@ function tokenPolicies(): string[] {
 	return [
 		'CREATE INDEX IF NOT EXISTS idx_api_tokens_tenant_id ON api_tokens(tenant_id,user_id)',
 		'CREATE INDEX IF NOT EXISTS idx_api_tokens_identifier ON api_tokens((user_id::text))',
+		"COMMENT ON CONSTRAINT api_tokens_user_id_fkey ON api_tokens IS 'strata:cross-domain'",
 		'DROP POLICY IF EXISTS token_owner ON api_tokens',
 		`CREATE POLICY token_owner ON api_tokens
     USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
@@ -229,6 +230,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'suspended')),
     PRIMARY KEY (tenant_id, user_id)
   )`,
+			"COMMENT ON CONSTRAINT workspace_memberships_user_id_fkey ON workspace_memberships IS 'strata:cross-domain'",
 			'CREATE INDEX IF NOT EXISTS workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
 			'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
 			'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',

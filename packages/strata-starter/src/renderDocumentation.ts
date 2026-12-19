@@ -41,8 +41,9 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	const rows = ['| Method | Path | Notes |', '| --- | --- | --- |'];
 
 	rows.push(
-		'| `GET` | `/health` | Plain text `ok` (200) when configured database/Redis checks succeed and the starter schema migration is recorded in `framework_migrations`. This infrastructure probe runs outside API auth/tenancy admission, never selects a tenant or bypasses RLS, and returns no rows. `degraded` (503) when a dependency or schema check fails. Docker HEALTHCHECK uses this path. |',
-		'| `GET` | `/ready` | JSON from the framework: `{"status":"ready","checks":{"database":"ok","redis":"skipped"}}` (200) or `not_ready` (503). `redis` is `ok` or `error` when `REDIS_URL` is set and `skipped` otherwise. It does not check the schema, so use `/health` as the deploy gate. |',
+		'| `GET` | `/live` | Plain text `ok` while the HTTP process responds. |',
+		'| `GET` | `/health` | Plain text readiness result, `ok` (200) or `degraded` (503). |',
+		'| `GET` | `/ready` | JSON readiness result. It checks dependency access and the complete migration inventory and returns 503 when unavailable. |',
 	);
 
 	if (plan.decisions.token) {
@@ -354,7 +355,7 @@ Test allowed and denied requests with each supported credential and keep token s
 
 Register periodic work in \`src/bootstrap/schedule.ts\`. Inspect it with \`bun strata schedule:list\` and invoke \`bun strata schedule:run\` every minute from cron in the app directory, with the same environment as the workers. This includes credential pruning. In development you can run one tick manually. Production uses Redis coordination by default. Missed minutes are skipped unless a task opts into a bounded Redis catch-up window.
 
-Migrations: \`bun run db:migrate\`, \`bun strata migrate:status\` and \`bun strata migrate:rollback\` (outside local, development and test it needs \`--force\`). The starter's own migrations keep stable numbers, so gaps such as 0002 or 0007 belong to features this app did not select.
+Migrations: \`bun run db:migrate\`, \`bun strata migrate:status\` and \`bun strata migrate:rollback\` (outside local, development and test it needs \`--force\`). Use \`migrate --pretend\` to list pending migrations without applying them, and \`migrate:status --json --check\` to check the inventory in automation. Development \`db:fresh\` replaces the application's \`public\` schema and reapplies the files in the current branch. Stop the app and workers first. The starter's own migrations keep stable numbers, so gaps such as 0002 or 0007 belong to features this app did not select.
 
 The starter schema includes \`audit_log\`${plan.decisions.rls ? ', with tenant RLS' : ''}. Write domain events with \`writeAuditEvent\` in the same transaction as the business change; see [audit events and SIEM](https://github.com/EyK-26/strata/blob/main/docs/AUDIT.md).
 ${
@@ -392,12 +393,15 @@ docker build -t ${image} .
 docker build --secret id=proxy_ca,src=/path/to/proxy-ca.pem -t ${image} .   # behind a proxy
 \`\`\`
 
-Migrations are a deploy step, not a boot step. The migrate process needs two settings the running app must never get: \`MIGRATION_DATABASE_URL\` (a role that may create roles and grant) and \`STRATA_APP_PASSWORD\` (an explicit, non-development password for the restricted \`${GENERATED_POSTGRES_APP_ROLE}\` role; \`DATABASE_URL\` then uses it). Keep them in a separate file:
+Provision the application database and dedicated roles using the [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md). Supply \`MIGRATION_DATABASE_URL\` and the restricted runtime URL to the migration command. The owner applies schema changes and runtime object grants. Grant the dedicated operations role its workspace lookup and enabled feature privileges before starting HTTP or workers.
 
 \`\`\`bash
 docker run --rm --env-file .env.production --env-file .env.migrate ${image} bun ./node_modules/.bin/strata migrate
 docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${image}
+${plan.decisions.redisQueue ? `docker run --rm --stop-timeout 35 --env-file .env.production ${image} bun ./node_modules/.bin/strata queue:work\n` : ''}docker run --rm --stop-timeout 35 --env-file .env.production ${image} bun ./node_modules/.bin/strata outbox:work
 \`\`\`
+
+Run the outbox worker only when using durable listeners. Configure HTTP readiness on \`/ready\` and HTTP liveness on \`/live\`. Worker containers have no HTTP probe by default. Configure process supervision for them. For the Redis worker, \`QUEUE_METRICS_PORT\` enables a separate metrics listener with \`/live\`; keep it on loopback or a private network.
 
 The image sets \`APP_ENV=production\`; everything in the Production list below comes from \`.env.production\` or your platform. Choose a stop timeout longer than \`SHUTDOWN_TIMEOUT_MS\` (default 30000 ms); with Compose, use \`stop_grace_period\`. Migrations never seed; \`bun run db:seed:demo\` is development only and refuses production and staging.
 ${
@@ -407,7 +411,7 @@ To try the image against this project's Compose services, write \`.env.productio
 
 \`\`\`bash
 docker compose --profile prod run --rm migrate
-docker compose --profile prod up -d app
+docker compose --profile prod up -d app${plan.decisions.redisQueue ? ' queue' : ''}
 \`\`\`
 `
 		: ''
@@ -416,8 +420,9 @@ Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_
 
 ## Production
 
-\`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot. Run \`APP_ENV=production bun strata secrets:check\` with the deployment environment first: it applies the same rules and this app's defaults without booting.
+\`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot. Run \`APP_ENV=production bun strata secrets:check\` with the deployment environment first: it applies the same deterministic configuration checks and defaults as boot. Live PostgreSQL and Redis qualification happens during startup and readiness.
 
+- Set \`APP_KEY_PREFIX\` to a unique deployment prefix when sharing Redis with other deployments. HTTP and workers for the same deployment use the same value. The generated default is the project name.
 - Give production its own secrets, for example from \`openssl rand -base64 48\` (generate two independent 32-byte keys for \`KMS_ENCRYPTION_KEYRING\`; see the framework encryption rotation guide). The guard rejects the \`change-me\` placeholders in \`.env.example\`, published encryption/lookup keys, and signing secrets shorter than 32 characters.
 - Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` redacts signed links and does not deliver messages. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
 - Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected. Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. Set \`CSRF_TARGET_ORIGIN\` to the same origin only to also refuse requests whose \`Host\` is not this public host; leave it unset when the app serves several hostnames.
@@ -429,13 +434,13 @@ Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_
 ${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : '- Set `CSRF_SECRET` to 32+ characters. API-only apps do not require `SESSION_SECRET` or browser flash secrets.\n'}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
 ${plan.decisions.rls ? '- Guest pages (`/`, `/login`, `/register`) run in the workspace their hostname maps to in `createPublicTenancy` in `src/bootstrap/createApp.ts`. As generated, only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403. Add each public hostname there, and create the workspace before the first request.\n' : ''}${plan.decisions.token ? '- API tokens expire after `API_TOKEN_DEFAULT_EXPIRY_DAYS` days, 30 by default in `src/config/app.ts`.\n' : ''}${layers.extras.scim ? '- Set `SCIM_BEARER_TOKEN`.\n' : ''}${layers.extras.metrics ? '- Set `METRICS_TOKEN`.\n' : ''}${layers.extras.oauthGithub ? '- Set `OAUTH_STATE_SECRET` and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.\n' : ''}${layers.extras.oidc ? '- Set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.\n' : ''}${layers.extras.billing ? '- Set `STRIPE_WEBHOOK_SECRET` when `FEATURE_BILLING=true`.\n' : ''}${
 		plan.decisions.rls
-			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` and an explicit non-development \`STRATA_APP_PASSWORD\` belong only to the migrate/provisioning process. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
+			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` belongs only to the migration process in production. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
 - Set \`OPERATIONS_DATABASE_URL\` for a different, non-superuser \`BYPASSRLS\` login on the same host, port and database as the selected runtime URL (\`APP_DATABASE_URL\` when supplied, otherwise \`DATABASE_URL\`). HTTP, worker and command boots require it for owned system work; ordinary requests keep the restricted runtime identity. The runtime role must not be able to assume the operations role. Provision roles and table/sequence grants before boot, and keep these credentials private. See the framework [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md).
-- Row-level security does not apply to foreign keys, owner-rights views or \`SECURITY DEFINER\` functions. Reference a tenant-owned table with a tenant-scoped key (\`table.foreignId("task_id").constrainedToTenant("tasks")\`, which needs \`UNIQUE (tenant_id, id)\` on the parent), create views \`WITH (security_invoker = true)\`, and keep \`SECURITY DEFINER\` functions away from tenant tables. \`bun run db:migrate\` fails while the runtime role can reach a \`tenant_id\` table or view that RLS does not isolate; list a deliberately shared one in \`RLS_UNISOLATED_TABLES\`. See [tenancy and row-level security](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md).
+- Row-level security does not apply to foreign keys, owner-rights views or \`SECURITY DEFINER\` functions. Reference a tenant-owned table with a tenant-scoped key (\`table.foreignId("task_id").constrainedToTenant("tasks")\`, which needs \`UNIQUE (tenant_id, id)\` on the parent), create views \`WITH (security_invoker = true)\`, and keep \`SECURITY DEFINER\` functions away from tenant tables. \`bun run db:migrate\` fails when runtime grants would expose an unisolated relation or a foreign key omits the tenant column pair. Declare intentionally shared managed tables with \`shared: true\` in \`src/db/runtimeGrants.ts\`. See [tenancy and row-level security](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md).
 `
 			: ''
 	}
-Development, test and production boots leave the schema unchanged by default. Run \`bun run db:migrate\` before starting the server or use \`bun strata dev --migrate\` for local development. Run migrations separately during deployment. \`GET /health\` is 200 when the starter schema migration is recorded in \`framework_migrations\` and configured dependencies are available; it returns only \`ok\` or \`degraded\` without authentication or tenant selection, and 503 when a dependency or schema check fails. Use it for readiness, not process liveness. Redis jobs need a worker: \`bun run queue:work\` (requires \`REDIS_URL\`).
+Development, test and production boots leave the schema unchanged by default. Run \`bun run db:migrate\` before starting the server or use \`bun strata dev --migrate\` for local development. Run migrations separately during deployment. \`GET /ready\` and \`GET /health\` return 503 until all migrations in the deployed code are recorded with their current checksums and dependency checks pass. Use \`GET /live\` to check only whether HTTP responds.
 
 ## Reference
 

@@ -3,14 +3,18 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
+	assertPostgresApplicationDatabase,
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
+	postgresDatabaseNameFromUrl,
 	type PostgresRuntimeGrants,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
+	resolvePostgresAdminUrl,
 } from '@getstrata/core/tenant/enableTenantRls';
 
+import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
 import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
 
@@ -68,6 +72,7 @@ export function assertPostgresDatabaseUrl(url: string, variable: string): void {
 	}
 
 	assertCompleteServerUrl(url, scheme, variable);
+	assertPostgresApplicationDatabase(postgresDatabaseNameFromUrl(url));
 }
 
 /** Native timer settings and framework pool wait are seconds, not query deadlines. */
@@ -128,15 +133,25 @@ interface ProvisionDatabaseOptions {
 	readonly operationsUrl?: string;
 	/** RLS: the runtime privileges of the application's own tables (see `withMigrationDatabase`). */
 	readonly runtimeGrants?: PostgresRuntimeGrants;
+	readonly sharedRelations?: readonly string[];
 }
 
 /** Resolve without provisioning unless the caller explicitly requests it. */
 export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise<string> {
+	assertPostgresDatabaseUrl(options.runtimeUrl, 'The application database configuration');
+
 	if (options.provision !== true) {
 		return options.runtimeUrl;
 	}
 
 	if (options.production) {
+		assertNoPlaceholderSecrets({
+			DATABASE_URL: options.runtimeUrl,
+			MIGRATION_DATABASE_URL: options.migrationUrl,
+			STRATA_APP_PASSWORD: options.password,
+			OPERATIONS_DATABASE_URL: options.operationsUrl,
+		});
+
 		if (!options.migrationUrl?.trim()) {
 			throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
 		}
@@ -180,6 +195,8 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			production: options.production,
 			rls: options.rls,
 			runtimeGrants: options.runtimeGrants,
+			unisolatedTables: { exempt: options.sharedRelations ?? [] },
+			beforeMigration: options.beforeMigration,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 			role,
 			preserveExistingRole: role !== undefined && role !== POSTGRES_APP_ROLE,
@@ -188,6 +205,39 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 	);
 
 	return options.runtimeUrl;
+}
+
+/** A status command needs a login with SELECT on the history, not a provisioning role. */
+export async function withMigrationStatusDatabase<T>(
+	options: DatabaseConnectionOptions,
+	environment: Environment,
+	operation: (database: MigrationDatabase) => Promise<T>,
+): Promise<T> {
+	const migrationUrl = environment.MIGRATION_DATABASE_URL?.trim();
+
+	const url = migrationUrl ? resolvePostgresAdminUrl(options.url, migrationUrl) : options.url;
+
+	const expected = postgresDatabaseNameFromUrl(options.url);
+
+	const { createBunSqlPool } = await import('@getstrata/core/database/bunSql');
+
+	const connection = createBunSqlPool({ ...options, url, max: 1 });
+
+	try {
+		const [current] = await connection.unsafe<Array<{ name: string }>>(
+			'SELECT current_database() AS name',
+		);
+
+		if (current?.name !== expected) {
+			throw new Error(
+				'PostgreSQL connection reached a different database. Refusing migration status.',
+			);
+		}
+
+		return await operation(connection);
+	} finally {
+		await connection.close();
+	}
 }
 
 /**

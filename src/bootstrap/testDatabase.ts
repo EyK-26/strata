@@ -1,4 +1,7 @@
-import { resolvePostgresAdminUrl } from '@getstrata/core/tenant/enableTenantRls';
+import {
+	assertPostgresApplicationDatabase,
+	resolvePostgresAdminUrl,
+} from '@getstrata/core/tenant/enableTenantRls';
 
 import { connectionIdentity } from './operationsDatabase';
 
@@ -33,6 +36,8 @@ export function assertTestDatabaseTargets(
 	source = '',
 ): void {
 	const test = connectionIdentity(runtime, 'TEST_DATABASE_URL');
+
+	assertPostgresApplicationDatabase(test.database);
 
 	// Explicit test connections must select one isolated database. Application administrative
 	// URLs may name a maintenance database; their effective destination is checked below.

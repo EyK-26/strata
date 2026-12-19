@@ -98,10 +98,25 @@ test('a tenant table publishes under RLS and rolls back only while empty', () =>
 			expect(await db.unsafe('SELECT name FROM projects')).toEqual([{ name: 'kept' }]);
 
 			// migrate:fresh resets the whole database, rows included.
-			await freshDatabase(db, [projects], {
-				destructive: true,
-				environment: { APP_ENV: 'test' },
-			});
+			await freshDatabase(
+				db,
+				[
+					{
+						name: 'tenant',
+						async up(db) {
+							await db.unsafe(RLS_HELPER_SQL);
+							await db.unsafe('CREATE TABLE tenant (id SERIAL PRIMARY KEY)');
+						},
+						async down(db) {
+							await db.unsafe('DROP TABLE tenant');
+						},
+					},
+					projects,
+				],
+				{
+					environment: { APP_ENV: 'test' },
+				},
+			);
 			expect(await db.unsafe('SELECT name FROM projects')).toEqual([]);
 		} finally {
 			await db.close();

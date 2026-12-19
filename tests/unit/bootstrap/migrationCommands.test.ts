@@ -148,7 +148,7 @@ describe('provisioning', () => {
 		expect(calls).toEqual([]);
 	});
 
-	test('migrate provisions; status and withDatabase only use the existing database', async () => {
+	test('production migration, status and withDatabase use an existing database', async () => {
 		const { calls, migrations } = commands();
 
 		const environment = { APP_ENV: 'production', DATABASE_URL: 'postgres://runtime@db/app' };
@@ -158,7 +158,7 @@ describe('provisioning', () => {
 		await expect(migrations.withDatabase(environment, async () => 1)).rejects.toBeInstanceOf(
 			Stopped,
 		);
-		expect(calls.map((call) => call.provision)).toEqual([true, false, false]);
+		expect(calls.map((call) => call.provision)).toEqual([false, false, false]);
 	});
 
 	test('without ensureDatabase the command connects to the resolved database', async () => {

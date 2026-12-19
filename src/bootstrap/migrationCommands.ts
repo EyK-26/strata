@@ -8,9 +8,15 @@ import {
 import type { MigrationDatabase, MigrationStatus } from '@getstrata/core/database/migrations/types';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { effectiveAppEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
+import {
+	type PostgresRuntimeGrants,
+	postgresTenantSchemaProblemsSql,
+	postgresUrlUsername,
+} from '@getstrata/core/tenant/enableTenantRls';
 
-import { withMigrationDatabase } from './databaseCommands';
+import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
+import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
+import { sharedPostgresRelations } from './databaseProvisioning';
 import { resolveOperationsDatabase } from './operationsDatabase';
 import { assertRuntimeConnection } from './resolvedDatabase';
 import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
@@ -57,11 +63,11 @@ interface MigrationCommands {
 	 */
 	rollback(
 		environment: Environment,
-		options?: MigrationReport & { readonly force?: boolean },
+		options?: MigrationReport & { readonly force?: boolean; readonly step?: number },
 	): Promise<number>;
 	/** Applied, pending and missing migrations, without granting runtime privileges. */
 	status(environment: Environment): Promise<MigrationStatus[]>;
-	/** Development and test only: roll back everything, then migrate again. */
+	/** Development and test only: replace the public schema and apply the current migration inventory. */
 	fresh(environment: Environment): Promise<void>;
 	/**
 	 * Run one operation on the migration connection, as a migration would run, then grant the
@@ -111,8 +117,10 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 		const production = isProductionEnv(environment);
 
+		assertRuntimeConnection(environment, connection);
+
 		if (production) {
-			assertRuntimeConnection(environment, connection);
+			assertNoPlaceholderSecrets({ MIGRATION_DATABASE_URL: environment.MIGRATION_DATABASE_URL });
 		}
 
 		// A schema-only deployment need not carry the separate operations credential.
@@ -132,10 +140,12 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	): Promise<T> {
 		const resolved = resolvedConnection(environment, connection);
 
+		const localProvision = provision && !isProductionEnv(environment);
+
 		await ensureDatabase?.({
-			provision,
+			provision: localProvision,
 			environment,
-			...(provision && tenancy === 'rls' ? { beforeMigration: true } : {}),
+			...(localProvision ? { beforeMigration: true } : {}),
 		});
 
 		return withMigrationDatabase(resolved, operation, {
@@ -149,6 +159,30 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
+	function validator(environment: Environment, url: string) {
+		if (tenancy !== 'rls') {
+			return undefined;
+		}
+
+		const query = postgresTenantSchemaProblemsSql(
+			{
+				runtimeGrants,
+				unisolatedTables: { exempt: sharedPostgresRelations(environment) },
+			},
+			postgresUrlUsername(url) ?? undefined,
+		);
+
+		return async (db: MigrationDatabase) => {
+			const problems = await db.unsafe<{ name: string; reason: string }>(query);
+
+			if (problems.length) {
+				throw new Error(
+					`PostgreSQL tenant schema validation failed: ${problems.map(({ name, reason }) => `${name} (${reason})`).join(', ')}. See the tenancy guide.`,
+				);
+			}
+		};
+	}
+
 	function apply(
 		environment: Environment,
 		report?: MigrationReport,
@@ -156,13 +190,18 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 	) {
 		const log = print(report);
 
+		const selected = connection ?? database(environment);
+
 		return withDatabase(
 			environment,
 			true,
 			async (db) =>
-				migrateDatabase(db, await load(), { onMigration: (name) => log(`Migrating ${name}...`) }),
+				migrateDatabase(db, await load(), {
+					onMigration: (name) => log(`Migrating ${name}...`),
+					validate: validator(environment, selected.url),
+				}),
 			true,
-			connection,
+			selected,
 		);
 	}
 
@@ -185,7 +224,10 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 
 			return typeof applied === 'number' ? applied : undefined;
 		},
-		async rollback(input: Environment, controls: MigrationReport & { force?: boolean } = {}) {
+		async rollback(
+			input: Environment,
+			controls: MigrationReport & { force?: boolean; step?: number } = {},
+		) {
 			const environment = resolveEnvironment(input);
 
 			if (isProductionEnv(environment) && controls.force !== true) {
@@ -200,17 +242,19 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 				rollbackDatabase(db, await load(), {
 					onMigration: (name) => log(`Rolling back ${name}...`),
 					onRolledBack: (name) => log(`Rolled back ${name}.`),
+					step: controls.step,
 				}),
 			);
 		},
 		async status(input: Environment) {
 			const environment = resolveEnvironment(input);
 
-			return withDatabase(
-				environment,
-				false,
-				async (db) => getMigrationStatus(db, await load()),
-				false,
+			const connection = resolvedConnection(environment);
+
+			await ensureDatabase?.({ provision: false, environment });
+
+			return withMigrationStatusDatabase(connection, environment, async (db) =>
+				getMigrationStatus(db, await load()),
 			);
 		},
 		withDatabase<T>(input: Environment, operation: (db: MigrationDatabase) => Promise<T>) {
@@ -223,9 +267,19 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 				throw new Error('migrate:fresh is only available in development/test environments.');
 			}
 
-			// No per-migration lines: the runner reports downs and ups through one callback.
-			await withDatabase(environment, true, async (db) =>
-				freshDatabase(db, await load(), { destructive: true, environment }),
+			// Report one completion after rebuilding the application schema.
+			const connection = database(environment);
+
+			await withDatabase(
+				environment,
+				true,
+				async (db) =>
+					freshDatabase(db, await load(), {
+						environment,
+						validate: validator(environment, connection.url),
+					}),
+				true,
+				connection,
 			);
 		},
 	});
@@ -251,7 +305,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		}
 	}
 
-	return { commands, migrateFromBoot };
+	return { commands, migrateFromBoot, load };
 }
 
 function createMigrationCommands(options: MigrationCommandOptions): MigrationCommands {

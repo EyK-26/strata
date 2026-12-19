@@ -74,7 +74,7 @@ test('a server without HELLO is older than 6.0 and refuses the boot', async () =
 });
 
 test('an unreachable, stalled, denied or silent server only warns', async () => {
-	for (const send of [
+	for (const [index, send] of [
 		async () => {
 			throw new Error('Connection closed');
 		},
@@ -90,7 +90,7 @@ test('an unreachable, stalled, denied or silent server only warns', async () => 
 		async () => ({ server: 'redis' }),
 		async () => ({ version: 7 }),
 		async () => ({ version: 'unknown' }),
-	]) {
+	].entries()) {
 		const warnings: string[] = [];
 
 		const client = clientReplying(send);
@@ -100,7 +100,9 @@ test('an unreachable, stalled, denied or silent server only warns', async () => 
 			timeoutMs: 5,
 			warn: (message) => warnings.push(message),
 		});
-		expect(warnings).toEqual(['Redis server version could not be checked at boot.']);
+		const detail = index === 3 ? ' (ERR_REDIS_CONNECTION_TIMEOUT)' : '';
+
+		expect(warnings).toEqual([`Redis server version could not be checked at boot${detail}.`]);
 		expect(client.closed()).toBe(1);
 	}
 });
@@ -154,7 +156,9 @@ test('the default client warns when nothing listens', async () => {
 	const warnings: string[] = [];
 
 	await assertRedisServerVersion(url, { warn: (message) => warnings.push(message) });
-	expect(warnings).toEqual(['Redis server version could not be checked at boot.']);
+	expect(warnings).toEqual([
+		'Redis server version could not be checked at boot (ERR_REDIS_CONNECTION_CLOSED).',
+	]);
 });
 
 test('reply versions parse only a dotted major and minor', () => {
@@ -164,4 +168,28 @@ test('reply versions parse only a dotted major and minor', () => {
 	expect(redisReplyVersion({ version: '7.2x' })).toBeUndefined();
 	expect(redisReplyVersion({ version: 'v7.2.4' })).toBeUndefined();
 	expect(redisReplyVersion(undefined)).toBeUndefined();
+});
+
+test('Redis boot rejects a typed credential failure without exposing driver text', async () => {
+	const error = Object.assign(new Error('private credential data'), {
+		code: 'ERR_REDIS_AUTHENTICATION_FAILED',
+	});
+	const warnings: string[] = [];
+	let closed = false;
+
+	await expect(
+		assertRedisServerVersion('redis://configured.invalid', {
+			connect: () => ({
+				send: async () => {
+					throw error;
+				},
+				close: () => {
+					closed = true;
+				},
+			}),
+			warn: (message) => warnings.push(message),
+		}),
+	).rejects.toThrow('ERR_REDIS_AUTHENTICATION_FAILED');
+	expect(warnings).toEqual([]);
+	expect(closed).toBe(true);
 });

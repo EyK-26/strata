@@ -22,7 +22,7 @@ import {
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
 	type PostgresSql,
-	postgresUnisolatedTenantRelationsSql,
+	postgresTenantSchemaProblemsSql,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,
@@ -374,31 +374,32 @@ describe('postgresAppRole', () => {
 		}
 	});
 
-	test('the RLS isolation check runs only when requested, with its exemptions', () => {
-		expect(postgresAppRoleSql({ database: 'db', rls: true })).not.toContain('$strata_unisolated$');
+	test('every RLS grant batch validates managed and manually shared relations', () => {
+		expect(postgresAppRoleSql({ database: 'db', rls: true })).toContain('$strata_tenant_schema$');
 		expect(
 			postgresAppRoleSql({ database: 'db', rls: false, unisolatedTables: { exempt: [] } }),
-		).not.toContain('$strata_unisolated$');
-		const checked = postgresAppRoleSql({
-			database: 'db',
-			rls: true,
-			runtimeGrants: {
-				event_ids: { privileges: ['INSERT'], shared: true },
-				ledger: { privileges: ['SELECT'], forced: true, shared: false },
-			},
-			unisolatedTables: { exempt: ['shared_lookup', "o'r"] },
-		});
+		).not.toContain('$strata_tenant_schema$');
 
-		expect(checked).toContain('RAISE EXCEPTION');
-		// Tables declared shared are exempt by construction, ahead of the configured ones.
-		expect(checked).toContain("c.relname NOT IN ('event_ids', 'shared_lookup', 'o''r')");
-		expect(postgresUnisolatedTenantRelationsSql('strata_app', [])).not.toContain(
-			'c.relname NOT IN',
-		);
-		expect(checked.indexOf('$strata_unisolated$')).toBeGreaterThan(
+		const options = {
+			runtimeGrants: { event_ids: { privileges: ['INSERT'] as const, shared: true } },
+			unisolatedTables: { exempt: ['shared_lookup', "o'r"] },
+		};
+
+		const checked = postgresAppRoleSql({ database: 'db', rls: true, ...options });
+
+		expect(checked.indexOf('$strata_tenant_schema$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
 		);
-		expect(postgresUnisolatedTenantRelationsSql('strata_app', [])).not.toContain('NOT IN');
+
+		const audit = postgresTenantSchemaProblemsSql(options);
+
+		expect(audit).toContain(
+			"'auth_saml_assertions', 'framework_migrations', 'event_ids', 'shared_lookup', 'o''r'",
+		);
+		expect(audit).toContain('NOT r.forced AND NOT r.security_invoker');
+		expect(audit).toContain("has_any_column_privilege(m.oid, r.oid, 'SELECT, INSERT, UPDATE')");
+		expect(audit).toContain('unnest(f.conkey, f.confkey)');
+		expect(audit).toContain('child_column = source.attnum AND parent_column = target.attnum');
 	});
 
 	test('RLS grants manage framework tables and the tables the application declares', () => {
@@ -453,7 +454,7 @@ describe('postgresAppRole', () => {
 		expect(() => render({ x$strata_runtime_grants$: null })).toThrow(
 			'Refusing runtime grant table name',
 		);
-		expect(() => render({ x$strata_unisolated$: null })).toThrow(
+		expect(() => render({ x$strata_tenant_schema$: null })).toThrow(
 			'Refusing runtime grant table name',
 		);
 		expect(() => render({ ['t'.repeat(64)]: null })).toThrow('63 bytes');

@@ -91,7 +91,10 @@ class OwnedApplication implements Application {
 	private readonly journal: ResourceJournal;
 	private readonly providerOwners: readonly ProviderOwner[];
 	private readonly transportOwners: readonly ProviderOwner[];
-	private readonly commands = new Set<Promise<unknown>>();
+	private readonly commands = new Map<
+		Promise<unknown>,
+		{ kind: ExecutionEnvelope['kind']; name?: string }
+	>();
 	private readonly services = new ServiceContainer();
 	private readonly diagnostics: ApplicationDiagnostic[] = [];
 	private changed = deferred<void>();
@@ -246,7 +249,19 @@ class OwnedApplication implements Application {
 
 			observed(result.promise);
 			// Reserve the entire initialization and callback attempt before any user factory runs.
-			this.commands.add(result.promise);
+			const label =
+				envelope.kind === 'request'
+					? envelope.metadata?.routeTemplate
+					: envelope.kind === 'job'
+						? envelope.metadata?.jobName
+						: undefined;
+
+			this.commands.set(result.promise, {
+				kind: envelope.kind,
+				...(typeof label === 'string' && /^[a-zA-Z0-9_/:.*-]{1,160}$/.test(label)
+					? { name: label }
+					: {}),
+			});
 			void result.promise.then(
 				() => this.commandSettled(result.promise),
 				() => this.commandSettled(result.promise),
@@ -778,6 +793,13 @@ class OwnedApplication implements Application {
 		this.publish();
 		this.stopTimer = setTimeout(() => {
 			this.timedOut = true;
+			this.definition.logger.warn('Application shutdown deadline exceeded.', {
+				activeCount: String(this.commands.size),
+				active: [...this.commands.values()]
+					.slice(0, 25)
+					.map(({ kind, name }) => (name ? `${kind} ${name}` : kind))
+					.join(', '),
+			});
 			this.cleanupCancellation.abort(
 				new ApplicationStateError('APPLICATION_CLEANUP_DEADLINE', this.id),
 			);

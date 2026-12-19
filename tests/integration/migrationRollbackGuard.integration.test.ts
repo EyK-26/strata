@@ -57,19 +57,14 @@ test('guarded application history survives rollback and legacy reset; explicit r
 					'Migration application_history failed during down. Retain application audit history',
 				cause: { message: 'Retain application audit history' },
 			});
-			await expect(freshDatabase(db, [migration])).rejects.toMatchObject({
-				message:
-					'Migration application_history failed during down. Retain application audit history',
-				cause: { message: 'Retain application audit history' },
-			});
 			expect(Array.from(await db.unsafe('SELECT note FROM application_history'))).toEqual([
 				{ note: 'Retained effect' },
 			]);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
 			const beforeFresh = reads;
 
-			await freshDatabase(db, [migration], { destructive: true });
-			await freshDatabase(db, [migration], { destructive: true });
+			await freshDatabase(db, [migration]);
+			await freshDatabase(db, [migration]);
 			expect(reads).toBe(beforeFresh);
 			expect(Array.from(await db.unsafe('SELECT note FROM application_history'))).toEqual([]);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);

@@ -120,10 +120,27 @@ ${dependencies}
     env_file:
       - .env.production
     stop_grace_period: 35s
+${renderServiceHealthcheck(['CMD', 'bun', '-e', "fetch('http://127.0.0.1:' + process.env.PORT + '/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"])}
     depends_on:
 ${dependencies}
     ports:
       - "127.0.0.1:\${APP_PORT:-3000}:3000"`);
+
+		for (const [service, command] of [
+			...(plan.decisions.redisQueue ? [['queue', 'queue:work']] : []),
+			['outbox', 'outbox:work'],
+		]) {
+			services.push(`  ${service}:
+    profiles:
+      - prod
+    image: ${image}
+    env_file:
+      - .env.production
+    command: ["bun", "./node_modules/.bin/strata", "${command}"]
+    stop_grace_period: 35s
+    depends_on:
+${dependencies}`);
+		}
 	}
 
 	const volumes: string[] = [];
@@ -167,11 +184,7 @@ function renderDockerfile(): string {
 		'EXPOSE 3000',
 	);
 
-	lines.push(
-		'# Readiness: anonymous dependency/schema probe; use a separate process check for liveness.',
-		'HEALTHCHECK --interval=30s --timeout=3s --start-period=10s CMD ["bun", "-e", "fetch(\'http://127.0.0.1:\' + process.env.PORT + \'/health\').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]',
-		'CMD ["bun", "./node_modules/.bin/strata", "start"]',
-	);
+	lines.push('CMD ["bun", "./node_modules/.bin/strata", "start"]');
 
 	return `${lines.join('\n')}\n`;
 }

@@ -1,3 +1,4 @@
+import { transportErrorCodes } from '@getstrata/core/mail/mailer';
 import { RedisClient } from 'bun';
 
 /**
@@ -35,6 +36,15 @@ function supported(version: { major: number; minor: number }): boolean {
 	);
 }
 
+const REDIS_CONFIGURATION_FAILURES = new Set([
+	'ERR_REDIS_AUTHENTICATION_FAILED',
+	'ERR_REDIS_INVALID_DATABASE',
+	'ERR_REDIS_INVALID_PASSWORD',
+	'ERR_REDIS_INVALID_USERNAME',
+	'ERR_REDIS_TLS_NOT_AVAILABLE',
+	'ERR_REDIS_TLS_UPGRADE_FAILED',
+]);
+
 function unsupported(found: string): Error {
 	const { major, minor } = MINIMUM_REDIS_VERSION;
 
@@ -69,7 +79,12 @@ async function assertRedisServerVersion(
 			client.send('HELLO', []),
 			new Promise<never>((_resolve, reject) => {
 				timer = setTimeout(
-					() => reject(new Error('Redis version check timed out.')),
+					() =>
+						reject(
+							Object.assign(new Error('Redis version check timed out.'), {
+								code: 'ERR_REDIS_CONNECTION_TIMEOUT',
+							}),
+						),
 					options.timeoutMs ?? 2000,
 				);
 			}),
@@ -80,7 +95,17 @@ async function assertRedisServerVersion(
 			throw unsupported('older than 6.0');
 		}
 
-		options.warn('Redis server version could not be checked at boot.');
+		const codes = transportErrorCodes(error);
+
+		if (codes.some((code) => REDIS_CONFIGURATION_FAILURES.has(code))) {
+			throw new Error(
+				`Redis rejected REDIS_URL configuration (${codes.join(', ')}). Review the Redis credentials, database and TLS mode.`,
+			);
+		}
+
+		const diagnostic = codes.length ? ` (${codes.join(', ')})` : '';
+
+		options.warn(`Redis server version could not be checked at boot${diagnostic}.`);
 
 		return;
 	} finally {

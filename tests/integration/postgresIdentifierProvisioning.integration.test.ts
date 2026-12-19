@@ -325,7 +325,10 @@ postgresAdminTest(
 					database,
 					role,
 					rls: true,
-					runtimeGrants: { stripe_webhook_event: { privileges: ['INSERT'], shared: true } },
+					runtimeGrants: {
+						stripe_webhook_event: { privileges: ['INSERT'], shared: true },
+						lookups: { privileges: ['SELECT'], shared: true },
+					},
 					unisolatedTables: { exempt },
 				});
 
@@ -337,13 +340,13 @@ GRANT SELECT ON lookups TO ${runtimeRole};
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notes FORCE ROW LEVEL SECURITY;
 CREATE POLICY isolation ON notes USING (tenant_id = 1)`);
-			// Forced RLS tables and tables without tenant_id pass.
+			// Forced RLS tables and explicitly shared tables pass.
 			await grant();
 
 			const refused = async (setup: string, expected: string) => {
 				await admin.unsafe(setup);
 				await expect(grant()).rejects.toThrow(
-					`Runtime role ${role} can read or write tenant rows that row-level security does not isolate: ${expected}`,
+					`Runtime role ${role} can reach a schema that fails tenant isolation validation: ${expected}`,
 				);
 			};
 
@@ -356,13 +359,30 @@ CREATE POLICY isolation ON notes USING (tenant_id = 1)`);
 					])
 				)[0]?.granted;
 
+			await admin.unsafe('CREATE TABLE custom_scope (id INT, workspace_id INT)');
+			await expect(
+				grantPostgresAppRolePrivileges(admin, {
+					database,
+					role,
+					rls: true,
+					runtimeGrants: {
+						lookups: { privileges: ['SELECT'], shared: true },
+						custom_scope: { privileges: ['SELECT'] },
+					},
+				}),
+			).rejects.toThrow(
+				'custom_scope (table without forced row-level security or explicit shared ownership)',
+			);
+			expect(await canRead('custom_scope')).toBe(false);
+			expect(await canRead('lookups')).toBe(true);
+
 			await refused(
 				`CREATE TABLE tasks (id INT, tenant_id INT);
 ALTER TABLE tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tasks FORCE ROW LEVEL SECURITY;
 CREATE TABLE orders (id INT, tenant_id INT);
 GRANT SELECT ON orders TO ${runtimeRole}`,
-				'orders (table without forced row-level security)',
+				'orders (table without forced row-level security or explicit shared ownership)',
 			);
 			// The refusal rolled the whole grant batch back, and a deliberately shared table
 			// passes once it is listed.
@@ -373,7 +393,7 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 			await grant();
 			await refused(
 				`GRANT UPDATE (tenant_id) ON orders TO ${runtimeRole}`,
-				'orders (table without forced row-level security)',
+				'orders (table without forced row-level security or explicit shared ownership)',
 			);
 			await admin.unsafe(`REVOKE ALL ON orders FROM ${runtimeRole}`);
 			await refused(
@@ -384,13 +404,13 @@ GRANT SELECT ON orders TO ${runtimeRole}`,
 			await grant();
 			await refused(
 				`CREATE MATERIALIZED VIEW note_counts AS SELECT tenant_id, count(*) FROM notes GROUP BY tenant_id; GRANT SELECT ON note_counts TO ${runtimeRole}`,
-				'note_counts (materialized view)',
+				'note_counts (materialized view requires explicit shared ownership)',
 			);
 			await admin.unsafe(`REVOKE ALL ON note_counts FROM ${runtimeRole}`);
 			// PUBLIC grants reach the runtime role too.
 			await refused(
 				'GRANT SELECT ON orders TO PUBLIC',
-				'orders (table without forced row-level security)',
+				'orders (table without forced row-level security or explicit shared ownership)',
 			);
 			await grant(['orders', 'unused']);
 			// A table declared shared passes unlisted, and the runtime role may record an event

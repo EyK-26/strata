@@ -53,7 +53,7 @@ export async function provisionDatabaseRoles(
  * `RLS_UNISOLATED_TABLES`: comma-separated tables that carry a `tenant_id` column but are
  * deliberately readable by every tenant, exempt from the migration's isolation check.
  */
-function unisolatedTableExemptions(environment: Environment): string[] {
+export function sharedPostgresRelations(environment: Environment): string[] {
 	return (environment.RLS_UNISOLATED_TABLES ?? '')
 		.split(',')
 		.map((table) => table.trim())
@@ -73,7 +73,7 @@ export async function grantMigrationDatabaseRoles(
 		role: postgresUrlUsername(runtimeUrl) ?? undefined,
 		rls: environment.TENANCY_DRIVER === 'rls',
 		runtimeGrants,
-		unisolatedTables: { exempt: unisolatedTableExemptions(environment) },
+		unisolatedTables: { exempt: sharedPostgresRelations(environment) },
 	});
 
 	if (

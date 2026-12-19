@@ -1,5 +1,7 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
+import { failureDiagnostics } from '../logging/transportErrorCodes';
+
 type ShutdownPhase = 'stop' | 'drain' | 'flush' | 'close' | 'force';
 
 type ShutdownContext = { signal: AbortSignal; reason: string };
@@ -204,7 +206,16 @@ class LifecycleCoordinator {
 			errors.push({ name: entry.name, phase: entry.phase, error });
 
 			if (entry.logFailure?.(reason) ?? true) {
-				console.error(`[shutdown] Failed ${entry.phase}:${entry.name}:`, error);
+				console.error(
+					JSON.stringify({
+						level: 'error',
+						message: 'Shutdown operation failed.',
+						reason,
+						phase: entry.phase,
+						resource: entry.name,
+						...failureDiagnostics(error),
+					}),
+				);
 			}
 		};
 
@@ -358,13 +369,28 @@ function installGracefulShutdownSignals(
 		void lifecycle.shutdown(signal).then(
 			(result) => {
 				if (!forced) {
+					console.log(
+						JSON.stringify({
+							level: result.successful ? 'info' : 'error',
+							message: result.successful ? 'Shutdown completed.' : 'Shutdown incomplete.',
+							reason: signal,
+							timedOut: result.timedOut,
+						}),
+					);
 					uninstall();
 					process.exit(result.successful ? 0 : 1);
 				}
 			},
 			(error) => {
 				if (!forced) {
-					console.error('[shutdown] Coordinator failed:', error);
+					console.error(
+						JSON.stringify({
+							level: 'error',
+							message: 'Shutdown coordinator failed.',
+							reason: signal,
+							...failureDiagnostics(error),
+						}),
+					);
 					uninstall();
 					process.exit(1);
 				}

@@ -77,6 +77,10 @@ test('postgres runtime resolution never provisions production/staging', async ()
 			),
 			'@getstrata/core/tenant/enableTenantRls': './fake.ts',
 			'./postgresOperationsRole.ts': './operations.ts',
+			'./credentialPlaceholders': join(
+				import.meta.dir,
+				'../../../src/bootstrap/credentialPlaceholders.ts',
+			),
 		},
 	);
 
@@ -113,8 +117,10 @@ export const calls: unknown[]=[];
 export async function ensurePostgresDatabaseAndAppRole(options:unknown){calls.push(options);}
 export const postgresUrlUsername=(url:string)=>url ? new URL(url).username || null : null;
 export const quoteSqlIdentifier=(identifier:string)=>JSON.stringify(identifier);
+export const assertPostgresApplicationDatabase=(name:string)=>name;
+export const postgresDatabaseNameFromUrl=(url:string)=>new URL(url).pathname.slice(1);
 const unused=()=>{throw new Error("Runtime provisioning must not open a migration connection.");};
-export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl};`,
+export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as resolvePostgresAdminUrl};`,
 	);
 	await Bun.write(
 		join(probeDirectory, 'probe.ts'),

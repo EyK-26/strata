@@ -149,6 +149,7 @@ describe('operations database live role guard', () => {
 		administrative: false,
 		role_admin: false,
 		session_role: true,
+		tenant_exists: false,
 	};
 
 	test('checks the live session and closes the dedicated connection', async () => {

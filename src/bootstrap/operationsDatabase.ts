@@ -135,6 +135,7 @@ type OperationsRole = Readonly<{
 	administrative: boolean;
 	role_admin: boolean;
 	session_role: boolean;
+	tenant_exists: boolean;
 }>;
 
 type OperationsSql = {
@@ -152,6 +153,8 @@ function connectOperationsDatabase(options: DatabaseConnectionOptions): Operatio
 	});
 }
 
+export const OPERATIONS_TENANT_ACCESS_SQL = 'SELECT id, slug FROM public.tenant LIMIT 0';
+
 const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 	SELECT oid FROM pg_roles WHERE rolname = session_user
 	UNION
@@ -163,6 +166,7 @@ const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 )
 SELECT session_user AS login_role, current_database() AS database_name,
 	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
+	to_regclass('public.tenant') IS NOT NULL AS tenant_exists,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
 		WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL}
@@ -205,6 +209,16 @@ export async function assertOperationsDatabase(
 		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL, [runtime?.role ?? null]);
 
 		const problems = operationsRoleProblems(role, expected, runtime?.role);
+
+		if (problems.length === 0 && role?.tenant_exists) {
+			try {
+				await sql.unsafe(OPERATIONS_TENANT_ACCESS_SQL);
+			} catch (error) {
+				problems.push(
+					`the login cannot read public.tenant${failureCode(error)}. Check the PostgreSQL provisioning guide for the required operations grants`,
+				);
+			}
+		}
 
 		if (problems.length) {
 			const actual = typeof role?.login_role === 'string' ? role.login_role : undefined;

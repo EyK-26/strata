@@ -50,7 +50,6 @@ async function freshDatabase(
 ): Promise<void> {
 	await withFixtureSchema(async (db) => {
 		await freshCoreDatabase(db, await loadMigrationsFromDirectory(import.meta.dir), {
-			destructive: true,
 			onMigration: (name) => console.log(`Refreshing ${name}...`),
 		});
 

@@ -158,6 +158,7 @@ test('operations role errors name logins and retain redaction and cleanup', asyn
 						administrative: false,
 						role_admin: false,
 						session_role: true,
+						tenant_exists: false,
 						runtime_isolated: true,
 					},
 				];

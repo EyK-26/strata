@@ -55,7 +55,7 @@ type ScaffoldDefinition = CommandContract & {
 };
 
 const ROLLBACK_USAGE =
-	'[--force]\nOutside local, development and test environments, --force confirms the rollback.';
+	'[--force] [--step <count>]\nOutside local, development and test environments, --force confirms the rollback.';
 
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{ name: 'help', description: 'List available commands', mode: 'help' },
@@ -104,8 +104,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		name: 'migrate',
 		description:
 			'Apply pending migrations; --seed also runs the seed entry; --test targets the TEST_* databases',
-		usage: '[--seed] [--test]',
-		flags: ['--seed', '--test'],
+		usage: '[--seed] [--test] [--pretend]',
+		flags: ['--seed', '--test', '--pretend'],
 		mode: 'cli',
 		entry: 'application',
 		handler:
@@ -117,7 +117,9 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'migrate:status',
-		description: 'List applied, pending and missing migration definitions',
+		description: 'List applied, pending, changed and missing migrations',
+		usage: '[--json] [--check]',
+		flags: ['--json', '--check'],
 		mode: 'cli',
 		entry: 'application',
 		handler:
@@ -133,6 +135,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'Roll back the most recent migration batch; requires --force outside local and test',
 		usage: ROLLBACK_USAGE,
 		flags: ['--force'],
+		values: ['--step'],
 		confirmOutsideLocal: true,
 		mode: 'cli',
 		entry: 'application',

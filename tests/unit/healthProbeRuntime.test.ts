@@ -109,7 +109,7 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 			checks: { database: 'ok', redis: 'ok', schema: 'ok' },
 			owner: 'a',
 		});
-		expect(Object.keys(routes)).toEqual(['/health', '/ready']);
+		expect(Object.keys(routes)).toEqual(['/live', '/health', '/ready']);
 		expect((await routes['/ready']()).headers.get('cache-control')).toBe('no-store');
 		expect([queries, pings, clients, schemas, extras]).toEqual([1, 1, 1, 1, 1]);
 		const first = routes.close();
@@ -292,7 +292,8 @@ test('schema and metadata deadlines run concurrently and errors remain private',
 	try {
 		const health = routes['/health']();
 
-		expect((await bounded(routes['/ready']())).status).toBe(200);
+		expect((await bounded(routes['/ready']())).status).toBe(503);
+		expect(routes['/live']().status).toBe(200);
 		const response = await bounded(health);
 
 		expect(response.status).toBe(503);

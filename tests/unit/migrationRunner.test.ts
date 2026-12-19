@@ -17,7 +17,7 @@ import {
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 
 function createMemoryDb() {
-	const applied: { name: string; batch: number }[] = [];
+	const applied: { name: string; batch: number; checksum?: string }[] = [];
 
 	const tables = new Set<string>();
 
@@ -40,12 +40,22 @@ function createMemoryDb() {
 			}
 		},
 		async unsafe<T = unknown>(query: string, params: readonly unknown[] = []): Promise<T[]> {
+			if (query === 'SELECT current_database() AS name') {
+				return [{ name: 'migration_fixture' }] as unknown as T[];
+			}
+
+			if (query === 'DROP SCHEMA IF EXISTS public CASCADE') {
+				applied.length = 0;
+				tables.clear();
+				return [];
+			}
+
 			if (query.includes('CREATE TABLE IF NOT EXISTS framework_migrations')) {
 				return [];
 			}
 
 			if (query.includes('SELECT name, batch')) {
-				return applied.map(({ name, batch }) => ({ name, batch })) as unknown as T[];
+				return applied.map((row) => ({ ...row })) as unknown as T[];
 			}
 
 			if (query.startsWith('INSERT INTO framework_migrations')) {
@@ -55,7 +65,11 @@ function createMemoryDb() {
 					return [] as unknown as T[];
 				}
 
-				applied.push({ name, batch: Number(params[1]) });
+				applied.push({
+					name,
+					batch: Number(params[1]),
+					...(typeof params[2] === 'string' ? { checksum: params[2] } : {}),
+				});
 
 				return [{ name }] as unknown as T[];
 			}
@@ -273,7 +287,7 @@ describe('migration runner', () => {
 	});
 
 	test('migrateDatabase throws when migration record cannot be inserted', async () => {
-		const applied: { name: string; batch: number }[] = [];
+		const applied: { name: string; batch: number; checksum?: string }[] = [];
 
 		const db: MigrationDatabase = {
 			begin: async (work) => work(db),
@@ -283,7 +297,7 @@ describe('migration runner', () => {
 				}
 
 				if (query.includes('SELECT name, batch')) {
-					return applied.map(({ name, batch }) => ({ name, batch })) as unknown as T[];
+					return applied.map((row) => ({ ...row })) as unknown as T[];
 				}
 
 				if (query.startsWith('INSERT INTO framework_migrations')) {
@@ -330,14 +344,14 @@ describe('migration runner', () => {
 			expect(await migrateDatabase(db, migrations.slice(0, 1))).toBe(1);
 			expect(applied).toHaveLength(1);
 			expect(queries.some((query) => query.includes('name TEXT PRIMARY KEY'))).toBe(true);
-			expect(queries.some((query) => query.includes('VALUES ($1, $2)'))).toBe(true);
+			expect(queries.some((query) => query.includes('VALUES ($1, $2, $3)'))).toBe(true);
 		} finally {
 		}
 	});
 });
 
-describe('explicit fresh migration context', () => {
-	test('legacy resets and rollbacks retain guards; explicit resets receive fresh context', async () => {
+describe('fresh migration safeguards', () => {
+	test('rollback retains guards while fresh bypasses the down operation entirely', async () => {
 		const { db } = createMemoryDb();
 
 		const migration: Migration = {
@@ -352,13 +366,10 @@ describe('explicit fresh migration context', () => {
 		};
 
 		await migrateDatabase(db, [migration]);
-		await expect(freshDatabase(db, [migration])).rejects.toMatchObject({
-			cause: { message: 'Protected history' },
-		});
 		await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
 			cause: { message: 'Protected history' },
 		});
-		await freshDatabase(db, [migration], { destructive: true });
+		await freshDatabase(db, [migration]);
 		expect(await getMigrationStatus(db, [migration])).toEqual([
 			{ name: 'protected', status: 'up', batch: 1 },
 		]);
@@ -385,9 +396,7 @@ describe('explicit fresh migration context', () => {
 					},
 				};
 
-				await expect(freshDatabase(db, [], { destructive: true })).rejects.toThrow(
-					'development/test',
-				);
+				await expect(freshDatabase(db, [])).rejects.toThrow('development/test');
 			}
 		} finally {
 			if (previous === undefined) {
@@ -446,10 +455,8 @@ describe('explicit fresh migration context', () => {
 				await expect(rollbackDatabase(db, [protectedMigration])).rejects.toMatchObject({
 					cause: { message: 'Retain history' },
 				});
-				await expect(freshDatabase(db, [protectedMigration])).rejects.toMatchObject({
-					cause: { message: 'Retain history' },
-				});
-				expect(historyChecks).toBe(2);
+				await expect(freshDatabase(db, [protectedMigration])).rejects.toThrow('development/test');
+				expect(historyChecks).toBe(1);
 				expect(applied.map((row) => row.name)).toEqual(['protected']);
 			}
 		} finally {
@@ -469,35 +476,33 @@ describe('explicit fresh migration context', () => {
 });
 
 describe('fresh reset progress', () => {
-	test('a later down failure undoes the completed downs, so nothing is left to migrate', async () => {
-		for (const destructive of [false, true]) {
-			const { db, applied } = createMemoryDb();
+	test('a rollback failure undoes the completed downs', async () => {
+		const { db, applied } = createMemoryDb();
 
-			let blocked = true;
+		let blocked = true;
 
-			const definitions: Migration[] = [
-				{
-					name: 'base',
-					async up() {},
-					async down() {
-						if (blocked) {
-							throw new Error('Injected refusal');
-						}
-					},
+		const definitions: Migration[] = [
+			{
+				name: 'base',
+				async up() {},
+				async down() {
+					if (blocked) {
+						throw new Error('Injected refusal');
+					}
 				},
-				{ name: 'later', async up() {}, async down() {} },
-			];
+			},
+			{ name: 'later', async up() {}, async down() {} },
+		];
 
-			await migrateDatabase(db, definitions);
-			await expect(freshDatabase(db, definitions, { destructive })).rejects.toMatchObject({
-				cause: { message: 'Injected refusal' },
-			});
-			expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
-			expect(await migrateDatabase(db, definitions)).toBe(0);
-			blocked = false;
-			await freshDatabase(db, definitions, { destructive });
-			expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
-		}
+		await migrateDatabase(db, definitions);
+		await expect(rollbackDatabase(db, definitions)).rejects.toMatchObject({
+			cause: { message: 'Injected refusal' },
+		});
+		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
+		expect(await migrateDatabase(db, definitions)).toBe(0);
+		blocked = false;
+		expect(await rollbackDatabase(db, definitions)).toBe(2);
+		expect(applied).toEqual([]);
 	});
 	test('completed down records use dialect placeholders', async () => {
 		try {
@@ -515,7 +520,7 @@ describe('fresh reset progress', () => {
 				return original<T>(sql, params);
 			};
 			await migrateDatabase(db, migrations);
-			await freshDatabase(db, migrations, { destructive: true });
+			await rollbackDatabase(db, migrations);
 			expect(removals.map((row) => row.sql)).toEqual([
 				'DELETE FROM framework_migrations WHERE name = $1',
 				'DELETE FROM framework_migrations WHERE name = $1',
@@ -551,12 +556,12 @@ describe('fresh reset progress', () => {
 
 			return original<T>(sql, params);
 		};
-		await expect(freshDatabase(db, definitions, { destructive: true })).rejects.toMatchObject({
+		await expect(rollbackDatabase(db, definitions)).rejects.toMatchObject({
 			cause: { message: 'History write unavailable' },
 		});
 		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
 	});
-	test('reapplication failure retains completed ups and retry resumes pending migrations', async () => {
+	test('a failed transactional reapplication preserves the original schema and history', async () => {
 		const { db, applied } = createMemoryDb();
 
 		let refuseUp = false;
@@ -576,12 +581,10 @@ describe('fresh reset progress', () => {
 
 		await migrateDatabase(db, definitions);
 		refuseUp = true;
-		await expect(freshDatabase(db, definitions, { destructive: true })).rejects.toMatchObject({
-			cause: { message: 'Injected up refusal' },
-		});
-		expect(applied.map((row) => row.name)).toEqual(['base']);
+		await expect(freshDatabase(db, definitions)).rejects.toThrow('Injected up refusal');
+		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
 		refuseUp = false;
-		expect(await migrateDatabase(db, definitions)).toBe(1);
+		await freshDatabase(db, definitions);
 		expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
 	});
 });
@@ -622,7 +625,6 @@ describe('migration preflight', () => {
 				() => rollbackDatabase(denied, definitions, { onMigration: callback }),
 				() =>
 					freshDatabase(denied, definitions, {
-						destructive: true,
 						advisoryLock: true,
 						onMigration: callback,
 					}),
@@ -635,25 +637,17 @@ describe('migration preflight', () => {
 		await expect(migrateDatabase(denied, JSON.parse('{}'))).rejects.toThrow('must be an array');
 	});
 
-	test('missing applied definitions reject both reset modes and latest-batch rollback before downs', async () => {
+	test('missing applied definitions block rollback but do not prevent fresh', async () => {
 		const { db, applied } = createMemoryDb();
 
 		await migrateDatabase(db, migrations);
-		const original = applied.map((row) => ({ ...row }));
 
-		for (const definitions of [[], migrations.slice(0, 1)]) {
-			for (const destructive of [false, true]) {
-				await expect(freshDatabase(db, definitions, { destructive })).rejects.toThrow(
-					'missing applied migration definitions',
-				);
-				expect(applied).toEqual(original);
-			}
+		await expect(rollbackDatabase(db, migrations.slice(0, 1))).rejects.toThrow(
+			'missing applied migration definitions',
+		);
 
-			await expect(rollbackDatabase(db, definitions)).rejects.toThrow(
-				'missing applied migration definitions',
-			);
-			expect(applied).toEqual(original);
-		}
+		await freshDatabase(db, migrations.slice(0, 1));
+		expect(applied.map(({ name }) => name)).toEqual(['0001_create_widgets']);
 	});
 
 	test('forward migration and latest rollback allow older applied definitions outside the supplied set', async () => {
@@ -666,7 +660,7 @@ describe('migration preflight', () => {
 		expect(await migrateDatabase(db, [])).toBe(0);
 	});
 
-	test('reset removes only completed-down records rather than blanket-clearing history', async () => {
+	test('fresh rebuilds the schema and never calls down', async () => {
 		const { db, applied } = createMemoryDb();
 
 		const definition: Migration = {
@@ -679,15 +673,15 @@ describe('migration preflight', () => {
 		};
 
 		await migrateDatabase(db, [definition]);
-		await freshDatabase(db, [definition], { destructive: true });
-		expect(applied.map((row) => row.name)).toEqual(['unrelated', 'known']);
+		await freshDatabase(db, [definition]);
+		expect(applied.map((row) => row.name)).toEqual(['known']);
 	});
 
 	test('directory loading rejects malformed exports and reports duplicate source files', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'migration-preflight-'));
 
 		try {
-			const valid = 'export default {name:"fixture", async up(){}, async down(){}};';
+			const valid = 'export default {name:"0001_valid", async up(){}, async down(){}};';
 
 			for (const name of [
 				'types.ts',
@@ -731,7 +725,7 @@ describe('migration preflight', () => {
 			await expect(loadMigrationsFromDirectory(dir)).rejects.toThrow('0002_duplicate.js');
 			await rm(duplicate);
 			expect((await loadMigrationsFromDirectory(dir)).map((item) => item.name)).toEqual([
-				'fixture',
+				'0001_valid',
 			]);
 			await rm(join(dir, '0001_valid.ts'));
 			expect(await loadMigrationsFromDirectory(dir)).toEqual([]);
@@ -753,14 +747,14 @@ test('destructive reset follows its captured environment and retains the product
 		const { db, tables } = createMemoryDb();
 
 		await migrateDatabase(db, migrations);
-		await freshDatabase(db, migrations, { destructive: true, environment });
+		await freshDatabase(db, migrations, { environment });
 		expect(tables.has('widgets')).toBe(true);
 		process.env.APP_ENV = 'local';
 		process.env.NODE_ENV = 'test';
 		for (const APP_ENV of ['production', 'staging']) {
-			await expect(
-				freshDatabase(db, migrations, { destructive: true, environment: { APP_ENV } }),
-			).rejects.toThrow('only available in development/test');
+			await expect(freshDatabase(db, migrations, { environment: { APP_ENV } })).rejects.toThrow(
+				'only available in development/test',
+			);
 			expect(tables.has('widgets')).toBe(true);
 		}
 	} finally {
@@ -775,5 +769,36 @@ test('destructive reset follows its captured environment and retains the product
 		} else {
 			process.env.NODE_ENV = previousNode;
 		}
+	}
+});
+
+test('migration status and writes detect changed migration source', async () => {
+	const { db } = createMemoryDb();
+	const dir = await mkdtemp(join(tmpdir(), 'migration-checksum-'));
+
+	try {
+		const file = join(dir, '0001_fixture.ts');
+		const valid = 'export default { name: "0001_fixture", async up() {}, async down() {} };';
+
+		await Bun.write(file, valid);
+		await migrateDatabase(db, await loadMigrationsFromDirectory(dir));
+
+		await Bun.write(file, `${valid}\n// deliberate source change\n`);
+		const changed = await loadMigrationsFromDirectory(dir);
+
+		expect(await getMigrationStatus(db, changed)).toEqual([
+			{ name: '0001_fixture', status: 'changed', batch: 1 },
+		]);
+		await expect(migrateDatabase(db, changed)).rejects.toMatchObject({
+			cause: { message: expect.stringContaining('has changed') },
+		});
+		await expect(rollbackDatabase(db, changed)).rejects.toMatchObject({
+			cause: { message: expect.stringContaining('has changed') },
+		});
+
+		await Bun.write(file, valid.replace('0001_fixture', 'different'));
+		await expect(loadMigrationsFromDirectory(dir)).rejects.toThrow('matching its filename');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
 	}
 });
