@@ -320,13 +320,8 @@ function renderBillingHttp(plan: StarterFeaturePlan): RenderedHttpFeature | null
 	};
 }
 
-function githubOAuthEnabled(plan: StarterFeaturePlan): boolean {
-	return Boolean(plan.decisions.github);
-}
-
 export {
 	billingMigrationName,
-	githubOAuthEnabled,
 	renderApplyStripeWebhook,
 	renderBillingHttp,
 	renderBillingMigration,

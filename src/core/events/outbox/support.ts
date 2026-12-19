@@ -58,11 +58,7 @@ async function clock(selected: SelectedSession): Promise<number> {
 	return now;
 }
 
-function ownField(value: unknown, key: string): unknown {
-	if (!value || typeof value !== 'object') {
-		throw new TypeError('Invalid outbox declaration.');
-	}
-
+function ownField(value: object, key: string): unknown {
 	const field = Object.getOwnPropertyDescriptor(value, key);
 
 	if (!field || !('value' in field)) {
@@ -84,7 +80,6 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 			const listener = ownField(listeners, String(index));
 
 			if (!listener || typeof listener !== 'object') {
-				// Same rejection ownField() applies to the listener's own fields below.
 				throw new TypeError('Invalid outbox declaration.');
 			}
 
