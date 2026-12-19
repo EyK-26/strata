@@ -2,8 +2,20 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { safeFetch } from '../../security/safeFetch';
 
-import { createOidcClient, type OidcClient, type OidcNetworkPolicy } from './oidcIdToken';
+import {
+	createOidcClient,
+	isOidcIdTokenAlgorithm,
+	type OidcClient,
+	type OidcIdTokenAlgorithm,
+	type OidcNetworkPolicy,
+} from './oidcIdToken';
 import type { OAuthProfile, OAuthProvider } from './types';
+
+type OidcTokenAuthMethod = 'client_secret_post' | 'client_secret_basic';
+
+function isOidcTokenAuthMethod(value: unknown): value is OidcTokenAuthMethod {
+	return value === 'client_secret_post' || value === 'client_secret_basic';
+}
 
 interface OidcProviderOptions {
 	name: string;
@@ -12,6 +24,13 @@ interface OidcProviderOptions {
 	clientSecret: string;
 	redirectUri: string;
 	scopes?: readonly string[];
+	idTokenAlgorithm?: OidcIdTokenAlgorithm;
+	tokenAuthMethod?: OidcTokenAuthMethod;
+	emailClaim?: string;
+	emailVerifiedClaim?: string;
+	/** Only for providers that guarantee the configured email claim and omit verification. */
+	trustProviderEmail?: boolean;
+	identityNamespace?: string;
 	networkPolicy?: OidcNetworkPolicy;
 	/** Allowed clock skew on ID token exp, nbf and iat; defaults to 60 seconds. */
 	clockToleranceSeconds?: number;
@@ -71,6 +90,19 @@ class OidcProvider implements OAuthProvider {
 	 */
 	constructor(options: OidcProviderOptions) {
 		const { clockToleranceSeconds } = options;
+
+		if (options.tokenAuthMethod !== undefined && !isOidcTokenAuthMethod(options.tokenAuthMethod)) {
+			throw new TypeError(
+				'OIDC token endpoint authentication must be client_secret_post or client_secret_basic.',
+			);
+		}
+
+		if (
+			options.idTokenAlgorithm !== undefined &&
+			!isOidcIdTokenAlgorithm(options.idTokenAlgorithm)
+		) {
+			throw new TypeError('OIDC ID token algorithm must be RS256, PS256, or ES256.');
+		}
 
 		if (
 			clockToleranceSeconds !== undefined &&
@@ -149,10 +181,19 @@ class OidcProvider implements OAuthProvider {
 			grant_type: 'authorization_code',
 			code,
 			redirect_uri: redirectUri,
-			client_id: this.options.clientId,
-			client_secret: this.options.clientSecret,
 			code_verifier: handshake.codeVerifier,
 		});
+
+		const headers = new Headers({ 'content-type': 'application/x-www-form-urlencoded' });
+		if (this.options.tokenAuthMethod === 'client_secret_basic') {
+			const encode = (value: string) =>
+				new URLSearchParams({ value }).toString().slice('value='.length);
+			const credentials = `${encode(this.options.clientId)}:${encode(this.options.clientSecret)}`;
+			headers.set('authorization', `Basic ${Buffer.from(credentials).toString('base64')}`);
+		} else {
+			body.set('client_id', this.options.clientId);
+			body.set('client_secret', this.options.clientSecret);
+		}
 
 		const tokenEndpoint = discovery.token_endpoint;
 
@@ -160,7 +201,7 @@ class OidcProvider implements OAuthProvider {
 			tokenEndpoint,
 			{
 				method: 'POST',
-				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				headers,
 				body,
 			},
 			this.client.fetchOptions(tokenEndpoint),
@@ -183,23 +224,35 @@ class OidcProvider implements OAuthProvider {
 			jwksUri: discovery.jwks_uri,
 			accessToken: tokenBody.access_token,
 			clockToleranceSeconds: this.options.clockToleranceSeconds,
+			algorithm: this.options.idTokenAlgorithm,
 		});
 
-		if (typeof payload.email !== 'string' || !payload.email.trim()) {
+		const email = payload[this.options.emailClaim ?? 'email'];
+		const verified = payload[this.options.emailVerifiedClaim ?? 'email_verified'];
+
+		if (typeof email !== 'string' || !email.trim()) {
 			throw new Error('OIDC ID token did not include an email address.');
 		}
 
-		if (payload.email_verified !== true) {
+		if (
+			verified !== true &&
+			!(verified === undefined && this.options.trustProviderEmail === true)
+		) {
 			throw new Error('OIDC ID token email is not verified.');
 		}
 
 		return {
 			providerUserId: String(payload.sub),
-			email: payload.email,
+			providerScope: JSON.stringify([
+				this.options.issuer,
+				this.options.clientId,
+				this.options.identityNamespace ?? '',
+			]),
+			email,
 			name: typeof payload.name === 'string' && payload.name ? payload.name : String(payload.sub),
 		};
 	}
 }
 
 export type { OidcHandshake, OidcProviderOptions };
-export { createOidcHandshake, OidcProvider };
+export { createOidcHandshake, isOidcIdTokenAlgorithm, isOidcTokenAuthMethod, OidcProvider };

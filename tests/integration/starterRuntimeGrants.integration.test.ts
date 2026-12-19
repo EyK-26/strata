@@ -62,10 +62,13 @@ function runtimeUrl(role: string, database: string): string {
 const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	api_tokens: 'SELECT,INSERT,UPDATE,DELETE | api_tokens_id_seq:USAGE,SELECT',
 	audit_log: 'SELECT,INSERT | audit_log_id_seq:USAGE,SELECT',
+	auth_external_identities: 'SELECT,INSERT | ',
 	auth_one_time_tokens: 'SELECT,INSERT,UPDATE,DELETE | auth_one_time_tokens_id_seq:USAGE,SELECT',
 	auth_passkey_challenges: 'SELECT,INSERT,UPDATE,DELETE | ',
 	auth_passkeys: 'SELECT,INSERT,UPDATE,DELETE | ',
 	auth_saml_assertions: 'SELECT,INSERT,DELETE | ',
+	auth_saml_requests: 'SELECT,INSERT,DELETE | ',
+	auth_scim_profiles: 'SELECT,INSERT,UPDATE,DELETE | ',
 	failed_job: ' | failed_job_id_seq:',
 	framework_migrations: 'SELECT | ',
 	initial_admin_provisioning: ' | ',

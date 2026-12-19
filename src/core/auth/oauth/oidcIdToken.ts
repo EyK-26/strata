@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, createVerify, type KeyObject } from 'node:crypto';
+import { constants, createHash, createPublicKey, createVerify, type KeyObject } from 'node:crypto';
 
 import { safeFetch } from '../../security/safeFetch';
 import type { DnsLookup } from '../../security/safeUrl';
@@ -13,11 +13,23 @@ interface OidcDiscovery {
 	readonly jwks_uri: string;
 }
 
+const OIDC_ID_TOKEN_ALGORITHMS = ['RS256', 'PS256', 'ES256'] as const;
+
+type OidcIdTokenAlgorithm = (typeof OIDC_ID_TOKEN_ALGORITHMS)[number];
+
+function isOidcIdTokenAlgorithm(value: unknown): value is OidcIdTokenAlgorithm {
+	return OIDC_ID_TOKEN_ALGORITHMS.some((algorithm) => algorithm === value);
+}
+
 interface JsonWebKeyLike {
 	kty?: string;
+	alg?: string;
 	kid?: string;
 	n?: string;
 	e?: string;
+	crv?: string;
+	x?: string;
+	y?: string;
 }
 
 const JWKS_TTL_MS = 60 * 60 * 1000;
@@ -48,6 +60,7 @@ interface OidcVerificationOptions {
 	clientId: string;
 	nonce: string;
 	jwksUri: string;
+	algorithm?: OidcIdTokenAlgorithm;
 	accessToken?: string;
 	/** Allowed clock skew on exp, nbf and iat; defaults to 60 seconds. */
 	clockToleranceSeconds?: number;
@@ -252,38 +265,67 @@ function jsonWebKey(entry: unknown): JsonWebKeyLike[] {
 		return [];
 	}
 
+	if (
+		('use' in entry && entry.use !== 'sig') ||
+		('key_ops' in entry && (!Array.isArray(entry.key_ops) || !entry.key_ops.includes('verify')))
+	) {
+		return [];
+	}
+
 	return [
 		{
 			kty: stringField('kty' in entry ? entry.kty : undefined),
 			kid: stringField('kid' in entry ? entry.kid : undefined),
+			alg: stringField('alg' in entry ? entry.alg : undefined),
 			n: stringField('n' in entry ? entry.n : undefined),
 			e: stringField('e' in entry ? entry.e : undefined),
+			crv: stringField('crv' in entry ? entry.crv : undefined),
+			x: stringField('x' in entry ? entry.x : undefined),
+			y: stringField('y' in entry ? entry.y : undefined),
 		},
 	];
 }
 
-function publicKeyFromJwk(jwk: JsonWebKeyLike): KeyObject | null {
-	if (jwk.kty !== 'RSA' || !jwk.n || !jwk.e) {
+function publicKeyFromJwk(jwk: JsonWebKeyLike, algorithm: OidcIdTokenAlgorithm): KeyObject | null {
+	if (jwk.alg !== undefined && jwk.alg !== algorithm) {
 		return null;
 	}
 
-	return createPublicKey({
-		format: 'jwk',
-		key: {
-			kty: 'RSA',
-			n: jwk.n,
-			e: jwk.e,
-		},
-	});
+	if (algorithm === 'ES256') {
+		if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || !jwk.x || !jwk.y) {
+			return null;
+		}
+		return createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: jwk.crv, x: jwk.x, y: jwk.y } });
+	}
+
+	if (jwk.kty !== 'RSA' || !jwk.n || !jwk.e) {
+		return null;
+	}
+	return createPublicKey({ format: 'jwk', key: { kty: 'RSA', n: jwk.n, e: jwk.e } });
 }
 
-function verifyRs256Signature(signingInput: string, signature: string, key: KeyObject): boolean {
-	const verifier = createVerify('RSA-SHA256');
-
-	verifier.update(signingInput);
+function verifyOidcSignature(
+	algorithm: OidcIdTokenAlgorithm,
+	input: string,
+	signature: string,
+	key: KeyObject,
+): boolean {
+	const verifier = createVerify('sha256');
+	verifier.update(input);
 	verifier.end();
+	const bytes = Buffer.from(signature, 'base64url');
 
-	return verifier.verify(key, Buffer.from(signature, 'base64url'));
+	switch (algorithm) {
+		case 'ES256':
+			return bytes.length === 64 && verifier.verify({ key, dsaEncoding: 'ieee-p1363' }, bytes);
+		case 'PS256':
+			return verifier.verify(
+				{ key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
+				bytes,
+			);
+		case 'RS256':
+			return verifier.verify(key, bytes);
+	}
 }
 
 function oidcAccessTokenHash(accessToken: string): string {
@@ -393,8 +435,10 @@ async function verifyOidcIdToken(
 
 	const header = decodeJwtHeader(parts[0]);
 
-	if (header?.alg !== 'RS256') {
-		throw new Error('OIDC ID token algorithm must be RS256.');
+	const algorithm = options.algorithm ?? 'RS256';
+
+	if (!isOidcIdTokenAlgorithm(algorithm) || header?.alg !== algorithm) {
+		throw new Error(`OIDC ID token algorithm must be ${algorithm}.`);
 	}
 
 	let keys = await loadOidcJwks(options.jwksUri, state);
@@ -411,11 +455,14 @@ async function verifyOidcIdToken(
 	let verified = false;
 
 	for (const jwk of candidates) {
-		const key = publicKeyFromJwk(jwk);
-
-		if (key && verifyRs256Signature(signingInput, parts[2], key)) {
-			verified = true;
-			break;
+		try {
+			const key = publicKeyFromJwk(jwk, algorithm);
+			if (key && verifyOidcSignature(algorithm, signingInput, parts[2], key)) {
+				verified = true;
+				break;
+			}
+		} catch {
+			// An invalid signing key is never a match. Try the remaining published keys.
 		}
 	}
 
@@ -429,10 +476,20 @@ async function verifyOidcIdToken(
 		throw new Error('OIDC ID token signature is invalid.');
 	}
 
+	if (typeof payload.sub !== 'string' || payload.sub.length > 255 || !payload.sub.trim()) {
+		throw new Error('OIDC ID token did not include a stable subject.');
+	}
+
 	assertIdTokenClaims(payload, options);
 
 	return payload;
 }
 
-export type { OidcClient, OidcDiscovery, OidcNetworkPolicy, OidcVerificationOptions };
-export { createOidcClient, oidcAccessTokenHash };
+export type {
+	OidcIdTokenAlgorithm,
+	OidcClient,
+	OidcDiscovery,
+	OidcNetworkPolicy,
+	OidcVerificationOptions,
+};
+export { createOidcClient, isOidcIdTokenAlgorithm, oidcAccessTokenHash };

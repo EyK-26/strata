@@ -127,6 +127,12 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'SAML_SP_ENTITY_ID=',
 			'SAML_ACS_URL=',
 			'SAML_IDP_ISSUER=',
+			'# SAML_WANT_ASSERTION_SIGNED=true',
+			'# SAML_WANT_RESPONSE_SIGNED=true',
+			'# SAML_SUBJECT_ATTRIBUTE=',
+			'# SAML_EMAIL_ATTRIBUTE=',
+			'# SAML_SP_PRIVATE_KEY=',
+			'# SAML_SP_CERT=',
 		);
 	}
 
@@ -145,8 +151,17 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'OIDC_CLIENT_ID=',
 			'OIDC_CLIENT_SECRET=',
 			'OIDC_REDIRECT_URI=http://localhost:3000/auth/oidc/callback',
+			'# OIDC_ID_TOKEN_ALGORITHM=RS256',
+			'# OIDC_TOKEN_AUTH_METHOD=client_secret_post',
+			'# OIDC_EMAIL_CLAIM=email',
+			'# OIDC_EMAIL_VERIFIED_CLAIM=email_verified',
+			'# OIDC_TRUST_PROVIDER_EMAIL=false',
 			'# For a private development IdP: OIDC_ALLOW_PRIVATE=true',
 		);
+	}
+
+	if (decisions.oidc || decisions.saml) {
+		lines.push('ENTERPRISE_SSO_WORKSPACE_ID=1');
 	}
 
 	if (decisions.github || decisions.oidc || decisions.saml) {

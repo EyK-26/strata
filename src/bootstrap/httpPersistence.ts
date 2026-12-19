@@ -25,6 +25,7 @@ import { DEFAULT_TENANT, resolveTenantForRequest } from '@getstrata/core/tenant/
 
 import { businessPorts } from '#strata-http-route';
 
+import { bindScimCredentialRevocation } from './auth/scimLifecycle';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
@@ -486,6 +487,10 @@ export function createHttpPersistence(
 						return ports.policy.run(selected, mode, work);
 					},
 				});
+
+				if (scim && options.tenancy === 'rls') {
+					bindScimCredentialRevocation(policy, ports.policy, established.tenant.id);
+				}
 
 				const work = (database: BusinessRequestPorts['database']) =>
 					runWithEstablishedAuth(request, established.auth, () =>

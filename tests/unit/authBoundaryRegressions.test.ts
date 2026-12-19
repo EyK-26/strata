@@ -209,7 +209,9 @@ describe('authentication boundary regressions', () => {
 			expect(response.status).toBe(503);
 			expect(response.headers.get('retry-after')).toBe('1');
 			expect(await response.json()).toEqual({
-				error: 'Rate limiting is temporarily unavailable.',
+				schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+				status: '503',
+				detail: 'Service Unavailable',
 			});
 			expect(throttle.stats()?.retainedBuckets).toBe(0);
 		} finally {
@@ -228,6 +230,9 @@ describe('authentication boundary regressions', () => {
 			CACHE_DRIVER: 'redis',
 			QUEUE_DRIVER: 'redis',
 			FEATURE_SCIM: 'true',
+			REDIS_URL: 'redis://localhost',
+			MAIL_HOST: 'mail.example.test',
+			MAIL_FROM: 'noreply@example.test',
 			FEATURE_MFA: 'false',
 			DATABASE_URL: 'postgres://app@db.internal/app',
 			CSRF_SECRET: 'c'.repeat(32),

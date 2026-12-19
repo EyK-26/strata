@@ -10,7 +10,15 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 			'parseForgotPasswordEmail',
 		],
 	],
-	['@getstrata/bootstrap/auth/accounts', ['type PasswordLoginDenial', 'type SsoLoginOutcome']],
+	[
+		'@getstrata/bootstrap/auth/accounts',
+		[
+			'enterpriseFailureResponse',
+			'recordEnterpriseFailure',
+			'type PasswordLoginDenial',
+			'type SsoLoginOutcome',
+		],
+	],
 	['../../bootstrap/auth.ts', ['type StarterAuthServices']],
 	['@getstrata/bootstrap/web/forms', ['parseFormBody']],
 	['@getstrata/core/auth/oauth/providers', ['GitHubOAuthProvider']],

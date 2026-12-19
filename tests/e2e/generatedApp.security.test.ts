@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'b
 import { get as httpGet } from 'node:http';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
 import { hashOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
 import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
@@ -16,7 +17,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
-import { createSignedSamlResponse } from '../helpers/samlFixture';
+import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
 
 let fixture: Awaited<ReturnType<typeof createGeneratedSecurityApp>>;
 
@@ -1323,10 +1324,6 @@ describe('Generated application security', () => {
 		}
 
 		expect(otherId).toBeGreaterThan(1);
-		await sql.unsafe(
-			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id) VALUES ($1, $2, LOWER(TRIM($2)), $3, false, $4) ON CONFLICT (email) DO UPDATE SET tenant_id = $4',
-			['Other', 'other-tenant@example.test', 'x', otherId],
-		);
 
 		await withOwner(
 			{
@@ -1334,6 +1331,19 @@ describe('Generated application security', () => {
 			},
 			async (app) => {
 				const origin = app.server.url.origin;
+
+				const created = await fetch(`${origin}/scim/v2/Users`, {
+					method: 'POST',
+					headers: {
+						authorization: 'Bearer strata-scim-tenant-2-production-length-token',
+						'content-type': 'application/scim+json',
+					},
+					body: JSON.stringify({
+						schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+						userName: 'other-tenant@example.test',
+					}),
+				});
+				expect(created.status).toBe(201);
 
 				const list = await fetch(`${origin}/scim/v2/Users`, {
 					headers: { authorization: 'Bearer strata-scim-tenant-1-production-length-token' },
@@ -1544,7 +1554,31 @@ describe('Generated application security', () => {
 				const failures: unknown[] = [];
 
 				try {
-					const start = await fetch(`${origin}/auth/saml`, { redirect: 'manual' });
+					const startFlow = async () => {
+						const response = await fetch(`${origin}/auth/saml`, { redirect: 'manual' });
+						expect(response.status).toBe(302);
+						const url = response.headers.get('location') ?? '';
+						return {
+							response,
+							requestId: samlFixtureRequestId(url),
+							relay: new URL(url).searchParams.get('RelayState') ?? '',
+						};
+					};
+					const idpHeaders = { ...idpShapedHeaders(), accept: 'application/json' };
+					const signedFixture = (
+						flow: Awaited<ReturnType<typeof startFlow>>,
+						overrides: Parameters<typeof createSignedSamlResponse>[0] = {},
+					) =>
+						createSignedSamlResponse({
+							audience: 'https://strata.test/saml/metadata',
+							destination: `${origin}/auth/saml/acs`,
+							cert: fixture.cert,
+							privateKey: fixture.privateKey,
+							requestId: flow.requestId,
+							...overrides,
+						});
+					const flow = await startFlow();
+					const start = flow.response;
 
 					expect(start.status).toBe(302);
 					const relayState =
@@ -1553,7 +1587,7 @@ describe('Generated application security', () => {
 					expect(relayState.length).toBeGreaterThan(0);
 					const stateCookie = start.headers
 						.getSetCookie()
-						.find((item) => item.startsWith('saml_state='));
+						.find((item) => item.startsWith(`saml_state_${relayState}=`));
 
 					expect(stateCookie).toBeDefined();
 					expect(stateCookie).toContain('SameSite=None');
@@ -1562,83 +1596,39 @@ describe('Generated application security', () => {
 					// Loopback HTTP does not model browser TLS cookie delivery. Send only
 					// the transient SAML cookie; no session or ordinary CSRF cookie is needed.
 					const stateHeaders = {
-						...idpShapedHeaders(),
+						...idpHeaders,
 						cookie: stateCookie?.split(';')[0] ?? '',
 					};
 
-					const unsigned = await createSignedSamlResponse({
-						audience: 'https://strata.test/saml/metadata',
-						destination: `${origin}/auth/saml/acs`,
-						signed: false,
+					for (const options of [
+						{ signed: false as const },
+						{ audience: 'https://other.test/metadata' },
+						{ issuer: 'https://other.example/idp' },
+					]) {
+						const next = await startFlow();
+						const response = await signedFixture(next, options);
+						const refused = await fetch(`${origin}/auth/saml/acs`, {
+							method: 'POST',
+							headers: { ...idpHeaders, cookie: cookieHeader(next.response) },
+							body: new URLSearchParams({
+								SAMLResponse: response.responseB64,
+								RelayState: next.relay,
+							}),
+						});
+						expect(refused.status).toBe(400);
+						expect(await refused.json()).toEqual({ error: 'Invalid SAML response.' });
+					}
+
+					const cookielessFlow = await startFlow();
+					const cookielessStart = cookielessFlow.response;
+					const cookielessRelay = cookielessFlow.relay;
+					const cookielessFixture = await signedFixture(cookielessFlow, {
+						email: 'demo@example.com',
 					});
-
-					const unsignedRes = await fetch(`${origin}/auth/saml/acs`, {
-						method: 'POST',
-						headers: stateHeaders,
-						body: new URLSearchParams({
-							SAMLResponse: unsigned.responseB64,
-							RelayState: relayState,
-						}),
-					});
-
-					expect(unsignedRes.status).toBe(400);
-					expect(await unsignedRes.json()).toEqual({ error: 'Invalid SAML response.' });
-
-					const wrongAud = await createSignedSamlResponse({
-						audience: 'https://other.test/metadata',
-						destination: `${origin}/auth/saml/acs`,
-						cert: fixture.cert,
-						privateKey: fixture.privateKey,
-					});
-
-					const wrong = await fetch(`${origin}/auth/saml/acs`, {
-						method: 'POST',
-						headers: stateHeaders,
-						body: new URLSearchParams({
-							SAMLResponse: wrongAud.responseB64,
-							RelayState: relayState,
-						}),
-					});
-
-					expect(wrong.status).toBe(400);
-					expect(await wrong.json()).toEqual({ error: 'Invalid SAML response.' });
-
-					const evilIssuer = await createSignedSamlResponse({
-						audience: 'https://strata.test/saml/metadata',
-						destination: `${origin}/auth/saml/acs`,
-						issuer: 'https://evil.example/idp',
-						cert: fixture.cert,
-						privateKey: fixture.privateKey,
-					});
-
-					const evil = await fetch(`${origin}/auth/saml/acs`, {
-						method: 'POST',
-						headers: stateHeaders,
-						body: new URLSearchParams({
-							SAMLResponse: evilIssuer.responseB64,
-							RelayState: relayState,
-						}),
-					});
-
-					expect(evil.status).toBe(400);
-					expect(await evil.json()).toEqual({ error: 'Invalid SAML response.' });
-
-					const cookielessFixture = await createSignedSamlResponse({
-						audience: 'https://strata.test/saml/metadata',
-						destination: `${origin}/auth/saml/acs`,
-						cert: fixture.cert,
-						privateKey: fixture.privateKey,
-					});
-
-					const cookielessStart = await fetch(`${origin}/auth/saml`, { redirect: 'manual' });
-
-					const cookielessRelay =
-						new URL(cookielessStart.headers.get('location') ?? '').searchParams.get('RelayState') ??
-						'';
 
 					const cookieless = await fetch(`${origin}/auth/saml/acs`, {
 						method: 'POST',
-						headers: idpShapedHeaders(),
+						headers: idpHeaders,
 						body: new URLSearchParams({
 							SAMLResponse: cookielessFixture.responseB64,
 							RelayState: cookielessRelay,
@@ -1653,7 +1643,7 @@ describe('Generated application security', () => {
 					const postValidAssertion = (cookie: string) =>
 						fetch(`${origin}/auth/saml/acs`, {
 							method: 'POST',
-							headers: { ...idpShapedHeaders(), cookie },
+							headers: { ...idpHeaders, cookie },
 							body: new URLSearchParams({
 								SAMLResponse: cookielessFixture.responseB64,
 								RelayState: cookielessRelay,
@@ -1667,12 +1657,28 @@ describe('Generated application security', () => {
 					expect(await wrongBrowser.json()).toEqual({ error: 'Invalid SAML state.' });
 					expect(cookieHeader(wrongBrowser)).not.toContain('strata_session=');
 
+					const binding = enterpriseIdentityBinding(
+						1,
+						'saml',
+						JSON.stringify([
+							'https://idp.example.test/metadata',
+							'https://strata.test/saml/metadata',
+							'',
+							'',
+						]),
+						'sample-persistent-subject',
+					);
+					await sql.unsafe(
+						"INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) SELECT $1,$2,1,id FROM users WHERE email = 'demo@example.com'",
+						[binding.bindingKey, binding.providerKey],
+					);
+
 					const bound = await postValidAssertion(cookieHeader(cookielessStart));
 
 					expect(bound.status).toBe(302);
 					expect(bound.headers.get('location')).toBe('/');
 					expect(cookieHeader(bound)).toContain('strata_session=');
-					expect(cookieHeader(bound)).not.toContain('saml_state=');
+					expect(cookieHeader(bound)).not.toContain('saml_state_');
 
 					const secret = generateTotpSecret();
 
@@ -1680,22 +1686,14 @@ describe('Generated application security', () => {
 						'UPDATE users SET mfa_enabled = true, mfa_secret = $1, mfa_last_totp_step = NULL WHERE email = $2',
 						[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
 					);
-					const mfaStart = await fetch(`${origin}/auth/saml`, { redirect: 'manual' });
-
-					const mfaRelay =
-						new URL(mfaStart.headers.get('location') ?? '').searchParams.get('RelayState') ?? '';
-
-					const mfaFixture = await createSignedSamlResponse({
-						audience: 'https://strata.test/saml/metadata',
-						destination: `${origin}/auth/saml/acs`,
-						email: 'demo@example.com',
-						cert: fixture.cert,
-						privateKey: fixture.privateKey,
-					});
+					const mfaFlow = await startFlow();
+					const mfaStart = mfaFlow.response;
+					const mfaRelay = mfaFlow.relay;
+					const mfaFixture = await signedFixture(mfaFlow, { email: 'demo@example.com' });
 
 					const mfaAcs = await fetch(`${origin}/auth/saml/acs`, {
 						method: 'POST',
-						headers: { ...idpShapedHeaders(), cookie: cookieHeader(mfaStart) },
+						headers: { ...idpHeaders, cookie: cookieHeader(mfaStart) },
 						body: new URLSearchParams({
 							SAMLResponse: mfaFixture.responseB64,
 							RelayState: mfaRelay,

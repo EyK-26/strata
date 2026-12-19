@@ -146,7 +146,13 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 }
 
 export function renderBrowserAuthRoutes(
-	{ htmlAuth, mfa, verify }: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify'>,
+	{
+		htmlAuth,
+		mfa,
+		verify,
+		oidc,
+		saml,
+	}: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify' | 'oidc' | 'saml'>,
 	actions?: ControllerActions,
 ): string {
 	if (!htmlAuth) {
@@ -160,6 +166,13 @@ export function renderBrowserAuthRoutes(
 
 	const resetForm = (errors: string, status = 200) =>
 		`views.render("reset-password", { layout: { title: "Reset password" }, errors: ${errors}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request, status: ${status} })`;
+
+	const enterpriseLoginProps = `${oidc ? ', oidcLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")' : ''}${saml ? ', samlLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")' : ''}`;
+
+	const loginErrors =
+		saml || oidc
+			? 'new URL(request.url).searchParams.get("sso_error") === "1" ? { form: "Enterprise sign-in did not complete. Try again or contact your administrator." } : {}'
+			: '{}';
 
 	const verifyRoutes = verify
 		? `
@@ -222,8 +235,8 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
           GET: kernel.route(${renderAction(
 						actions,
 						'showLogin',
-						`async (request) =>
-            views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
+						`async (request${enterpriseLoginProps ? ', _ports' : ''}) =>
+            views.render("login", { layout: { title: "Sign in" }, errors: ${loginErrors}, email: "", password: ""${enterpriseLoginProps} }, { request })`,
 					)}, { surface: "web", auth: "guest" }),
           POST: kernel.route(${renderAction(
 						actions,
@@ -233,13 +246,13 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             const input = validateFields(fields, parseLoginCredentials);
             if (!input.valid) {
-              return views.render("login", { layout: { title: "Sign in" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
+              return views.render("login", { layout: { title: "Sign in" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? ""${enterpriseLoginProps} }, { request, status: 422 });
             }
 
             const outcome = await authServices.workflows.signInBrowser(_ports, request, input.data);
 
             if (outcome.status === "denied") {
-              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email: fields.email ?? "" }, { request });
+              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email: fields.email?.slice(0,254) ?? ""${enterpriseLoginProps} }, { request });
             }
 
             return outcome.response;

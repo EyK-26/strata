@@ -5,6 +5,7 @@ import {
 	type AccountServicesOptions,
 	createAccountServices,
 	defineAccountDirectory,
+	enterpriseIdentityBinding,
 } from '@getstrata/bootstrap/auth/accounts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
@@ -336,6 +337,7 @@ beforeAll(async () => {
 				'--frontend=react',
 				'--auth=cookie-token',
 				'--passkeys',
+				'--oidc',
 				'--tenancy=rls',
 				'--mfa',
 				'--email-verification',
@@ -653,14 +655,14 @@ test('browser sign-in redirects to the intended page or to the MFA challenge', a
 	expect(restarted.status).toBe('restart');
 });
 
-test('SSO login provisions, claims unverified accounts and honours MFA', async () => {
+test('GitHub login provisions, claims unverified accounts and honours MFA', async () => {
 	const profile = (email: string) => ({ email: ` ${email.toUpperCase()} `, name: 'Federated' });
 
 	const fresh = `sso-${++sequence}@example.test`;
 
 	expect(
 		await run((ports) =>
-			sessionServices.workflows.completeSsoLogin(ports, request(), profile(fresh), 'oidc'),
+			sessionServices.workflows.completeSsoLogin(ports, request(), profile(fresh), 'github'),
 		),
 	).toEqual({ status: 'not-provisioned' });
 
@@ -685,7 +687,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 					{ ...ports, established: { tenant: { id: 0 } } as never },
 					request(),
 					profile(`sso-${++sequence}@example.test`),
-					'saml',
+					'github',
 				),
 			1,
 		),
@@ -694,7 +696,9 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 	const inactive = await createUser({ is_active: false });
 
 	expect(
-		await run((ports) => flows.completeSsoLogin(ports, request(), profile(inactive.email), 'oidc')),
+		await run((ports) =>
+			flows.completeSsoLogin(ports, request(), profile(inactive.email), 'github'),
+		),
 	).toEqual({ status: 'denied' });
 
 	const unverified = await createUser({ email_verified_at: null, mfa: generateTotpSecret() });
@@ -706,7 +710,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 	const before = await userRow(unverified.id);
 
 	const claimed = await run((ports) =>
-		flows.completeSsoLogin(ports, request(), profile(unverified.email), 'saml'),
+		flows.completeSsoLogin(ports, request(), profile(unverified.email), 'github'),
 	);
 
 	expect(claimed.status).toBe('signed-in');
@@ -731,7 +735,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 					ports,
 					request(),
 					profile(plainClaim.email),
-					'oidc',
+					'github',
 				),
 			)
 		).status,
@@ -741,7 +745,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 	const enrolled = await createUser({ mfa: generateTotpSecret() });
 
 	const challenge = await run((ports) =>
-		flows.completeSsoLogin(ports, request(), profile(enrolled.email), 'oidc'),
+		flows.completeSsoLogin(ports, request(), profile(enrolled.email), 'github'),
 	);
 
 	expect(challenge.status).toBe('challenge');
@@ -768,10 +772,68 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 				ports,
 				request(),
 				profile(`sso-${++sequence}@example.test`),
-				'oidc',
+				'github',
 			),
 		),
 	).toEqual({ status: 'unavailable' });
+});
+
+test('enterprise SSO follows its immutable binding and preserves local account ownership', async () => {
+	const fresh = `enterprise-${++sequence}@example.test`;
+	const renamed = `enterprise-${++sequence}@example.test`;
+	const providerScope = JSON.stringify(['https://directory.example.test', 'fixture-client', '']);
+	const profile = (email: string, providerUserId: string) => ({
+		email,
+		name: 'Directory User',
+		providerScope,
+		providerUserId,
+	});
+	const login = (email: string, subject: string, tenant = 1) =>
+		run(
+			(ports) => flows.completeSsoLogin(ports, request(), profile(email, subject), 'oidc'),
+			tenant,
+		);
+
+	expect(
+		await run((ports) =>
+			sessionServices.workflows.completeSsoLogin(
+				ports,
+				request(),
+				profile(fresh, 'new-account'),
+				'oidc',
+			),
+		),
+	).toEqual({ status: 'not-provisioned' });
+	expect((await login(fresh, 'new-account')).status).toBe('signed-in');
+	expect((await login(renamed, 'new-account')).status).toBe('signed-in');
+	expect((await login(renamed, 'new-account', 2)).status).toBe('denied');
+	expect((await login(fresh, 'other-subject')).status).toBe('not-provisioned');
+	const stored = await admin.unsafe<{ password: string }[]>(
+		'SELECT password FROM users WHERE email_lookup = $1',
+		[lookup(fresh)],
+	);
+	expect([...stored]).toEqual([{ password: '' }]);
+	expect(
+		await admin.unsafe('SELECT id FROM users WHERE email_lookup = $1', [lookup(renamed)]),
+	).toHaveLength(0);
+
+	const local = await createUser({ email_verified_at: null, mfa: generateTotpSecret() });
+	const before = await userRow(local.id);
+	expect((await login(local.email, 'verified-operator-link')).status).toBe('not-provisioned');
+	expect(await userRow(local.id)).toEqual(before);
+	const { bindingKey, providerKey } = enterpriseIdentityBinding(
+		1,
+		'oidc',
+		providerScope,
+		'verified-operator-link',
+	);
+	await admin.unsafe(
+		'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 1, $3)',
+		[bindingKey, providerKey, local.id],
+	);
+	expect((await login(local.email, 'verified-operator-link')).status).toBe('challenge');
+	await admin.unsafe('UPDATE users SET is_active = FALSE WHERE id = $1', [local.id]);
+	expect((await login(local.email, 'verified-operator-link')).status).toBe('denied');
 });
 
 test('registration stays neutral and sends the verification link after commit', async () => {
@@ -1424,7 +1486,7 @@ test('every account path denies a stored account whose state is missing or of an
 			// SSO.
 			expect(
 				await within((ports) =>
-					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'oidc'),
+					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'github'),
 				),
 			).toEqual({ status: 'denied' });
 			// Password reset: the request stays neutral and no link is sent.

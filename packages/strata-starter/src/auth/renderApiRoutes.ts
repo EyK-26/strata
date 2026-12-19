@@ -29,14 +29,15 @@ function loginDenied(error: PasswordLoginDenial["error"]): Response {
 	}${
 		sso
 			? `
-function ssoLoginResponse(outcome: SsoLoginOutcome, label: string): Response {
+function ssoLoginResponse(outcome: SsoLoginOutcome, label: string, request?: Request): Response {
+  const failure = (status: number, error: string) => request ? enterpriseFailureResponse(request, status, error) : privateJsonResponse({ error }, { status });
   switch (outcome.status) {
     case "not-provisioned":
-      return privateJsonResponse({ error: \`\${label} user is not provisioned.\` }, { status: 403 });
+      return failure(403, \`\${label} user is not provisioned.\`);
     case "unavailable":
-      return privateJsonResponse({ error: \`Could not complete \${label} login.\` }, { status: 500 });
+      return failure(500, \`Could not complete \${label} login.\`);
     case "denied":
-      return privateJsonResponse({ error: "Account unavailable." }, { status: 403 });
+      return failure(403, "Account unavailable.");
     default:
       return outcome.response;
   }
@@ -533,16 +534,32 @@ ${
           GET: kernel.route(${renderAction(
 						actions,
 						'startSaml',
-						`async (_request, _ports) => {
-            if (!authServices.config.samlEnabled) {
+						`async (request, _ports) => {
+            if (!authServices.config.samlEnabled || !authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")) {
               return new Response("Not found", { status: 404 });
             }
 
             const issued = createSamlStateCookie(authServices.config.oauth);
-
-            const url = await authServices.saml(_ports).authorizationUrl(issued.state);
-
-            return new Response(null, { status: 302, headers: { location: url, "set-cookie": issued.cookie } });
+            try {
+              const url = await authServices.saml(_ports).authorizationUrl(issued.state);
+              return new Response(null, { status: 302, headers: { location: url, "set-cookie": issued.cookie, "cache-control": "no-store" } });
+            } catch (error) {
+              recordEnterpriseFailure(authServices.events, "saml", "start", error);
+              return enterpriseFailureResponse(request, 503, "SAML sign-in is unavailable.");
+            }
+          }`,
+					)}),
+        },
+        "/auth/saml/metadata": {
+          GET: kernel.route(${renderAction(
+						actions,
+						'samlMetadata',
+						`async (request, _ports) => {
+            if (!authServices.config.samlEnabled || !authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")) {
+              return new Response("Not found", { status: 404 });
+            }
+            const metadata = await authServices.saml(_ports).metadata();
+            return new Response(metadata, { headers: { "content-type": "application/samlmetadata+xml" } });
           }`,
 					)}),
         },
@@ -551,41 +568,33 @@ ${
 						actions,
 						'completeSaml',
 						`async (request, _ports) => {
-            if (!authServices.config.samlEnabled) {
+            if (!authServices.config.samlEnabled || !authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")) {
               return new Response("Not found", { status: 404 });
             }
 
-            const form = await request.formData();
-
-            const samlResponse = String(form.get("SAMLResponse") ?? "");
-
-            const relayState = String(form.get("RelayState") ?? "");
-
-            if (!verifySamlState(request, relayState, authServices.config.oauth)) {
-              const denied = privateJsonResponse({ error: "Invalid SAML state." }, { status: 403 });
-
-              denied.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
-
-              return denied;
+            const form = await request.formData().catch(() => null);
+            const samlResponse = form?.get("SAMLResponse");
+            const relayState = form?.get("RelayState");
+            if (typeof relayState !== "string" || !verifySamlState(request, relayState, authServices.config.oauth)) {
+              recordEnterpriseFailure(authServices.events, "saml", "state");
+              return enterpriseFailureResponse(request, 403, "Invalid SAML state.");
             }
 
-            const profile = await authServices.saml(_ports)
-              .consumePost(samlResponse, relayState)
-              .catch(() => null);
-
+            const withClearedState = (response: Response) => {
+              const cleared = clearSamlStateCookie(relayState, authServices.config.oauth);
+              if (cleared) response.headers.append("set-cookie", cleared);
+              return response;
+            };
+            const profile = await authServices.saml(_ports).consumePost(typeof samlResponse === "string" ? samlResponse : "", relayState).catch((error: unknown) => {
+              recordEnterpriseFailure(authServices.events, "saml", "response", error);
+              return null;
+            });
             if (!profile) {
-              const failed = privateJsonResponse({ error: "Invalid SAML response." }, { status: 400 });
-
-              failed.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
-
-              return failed;
+              return withClearedState(enterpriseFailureResponse(request, 400, "Invalid SAML response."));
             }
 
-            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "saml"), "SAML");
-
-            login.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
-
-            return login;
+            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "saml"), "SAML", request);
+            return withClearedState(login);
           }`,
 					)}, { identity: true, csrf: "exempt" }),
         },`
@@ -682,8 +691,8 @@ ${
           GET: kernel.route(${renderAction(
 						actions,
 						'startOidc',
-						`async (_request, _ports) => {
-            if (!authServices.config.oauthEnabled) {
+						`async (request, _ports) => {
+            if (!authServices.config.oauthEnabled || !authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")) {
               return new Response("Not found", { status: 404 });
             }
 
@@ -696,7 +705,14 @@ ${
 
             const issued = createOAuthState(authServices.config.oauth);
 
-            const { url, handshake } = await provider.createAuthorization(issued.state);
+            const authorization = await provider.createAuthorization(issued.state).catch((error: unknown) => {
+              recordEnterpriseFailure(authServices.events, "oidc", "start", error);
+              return null;
+            });
+            if (!authorization) {
+              return enterpriseFailureResponse(request, 503, "OIDC sign-in is unavailable.");
+            }
+            const { url, handshake } = authorization;
 
             const redirect = new Response(null, { status: 302, headers: { location: url } });
 
@@ -714,7 +730,7 @@ ${
 						actions,
 						'completeOidc',
 						`async (request, _ports) => {
-            if (!authServices.config.oauthEnabled) {
+            if (!authServices.config.oauthEnabled || !authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")) {
               return new Response("Not found", { status: 404 });
             }
 
@@ -732,29 +748,40 @@ ${
 
             const pkce = readOidcPkceCookie(request, state, authServices.config.oauth);
 
-            if (!code || !verifySignedOAuthStateValue(state ?? "", authServices.config.oauth) || !pkce) {
-              const denied = privateJsonResponse({ error: "Invalid OIDC state." }, { status: 403 });
+            if (!verifySignedOAuthStateValue(state ?? "", authServices.config.oauth) || !pkce) {
+              recordEnterpriseFailure(authServices.events, "oidc", "state");
+              const denied = enterpriseFailureResponse(request, 403, "Invalid OIDC state.");
 
               denied.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
 
               return denied;
             }
 
+            if (url.searchParams.has("error") || !code) {
+              recordEnterpriseFailure(authServices.events, "oidc", url.searchParams.has("error") ? "cancel" : "response");
+              const refused = enterpriseFailureResponse(request, 400, "OIDC sign-in did not complete.");
+              refused.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
+              return refused;
+            }
+
             const redirectUri = authServices.config.oidc.redirectUri;
 
             const profile = await provider
               .exchangeCode(code, redirectUri, pkce)
-              .catch(() => null);
+              .catch((error: unknown) => {
+                recordEnterpriseFailure(authServices.events, "oidc", "response", error);
+                return null;
+              });
 
             if (!profile) {
-              const failed = privateJsonResponse({ error: "Invalid OIDC response." }, { status: 400 });
+              const failed = enterpriseFailureResponse(request, 400, "Invalid OIDC response.");
 
               failed.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
 
               return failed;
             }
 
-            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "oidc"), "OIDC");
+            const login = ssoLoginResponse(await authServices.workflows.completeSsoLogin(_ports, request, profile, "oidc"), "OIDC", request);
 
             login.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
 

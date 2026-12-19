@@ -1373,7 +1373,7 @@ describe('create-strata generate', () => {
 		const scim = await generatedScimSource(app);
 
 		expect(scim).toContain('/scim/v2/Users');
-		expect(scim).toContain('kernel.route(scimHandler(services, controller.');
+		expect(scim).toContain('kernel.route(controller.dispatch,');
 		expect(scim).toContain('{ scim, csrf: "exempt" }');
 		expect(scim).toContain('const scim = [kernel.scimThrottle(');
 		const auth = await generatedAuthSource(app);
@@ -2461,25 +2461,35 @@ export default probeModule;
 			const password = await hashPassword('Initial!Password123');
 
 			const first = await run(async (database) =>
-				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
-					name: 'First',
-					email: 'tenant-first@example.test',
-					email_lookup: 'tenant-first@example.test',
-					password,
-					is_admin: false,
-					tenant_id: 1,
-				}),
+				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+					{ name: 'First' },
+					{
+						email: 'tenant-first@example.test',
+						email_lookup: 'tenant-first@example.test',
+						password,
+						is_admin: false,
+						tenant_id: 1,
+					},
+				),
 			);
 
 			const second = await run(async (database) =>
-				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
-					name: 'Second',
-					email: 'tenant-second@example.test',
-					email_lookup: 'tenant-second@example.test',
-					password,
-					is_admin: false,
-					tenant_id: 2,
-				}),
+				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+					{ name: 'Second' },
+					{
+						email: 'tenant-second@example.test',
+						email_lookup: 'tenant-second@example.test',
+						password,
+						is_admin: false,
+						tenant_id: 2,
+					},
+				),
+			);
+
+			await executeFixture(
+				run,
+				"INSERT INTO workspace_memberships (tenant_id,user_id,role,status) VALUES (1,$1,'member','active'),(2,$2,'member','active') ON CONFLICT DO NOTHING",
+				[first.get('id'), second.get('id')],
 			);
 
 			async function scim(token: string, path = 'Users', method = 'GET', payload?: object) {
@@ -2512,17 +2522,29 @@ export default probeModule;
 				});
 			}
 
+			const schemas = ['urn:ietf:params:scim:schemas:core:2.0:User'];
+			const firstScim = await scim('fixture-first', 'Users', 'POST', {
+				schemas,
+				userName: 'scim-first@example.test',
+			});
+			const secondScim = await scim('fixture-second', 'Users', 'POST', {
+				schemas,
+				userName: 'scim-second@example.test',
+			});
+			expect(firstScim.status).toBe(201);
+			expect(secondScim.status).toBe(201);
+
 			// SCIM cleans up its bound connection; later calls must use the registered pool safely.
 			for (let round = 0; round < 3; round++) {
 				const own = await scim('fixture-second');
 
 				expect(own.status).toBe(200);
-				expect(resourceIds(own.body.Resources)).toEqual([String(second.get('id'))]);
-				expect((await scim('fixture-first', `Users/${second.get('id')}`)).status).toBe(404);
+				expect(resourceIds(own.body.Resources)).toEqual([String(secondScim.body.id)]);
+				expect((await scim('fixture-first', `Users/${secondScim.body.id}`)).status).toBe(404);
 				const other = await scim('fixture-first');
 
 				expect(other.status).toBe(200);
-				expect(resourceIds(other.body.Resources)).toEqual([String(first.get('id'))]);
+				expect(resourceIds(other.body.Resources)).toEqual([String(firstScim.body.id)]);
 				expect((await scim('fixture-missing')).status).toBe(401);
 				const protectedResponse = await fetch(`${origin}/api/user`, {
 					headers: {
@@ -2561,6 +2583,7 @@ export default probeModule;
 			expect(await executeFixture(run, 'SELECT id FROM api_tokens')).toEqual([]);
 
 			const created = await scim('fixture-second', 'Users', 'POST', {
+				schemas,
 				userName: 'tenant-created@example.test',
 				displayName: 'Created',
 			});
@@ -2571,13 +2594,15 @@ export default probeModule;
 					await run(async (database) =>
 						database
 							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-							.findOrFail(Number(created.body.id)),
+							.where({ email: 'tenant-created@example.test' })
+							.first(),
 					)
-				).get('tenant_id'),
+				)?.get('tenant_id'),
 			).toBe(2);
 			expect(
 				(
 					await scim('fixture-first', `Users/${created.body.id}`, 'PUT', {
+						schemas,
 						userName: 'wrong@example.test',
 						displayName: 'Wrong',
 					})
@@ -2588,9 +2613,10 @@ export default probeModule;
 					await run(async (database) =>
 						database
 							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-							.findOrFail(Number(created.body.id)),
+							.where({ email: 'tenant-created@example.test' })
+							.first(),
 					)
-				).get('email'),
+				)?.get('email'),
 			).toBe('tenant-created@example.test');
 		} finally {
 			await command?.context.dispose();
@@ -2722,31 +2748,18 @@ export default probeModule;
 					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 					const password = await hashPassword('Initial!Password123');
 
-					const target = await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
-							name: 'Original',
-							email: 'scim-target@example.test',
-							email_lookup: 'scim-target@example.test',
-							password,
-							is_admin: false,
-							tenant_id: 2,
-						}),
-					);
-
 					const neighbor = await run(async (database) =>
-						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
-							name: 'Neighbor',
-							email: 'scim-neighbor@example.test',
-							email_lookup: 'scim-neighbor@example.test',
-							password,
-							is_admin: false,
-							tenant_id: 1,
-						}),
+						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create(
+							{ name: 'Neighbor' },
+							{
+								email: 'scim-neighbor@example.test',
+								email_lookup: 'scim-neighbor@example.test',
+								password,
+								is_admin: false,
+								tenant_id: 1,
+							},
+						),
 					);
-
-					const id = target.get('id');
-
-					observedTargetId = id;
 
 					async function request(
 						path: string,
@@ -2786,6 +2799,24 @@ export default probeModule;
 						};
 					}
 
+					const schemas = ['urn:ietf:params:scim:schemas:core:2.0:User'];
+					const provisioned = await request('Users', 'POST', {
+						schemas,
+						userName: 'scim-target@example.test',
+						displayName: 'Original',
+					});
+					expect(provisioned.status).toBe(201);
+					const id = String(provisioned.body.id);
+					const [managed] = await run((database) =>
+						database.execute<{ user_id: number }>({
+							text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1',
+							params: [id],
+						}),
+					);
+					if (!managed) throw new Error('Missing provisioned SCIM account.');
+					const databaseId = managed.user_id;
+					observedTargetId = databaseId;
+
 					const patch = (Operations: unknown) => ({
 						schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
 						Operations,
@@ -2796,13 +2827,13 @@ export default probeModule;
 						404,
 					);
 					for (const body of [
-						patch([{ op: 'replace', path: 'active', value: 'false' }]),
+						patch([{ op: 'replace', path: 'active', value: '0' }]),
 						patch([
 							{ op: 'replace', path: 'displayName', value: 'Partial' },
-							{ op: 'replace', path: 'active', value: 'false' },
+							{ op: 'replace', path: 'active', value: '0' },
 						]),
-						patch([{ op: 'replace', value: { displayName: 'Partial', active: 'false' } }]),
-						patch([{ op: 'remove', path: 'displayName' }]),
+						patch([{ op: 'replace', value: { displayName: 'Partial', active: 'invalid' } }]),
+						patch([{ op: 'remove', path: 'active' }]),
 						patch([{ op: 'replace', path: 'unsupported', value: 'ignored' }]),
 						patch([{ op: 'replace', value: { unsupported: 'ignored' } }]),
 						patch([{ op: 'replace', path: 'userName', value: { bad: true } }]),
@@ -2810,7 +2841,10 @@ export default probeModule;
 							{
 								op: 'replace',
 								path: 'emails',
-								value: [{ value: 'valid@example.test' }, { value: 'other@example.test' }],
+								value: [
+									{ value: 'valid@example.test', primary: true },
+									{ value: 'other@example.test', primary: true },
+								],
 							},
 						]),
 						patch([{ op: 'replace', path: 'name', value: { formatted: 123 } }]),
@@ -2818,14 +2852,14 @@ export default probeModule;
 							{
 								op: 'replace',
 								path: 'emails',
-								value: [{ value: 'valid@example.test', primary: false }],
+								value: [{ value: 'valid@example.test', primary: 'false' }],
 							},
 						]),
 						patch([
 							{
 								op: 'replace',
 								path: 'emails',
-								value: [{ value: 'valid@example.test', type: 'work' }],
+								value: [{ value: 'bad email', type: 'work' }],
 							},
 						]),
 						patch([{ op: 'replace', path: 123, value: 'invalid' }]),
@@ -2847,19 +2881,22 @@ export default probeModule;
 						expect(rejected.body.schemas).toEqual(['urn:ietf:params:scim:api:messages:2.0:Error']);
 						expect(rejected.body.status).toBe('400');
 						const stored = await run(async (database) =>
-							database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
+							database
+								.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
+								.findOrFail(databaseId),
 						);
 
 						expect(stored.get('name')).toBe('Original');
 						expect(stored.get('email')).toBe('scim-target@example.test');
-						expect(stored.get('password')).toBe(password);
+						expect(stored.get('password')).toBe('');
 					}
 
 					for (const method of ['POST', 'PUT']) {
 						const rejected = await request(method === 'POST' ? 'Users' : `Users/${id}`, method, {
+							schemas,
 							userName: 'inactive@example.test',
 							displayName: 'Inactive',
-							active: 'false',
+							active: 'invalid',
 						});
 
 						expect(rejected.status).toBe(400);
@@ -2879,11 +2916,17 @@ export default probeModule;
 							const body =
 								method === 'PATCH'
 									? patch([{ op: 'replace', path: 'displayName', value: 'Must roll back' }])
-									: { userName: 'rollback-updated@example.test', displayName: 'Must roll back' };
+									: {
+											schemas,
+											userName: 'rollback-updated@example.test',
+											displayName: 'Must roll back',
+										};
 
-							expect((await request(`Users/${id}`, method, body)).status).toBe(500);
+							expect((await request(`Users/${id}`, method, body)).status).toBe(503);
 							const unchanged = await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
+								database
+									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
+									.findOrFail(databaseId),
 							);
 
 							expect(unchanged.get('name')).toBe('Original');
@@ -2897,11 +2940,12 @@ export default probeModule;
 						expect(
 							(
 								await request('Users', 'POST', {
+									schemas,
 									userName: 'rollback-created@example.test',
 									displayName: 'Must roll back',
 								})
 							).status,
-						).toBe(500);
+						).toBe(503);
 						expect(
 							await run(async (database) =>
 								database
@@ -2913,12 +2957,14 @@ export default probeModule;
 					} finally {
 						failObserver = undefined;
 					}
-					failObserver = 'delete';
+					failObserver = 'update';
 					try {
-						expect((await request(`Users/${id}`, 'DELETE')).status).toBe(500);
+						expect((await request(`Users/${id}`, 'DELETE')).status).toBe(503);
 						expect(
 							await run(async (database) =>
-								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
+								database
+									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
+									.findOrFail(databaseId),
 							),
 						).not.toBeNull();
 					} finally {
@@ -2938,7 +2984,8 @@ export default probeModule;
 					);
 
 					expect(changed.status).toBe(200);
-					expect(changed.body.userName).toBe('updated@example.test');
+					expect(changed.body.userName).toBe('scim-target@example.test');
+					expect(changed.body.emails).toEqual([{ value: 'updated@example.test', primary: true }]);
 					expect(changed.body.name).toEqual({ formatted: 'Changed' });
 					const objectPatch = await request(
 						`Users/${id}`,
@@ -2956,8 +3003,13 @@ export default probeModule;
 					);
 
 					expect(objectPatch.status).toBe(200);
-					expect(objectPatch.body.name).toEqual({ formatted: 'New Name' });
+					expect(objectPatch.body.name).toEqual({
+						formatted: 'New Name',
+						givenName: 'New',
+						familyName: 'Name',
+					});
 					const created = await request('Users', 'POST', {
+						schemas,
 						userName: 'created@example.test',
 						name: { formatted: 'Created' },
 						active: true,
@@ -2969,12 +3021,15 @@ export default probeModule;
 							await run(async (database) =>
 								database
 									.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-									.findOrFail(Number(created.body.id)),
+									.where({ email: 'created@example.test' })
+									.first(),
 							)
-						).get('tenant_id'),
+						)?.get('tenant_id'),
 					).toBe(2);
 					const replaced = await request(`Users/${id}`, 'PUT', {
+						schemas,
 						userName: 'replaced@example.test',
+						name: { formatted: 'Replaced' },
 						displayName: 'Replaced',
 						active: true,
 					});
@@ -3957,6 +4012,7 @@ export default probeModule;
 
 				process.env.OIDC_CLIENT_ID = 'fixture-client';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
+				delete process.env.OIDC_REDIRECT_URI;
 				// A flag is exactly true or false: `1` used to switch OAuth off silently.
 				process.env.FEATURE_OAUTH = '1';
 				await expect(

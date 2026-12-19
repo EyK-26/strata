@@ -68,6 +68,7 @@ import {
 	withLoginAccount,
 } from './accountWorkflows';
 import { recordAuthEventAfterCommit } from './authEvents';
+import { enterpriseIdentityBinding, type EnterpriseMechanism } from './enterpriseIdentity';
 import { forgetPasskeys } from './passkeys';
 import type { createAuthRuntimeConfig } from './runtimeConfig';
 
@@ -699,6 +700,155 @@ export function createAccountFlows(context: AccountFlowContext) {
 		});
 	}
 
+	async function finishSsoLogin(
+		ports: AccountRequestPorts,
+		request: Request,
+		record: AccountRecord,
+		mechanism: EnterpriseMechanism | 'github',
+	): Promise<SsoLoginOutcome> {
+		if (context.pendingMfa && record.mfa_enabled) {
+			const response = redirectTo('/login/mfa');
+
+			response.headers.append(
+				'set-cookie',
+				context.pendingMfa.setCookie(record.id, record.auth_version),
+			);
+			events.record('login', 'challenge', mechanism);
+
+			return { status: 'challenge', response };
+		}
+
+		const response = await signInBrowserSession(request, ports, record, !record.password);
+
+		recordSuccess(ports, 'login', mechanism);
+
+		return { status: 'signed-in', response };
+	}
+
+	async function completeEnterpriseLogin(
+		ports: AccountRequestPorts,
+		request: Request,
+		profile: {
+			readonly email: string;
+			readonly name: string;
+			readonly providerScope?: string;
+			readonly providerUserId?: string;
+		},
+		mechanism: EnterpriseMechanism,
+	): Promise<SsoLoginOutcome> {
+		const workspaceId = establishedTenantId(ports);
+
+		if (
+			workspaceId !== config.enterpriseWorkspaceId ||
+			!profile.providerScope ||
+			!profile.providerUserId
+		) {
+			events.record('login', 'denied', mechanism);
+
+			return { status: 'denied' };
+		}
+
+		const { bindingKey, providerKey } = enterpriseIdentityBinding(
+			workspaceId,
+			mechanism,
+			profile.providerScope,
+			profile.providerUserId,
+		);
+
+		async function findBoundUser() {
+			return runAuthWrite(ports, bindingKey, async ({ database }) => {
+				const [owner] = await database.execute<{ user_id: number }>({
+					text: 'SELECT user_id FROM auth_external_identities WHERE binding_key = $1 AND workspace_id = $2',
+					params: [bindingKey, workspaceId],
+				});
+
+				return owner?.user_id;
+			});
+		}
+
+		let id = await findBoundUser();
+
+		const email = profile.email.trim().toLowerCase();
+
+		if (
+			id === undefined &&
+			config.registrationEnabled &&
+			email.length <= 254 &&
+			!/\p{Cc}/u.test(email) &&
+			/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)
+		) {
+			try {
+				id = await runAuthTransaction(ports, async (transaction) => {
+					const userId = await runAuthWrite(
+						transaction,
+						accounts.emailIdentifier(email),
+						async (child) => {
+							const user = await child.database.model(User).create(
+								{
+									name:
+										profile.name
+											.replace(/\p{Cc}/gu, '')
+											.trim()
+											.slice(0, 254) || email,
+								},
+								{
+									...accounts.emailColumns(email),
+									password: '',
+									is_admin: false,
+									email_verified_at: authTimestamp(child),
+									...(tenantColumn ? { tenant_id: workspaceId } : {}),
+								},
+							);
+
+							const userId = Number(user.get('id'));
+
+							if (context.workspace) {
+								await child.database.execute({
+									text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'invited')",
+									params: [workspaceId, userId],
+								});
+							}
+
+							return userId;
+						},
+					);
+
+					await runAuthWrite(transaction, bindingKey, ({ database }) =>
+						database.execute({
+							text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, $3, $4)',
+							params: [bindingKey, providerKey, workspaceId, userId],
+						}),
+					);
+
+					return userId;
+				});
+			} catch (error) {
+				if (!isUniqueConstraintError(error)) {
+					throw error;
+				}
+
+				// The transaction rolled back. Only an unchanged binding may win a signup race.
+				id = await findBoundUser();
+			}
+		}
+
+		if (id === undefined) {
+			events.record('login', 'denied', mechanism);
+
+			return { status: 'not-provisioned' };
+		}
+
+		return withAccount(ports, id, async (record, child) => {
+			if (!record?.is_active) {
+				events.record('login', 'denied', mechanism);
+
+				return { status: 'denied' };
+			}
+
+			return finishSsoLogin(child, request, record, mechanism);
+		});
+	}
+
 	const flows = {
 		/** Throttle-admitted email and password login that issues an API token. */
 		async issueToken(
@@ -904,11 +1054,19 @@ export function createAccountFlows(context: AccountFlowContext) {
 		async completeSsoLogin(
 			ports: AccountRequestPorts,
 			request: Request,
-			profile: { readonly email: string; readonly name: string },
+			profile: {
+				readonly email: string;
+				readonly name: string;
+				readonly providerScope?: string;
+				readonly providerUserId?: string;
+			},
 			mechanism: 'saml' | 'github' | 'oidc',
 		): Promise<SsoLoginOutcome> {
-			// Every provider hands over an address its IdP verified (OIDC email_verified, GitHub's
-			// verified primary address, the configured SAML IdP's assertion).
+			if (mechanism !== 'github') {
+				return completeEnterpriseLogin(ports, request, profile, mechanism);
+			}
+
+			// GitHub's verified primary address is used by the GitHub social login flow.
 			const email = profile.email.trim().toLowerCase();
 
 			let found = await accounts.directory(ports).findByEmail(email);
@@ -968,23 +1126,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 					recordAuthEventAfterCommit(child.database, events, 'account-claim', 'success', mechanism);
 				}
 
-				if (context.pendingMfa && record.mfa_enabled) {
-					const response = redirectTo('/login/mfa');
-
-					response.headers.append(
-						'set-cookie',
-						context.pendingMfa.setCookie(record.id, record.auth_version),
-					);
-					events.record('login', 'challenge', mechanism);
-
-					return { status: 'challenge', response } as const;
-				}
-
-				const response = await signInBrowserSession(request, child, record);
-
-				recordSuccess(child, 'login', mechanism);
-
-				return { status: 'signed-in', response } as const;
+				return finishSsoLogin(child, request, record, mechanism);
 			});
 		},
 
