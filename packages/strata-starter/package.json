@@ -1,6 +1,6 @@
 {
 	"name": "@getstrata/starter",
-	"version": "7.0.0",
+	"version": "8.0.0",
 	"description": "Interactive application generator for Strata, a Laravel-inspired Bun and TypeScript framework.",
 	"license": "MIT",
 	"author": "EyK-26",

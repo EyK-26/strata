@@ -1,5 +1,32 @@
 # @getstrata/core changelog
 
+## 8.0.0
+
+- Breaking release with no upgrade path from 7.x: start from a fresh `create-strata` app and a fresh database. Strata now needs PostgreSQL 19 or newer and Redis 8.12 or newer, and refuses older servers at startup (`MINIMUM_POSTGRES_MAJOR` replaces `SUPPORTED_POSTGRES_MAJORS`).
+- Third-party dependencies are `>=` minimums at their latest stable release, in the packages and in generated apps; `@getstrata/*` packages stay pinned together. Peers need `@node-saml/node-saml` 5.2.0 and `@simplewebauthn/server` 14.2.1 or newer. Generated Redis services keep `/data` in a volume.
+- `defineApp` is the only composition root. `createAppContext`, `createAppDependencies`, `createCoreProviders`, `createQueueProvider` and the `context`, `dependencies` and `providers` subpaths are removed; the event bus and view provider moved to `@getstrata/bootstrap/events` and `@getstrata/bootstrap/viewProvider`. `FEATURE_ETAG=false` now also applies to module `cachedJson`.
+- PostgreSQL is the only engine: the `pgsql` arguments, the connection `driver` field, `resolveDatabaseDriver` and `SqlDialect.driver` are removed, and `assertDatabaseUrlNamesDriver` is now `assertPostgresDatabaseUrl`. Applications grant their own tables with `runtimeGrants`; core grants cover framework tables only.
+- Query values bind exactly: unsafe integers, NaN, Infinity and NUL bytes are refused, `null` in `in`/`notIn` means SQL `NULL`, and `orderBy` accepts only `asc` or `desc`.
+- Provisioning quotes role and database names, refuses names over 63 bytes and revokes `TEMPORARY`. Pass `production` to `PostgresAdminOptions`. RLS migrations refuse unisolated `tenant_id` tables unless `RLS_UNISOLATED_TABLES` lists them.
+- A failed migration names the PostgreSQL reason. `migrate:rollback` and `migrate:fresh` undo the whole run when one down migration fails.
+- Queues expose ports (`QueueDispatcher`, `QueueController`, `FailedJobReplayer`) through `queueCapabilities`, which replaces `Queue`, `SyncQueue`, `createQueue` and `queueControl`. Messages need a job id, an attempt count and a plain JSON payload, or they are quarantined; `failed_job.job_id` is required. Recording a failure never throws, and dispatch commands time out.
+- Jobs and durable listeners receive the application services (`JobContext.services`). `defineApp` accepts `mail` and `storage` drivers, bound in every boot mode and used for account mail.
+- Account flows (sign-in, MFA, SSO, registration, reset, verification, password confirmation) live in `services.workflows` with typed outcomes, and auth services exist only for the selected guards. Generated auth controllers only parse input and map outcomes.
+- Account state fails closed: directory records need `is_active` and `auth_version`, principals need `isActive` and `authVersion`, and session and password-confirmation cookies always carry the account epoch. `revokeUserSessions` always advances it.
+- Account emails go through `accounts.emailColumns` with `bindEmails`; `users.email_lookup` is required, and `encryption:rotate` encrypts existing data.
+- SSO into an account whose email was never verified takes the account over and ends its earlier credentials. `FEATURE_MFA` and `FEATURE_EMAIL_VERIFICATION` are on unless set to exactly `"false"`.
+- Policies decide lists with `viewAny`, and `view`, `update` and `delete` take the record; route policies are typed through `routePolicy`.
+- `AppRouteMap` is typed and readonly; call a compiled route with `routeHandler` from `@getstrata/bootstrap/testing`. Apps register named throttles with `defineThrottles`, and an unknown name throws. Bare route handlers serve GET and HEAD, API-only apps answer unknown routes in JSON, and a malformed `x-tenant-id` or pagination parameter gets 400. `HX-Request` no longer selects HTML.
+- Modules declare their own models and abilities, including workspace grants in RLS apps, and `make:module` writes them into the module. Apps with workspace grants refuse a module top-level `admin` grant.
+- Each boot mode has its own result type (`BootstrappedApp.mode`), and an unknown mode throws. Production startup reports every configuration problem at once, and one Ctrl-C drains once.
+- Storage drivers implement `exists`, `readStream` and `writeStream`; temporary URLs are the separate `TemporaryUrlStorage` capability.
+- Scheduler, throttle and lease stores are passed explicitly (`createSchedulerLeaseStore`, a throttle store or Redis client). A failed scheduled occurrence runs again only with `retryFailed: true`, and `SchedulerLeaseStore` needs `fail()`. Cache key and tag limits are the same in every scope.
+- Webhook signatures cover a timestamp and a delivery id: verify them with `verifyWebhookSignature`; `signWebhookBody` is removed. Webhook jobs carry the subscription and delivery ids. Outbound requests block IPv6 forms of blocked addresses.
+- Stripe and OIDC verification are stricter, and GitHub OAuth uses PKCE through `createAuthorization()`.
+- Removed: `logSecurityEvent`, `resizeImageContents`, the SAML string constructor and `namespacedRedisKey`.
+- Bootstrap ships one module graph with self-contained declarations. The CLI ships declarations, needs the `bun` export condition and adds `secrets:check`.
+- The starter offers the `cookie`, `token` and `cookie-token` auth stacks; `headers`, `jwt`, `cookie-token-jwt` and the retired flags are gone. Generated apps start from one consolidated schema, follow the SCIM specification, record their MFA and email verification choices in `src/config/app.ts` and derive database names from the project name, and `create-strata` ships its CHANGELOG.
+
 ## 7.0.0
 
 - Reject empty query operators and apply repository transformations to supported bulk writes. Use the database model subpath for advanced plain model construction.

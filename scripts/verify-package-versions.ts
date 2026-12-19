@@ -13,11 +13,11 @@ const ROOT = join(import.meta.dir, '..');
 const AUTHOR = 'EyK-26';
 
 const EXPECTED: Record<string, string> = {
-	'@getstrata/core': '7.0.0',
-	'@getstrata/bootstrap': '7.0.0',
-	'@getstrata/cli': '7.0.0',
-	'@getstrata/starter': '7.0.0',
-	'create-strata': '7.0.0',
+	'@getstrata/core': '8.0.0',
+	'@getstrata/bootstrap': '8.0.0',
+	'@getstrata/cli': '8.0.0',
+	'@getstrata/starter': '8.0.0',
+	'create-strata': '8.0.0',
 };
 
 const PACKAGE_DIRS: Record<string, string> = {
