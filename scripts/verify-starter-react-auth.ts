@@ -271,7 +271,10 @@ try{
  await app.invoke(envelope,async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const mutate=async(selected:SelectedSession)=>{
    const user=await selected.model(User).where({email:'demo@example.com'${tenancy !== 'none' ? ',tenant_id:1' : ''}}).first();assert.ok(user,'Missing fixture user');
-   {await user.update({is_active:process.argv.includes('--active')});}
+   const active=process.argv.includes('--active');
+   await user.set('is_active',active).save();
+   const saved=await selected.model(User).where({id:user.get('id')}).first();
+   assert.equal(saved?.get('is_active'),active);
   };
   await ${tenancy === 'rls' ? "policy.run(database,{kind:'tenant',tenantId:1},mutate)" : 'mutate(database)'};
  });
@@ -391,8 +394,13 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	await browserPage.getByRole('heading', { name: /^Welcome to / }).waitFor();
 	await browserPage.goto(`${origin}/login`);
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-	assert.equal(await browserPage.locator('form[action="/login"]').getAttribute('method'), 'post');
-	assert.ok(await browserPage.locator('input[name="_token"]').inputValue());
+	const signIn = browserPage.getByRole('button', { name: 'Sign in', exact: true });
+
+	const loginForm = browserPage.locator('form').filter({ has: signIn });
+
+	assert.equal(await loginForm.getAttribute('method'), 'post');
+	assert.equal(await loginForm.evaluate((form) => Reflect.get(form, 'action')), `${origin}/login`);
+	assert.ok(await loginForm.locator('input[name="_token"]').inputValue());
 
 	const csrfResponse = await browserPage.request.get(`${origin}/api/v1/auth/csrf`);
 
@@ -412,7 +420,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	async function login(password = 'StrataDemo!ChangeMe') {
 		await browserPage.getByLabel('Email', { exact: true }).fill('demo@example.com');
 		await browserPage.getByLabel('Password', { exact: true }).fill(password);
-		await browserPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+		await signIn.click();
 	}
 
 	await login('Wrong!Password123');
@@ -425,6 +433,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		'true',
 	);
 	await login();
+	await browserPage.waitForURL(`${origin}/`);
 	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	await browserPage.getByText('demo@example.com', { exact: true }).first().waitFor();
 	const session = (await browserPage.context().cookies()).find((cookie) =>
@@ -482,10 +491,18 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		// Confirmation redirects back to setup, which issues a new secret.
 		const confirmedSecret = await browserPage.locator('input[name="secret"]').inputValue();
 
+		const enroll = browserPage.getByRole('button', { name: 'Enable MFA', exact: true });
+
+		const setupToken = await browserPage
+			.locator('form')
+			.filter({ has: enroll })
+			.locator('input[name="_token"]')
+			.inputValue();
+
 		await browserPage
 			.getByLabel('Confirmation code', { exact: true })
 			.fill(generateTotp(confirmedSecret));
-		await browserPage.getByRole('button', { name: 'Enable MFA', exact: true }).click();
+		await enroll.click();
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
 		const firstCode = browserPage.locator('li code').first();
 
@@ -493,10 +510,57 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		const recovery = await firstCode.textContent();
 
 		assert.ok(recovery);
+		const replacement = (await browserPage.context().cookies()).find(
+			(cookie) => cookie.name === session.name,
+		);
+
+		assert.ok(replacement?.httpOnly);
+		assert.notEqual(replacement.value, session.value);
+		assert.equal(
+			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
+			200,
+			'Enrollment must keep the replacement session authenticated',
+		);
+		const previous = await browser.newContext({ javaScriptEnabled: false });
+
+		try {
+			await previous.addCookies([session]);
+			assert.equal(
+				(await previous.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
+				401,
+				'Enrollment must revoke the previous authenticated session',
+			);
+		} finally {
+			await previous.close();
+		}
+		const signOut = browserPage.getByRole('button', { name: 'Sign out', exact: true });
+
+		const recoveryToken = await browserPage
+			.locator('form')
+			.filter({ has: signOut })
+			.locator('input[name="_token"]')
+			.inputValue();
+
+		assert.ok(
+			recoveryToken && recoveryToken !== setupToken,
+			'Enrollment must rotate the form token',
+		);
+		const [recoveryPageLogout] = await Promise.all([
+			browserPage.waitForResponse(
+				(response) =>
+					response.url() === `${origin}/logout` && response.request().method() === 'POST',
+			),
+			signOut.click(),
+		]);
+
+		assert.equal(
+			recoveryPageLogout.status(),
+			302,
+			'The recovery code page can sign out immediately',
+		);
 		assert.equal(
 			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 			401,
-			'Enrollment must revoke the previous authenticated session',
 		);
 		await browserPage.goto(`${origin}/login`);
 		await login();

@@ -31,6 +31,7 @@ import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { isUniqueConstraintError } from '@getstrata/core/database/errors';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
 import { createCsrfTokenCookie, type CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
 import {
 	absoluteTemporarySignedUrl,
@@ -413,14 +414,29 @@ export function createAccountFlows(context: AccountFlowContext) {
 		return path && isStashableIntendedPath(path) ? path : null;
 	}
 
-	function rotateBrowserCsrf(response: Response): Response {
+	function rotateBrowserCsrf(response: Response): Response;
+	function rotateBrowserCsrf(render: () => Promise<Response>): Promise<Response>;
+	function rotateBrowserCsrf(output: Response | (() => Promise<Response>)) {
 		if (!context.csrf) {
 			throw new TypeError('Session workflows require CSRF configuration.');
 		}
 
-		response.headers.append('set-cookie', createCsrfTokenCookie(context.csrf).cookie);
+		const { token, cookie } = createCsrfTokenCookie(context.csrf);
 
-		return response;
+		const attach = (response: Response) => {
+			response.headers.append('set-cookie', cookie);
+
+			return response;
+		};
+
+		if (typeof output === 'function') {
+			// Forms rendered in the rotating response must submit the token from its new cookie.
+			const meta = { ...currentRequestMeta(), csrfToken: token, resolveCsrfToken: () => token };
+
+			return Promise.resolve(runWithRequestMeta(meta, output)).then(attach);
+		}
+
+		return attach(output);
 	}
 
 	async function signInBrowserSession(

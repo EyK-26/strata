@@ -130,17 +130,20 @@ function renderMfaRoutes(actions?: ControllerActions): string {
                 return views.render("mfa-setup", { layout: { title: "MFA" }, errors: { code: "Could not confirm that code or setup proposal." }, ...proposal }, { request });
               }
               case "enrolled": {
-                const response = await views.render("mfa-setup", {
-                  layout: { title: "MFA" }, errors: {}, mfaEnabled: true,
-                  recoveryCodes: outcome.recoveryCodes, recoveryCodesRemaining: outcome.recoveryCodes.length,
-                }, { request });
+                const render = async () => {
+                  const response = await views.render("mfa-setup", {
+                    layout: { title: "MFA" }, errors: {}, mfaEnabled: true,
+                    recoveryCodes: outcome.recoveryCodes, recoveryCodesRemaining: outcome.recoveryCodes.length,
+                  }, { request });
 
-                if (outcome.setCookie) {
-                  response.headers.append("set-cookie", outcome.setCookie);
-                  authServices.workflows.rotateBrowserCsrf(response);
-                }
+                  if (outcome.setCookie) {
+                    response.headers.append("set-cookie", outcome.setCookie);
+                  }
 
-                return response;
+                  return response;
+                };
+
+                return outcome.setCookie ? authServices.workflows.rotateBrowserCsrf(render) : render();
               }
             }
           }`,
