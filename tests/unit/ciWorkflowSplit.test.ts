@@ -121,7 +121,6 @@ test('coverage, all E2E phases, native qualification and Docker remain mandatory
 			.join('\n');
 
 	expect(commands('static')).toContain('bun run validate:static');
-	expect(commands('static')).toContain('bun run release:check');
 	expect(commands('packages')).toContain('bun run verify:packages:built');
 	expect(commands('packages')).toContain('bun run verify:generated-app:built');
 	expect(commands('packages')).toContain('bun scripts/release-publication.ts dry-run');

@@ -28,7 +28,6 @@
 		"validate:ci": "bun run build:packages && bun run validate:ci:built",
 		"verify:versions": "bun scripts/verify-package-versions.ts",
 		"check:docs-links": "bun scripts/check-docs-links.ts",
-		"release:check": "bun scripts/verify-release-ready.ts",
 		"release:qualify": "bun install --frozen-lockfile && bun run validate:host && bun run verify:consumers:built",
 		"verify:consumers:built": "scripts/with-host-env.sh bun scripts/verify-commercial-app.ts && scripts/with-host-env.sh bun scripts/verify-starter-pairwise.ts",
 		"bump": "bun scripts/bump.ts",
@@ -85,7 +84,7 @@
 		"verify:packages": "bun run build:packages && bun run verify:packages:built",
 		"verify:generated-app:built": "bun scripts/verify-generated-app.ts --built",
 		"test:qualification": "SKIP_FIXTURE_TEST_BOOTSTRAP=1 bun test --isolate tests/qualification",
-		"validate:ci:built": "bun run validate:static && bun run release:check && bun run verify:packages:built && bun run verify:generated-app:built && bun run test:coverage && bun run test:e2e && bun run test:qualification && bun run smoke:extras"
+		"validate:ci:built": "bun run validate:static && bun run verify:packages:built && bun run verify:generated-app:built && bun run test:coverage && bun run test:e2e && bun run test:qualification && bun run smoke:extras"
 	},
 	"dependencies": {
 		"@getstrata/bootstrap": "workspace:*",

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { compareVersions, parseVersion } from '../../scripts/bump-version.ts';
@@ -138,28 +137,4 @@ describe('authoritative npm version lookup', () => {
 			).rejects.toThrow(name);
 		});
 	}
-
-	test('actual readiness CLI fails closed before printing ready on registry failure', async () => {
-		const fixture = await mkdtemp(join(tmpdir(), 'strata-registry-boundary-'));
-
-		try {
-			const preload = join(fixture, 'registry.ts');
-
-			await writeFile(
-				preload,
-				'globalThis.fetch = (async () => new Response("fixture registry unavailable", { status: 503 })) as typeof fetch;\n',
-			);
-			const result = Bun.spawnSync(
-				[process.execPath, '--preload', preload, 'scripts/verify-release-ready.ts', '--check-npm'],
-				{ cwd: root },
-			);
-
-			expect(result.exitCode).toBe(1);
-			expect(result.stderr.toString()).toContain('registry');
-			expect(result.stdout.toString()).not.toContain('Release ready:');
-			expect(result.stdout.toString()).not.toContain('Package checks passed');
-		} finally {
-			await rm(fixture, { recursive: true, force: true });
-		}
-	});
 });

@@ -141,10 +141,8 @@ jobs:
           unset DATABASE_URL MIGRATION_DATABASE_URL APP_DATABASE_URL RLS_TEST_DATABASE_URL OPERATIONS_DATABASE_URL REDIS_URL
           bun run unit
 
-      - name: Static and release-readiness checks
-        run: |
-          bun run validate:static
-          bun run release:check
+      - name: Static checks
+        run: bun run validate:static
 
   packages:
     needs: [changes, build]

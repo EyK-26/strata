@@ -174,8 +174,8 @@ consumer checks. Both commands use the fixture settings in
 `scripts/with-host-env.sh`.
 
 Prepare version changes with `bun run bump <version> --notes "..."` only if
-needed. `bun run release:check v<version> --check-npm` verifies package and
-registry conditions.
+needed. The release workflow checks the tag against the package versions and
+skips versions that are already on npm.
 
 1. Push the version commit to main and let CI and Security finish.
 2. Tag that commit and push the tag (`git tag v<version> <commit>`, then

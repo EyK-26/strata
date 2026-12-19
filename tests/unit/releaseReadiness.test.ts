@@ -3,10 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import {
 	checkPackagePeerCompatibility,
 	checkReleaseReadiness,
-	checkReleaseTarget,
 	type PackageVersion,
 	parseReleaseTag,
-	resolveLockstepVersion,
 } from '../../scripts/release-readiness.ts';
 
 const FIVE = (version: string): PackageVersion[] =>
@@ -31,9 +29,12 @@ describe('parseReleaseTag', () => {
 	});
 });
 
-describe('resolveLockstepVersion', () => {
+describe('lockstep versions', () => {
 	test('returns the shared version when every package agrees', () => {
-		expect(resolveLockstepVersion(FIVE('1.0.6'))).toEqual({ version: '1.0.6', errors: [] });
+		expect(checkReleaseReadiness({ packages: FIVE('1.0.6') })).toEqual({
+			version: '1.0.6',
+			errors: [],
+		});
 	});
 
 	test('names the drifting packages when versions disagree', () => {
@@ -41,7 +42,7 @@ describe('resolveLockstepVersion', () => {
 
 		packages[2] = { name: '@getstrata/cli', version: '1.0.5' };
 
-		const result = resolveLockstepVersion(packages);
+		const result = checkReleaseReadiness({ packages });
 
 		expect(result.version).toBeNull();
 		expect(result.errors[0]).toContain('not in lockstep');
@@ -49,62 +50,13 @@ describe('resolveLockstepVersion', () => {
 	});
 
 	test('rejects an empty or blank version', () => {
-		expect(resolveLockstepVersion([{ name: 'a', version: ' ' }]).errors[0]).toContain(
+		expect(checkReleaseReadiness({ packages: [{ name: 'a', version: ' ' }] }).errors[0]).toContain(
 			'Missing version for a',
 		);
 	});
 
 	test('rejects an empty package set rather than reporting success', () => {
-		expect(resolveLockstepVersion([]).errors).toEqual(['No packages were checked.']);
-	});
-});
-
-describe('checkReleaseTarget', () => {
-	const base = {
-		ref: 'origin/main',
-		refResolved: true,
-		refVersion: '1.0.7',
-		workingTreeVersion: '1.0.7',
-		headOnRef: true,
-	};
-
-	test('passes when the ref and the working tree agree and HEAD is merged', () => {
-		expect(checkReleaseTarget(base)).toEqual([]);
-	});
-
-	test('reproduces the v1.0.6 incident: bump not merged yet', () => {
-		const errors = checkReleaseTarget({ ...base, refVersion: '1.0.6', headOnRef: false });
-
-		expect(errors[0]).toContain('origin/main is at 1.0.6 but this working tree is at 1.0.7');
-		expect(errors[0]).toContain('would publish 1.0.6');
-		expect(errors[1]).toContain('HEAD is not contained in origin/main');
-	});
-
-	test('flags an unmerged HEAD even when the versions happen to match', () => {
-		const errors = checkReleaseTarget({ ...base, headOnRef: false });
-
-		expect(errors).toHaveLength(1);
-		expect(errors[0]).toContain('HEAD is not contained');
-	});
-
-	test('tells you to fetch when the ref cannot be read', () => {
-		const errors = checkReleaseTarget({ ...base, refResolved: false });
-
-		expect(errors).toHaveLength(1);
-		expect(errors[0]).toContain('git fetch origin main');
-	});
-
-	test('reports drift on the ref itself', () => {
-		const errors = checkReleaseTarget({ ...base, refVersion: null });
-
-		expect(errors).toHaveLength(1);
-		expect(errors[0]).toContain('not in lockstep');
-	});
-
-	test('names whichever ref was checked', () => {
-		const errors = checkReleaseTarget({ ...base, ref: 'upstream/release', refResolved: false });
-
-		expect(errors[0]).toContain('upstream/release');
+		expect(checkReleaseReadiness({ packages: [] }).errors).toEqual(['No packages were checked.']);
 	});
 });
 

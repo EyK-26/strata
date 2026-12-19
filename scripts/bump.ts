@@ -162,6 +162,6 @@ for (const file of [...pending.keys()].sort()) {
 
 console.log(
 	notes
-		? `\nNext: bun run release:check v${version}`
-		: `\nAdd changelog notes under "## ${version}", then: bun run release:check v${version}`,
+		? `\nNext: merge the bump to main; after CI and Security pass on it, tag that commit v${version}.`
+		: `\nAdd changelog notes under "## ${version}", then merge the bump to main; after CI and Security pass on it, tag that commit v${version}.`,
 );
