@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -767,6 +767,8 @@ describe('generated deploy files', () => {
 			'logs/runtime.log',
 			'.env.example',
 			'.strata/generator.json',
+			// The kept placeholder reaches the repository, so a clone has storage/.
+			'storage/.gitkeep',
 		];
 
 		const ignored = Bun.spawnSync(['git', 'check-ignore', '--stdin'], {
@@ -776,6 +778,25 @@ describe('generated deploy files', () => {
 
 		expect(ignored.exitCode).toBe(0);
 		expect(ignored.stdout.toString().trim().split('\n')).toEqual(cases.slice(0, 5));
+	});
+
+	test('a refused demo seed prints one line, and the stack only with --verbose', async () => {
+		const app = generateFromArgs(await tempDir(), ['seed-refusal', '--yes']);
+
+		// The real seed() refuses production before touching the database; keep only that.
+		await writeFile(
+			join(app, 'src/db/migrate.ts'),
+			'export async function seed() {\n  throw new Error("Demo seeding is disabled in production and staging.");\n}\n',
+		);
+		const quiet = Bun.spawnSync([process.execPath, 'src/db/seed.ts'], { cwd: app });
+
+		expect(quiet.exitCode).toBe(1);
+		expect(quiet.stderr.toString()).toBe('Demo seeding is disabled in production and staging.\n');
+		expect(quiet.stdout.toString()).toBe('');
+		const verbose = Bun.spawnSync([process.execPath, 'src/db/seed.ts', '--verbose'], { cwd: app });
+
+		expect(verbose.exitCode).toBe(1);
+		expect(verbose.stderr.toString()).toContain('at seed');
 	});
 
 	test('combined React app ships server pages without a client build or volume', async () => {

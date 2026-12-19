@@ -518,8 +518,20 @@ function renderSeedTs(): string {
 export { seed };
 
 if (import.meta.main) {
-  await seed();
-  console.log("Demo database seeded.");
+  try {
+    await seed();
+    console.log("Demo database seeded.");
+  } catch (error) {
+    // One line, like the strata CLI; --verbose prints the error with its causes and stack.
+    console.error(
+      process.argv.includes("--verbose")
+        ? error
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    );
+    process.exitCode = 1;
+  }
 }
 `;
 }

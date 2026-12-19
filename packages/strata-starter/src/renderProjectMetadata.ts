@@ -25,7 +25,8 @@ function renderGitignore(): string {
 .env
 .env.*
 !.env.example
-/storage/
+/storage/*
+!/storage/.gitkeep
 dist
 coverage
 logs/
