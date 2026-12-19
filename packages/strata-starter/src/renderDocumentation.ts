@@ -402,6 +402,8 @@ docker build -t ${image} .
 docker build --secret id=proxy_ca,src=/path/to/proxy-ca.pem -t ${image} .   # behind a proxy
 \`\`\`
 
+Keep \`.env.production\` limited to runtime settings. Leave out \`TEST_*\` and put \`MIGRATION_DATABASE_URL\` only in \`.env.migrate\`.${plan.decisions.redis ? ' Set `REDIS_PASSWORD` on the Compose service and use the credential in the application’s `REDIS_URL`.' : ''}
+
 Provision the application database and dedicated roles using the [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md). Supply \`MIGRATION_DATABASE_URL\` and the restricted runtime URL to the migration command. The owner applies schema changes and runtime object grants.${plan.decisions.rls ? ' Grant the dedicated operations role its workspace lookup and enabled feature privileges after migrating and before starting HTTP or workers.' : ''}
 
 \`\`\`bash
