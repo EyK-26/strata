@@ -168,6 +168,7 @@ describe('WebFormRequest', () => {
 
 test('schema-based web form requests preserve repeated fields for array rules', async () => {
 	const Choices = WebFormRequest.rules({ choices: [required(), arrayRule(integerRule())] });
+
 	const request = new Request('https://example.test/choices', {
 		method: 'POST',
 		body: new URLSearchParams([

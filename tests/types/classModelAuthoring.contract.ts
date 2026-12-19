@@ -108,15 +108,20 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 	// @ts-expect-error Unknown read fields remain rejected.
 	note.get('missing');
 	const loadedCategory: Category | null | undefined = note.loaded('category');
+
 	const inferredNotes: Note[] = await notes
 		.whereHas('category', (query) => query.where({ name: 'catalog' }))
 		.get();
+
 	const partialNote: ModelQueryResult<Note, 'category_count'> | null = await notes
 		.query()
 		.withCount('category')
 		.first();
+
 	const count: number | undefined = partialNote?.data.category_count;
+
 	const directBody: string = note.data.body;
+
 	await notes.where({ id: op({ in: [1, 2] }) });
 	// @ts-expect-error Only the class's declared relationships can be loaded.
 	notes.with('categry');

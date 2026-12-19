@@ -156,6 +156,7 @@ class Blueprint {
 		}
 
 		const column = this.addColumn(name, 'decimal');
+
 		column.precision = precision;
 		column.scale = scale;
 
@@ -171,6 +172,7 @@ class Blueprint {
 		}
 
 		const column = this.addColumn(name, 'float');
+
 		column.precision = precision;
 
 		return column;
@@ -199,6 +201,7 @@ class Blueprint {
 		}
 
 		const column = this.addColumn(name, 'enum');
+
 		column.allowedValues = members;
 
 		return column;

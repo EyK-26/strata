@@ -174,7 +174,9 @@ test('Redis boot rejects a typed credential failure without exposing driver text
 	const error = Object.assign(new Error('private credential data'), {
 		code: 'ERR_REDIS_AUTHENTICATION_FAILED',
 	});
+
 	const warnings: string[] = [];
+
 	let closed = false;
 
 	await expect(

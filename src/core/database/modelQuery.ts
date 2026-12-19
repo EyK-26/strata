@@ -969,6 +969,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		if (constrain) {
 			Reflect.apply(constrain, undefined, [relationQuery]);
 		}
+
 		const exists = relationQuery.toExistsClause(repository.getTable().name);
 
 		return not

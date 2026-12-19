@@ -146,6 +146,7 @@ function pattern(expression: RegExp): ValidationRule {
 		}
 
 		matcher.lastIndex = 0;
+
 		if (!matcher.test(value.trim())) {
 			return `"${field}" has an invalid format.`;
 		}
@@ -472,10 +473,12 @@ async function validateDatabaseRules<T>(data: T, rules: DatabaseRules<T>): Promi
 
 	for (const field in rules) {
 		const rule = rules[field];
+
 		const value = data[field];
 
 		if (rule && value !== undefined && value !== null) {
 			const error = await rule(value);
+
 			if (error !== undefined) {
 				errors.set(field, [error]);
 			}
@@ -514,14 +517,20 @@ function validateObject<const TSchema extends ValidationSchema>(
 
 	for (const [field, definition] of Object.entries(schema)) {
 		const rules = 'rules' in definition ? definition.rules : definition;
+
 		const label = 'rules' in definition ? definition.label : field;
+
 		const supplied = Object.hasOwn(body, field) ? body[field] : undefined;
+
 		const fallback = rules.find((rule) => 'defaultValue' in rule);
+
 		const rawValue = isMissing(supplied) && fallback ? fallback.defaultValue : supplied;
+
 		let error: string | undefined;
 
 		for (const rule of rules) {
 			error = rule(label, rawValue, body);
+
 			if (error !== undefined) {
 				break;
 			}

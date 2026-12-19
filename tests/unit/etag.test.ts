@@ -78,25 +78,30 @@ describe('etagFromModel', () => {
 			},
 			async (database) => {
 				const Model = database.model(Entry);
+
 				const first = Model.hydrate({
 					id: 8,
 					name: 'draft',
 					updated_at: '2026-01-01T00:00:00Z',
 					metadata: { b: 2, a: 1 },
 				});
+
 				const unchanged = Model.hydrate({
 					id: 8,
 					name: 'draft',
 					updated_at: '2026-01-01T00:00:00Z',
 					metadata: { a: 1, b: 2 },
 				});
+
 				const second = Model.hydrate({
 					id: 8,
 					name: 'published',
 					updated_at: '2026-01-02T00:00:00Z',
 					metadata: { a: 1, b: 2 },
 				});
+
 				const old = etagFromModel(first);
+
 				const fresh = etagFromModel(second);
 
 				expect(etagFromModel(unchanged)).toBe(old);
@@ -197,6 +202,7 @@ describe('assertIfMatch', () => {
 describe('applyConditionalGet', () => {
 	test('carries explicit cache restrictions and HTML type through a conditional response', () => {
 		const tag = 'W/"record"';
+
 		const response = () =>
 			new Response('body', {
 				headers: {
@@ -206,6 +212,7 @@ describe('applyConditionalGet', () => {
 					Vary: 'Accept, Authorization',
 				},
 			});
+
 		const unchanged = applyConditionalGet(
 			new Request('https://example.test', {
 				headers: { 'If-None-Match': tag },
@@ -221,6 +228,7 @@ describe('applyConditionalGet', () => {
 		expect(unchanged.headers.get('Vary')).toBe('Accept, Authorization, X-Tenant-Id');
 
 		const changed = applyConditionalGet(new Request('https://example.test'), response(), tag);
+
 		expect(changed.status).toBe(200);
 		expect(changed.headers.get('Cache-Control')).toBe('private, no-store');
 		expect(changed.headers.get('Vary')).toBe('Accept, Authorization, X-Tenant-Id');

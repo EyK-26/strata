@@ -119,6 +119,7 @@ describe('database query helpers', () => {
 				'Query limit must be a non-negative safe integer.',
 			);
 		}
+
 		expect(() => buildSelectQuery(postgresDialect, userTable, { offset: -1 })).toThrow(
 			'Query offset must be a non-negative safe integer.',
 		);

@@ -100,7 +100,9 @@ test('nested model serialization applies visibility and rejects cycles', async (
 		},
 		async (database) => {
 			const Members = database.model(Member);
+
 			const lead = Members.hydrate({ id: 1, name: 'Lead', private_note: 'hidden parent' });
+
 			const staff = Members.hydrate({ id: 2, name: 'Staff', private_note: 'hidden child' });
 
 			lead.setLoaded('primaryContact', staff);

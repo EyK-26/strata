@@ -200,8 +200,11 @@ describe('explicit query expressions', () => {
 
 	test('binds JSONB values and array contents using their respective equality semantics', () => {
 		const members = ['first', 'two, parts', null];
+
 		const value = { stage: { names: ['posted'] }, count: 2 };
+
 		const json = op({ json: value });
+
 		const array = op({ array: members });
 
 		members[0] = 'later';

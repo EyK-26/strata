@@ -315,7 +315,7 @@ export default migration;
 }
 
 /** The development-only demo seed: `bun run db:seed:demo` or `strata migrate --seed`. */
-function renderSeedTs(plan: StarterFeaturePlan, legacyProvisioning = false): string {
+function renderSeedTs(plan: StarterFeaturePlan): string {
 	const verifyOn = plan.decisions.emailVerification;
 
 	const rlsOn = plan.decisions.rls;
@@ -390,15 +390,7 @@ import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
     }`
 		: `    const invoke = app.invoke;`;
 
-	const ensureImport = legacyProvisioning
-		? 'import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n'
-		: '';
-
-	const provision = legacyProvisioning
-		? '\n  await ensureAppDatabase({ provision: true, environment });\n\n'
-		: '';
-
-	return `${imports}${ensureImport}${applicationImports}
+	return `${imports}${applicationImports}
 import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { databaseEnvironment } from "../bootstrap/database.ts";
@@ -411,7 +403,7 @@ export async function seed(input: Readonly<Record<string, string | undefined>> =
     throw new Error("Demo seeding is disabled in production and staging.");
   }
 
-${provision}${openApplication}
+${openApplication}
 
   try {
 ${invocation}

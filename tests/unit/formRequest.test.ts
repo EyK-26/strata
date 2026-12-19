@@ -86,6 +86,7 @@ describe('QueryFormRequest', () => {
 
 test('schema-based form requests check only validated values against request-scoped lookups', async () => {
 	const calls: unknown[] = [];
+
 	class CreatePost extends FormRequest.rules({
 		category: [required(), integerRule()],
 		slug: [required(), stringRule()],
@@ -95,12 +96,14 @@ test('schema-based form requests check only validated values against request-sco
 				category: exists((id: number) => ({
 					async first() {
 						calls.push(id);
+
 						return id === 10 ? { id } : null;
 					},
 				})),
 				slug: unique((slug: string) => ({
 					async first() {
 						calls.push(slug);
+
 						return slug === 'draft' ? { slug } : null;
 					},
 				})),

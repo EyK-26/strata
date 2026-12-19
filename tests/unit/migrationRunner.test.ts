@@ -47,6 +47,7 @@ function createMemoryDb() {
 			if (query === 'DROP SCHEMA IF EXISTS public CASCADE') {
 				applied.length = 0;
 				tables.clear();
+
 				return [];
 			}
 
@@ -774,10 +775,12 @@ test('destructive reset follows its captured environment and retains the product
 
 test('migration status and writes detect changed migration source', async () => {
 	const { db } = createMemoryDb();
+
 	const dir = await mkdtemp(join(tmpdir(), 'migration-checksum-'));
 
 	try {
 		const file = join(dir, '0001_fixture.ts');
+
 		const valid = 'export default { name: "0001_fixture", async up() {}, async down() {} };';
 
 		await Bun.write(file, valid);

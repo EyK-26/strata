@@ -245,10 +245,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
 	}
 
-	const legacySeed =
-		options.starterVersion === '9.0.0' && options.starterVersion !== STARTER_VERSION;
-
-	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan, legacySeed));
+	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}

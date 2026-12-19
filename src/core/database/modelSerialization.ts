@@ -48,6 +48,7 @@ function serializeRelation(
 
 	if (value !== null && typeof value === 'object') {
 		const model = serializeRelatedModel(value);
+
 		if (model !== undefined) {
 			return model;
 		}

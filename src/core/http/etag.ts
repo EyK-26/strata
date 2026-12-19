@@ -138,6 +138,7 @@ function isHtmlResponse(headers: Headers): boolean {
 
 function applyEtagHeaders(headers: Headers, etag: string): Headers {
 	const next = new Headers(headers);
+
 	const vary = new Set(
 		next
 			.get('Vary')
@@ -146,6 +147,7 @@ function applyEtagHeaders(headers: Headers, etag: string): Headers {
 	);
 
 	next.set('ETag', etag);
+
 	if (!next.has('Cache-Control') && !isHtmlResponse(next)) {
 		next.set('Cache-Control', 'private, must-revalidate');
 	}
@@ -163,7 +165,9 @@ function applyEtagHeaders(headers: Headers, etag: string): Headers {
 
 function notModifiedResponse(etag: string, previous = new Headers()): Response {
 	const applied = applyEtagHeaders(previous, etag);
+
 	const headers = new Headers();
+
 	const fields = ['Cache-Control', 'Content-Location', 'Date', 'ETag', 'Expires', 'Vary'];
 
 	if (isHtmlResponse(applied)) {
@@ -173,6 +177,7 @@ function notModifiedResponse(etag: string, previous = new Headers()): Response {
 
 	for (const field of fields) {
 		const value = applied.get(field);
+
 		if (value !== null) {
 			headers.set(field, value);
 		}

@@ -103,6 +103,7 @@ function assertJsonValue(value: unknown, ancestors = new Set<object>()): void {
 
 	if (typeof value === 'string' || typeof value === 'number') {
 		assertExactParameter(value, 'JSONB value');
+
 		return;
 	}
 
@@ -118,6 +119,7 @@ function assertJsonValue(value: unknown, ancestors = new Set<object>()): void {
 	}
 
 	ancestors.add(value);
+
 	if (Array.isArray(value)) {
 		for (const item of value) {
 			assertJsonValue(item, ancestors);
@@ -128,6 +130,7 @@ function assertJsonValue(value: unknown, ancestors = new Set<object>()): void {
 			assertJsonValue(item, ancestors);
 		}
 	}
+
 	ancestors.delete(value);
 }
 
@@ -144,10 +147,12 @@ function assertDefinedFilter(
 
 	if (!operator) {
 		assertScalarOperands(column, 'value', [value]);
+
 		return;
 	}
 
 	const operands = Object.entries(operator);
+
 	const unsupported = operands.filter(([key]) => !SUPPORTED_OPERATORS.has(key));
 
 	if (unsupported.length > 0) {
@@ -305,6 +310,7 @@ function buildOperatorClauses(
 
 	if (operator.json !== undefined) {
 		const placeholder = pushParam(dialect, params, JSON.stringify(operator.json));
+
 		clauses.push(`${column} = ${placeholder}::text::jsonb`);
 	}
 
@@ -325,6 +331,7 @@ function appendWhereParts<TEntity extends object>(
 
 	for (const [columnName, filterValue] of filterEntries(where)) {
 		const operator = queryOperands(filterValue);
+
 		assertDefinedFilter(columnName, filterValue, operator);
 
 		const column = resolveQualifiedColumn(dialect, tableName, columnName);
@@ -588,6 +595,7 @@ function buildAdvancedWhereClause<TEntity extends object>(
 	const nodes: WhereNode<TEntity>[] = [];
 
 	assertWhereObject(where);
+
 	if (Object.keys(where).length > 0) {
 		nodes.push({ kind: 'and', where });
 	}

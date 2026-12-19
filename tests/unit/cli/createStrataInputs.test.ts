@@ -513,12 +513,15 @@ describe('generated server minimums', () => {
 
 test('the starter configures HTTP probes outside its shared web and worker image', async () => {
 	const root = await tempDir();
+
 	const app = join(root, 'prod-workers');
 
 	generateInto(app, ['--yes', '--docker', '--queue=redis']);
 
 	const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
+
 	const compose = await readFile(join(app, 'docker-compose.yml'), 'utf8');
+
 	const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
 
 	expect(dockerfile).not.toContain('HEALTHCHECK');

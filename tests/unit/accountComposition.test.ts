@@ -780,6 +780,7 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 			undefined,
 			async () => new Response(null, { status: 401 }),
 		);
+
 		expect(refused.status).toBe(401);
 		expect(phases).toEqual(['metadata']);
 		for (const header of ['cookie', 'authorization', 'x-authenticated-user-id']) {

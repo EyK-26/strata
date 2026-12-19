@@ -119,6 +119,7 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 		console.log(
 			pending.length ? pending.map(({ name }) => name).join('\n') : 'No pending migrations.',
 		);
+
 		return;
 	}
 

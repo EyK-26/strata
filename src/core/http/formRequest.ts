@@ -55,6 +55,7 @@ abstract class FormRequest<TOutput> {
 		}
 
 		const payload = this.validatePayload(await this.readPayload(request));
+
 		const rules = this.databaseRules(request);
 
 		if (rules) {

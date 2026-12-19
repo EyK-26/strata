@@ -196,6 +196,7 @@ test('permission failures retain the safe operation category without SQL or para
 		code: 'ERR_POSTGRES_SERVER_ERROR',
 		errno: '42501',
 	});
+
 	expect(failureDiagnostics(failure)).toEqual({
 		errorName: 'Error',
 		codes: ['ERR_POSTGRES_INSUFFICIENT_PRIVILEGE'],

@@ -281,12 +281,14 @@ test('safe database input failures preserve their private cause', () => {
 	}
 
 	const divideByZero = mapDatabaseHttpError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '22012' });
+
 	expect(divideByZero.status).toBe(500);
 	expect(divideByZero.message).toBe('Internal server error.');
 });
 
 test('database unavailability maps a native connection failure to 503', () => {
 	const native = { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '08006', message: 'private host' };
+
 	const result = mapDatabaseHttpError(native);
 
 	expect(result.status).toBe(503);

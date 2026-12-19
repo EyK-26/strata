@@ -43,6 +43,7 @@ test('createTenantTable pairs tenant ownership and custom foreign keys under for
 		},
 		'workspace_id',
 	);
+
 	const [create, ...rest] = schema.toSql();
 
 	expect(create).toContain('"workspace_id" BIGINT NOT NULL REFERENCES "tenant"("id")');

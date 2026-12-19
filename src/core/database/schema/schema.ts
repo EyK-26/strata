@@ -23,6 +23,7 @@ class SchemaBuilder {
 	/** Create a tenant-owned table with forced RLS and a tenant-qualified key. */
 	createTenantTable(table: string, callback: BlueprintCallback, tenantColumn = 'tenant_id'): this {
 		const blueprint = new Blueprint(table, 'create');
+
 		const owner = blueprint.foreignId(tenantColumn).constrained('tenant');
 
 		callback(blueprint);
@@ -52,6 +53,7 @@ class SchemaBuilder {
 		}
 
 		const [create, ...indexes] = PostgresGrammar.compile(blueprint);
+
 		const policy = enableTenantRlsSql(table, tenantColumn);
 
 		// Run table creation and policy installation as a single PostgreSQL command batch.

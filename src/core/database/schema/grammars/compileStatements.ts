@@ -163,6 +163,7 @@ function compileColumn(column: ColumnDefinition, mode: 'create' | 'alter'): stri
 
 	if (column.allowedValues) {
 		const members = column.allowedValues.map(postgresStringLiteral).join(', ');
+
 		parts.push(`CHECK (${quoteIdentifier(column.name)} IN (${members}))`);
 	}
 

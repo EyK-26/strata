@@ -254,6 +254,7 @@ async function runPendingMigrations(
 
 			if (alreadyApplied) {
 				verifyUnchangedMigration(migration, alreadyApplied);
+
 				return false;
 			}
 
@@ -400,6 +401,7 @@ async function rollbackDatabase(
 	if (options.step !== undefined && (!Number.isSafeInteger(options.step) || options.step < 1)) {
 		throw new RangeError('Rollback step must be a positive integer.');
 	}
+
 	const applied = await withMigrationTransaction(db, getAppliedMigrations);
 
 	if (applied.length === 0) {

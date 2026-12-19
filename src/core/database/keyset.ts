@@ -94,6 +94,7 @@ function keysetBoundary<TEntity extends object>(
 			where[prefix.column] = cursor.values[j];
 		});
 		const value = cursor.values[i];
+
 		if (value === undefined) {
 			throw new RangeError('Keyset cursor is missing a boundary value.');
 		}
