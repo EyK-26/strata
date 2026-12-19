@@ -368,6 +368,7 @@ export function createApplicationServices(
 
 interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	definition: AppDefinition<A>;
+	moduleJobs?: readonly import('../discoverJobs').JobManifestEntry[];
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
 	cache: CacheRepository;
@@ -387,6 +388,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 
 export function createApplicationProviders<A extends ApplicationAuthServices>({
 	definition,
+	moduleJobs = [],
 	env,
 	auth,
 	cache,
@@ -452,6 +454,10 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 					directory: join(definition.root, 'src/jobs'),
 					manifest: definition.discovery?.jobs,
 				});
+
+				if (moduleJobs.length > 0) {
+					await discoverJobs(registry, { manifest: moduleJobs });
+				}
 			},
 		},
 		{

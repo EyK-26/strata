@@ -152,7 +152,10 @@ A module (`AppModule`) carries what its domain needs, so adding one edits no cen
 file: `models` registers its models after the application's, `abilities` grants its
 abilities to the `admin` and `member` roles and, in an RLS app with workspaces, to
 workspace roles under `workspace`, `policies` registers its policies, and `providers`,
-`routes` and `webRoutes` add its services and endpoints. Boot refuses a model or ability
+`routes` and `webRoutes` add its services and endpoints. A module also declares its
+`jobs`, `listeners`, `durableListeners`, `commands` and `schedule` in its `index.ts`.
+Import the feature's files there. Setup uses the same module order for every boot and
+the CLI. Boot refuses a model or ability
 that two modules, or a module and the application, both declare. `make:module` generates
 a module that declares its model and abilities this way.
 They are not required for ordinary CRUD features. Add a service for business work
@@ -193,9 +196,9 @@ change them there as appropriate, and define the app's policy. The policy's
 `viewAny(user)` decision authorizes the entire tenant-scoped list, while
 `view(user, record)` governs the detail route. Add an explicit query constraint
 if your app needs per-user filtering within a tenant. The handlers use the
-request's tenant scope and set ownership on creation from that scope. The
-`--rls` option supports new API resources. Use individual generators for web
-views or existing schemas.
+request's tenant scope. The generated database column defaults ownership to the
+workspace selected by the transaction. Add `--with-web` to include a React list
+page when the application has views enabled. API paths follow `API_PREFIX`.
 
 Edit `src/models/Task.ts`:
 

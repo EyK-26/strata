@@ -52,6 +52,20 @@ function assertWorkspaceAbilities(workspace: unknown, location: string): void {
 
 /** Validates a module's `models` and `abilities` declarations. */
 function assertModuleDeclarations(module: object, location: string): void {
+	for (const name of ['jobs', 'listeners', 'durableListeners'] as const) {
+		const declarations: unknown = Reflect.get(module, name);
+
+		if (declarations !== undefined && !Array.isArray(declarations)) {
+			throw new TypeError(`Invalid ${name} at ${location}.`);
+		}
+	}
+
+	const commands: unknown = Reflect.get(module, 'commands');
+
+	if (commands !== undefined && !isRecord(commands)) {
+		throw new TypeError(`Invalid commands at ${location}.`);
+	}
+
 	const models = 'models' in module ? module.models : undefined;
 
 	if (models !== undefined && !Array.isArray(models)) {

@@ -35,13 +35,36 @@ function noContentResponse(): Response {
 	return new Response(null, { status: 204 });
 }
 
-function errorResponse(error: unknown): Response {
+function errorResponse(
+	error: unknown,
+	request = currentRequestMeta().request,
+	log = true,
+): Response {
 	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
 
-	logServerError(error, mappedError);
+	if (log) {
+		logServerError(error, mappedError);
+	}
 
-	if (currentRequestMeta().scim) {
+	const { scim, jsonErrorRenderer } = currentRequestMeta();
+
+	if (scim) {
 		return jsonScimError(mappedError.message, mappedError.status);
+	}
+	const init = { status: mappedError.status, headers: { 'Cache-Control': 'no-store' } };
+
+	if (jsonErrorRenderer && request) {
+		try {
+			const { status, message, details } = mappedError;
+
+			return Response.json(
+				jsonErrorRenderer(Object.freeze({ status, message, details }), request),
+				init,
+			);
+		} catch (renderError) {
+			// An application serializer may fail. Preserve the underlying refusal and headers.
+			logServerError(renderError, mapDatabaseHttpError(renderError));
+		}
 	}
 
 	return Response.json(
@@ -49,7 +72,7 @@ function errorResponse(error: unknown): Response {
 			error: mappedError.message,
 			...(mappedError.details === undefined ? {} : { details: mappedError.details }),
 		},
-		{ status: mappedError.status, headers: { 'Cache-Control': 'no-store' } },
+		init,
 	);
 }
 
@@ -103,14 +126,17 @@ function withJsonErrorHandling<TArgs extends unknown[]>(
 }
 
 function createJsonErrorMiddleware(): Middleware {
-	return async (_request, next) =>
-		await runWithRequestMeta({ ...currentRequestMeta(), errorFormat: 'json' }, async () => {
-			try {
-				return await next();
-			} catch (error) {
-				return errorResponse(error);
-			}
-		});
+	return async (request, next) =>
+		await runWithRequestMeta(
+			{ ...currentRequestMeta(), request, errorFormat: 'json' },
+			async () => {
+				try {
+					return await next();
+				} catch (error) {
+					return errorResponse(error);
+				}
+			},
+		);
 }
 
 function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middleware {

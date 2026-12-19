@@ -3,7 +3,7 @@ import type { TransactionSession } from '../../database/session';
 
 import { OutboxContext } from './outboxContext';
 import { MAX_FAILED_OUTBOX_DELIVERIES, OutboxOperations } from './outboxOperations';
-import { OutboxPublisher } from './outboxPublisher';
+import { OutboxPublisher, type PublishOptions } from './outboxPublisher';
 import { OutboxWorker } from './outboxWorker';
 import type { FailedOutboxDelivery, OutboxDeliverySnapshot, SqlOutboxOptions } from './types';
 
@@ -41,7 +41,7 @@ class SqlOutbox {
 		db: TransactionSession,
 		name: string,
 		payload: unknown,
-		options: { tenantId: number | null; id?: string; version?: number },
+		options?: PublishOptions,
 	): Promise<string> {
 		return this.publisher.publish(db, name, payload, options);
 	}

@@ -22,7 +22,17 @@ and dependency typing without requiring a handwritten service/effect pair.
 
 Listener files default-export a `ListenerDeclarations` object with own array-valued `services` and `repositoryEffects` fields. Default re-exports and legacy CommonJS wrappers are supported; use an explicit manifest for declarations without a default export. Aliases of the same object are returned once. Discovery freezes copies of the declaration arrays and result array. Registrar callbacks and malformed exports are rejected. Assemble the returned services and repository effects into the application's database bindings before opening runtime resources; discovery itself does not register listeners or own their cleanup.
 
-Module discovery requires an explicit `ensureModulesLoaded({ directory: directory })` or `ensureModulesLoaded({ manifest: modules })` call. Retain its immutable result and pass it to route builders; `defineApp` does this itself and runs the modules' providers in each boot. No process-global module projection or configuration exists. A filesystem module occupies one immediate child folder with exactly one `index.ts`, `index.js`, `index.mts` or `index.mjs`. That entrypoint must default-export its `AppModule`; a named declaration re-exported as default is supported. `exclude` skips child folder names. Missing or ambiguous entrypoints, malformed names/order/routes/provider hooks/models/abilities and duplicate module names fail startup. A module's `abilities` lists individual ability names under `admin` and `member`, and under `workspace.admin` and `workspace.owner` for workspace roles. Boot, not discovery, refuses `admin` in an application with workspace grants, where no request carries the platform admin role's grants. Module `order` sorts ascending (default 100), with lexical folder order breaking ties. Manifest order breaks equal-priority ties. Module providers keep their register-all/boot-all lifecycle; discovery does not run them, `defineApp` boots do.
+Module discovery requires a directory or a manifest. `defineApp` keeps the result
+and runs the modules' providers in every boot. A filesystem module occupies one
+immediate child folder with a single `index.ts`, `index.js`, `index.mts` or `index.mjs`.
+The entrypoint default-exports its `AppModule`. Folders without an entrypoint are
+ignored. An ambiguous entrypoint, malformed declaration or duplicate module name
+fails startup. `exclude` skips child folder names before importing any code.
+A module's `abilities` lists individual names under `admin` and `member`, and
+under `workspace.admin` and `workspace.owner` for workspace roles. An application
+with workspace grants refuses module `admin` grants at boot. Module `order` sorts
+ascending with default 100. Lexical folder order or manifest order breaks ties.
+Module providers keep the register-all/boot-all lifecycle.
 
 ## Awaited startup
 
@@ -99,6 +109,13 @@ remain registered. The arrays are copied when the application is defined. Omitte
 continue to scan their configured directories, so a fully bundled application must specify
 each category. The starter's ordinary filesystem-based defaults remain available; applications
 choosing bundled delivery supply their own static lists.
+
+Under `discovery`, set `excludeModules: ['reports']` to exclude a named child
+folder when using directory discovery. The `loadAppModules()` returned by
+`defineApp` exposes the same module list to command discovery without starting
+the app. Declare jobs, listeners and durable listeners in the module; the host
+combines them with its existing registries. A module's `schedule(schedule)`
+adds tasks to the application schedule used by `schedule:list` and `schedule:run`.
 
 ## Public signatures
 

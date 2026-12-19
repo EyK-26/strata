@@ -25,6 +25,7 @@ interface AppScheduleOptions {
 	readonly authCredentialPruning?: AuthCredentialPruningOptions;
 	readonly invoke: PersistenceInvocation;
 	readonly operations?: PersistenceInvocation;
+	readonly configure?: readonly ((schedule: ApplicationSchedule) => void)[];
 }
 
 function taskEnvelope(context: ScheduledTaskContext, tenant?: TenantContext): ExecutionEnvelope {
@@ -150,6 +151,10 @@ export function createAppSchedule(options: AppScheduleOptions): ApplicationSched
 			'auth-credential-prune',
 			createAuthCredentialPruner(options.authCredentialPruning),
 		);
+	}
+
+	for (const configure of options.configure ?? []) {
+		configure(schedule);
 	}
 
 	return schedule;

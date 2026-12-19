@@ -34,6 +34,7 @@ function validateModule(value: unknown, location: string): asserts value is AppM
 	const hooks = [
 		['routes', 'routes' in value ? value.routes : undefined],
 		['webRoutes', 'webRoutes' in value ? value.webRoutes : undefined],
+		['schedule', 'schedule' in value ? value.schedule : undefined],
 	] as const;
 
 	for (const [hook, callback] of hooks) {
@@ -99,9 +100,15 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 			.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
 			const path = join(directory, folder.name);
 
-			const files = await readdir(path);
+			const files = await readdir(path, { withFileTypes: true });
 
-			const candidates = files.filter((file) => /^index\.(ts|js|mts|mjs)$/.test(file));
+			const candidates = files.filter(
+				(file) => file.isFile() && /^index\.(ts|js|mts|mjs)$/.test(file.name),
+			);
+
+			if (candidates.length === 0) {
+				continue;
+			}
 
 			const [candidate] = candidates;
 
@@ -109,7 +116,7 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 				throw new Error(`Expected one module entrypoint at ${path}; found ${candidates.length}.`);
 			}
 
-			const file = join(path, candidate);
+			const file = join(path, candidate.name);
 
 			const exports = await importInfrastructure(file);
 

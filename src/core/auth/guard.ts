@@ -113,29 +113,47 @@ class ApiTokenGuard implements AuthGuard {
 	}
 }
 
-class DatabaseTokenGuard implements AuthGuard {
-	readonly schemes = Object.freeze(['bearer']);
+/** Opaque API tokens may have their own HTTP scheme. Basic is reserved for its own guard. */
+function apiTokenScheme(value: unknown = 'Bearer'): string {
+	if (
+		typeof value !== 'string' ||
+		!/^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/.test(value) ||
+		value.toLowerCase() === 'basic'
+	) {
+		throw new TypeError('The API token scheme must be an HTTP scheme token other than Basic.');
+	}
 
-	constructor(private readonly tokens: AuthBearerResolver) {
+	return value.toLowerCase();
+}
+
+class DatabaseTokenGuard implements AuthGuard {
+	readonly schemes: readonly string[];
+	private readonly scheme: string;
+
+	constructor(
+		private readonly tokens: AuthBearerResolver,
+		scheme?: string,
+	) {
 		requireAuthCapability<AuthBearerResolver>(tokens, ['resolveUserFromToken'], 'API token');
+		this.scheme = apiTokenScheme(scheme);
+		this.schemes = Object.freeze([this.scheme]);
 	}
 
 	authenticate(request: Request): Promise<AuthOutcome> {
-		const token = readBearerToken(request);
+		const token = readBearerToken(request, this.scheme);
 
 		return authenticateProof(
 			'bearer',
-			authorizationScheme(request) === 'bearer' && token?.split('.').length !== 3,
-			() => this.resolveUser(request),
+			authorizationScheme(request) === this.scheme &&
+				(this.scheme !== 'bearer' || token?.split('.').length !== 3),
+			() => this.resolveUser(token),
 		);
 	}
 	async resolve(request: Request): Promise<AuthUser | null> {
 		return authUserFromOutcome(await this.authenticate(request));
 	}
-	private async resolveUser(request: Request): Promise<AuthUser | null> {
-		const token = readBearerToken(request);
-
-		if (!token || token.split('.').length === 3) {
+	private async resolveUser(token: string | null): Promise<AuthUser | null> {
+		if (!token) {
 			return null;
 		}
 
@@ -375,6 +393,7 @@ class AuthManager {
 export type { AuthGuard, AuthManagerOptions, AuthOutcome, AuthUser };
 export {
 	ApiTokenGuard,
+	apiTokenScheme,
 	AuthManager,
 	absentAuth,
 	authenticatedAuth,

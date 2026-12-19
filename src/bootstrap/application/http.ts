@@ -14,6 +14,7 @@ import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { webServerResource } from '@getstrata/bootstrap/web/server';
 import type { TransportDefinition } from '@getstrata/core/contracts/application';
 import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import type { JsonErrorRenderer } from '@getstrata/core/http/requestMetaContext';
 import {
 	type CredentialAdmission,
 	throttleUnavailableResponse,
@@ -35,6 +36,7 @@ interface HttpAssemblyOptions {
 	root: string;
 	logger: LogWriter;
 	responsePolicy: ReturnType<typeof resolveHttpResponsePolicy>;
+	renderJsonError?: JsonErrorRenderer;
 	serverOptions: BootstrapOptions['server'];
 	healthProbes: () => HealthProbeRuntime;
 	createMetrics?: () => MetricsRuntime;
@@ -49,6 +51,7 @@ export function createHttpAssembly({
 	root,
 	logger,
 	responsePolicy,
+	renderJsonError,
 	serverOptions,
 	healthProbes,
 	createMetrics,
@@ -125,6 +128,7 @@ export function createHttpAssembly({
 					responsePolicy,
 					routes,
 					errorView,
+					renderJsonError,
 					publicDir: join(root, 'public'),
 					enter: (request, handler) => kernel.run(request, handler),
 					respond: (request, handler) => kernel.runPublic(request, handler),

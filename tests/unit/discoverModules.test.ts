@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createModuleDiscovery, ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
@@ -61,5 +63,30 @@ describe('discoverModules', () => {
 
 	test('requires an explicit source', async () => {
 		await expect(ensureModulesLoaded({})).rejects.toThrow('explicit directory or manifest');
+	});
+
+	test('only directories with one module entrypoint participate in discovery', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-module-entrypoints-'));
+
+		try {
+			for (const name of ['remainder', 'example', 'disabled']) {
+				await mkdir(join(root, name));
+			}
+			await writeFile(join(root, 'remainder', '.ignored'), 'untracked branch artifact');
+			await writeFile(join(root, 'example', 'index.ts'), 'export default { name: "example" };');
+			await writeFile(
+				join(root, 'disabled', 'index.ts'),
+				'throw new Error("imported disabled module");',
+			);
+			const modules = await ensureModulesLoaded({ directory: root, exclude: ['disabled'] });
+
+			expect(modules.map(({ name }) => name)).toEqual(['example']);
+			await writeFile(join(root, 'example', 'index.mjs'), 'export default { name: "example" };');
+			await expect(ensureModulesLoaded({ directory: root, exclude: ['disabled'] })).rejects.toThrow(
+				'found 2',
+			);
+		} finally {
+			await rm(root, { force: true, recursive: true });
+		}
 	});
 });

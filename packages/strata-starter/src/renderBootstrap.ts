@@ -66,7 +66,7 @@ import { modelDefinitions } from "../models/register.ts";
 import { apiRoutes } from "../routes/api.ts";
 import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
-${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners${plan.layers.extras.webhooks ? ', OUTBOX_PUBLISHER' : ''} } from "../outbox/registry.ts";
+${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
 ${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\nimport { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
 // \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
@@ -77,6 +77,7 @@ const {
   createApp,
   createAppServer,
   inspectRoutes,
+  loadAppModules,
   migrations,
 } = defineApp({
   ...config,
@@ -89,7 +90,7 @@ const {
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
   migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
   ensureDatabase: ensureAppDatabase,
-  outbox: { listeners${plan.layers.extras.webhooks ? ', token: OUTBOX_PUBLISHER' : ''} },
+  outbox: { listeners },
 ${
 	plan.decisions.rls
 		? `
@@ -105,6 +106,7 @@ export {
   createApp,
   createAppServer,
   inspectRoutes,
+  loadAppModules,
   migrations,
 };
 export type { BootstrappedApp, BootstrapOptions };
@@ -135,16 +137,8 @@ function renderStrataConfigTs(): string {
 function renderOutboxRegistryTs(plan: StarterFeaturePlan): string {
 	const webhook = plan.layers.extras.webhooks;
 
-	return `import type { DurableListener${webhook ? ', SqlOutbox' : ''} } from "@getstrata/core/events/outbox";
-${
-	webhook
-		? `import { createServiceToken } from "@getstrata/core/contracts/token";
-import { webhookListener } from "../webhooks/dispatchWebhook.ts";
-
-export const OUTBOX_PUBLISHER = createServiceToken<Pick<SqlOutbox, "publish">>("application.outbox");
-`
-		: ''
-}
+	return `import type { DurableListener } from "@getstrata/core/events/outbox";
+${webhook ? 'import { webhookListener } from "../webhooks/dispatchWebhook.ts";\n' : ''}
 /** Register a listener for each event you publish. */
 const listeners: readonly DurableListener[] = [${webhook ? 'webhookListener' : ''}];
 
@@ -159,14 +153,17 @@ function renderScheduleTs(plan: StarterFeaturePlan): string {
 	const pruning = `\n    authCredentialPruning: { invoke: app.${plan.decisions.rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`;
 
 	return `import { createAppSchedule } from "@getstrata/bootstrap/schedule";
-import type { BootstrappedApp } from "./createApp.ts";
+import type { CommandBootstrappedApp } from "@getstrata/bootstrap/application";
 
-export function createSchedule(app: Pick<BootstrappedApp, "invoke" | "auditExport"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
-  return createAppSchedule({
+export function createSchedule(app: Pick<CommandBootstrappedApp, "invoke" | "auditExport" | "moduleSchedules"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
+  const schedule = createAppSchedule({
     invoke: app.invoke,${plan.decisions.rls ? '\n    operations: app.operations,' : ''}
     auditExport: app.auditExport,
+    configure: app.moduleSchedules,
     environment,${pruning}
   });
+
+  return schedule;
 }
 `;
 }

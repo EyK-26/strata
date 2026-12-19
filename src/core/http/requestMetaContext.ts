@@ -1,7 +1,14 @@
 import type { AuthUser } from '../auth/authContext';
 import type { OrganizationMemberRole } from '../contracts/membership';
+import type { HttpError } from '../errors/http';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import type { WebErrorView } from '../view/webErrorView';
+
+/** Return the JSON body for a framework error; response status and headers remain owned. */
+type JsonErrorRenderer = (
+	error: Readonly<Pick<HttpError, 'status' | 'message' | 'details'>>,
+	request: Request,
+) => unknown;
 
 type RequestMeta = {
 	/** Client address resolved once at entry from the socket peer and the trusted proxies. */
@@ -40,6 +47,7 @@ type RequestMeta = {
 	};
 	/** API error contracts take precedence over client content negotiation. */
 	errorFormat?: 'json' | 'web';
+	jsonErrorRenderer?: JsonErrorRenderer;
 	/** The route declares the SCIM protocol for its error envelope. */
 	scim?: boolean;
 	/** Captured owner policy; carried only within this request. */
@@ -92,5 +100,5 @@ function resolveRequestId(request: Request): string {
 	);
 }
 
-export type { RequestMeta };
+export type { JsonErrorRenderer, RequestMeta };
 export { currentRequestMeta, requestMetaContext, resolveRequestId, runWithRequestMeta };

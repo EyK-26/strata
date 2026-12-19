@@ -70,6 +70,32 @@ handler returns any other value, the framework logs the route template and
 returns a neutral 500. Application error handling selects the route's error
 format. Errors escaping the entire request pipeline use a neutral JSON 500.
 
+Configure application hooks through `defineApp({ http: … })`:
+
+```ts
+http: {
+  beforeAuthentication({ method, url, headers }) {
+    auditRequest(method, new URL(url).pathname, headers.has('authorization'));
+  },
+  renderError({ status, message, details }) {
+    return { errors: [{ code: status, detail: message, fields: details }] };
+  },
+},
+```
+
+`beforeAuthentication` runs after transport admission and before credential
+verification on application routes. It can observe headers and throw a typed
+HTTP error. SCIM and signature-authenticated integrations own their own admission.
+`renderError` supplies a synchronous, JSON-serializable body for framework JSON
+errors, including validation, credential refusals and missing routes. The framework
+still supplies the response status, headers and request ID. If rendering fails,
+the standard error body is used. SCIM retains its protocol envelope and browser
+error pages use the configured web view. Responses created directly by a route
+or an integration retain their own payloads.
+
+Use the HTTP hooks or the route's `middleware` option to extend requests. Declare
+the additions through the kernel so all route policies stay on the same handler.
+
 `composeMiddleware` skips a hole in a sparse middleware list (for example
 `[auth, , audit]`) and continues with the next entry; a hole never ends the chain
 before the handler runs.

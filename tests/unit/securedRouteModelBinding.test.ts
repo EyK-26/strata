@@ -41,7 +41,7 @@ function bootstrapPolicyGate(): RouteModelBindingPorts {
 
 	gate.register('widget', new WidgetPolicy());
 
-	return { auth, authorize: gate.authorize.bind(gate), etagEnabled: true };
+	return { auth, authorize: gate.authorizeRecord.bind(gate), etagEnabled: true };
 }
 
 describe('securedBindRouteModel', () => {
@@ -155,12 +155,11 @@ describe('securedBindRouteModel', () => {
 			ports,
 		);
 
-		const response = await handler({
-			params: { id: '1' },
-			headers: new Headers({
-				'if-none-match': etag,
-			}),
-		} as Request & { params: WidgetParams });
+		const request = new Request('https://example.test/widgets/1', {
+			headers: { 'if-none-match': etag },
+		});
+
+		const response = await handler(Object.assign(request, { params: { id: '1' } }));
 
 		expect(response.status).toBe(304);
 		expect(response.headers.get('etag')).toBe(etag);
