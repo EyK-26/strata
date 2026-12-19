@@ -133,6 +133,18 @@ export function createHttpPersistence(
 		? Object.freeze({ ...options.invalidSessionCookie })
 		: undefined;
 
+	// A custom factory may authenticate by other means, even without HTTP headers.
+	const anonymous: EstablishedRequest | undefined =
+		options.tenancy === 'none' &&
+		Object.hasOwn(options.metadata, 'standardCredentials') &&
+		options.metadata.standardCredentials === true
+			? Object.freeze({
+					auth: Object.freeze({ user: null, credentialSource: null }),
+					tenant: snapshotTenant(DEFAULT_TENANT),
+					memberships: Object.freeze([]),
+				})
+			: undefined;
+
 	const selectPublic = options.publicTenancy
 		? createPublicTenantSelector(options.publicTenancy)
 		: undefined;
@@ -148,122 +160,132 @@ export function createHttpPersistence(
 
 		const metadata = { routeTemplate: currentRequestMeta().routeTemplate ?? '', phase: 'metadata' };
 
-		const established = await invoke(
-			{
-				kind: 'request',
-				externalId,
-				signal: request.signal,
-				metadata,
-				actor: { kind: 'system', policy: 'http.identity-metadata' },
-			},
-			async (ports) => {
-				if (scim) {
-					if (!options.scim) {
-						throw new Error('Explicit SCIM metadata authentication is required.');
+		const readIdentity = () =>
+			invoke(
+				{
+					kind: 'request',
+					externalId,
+					signal: request.signal,
+					metadata,
+					actor: { kind: 'system', policy: 'http.identity-metadata' },
+				},
+				async (ports) => {
+					if (scim) {
+						if (!options.scim) {
+							throw new Error('Explicit SCIM metadata authentication is required.');
+						}
+
+						const tenant = await options.scim(request, ports.database);
+
+						if (tenant instanceof Response) {
+							return tenant;
+						}
+
+						return Object.freeze({
+							auth: Object.freeze({ user: null, credentialSource: 'bearer' as const }),
+							memberships: Object.freeze([]),
+							tenant: snapshotTenant(tenant),
+						});
 					}
 
-					const tenant = await options.scim(request, ports.database);
+					const lookup = options.metadata(ports);
 
-					if (tenant instanceof Response) {
-						return tenant;
+					const outcome = validatedAuthOutcome(await lookup.authenticate(request));
+
+					if (
+						outcome.status === 'error' &&
+						outcome.credentialSource === 'basic' &&
+						outcome.error instanceof CredentialAdmissionError
+					) {
+						return outcome.error.response;
+					}
+
+					if (
+						outcome.status === 'invalid' &&
+						outcome.credentialSource === 'session' &&
+						invalidSessionCookie &&
+						request.headers
+							.get('cookie')
+							?.split(';')
+							.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
+					) {
+						const error = new InvalidCredentialsError();
+
+						const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
+
+						response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
+
+						return response;
+					}
+
+					const auth = snapshotAuth(outcome);
+
+					const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
+
+					const resolveTenant = async (id: number) => {
+						const result = await lookup.tenant(id);
+
+						if (result === null) {
+							return null;
+						}
+
+						const snapshot = snapshotTenant(result);
+
+						if (snapshot.id !== id) {
+							throw new Error('Tenant resolver returned a different tenant identity.');
+						}
+
+						return snapshot;
+					};
+
+					const tenant =
+						options.tenancy === 'none'
+							? snapshotTenant(DEFAULT_TENANT)
+							: await resolveTenantForRequest(
+									request,
+									{
+										// Resolve the approved host before consulting workspace permissions.
+										auth: workspace ? { user: null, credentialSource: null } : auth,
+										config: {
+											enabled: true,
+											production: options.production,
+											allowDevHeaders: options.allowTenantDevHeaders,
+										},
+										resolveTenant,
+										userTenantId: lookup.userTenantId,
+									},
+									resolveTenant,
+									selectPublic,
+								);
+
+					const memberships = auth.user ? await lookup.memberships(auth.user) : [];
+
+					if (workspace && auth.user) {
+						const header = request.headers.get('x-tenant-id')?.trim();
+
+						if (header && Number(header) !== tenant.id) {
+							throw new ForbiddenError('Tenant header does not match the selected workspace.');
+						}
+
+						return workspaceAccess(auth, tenant, memberships, workspace);
 					}
 
 					return Object.freeze({
-						auth: Object.freeze({ user: null, credentialSource: 'bearer' as const }),
-						memberships: Object.freeze([]),
-						tenant: snapshotTenant(tenant),
+						auth,
+						tenant,
+						memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
 					});
-				}
+				},
+			);
 
-				const lookup = options.metadata(ports);
-
-				const outcome = validatedAuthOutcome(await lookup.authenticate(request));
-
-				if (
-					outcome.status === 'error' &&
-					outcome.credentialSource === 'basic' &&
-					outcome.error instanceof CredentialAdmissionError
-				) {
-					return outcome.error.response;
-				}
-
-				if (
-					outcome.status === 'invalid' &&
-					outcome.credentialSource === 'session' &&
-					invalidSessionCookie &&
-					request.headers
-						.get('cookie')
-						?.split(';')
-						.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
-				) {
-					const error = new InvalidCredentialsError();
-
-					const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
-
-					response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
-
-					return response;
-				}
-
-				const auth = snapshotAuth(outcome);
-
-				const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
-
-				const resolveTenant = async (id: number) => {
-					const result = await lookup.tenant(id);
-
-					if (result === null) {
-						return null;
-					}
-
-					const snapshot = snapshotTenant(result);
-
-					if (snapshot.id !== id) {
-						throw new Error('Tenant resolver returned a different tenant identity.');
-					}
-
-					return snapshot;
-				};
-
-				const tenant =
-					options.tenancy === 'none'
-						? snapshotTenant(DEFAULT_TENANT)
-						: await resolveTenantForRequest(
-								request,
-								{
-									// Resolve the approved host before consulting workspace permissions.
-									auth: workspace ? { user: null, credentialSource: null } : auth,
-									config: {
-										enabled: true,
-										production: options.production,
-										allowDevHeaders: options.allowTenantDevHeaders,
-									},
-									resolveTenant,
-									userTenantId: lookup.userTenantId,
-								},
-								resolveTenant,
-								selectPublic,
-							);
-
-				const memberships = auth.user ? await lookup.memberships(auth.user) : [];
-
-				if (workspace && auth.user) {
-					const header = request.headers.get('x-tenant-id')?.trim();
-
-					if (header && Number(header) !== tenant.id) {
-						throw new ForbiddenError('Tenant header does not match the selected workspace.');
-					}
-
-					return workspaceAccess(auth, tenant, memberships, workspace);
-				}
-
-				return Object.freeze({
-					auth,
-					tenant,
-					memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
-				});
-			},
-		);
+		const established =
+			anonymous &&
+			!scim &&
+			!request.headers.has('authorization') &&
+			!request.headers.has('cookie') &&
+			!request.headers.has('x-authenticated-user-id')
+				? anonymous
+				: await readIdentity();
 
 		if (established instanceof Response) {
 			return established;

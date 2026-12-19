@@ -14,6 +14,12 @@ import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncrypti
 import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
+import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
+import type {
+	BusinessRequestPorts,
+	MetadataFactory,
+	PersistenceInvocation,
+} from '../../src/bootstrap/persistenceContracts';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
@@ -727,4 +733,58 @@ test('module platform admin grants are refused with workspace grants and kept wi
 			{ ...config, users: false, token: false, guards: [] },
 		),
 	).not.toThrow();
+});
+
+test('only built-in credential-free single-workspace requests skip the metadata invocation', async () => {
+	const { ports, accounts } = fixture(false);
+
+	const builtIn = createAccountServices(options, config, accounts);
+
+	const guest = createGuestServices(options, { ...config, users: false, token: false, guards: [] });
+
+	const phases: string[] = [];
+
+	const invoke: PersistenceInvocation = async (envelope, work) => {
+		phases.push(String(envelope.metadata?.phase));
+
+		return work(ports);
+	};
+
+	const make = (metadata: MetadataFactory, tenancy: 'none' | 'rls' = 'none') =>
+		createHttpPersistence(invoke, {
+			tenancy,
+			production: false,
+			allowTenantDevHeaders: false,
+			metadata,
+		});
+
+	const request = (headers?: Record<string, string>) =>
+		new Request('https://app.test/', { headers });
+
+	const handle = async (_request: Request, context: BusinessRequestPorts) => {
+		expect(context.established.auth.user).toBeNull();
+
+		return Response.json({ ok: true });
+	};
+
+	for (const metadata of [builtIn.metadata, guest.metadata]) {
+		phases.length = 0;
+		expect((await make(metadata)(request(), handle)).status).toBe(200);
+		expect(phases).toEqual(['business']);
+		for (const header of ['cookie', 'authorization', 'x-authenticated-user-id']) {
+			phases.length = 0;
+			await make(metadata)(request({ [header]: 'invalid' }), handle).catch(() => {});
+			expect(phases[0]).toBe('metadata');
+		}
+	}
+
+	phases.length = 0;
+	await make((ports) => guest.metadata(ports))(request(), handle);
+	expect(phases).toEqual(['metadata', 'business']);
+	phases.length = 0;
+	await make(guest.metadata, 'rls')(request(), handle).catch(() => {});
+	expect(phases[0]).toBe('metadata');
+	phases.length = 0;
+	await expect(make(guest.metadata)(request(), handle, undefined, true)).rejects.toThrow('SCIM');
+	expect(phases).toEqual(['metadata']);
 });

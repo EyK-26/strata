@@ -36,7 +36,11 @@ export interface MetadataPorts {
 	tenant(id: number): Promise<TenantContext | null>;
 }
 
-export type MetadataFactory = (ports: ExecutionPersistence) => MetadataPorts;
+export interface MetadataFactory {
+	(ports: ExecutionPersistence): MetadataPorts;
+	/** Only built-in header and cookie guards can conclude absence before opening persistence. */
+	readonly standardCredentials?: true;
+}
 
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
