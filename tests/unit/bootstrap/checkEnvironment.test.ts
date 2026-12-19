@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
+import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
@@ -192,7 +193,6 @@ test('preflight and boot report independent configuration failures together befo
 
 	const environment = {
 		...PRODUCTION,
-		PORT: 'eighty',
 		REDIS_URL: undefined,
 		MAIL_HOST: undefined,
 		MAIL_FROM: undefined,
@@ -215,7 +215,6 @@ test('preflight and boot report independent configuration failures together befo
 	const { message } = preflightFailure;
 
 	for (const setting of [
-		'PORT',
 		'OPERATIONS_DATABASE_URL for RLS tenancy',
 		'REDIS_URL for Redis cache or queues',
 		'MAIL_HOST for SMTP',
@@ -226,6 +225,17 @@ test('preflight and boot report independent configuration failures together befo
 	}
 
 	await expect(app.bootstrapApp({ environment })).rejects.toMatchObject({ message });
+
+	const invalid = { ...environment, PORT: 'eighty', FRONTEND_MODE: 'htmx' };
+
+	expect(() => app.checkEnvironment(invalid)).toThrow(EnvValidationError);
+	await expect(app.bootstrapApp({ environment: invalid })).rejects.toMatchObject({
+		name: 'EnvValidationError',
+		issues: [
+			expect.objectContaining({ name: 'PORT' }),
+			expect.objectContaining({ name: 'FRONTEND_MODE' }),
+		],
+	});
 	expect(databaseResolutions).toBe(0);
 });
 

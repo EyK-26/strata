@@ -611,7 +611,6 @@ type PreflightChecks = Readonly<{
 	signedUrls?: boolean;
 	customMail?: boolean;
 	requireOperations?: boolean;
-	validateEnvironment?: Check;
 }>;
 
 /** Required inputs of independent features are checked together even if no database URL exists. */
@@ -696,7 +695,6 @@ function assertProductionSecrets(
 	const failures = [
 		...keyringInvalid,
 		...collectFailures(env, [
-			...(controls.validateEnvironment ? [controls.validateEnvironment] : []),
 			...keyringChecks,
 			...(production
 				? [

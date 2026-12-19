@@ -493,18 +493,17 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 ) {
 	const { env, supplied, production } = resolveBootEnvironment(definition, environment);
 
-	// Report invalid typed values alongside missing production settings before opening resources.
+	// Validate the full typed environment before interpreting its production settings.
+	validateEnv(frameworkEnvSchema, env);
+
 	if (production) {
 		assertProductionSecrets(env, {
 			csrf: definition.auth.session !== false || env.FRONTEND_MODE === 'react',
 			signedUrls: definition.auth.signedUrls,
 			customMail: definition.mail !== undefined,
 			requireOperations: true,
-			validateEnvironment: (settings) => validateEnv(frameworkEnvSchema, settings),
 		});
 		warnDefaultPublicTenancy(definition, env);
-	} else {
-		validateEnv(frameworkEnvSchema, env);
 	}
 
 	const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
