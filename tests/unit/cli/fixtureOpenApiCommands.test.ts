@@ -7,7 +7,6 @@ import { generateOpenApiSpec, renderOpenApiDocument } from '@getstrata/core/open
 
 import { createWebServer } from '../../../src/bootstrap/web/server';
 import { openapiCheckCommand } from '../../../src/cli/commands/openapiCheck';
-import { openapiValidateCommand } from '../../../src/cli/commands/openapiValidate';
 import {
 	bootstrapFixtureRoutes,
 	registerOpenApiRoutes,
@@ -35,16 +34,6 @@ async function captured(run: () => Promise<void>) {
 }
 
 describe('repository fixture OpenAPI commands', () => {
-	test('openapi:validate validates the fixture route inventory', async () => {
-		const { length } = await registerOpenApiRoutes();
-
-		const output = await captured(() => openapiValidateCommand());
-
-		expect(length).toBeGreaterThan(0);
-		expect(output.errors).toEqual([]);
-		expect(output.logs).toEqual([`OpenAPI spec valid (${length} routes).`]);
-	});
-
 	test('openapi:check accepts a committed spec generated from the fixture routes', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-fixture-openapi-'));
 

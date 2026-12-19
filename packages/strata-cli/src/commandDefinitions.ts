@@ -283,12 +283,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		handler: (runtime) => runtime.openapiGenerate,
 	},
 	{
-		name: 'openapi:validate',
-		description: 'Validate the OpenAPI contract',
-		mode: 'application',
-		handler: (runtime) => runtime.openapiValidate,
-	},
-	{
 		name: 'openapi:check',
 		description: 'Check the generated OpenAPI contract against the checked-in contract',
 		mode: 'application',

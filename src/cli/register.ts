@@ -67,9 +67,6 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 	'openapi:generate': {
 		load: async () => (await import('./commands/openapiGenerate.ts')).openapiGenerateCommand,
 	},
-	'openapi:validate': {
-		load: async () => (await import('./commands/openapiValidate.ts')).openapiValidateCommand,
-	},
 	'openapi:check': {
 		load: async () => (await import('./commands/openapiCheck.ts')).openapiCheckCommand,
 	},

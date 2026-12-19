@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import * as openapiCheck from '../../../src/cli/commands/openapiCheck';
 import * as openapiGenerate from '../../../src/cli/commands/openapiGenerate';
-import * as openapiValidate from '../../../src/cli/commands/openapiValidate';
 import * as queueFailed from '../../../src/cli/commands/queueFailed';
 import { commands } from '../../../src/cli/register';
 
@@ -28,7 +27,6 @@ describe('repository CLI command registry', () => {
 		expect(await load('queue:retry')).toBe(queueFailed.queueRetryCommand);
 		expect(await load('queue:flush-failed')).toBe(queueFailed.queueFlushFailedCommand);
 		expect(await load('openapi:generate')).toBe(openapiGenerate.openapiGenerateCommand);
-		expect(await load('openapi:validate')).toBe(openapiValidate.openapiValidateCommand);
 		expect(await load('openapi:check')).toBe(openapiCheck.openapiCheckCommand);
 	});
 });

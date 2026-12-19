@@ -79,37 +79,6 @@ function createOpenApiGenerateCommand(
 	);
 }
 
-function createOpenApiValidateCommand(
-	bootstrap: AppBootstrap,
-	close?: AppCleanup,
-	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-) {
-	config = Object.freeze({ ...config });
-
-	return createOpenApiCommand(
-		bootstrap,
-		async (routes) => {
-			const spec = generateOpenApiSpec(routes, config);
-
-			const errors = validateOpenApiSpec(spec);
-
-			if (errors.length > 0) {
-				console.error('OpenAPI validation failed:');
-				for (const error of errors) {
-					console.error(`- ${error}`);
-				}
-
-				return 1;
-			}
-
-			console.log(`OpenAPI spec valid (${routes.length} routes).`);
-
-			return undefined;
-		},
-		close,
-	);
-}
-
 function createOpenApiCheckCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
@@ -158,9 +127,4 @@ function createOpenApiCheckCommand(
 }
 
 export type { AppBootstrap, AppCleanup };
-export {
-	createOpenApiCheckCommand,
-	createOpenApiGenerateCommand,
-	createOpenApiValidateCommand,
-	registerAppOpenApiRoutes,
-};
+export { createOpenApiCheckCommand, createOpenApiGenerateCommand, registerAppOpenApiRoutes };

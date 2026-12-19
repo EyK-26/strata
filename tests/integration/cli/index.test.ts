@@ -30,7 +30,7 @@ describe('cli index', () => {
 		}
 
 		expect(result.stdout).toContain('Available commands:');
-		expect(result.stdout).toContain('openapi:validate');
+		expect(result.stdout).toContain('openapi:check');
 	});
 
 	test('runs help from a temp cwd', async () => {
@@ -60,16 +60,6 @@ describe('cli index', () => {
 
 		expect(result.stdout).toContain('GET');
 		expect(result.stdout).toContain('/health');
-	});
-
-	test('runs openapi:validate command', async () => {
-		const result = await runCli(['openapi:validate']);
-
-		if (result.exitCode !== 0) {
-			throw new Error(`CLI openapi:validate failed.\n${formatCliResult(result)}`);
-		}
-
-		expect(result.stdout).toMatch(/OpenAPI spec valid \(\d+ routes\)\./);
 	});
 
 	test('runs migrate:status command', async () => {
