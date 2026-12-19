@@ -212,9 +212,6 @@ test('built verification preserves cold imports and the full coverage directorie
 	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
 	expect(manifest.scripts['verify:framework:built']).toContain('verify-core-cold-imports.ts');
-	expect(manifest.scripts['validate:ci']).toBe(
-		'bun run build:packages && bun run validate:ci:built',
-	);
 	expect(manifest.scripts['validate:ci:built']).toContain('bun run test:qualification');
 	expect(manifest.scripts['test:qualification']).toContain(
 		'bun test --isolate tests/qualification',

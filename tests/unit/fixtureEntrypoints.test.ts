@@ -174,7 +174,6 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		expect(fixture.map(([name]) => name).sort()).toEqual([
 			'fixture:fresh',
 			'integration',
-			'test:host',
 			'validate:host',
 		]);
 

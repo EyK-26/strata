@@ -1087,8 +1087,7 @@
 		"build": "bun run build:bundle && bun run build:types",
 		"build:bundle": "bun ../../scripts/build-core.ts",
 		"build:types": "tsc -p tsconfig.types.json && bun ../../scripts/rewrite-declaration-specifiers.ts dist",
-		"prepublishOnly": "bun run build",
-		"build:verify-standalone": "bun ../../scripts/verify-core-standalone-subpaths.ts"
+		"prepublishOnly": "bun run build"
 	},
 	"dependencies": {
 		"@opentelemetry/api": ">=1.10.0",

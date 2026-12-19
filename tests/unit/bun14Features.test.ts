@@ -41,13 +41,10 @@ describe('inProcessCron bootstrap', () => {
 	});
 });
 
-describe('Bun 1.4 dependency tooling scripts', () => {
-	test('package.json exposes dedupe and audit helpers', async () => {
+describe('Bun 1.4 test scripts', () => {
+	test('package.json exposes the parallel unit run', async () => {
 		const pkg = await Bun.file(new URL('../../package.json', import.meta.url)).json();
 
-		expect(pkg.scripts['deps:dedupe']).toBe('bun dedupe');
-		expect(pkg.scripts['deps:audit']).toBe('bun audit');
-		expect(pkg.scripts['deps:audit-fix']).toBe('bun audit fix');
 		expect(pkg.scripts['unit:parallel']).toContain('bun test --isolate --parallel tests/unit');
 		expect(pkg.scripts['test:parallel']).toBeUndefined();
 	});

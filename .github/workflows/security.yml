@@ -52,5 +52,5 @@ jobs:
           bun dedupe
           git diff --exit-code -- bun.lock
           bun audit
-          echo "Run 'bun run deps:audit-fix' locally to auto-upgrade vulnerable dependencies."
+          echo "Run 'bun audit fix' locally to auto-upgrade vulnerable dependencies."
           sh scripts/security-scan.sh
