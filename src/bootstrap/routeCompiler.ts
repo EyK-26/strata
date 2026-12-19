@@ -325,7 +325,8 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 				explicitHeads.add(path);
 			}
 
-			const collisionPath = path.replace(/:[^/]+/g, ':parameter');
+			// Only a `:` that starts a segment is a parameter; Bun reads `/files:batchGet` literally.
+			const collisionPath = path.replace(/(?<=\/):[^/]+/g, ':parameter');
 
 			const canonicalPath = canonicalPaths.get(collisionPath);
 

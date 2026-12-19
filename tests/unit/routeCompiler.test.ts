@@ -469,6 +469,41 @@ test('rejects malformed paths, primitive handlers and non-JSON metadata objects'
 	expect(() => getRouteInventory({})).toThrow('not been compiled');
 });
 
+test('only a segment-initial colon names a parameter, as Bun routes it', async () => {
+	expect(() =>
+		compileRoutePlan([
+			{ name: 'one', routes: { '/a/:x': handler } },
+			{ name: 'two', routes: { '/a/:y': { POST: handler } } },
+		]),
+	).toThrow('Ambiguous route parameter names: /a/:x and /a/:y');
+
+	const plan = compileRoutePlan([
+		{
+			name: 'literal',
+			routes: {
+				'/files:batchGet': () => new Response('batchGet'),
+				'/files:batchPut': () => new Response('batchPut'),
+			},
+		},
+	]);
+
+	const server = createWebServer({
+		port: 0,
+		routes: plan.routes,
+		responsePolicy: resolveHttpResponsePolicy({}),
+	});
+
+	try {
+		for (const name of ['batchGet', 'batchPut']) {
+			const response = await fetch(new URL(`/files:${name}`, server.url));
+
+			expect(await response.text()).toBe(name);
+		}
+	} finally {
+		server.stop(true);
+	}
+});
+
 async function statuses(
 	server: { url: URL },
 	requests: readonly (readonly [path: string, method: string])[],

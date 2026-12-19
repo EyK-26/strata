@@ -73,8 +73,9 @@ const DEFAULT_RESPONSES = {
 	default: { description: 'Response from the handler' },
 };
 
+/** Only a `:` that starts a segment is a parameter; Bun reads `/files:batchGet` literally. */
 function toOpenApiPath(path: string): string {
-	return path.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, '{$1}');
+	return path.replace(/(?<=\/):([A-Za-z_][A-Za-z0-9_]*)/g, '{$1}');
 }
 
 type SecurityRequirements = NonNullable<OpenApiOperation['security']>;
