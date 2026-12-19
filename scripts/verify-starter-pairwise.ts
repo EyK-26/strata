@@ -301,14 +301,12 @@ try {
 							STRATA_APP_PASSWORD: process.env.STRATA_APP_PASSWORD,
 						});
 
-						// The test uses guest routes. Provision only the documented default workspace.
+						// Verify that test migrations alone prepare the documented local workspace.
 						if (item.profile.layers.tenancy === 'rls') {
 							const db = createNativePostgresPool({ url: test.migrationUrl, max: 1 });
 
 							try {
-								const [tenant] = await db.unsafe(
-									"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
-								);
+								const [tenant] = await db.unsafe("SELECT id FROM tenant WHERE slug = 'default'");
 
 								assert.equal(tenant?.id, 1);
 							} finally {
