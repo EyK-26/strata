@@ -3772,6 +3772,6 @@ test('account commands provision the first admin and rotate its email through a 
 			{ email: 'second@example.test', name: 'Second', password: 'Provision!Password123' },
 			rotated,
 		),
-	).rejects.toThrow('A record with these values already exists.');
+	).rejects.toThrow('The one-time initial admin has already been provisioned.');
 	expect((await connection.unsafe('SELECT id FROM users')).length).toBe(1);
 });

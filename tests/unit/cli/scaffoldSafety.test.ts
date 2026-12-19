@@ -39,6 +39,7 @@ test('all scaffold help and malformed arguments avoid filesystem writes', async 
 	await setup();
 	for (const [name, loader] of Object.entries(scaffoldCommands)) {
 		const command = await loader();
+
 		const required = name === 'make:listener' ? ['--event', 'fixture.completed'] : [];
 
 		await command('--help');
@@ -235,6 +236,7 @@ test('model, factory and module journey preserves factory and typechecks emitted
 	await makeModuleCommand('Product', '--with-web');
 	await makeListenerCommand('ProductCreated', '--event', 'products.created');
 	const listener = Bun.file(join(workspace, 'src/listeners/ProductCreated.ts'));
+
 	const originalListener = await listener.text();
 
 	await expect(

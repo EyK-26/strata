@@ -139,6 +139,7 @@ test('resource controllers live for the application and take request state from 
 		for (const name of ['index', 'store']) {
 			expect(routes).toContain(`kernel.route(controller.${name}, {`);
 		}
+
 		for (const [action, name] of [
 			['view', 'show'],
 			['update', 'update'],
@@ -162,6 +163,7 @@ test('resource controllers live for the application and take request state from 
 	}
 
 	const { TicketController } = await import(join(root, 'http/controllers/TicketController.ts'));
+
 	const controller = new TicketController();
 
 	for (const action of ['index', 'show', 'store', 'update', 'destroy']) {
@@ -171,9 +173,13 @@ test('resource controllers live for the application and take request state from 
 	}
 
 	const { createTicketRoutes } = await import(join(root, 'routes.ts'));
+
 	const { Ticket } = await import(join(root, 'models/Ticket.ts'));
+
 	const selected = { id: 17, name: 'Current workspace ticket', tenant_id: 3 };
+
 	const record = { get: (field: keyof typeof selected) => selected[field] };
+
 	const database = {
 		model(model: unknown) {
 			expect(model).toBe(Ticket);
@@ -181,9 +187,11 @@ test('resource controllers live for the application and take request state from 
 			return { find: async (id: number) => (id === selected.id ? record : null) };
 		},
 	};
+
 	const request = Object.assign(new Request('http://example.test/backend/tickets/17'), {
 		params: { id: '17' },
 	});
+
 	const routes = createTicketRoutes(
 		{
 			route: (handler: unknown) => handler,
@@ -205,7 +213,9 @@ test('resource controllers live for the application and take request state from 
 		},
 		'/backend',
 	);
+
 	const read = routes['/backend/tickets/:id'].GET;
+
 	const show = read.handler;
 
 	expect(read.action).toBe('view');

@@ -54,6 +54,7 @@ const tokenAbility = /^[\w][\w.:-]{0,99}$/;
 const maximumTokenAbilities = 64;
 
 const LoginCredentialsRequest = FormRequest.rules(loginRules);
+
 const RegisterCredentialsRequest = FormRequest.rules({
 	name: [required(), stringRule(), maxLength(200)],
 	email: emailField,
@@ -64,7 +65,9 @@ const RegisterCredentialsRequest = FormRequest.rules({
 		maxLength(PASSWORD_MAX_LENGTH),
 	],
 });
+
 const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
+
 const TokenFieldsRequest = FormRequest.rules(tokenRules);
 
 const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
