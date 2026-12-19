@@ -81,3 +81,83 @@ test('compile PostgreSQL column types and composite primary keys', () => {
 	);
 	expect(create).toContain('"preview" BYTEA');
 });
+
+test('tenant schema requires an unambiguous owner and primary key before emitting SQL', () => {
+	const schema = Schema.builder();
+
+	expect(() =>
+		schema.createTenantTable('projects', (table) => {
+			table.id();
+			table.integer('tenant_id');
+		}),
+	).toThrow('one non-null tenant identifier');
+	expect(() =>
+		schema.createTenantTable('projects', (table) => {
+			table.string('name');
+		}),
+	).toThrow('requires a primary key');
+	expect(() =>
+		schema.createTenantTable('projects', (table) => {
+			table.id();
+			table.foreignId('customer_id').constrainedToTenant('customers', 'tenant_id', 'id');
+		}),
+	).toThrow('distinct from id');
+	expect(() =>
+		schema.create('projects', (table) => {
+			table.id();
+			table.primary(['id']);
+		}),
+	).toThrow('either a table primary key or a primary column');
+	expect(() =>
+		schema.create('projects', (table) => {
+			table.primary(['id', 'id']);
+		}),
+	).toThrow('distinct columns');
+	expect(schema.toSql()).toEqual([]);
+});
+
+test('PostgreSQL numeric and enum declarations catch invalid bounds before migration', () => {
+	const schema = Schema.builder();
+
+	for (const [precision, scale] of [
+		[0, 0],
+		[1001, 0],
+		[2.5, 2],
+		[undefined, 1],
+		[4, -1001],
+		[4, 1001],
+	] as const) {
+		expect(() =>
+			schema.create('prices', (table) => {
+				table.decimal('amount', precision, scale);
+			}),
+		).toThrow('NUMERIC requires');
+	}
+
+	for (const precision of [0, 54, 1.5]) {
+		expect(() =>
+			schema.create('prices', (table) => {
+				table.float('score', precision);
+			}),
+		).toThrow('FLOAT precision');
+	}
+
+	for (const members of [[], ['same', 'same'], ['bad\0value'], ['\ud800']]) {
+		expect(() =>
+			schema.create('prices', (table) => {
+				table.enum('currency', members);
+			}),
+		).toThrow('distinct PostgreSQL text');
+	}
+
+	expect(schema.toSql()).toEqual([]);
+	const [sql] = schema
+		.create('prices', (table) => {
+			table.decimal('amount');
+			table.float('score', 53);
+		})
+		.toSql();
+
+	expect(sql).toContain('"amount" NUMERIC NOT NULL');
+	expect(sql).toContain('"score" FLOAT(53) NOT NULL');
+});

@@ -99,12 +99,18 @@ test('nested model serialization applies visibility and rejects cycles', async (
 			},
 		},
 		async (database) => {
+			expect(() => Reflect.construct(Member, [])).toThrow('Models require a database session');
 			const Members = database.model(Member);
 
 			const lead = Members.hydrate({ id: 1, name: 'Lead', private_note: 'hidden parent' });
 
 			const staff = Members.hydrate({ id: 2, name: 'Staff', private_note: 'hidden child' });
 
+			const snapshot = lead.data;
+
+			expect(snapshot).toEqual({ id: 1, name: 'Lead', private_note: 'hidden parent' });
+			expect(lead.data).not.toBe(snapshot);
+			lead.append('private_note');
 			lead.setLoaded('primaryContact', staff);
 			lead.setLoaded('group', [staff, null]);
 			expect(lead.toArray()).toEqual({
@@ -115,6 +121,23 @@ test('nested model serialization applies visibility and rejects cycles', async (
 			});
 			expect(lead.toJSON()).toEqual(lead.toArray());
 
+			const when = new Date();
+
+			const bytes = new Uint8Array([5, 6]);
+
+			lead.setLoaded(
+				'roster',
+				Object.assign(Object.create(null), { entry: { contact: staff, when, bytes } }),
+			);
+			expect(lead.toJSON().roster).toEqual({
+				entry: { contact: { id: 2, name: 'Staff' }, when, bytes },
+			});
+			for (const invalid of [new Map(), Symbol('private'), () => staff]) {
+				lead.setLoaded('roster', { entry: invalid });
+				expect(() => lead.toArray()).toThrow('unsupported');
+			}
+
+			lead.setLoaded('roster', null);
 			staff.setLoaded('lead', lead);
 			expect(() => lead.toArray()).toThrow('cyclic model relationship');
 			staff.setLoaded('lead', null);

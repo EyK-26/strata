@@ -3,7 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import { QueryInputError } from '@getstrata/core/database/errors';
 import { escapeLike, op } from '@getstrata/core/database/model';
 
+import { keysetBoundary } from '../../src/core/database/keyset';
 import { buildOrderByClause } from '../../src/core/database/queryClauses';
+import { membership } from '../../src/core/database/queryExpression';
 import { pushParam } from '../../src/core/database/querySql';
 import {
 	buildAdvancedWhereClause,
@@ -231,4 +233,40 @@ describe('explicit query expressions', () => {
 			buildWhereClause(dialect, 'rows', { label: op({ ilike: `%${needle}%` }) }).params,
 		).toEqual(['%price\\%\\_\\\\%']);
 	});
+});
+
+test('malformed operator, filter and cursor containers cannot become unrestricted queries', () => {
+	for (const value of [null, [], 7, new Date()]) {
+		expect(() => op(value as never)).toThrow(QueryInputError);
+		expect(() => buildWhereClause(dialect, 'orders', value as never)).toThrow(QueryInputError);
+	}
+
+	expect(() => membership({} as never)).toThrow('require an array');
+	expect(() => membership([1, {}])).toThrow('require scalar values');
+	expect(() => buildWhereClause(dialect, 'orders', { created_at: new Date(NaN) })).toThrow(
+		'valid Date',
+	);
+	const order = [{ column: 'id', direction: 'asc' as const }];
+
+	expect(() => keysetBoundary(order, { version: 1, order, values: [] })).toThrow(
+		'missing a boundary value',
+	);
+});
+
+test('explicit JSON equality preserves nulls and booleans but rejects cycles or non-data objects', () => {
+	const json = (value: unknown) =>
+		buildWhereClause(dialect, 'items', { metadata: op({ json: value as never }) });
+
+	const nested = Object.assign(Object.create(null), { enabled: true, children: [null, false] });
+
+	expect(json(nested)).toEqual({
+		clause: ' WHERE "items"."metadata" = $1::text::jsonb',
+		params: [JSON.stringify(nested)],
+	});
+	const cyclic: unknown[] = [];
+
+	cyclic.push(cyclic);
+	for (const invalid of [cyclic, new Date(), new Map(), { nested: undefined }, [() => 1]]) {
+		expect(() => json(invalid)).toThrow('finite, acyclic JSON data');
+	}
 });

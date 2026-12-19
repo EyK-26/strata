@@ -107,6 +107,10 @@ describe('Phase 3 BaseRepository chunk and cursorPaginate', () => {
 					{ id: 13, title: 'Thirteen', published_at: new Date() },
 				]);
 
+				await expect(
+					repository.cursorPaginate({ perPage: 2, cursor: {} as never }),
+				).rejects.toThrow('Cursor values must be');
+				expect(connection.calls).toHaveLength(0);
 				const result = await repository.cursorPaginate({ perPage: 2, cursor: 10 });
 
 				expect(result.data).toHaveLength(2);
