@@ -144,7 +144,7 @@ test('RLS preflight checks the operations database before opening connections', 
 		'distinct PostgreSQL login role',
 	);
 	expect(() =>
-		checkEnvironment({ ...PRODUCTION, OPERATIONS_DATABASE_URL: runtimeUrl + '_other' }),
+		checkEnvironment({ ...PRODUCTION, OPERATIONS_DATABASE_URL: `${runtimeUrl}_other` }),
 	).toThrow('same PostgreSQL host');
 });
 
@@ -156,7 +156,7 @@ test('production and staging preflight and boot reject the same deterministic co
 	for (const APP_ENV of ['production', 'staging']) {
 		for (const [tenancy, supplied, message] of [
 			['rls', { OPERATIONS_DATABASE_URL: ' ' }, 'set OPERATIONS_DATABASE_URL for RLS tenancy'],
-			['rls', { OPERATIONS_DATABASE_URL: operations + '_other' }, 'same PostgreSQL host'],
+			['rls', { OPERATIONS_DATABASE_URL: `${operations}_other` }, 'same PostgreSQL host'],
 			['rls', { OPERATIONS_DATABASE_URL: runtimeUrl }, 'distinct PostgreSQL login role'],
 			['none', { OPERATIONS_DATABASE_URL: operations }, 'only supported by RLS'],
 			['none', { DB_POOL_MAX: '0' }, 'DB_POOL_MAX'],
@@ -211,6 +211,7 @@ test('preflight and boot report independent configuration failures together befo
 	if (!(preflightFailure instanceof Error)) {
 		throw new Error('Expected preflight to reject the supplied environment.');
 	}
+
 	const { message } = preflightFailure;
 
 	for (const setting of [
@@ -230,9 +231,11 @@ test('preflight and boot report independent configuration failures together befo
 
 test('preflight resolves the database and boot shares its frozen environment with driver factories', async () => {
 	const read: Readonly<Record<string, string | undefined>>[] = [];
+
 	const stopBeforeAcquisition = new Error(
 		'Public tenancy is composed with live invocation at boot.',
 	);
+
 	let publicTenancyCalls = 0;
 
 	const app = defineApp(

@@ -120,7 +120,7 @@ function createMemoryDb() {
 	return { db, applied, tables };
 }
 
-const migrations: Migration[] = [
+const migrations: [Migration, Migration] = [
 	{
 		name: '0001_create_widgets',
 		async up(db) {
@@ -810,8 +810,11 @@ test('migration status and writes detect changed migration source', async () => 
 
 test('migrate stops before later definitions when previously observed history disappears', async () => {
 	const { db, applied } = createMemoryDb();
+
 	const begin = db.begin;
+
 	let transactions = 0;
+
 	const started: string[] = [];
 
 	db.begin = async (work) => {
@@ -832,6 +835,7 @@ test('migrate stops before later definitions when previously observed history di
 
 test('rollback step selects the newest definitions and skips a concurrent removal', async () => {
 	const { db, applied } = createMemoryDb();
+
 	const completed: string[] = [];
 
 	await migrateDatabase(db, migrations);
@@ -855,6 +859,7 @@ test('rollback step selects the newest definitions and skips a concurrent remova
 
 		// Simulate another runner completing the rollback after this runner's plan was read.
 		applied.length = 0;
+
 		return result;
 	};
 
@@ -866,7 +871,9 @@ test('rollback step selects the newest definitions and skips a concurrent remova
 
 test('rollback aborts an older plan when a newer migration has been applied', async () => {
 	const { db, applied, tables } = createMemoryDb();
+
 	const begin = db.begin;
+
 	const started: string[] = [];
 
 	await migrateDatabase(db, migrations);
@@ -894,11 +901,17 @@ test('rollback aborts an older plan when a newer migration has been applied', as
 
 test('fresh verifies the database before resetting it and fails when history cannot be recorded', async () => {
 	const { db, applied, tables } = createMemoryDb();
+
 	const environment = { APP_ENV: 'test' };
+
 	const original = db.unsafe.bind(db);
+
 	const drop = 'DROP SCHEMA IF EXISTS public CASCADE';
+
 	const insert = 'INSERT INTO framework_migrations';
+
 	let verified = false;
+
 	const destructiveStatements: string[] = [];
 
 	await migrateDatabase(db, migrations);
@@ -929,8 +942,11 @@ test('fresh verifies the database before resetting it and fails when history can
 
 test('mixed fresh and rollback use a reservation for standalone migrations', async () => {
 	const { db, applied, tables } = createMemoryDb();
+
 	const environment = { APP_ENV: 'test' };
+
 	const [base, later] = migrations;
+
 	const definitions = [base, { ...later, transactional: false }];
 
 	await migrateDatabase(db, migrations);

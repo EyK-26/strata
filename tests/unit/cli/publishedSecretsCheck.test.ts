@@ -65,6 +65,25 @@ describe('published secrets:check', () => {
 		expect(String(failure)).not.toContain(placeholder);
 	});
 
+	test('rejects invalid Redis URLs without printing credentials and refuses insecure SMTP', async () => {
+		for (const REDIS_URL of [
+			'http://user:fixture-password@cache.example:6379',
+			'redis://user:fixture-password%ZZ@cache.example:6379',
+		]) {
+			const failure = await secretsCheckCommand({ ...production, REDIS_URL }).catch(
+				(error: unknown) => error,
+			);
+
+			expect(failure).toBeInstanceOf(Error);
+			expect(String(failure)).toContain('REDIS_URL must be a complete redis:// or rediss:// URL.');
+			expect(String(failure)).not.toContain('fixture-password');
+		}
+
+		await expect(
+			secretsCheckCommand({ ...production, MAIL_ALLOW_INSECURE_LOCAL: 'true' }),
+		).rejects.toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
+	});
+
 	test('applies the SCIM bearer token length at its 32-character limit', async () => {
 		const scim = { ...production, FEATURE_SCIM: 'true' };
 

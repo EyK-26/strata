@@ -47,7 +47,9 @@ test('test isolation rejects PostgreSQL system databases even without an applica
 
 test('test runtime, migration and operations roles must target the same database', () => {
 	const runtime = 'postgres://test@direct/shop_test';
+
 	const migration = 'postgres://owner@direct/shop_test';
+
 	const operations = 'postgres://operations@direct/shop_test';
 
 	expect(() =>

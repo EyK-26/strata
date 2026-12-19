@@ -125,6 +125,7 @@ test('rollback rolls back a failed down together with its history deletion', () 
 test('fresh preserves the original schema and history when transactional reapplication fails', () =>
 	postgres(async (db) => {
 		const cause = new Error('up refused during reapplication');
+
 		const migration: Migration = {
 			name: 'fresh_reapplication',
 			async up(selected) {
