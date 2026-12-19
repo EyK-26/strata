@@ -10,6 +10,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { majorOf, STARTER_VERSION } from '../../../packages/strata-starter/src/version.ts';
 import baselines from '../../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -17,6 +18,39 @@ import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts
 const repoRoot = join(import.meta.dir, '../../..');
 
 const eslint = new ESLint({ cwd: repoRoot, fix: false });
+
+/**
+ * The release that generated the app, which README.md and .strata/generator.json record, is
+ * hashed as a placeholder: a version bump must not rewrite these byte baselines. Only those
+ * exact phrases are replaced; a bare version string can occur elsewhere (`10.0.0.0/8`).
+ */
+const VERSION_PHRASES: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
+	'README.md': [
+		[`\`create-strata\` ${STARTER_VERSION}.`, '`create-strata` <version>.'],
+		[`\`bunx create-strata@${majorOf(STARTER_VERSION)} `, '`bunx create-strata@<major> '],
+	],
+	'.strata/generator.json': [[`"starter": "${STARTER_VERSION}"`, '"starter": "<version>"']],
+};
+
+function withoutStarterVersion(relative: string, contents: Buffer): Buffer {
+	const phrases = VERSION_PHRASES[relative];
+
+	if (!phrases) {
+		return contents;
+	}
+
+	let text = contents.toString('utf8');
+
+	for (const [phrase, placeholder] of phrases) {
+		text = text.replaceAll(phrase, placeholder);
+	}
+
+	// The record is still there, and no other mention of the version escapes the placeholder.
+	expect(text).toContain('<version>');
+	expect(text).not.toContain(STARTER_VERSION);
+
+	return Buffer.from(text);
+}
 
 for (const { name, args, files: expected } of baselines) {
 	test(`starter rendering matches the canonical file inventory and every byte: ${name}`, async () => {
@@ -93,7 +127,9 @@ for (const { name, args, files: expected } of baselines) {
 
 						const contents = await readFile(full);
 
-						actual[relative] = createHash('sha256').update(contents).digest('hex');
+						actual[relative] = createHash('sha256')
+							.update(withoutStarterVersion(relative, contents))
+							.digest('hex');
 
 						if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(relative)) {
 							lintedFiles++;
