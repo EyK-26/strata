@@ -813,6 +813,150 @@ try {
 	}
 
 	await protectedStatus(200);
+
+	if (!resetRace && profile.auth.includes('token')) {
+		const userId = registered.get('id');
+
+		const tokenPath = cookieAuth ? '/api/v1/auth/tokens' : loginPath;
+
+		const selectedName = 'Logout target';
+
+		const siblingName = 'Independent credential';
+
+		async function issueToken(name: string) {
+			const issued = JSON.parse(
+				await status(
+					await request(tokenPath, { email, password, token_name: name }, false, csrf.cookie),
+					200,
+					'issue independently named bearer credential',
+				),
+			) as { token?: string };
+
+			assert.ok(issued.token?.startsWith('strp_'));
+
+			return issued.token;
+		}
+
+		const selected = await issueToken(selectedName);
+
+		const sibling = await issueToken(siblingName);
+
+		async function tokenRows() {
+			return run(({ database, policy }) => {
+				const inspect = async (tx: TransactionSession) => {
+					const [visibility] = await tx.execute<{ active: boolean }>({
+						text: "SELECT row_security_active('api_tokens') AS active",
+						params: [],
+					});
+
+					assert.equal(visibility?.active, profile.tenancy === 'rls');
+
+					const rows = await tx.execute<{ id: number; name: string }>({
+						text: 'SELECT id, name FROM api_tokens WHERE user_id = $1 AND name IN ($2, $3) ORDER BY id',
+						params: [userId, selectedName, siblingName],
+					});
+
+					return [...rows];
+				};
+
+				return profile.tenancy === 'rls'
+					? policy.run(database, { kind: 'identifier', identifier: userId }, inspect)
+					: database.transaction(inspect);
+			});
+		}
+
+		const issued = await tokenRows();
+
+		assert.deepEqual(
+			issued.map(({ name }) => name),
+			[selectedName, siblingName],
+		);
+
+		async function readIdentity(headers: Record<string, string>, expected: number, label: string) {
+			const result = await status(
+				await journeyFetch(origin + protectedPath, {
+					headers: { accept: 'application/json', ...headers },
+					redirect: 'manual',
+				}),
+				expected,
+				label,
+			);
+
+			if (expected === 200) {
+				assert.equal(JSON.parse(result).email, email);
+			}
+		}
+
+		const bearer = { authorization: `Bearer ${selected}` };
+
+		const mixed = { ...bearer, ...(cookieAuth ? { cookie: oldCookie } : {}) };
+
+		await readIdentity(bearer, 200, 'target bearer authenticates before logout');
+		const logout = await journeyFetch(`${origin}/api/v1/auth/logout`, {
+			method: 'POST',
+			headers: { ...mixed, 'content-type': 'application/json', accept: 'application/json' },
+			body: '{}',
+			redirect: 'manual',
+		});
+
+		assert.deepEqual(JSON.parse(await status(logout, 200, 'bearer logout')), { ok: true });
+		assert.deepEqual(logout.headers.getSetCookie(), [], 'Bearer logout preserves browser cookies.');
+		assert.deepEqual(
+			await tokenRows(),
+			issued.filter(({ name }) => name === siblingName),
+			'Logout deletes only the authenticated bearer token row.',
+		);
+		await readIdentity(bearer, 401, 'deleted bearer credential cannot authenticate');
+
+		if (cookieAuth) {
+			await readIdentity(mixed, 401, 'revoked bearer rejects a request carrying a valid session');
+			await readIdentity(
+				{ cookie: oldCookie },
+				200,
+				'incidental browser session still authenticates',
+			);
+
+			const guest = await guestCredentials();
+
+			const separateLogin = await journeyFetch(`${origin}/api/v1/auth/login`, {
+				method: 'POST',
+				headers: guest.headers,
+				body: JSON.stringify({ email, password }),
+				redirect: 'manual',
+			});
+
+			await status(separateLogin, 200, 'issue separately revocable browser session');
+			const separateSession = mergeCookies(separateLogin, guest.cookie);
+
+			await readIdentity(
+				{ cookie: separateSession },
+				200,
+				'separate browser session authenticates',
+			);
+			await status(
+				await request('/api/v1/auth/logout', {}, false, separateSession),
+				200,
+				'logout with browser session only',
+			);
+			await readIdentity(
+				{ cookie: separateSession },
+				401,
+				'signed-out session cannot authenticate',
+			);
+			assert.deepEqual(
+				await tokenRows(),
+				issued.filter(({ name }) => name === siblingName),
+			);
+		}
+
+		await readIdentity(
+			{ authorization: `Bearer ${sibling}` },
+			200,
+			'independent bearer still authenticates',
+		);
+		await protectedStatus(200);
+	}
+
 	// A separate guest can request/reset while the original credential is still live.
 	cookie = csrf.cookie;
 	const priorResetMail = await inboxIds();
