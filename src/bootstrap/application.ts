@@ -168,7 +168,7 @@ import {
 import { APPLICATION_OUTBOX } from './moduleServices';
 import {
 	assertOperationsDatabase,
-	OPERATIONS_TENANT_ACCESS_SQL,
+	operationsTenantAccessSql,
 	resolveOperationsDatabase,
 } from './operationsDatabase';
 import type {
@@ -429,6 +429,8 @@ export interface AppDefinition<
 	readonly publicTenancy?: PublicTenancyOptions;
 	/** Supply per-boot public tenancy, falling back to the static options when omitted. */
 	readonly createPublicTenancy?: PublicTenancyFactory;
+	/** Use the built-in active-only tenant lookup and require operations SELECT on tenant.status. */
+	readonly activeTenantsOnly?: boolean;
 	/** Resolve application tenant metadata for SCIM and durable delivery. */
 	readonly resolveTenant?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 	readonly frontend: FrontendMode;
@@ -682,6 +684,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		throw new TypeError('Application tenancy must be none or rls.');
 	}
 
+	if (
+		input.activeTenantsOnly !== undefined &&
+		(typeof input.activeTenantsOnly !== 'boolean' ||
+			(input.activeTenantsOnly && input.resolveTenant))
+	) {
+		throw new TypeError(
+			'activeTenantsOnly must be a boolean and requires the built-in tenant resolver.',
+		);
+	}
+
 	const identity = input.queueIdentity;
 
 	const httpExtensions = Object.freeze({ ...input.http });
@@ -750,6 +762,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	const repositoryDefinitions = definition.repositories;
 
 	const modelDefinitions = definition.models;
+
+	const activeTenantsOnly = definition.activeTenantsOnly === true;
+
+	const tenantAccessSql = operationsTenantAccessSql(activeTenantsOnly);
+
+	const tenantResolver: NonNullable<AppDefinition<A>['resolveTenant']> =
+		definition.resolveTenant ??
+		((database, id) => resolveTenant(database, id, { activeOnly: activeTenantsOnly }));
 
 	const moduleDiscovery = createModuleDiscovery({
 		directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
@@ -880,8 +900,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
 			: undefined;
 
-		const tenantResolver = definition.resolveTenant ?? resolveTenant;
-
 		const requestTenantResolver = isolated
 			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
 			: undefined;
@@ -960,7 +978,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await migrateFromBoot(env, dbOptions, production, options.migrate === true);
 
 			if (privileged) {
-				await assertOperationsDatabase(privileged, undefined, dbOptions);
+				await assertOperationsDatabase(privileged, undefined, dbOptions, activeTenantsOnly);
 			}
 		}
 
@@ -1272,7 +1290,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 												signal,
 											},
 											async ({ database }) => {
-												await database.execute({ text: OPERATIONS_TENANT_ACCESS_SQL, params: [] });
+												await database.execute({ text: tenantAccessSql, params: [] });
 											},
 										);
 									}

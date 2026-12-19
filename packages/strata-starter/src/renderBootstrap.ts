@@ -68,7 +68,7 @@ import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
 ${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
-${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\nimport { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
+${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
 // \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
 const {
   accountCommands,
@@ -94,7 +94,7 @@ const {
 ${
 	plan.decisions.rls
 		? `
-  resolveTenant: (database, id) => resolveTenant(database, id, { activeOnly: true }),${PUBLIC_TENANCY}`
+  activeTenantsOnly: true,${PUBLIC_TENANCY}`
 		: ''
 }
 });

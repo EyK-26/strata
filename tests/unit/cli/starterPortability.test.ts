@@ -405,6 +405,7 @@ describe('generated API docs', () => {
 			expect(run).not.toContain('db:seed:demo');
 			expect(readme).toContain('bun strata workspace:create approved-slug');
 			expect(bootstrap).toContain('initializeLocalWorkspace: true');
+			expect(bootstrap).toContain('activeTenantsOnly: true');
 			expect(http).toContain('bun run db:migrate:test');
 			expect(http).toContain('creates workspace 1');
 			expect(http).not.toContain('INSERT INTO tenant');

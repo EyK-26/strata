@@ -9,11 +9,17 @@ import { routeHandler } from '@getstrata/bootstrap/testing';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { SQL } from 'bun';
 
+import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { quoteSqlIdentifier, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
+import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 async function identity(database: SelectedSession) {
 	const [row] = await database.execute<{ role: string; read_only: string }>({
@@ -25,6 +31,139 @@ async function identity(database: SelectedSession) {
 
 	return row;
 }
+
+test(
+	'active workspace selection requires operations status access at startup and readiness',
+	() =>
+		withPostgresProvisioningFixture(async (fixture) => {
+			const root = await mkdtemp(join(tmpdir(), 'strata-operations-readiness-'));
+
+			const operationsRole = fixture.ownerRole.replace('strata_perm_owner_', 'strata_tenant_ops_');
+
+			const quotedOperations = quoteSqlIdentifier(operationsRole);
+
+			const owners: Application[] = [];
+
+			try {
+				await fixture.admin
+					.unsafe(`CREATE ROLE ${quotedOperations} LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)}
+				NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`);
+				fixture.ownRole(operationsRole);
+				await fixture.admin
+					.unsafe(`CREATE TABLE public.tenant (id int PRIMARY KEY, slug text, status text);
+				INSERT INTO public.tenant VALUES (1, 'fixture', 'active'), (2, 'closed', 'suspended');
+				GRANT USAGE ON SCHEMA public TO ${quotedOperations};
+				GRANT SELECT (id, slug) ON public.tenant TO ${quotedOperations}`);
+				await grantPostgresAppRolePrivileges(fixture.admin, {
+					database: fixture.databases[0],
+					role: fixture.runtimeRole,
+					rls: true,
+				});
+
+				const runtimeUrl = fixture.connectionUrl(fixture.runtimeRole);
+
+				const hosts = new Map([
+					['active.example.test', 1],
+					['closed.example.test', 2],
+				]);
+
+				const open = (activeTenantsOnly: boolean) =>
+					defineApp({
+						root,
+						frontend: 'api',
+						tenancy: 'rls',
+						activeTenantsOnly,
+						models: [],
+						database: () => ({ url: runtimeUrl }),
+						outbox: { listeners: [] },
+						publicTenancy: {
+							resolveTenantId: async (host) => hosts.get(host) ?? null,
+						},
+						routes: (dependencies) => ({
+							'/workspace': createHttpKernel(dependencies).route(
+								async (_request, { established }) => Response.json(established.tenant),
+								{ auth: 'public-read', allowAnonymous: true },
+							),
+						}),
+						auth: {
+							token: createServiceToken<ApplicationAuthServices>('operations.readiness.auth'),
+							create: (options) =>
+								createGuestServices(options, {
+									...defineAuth({ guards: [] }),
+									serverViews: false,
+									tenantTable: true,
+								}),
+						},
+					}).createAppServer({
+						migrate: false,
+						environment: {
+							APP_ENV: 'test',
+							APP_URL: 'http://localhost',
+							DATABASE_URL: runtimeUrl,
+							OPERATIONS_DATABASE_URL: fixture.connectionUrl(operationsRole),
+							CACHE_DRIVER: 'array',
+							QUEUE_DRIVER: 'sync',
+							MAIL_DRIVER: 'log',
+							OTEL_SDK_DISABLED: 'true',
+							SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
+							SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
+						},
+						server: { port: 0, native: { hostname: '127.0.0.1' } },
+						onConstructed: (application) => {
+							owners.push(application);
+						},
+					});
+
+				const workspace = (origin: URL, host: string) =>
+					fetch(new URL('/workspace', origin), { headers: { host } });
+
+				// Id and slug alone suffice for applications that do not use the active-only resolver.
+				const compatible = await open(false);
+
+				await (await waitForHealthStatus(new URL('/health', compatible.server.url), 200)).text();
+				expect(
+					await (await workspace(compatible.server.url, 'closed.example.test')).json(),
+				).toEqual({ id: 2, slug: 'closed' });
+				expect((await compatible.application.stop()).successful).toBe(true);
+
+				await expect(open(true)).rejects.toThrow(
+					'the login cannot read public.tenant (ERR_POSTGRES_SERVER_ERROR, SQLSTATE 42501)',
+				);
+				expect(owners).toHaveLength(1);
+
+				await fixture.admin.unsafe(`GRANT SELECT (status) ON public.tenant TO ${quotedOperations}`);
+				const active = await open(true);
+
+				await (await waitForHealthStatus(new URL('/health', active.server.url), 200)).text();
+				expect(await (await workspace(active.server.url, 'active.example.test')).json()).toEqual({
+					id: 1,
+					slug: 'fixture',
+				});
+				const suspended = await workspace(active.server.url, 'closed.example.test');
+
+				expect(suspended.status).toBe(403);
+				await suspended.text();
+				await fixture.admin.unsafe(
+					`REVOKE SELECT (status) ON public.tenant FROM ${quotedOperations}`,
+				);
+				expect(
+					await (await waitForHealthStatus(new URL('/health', active.server.url), 503)).text(),
+				).toBe('degraded');
+				const ready = await fetch(new URL('/ready', active.server.url));
+
+				expect(ready.status).toBe(503);
+				await ready.text();
+				const live = await fetch(new URL('/live', active.server.url));
+
+				expect(live.status).toBe(200);
+				expect(await live.text()).toBe('ok');
+			} finally {
+				await Promise.all(owners.map((owner) => owner.stop()));
+				await rm(root, { force: true, recursive: true });
+			}
+		}),
+	10_000,
+);
 
 test('bootstrap isolates operations tenancy, audit and metrics from the tenant application login', async () => {
 	const migrationUrl = process.env.MIGRATION_DATABASE_URL;

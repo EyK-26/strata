@@ -153,7 +153,9 @@ function connectOperationsDatabase(options: DatabaseConnectionOptions): Operatio
 	});
 }
 
-export const OPERATIONS_TENANT_ACCESS_SQL = 'SELECT id, slug FROM public.tenant LIMIT 0';
+export function operationsTenantAccessSql(activeOnly: boolean): string {
+	return `SELECT id, slug FROM public.tenant${activeOnly ? " WHERE status = 'active'" : ''} LIMIT 0`;
+}
 
 const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 	SELECT oid FROM pg_roles WHERE rolname = session_user
@@ -193,6 +195,7 @@ export async function assertOperationsDatabase(
 	options: DatabaseConnectionOptions,
 	connect: ConnectOperationsDatabase = connectOperationsDatabase,
 	main?: DatabaseConnectionOptions,
+	activeTenantsOnly = false,
 ): Promise<void> {
 	const expected = connectionIdentity(options.url);
 
@@ -215,7 +218,7 @@ export async function assertOperationsDatabase(
 
 		if (problems.length === 0 && role?.tenant_exists) {
 			try {
-				await sql.unsafe(OPERATIONS_TENANT_ACCESS_SQL);
+				await sql.unsafe(operationsTenantAccessSql(activeTenantsOnly));
 			} catch (error) {
 				problems.push(
 					`the login cannot read public.tenant${failureCode(error)}. Check the PostgreSQL provisioning guide for the required operations grants`,

@@ -498,6 +498,20 @@ test('defineApp rejects non-callable HTTP extension values before resolving serv
 	}
 });
 
+test('active-only tenant configuration requires a boolean and the built-in resolver', () => {
+	const base = definition({ tenancy: 'rls' });
+
+	const resolveTenant = async () => null;
+
+	expect(() =>
+		Reflect.apply(defineApp, undefined, [{ ...base, activeTenantsOnly: 'true' }]),
+	).toThrow('activeTenantsOnly must be a boolean');
+	expect(() => defineApp({ ...base, activeTenantsOnly: true, resolveTenant })).toThrow(
+		'requires the built-in tenant resolver',
+	);
+	expect(() => defineApp({ ...base, activeTenantsOnly: false, resolveTenant })).not.toThrow();
+});
+
 test('a stateless application refuses an auth factory that enables a session guard', async () => {
 	const base = definition({ tenancy: 'none' });
 

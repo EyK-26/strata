@@ -86,7 +86,10 @@ Keep the operations login outside the runtime role's membership graph.
 3. Start HTTP and workers with `DATABASE_URL` and, for RLS,
    `OPERATIONS_DATABASE_URL`. Boot validates the identity, role attributes and
    the operations lookup on `public.tenant` when it exists. Readiness requires
-   the migrated schema and successful workspace lookup access. For SQLSTATE
+   the migrated schema and successful workspace lookup access. Generated RLS
+   apps set `activeTenantsOnly: true` in `defineApp`, so both checks require
+   operations `SELECT` on `id`, `slug` and `status`. Apps using the unrestricted
+   built-in tenant lookup need only `id` and `slug` for this check. For SQLSTATE
    `42501`, check schema USAGE and table or column SELECT as the configured
    operations login. For `28P01`, check the operations credential and endpoint.
 
