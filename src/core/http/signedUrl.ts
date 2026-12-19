@@ -136,11 +136,27 @@ function assertValidSignature(input: Request | URL | string, secret: string): vo
 	}
 }
 
-function createValidateSignatureMiddleware(options: { readonly secret: string }): Middleware {
+function createValidateSignatureMiddleware(options: {
+	readonly secret: string;
+	readonly alternatePaths?: readonly string[];
+}): Middleware {
 	const secret = requireSigningKey(options?.secret, 'signed URL');
 
+	const paths = options.alternatePaths?.map(normalizeSignedPath) ?? [];
+
 	return async (request, next) => {
-		assertValidSignature(request, secret);
+		const url = new URL(request.url);
+
+		if (
+			!hasValidSignature(url, secret) &&
+			!paths.some((path) => {
+				url.pathname = path;
+
+				return hasValidSignature(url, secret);
+			})
+		) {
+			throw new ForbiddenError('Invalid or expired signed URL.');
+		}
 
 		return await next();
 	};

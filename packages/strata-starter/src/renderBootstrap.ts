@@ -68,7 +68,7 @@ import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
 ${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners${plan.layers.extras.webhooks ? ', OUTBOX_PUBLISHER' : ''} } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
-${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
+${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\nimport { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
 // \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
 const {
   accountCommands,
@@ -82,14 +82,19 @@ const {
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
-  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
+  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true${plan.decisions.cookie ? '' : ', session: false'}${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
   models: modelDefinitions,
   policies,
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
   migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
   ensureDatabase: ensureAppDatabase,
   outbox: { listeners${plan.layers.extras.webhooks ? ', token: OUTBOX_PUBLISHER' : ''} },
-${plan.decisions.rls ? PUBLIC_TENANCY : ''}
+${
+	plan.decisions.rls
+		? `
+  resolveTenant: (database, id) => resolveTenant(database, id, { activeOnly: true }),${PUBLIC_TENANCY}`
+		: ''
+}
 });
 
 export {

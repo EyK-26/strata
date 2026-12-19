@@ -96,7 +96,10 @@ function operationSecurity(route: RegisteredRoute): SecurityRequirements | undef
 	}
 
 	if (!Object.keys(required).length) {
-		return declared;
+		return (
+			declared ??
+			(route.middleware.includes('token:identity') ? [{ bearerAuth: [] }, {}] : undefined)
+		);
 	}
 
 	// A declared alternative credential can refine the scheme. An anonymous
@@ -156,6 +159,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 				policy === 'verified' ||
 				policy === 'signed' ||
 				policy === 'admin' ||
+				(policy === 'token:denied' && needsAuthentication(middleware)) ||
 				policy.startsWith('ability:') ||
 				policy.startsWith('policy:'),
 		)
@@ -214,11 +218,22 @@ function generateOpenApiSpec(
 			(policy) => policy !== 'global' && policy !== 'api' && policy !== 'web',
 		);
 
+		const ability = middleware.find((policy) => policy.startsWith('ability:'))?.slice(8);
+
+		const tokenAccess = ability
+			? { ability }
+			: middleware.includes('token:identity')
+				? 'identity'
+				: middleware.includes('token:denied')
+					? 'denied'
+					: undefined;
+
 		paths[openApiPath] ??= {};
 		paths[openApiPath][method.toLowerCase()] = {
 			summary: `${method} ${route.path}`,
 			...route.openApi,
 			...(security ? { security } : {}),
+			...(tokenAccess ? { 'x-strata-token-access': tokenAccess } : {}),
 			...(middleware.length ? { 'x-strata-middleware': middleware } : {}),
 			responses: operationResponses(route),
 		};
@@ -266,7 +281,17 @@ function generateOpenApiSpec(
 						id: { type: 'integer' },
 						name: { type: 'string' },
 						email: { type: 'string' },
-						role: { type: 'string' },
+						platformRole: { type: 'string' },
+						abilities: { type: 'array', items: { type: 'string' } },
+						workspace: {
+							type: 'object',
+							properties: {
+								id: { type: 'integer' },
+								slug: { type: 'string' },
+								role: { type: ['string', 'null'] },
+								effectiveRole: { type: ['string', 'null'] },
+							},
+						},
 					},
 				},
 				OrganizationResource: {

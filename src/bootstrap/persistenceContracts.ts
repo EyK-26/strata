@@ -21,6 +21,8 @@ export type AuthResolution = Readonly<{
 export interface EstablishedRequest {
 	readonly auth: AuthResolution;
 	readonly tenant: TenantContext;
+	readonly workspaceMembershipRole?: OrganizationMemberRole;
+	readonly workspaceHostname?: string;
 	readonly memberships: readonly Readonly<{
 		organization_id: number;
 		role: OrganizationMemberRole;
@@ -66,6 +68,7 @@ export interface HttpPersistenceOptions {
 		viewsEnabled: boolean;
 		publicReadsEnabled: boolean;
 		etagEnabled?: boolean;
+		sessionEnabled?: boolean;
 	}>;
 	readonly intendedUrl?: import('@getstrata/core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
 	readonly flash?: import('@getstrata/core/http/flashSession').FlashSessionOptions;

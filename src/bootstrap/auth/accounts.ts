@@ -189,7 +189,7 @@ export function createGuestServices(
 		events,
 		roleAbilities: snapshot.roleAbilities,
 		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
-		csrf: csrfTokenOptionsFromEnvironment(env),
+		csrf: authConfig.serverViews ? csrfTokenOptionsFromEnvironment(env) : undefined,
 		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 	});
@@ -213,6 +213,7 @@ type Capability<V, T> = [Selected<V>] extends [true]
 
 type SessionCapability = {
 	/** The cookie session manager of these ports. */
+	readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
 	readonly session: (ports: AccountPersistence) => CookieSessionAuthManager;
 };
 
@@ -226,7 +227,6 @@ type BaseAccountServices = {
 	readonly events: AuthEvents;
 	readonly roleAbilities: (role: string) => string[];
 	readonly metadata: MetadataFactory;
-	readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
 	readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;
 	readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;
 	readonly credentialAdmission: NonNullable<AccountServicesOptions['credentialAdmission']>;
@@ -379,6 +379,8 @@ export function createAccountServices(
 
 	const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
+	const csrf = authConfig.cookie ? csrfTokenOptionsFromEnvironment(env) : undefined;
+
 	const workflows = createAccountFlows({
 		config,
 		events,
@@ -390,6 +392,7 @@ export function createAccountServices(
 		definition: accounts,
 		roleAbilities: snapshot.roleAbilities,
 		intendedUrl,
+		csrf,
 		tokenTenant: authConfig.token && authConfig.tenantTable,
 		...(workspace ? { workspace } : {}),
 		...(authConfig.cookie ? { session } : {}),
@@ -399,7 +402,7 @@ export function createAccountServices(
 	});
 
 	const capabilities = {
-		...(authConfig.cookie ? { session } : {}),
+		...(csrf ? { session, csrf } : {}),
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 		...(workspace ? { workspace } : {}),
 		...(authConfig.oidc ? { oidc: oidcProvider(config.oidc) } : {}),
@@ -424,7 +427,6 @@ export function createAccountServices(
 		events,
 		roleAbilities: snapshot.roleAbilities,
 		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
-		csrf: csrfTokenOptionsFromEnvironment(env),
 		intendedUrl,
 		mfaSecrets,
 		credentialAdmission,

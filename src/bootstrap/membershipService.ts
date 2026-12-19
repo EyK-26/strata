@@ -1,9 +1,9 @@
 import { resolveUserId, roleAllows } from '@getstrata/core/auth/accessControl';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
-import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { TransactionSession } from '@getstrata/core/database/session';
-import { ForbiddenError } from '@getstrata/core/errors/http';
+import { ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 
 import type { MetadataPorts } from './persistenceContracts';
 
@@ -81,6 +81,38 @@ type WorkspaceChange =
 	| { action: 'role'; userId: number; role: 'admin' | 'member' }
 	| { action: 'remove' | 'suspend' | 'resume'; userId: number };
 
+/** Validate a workspace administration command at the transport boundary. */
+export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
+	if (!payload || typeof payload !== 'object' || !('action' in payload) || !('userId' in payload)) {
+		throw new ValidationError('A membership action and user id are required.');
+	}
+
+	const { action, userId } = payload;
+
+	if (typeof userId !== 'number' || !Number.isSafeInteger(userId) || userId < 1) {
+		throw new ValidationError('The user id must be a positive integer.');
+	}
+
+	switch (action) {
+		case 'invite':
+		case 'remove':
+		case 'suspend':
+		case 'resume':
+			return { action, userId };
+		case 'role': {
+			const role = 'role' in payload ? payload.role : undefined;
+
+			if (role === 'admin' || role === 'member') {
+				return { action, role, userId };
+			}
+
+			break;
+		}
+	}
+
+	throw new ValidationError('The membership action is invalid.');
+}
+
 /** Only an owner can grant or withdraw administrator rights. Owner transfer
  * is a separate operation. Repeating an invitation never restores access. */
 export async function changeWorkspaceMember(
@@ -143,16 +175,20 @@ export async function changeWorkspaceMember(
 }
 
 /** The accepting principal must already be signed in to the shared account. */
-export async function acceptWorkspaceInvite(db: TransactionSession, user: AuthUser) {
+export async function acceptWorkspaceInvite(
+	db: SelectedSession,
+	user: AuthUser,
+	tenantId?: number,
+) {
 	if (!user.emailVerifiedAt || user.isActive !== true) {
 		throw new ForbiddenError('Verify your account before joining a workspace.');
 	}
 
 	const rows = await db.execute({
 		text: `UPDATE workspace_memberships SET status = 'active'
-			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'invited'
+			WHERE tenant_id = COALESCE($2, app_current_tenant_id()) AND user_id = $1 AND status = 'invited'
 			RETURNING user_id`,
-		params: [resolveUserId(user)],
+		params: [resolveUserId(user), tenantId ?? null],
 	});
 
 	return rows.length === 1;

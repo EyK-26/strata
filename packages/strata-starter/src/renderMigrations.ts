@@ -33,7 +33,7 @@ function tokenTable(plan: StarterFeaturePlan): string {
 
 	return `CREATE TABLE IF NOT EXISTS api_tokens (
     id ${d.id},
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,${plan.decisions.rls ? '\n    tenant_id INTEGER REFERENCES tenant(id),' : ''}
     name ${d.text} NOT NULL,
     token_hash ${d.keyText} NOT NULL UNIQUE,
     abilities ${d.defaultText} NOT NULL DEFAULT '[]',
@@ -48,7 +48,8 @@ function tenantTable(): string {
 
 	return `CREATE TABLE IF NOT EXISTS tenant (
     id ${d.id},
-    slug ${d.keyText} NOT NULL UNIQUE
+    slug ${d.keyText} NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))
   )`;
 }
 
@@ -61,6 +62,8 @@ function tokenPolicies(): string[] {
 		`CREATE POLICY token_owner ON api_tokens
     USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
     WITH CHECK (user_id::text = app_bypass_identifier())`,
+		`ALTER TABLE api_tokens ADD CONSTRAINT token_identity_has_no_abilities
+    CHECK (tenant_id IS NOT NULL OR abilities::jsonb = '[]'::jsonb)`,
 		'ALTER TABLE api_tokens DROP CONSTRAINT IF EXISTS token_membership',
 		`ALTER TABLE api_tokens ADD CONSTRAINT token_membership FOREIGN KEY (tenant_id, user_id)
     REFERENCES workspace_memberships (tenant_id, user_id) ON DELETE CASCADE`,
@@ -236,29 +239,21 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 			'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
 			'DROP POLICY IF EXISTS workspace_tenant ON workspace_memberships',
 			'DROP POLICY IF EXISTS workspace_account ON workspace_memberships',
-			'DROP POLICY IF EXISTS workspace_initial ON workspace_memberships',
+			'DROP POLICY IF EXISTS workspace_registration ON workspace_memberships',
 			`CREATE POLICY workspace_tenant ON workspace_memberships
     USING (tenant_id = app_current_tenant_id())
     WITH CHECK (tenant_id = app_current_tenant_id())`,
 			`CREATE POLICY workspace_account ON workspace_memberships FOR SELECT
     USING (user_id::text = app_bypass_identifier())`,
-			`CREATE POLICY workspace_initial ON workspace_memberships FOR INSERT
-    WITH CHECK (role = 'member' AND status = 'active' AND EXISTS (
+			`CREATE POLICY workspace_registration ON workspace_memberships FOR INSERT
+    WITH CHECK (role = 'member' AND status = 'invited' AND EXISTS (
       SELECT 1 FROM users u WHERE u.id = workspace_memberships.user_id
       AND u.tenant_id = workspace_memberships.tenant_id
       AND u.email_lookup = app_bypass_identifier()
     ))`,
-			`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
-    LANGUAGE plpgsql AS $$
-    BEGIN
-      INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-      VALUES (NEW.tenant_id, NEW.id, 'member', 'active');
-      RETURN NEW;
-    END;
-    $$`,
-			'DROP TRIGGER IF EXISTS strata_initial_membership ON users',
-			`CREATE TRIGGER strata_initial_membership AFTER INSERT ON users
-    FOR EACH ROW EXECUTE FUNCTION strata_initial_membership()`,
+			`CREATE POLICY workspace_accept_invitation ON workspace_memberships FOR UPDATE
+    USING (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'invited')
+    WITH CHECK (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'active')`,
 		);
 
 		if (plan.decisions.token) {
@@ -311,7 +306,7 @@ ${upCalls}
 
   async down(db) {
 ${downCalls}
-    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
+    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
   },
 };
 
@@ -353,10 +348,18 @@ import { User } from "../models/User.ts";
       // Demo accounts follow FEATURE_FIELD_ENCRYPTION like every other account write.
       const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
 
-      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create(values)).toObject(), emailColumns);
+      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
 
-      await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
-      await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
+      ${rlsOn ? 'const demo = ' : ''}await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
+      ${rlsOn ? 'const admin = ' : ''}await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});${
+				rlsOn
+					? `
+      await selected.execute({
+        text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active'), ($1, $3, 'owner', 'active')",
+        params: [homeTenant.id, demo.id, admin.id],
+      });`
+					: ''
+			}
     }`;
 
 	// Seeders run in the application itself: every registered model, repository and provider

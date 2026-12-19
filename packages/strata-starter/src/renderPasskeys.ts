@@ -55,7 +55,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           if(!keys) return deny();
           return privateJsonResponse({devices:await keys.devices()});
         });
-      },{auth:"required",identity:true}),
+      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'}}),
       POST:kernel.route(async(request,ports)=>{
         const {user,credentialSource} = await ports.auth.resolveWithSource(request);
         if(!user || ${d.cookie ? 'credentialSource !== "session"' : 'credentialSource !== "bearer" || user.tokenId === undefined'}) return deny();
@@ -68,30 +68,42 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
             return keys ? privateJsonResponse(await keys.begin("register")) : deny();
           });
         }
-        const {password} = body;
-        if(typeof password !== "string" || !password) return deny();
-        const {email} = await services.accounts.directory(ports).findByIdOrThrow(Number(id));
-        if(!email) return deny();
-        const refused = await services.credentialAdmission(request,email);
-        if(refused) return refused;
-        return services.workflows.withPasswordAccount(ports, email,password,async(record,child,verification)=>{
-          if(!record || record.id !== Number(id) || record.auth_version !== authVersion) return deny();
+        async function applyMutation(child:BusinessRequestPorts,record:StarterAuthUserRecord,input:Input){
           const keys = account(child,record);
           if(!keys) return deny();
-          const result = await services.workflows.authenticatePassword(child,record,password,body.mfa_code,verification);
-          if(!result.ok) return deny();
-          const name = typeof body.name === "string" ? body.name.trim() : "";
-          if(body.action !== "remove" && (!name || name.length>80 || /[\\p{Cc}]/u.test(name))) return deny();
-          if(body.action === "register" && body.registration){
-            if(!await keys.register(body.registration,name)) return deny();
-          } else if(body.action === "rename" && typeof body.id === "string"){
-            if(!await keys.rename(body.id,name)) return deny();
-          } else if(body.action === "remove" && typeof body.id === "string"){
-            if(!await keys.remove(body.id)) return deny();
+          const name = typeof input.name === "string" ? input.name.trim() : "";
+          if(input.action !== "remove" && (!name || name.length>80 || /[\\p{Cc}]/u.test(name))) return deny();
+          if(input.action === "register" && input.registration){
+            if(!await keys.register(input.registration,name)) return deny();
+          } else if(input.action === "rename" && typeof input.id === "string"){
+            if(!await keys.rename(input.id,name)) return deny();
+          } else if(input.action === "remove" && typeof input.id === "string"){
+            if(!await keys.remove(input.id)) return deny();
           } else return deny();
           return privateJsonResponse({devices:await keys.devices()});
+        }
+
+        const {password} = body;
+        const candidate = await services.accounts.directory(ports).findByIdOrThrow(Number(id));
+        if(!candidate.email) return deny();
+        const refused = await services.credentialAdmission(request,candidate.email);
+        if(refused) return refused;
+        ${
+					d.cookie
+						? `if(!candidate.password && services.workflows.hasFreshConfirmation(request,user)){
+          return services.workflows.withAccount(ports,Number(id),async(record,child)=>
+            record && !record.password && record.auth_version === authVersion
+              ? applyMutation(child,record,body) : deny());
+        }`
+						: ''
+				}
+        if(typeof password !== "string" || !password) return deny();
+        return services.workflows.withPasswordAccount(ports,candidate.email,password,async(record,child,verification)=>{
+          if(!record || record.id !== Number(id) || record.auth_version !== authVersion) return deny();
+          const result = await services.workflows.authenticatePassword(child,record,password,body.mfa_code,verification);
+          return result.ok ? applyMutation(child,record,body) : deny();
         });
-      },{auth:"required",identity:true})
+      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'}})
     },
     "/api/v1/auth/passkeys/login":{
       POST:kernel.route(async(request,ports)=>{
@@ -117,7 +129,6 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           if(!await keys.authenticate(mode,assertion)) return deny();
           const mfa = services.workflows.checkSecondFactor(record,body.mfa_code);
           if(!mfa.ok) return deny();
-          ${d.tenantTable ? `if(!await services.workspace.forIssuance(child.database,child.established.tenant.id,record)) return deny();` : ''}
           await services.workflows.persistSecondFactor(child,record,mfa);
           ${
 						d.cookie
@@ -126,7 +137,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
             const response = privateJsonResponse({ok:true});
             response.headers.append("set-cookie",setCookie);
             services.workflows.recordSuccess(child,"login","passkey");
-            return response;
+            return services.workflows.rotateBrowserCsrf(response);
           }`
 							: ''
 					}
@@ -138,7 +149,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
 							: 'return deny();'
 					}
         });
-      },{identity:true})
+      },{identity:true,workspace:"account"})
     }
   };
 }
@@ -209,7 +220,7 @@ ${
 	manage
 		? `<label>Saved passkeys<select name="device"></select></label>
 <label>Device name<input name="name" maxLength={80}/></label>
-<label>Current password<input name="password" type="password" required autoComplete="current-password"/></label>`
+<label>Current password, if configured<input name="password" type="password" autoComplete="current-password"/></label>`
 		: `<label>Passkey email<input name="email" type="email" required autoComplete="username"/></label>`
 }
 <label>Authenticator or recovery code if enrolled<input name="mfa_code" autoComplete="one-time-code"/></label>

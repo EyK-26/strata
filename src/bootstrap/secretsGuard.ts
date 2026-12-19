@@ -75,6 +75,7 @@ function assertRedisUrl(env: Readonly<Record<string, string | undefined>>): void
 		if ((url.protocol === 'redis:' || url.protocol === 'rediss:') && url.hostname) {
 			decodeURIComponent(url.username);
 			decodeURIComponent(url.password);
+
 			return;
 		}
 	} catch {
@@ -554,7 +555,7 @@ function assertNotHeaderOnlyAuth(env: Record<string, string | undefined>): void 
 	}
 }
 
-/** Every boot signs CSRF tokens. API-only apps set CSRF_SECRET; browser apps use SESSION_SECRET. */
+/** Cookie-enabled applications need a CSRF signing key. Browser apps use SESSION_SECRET. */
 function assertCsrfKey(env: Record<string, string | undefined>): void {
 	// Browser apps are told to set SESSION_SECRET by their own check.
 	if (isViewsMode(parseFrontendMode(env.FRONTEND_MODE))) {
@@ -606,6 +607,7 @@ function startupBlocked(failures: readonly unknown[]): unknown {
 }
 
 type PreflightChecks = Readonly<{
+	csrf?: boolean;
 	signedUrls?: boolean;
 	customMail?: boolean;
 	requireOperations?: boolean;
@@ -705,7 +707,7 @@ function assertProductionSecrets(
 						assertRedisUrl,
 						assertSecretLengths,
 						assertTokenPepper,
-						assertCsrfKey,
+						...(controls.csrf === false ? [] : [assertCsrfKey]),
 						assertMailDelivers,
 						assertAuthDevHeadersDisabled,
 						assertPublicAppUrl,

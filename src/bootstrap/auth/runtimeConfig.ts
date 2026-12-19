@@ -92,6 +92,7 @@ export function createAuthRuntimeConfig(
 
 	return Object.freeze({
 		sessionCookie,
+		sessionEnabled: features.cookie,
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',

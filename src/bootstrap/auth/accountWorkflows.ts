@@ -52,9 +52,14 @@ export function parseLoginCredentials(payload: unknown) {
 export function parseTokenCredentials(payload: unknown) {
 	const login = parseLoginCredentials(payload);
 
-	const { token_name, abilities = [] } = validateObject(payload, {
+	const {
+		token_name,
+		abilities = [],
+		expires_in_days,
+	} = validateObject(payload, {
 		token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
 		abilities: [],
+		expires_in_days: [],
 	});
 
 	if (!Array.isArray(abilities) || abilities.length > 64) {
@@ -71,7 +76,21 @@ export function parseTokenCredentials(payload: unknown) {
 		requested.add(item);
 	}
 
-	return { ...login, tokenName: token_name ?? 'api', abilities: [...requested] };
+	if (
+		expires_in_days !== undefined &&
+		(typeof expires_in_days !== 'number' ||
+			!Number.isSafeInteger(expires_in_days) ||
+			expires_in_days < 1)
+	) {
+		throw new ValidationError('Expected a positive whole number of days for token expiry.');
+	}
+
+	return {
+		...login,
+		tokenName: token_name ?? 'api',
+		abilities: [...requested],
+		...(expires_in_days === undefined ? {} : { expiresInDays: expires_in_days }),
+	};
 }
 
 export function grantTokenAbilities(requested: readonly string[], granted: readonly string[]) {
@@ -82,9 +101,11 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 	return requested;
 }
 
-export function parseCredentialManagement(payload: unknown) {
+export function parseCredentialManagement(payload: unknown, allowConfirmation = false) {
 	const { password, revoke } = validateObject(payload, {
-		password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+		password: allowConfirmation
+			? [stringRule(), maxLength(PASSWORD_MAX_LENGTH)]
+			: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
 	});
 

@@ -4,6 +4,15 @@ Use model classes for ordinary application data and select them from the current
 execution's database session. Migrations create the schema. Custom repositories,
 compiled SQL and native adapters remain available for specialized data access.
 
+The PostgreSQL runtime role is trusted application code. The role applies
+transaction-local workspace and identifier settings to enter its authorized
+RLS scope. Keep raw SQL text under application control, bind all data as
+parameters, and use the selected transaction from the request or invocation.
+If you expose record existence through authorization errors, clients can
+distinguish a denied record from a missing one. For routes that should hide
+that distinction, set `conceal: true` in `securedBindRouteModel` or
+`securedBindRouteModelByKey`.
+
 ## The engine
 
 Strata requires PostgreSQL 19 or newer and talks to it through Bun's native `SQL`

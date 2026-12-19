@@ -48,16 +48,20 @@ function normalizeTenantHostname(authority: string): string {
  * X-Forwarded-Host is believed only from a socket peer listed in `TRUSTED_PROXIES`, which
  * must overwrite the header; otherwise the Host header names the tenant.
  */
+function publicTenantHostname(request: Request): string {
+	const forwarded =
+		currentRequestMeta().forwardedHostTrusted === true
+			? request.headers.get('x-forwarded-host')
+			: null;
+
+	return normalizeTenantHostname(
+		forwarded ?? request.headers.get('host') ?? new URL(request.url).host,
+	);
+}
+
 function createPublicTenantSelector(options: PublicTenancyOptions) {
 	return async (request: Request): Promise<number> => {
-		const forwarded =
-			currentRequestMeta().forwardedHostTrusted === true
-				? request.headers.get('x-forwarded-host')
-				: null;
-
-		const authority = forwarded ?? request.headers.get('host') ?? new URL(request.url).host;
-
-		const id = await options.resolveTenantId(normalizeTenantHostname(authority));
+		const id = await options.resolveTenantId(publicTenantHostname(request));
 
 		if (id === null) {
 			throw new ForbiddenError('Tenant host not found.');
@@ -72,4 +76,4 @@ function createPublicTenantSelector(options: PublicTenancyOptions) {
 }
 
 export type { PublicTenancyOptions };
-export { createPublicTenantSelector, normalizeTenantHostname };
+export { createPublicTenantSelector, normalizeTenantHostname, publicTenantHostname };

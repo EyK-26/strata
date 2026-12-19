@@ -493,12 +493,21 @@ export default function MfaSetup({ data }: PageProps) {
 
   return (
     <>
-      <AuthForm data={data} title="Authenticator app" action="/account/mfa" submit="Enable MFA">
-        <p className="muted">Scan this otpauth URL in your authenticator, then confirm a code. Restyle this page in <code>resources/js/Pages/Auth/MfaSetup.tsx</code>.</p>
-        <p><code>{pageText(data.otpauth)}</code></p>
-        <input type="hidden" name="secret" value={pageText(data.secret)} />
-        <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
-      </AuthForm>
+      {data.mfaEnabled === true ? (
+        <section className="section">
+          <h2>Authenticator enabled</h2>
+          <p>Recovery codes remaining: {pageText(data.recoveryCodesRemaining)}</p>
+        </section>
+      ) : (
+        <AuthForm data={data} title="Authenticator app" action="/account/mfa" submit="Enable MFA">
+          <p className="muted">Open the setup link in your authenticator or enter the setup key manually.</p>
+          <p><a href={pageText(data.otpauth)}>Open authenticator</a></p>
+          <p><code>{pageText(data.secret)}</code></p>
+          <input type="hidden" name="secret" value={pageText(data.secret)} />
+          <input type="hidden" name="proof" value={pageText(data.proof)} />
+          <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
+        </AuthForm>
+      )}
       {recoveryCodes.length > 0 && (
         <section className="section">
           <h2>Recovery codes</h2>

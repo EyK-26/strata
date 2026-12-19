@@ -140,7 +140,7 @@ describe('starter tenancy and private environment contract', () => {
 
 			const other = readEnvironment(second);
 
-			const keys = ['CSRF_SECRET', 'SIGNED_URL_SECRET', 'TOKEN_HASH_PEPPER'];
+			const keys = ['SIGNED_URL_SECRET', 'TOKEN_HASH_PEPPER'];
 
 			const output = JSON.stringify([...log.mock.calls, ...error.mock.calls]);
 
@@ -159,15 +159,7 @@ describe('starter tenancy and private environment contract', () => {
 
 			expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
 			expect(env.SESSION_SECRET).toBeUndefined();
-			const formKey = csrfTokenOptionsFromEnvironment(env).secret;
-
-			expect(formKey).not.toBe(env.CSRF_SECRET);
-			expect(formKey).toBe(
-				csrfTokenOptionsFromEnvironment({ CSRF_SECRET: env.CSRF_SECRET }).secret,
-			);
-			expect(formKey).not.toBe(
-				csrfTokenOptionsFromEnvironment({ CSRF_SECRET: 'another-project' }).secret,
-			);
+			expect(env.CSRF_SECRET).toBeUndefined();
 			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
 			expect(sources).toEqual(sourceFiles(second));
 			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');
@@ -177,15 +169,26 @@ describe('starter tenancy and private environment contract', () => {
 				APP_ENV: 'production',
 				APP_URL: 'https://app.example.test',
 				DATABASE_URL: 'postgres://runtime:private@localhost/app',
+				MIGRATION_DATABASE_URL: 'postgres://owner:separate@localhost/app',
+				TEST_DATABASE_URL: undefined,
+				TEST_MIGRATION_DATABASE_URL: undefined,
+				TEST_OPERATIONS_DATABASE_URL: undefined,
+				MAIL_HOST: 'mail.example.test',
+				MAIL_FROM: 'noreply@example.test',
 				MAIL_DRIVER: 'smtp',
 			};
 
-			expect(() => assertProductionSecrets(production)).toThrow('OPERATIONS_DATABASE_URL');
+			expect(() => assertProductionSecrets(production, { csrf: false })).toThrow(
+				'OPERATIONS_DATABASE_URL',
+			);
 			expect(() =>
-				assertProductionSecrets({
-					...production,
-					OPERATIONS_DATABASE_URL: 'postgres://operations:dedicated@localhost/app',
-				}),
+				assertProductionSecrets(
+					{
+						...production,
+						OPERATIONS_DATABASE_URL: 'postgres://operations:dedicated@localhost/app',
+					},
+					{ csrf: false },
+				),
 			).not.toThrow();
 		} finally {
 			log.mockRestore();
@@ -205,15 +208,17 @@ describe('starter tenancy and private environment contract', () => {
 
 				const session = frontend === 'react' || auth.includes('cookie');
 
-				const required = session ? 'SESSION_SECRET' : 'CSRF_SECRET';
-
-				const unused = session ? 'CSRF_SECRET' : 'SESSION_SECRET';
-
-				expect(env[required]).toMatch(/^[0-9a-f]{64}$/);
-				expect(env[unused]).toBeUndefined();
+				expect(env.CSRF_SECRET).toBeUndefined();
 				expect(plan.decisions.cookie).toBe(auth.includes('cookie'));
-				expect(renderEnvExample('app', plan)).toContain(`\n${required}=`);
-				expect(renderEnvExample('app', plan)).not.toContain(`\n${unused}=`);
+				expect(renderEnvExample('app', plan).includes('\nSESSION_SECRET=')).toBe(session);
+				expect(renderEnvExample('app', plan)).not.toContain('\nCSRF_SECRET=');
+
+				if (session) {
+					expect(env.SESSION_SECRET).toMatch(/^[0-9a-f]{64}$/);
+					expect(csrfTokenOptionsFromEnvironment(env).secret).not.toBe(env.SESSION_SECRET);
+				} else {
+					expect(env.SESSION_SECRET).toBeUndefined();
+				}
 			}
 		}
 	});

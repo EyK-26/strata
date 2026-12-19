@@ -95,7 +95,7 @@ export type LoadSessionUser = (
 ) => Promise<SessionUser | null>;
 
 export interface SessionCreateMeta {
-	/** The browser signing in again. Its previous same-account cookie is retired on successful login. */
+	/** The browser signing in again. Its previous signed session is retired on successful login. */
 	request?: Request;
 	userAgent?: string | null;
 	ipAddress?: string | null;
@@ -329,30 +329,35 @@ export class CookieSessionStore {
 
 		const expires = new Date(Date.now() + this.maxAgeSeconds * 1000);
 
-		await identifier(this.selected, this.policy, this.config.rls, user.id, async (sql) => {
-			const previous = meta.request && this.sessionIdFromRequest(meta.request);
+		const previous = meta.request && this.sessionIdFromRequest(meta.request);
 
-			if (previous) {
-				await executeSql(sql, 'DELETE FROM sessions WHERE user_id = $1 AND id = $2', [
-					user.id,
-					previous,
-				]);
-			}
-
-			await executeSql(
-				sql,
-				`INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at, auth_version)
+		const insert = (selected: Selected) =>
+			identifier(selected, this.policy, this.config.rls, user.id, async (sql) => {
+				await executeSql(
+					sql,
+					`INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at, auth_version)
        VALUES (${sqlPlaceholder(sql, 1)}, ${sqlPlaceholder(sql, 2)}, ${sqlPlaceholder(sql, 3)}, ${sqlPlaceholder(sql, 4)}, ${sqlPlaceholder(sql, 5)}, ${sqlNow(sql)}, ${sqlNow(sql)}, ${sqlPlaceholder(sql, 6)})`,
-				[
-					id,
-					user.id,
-					sql.dialect.timestampValue(expires),
-					meta.userAgent ?? null,
-					meta.ipAddress ?? null,
-					user.auth_version,
-				],
-			);
-		});
+					[
+						id,
+						user.id,
+						sql.dialect.timestampValue(expires),
+						meta.userAgent ?? null,
+						meta.ipAddress ?? null,
+						user.auth_version,
+					],
+				);
+			});
+
+		if (previous) {
+			await this.selected.transaction(async (selected) => {
+				await identifier(selected, this.policy, this.config.rls, previous, async (sql) => {
+					await executeSql(sql, 'DELETE FROM sessions WHERE id = $1', [previous]);
+				});
+				await insert(selected);
+			});
+		} else {
+			await insert(this.selected);
+		}
 
 		return id;
 	}

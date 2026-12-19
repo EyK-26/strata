@@ -1,7 +1,12 @@
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { AuthReader } from '@getstrata/core/auth/authReader';
-import type { Policy } from '@getstrata/core/auth/policy';
-import { BadRequestError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
+import { type Policy, PolicyDeniedError } from '@getstrata/core/auth/policy';
+import {
+	BadRequestError,
+	ForbiddenError,
+	NotFoundError,
+	ValidationError,
+} from '@getstrata/core/errors/http';
 
 import { applyConditionalGet, assertIfMatch, etagFromModel } from './etag';
 import { currentRequestMeta } from './requestMetaContext';
@@ -12,6 +17,8 @@ interface RouteModelAuthorization {
 	resource: string;
 	action: keyof Policy;
 	requireIfMatch?: boolean;
+	/** Present a denied record as missing to this request. */
+	conceal?: boolean;
 	/** Opt in (`true`) or out (`false`) of GET ETags. HTML and composites are off by default. */
 	etag?: boolean;
 }
@@ -118,6 +125,28 @@ function requireResolvedModel<TModel>(model: TModel | null | undefined): TModel 
 	return model;
 }
 
+async function authorizeBoundModel(
+	request: Request,
+	model: unknown,
+	authorization: RouteModelAuthorization,
+	ports: RouteModelBindingPorts,
+) {
+	const user = await ports.auth.resolve(request);
+
+	try {
+		await ports.authorize(authorization.resource, authorization.action, user, model);
+	} catch (error) {
+		if (
+			authorization.conceal &&
+			(error instanceof PolicyDeniedError || error instanceof ForbiddenError)
+		) {
+			throw new NotFoundError();
+		}
+
+		throw error;
+	}
+}
+
 function securedBindRouteModel<
 	TParams extends Record<string, string>,
 	TModel,
@@ -138,9 +167,7 @@ function securedBindRouteModel<
 
 		const model = requireResolvedModel(await resolver(id, request));
 
-		const user = await selected.auth.resolve(request);
-
-		await selected.authorize(authorization.resource, authorization.action, user, model);
+		await authorizeBoundModel(request, model, authorization, selected);
 
 		if (selected.etagEnabled) {
 			enforceWritePrecondition(request, model, authorization);
@@ -186,9 +213,7 @@ function securedBindRouteModelByKey<
 
 		const model = requireResolvedModel(await resolver(key, request));
 
-		const user = await selected.auth.resolve(request);
-
-		await selected.authorize(authorization.resource, authorization.action, user, model);
+		await authorizeBoundModel(request, model, authorization, selected);
 
 		if (selected.etagEnabled) {
 			enforceWritePrecondition(request, model, authorization);

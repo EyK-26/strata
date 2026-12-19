@@ -3,12 +3,14 @@ import { describe, expect, test } from 'bun:test';
 import {
 	type AccountCommandApp,
 	provisionInitialAdmin,
+	resetAccountMfa,
 	rotateAccountEncryption,
 } from '../../../src/bootstrap/accountCommands.ts';
 import { defineAccountDirectory } from '../../../src/bootstrap/auth/accountDirectory.ts';
 import { verifyPassword } from '../../../src/core/auth/password.ts';
 import type { ExecutionEnvelope } from '../../../src/core/contracts/application.ts';
 import { defineModel, field } from '../../../src/core/database/model.ts';
+import { postgresDialect } from '../../../src/core/database/sqlDialects.ts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring.ts';
 
 class User extends defineModel({
@@ -76,6 +78,7 @@ function fakeBoot(
 	let disposed = 0;
 
 	const session = {
+		dialect: postgresDialect,
 		execute: async (statement: Statement) => {
 			statements.push(statement);
 
@@ -118,6 +121,25 @@ function fakeBoot(
 	};
 }
 
+test('MFA recovery uses the operations role and discards the old credential epoch', async () => {
+	const fixture = fakeBoot({ 'FOR UPDATE': [{ id: 8 }] });
+
+	await resetAccountMfa(
+		{
+			accounts: directory({ rls: true, emailLookup: true, mfa: true }),
+			environment: { APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' },
+			boot: fixture.boot,
+		},
+		' Recover@Example.Test ',
+	);
+
+	expect(fixture.authorities.map(({ authority }) => authority)).toEqual(['operations']);
+	expect(fixture.statements[0]?.params).toEqual(['recover@example.test']);
+	expect(fixture.statements[1]?.text).toContain('mfa_enabled = FALSE');
+	expect(fixture.statements[2]?.text).toContain('auth_version = auth_version + 1');
+	expect(fixture.disposed()).toBe(1);
+});
+
 const admin = { email: ' Admin@Example.TEST ', name: 'Admin', password: 'Provision!Password123' };
 
 const plaintext = { APP_ENV: 'local', FEATURE_FIELD_ENCRYPTION: 'false' };
@@ -142,7 +164,7 @@ describe('initial admin provisioning', () => {
 			'INSERT INTO initial_admin_provisioning (id, email) VALUES (1, $1)',
 			'SELECT id FROM users WHERE is_admin = TRUE LIMIT 1',
 			'SELECT id FROM users WHERE email = $1',
-			'INSERT INTO users (name, email, password, is_admin) VALUES ($1, $2, $3, $4)',
+			'INSERT INTO users (name, email, password, is_admin) VALUES ($1, $2, $3, $4) RETURNING id',
 		]);
 		const insert = fake.statements.at(-1)?.params ?? [];
 
@@ -167,7 +189,7 @@ describe('initial admin provisioning', () => {
 		);
 
 		expect(fake.statements.at(-1)?.text).toBe(
-			'INSERT INTO users (name, email, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5)',
+			'INSERT INTO users (name, email, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
 		);
 		expect(fake.statements.at(-1)?.params.at(-1)).toBe(1);
 	});
@@ -175,7 +197,8 @@ describe('initial admin provisioning', () => {
 	test('with tenancy it writes through operations into the named tenant and makes the admin its owner', async () => {
 		const fake = fakeBoot({
 			'FROM tenant': [{ id: 4 }],
-			'UPDATE workspace_memberships': [{ user_id: 1 }],
+			'INSERT INTO users (': [{ id: 1 }],
+			'INSERT INTO workspace_memberships': [{ user_id: 1 }],
 		});
 
 		const environment = { APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: encryptionKeyring() };
@@ -191,17 +214,17 @@ describe('initial admin provisioning', () => {
 		expect(texts[2]).toBe('SELECT id FROM users WHERE email_lookup = $1');
 		expect(texts[3]).toBe('SELECT id FROM tenant WHERE id = $1');
 		expect(texts[4]).toBe(
-			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5, $6)',
+			'INSERT INTO users (name, email, email_lookup, password, is_admin, tenant_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
 		);
 		expect(texts[5]).toContain(
-			"UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1",
+			'INSERT INTO workspace_memberships (tenant_id, user_id, role, status)',
 		);
 		const [, email, lookup] = fake.statements[4]?.params ?? [];
 
 		// Field encryption is on by default with a keyring: the stored email is ciphertext.
 		expect(email).not.toBe('admin@example.test');
 		expect(fake.statements[2]?.params).toEqual([lookup]);
-		expect(fake.statements[5]?.params).toEqual([4, lookup]);
+		expect(fake.statements[5]?.params).toEqual([4, 1]);
 	});
 
 	for (const [refusal, rows, rls] of [

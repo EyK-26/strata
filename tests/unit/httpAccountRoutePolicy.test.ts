@@ -1,0 +1,111 @@
+import { expect, test } from 'bun:test';
+
+import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
+import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
+import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
+import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+
+import { withPolicyPersistence } from '../helpers/policyPersistence';
+
+import { createMockDependencies } from './testHelpers';
+
+function kernel(options: Partial<HttpPersistenceOptions>) {
+	const invoke: PersistenceInvocation = (envelope, work) =>
+		withPolicyPersistence({ unsafe: async () => [] }, work, { envelope });
+
+	return createHttpKernel(
+		createMockDependencies(new ServiceContainer(), undefined, undefined, invoke, options),
+	);
+}
+
+const identity = {
+	id: 5,
+	isActive: true,
+	authVersion: 0,
+	mfaEnabled: true,
+	tokenId: 8,
+	role: 'admin',
+};
+
+const details = {
+	memberships: async () => [],
+	userTenantId: async () => 1,
+	tenant: async (id: number) => ({ id, slug: 'fixture' }),
+};
+
+test('an opaque token needs a named route ability or explicit identity admission', async () => {
+	const routes = kernel({
+		metadata: () => ({
+			...details,
+			authenticate: async () => authenticatedAuth(identity, 'bearer'),
+		}),
+	});
+
+	const handler = () => Response.json({ ok: true });
+
+	const protectedRoute = routes.route(handler, { auth: 'required' });
+
+	const identityRoute = routes.route(protectedRoute, { token: 'identity' });
+
+	const request = new Request('http://example.test/');
+
+	expect((await protectedRoute(request)).status).toBe(403);
+	expect((await identityRoute(request)).status).toBe(200);
+	expect(readHttpRoutePolicy(identityRoute)).toContain('token:identity');
+});
+
+test('stateless API writes omit CSRF while browser writes continue to require it', async () => {
+	const write = new Request('http://example.test/', { method: 'POST' });
+
+	for (const sessionEnabled of [true, false]) {
+		const routes = kernel({
+			features: {
+				sessionEnabled,
+				viewsEnabled: false,
+				publicReadsEnabled: false,
+				emailVerificationRequired: false,
+			},
+			metadata: () => ({ ...details, authenticate: async () => absentAuth }),
+		});
+
+		const route = routes.route(() => Response.json({ ok: true }));
+
+		expect((await route(write)).status).toBe(sessionEnabled ? 403 : 200);
+	}
+});
+
+test('an identity-only account request can report its membership without workspace grants', async () => {
+	const routes = kernel({
+		tenancy: 'rls',
+		publicTenancy: { resolveTenantId: async () => 1 },
+		metadata: () => ({
+			...details,
+			authenticate: async () => authenticatedAuth(identity, 'bearer'),
+			workspaceAbilities: () => ['workspace:manage'],
+			memberships: async (user) =>
+				user.tokenId === undefined ? [{ organization_id: 1, role: 'owner' }] : [],
+		}),
+	});
+
+	const show = routes.route((_request, { established }) => Response.json(established), {
+		auth: 'required',
+		identity: true,
+		workspace: 'account',
+		token: 'identity',
+	});
+
+	const business = routes.route(() => Response.json({ ok: true }), { auth: 'required' });
+
+	const request = new Request('http://example.test/');
+
+	const account = await show(request);
+
+	expect(account.status).toBe(200);
+	expect(await account.json()).toMatchObject({
+		auth: { user: { abilities: [] } },
+		memberships: [],
+		workspaceMembershipRole: 'owner',
+	});
+	expect((await business(request)).status).toBe(403);
+});

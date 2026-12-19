@@ -110,7 +110,7 @@ import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddlewar
 import type { PageRenderer } from '@getstrata/core/view';
 import type { Server } from 'bun';
 
-import { provisionInitialAdmin, rotateAccountEncryption } from './accountCommands';
+import { provisionInitialAdmin, resetAccountMfa, rotateAccountEncryption } from './accountCommands';
 import type { InitialAdminInput } from './accountCommands';
 import {
 	loadApplicationConfig,
@@ -273,6 +273,7 @@ export interface ApplicationAuthServices {
 	readonly metadata: HttpPersistenceOptions['metadata'];
 	readonly config: {
 		readonly signatureSecret: string;
+		readonly sessionEnabled?: boolean;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
 		readonly scimTenantForToken?: (token: string) => number | null;
 		readonly passwordConfirmation: NonNullable<HttpPersistenceOptions['passwordConfirmation']>;
@@ -327,6 +328,8 @@ export interface AppDefinition<
 		/** The token alone determines the services type; `create` must return a value of that type. */
 		readonly create: (options: ApplicationAuthOptions) => NoInfer<A>;
 		readonly token: ServiceToken<A>;
+		/** Explicitly omit cookie support for an API without browser sessions. */
+		readonly session?: boolean;
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 		/**
 		 * The account directory of the users table. With it, `defineApp` returns the
@@ -493,6 +496,7 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	// Report invalid typed values alongside missing production settings before opening resources.
 	if (production) {
 		assertProductionSecrets(env, {
+			csrf: definition.auth.session !== false || env.FRONTEND_MODE === 'react',
 			signedUrls: definition.auth.signedUrls,
 			customMail: definition.mail !== undefined,
 			requireOperations: true,
@@ -853,6 +857,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			mail: drivers.mail,
 		});
 
+		if (definition.auth.session === false && auth.config.sessionEnabled !== false) {
+			throw new TypeError('Expected auth services without a session guard.');
+		}
+
 		const redisUrl = env.REDIS_URL?.trim();
 
 		// An unsupported Redis refuses the boot before any schema side effect.
@@ -968,12 +976,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					emailVerificationRequired: isEmailVerificationRequired(env),
 					viewsEnabled: isViewsMode(frontendMode),
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
+					sessionEnabled: auth.config.sessionEnabled,
 					etagEnabled: env.FEATURE_ETAG !== 'false',
 				},
-				csrf: {
-					token: csrfTokenOptionsFromEnvironment(env),
-					allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-				},
+				csrf:
+					auth.config.sessionEnabled !== false || isViewsMode(frontendMode)
+						? {
+								token: csrfTokenOptionsFromEnvironment(env),
+								allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
+							}
+						: undefined,
 				tenancy: definition.tenancy,
 				production,
 				allowTenantDevHeaders: !production && env.TENANT_DEV_HEADERS === 'true',
@@ -1313,6 +1325,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						) => provisionInitialAdmin(accountCommandOptions(accounts, environment), input),
 					}
 				: {}),
+			...(accounts.schema.mfa
+				? {
+						resetMfa: (email: string, environment: Readonly<Record<string, string | undefined>>) =>
+							resetAccountMfa(accountCommandOptions(accounts, environment), email),
+					}
+				: {}),
 			rotateEncryption: (environment: Readonly<Record<string, string | undefined>>) =>
 				rotateAccountEncryption(accountCommandOptions(accounts, environment)),
 		});
@@ -1334,6 +1352,11 @@ export interface AccountCommands {
 	/** Present only when the definition sets `auth.initialAdmin`. */
 	readonly provisionInitialAdmin?: (
 		input: InitialAdminInput,
+		environment: Readonly<Record<string, string | undefined>>,
+	) => Promise<void>;
+	/** Operator-only recovery after verifying a user's identity out of band. */
+	readonly resetMfa?: (
+		email: string,
 		environment: Readonly<Record<string, string | undefined>>,
 	) => Promise<void>;
 	/** Returns how many accounts were rewritten, or undefined when nothing is encrypted. */

@@ -62,18 +62,7 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 			created_at: 'field.timestamp()',
 			updated_at: 'field.timestamp()',
 		},
-		[
-			'name',
-			'email',
-			'email_lookup',
-			'password',
-			'is_admin',
-			'is_active',
-			...(tenant ? ['tenant_id'] : []),
-			...(mfa ? ['mfa_secret', 'mfa_enabled', 'mfa_recovery_codes'] : []),
-			'session_valid_after',
-			'email_verified_at',
-		],
+		['name'],
 		[
 			'password',
 			'email_lookup',
@@ -103,25 +92,29 @@ function plaintextEmailColumns(email: string) {
 export async function createUserFactory(password: string, ${plan.decisions.schemaTenants ? 'tenantId: number, ' : ''}persist?: FactoryPersist<UserRecord>, emailColumns: EmailColumns = plaintextEmailColumns) {
   const hashedPassword = await hashPassword(password);
 
-  return createFactory<UserRecord>({
-    definition: () => {
-      const email = \`user-\${crypto.randomUUID()}@example.test\`;
+  const definition = () => {
+    const email = \`user-\${crypto.randomUUID()}@example.test\`;
 
-      return {
-        id: 0,
-        name: "Test User",
-        email,
-        email_lookup: email,
-        password: hashedPassword,
-        is_admin: false,
-        is_active: true,
-        auth_version: 0,
+    return {
+      id: 0,
+      name: "Test User",
+      email,
+      email_lookup: email,
+      password: hashedPassword,
+      is_admin: false,
+      is_active: true,
+      auth_version: 0,
 ${plan.decisions.schemaTenants ? '        tenant_id: tenantId,\n' : ''}${plan.decisions.mfa ? '        mfa_secret: null,\n        mfa_enabled: false,\n        mfa_recovery_codes: null,\n        mfa_last_totp_step: null,\n' : ''}        session_valid_after: null,
-        email_verified_at: null,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-    },
+      email_verified_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+  };
+
+  type FactoryRecord = Pick<UserRecord, keyof ReturnType<typeof definition>> & Partial<UserRecord>;
+
+  return createFactory<FactoryRecord>({
+    definition,
     persist: persist && (values => persist({ ...values, ...emailColumns(String(values.email ?? "")) })),
   });
 }
@@ -135,7 +128,7 @@ function renderApiTokenModel(plan: StarterFeaturePlan): string {
 		{
 			id: 'field.number()',
 			user_id: 'field.number()',
-			...(plan.decisions.rls ? { tenant_id: 'field.number()' } : {}),
+			...(plan.decisions.rls ? { tenant_id: 'field.nullable(field.number())' } : {}),
 			name: 'field.string()',
 			token_hash: 'field.string()',
 			abilities: 'field.string()',

@@ -151,6 +151,33 @@ describe('generateOpenApiSpec', () => {
 		expect(renderTypeScriptSdk(spec)).toContain('"scimBearerAuth":[]');
 	});
 
+	test('records identity-only tokens, required abilities and optional credential revocation', () => {
+		const spec = generateOpenApiSpec([
+			{ method: 'GET', path: '/identity', middleware: ['api', 'authenticated', 'token:identity'] },
+			{ method: 'POST', path: '/logout', middleware: ['api', 'token:identity'] },
+			{
+				method: 'POST',
+				path: '/widgets',
+				middleware: ['api', 'authenticated', 'ability:widget:create'],
+			},
+			{ method: 'GET', path: '/private', middleware: ['api', 'authenticated', 'token:denied'] },
+		]);
+
+		expect(operation(spec, '/identity', 'get')).toMatchObject({
+			security: [{ bearerAuth: [] }],
+			'x-strata-token-access': 'identity',
+		});
+		expect(operation(spec, '/logout', 'post')).toMatchObject({
+			security: [{ bearerAuth: [] }, {}],
+		});
+		expect(operation(spec, '/widgets', 'post')).toMatchObject({
+			'x-strata-token-access': { ability: 'widget:create' },
+		});
+		expect(operation(spec, '/private', 'get')).toMatchObject({
+			'x-strata-token-access': 'denied',
+		});
+	});
+
 	test('preserves declared contracts and distinguishes JSON syntax from validation', () => {
 		const spec = generateOpenApiSpec([
 			{
