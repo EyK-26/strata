@@ -201,9 +201,11 @@ test('workspace storefront and account recovery', async () => {
 		const scopedOut = await authenticate(administrator, '1', password, {
 			mfa_code: recoveryCodes[1],
 		});
-		const member = await authenticate(buyer);
-		const other = await authenticate('other@example.test', '2');
+		const shoppingAbilities = { abilities: ['shop:catalog', 'shop:checkout'] };
+		const member = await authenticate(buyer, '1', password, shoppingAbilities);
+		const other = await authenticate('other@example.test', '2', password, shoppingAbilities);
 		await request(productsPath, 401, { headers: tenant });
+		await request(productsPath, 403, { headers: scopedOut });
 		await request(productsPath, 403, { headers: { ...member, 'x-tenant-id': '2' } });
 		await request(productsPath + '?per_page=0', 400, { headers: member });
 		const productPage = async (headers: HeadersInit, page: number, perPage: number) =>
@@ -321,7 +323,7 @@ test('workspace storefront and account recovery', async () => {
 			redisUrl: process.env.REDIS_URL,
 		};
 		const leaseStore = createSchedulerLeaseStore(settings);
-		const config = { ...settings, leaseStore };
+		const config = { ...settings, leaseStore, completedRetentionMs: 30000 };
 		try {
 			assert.equal(await runDueScheduledTasks(schedule, now, config), 1);
 			assert.equal(await runDueScheduledTasks(schedule, now, config), 0);
@@ -378,7 +380,9 @@ test('workspace storefront and account recovery', async () => {
 			[3],
 		);
 		await request(productsPath, 401, { headers: member });
-		await request(productsPath, 200, { headers: await authenticate(buyer, '1', replacement) });
+		await request(productsPath, 200, {
+			headers: await authenticate(buyer, '1', replacement, shoppingAbilities),
+		});
 	} finally {
 		const results = await Promise.all([
 			probe.stop(true),

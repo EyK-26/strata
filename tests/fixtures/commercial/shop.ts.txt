@@ -1,12 +1,12 @@
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { ConflictError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { paginatedResponse, parsePaginationQuery } from '@getstrata/core/http/pagination';
 import { parsePositiveIntParam } from '@getstrata/core/http/validation';
-import { createMailDriver } from '@getstrata/core/mail/mailer';
 import { transformImageContents } from '@getstrata/core/media/imageTransform';
 import {
 	createNotificationDelivery,
@@ -122,8 +122,10 @@ const renameCategory: BusinessRouteHandler = async (request, { database }) => {
 export default {
 	name: 'shop',
 	models: [Category, Product],
+	abilities: { member: ['shop:catalog', 'shop:checkout'] },
 	routes({ apiPrefix = '', cachedJson, kernel }) {
 		const manage = { auth: 'verified', ability: 'workspace:manage' } as const;
+		const browse = { auth: 'required', ability: 'shop:catalog' } as const;
 		const categories: BusinessRouteHandler = (request, { database }) =>
 			cachedJson(
 				'shop.categories',
@@ -138,14 +140,16 @@ export default {
 
 		return {
 			[`${apiPrefix}/products`]: {
-				GET: kernel.route(catalog, { auth: 'required' }),
+				GET: kernel.route(catalog, browse),
 				POST: kernel.route(upload, manage),
 			},
 			[`${apiPrefix}/categories`]: {
-				GET: kernel.route(categories, { auth: 'required' }),
+				GET: kernel.route(categories, browse),
 				PATCH: kernel.route(renameCategory, manage),
 			},
-			[`${apiPrefix}/orders`]: { POST: kernel.route(checkout, { auth: 'required' }) },
+			[`${apiPrefix}/orders`]: {
+				POST: kernel.route(checkout, { auth: 'required', ability: 'shop:checkout' }),
+			},
 		};
 	},
 } satisfies AppModule;
@@ -167,26 +171,22 @@ class OrderReceipt extends Notification {
 }
 
 export function registerReceipts(app: BootstrappedApp, environment: NodeJS.ProcessEnv) {
-	const dispatcher = new NotificationDispatcher(createMailDriver(environment));
 	const { revealEmail } = createFieldEncryptionCodec(environment);
-	const resolve = ({ email, id, reference }: Receipt) => ({
-		dispatcher,
-		notifiable: { getNotificationKey: () => id, routeNotificationFor: () => revealEmail(email) },
-		notification: new OrderReceipt(reference),
-	});
 	const delivery = createNotificationDelivery<Receipt>({
 		name: 'shop.receipt',
 		registry: app.registry,
-		resolve,
+		resolve: ({ email, id, reference }, { services }) => ({
+			dispatcher: new NotificationDispatcher(services.resolve(CORE_MAIL_TOKEN)),
+			notifiable: { getNotificationKey: () => id, routeNotificationFor: () => revealEmail(email) },
+			notification: new OrderReceipt(reference),
+		}),
 	});
-	return async (payload: Receipt) => {
-		const { notifiable, notification } = resolve(payload);
-		await dispatcher.queue(notifiable, notification, {
-			queue: { dispatch: (job, data) => app.queue.dispatch(job, data, { immediate: true }) },
-			delivery,
+	return (payload: Receipt) =>
+		delivery.enqueue(
+			{ dispatch: (job, data) => app.queue.dispatch(job, data, { immediate: true }) },
+			['mail'],
 			payload,
-		});
-	};
+		);
 }
 
 // Mark only accepted deliveries. A crash between enqueue and commit can

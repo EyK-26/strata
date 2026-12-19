@@ -112,12 +112,14 @@ try {
 		'0010_shop.ts.txt': 'src/db/migrations/0010_shop.ts',
 		'shop.test.ts.txt': 'tests/shop.test.ts',
 	};
+
 	for (const [source, target] of Object.entries(sources)) {
 		const destination = join(shop, target);
 
 		await mkdir(dirname(destination), { recursive: true });
 		await copyFile(join(repo, 'tests/fixtures/commercial', source), destination);
 	}
+
 	const mail = await startOwnedMailpit(
 		(args) => run(repo, ['docker', ...args]),
 		`commercial-${crypto.randomUUID()}`,
@@ -152,6 +154,7 @@ try {
 			...env,
 			MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		};
+
 		const migrate = ['bun', '--no-env-file', 'run', 'db:migrate'];
 
 		run(shop, migrate, migrationEnv);
@@ -160,9 +163,12 @@ try {
 			'src/models/register.ts',
 			'src/routes/api.ts',
 		];
+
 		const readComposition = () =>
 			Promise.all(composition.map((path) => Bun.file(join(shop, path)).text()));
+
 		const original = await readComposition();
+
 		const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
 
 		run(shop, [...strata, 'make:module', 'Promotion', '--rls'], env);
