@@ -60,13 +60,13 @@ import paths from "../../strata.config.ts";
 import { databaseOptions } from "./database.ts";
 import { createStarterAuthServices, STARTER_AUTH_SERVICES } from "./auth.ts";
 import { accounts } from "./authDirectory.ts";
-import { modelDefinitions${plan.decisions.workTracker ? ', repositoryDefinitions' : ''} } from "../models/register.ts";
+import { modelDefinitions } from "../models/register.ts";
 import { apiRoutes } from "../routes/api.ts";
 import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
 ${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
-${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
+${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
 // \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
 const {
   accountCommands,
@@ -83,10 +83,10 @@ const {
   auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
   models: modelDefinitions,
   policies,
-  routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),${plan.decisions.workTracker ? '\n  repositories: repositoryDefinitions,' : ''}
+  routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
   migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
   ensureDatabase: ensureAppDatabase,
-  outbox: { listeners${plan.decisions.workTracker ? ', token: WORK_TRACKER_OUTBOX' : ''} },
+  outbox: { listeners },
   health: readyAfterMigration("0001_starter_schema"),${plan.decisions.rls ? PUBLIC_TENANCY : ''}
 });
 
@@ -123,13 +123,11 @@ function renderStrataConfigTs(): string {
 `;
 }
 
-function renderOutboxRegistryTs(plan: StarterFeaturePlan): string {
-	const workTracker = plan.decisions.workTracker;
-
+function renderOutboxRegistryTs(): string {
 	return `import type { DurableListener } from "@getstrata/core/events/outbox";
-${workTracker ? 'import { workTrackerListener } from "../domain/workTracker.ts";\n' : ''}
+
 /** Add listeners before publishing. An empty registry can run, and publish rejects unknown events. */
-const listeners: readonly DurableListener[] = [${workTracker ? 'workTrackerListener' : ''}];
+const listeners: readonly DurableListener[] = [];
 
 export { listeners };
 `;

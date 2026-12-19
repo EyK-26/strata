@@ -20,8 +20,7 @@ import {
 type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
 
 export interface FeatureRequirement {
-	readonly feature:
-		keyof CorporateExtras | 'passkeys' | 'tenancy:rls' | 'reference:work-tracker' | 'auth:accounts';
+	readonly feature: keyof CorporateExtras | 'passkeys' | 'tenancy:rls' | 'auth:accounts';
 	readonly capability:
 		| 'database:postgres'
 		| 'auth:cookie'
@@ -36,7 +35,6 @@ export interface FeatureRequirement {
 /** Known starter capabilities, compiled once before generation acquires an output directory. */
 export interface StarterFeaturePlan {
 	readonly version: 1;
-	readonly reference?: 'work-tracker';
 	readonly layers: Immutable<StarterLayers>;
 	readonly requirements: readonly FeatureRequirement[];
 	readonly conflicts: readonly string[];
@@ -57,7 +55,6 @@ export interface StarterFeaturePlan {
 		redisQueue: boolean;
 		redis: boolean;
 		composeUpCommand: string;
-		workTracker: boolean;
 		authMechanisms: readonly string[];
 		sessionSecret: boolean;
 		tenantUsers: boolean;
@@ -92,14 +89,7 @@ const EXTRA_KEYS: readonly (keyof CorporateExtras)[] = [
 	'webhooks',
 ];
 
-export function compileStarterFeatures(
-	input: StarterLayers,
-	reference?: 'work-tracker',
-): StarterFeaturePlan {
-	if (reference !== undefined && reference !== 'work-tracker') {
-		throw new Error('Unknown reference domain.');
-	}
-
+export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan {
 	if (!input || typeof input !== 'object') {
 		throw new Error('Starter layers are required.');
 	}
@@ -180,17 +170,6 @@ export function compileStarterFeatures(
 		}
 	}
 
-	if (reference === 'work-tracker') {
-		requirements.push(
-			{ feature: 'reference:work-tracker', capability: 'auth:users' },
-			{ feature: 'reference:work-tracker', capability: 'tenancy:enabled' },
-		);
-
-		if (!usesTenantTable(input.tenancy)) {
-			conflicts.push('Work tracker requires user authentication and tenant isolation.');
-		}
-	}
-
 	if (input.passkeys !== undefined && typeof input.passkeys !== 'boolean') {
 		throw new Error('Invalid passkeys setting.');
 	}
@@ -268,7 +247,6 @@ export function compileStarterFeatures(
 	const docker = selectedDockerServices(layers);
 
 	const decisions = Object.freeze({
-		workTracker: reference === 'work-tracker',
 		authMechanisms: Object.freeze([...(token ? ['api'] : []), ...(cookie ? ['session'] : [])]),
 		// React flash messages are signed even when authentication uses no session.
 		sessionSecret: cookie || serverViews,
@@ -375,20 +353,8 @@ export function compileStarterFeatures(
 		artifacts.push('src/jobs/dispatchOutboundWebhookJob.ts', 'src/webhooks/dispatchWebhook.ts');
 	}
 
-	if (decisions.workTracker) {
-		artifacts.push(
-			'docs/WORK_TRACKER.md',
-			'src/domain/workTracker.ts',
-			'src/models/workTracker.ts',
-			'src/http/controllers/WorkTrackerController.ts',
-			'src/http/requests/WorkRequest.ts',
-			'src/db/migrations/0007_work_tracker.ts',
-		);
-	}
-
 	return Object.freeze({
 		version: 1,
-		...(reference ? { reference } : {}),
 		layers,
 		decisions,
 		requirements: Object.freeze(requirements.map((rule) => Object.freeze(rule))),

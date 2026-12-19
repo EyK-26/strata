@@ -5,10 +5,25 @@ import { compileStarterFeatures } from '../../../packages/strata-starter/src/fea
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
 import { renderBillingModule } from '../../../packages/strata-starter/src/renderIntegrations.ts';
 import { renderScimModule } from '../../../packages/strata-starter/src/renderScim.ts';
-import { renderWorkTrackerModule } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
 import profiles from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
 import { boundaryCounts, httpBoundaries } from '../../helpers/authRenderingCanonical.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
+import {
+	renderWorkTrackerHttp,
+	renderWorkTrackerModule,
+} from '../../helpers/workTracker/renderWorkTracker.ts';
+
+/** The starter's HTTP files plus the work-tracker reference's controller, request and routes. */
+function withWorkTracker(files: Record<string, string>): Record<string, string> {
+	const http = renderWorkTrackerHttp();
+
+	return {
+		...files,
+		...http.files,
+		'routes/api.ts': `${files['routes/api.ts'] ?? ''}\n${http.api?.source ?? ''}`,
+		'routes/web.ts': `${files['routes/web.ts'] ?? ''}\n${http.web?.source ?? ''}`,
+	};
+}
 
 function controllerAction(source: string, method: string): string {
 	const start = `  readonly ${method}: BusinessRouteHandler =`;
@@ -77,10 +92,9 @@ test('optional integration and work controllers retain their admission and trans
 				'--email-verification',
 			]),
 		),
-		'work-tracker',
 	);
 
-	const files = renderHttpFiles(plan);
+	const files = withWorkTracker(renderHttpFiles(plan));
 
 	// The same starter without the optional modules renders only the auth boundaries.
 	const authOnly = renderHttpFiles(
@@ -126,10 +140,9 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 					'--email-verification',
 				]),
 			),
-			'work-tracker',
 		);
 
-		const files = renderHttpFiles(plan);
+		const files = withWorkTracker(renderHttpFiles(plan));
 
 		for (const [path, source] of Object.entries(files)) {
 			expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source), path).not.toThrow();

@@ -81,8 +81,6 @@ interface GenerateOptions {
 	layers: StarterLayers;
 	templateRoot: string;
 	force?: boolean;
-	/** Optional reference commercial domain, shared by browser and API examples. */
-	reference?: 'work-tracker';
 	workspaceDependencies?: boolean;
 }
 

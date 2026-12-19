@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
@@ -77,12 +77,6 @@ import {
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
-import {
-	renderWorkTrackerDomain,
-	renderWorkTrackerGuide,
-	renderWorkTrackerMigration,
-	renderWorkTrackerModels,
-} from './renderWorkTracker.ts';
 import type { GenerateOptions } from './types.ts';
 import { STARTER_VERSION } from './version.ts';
 
@@ -202,7 +196,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		renderEncryptionRotationMigration(plan),
 	);
 
-	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
+	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs());
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
@@ -280,21 +274,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		for (const [path, source] of Object.entries(renderReactPages(plan, projectName))) {
 			writeText(join(targetDir, path), source);
 		}
-	}
-
-	if (decisions.workTracker) {
-		writeText(join(targetDir, 'docs/WORK_TRACKER.md'), renderWorkTrackerGuide());
-		const readmePath = join(targetDir, 'README.md');
-
-		writeText(
-			readmePath,
-			readFileSync(readmePath, 'utf8') +
-				'\n## Work tracker reference\n\nOpen `/work` after signing in to the server app. See [the reference workflow](docs/WORK_TRACKER.md) for roles, API actions and the durable worker.\n',
-		);
-		writeText(join(src, 'domain/workTracker.ts'), renderWorkTrackerDomain());
-		writeText(join(src, 'models/workTracker.ts'), renderWorkTrackerModels());
-
-		writeText(join(src, 'db/migrations/0007_work_tracker.ts'), renderWorkTrackerMigration(plan));
 	}
 
 	mkdirSync(join(targetDir, 'storage'), { recursive: true });
@@ -390,7 +369,7 @@ function claimTarget(targetDir: string): ReadonlySet<string> | undefined {
 
 function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFeaturePlan {
 	assertProjectName(options.projectName);
-	const plan = compileStarterFeatures(options.layers, options.reference);
+	const plan = compileStarterFeatures(options.layers);
 
 	mkdirSync(dirname(options.targetDir), { recursive: true });
 	const adopted = claimTarget(options.targetDir);

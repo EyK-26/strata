@@ -4,7 +4,6 @@ import { renderAuthHttp, renderHomeHttp } from './renderAuthFlows.ts';
 import { renderBillingHttp } from './renderIntegrations.ts';
 import { renderPasskeys } from './renderPasskeys.ts';
 import { renderScimHttp } from './renderScim.ts';
-import { renderWorkTrackerHttp } from './renderWorkTracker.ts';
 
 /** Render controller implementations and the two explicit application route entry points. */
 export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<string, string>> {
@@ -12,7 +11,6 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 		...(plan.decisions.serverViews ? [renderHomeHttp()] : []),
 		renderAuthHttp(plan),
 		...(plan.layers.passkeys ? [renderPasskeys(plan)] : []),
-		...(plan.decisions.workTracker ? [renderWorkTrackerHttp()] : []),
 		renderScimHttp(plan),
 		renderBillingHttp(plan),
 	].filter((feature): feature is RenderedHttpFeature => feature !== null);
@@ -29,12 +27,6 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 				: []),
 			'import { AuthController } from "../http/controllers/AuthController.ts";',
 			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
-			...(plan.decisions.workTracker
-				? [
-						'import { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";',
-						'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";',
-					]
-				: []),
 			...(plan.decisions.scim
 				? ['import { ScimController, scimHandler } from "../http/controllers/ScimController.ts";']
 				: []),
@@ -56,12 +48,6 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 				? [
 						'import { AuthWebController } from "../http/controllers/AuthWebController.ts";',
 						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
-					]
-				: []),
-			...(plan.decisions.workTracker
-				? [
-						'import { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";',
-						'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";',
 					]
 				: []),
 		],

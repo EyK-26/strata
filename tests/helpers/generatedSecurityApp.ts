@@ -14,6 +14,7 @@ import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 import { fixtureLayers, parseFixtureArgs, publishedStarterArgs } from './starterFixture.ts';
+import { generateWorkTrackerProject } from './workTracker/generateWorkTracker.ts';
 
 const repoRoot = join(import.meta.dir, '../..');
 
@@ -163,13 +164,19 @@ export async function createGeneratedSecurityApp(
 			}
 		} else {
 			owner.admit();
-			generateProject({
+			const generation = {
 				projectName: 'security-acceptance',
-				reference: options.reference,
 				targetDir: app,
 				layers,
 				templateRoot: resolveTemplateRoot(),
-			});
+			};
+
+			if (options.reference === 'work-tracker') {
+				generateWorkTrackerProject(generation);
+			} else {
+				generateProject(generation);
+			}
+
 			owner.admit();
 			const manifestPath = join(app, 'package.json');
 
