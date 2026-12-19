@@ -369,11 +369,13 @@ describe('request-path RLS bypass fence', () => {
 		);
 
 		expect(unboundedPolicies(job)).toHaveLength(0);
-		expect(job).toContain('Webhook delivery requires an owned queue invocation.');
-		// Tenant-signed jobs read and record in their tenant scope, system jobs on the queue database.
-		expect(job).toContain('if (context?.withTenantDatabase) {');
-		expect(job).toContain('const database = context?.database;');
-		expect(job).toContain('return (work) => work(database);');
+		expect(job).toContain('DispatchOutboundWebhookJob as default');
+		const webhookService = await readFile(join(repoRoot, 'src/bootstrap/webhooks.ts'), 'utf8');
+
+		expect(unboundedPolicies(webhookService)).toHaveLength(0);
+		expect(webhookService).toContain('Webhook delivery requires its verified database scope.');
+		expect(webhookService).toContain('context.withTenantDatabase');
+		expect(webhookService).toContain('this.#tenantScoped ? context.tenant?.id : null');
 		expect(
 			unboundedPolicies(
 				await readFile(join(integrations, 'src/http/controllers/BillingController.ts'), 'utf8'),

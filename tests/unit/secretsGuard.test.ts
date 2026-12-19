@@ -1046,7 +1046,7 @@ describe('production feature and token checks', () => {
 
 		for (const env of [unset, { ...unset, FEATURE_MFA: '' }, { ...unset, APP_ENV: 'local' }]) {
 			expect(() => assertSecrets(env)).toThrow(
-				'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
+				'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 			);
 		}
 
@@ -1333,7 +1333,7 @@ describe('one production error for every problem', () => {
 		expect(() => assertSecrets({ APP_ENV: 'production' })).toThrow(
 			[
 				'Production startup blocked by 7 problems; fix them all before restarting:',
-				'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+				'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
 				'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 				'  - set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
 				'  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',

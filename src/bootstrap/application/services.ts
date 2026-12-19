@@ -71,6 +71,9 @@ import {
 } from '../config';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 import { createViewProvider } from '../viewProvider';
+import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
+
+export { APPLICATION_WEBHOOKS } from '../webhooks';
 
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
 import { createApplicationLogging, loggingEnvSchema } from './logging';
@@ -91,11 +94,6 @@ export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>('start
 export const APPLICATION_BILLING =
 	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>(
 		'starter.billing.options',
-	);
-
-export const APPLICATION_WEBHOOKS =
-	createServiceToken<Readonly<{ allowPrivate: boolean; signatureHeader: string }>>(
-		'starter.webhook.options',
 	);
 
 /** The settings the application services are built from, resolved once per boot. */
@@ -290,15 +288,7 @@ export function createApplicationServices(
 					jobContext: { cache, auditExport },
 				}),
 		}),
-		valueService(
-			APPLICATION_WEBHOOKS,
-			Object.freeze({
-				allowPrivate: !isProductionEnv(env) && env.WEBHOOK_ALLOW_PRIVATE === 'true',
-				signatureHeader:
-					env.WEBHOOK_SIGNATURE_HEADER?.trim() ||
-					`x-${env.APP_KEY_PREFIX?.trim() || 'strata'}-signature`,
-			}),
-		),
+		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env)),
 		resourceService(APPLICATION_CACHE, {
 			lifetime: 'application',
 			dependencies: [] as const,
@@ -339,7 +329,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	queueServices: QueueServices;
 	events: import('@getstrata/core/events').EventBus;
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
-	webhooks: Readonly<{ allowPrivate: boolean; signatureHeader: string }>;
+	webhooks: OutboundWebhooks;
 	storage: StorageManager;
 	registry: JobRegistry;
 	appConfig?: ReturnType<typeof loadApplicationConfig>;

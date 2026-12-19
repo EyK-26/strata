@@ -530,7 +530,7 @@ test('public module route composition wraps actual native callbacks and static R
 							return undefined;
 						},
 					))(),
-			).rejects.toThrow('Database policy is not allowed by this route declaration.');
+			).rejects.toThrow('Business routes allow only their established tenant database policy.');
 		},
 	});
 

@@ -172,7 +172,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 	}
 
-	if (decisions.mfa) {
+	if (decisions.mfa || layers.extras.webhooks) {
 		lines.push(
 			'FEATURE_FIELD_ENCRYPTION=false',
 			'# Keep lookupKey stable when rotating activeKeyId and retain old encryptionKeys for reads.',

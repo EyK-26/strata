@@ -36,6 +36,7 @@ import {
 	ownedHttpRoute,
 	ownedPublicHttpRoute,
 	scimMiddleware,
+	verifiedTenantResolver,
 } from '#strata-http-route';
 
 import {
@@ -309,6 +310,28 @@ class HttpKernel {
 			throw new TypeError('SCIM and identity operation declarations cannot be combined.');
 		}
 
+		if (captured.verifiedTenant !== undefined && typeof captured.verifiedTenant !== 'function') {
+			throw new TypeError('Verified tenant routes require a resolver function.');
+		}
+
+		const verifiedTenant = captured.verifiedTenant ?? verifiedTenantResolver<T>(handler);
+
+		if (
+			verifiedTenant &&
+			(identity ||
+				scim ||
+				captured.auth ||
+				captured.admin ||
+				captured.ability ||
+				captured.policy ||
+				captured.allowAnonymous ||
+				(captured.verifiedTenant && captured.csrf !== 'exempt'))
+		) {
+			throw new TypeError(
+				'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+			);
+		}
+
 		const format = captured.surface === 'web' ? 'web' : 'json';
 
 		const throttled =
@@ -331,6 +354,7 @@ class HttpKernel {
 				identity,
 				scim !== undefined,
 				throttled ? (this.admission() ?? undefined) : undefined,
+				verifiedTenant,
 			);
 		});
 
@@ -340,6 +364,7 @@ class HttpKernel {
 			identity,
 			scim,
 			throttled,
+			verifiedTenant,
 		);
 
 		recordHttpRoutePolicy<T>(route, compiled.labels);

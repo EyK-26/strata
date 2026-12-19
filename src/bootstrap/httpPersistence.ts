@@ -28,6 +28,7 @@ import type {
 	HttpPersistenceOptions,
 	IdentityPolicyMode,
 	MetadataPorts,
+	VerifiedTenantResolver,
 } from './persistenceContracts';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
@@ -143,6 +144,7 @@ export function createHttpPersistence(
 		identity?: readonly IdentityPolicyMode[],
 		scim = false,
 		admit?: (request: T) => Promise<Response | undefined>,
+		verifiedTenant?: VerifiedTenantResolver<T>,
 	): Promise<Response> => {
 		const externalId = currentRequestMeta().requestId;
 
@@ -157,6 +159,33 @@ export function createHttpPersistence(
 				actor: { kind: 'system', policy: 'http.identity-metadata' },
 			},
 			async (ports) => {
+				if (verifiedTenant) {
+					const tenantId = await verifiedTenant(request, ports);
+
+					if (tenantId instanceof Response) {
+						return tenantId;
+					}
+
+					if (!Number.isSafeInteger(tenantId) || tenantId < 1) {
+						throw new Error('Verified tenant route must resolve a positive workspace id.');
+					}
+
+					const tenant =
+						options.tenancy === 'rls'
+							? await options.metadata(ports).tenant(tenantId)
+							: DEFAULT_TENANT;
+
+					if (!tenant || tenant.id !== tenantId) {
+						throw new ForbiddenError('Verified workspace is unavailable.');
+					}
+
+					return Object.freeze({
+						auth: Object.freeze({ user: null, credentialSource: null }),
+						memberships: Object.freeze([]),
+						tenant: snapshotTenant(tenant),
+					});
+				}
+
 				if (scim) {
 					if (!options.scim) {
 						throw new Error('Explicit SCIM metadata authentication is required.');
@@ -312,17 +341,23 @@ export function createHttpPersistence(
 				signal: request.signal,
 				metadata: {
 					...metadata,
-					phase: identity ? 'identity-operation' : 'business',
+					phase: verifiedTenant
+						? 'verified-integration'
+						: identity
+							? 'identity-operation'
+							: 'business',
 					credentialSource: established.auth.credentialSource,
 				},
-				...(scim
-					? { actor: { kind: 'system' as const, policy: 'http.scim' } }
-					: identity
-						? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
-						: established.auth.user
-							? { actor: { kind: 'principal' as const, claims } }
-							: {}),
-				tenant: { id: established.tenant.id },
+				...(verifiedTenant
+					? { actor: { kind: 'system' as const, policy: 'http.verified-integration' } }
+					: scim
+						? { actor: { kind: 'system' as const, policy: 'http.scim' } }
+						: identity
+							? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
+							: established.auth.user
+								? { actor: { kind: 'principal' as const, claims } }
+								: {}),
+				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),
 			},
 			(ports) => {
 				const policy: import('@getstrata/core/contracts/persistence').ScopedPolicy = Object.freeze<
@@ -336,7 +371,11 @@ export function createHttpPersistence(
 								: identity?.includes(mode.kind) === true;
 
 						if (!allowed) {
-							throw new Error('Database policy is not allowed by this route declaration.');
+							throw new Error(
+								identity
+									? 'Identity routes allow only the declared identifier database policy.'
+									: 'Business routes allow only their established tenant database policy.',
+							);
 						}
 
 						return ports.policy.run(selected, mode, work);

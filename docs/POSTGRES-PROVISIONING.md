@@ -150,10 +150,11 @@ import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantR
 
 export const runtimeGrants: PostgresRuntimeGrants = {
 	initial_admin_provisioning: null,
-	stripe_webhook_event: { privileges: ['INSERT'], shared: true },
-	subscription: { privileges: ['SELECT'], forced: true },
-	webhook_deliveries: { privileges: ['INSERT'] },
-	webhooks: { privileges: ['SELECT'] },
+	stripe_customer_workspace: { privileges: ['SELECT'], forced: true },
+	stripe_webhook_event: { privileges: ['INSERT'], forced: true },
+	subscription: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
+	webhook_deliveries: { privileges: ['SELECT', 'INSERT'], forced: true },
+	webhooks: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
 };
 ```
 

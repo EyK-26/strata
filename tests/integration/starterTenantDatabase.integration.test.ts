@@ -6,15 +6,13 @@ import { join } from 'node:path';
 import type { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import {
-	renderBillingMigration,
-	renderWebhooksMigration,
-} from '../../packages/strata-starter/src/renderIntegrations';
+import { renderBillingMigration } from '../../packages/strata-starter/src/renderIntegrations';
 import {
 	renderAuthCredentialIndexesMigration,
 	renderStarterSchemaMigration,
 } from '../../packages/strata-starter/src/renderMigrations';
 import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants';
+import { renderWebhooksMigration } from '../../packages/strata-starter/src/renderWebhooks';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration } from '../../src/core/database/migrations/types';
@@ -138,8 +136,9 @@ postgresAdminTest(
 			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
 			INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
 			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
-			INSERT INTO subscription(id,tenant_id) VALUES(1,1),(2,2);
-			INSERT INTO webhooks(url,secret) VALUES('https://hooks.example.test/','fixture');
+			INSERT INTO subscription(id,tenant_id,stripe_subscription_id,status,stripe_event_time) VALUES(1,1,'sub_first','active',NOW()),(2,2,'sub_second','active',NOW());
+			INSERT INTO stripe_customer_workspace(tenant_id,stripe_customer_id) VALUES(1,'cus_first'),(2,'cus_second');
+			INSERT INTO webhooks(tenant_id,url,events,secret) VALUES(1,'https://hooks.example.test/','*','fixture'),(2,'https://other.example.test/','*','other');
 			INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'created','request');
 			INSERT INTO sessions(id,user_id) VALUES('tenant-two',2);
 			INSERT INTO api_tokens(tenant_id,user_id,name,token_hash) VALUES(2,2,'other','tenant-two-token');
@@ -163,7 +162,6 @@ postgresAdminTest(
 				['stripe_webhook_event', 'event_type'],
 				['initial_admin_provisioning', 'email'],
 				['unprotected_tenant_data', 'payload'],
-				['webhook_deliveries', 'event'],
 			]) {
 				await expect(
 					inTenant((sql) => sql.unsafe(`SELECT ${column} FROM ${table}`)),
@@ -172,6 +170,14 @@ postgresAdminTest(
 					inTenant((sql) => sql.unsafe(`UPDATE ${table} SET ${column} = 'runtime value'`)),
 				).rejects.toMatchObject({ errno: '42501' });
 			}
+
+			await expect(
+				inTenant((sql) =>
+					sql.unsafe(
+						"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, payload, outcome) VALUES(1,2,'other-delivery','updated','{}','delivered')",
+					),
+				),
+			).rejects.toMatchObject({ errno: '23503' });
 
 			await inTenant(async (sql) => {
 				for (const [table, column, value] of [
@@ -184,6 +190,8 @@ postgresAdminTest(
 					['auth_passkey_challenges', 'user_id', 2],
 					['audit_log', 'tenant_id', 2],
 					['subscription', 'tenant_id', 2],
+					['stripe_customer_workspace', 'tenant_id', 2],
+					['webhooks', 'tenant_id', 2],
 					['strata_outbox_event', 'id', 'other'],
 					['strata_outbox_delivery', 'event_id', 'other'],
 				]) {
@@ -212,7 +220,7 @@ postgresAdminTest(
 					{ url: 'https://hooks.example.test/' },
 				]);
 				await sql.unsafe(
-					"INSERT INTO webhook_deliveries(webhook_id,event,payload) VALUES(1,'updated','{}')",
+					"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, payload, outcome) VALUES(1,1,'fixture','updated','{}','delivered')",
 				);
 				// Stripe idempotency: the runtime records an event id and learns whether it was new,
 				// without reading the table (another tenant recorded 'other').
@@ -223,7 +231,7 @@ postgresAdminTest(
 				] as const) {
 					expect(
 						await sql.unsafe(
-							"INSERT INTO stripe_webhook_event(id,event_type) VALUES($1,'invoice.paid') ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
+							"INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES($1,'invoice.paid',1) ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
 							[id],
 						),
 					).toEqual([...expected]);

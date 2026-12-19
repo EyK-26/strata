@@ -55,10 +55,6 @@ import {
 	billingMigrationName,
 	renderApplyStripeWebhook,
 	renderBillingMigration,
-	renderDispatchOutboundWebhookJob,
-	renderDispatchWebhook,
-	renderWebhooksMigration,
-	webhookMigrationName,
 } from './renderIntegrations.ts';
 import {
 	renderAccountStateMigration,
@@ -77,6 +73,12 @@ import {
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
+import {
+	renderDispatchOutboundWebhookJob,
+	renderDispatchWebhook,
+	renderWebhooksMigration,
+	webhookMigrationName,
+} from './renderWebhooks.ts';
 import type { GenerateOptions } from './types.ts';
 import { STARTER_VERSION } from './version.ts';
 
@@ -196,7 +198,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		renderEncryptionRotationMigration(plan),
 	);
 
-	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs());
+	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
@@ -254,7 +256,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'bootstrap/authDirectory.ts'), renderAuthDirectory(plan));
 
 	if (layers.extras.billing) {
-		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook());
+		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook(plan));
 	} else {
 		removeIfExists(join(src, 'billing/applyStripeWebhook.ts'));
 	}

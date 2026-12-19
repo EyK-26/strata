@@ -6,7 +6,7 @@ Password-authenticated starters include email verification and MFA enrollment. O
 
 Choose optional integrations with `--scim`, `--oauth-github`, `--oidc`, `--saml`, `--billing` or `--webhooks`. The generated `.env.example` lists settings for the selected integrations. Browser SSO requires React with cookie authentication. Enable `FEATURE_SAML` after configuring the IdP.
 
-There is no `registerWebhookJobs()` API. Put a job class with `static jobName` in `src/jobs/` and discover it into the application-owned job registry (generated queue providers and `queue:work` already do). `--webhooks` writes `DispatchOutboundWebhookJob` as `webhook.dispatch`.
+`--webhooks` declares `webhook.dispatch` in `src/jobs/`. Application startup discovers it for both queue drivers.
 
 Production checklist: [PRODUCTION.md](./PRODUCTION.md)
 
@@ -66,63 +66,45 @@ token (see [throttling](TENANCY.md)).
 
 ## Billing (`FEATURE_BILLING=true`)
 
-Set `STRIPE_WEBHOOK_SECRET`. Signature verification lives in core (`verifyStripeWebhookSignature`). `--billing` scaffolds `POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`, tables `subscription` / `stripe_webhook_event` (plus `tenant.stripe_customer_id` when tenancy is on), and `src/billing/applyStripeWebhook.ts`. After a valid signature the route calls `applyStripeWebhook`. The generated function returns without writing. Put plan and `tenant.plan` updates in that function, not in core. Put `tenant_id` (or equivalent) in Stripe metadata so you can map the event after verification.
+Set `STRIPE_WEBHOOK_SECRET` and configure Stripe to send subscription creation, update and deletion events to `POST /billing/webhooks/stripe`. The endpoint verifies the signature on the exact request body. It returns 400 for malformed signed subscription events and acknowledges other valid event types without applying them. Invalid signatures return 401. Stripe's request timestamp is checked in both directions against a five-minute tolerance.
 
-`verifyStripeWebhookSignature(rawBody, header, secret, toleranceSeconds = 300, now = Date.now())` requires `t=` to be plain Unix seconds (`/^\d+$/`, at most 12 digits, once) and within the tolerance of now in either direction, so neither stale nor future-dated signatures pass. Only lowercase 64-digit hex `v1` signatures are compared, in constant time; other schemes are ignored. Failures throw `UnauthorizedError` (HTTP 401).
+In an RLS app, link each Stripe customer to its workspace during your trusted billing provisioning workflow. Insert the verified `cus_…` id and workspace id into `stripe_customer_workspace` from your operations connection. The inbound route uses its `verifiedTenant` declaration to look up that one customer after verification. An unlinked customer returns 409 and can be retried after provisioning. The verified customer selects the database scope independently of the request hostname. Regular application routes still select a workspace through ordinary authentication and tenancy rules. Pair `verifiedTenant` with `csrf: "exempt"`, and have the resolver authenticate the external request before returning a workspace id.
 
-The generated route answers 400 for a signed body that is not JSON or not an event object with a string `id` and `type` (for example `null` or an array). It then records the event id with `INSERT INTO stripe_webhook_event … ON CONFLICT DO NOTHING` and calls `applyStripeWebhook` in the same transaction. A replayed or retried event whose id is already recorded is acknowledged with `{"received":true,"duplicate":true}` and not applied again. If `applyStripeWebhook` throws, the record rolls back with it and Stripe's retry applies the event. In RLS apps the runtime role has `INSERT` only on `stripe_webhook_event`.
-
-Inbound Stripe POSTs start outside the shopper's tenant execution. Verify the
-signature, resolve the event's tenant through a trusted application mapping, then
-apply idempotency and billing writes through that tenant's owned session and
-scoped policy. Platform-wide work needs an explicitly authorized bypass policy;
-a missing tenant must not silently elevate access. CSRF is skipped for
-`/billing/webhooks/` because the signature supplies the webhook admission proof.
-
-The Stripe Node SDK stays in your app, not `@getstrata/core`.
-
-Generated billing migrations also reverse their owned `tenant.stripe_customer_id` column through the Schema API when tenancy is enabled. A billing migration added as a later batch can be rolled back and reapplied without dropping unrelated tenant columns or rows. Runtime acceptance exercises two rollback/reapply cycles on Postgres, with and without tenancy/webhooks, including RLS. Ordinary protected-history migrations remain subject to their own rollback guards.
+The controller records the event id and applies the subscription update in the same transaction. An already committed event returns `duplicate: true`. If the update throws, both writes roll back so a retry can apply them. Each subscription tracks its latest Stripe event timestamp. Older updates cannot overwrite it and a canceled Stripe subscription cannot be reactivated by a delayed update. `GET /api/v1/billing/subscription` requires authentication and returns the selected workspace's subscription. The starter keeps `plan` at `free` until your `src/billing/applyStripeWebhook.ts` maps Stripe prices to application entitlements. Adapt that function for your Stripe API version and commercial rules.
 
 ## Outbound webhooks
 
-`--webhooks` creates `webhooks` / `webhook_deliveries`, `src/webhooks/dispatchWebhook.ts`, and `src/jobs/dispatchOutboundWebhookJob.ts` (`static jobName = "webhook.dispatch"`). Call `dispatchWebhook({ database, queue, options }, event, data)` with an explicit public payload; do not pass full account records. `APPLICATION_QUEUE` and `APPLICATION_WEBHOOKS` (from `@getstrata/bootstrap/application`) resolve in route factories, module providers and listener declarations. In a route factory, `webhookDispatchPorts(context)` resolves both once:
+`--webhooks` enables outbound delivery and creates workspace-owned subscriptions and delivery history under RLS. A verified workspace owner or administrator with MFA and the `workspace:manage` ability can manage that workspace's subscriptions. In a single-workspace app, the routes require administrator access.
+
+| Method   | Path                              | Purpose                                                                                                                                 |
+| -------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/v1/webhooks`                | Create a subscription with `{ "url": "https://receiver.example", "events": "order.created" }`. Use `*` to receive all published events. |
+| `GET`    | `/api/v1/webhooks`                | List active subscriptions in pages of 100. Pass `?after=<last id>` to continue.                                                         |
+| `DELETE` | `/api/v1/webhooks/:id`            | Remove a subscription and erase its signing secret. An in-flight attempt can finish.                                                    |
+| `POST`   | `/api/v1/webhooks/:id/test`       | Queue a `webhook.test` delivery for that subscription.                                                                                  |
+| `GET`    | `/api/v1/webhooks/:id/deliveries` | Read up to 100 recent attempt outcomes for your subscription, including after removal.                                                  |
+
+Subscription creation returns `signingSecret` once. Pass it to the receiver and keep it in a secret manager. The database uses the configured `KMS_ENCRYPTION_KEYRING`. Keep the prior keys available until subscriptions using them have been recreated. The delivery log stores the exact signed body as text. The diagnostics response includes status and outcome while leaving the body and secret in database storage.
+
+Publish a public payload from an owned business transaction to guarantee that the delivery intent survives a restart. The generated `src/outbox/registry.ts` includes a `webhook.publish` listener. Resolve `OUTBOX_PUBLISHER` from `src/outbox/registry.ts` in your route factory with `dependencies.container.resolve(OUTBOX_PUBLISHER)`. In commands you can use `app.outbox`. Write the event in the business transaction:
 
 ```ts
-import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
-
-import { dispatchWebhook, webhookDispatchPorts } from '../webhooks/dispatchWebhook.ts';
-
-export function orderRoutes(context: ModuleRouteContext) {
-	const webhooks = webhookDispatchPorts(context);
-
-	return {
-		'/api/v1/orders': {
-			POST: context.kernel.route(
-				async (request, ports) => {
-					const order = { id: 42 }; // your committed write
-					await dispatchWebhook({ ...webhooks, database: ports.database }, 'order.created', order);
-					return Response.json(order, { status: 201 });
-				},
-				{ auth: 'required' },
-			),
-		},
-	};
-}
+await outbox.publish(
+	transaction,
+	'webhook.publish',
+	{
+		event: 'order.created',
+		data: { id: order.id },
+	},
+	{ tenantId: workspaceId },
+);
 ```
 
-Subscriptions match the event name or `*`. No demo model, route or automatic account listener is generated, so nothing sends deliveries until your code calls `dispatchWebhook`. Each matching subscription gets one queued `webhook.dispatch` job whose payload is `{ webhookId, event, body, deliveryId, allowPrivate, signatureHeader }`: the subscription URL and signing secret are not copied into Redis or `failed_job`. The worker reads them from `webhooks` when the attempt runs, through `context.withTenantDatabase` for a job a tenant dispatched and the job's owned `context.database` otherwise. A subscription that was removed or deactivated in the meantime receives nothing; the attempt is recorded in `webhook_deliveries` with an error and not retried.
+Supply the transaction's workspace id for RLS or `null` for a single-workspace app. Start `bun run outbox:work` for durable events and `bun run queue:work` for the Redis queue. For effects already past their commit boundary, resolve `APPLICATION_WEBHOOKS` in a route or listener and call `webhooks.dispatch(database, queue, event, data)`. The example test route uses this method. Keep business-specific event selection and serialization in your application and send only receiver-safe data.
 
-Each request carries one signature header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`) of the form `t=<unix seconds>,id=<delivery id>,v1=<hex HMAC-SHA256>`. The HMAC covers `` `${t}.${id}.${body}` `` with the subscription secret (`signWebhookPayload` / `webhookSignatureHeaderValue` in `@getstrata/core/security/webhookSignature`). `t` is the time of the attempt; `id` is the same on every retry of one delivery. Receivers verify with `verifyWebhookSignature(rawBody, header, secretOrSecrets, { toleranceSeconds = 300 })`, which compares in constant time, accepts several secrets during rotation, rejects timestamps outside the tolerance in either direction, and returns `{ id, timestamp }`. Store the returned id for at least the tolerance window and drop a repeat to stop replays and duplicate retries.
+A durable event yields a stable delivery id per matching subscription. Queue retries and operator replay use the original delivery id and verified workspace. The receiver can deduplicate attempts with that id. Inspect permanent failures with `bun strata queue:failed` and retry through `bun strata queue:retry`. Delivery is at least once, so a receiver can see the same id again after a crash or when overlapping attempts complete.
 
-The job POSTs through `safeFetch`. The delivery insert uses PostgreSQL placeholders (`$1`). A trusted tenant envelope selects tenant access; platform delivery needs an explicitly authorized bypass capability.
-
-Wire dispatch to your own commit-aware model listener using `defineModelListener(Model, "created", handler)` or an explicit outbox handler. Model repository events are commit-aware. `create()` inside an owned transaction under explicit tenant policy does not run listeners until that transaction commits. If the callback throws, queued events are dropped, so a rolled-back order cannot enqueue `webhook.dispatch`. Nested transactions keep that guarantee until the outermost commit. Listeners then run with the tenant that was active at the write. `eventBus.dispatch` for non-model events is still immediate. Model observers (`creating` / `created`) still run inside the transaction.
-
-For effects that must survive a producer crash after commit, use the opt-in SQL outbox described in [BUILDING-APPS.md](./BUILDING-APPS.md). Publish explicitly inside the business transaction and deliver in a separate worker with idempotent listeners. Model listeners remain in-process.
-
-Use the owned `database.transaction(...)` boundary for commit-aware model listeners. Raw driver transactions do not participate in framework listener scheduling.
-
-Local receivers on private IPs need `WEBHOOK_ALLOW_PRIVATE=true` **and** a non-production `APP_ENV`. `allowPrivate: true` is ignored in production. Point the row `url` at an `https` host unless you also pass `allowHttp` in the job (the generated job allows HTTP only when `WEBHOOK_ALLOW_PRIVATE` is on locally).
+The `WEBHOOK_SIGNATURE_HEADER` header defaults to `x-<APP_KEY_PREFIX>-signature` and contains `t=<unix seconds>,id=<delivery id>,v1=<signature>`. The signature is a hex HMAC-SHA256 of `<t>.<id>.<raw body>`. Receivers can call `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` and deduplicate successful deliveries by id. The sender uses `APP_USER_AGENT` or the application key prefix in its user agent. Delivery checks destination addresses at attempt time and follows no redirects. Local receivers require `WEBHOOK_ALLOW_PRIVATE=true` in a non-production environment. Production destinations use HTTPS on public addresses.
 
 ## SIEM / audit export (`FEATURE_SIEM_EXPORT=true`)
 
@@ -143,19 +125,6 @@ SAML is a real service provider (`SamlServiceProvider`); set `FEATURE_SAML=true`
 Outbound URL helpers resolve DNS, reject blocked answers, and fetch the resolved IP with the original Host and TLS server name. `allowPrivate: true` is ignored in production.
 
 The same address policy applies to URL literals and to every DNS answer (`@getstrata/core/security/safeUrl`). Blocked IPv4: the IANA special-purpose ranges that are not globally reachable (`0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`), multicast `224/4`, and `240/4` including broadcast `255.255.255.255`. IPv6 must be global unicast (`2000::/3`), excluding `2001::/23` (Teredo, benchmarking and other protocol assignments), `2001:db8::/32` and `3fff::/20`; this rejects loopback, unique-local `fc00::/7`, link-local `fe80::/10`, site-local `fec0::/10`, multicast `ff00::/8`, local-use NAT64 `64:ff9b:1::/48` and discard-only `100::/64`. Transition addresses are judged by the IPv4 address they carry: IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, IPv4-translated `::ffff:0:0:0/96`, NAT64 `64:ff9b::/96` and 6to4 `2002::/16`. For example `64:ff9b::a9fe:a9fe` (169.254.169.254) is rejected and `64:ff9b::808:808` (8.8.8.8) is allowed. Hostnames are judged without a trailing root dot (`localhost.`).
-
-## System handlers without tenant ALS
-
-Stripe webhooks, migration/seed and workers must establish an owned execution
-and select its database session explicitly. Use its `ScopedPolicy` for tenant,
-identifier-limited or authorized platform bypass access. The selected policy and
-the database's installed RLS rules determine visible rows; no ambient helper
-selects a default connection. See [tenancy](TENANCY.md).
-
-Resolve tenant identity from trusted application data before billing writes, then
-read under the same tenant in HTTP acceptance. An unscoped read cannot establish
-that a tenant-scoped write failed. Migration credentials and DDL authority remain
-separate from runtime row policy.
 
 ## Design rule
 

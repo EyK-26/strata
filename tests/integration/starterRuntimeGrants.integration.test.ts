@@ -73,12 +73,13 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	strata_encryption_rotation: ' | ',
 	strata_outbox_delivery: 'SELECT,INSERT | ',
 	strata_outbox_event: 'SELECT,INSERT | ',
+	stripe_customer_workspace: 'SELECT | ',
 	stripe_webhook_event: 'INSERT | ',
-	subscription: 'SELECT | subscription_id_seq:',
+	subscription: 'SELECT,INSERT,UPDATE | subscription_id_seq:USAGE,SELECT',
 	tenant: ' | tenant_id_seq:',
 	users: 'SELECT,INSERT,UPDATE,DELETE | users_id_seq:USAGE,SELECT',
-	webhook_deliveries: 'INSERT | webhook_deliveries_id_seq:USAGE,SELECT',
-	webhooks: 'SELECT | webhooks_id_seq:',
+	webhook_deliveries: 'SELECT,INSERT | webhook_deliveries_id_seq:USAGE,SELECT',
+	webhooks: 'SELECT,INSERT,UPDATE | webhooks_id_seq:USAGE,SELECT',
 	workspace_memberships: 'SELECT,INSERT,UPDATE,DELETE | ',
 });
 
