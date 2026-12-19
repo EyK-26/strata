@@ -9,6 +9,7 @@ import type { DatabaseSession, TransactionSession } from '@getstrata/core/databa
 import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
 
 import { createHttpPersistence } from '../../../src/bootstrap/httpPersistence';
+import { withPolicyPersistence } from '../../helpers/policyPersistence';
 
 const database = {} as DatabaseSession;
 
@@ -104,4 +105,99 @@ test('verified integrations use their verified tenant and retain the tenant data
 
 	expect(refused.status).toBe(401);
 	expect(selected).toEqual([2]);
+});
+
+test('verified integrations reject invalid or unavailable workspace identities before opening business persistence', async () => {
+	const selected: number[] = [];
+
+	const envelopes: ExecutionEnvelope[] = [];
+
+	const invoke: PersistenceInvocation = (envelope, work) => {
+		envelopes.push(envelope);
+
+		return withPolicyPersistence({ unsafe: async () => [] }, work, { envelope });
+	};
+
+	const metadata = () => ({
+		async authenticate(): Promise<never> {
+			throw new Error('Verified integrations cannot authenticate request credentials.');
+		},
+		async memberships(): Promise<never> {
+			throw new Error('Verified integrations have no account memberships.');
+		},
+		async userTenantId(): Promise<never> {
+			throw new Error('Verified integrations do not select an account tenant.');
+		},
+		async tenant(id: number) {
+			selected.push(id);
+
+			return id === 3 ? null : { id: 2, slug: 'mapped-workspace' };
+		},
+	});
+
+	const configuration = {
+		production: true,
+		allowTenantDevHeaders: false,
+		metadata,
+	};
+
+	expect(() =>
+		Reflect.apply(createHttpPersistence, undefined, [
+			invoke,
+			{ ...configuration, tenancy: 'schema' },
+		]),
+	).toThrow('HTTP tenancy must be none or rls.');
+	expect(envelopes).toEqual([]);
+
+	const workspace = createHttpPersistence(invoke, { ...configuration, tenancy: 'rls' });
+
+	const standalone = createHttpPersistence(invoke, { ...configuration, tenancy: 'none' });
+
+	const request = new Request('https://integration.example.test/webhooks/provider');
+
+	const handler = () => {
+		throw new Error('An unavailable identity cannot enter the business handler.');
+	};
+
+	for (const id of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		await expect(
+			workspace(request, handler, undefined, false, undefined, async () => id),
+		).rejects.toThrow('Verified tenant route must resolve a positive workspace id.');
+	}
+
+	expect(selected).toEqual([]);
+	await expect(
+		workspace(request, handler, undefined, false, undefined, async () => 3),
+	).rejects.toMatchObject({ status: 403, message: 'Verified workspace is unavailable.' });
+	await expect(
+		workspace(request, handler, undefined, false, undefined, async () => 4),
+	).rejects.toMatchObject({ status: 403, message: 'Verified workspace is unavailable.' });
+	await expect(
+		standalone(request, handler, undefined, false, undefined, async () => 2),
+	).rejects.toMatchObject({ status: 403, message: 'Verified workspace is unavailable.' });
+	expect(selected).toEqual([3, 4]);
+	expect(envelopes).toHaveLength(7);
+	expect(envelopes.every((envelope) => envelope.metadata?.phase === 'metadata')).toBe(true);
+
+	const admitted = await standalone(
+		request,
+		(_request, { established }) => Response.json(established),
+		undefined,
+		false,
+		undefined,
+		async () => 1,
+	);
+
+	expect(admitted.status).toBe(200);
+	expect(await admitted.json()).toEqual({
+		auth: { user: null, credentialSource: null },
+		memberships: [],
+		tenant: { id: 1, slug: 'default' },
+	});
+	expect(selected).toEqual([3, 4]);
+	expect(envelopes).toHaveLength(9);
+	expect(envelopes.at(-1)).toMatchObject({
+		metadata: { phase: 'verified-integration' },
+		actor: { kind: 'system', policy: 'http.verified-integration' },
+	});
 });

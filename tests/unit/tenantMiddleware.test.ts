@@ -63,6 +63,29 @@ test('a public host whose configured tenant vanished is denied before the handle
 	expect(currentTenant()).toBeNull();
 });
 
+test('an explicit development tenant with no record is denied without a default workspace lookup', async () => {
+	const seen: number[] = [];
+
+	const configuration = options({
+		config: { enabled: true, production: false, allowDevHeaders: true },
+		resolveTenant: async (id) => {
+			seen.push(id);
+
+			return id === DEFAULT_TENANT.id ? DEFAULT_TENANT : null;
+		},
+	});
+
+	await expect(
+		resolveTenantForRequest(
+			new Request('http://example.test/tasks', { headers: { 'x-tenant-id': '7' } }),
+			configuration,
+			configuration.resolveTenant,
+		),
+	).rejects.toMatchObject({ status: 403, message: 'Tenant not found.' });
+	expect(seen).toEqual([7]);
+	expect(currentTenant()).toBeNull();
+});
+
 describe('explicit tenant metadata admission', () => {
 	test('default tenant contains only identity and anonymous headers cannot change it', async () => {
 		expect(DEFAULT_TENANT).toEqual({ id: 1, slug: 'default' });
