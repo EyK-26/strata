@@ -13,6 +13,7 @@ import type { DatabaseTenantResolver } from '../tenantResolution';
 import { insertWorkspace } from '../workspaceCommands';
 
 type Environment = Readonly<Record<string, string | undefined>>;
+
 type FixtureRole = 'member' | 'admin' | 'owner';
 
 interface TestAccountOptions {
@@ -99,8 +100,11 @@ export function createTestFixtures(options: FixtureOptions) {
 				}
 
 				const role = input.role ?? 'member';
+
 				const privileged = role === 'admin' || role === 'owner';
+
 				const verified = input.verified ?? privileged;
+
 				const mfa = input.mfa ?? privileged;
 
 				if ((role !== 'member' && !privileged) || (role === 'owner' && !accounts.rls)) {
@@ -120,13 +124,19 @@ export function createTestFixtures(options: FixtureOptions) {
 				}
 
 				const tenantId = accounts.rls ? (await findWorkspace(input.workspaceId ?? 1)).id : 1;
+
 				const email = input.email ?? `${crypto.randomUUID()}@example.test`;
+
 				const password = input.password ?? `Test-${crypto.randomUUID()}`;
+
 				const hashed = await hashPassword(password);
+
 				const secret = mfa ? generateTotpSecret() : undefined;
+
 				const columns = accounts
 					.bindEmails(createFieldEncryptionCodec(environment))
 					.emailColumns(email);
+
 				const target = accounts.rls ? workspaceInvocation() : invoke;
 
 				const id = await target(execution, ({ database }) =>
@@ -200,4 +210,5 @@ export function createTestFixtures(options: FixtureOptions) {
 }
 
 export type TestFixtures = ReturnType<typeof createTestFixtures>;
+
 export type { TestAccount, TestAccountOptions };

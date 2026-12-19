@@ -59,6 +59,7 @@ async function provisionAdminCommand(
 		input,
 		provision: (admin) => provisionInitialAdmin(admin, environment),
 	});
+
 	if (result) {
 		console.log(
 			'Local initial admin provisioned. Import this private URI into your authenticator:',
@@ -85,6 +86,7 @@ async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Pro
 	}
 
 	const workspace = await createWorkspace(slug, Object.freeze({ ...process.env }));
+
 	console.log(`Created workspace ${workspace.slug} (ID ${workspace.id}).`);
 }
 

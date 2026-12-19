@@ -66,6 +66,7 @@ const initialAdminMessages = new WeakMap<object, string>();
 class InitialAdminRefusal extends Error {
 	constructor(reason: keyof typeof initialAdminRefusals) {
 		const message = initialAdminRefusals[reason];
+
 		super(message);
 		this.name = 'InitialAdminRefusal';
 		initialAdminMessages.set(this, message);
@@ -110,6 +111,7 @@ async function provisionInitialAdmin(
 	}
 
 	const secret = input.localMfa ? generateTotpSecret() : undefined;
+
 	const localMfa = secret ? createMfaSecretCodec(environment).protectMfaSecret(secret) : undefined;
 
 	// Hash before acquiring the database claim; only the official auth helper owns crypto.
@@ -228,6 +230,7 @@ async function createWorkspace({ accounts, boot }: AccountCommandOptions, slug: 
 
 	try {
 		const invoke = commandInvocation(app, accounts.rls, 'workspace creation');
+
 		return await invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'cli.workspace-create' } },
 			({ database }) => database.transaction((db) => insertWorkspace(db, slug)),

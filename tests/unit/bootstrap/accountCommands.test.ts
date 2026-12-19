@@ -152,6 +152,7 @@ describe('initial admin provisioning', () => {
 		'refuses local enrollment in %j before opening resources',
 		async (environment) => {
 			const fake = fakeBoot({});
+
 			await expect(
 				provisionInitialAdmin(
 					{ accounts: directory({ rls: true, mfa: true }), environment, boot: fake.boot },

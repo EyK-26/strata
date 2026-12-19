@@ -584,6 +584,7 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	if (testUrl) {
 		assertResolvedTestDatabase(testUrl, dbOptions.url, definition.defaults ?? {}, env);
+
 		if (env.REDIS_URL) {
 			assertSeparateTestRedis(env.REDIS_URL, definition.defaults?.REDIS_URL);
 		}

@@ -400,26 +400,34 @@ import { User } from "../models/User.ts";
 
     if (!homeTenant) {
       throw new Error("Default workspace is unavailable. Run bun strata migrate first.");
-    }`
+    }
+`
 		: '';
 
 	const users = `
     const users = selected.model(User);
+
     const email = "demo@example.com";
+
     const { emailColumns, emailWhere } = accounts.bindEmails(createFieldEncryptionCodec(environment));
 
-    if (await users.where(emailWhere(email)).first()) return false;
+    if (await users.where(emailWhere(email)).first()) {
+      return false;
+    }
 
     const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
+
     ${rlsOn ? 'const demo = ' : ''}await factory.create({ name: "Demo User", email, is_admin: false${verifyOn ? ', email_verified_at: selected.dialect.timestampValue(new Date())' : ''} });${
 			rlsOn
 				? `
+
     await selected.execute({
       text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active')",
       params: [homeTenant.id, demo.id],
     });`
 				: ''
 		}
+
     return true;`;
 
 	// Seeders run in the application itself: every registered model, repository and provider
@@ -474,6 +482,7 @@ ${invocation}
 
       return database.transaction(writeSeed);
     });
+
     console.log(created ? "Created demo@example.com." : "Skipped demo seed because demo@example.com already exists.");
   } finally {
     await app.application.stop();

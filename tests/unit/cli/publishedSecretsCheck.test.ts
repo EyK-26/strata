@@ -46,6 +46,7 @@ describe('published secrets:check', () => {
 
 	test('reports a successful local check without claiming production validation', async () => {
 		const output = captureConsole();
+
 		try {
 			await secretsCheckCommand({ ...production, APP_ENV: 'local' });
 			expect(output.logs.at(-1)).toContain(
@@ -210,6 +211,7 @@ describe('published secrets:check', () => {
 		const output = captureConsole();
 
 		const previous = process.env.APP_ENV;
+
 		const previousMfa = process.env.FEATURE_MFA;
 
 		try {
@@ -228,8 +230,11 @@ describe('published secrets:check', () => {
 				process.env.APP_ENV = previous;
 			}
 
-			if (previousMfa === undefined) delete process.env.FEATURE_MFA;
-			else process.env.FEATURE_MFA = previousMfa;
+			if (previousMfa === undefined) {
+				delete process.env.FEATURE_MFA;
+			} else {
+				process.env.FEATURE_MFA = previousMfa;
+			}
 
 			output.restore();
 			await rm(root, { force: true, recursive: true });
