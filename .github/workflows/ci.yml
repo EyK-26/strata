@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 # A newer push to the same pull request replaces its older run. Runs on main are never
-# cancelled: release admission needs a successful main run at the tagged commit.
+# cancelled: the release workflow needs a successful main run at the tagged commit.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

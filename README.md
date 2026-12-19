@@ -175,20 +175,16 @@ consumer checks. Both commands use the fixture settings in
 
 Prepare version changes with `bun run bump <version> --notes "..."` only if
 needed. `bun run release:check v<version> --check-npm` verifies package and
-registry conditions. GitHub admission is a separate step.
+registry conditions.
 
-1. Fetch `origin/main` and check out its exact commit in a clean working tree.
-2. Run `bun run release:admission v<version>` with a read-only `GITHUB_TOKEN`
-   for Actions in `EyK-26/strata`. This checks package versions, npm availability
-   and both successful GitHub push runs on main at HEAD. It does not start workflows.
-3. If the main push used `[skip ci]`, wait for available Actions capacity.
-   A maintainer can then push an unskipped qualification commit through the
-   approved main-branch process. An empty commit preserves the tested tree.
-   Verify the tree, wait for both CI and Security, then repeat admission for the
-   **new** SHA. A PR run or a different commit cannot qualify the tag.
-4. Only after admission succeeds should the maintainer tag the exact printed
-   commit. Pushing the tag starts publication. The release workflow checks
-   both runs again.
+1. Push the version commit to main and let CI and Security finish.
+2. Tag that commit and push the tag (`git tag v<version> <commit>`, then
+   `git push origin v<version>`). Pushing the tag starts publication.
+3. The release workflow's `main-ci` job waits for successful push runs of CI and
+   Security on the tagged commit and stops before anything is published if either
+   failed or never ran. If the main push used `[skip ci]`, push an unskipped commit
+   through the approved main-branch process and tag that one instead; a PR run or
+   a different commit cannot qualify the tag.
 
 ### Individual tests
 

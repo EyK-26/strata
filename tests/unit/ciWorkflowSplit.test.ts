@@ -245,9 +245,8 @@ test('release qualification fails closed through host, commercial and pairwise c
 	expect(manifest.scripts['verify:consumers:built']).toBe(
 		'scripts/with-host-env.sh bun scripts/verify-commercial-app.ts && scripts/with-host-env.sh bun scripts/verify-starter-pairwise.ts',
 	);
-	expect(manifest.scripts['release:admission']).toBe(
-		'bun scripts/verify-release-ready.ts --require-ci',
-	);
+	// The release workflow's main-ci job is the only CI gate; there is no separate pre-tag step.
+	expect(manifest.scripts['release:admission']).toBeUndefined();
 });
 
 /** A GitHub Actions expression, written out as the workflow file holds it. */
