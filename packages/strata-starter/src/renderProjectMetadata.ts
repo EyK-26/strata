@@ -46,9 +46,9 @@ function renderPackageJson(
 				'@getstrata/core': 'workspace:*',
 			}
 		: {
-				'@getstrata/bootstrap': '^8.0.0',
-				'@getstrata/cli': '^8.0.0',
-				'@getstrata/core': '^8.0.0',
+				'@getstrata/bootstrap': '^9.0.0',
+				'@getstrata/cli': '^9.0.0',
+				'@getstrata/core': '^9.0.0',
 			};
 
 	const devDependencies: Record<string, string> = {

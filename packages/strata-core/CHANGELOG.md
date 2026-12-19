@@ -1,5 +1,22 @@
 # @getstrata/core changelog
 
+## 9.0.0
+
+- Bun 1.5.0 or newer is required, and an older Bun is refused at load. Native route values are served (they used to return 404), HTML bundle routes answer 405 to methods other than GET and HEAD, a `:` in the middle of a path segment is literal, and `development: false` no longer turns on `reusePort`. One-shot Redis clients reconnect a bounded number of times.
+- Published Redis types are `RedisCommandClient` and `RedisChannelConnection`, which replace `Pick<RedisClient, 'send'>`.
+- The published CLI runs `migrate`, `migrate:status`, `migrate:rollback`, `migrate:fresh`, `auth:provision-admin` and `encryption:rotate` from the app definition. `defineApp` returns `checkEnvironment`, `migrations` and, for account apps, `accountCommands`. `migrate` is now optional, and `migrations`, `auth.accounts` and `auth.initialAdmin` are new. In `strata.config`, the `migrate`, `fresh`, `migrateStatus` and `rollback` keys are removed and `seed` is added. The CLI no longer calls `close()` on config entries, and an app that registers its own `auth:provision-admin` or `encryption:rotate` overrides the built-in command.
+- Generated apps no longer carry `src/db/{migrate,rollback,status,fresh,migrationRuntime}.ts`, `src/cli/initialAdmin.ts` or `src/cli/encryptionRotation.ts`; use the CLI commands instead. New: `strata migrate --test`, `db:migrate:test` and `strata env:init`.
+- The schema builder adds `enableTenantRls(table)` and `dropIfEmpty(table, context)`. `make:model -m` and `make:module` share one migration template, and `make:module` writes its own `create_<table>` migration. Scaffolded migrations need `@getstrata/core` and `@getstrata/cli` of the same version.
+- `openapi:validate` and `createOpenApiValidateCommand` are removed. `compileStarterFeatures` and `GenerateOptions` no longer take `reference`.
+- Generated apps:
+  - `FEATURE_*` variables became defaults in `src/config/app.ts`.
+  - The Dockerfile no longer sets `AUTH_DEV_HEADERS`, and the role SQL path changed.
+  - Compose binds ports to 127.0.0.1 with `*_PORT` overrides, keeps Redis data in the named `redisdata` volume and moves the deploy services to the `prod` profile.
+  - Dependency ranges are `^`, with `~` for Bun types. Installers refuse a framework of a different major version.
+  - RLS apps warn at boot and in `secrets:check` while public tenancy is a stub.
+- create-strata asks only what the flags leave open and offers passkeys. `--extras` and `--corporate` are removed, Adminer defaults to no, `--ci github` adds a workflow, and generated apps get an `AGENTS.md`.
+- Migrations created within the same second run in creation order.
+
 ## 8.0.0
 
 - Breaking release with no upgrade path from 7.x: start from a fresh `create-strata` app and a fresh database. Strata now needs PostgreSQL 19 or newer and Redis 8.12 or newer, and refuses older servers at startup (`MINIMUM_POSTGRES_MAJOR` replaces `SUPPORTED_POSTGRES_MAJORS`).

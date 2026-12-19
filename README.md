@@ -94,7 +94,7 @@ paths. Installed TypeScript declarations provide complete type signatures.
 
 ## Packages
 
-Package version: **8.0.0** (this checkout; publication is tracked on npm).
+Package version: **9.0.0** (this checkout; publication is tracked on npm).
 
 | Package                | Purpose                                                          |
 | ---------------------- | ---------------------------------------------------------------- |
