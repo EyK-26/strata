@@ -76,6 +76,7 @@ const {
   checkEnvironment,
   createApp,
   createAppServer,
+  inspectRoutes,
   migrations,
 } = defineApp({
   ...config,
@@ -103,6 +104,7 @@ export {
   checkEnvironment,
   createApp,
   createAppServer,
+  inspectRoutes,
   migrations,
 };
 export type { BootstrappedApp, BootstrapOptions };

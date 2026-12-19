@@ -1,0 +1,184 @@
+import { sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
+import type { FormRequestClass } from '@getstrata/core/http/formRequest';
+import { DEFAULT_PER_PAGE, MAX_PER_PAGE } from '@getstrata/core/http/pagination';
+import { paginatedResourceSchema } from '@getstrata/core/http/resources';
+import type {
+	OpenApiOperation,
+	OpenApiSchema,
+	RegisteredRoute,
+	RouteCredentials,
+} from '@getstrata/core/openapi/registeredRoute';
+
+import type { HttpPersistenceOptions } from './persistenceContracts';
+
+interface HttpRouteContract extends OpenApiOperation {
+	/** Reuse the same class that validates the incoming JSON. */
+	readonly body?: FormRequestClass;
+	/** Declare the query accepted by parsePaginationQuery. */
+	readonly pagination?: boolean;
+	/** Use the schema from the same serializer returned by the handler. */
+	readonly resource?: Readonly<{ schema: OpenApiSchema }>;
+	readonly status?: number;
+}
+
+const contractKey = Symbol.for('@getstrata/route-contract');
+
+/**
+ * Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry.
+ * The copy keeps the input's JSON shape, which the public overload states; the implementation
+ * builds it structurally and so works on `unknown`.
+ */
+function immutableCopy<T>(value: T): T;
+function immutableCopy(value: unknown, ancestors?: Set<object>): unknown;
+function immutableCopy(value: unknown, ancestors = new Set<object>()): unknown {
+	if (value === null || typeof value !== 'object') {
+		if (
+			typeof value === 'function' ||
+			typeof value === 'symbol' ||
+			typeof value === 'bigint' ||
+			(typeof value === 'number' && !Number.isFinite(value))
+		) {
+			throw new Error('Route metadata must contain only JSON values');
+		}
+
+		return value;
+	}
+
+	if (ancestors.has(value)) {
+		throw new Error('Route metadata must not contain cycles');
+	}
+
+	if (
+		!Array.isArray(value) &&
+		Object.getPrototypeOf(value) !== Object.prototype &&
+		Object.getPrototypeOf(value) !== null
+	) {
+		throw new Error('Route metadata must contain only JSON objects');
+	}
+
+	ancestors.add(value);
+	const copy = Array.isArray(value)
+		? value.map((entry) => immutableCopy(entry, ancestors))
+		: Object.fromEntries(
+				Object.entries(value).map(([key, entry]) => [key, immutableCopy(entry, ancestors)]),
+			);
+
+	ancestors.delete(value);
+
+	return Object.freeze(copy);
+}
+
+type RouteContract = Pick<RegisteredRoute, 'openApi' | 'credentials'>;
+
+function readRouteContract(handler: unknown): RouteContract | undefined {
+	return typeof handler === 'function'
+		? Object.getOwnPropertyDescriptor(handler, contractKey)?.value
+		: undefined;
+}
+
+function recordRouteContract(
+	handler: object,
+	middleware: readonly string[],
+	http: HttpPersistenceOptions | undefined,
+	declared: HttpRouteContract | undefined,
+	inherited: unknown,
+): void {
+	const previous = readRouteContract(inherited);
+	const { body, pagination, resource, status, ...metadata } = declared ?? {};
+	const openApi: OpenApiOperation = { ...previous?.openApi, ...metadata };
+
+	if (body) {
+		const schema = body.schema;
+
+		if (schema === undefined || metadata.requestBody !== undefined) {
+			throw new TypeError(
+				'OpenAPI body requires a FormRequest schema and cannot be combined with requestBody.',
+			);
+		}
+
+		openApi.requestBody = { required: true, content: { 'application/json': { schema } } };
+	}
+
+	if (pagination) {
+		openApi.parameters = [
+			{
+				name: 'page',
+				in: 'query',
+				schema: { type: 'integer', minimum: 1, default: 1, maximum: Number.MAX_SAFE_INTEGER },
+			},
+			{
+				name: 'per_page',
+				in: 'query',
+				schema: { type: 'integer', minimum: 1, default: DEFAULT_PER_PAGE, maximum: MAX_PER_PAGE },
+			},
+			...(openApi.parameters ?? []),
+		];
+		openApi.responses = {
+			'400': { description: 'Invalid pagination query' },
+			...openApi.responses,
+		};
+	}
+
+	if (resource) {
+		const success = status ?? 200;
+		const schema = pagination ? paginatedResourceSchema(resource.schema) : resource.schema;
+
+		if (
+			!Number.isInteger(success) ||
+			success < 200 ||
+			success > 299 ||
+			success === 204 ||
+			success === 205
+		) {
+			throw new TypeError(
+				'OpenAPI JSON resources need a success status that permits a response body.',
+			);
+		}
+
+		openApi.responses = {
+			...openApi.responses,
+			[success]: {
+				description: 'Successful response',
+				...openApi.responses?.[success],
+				content: { 'application/json': { schema } },
+			},
+		};
+	} else if (status !== undefined) {
+		throw new TypeError(
+			'Declare a status under OpenAPI responses for routes without a JSON resource.',
+		);
+	}
+
+	const cookie = http?.invalidSessionCookie?.name;
+	const csrf = http?.csrf?.token?.cookieName;
+	const credentials: RouteCredentials = {
+		bearer:
+			http?.features?.jwtEnabled === true ||
+			(http?.features?.tokenEnabled !== false && !middleware.includes('token:denied')),
+		basic: http?.features?.basicEnabled,
+		sessionCookies:
+			http?.features?.sessionEnabled === false || !cookie ? undefined : cookieNames(cookie),
+		csrfCookies: csrf ? cookieNames(csrf) : undefined,
+		workspace:
+			http?.tenancy !== 'rls'
+				? undefined
+				: middleware.includes('workspace:account')
+					? 'account'
+					: 'required',
+	};
+
+	Object.defineProperty(handler, contractKey, {
+		value: immutableCopy({
+			...(Object.keys(openApi).length ? { openApi } : {}),
+			...(http ? { credentials } : {}),
+		}),
+	});
+}
+
+function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {
+	const base = browserName.replace(/^__Host-/, '');
+	return [base, sessionBrowserCookieName(base, true)];
+}
+
+export type { HttpRouteContract };
+export { immutableCopy, readRouteContract, recordRouteContract };

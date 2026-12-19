@@ -1,3 +1,4 @@
+import { renderAuthHttpImports } from './auth/renderHttpImports.ts';
 import type { RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { renderAuthHttp, renderHomeHttp } from './renderAuthFlows.ts';
@@ -8,9 +9,10 @@ import { renderWebhookHttp } from './renderWebhooks.ts';
 
 /** Render controller implementations and the two explicit application route entry points. */
 export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<string, string>> {
+	const auth = renderAuthHttp(plan);
 	const features = [
 		...(plan.decisions.serverViews ? [renderHomeHttp()] : []),
-		renderAuthHttp(plan),
+		auth,
 		...(plan.layers.passkeys ? [renderPasskeys(plan)] : []),
 		renderScimHttp(plan),
 		renderBillingHttp(plan),
@@ -24,10 +26,11 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 
 	const imports = {
 		api: [
+			renderAuthHttpImports(auth.api?.source ?? '').trimEnd(),
 			...(plan.layers.passkeys
 				? ['import { passkeyRoutes } from "../http/controllers/PasskeyController.ts";']
 				: []),
-			'import { AuthController } from "../http/controllers/AuthController.ts";',
+			`import { AuthController${auth.api?.source.includes('resource: accountProfile') ? ', accountProfile' : ''}${plan.decisions.token ? ', issuedApiToken' : ''} } from "../http/controllers/AuthController.ts";`,
 			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 			...(plan.decisions.scim
 				? ['import { ScimController, scimHandler } from "../http/controllers/ScimController.ts";']
@@ -73,7 +76,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 		files[`routes/${kind}.ts`] =
 			`import type { ${declared ? 'AppRouteDeclarations, ' : ''}AppRouteMap, ModuleRouteContext } from "@getstrata/bootstrap/contracts";
 import { composeRouteMaps } from "@getstrata/bootstrap/routePlan";
-${imports[kind].join('\n')}
+${imports[kind].filter(Boolean).join('\n')}
 
 ${routes.map((route) => route.source).join('\n\n')}
 

@@ -38,7 +38,7 @@ test('independent API documentation owners retain naming, public auth and SDK pa
 
 	expect(Object.isFrozen(first)).toBe(true);
 	expect(a.info.title).toBe('One API');
-	expect(a.servers[0]?.url).toBe('https://one.test/one');
+	expect(a.servers[0]?.url).toBe('/');
 	expect(operation(a, '/one/auth/login', 'post')?.security).toBeUndefined();
 	expect(operation(b, '/one/auth/login', 'post')?.security).toBeUndefined();
 	expect(renderTypeScriptSdk(a, first.apiPrefix, first.sdkClassName)).toContain(
@@ -82,7 +82,7 @@ describe('generateOpenApiSpec', () => {
 			expect(spec.info.title).toBe('Strata API');
 			expect(spec.paths['/api/v1/audit-logs']?.get).toBeDefined();
 			expect(spec.paths['/api/v1/projects/{id}']?.delete).toBeDefined();
-			expect(spec.components.securitySchemes.bearerAuth).toBeDefined();
+			expect(spec.components.securitySchemes).toEqual({});
 		} finally {
 			restoreEnvVar('APP_NAME', previousName);
 		}
@@ -99,7 +99,7 @@ describe('generateOpenApiSpec', () => {
 
 		const publicProfile = operation(spec, '/auth/me', 'post');
 
-		expect(protectedLogin?.summary).toBe('POST /auth/login');
+		expect(protectedLogin?.summary).toBeUndefined();
 		expect(protectedLogin?.security).toEqual([{ bearerAuth: [] }]);
 		expect(protectedLogin?.responses).toHaveProperty('401');
 		expect(publicProfile?.security).toBeUndefined();
@@ -247,7 +247,7 @@ describe('generateOpenApiSpec', () => {
 
 			expect(sdk).toContain('export class StrataClient {');
 			expect(sdk).toContain('async getAuditLogs(');
-			expect(sdk).toContain('this.request("/audit-logs"');
+			expect(sdk).toContain('this.request("/api/v1/audit-logs"');
 		} finally {
 			restoreEnvVar('APP_SDK_CLASS', previousClass);
 			restoreEnvVar('APP_NAME', previousName);

@@ -76,7 +76,9 @@ describe('openapiCheckCommand', () => {
 		expect(cleanupRuns).toBe(1);
 		expect(output.errors).toHaveLength(0);
 		expect(output.logs).toHaveLength(1);
-		expect(output.logs[0]).toMatch(/^OpenAPI spec matches committed file \(\d+ routes\)\.$/);
+		expect(output.logs[0]).toMatch(
+			/^OpenAPI spec matches committed file \(\d+ operations, \d+ paths\)\.$/,
+		);
 	});
 
 	test('fails when committed OpenAPI file drifts from generated spec', async () => {

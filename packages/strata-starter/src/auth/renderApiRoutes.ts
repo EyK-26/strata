@@ -17,6 +17,48 @@ export function renderApiResponseMappers({
 	return `${
 		login
 			? `
+${
+	plan.decisions.rls
+		? `
+const workspaceProfile = defineJsonResource<EstablishedRequest>()({
+  id: { schema: { type: "integer", minimum: 1 }, read: ({ tenant }) => tenant.id },
+  slug: { schema: { type: "string" }, read: ({ tenant }) => tenant.slug },
+  role: { schema: { type: ["string", "null"] }, read: (request) => request.workspaceMembershipRole ?? null },
+  effectiveRole: { schema: { type: ["string", "null"] }, read: (request) => request.memberships[0]?.role ?? null },
+});
+`
+		: ''
+}
+export const accountProfile = defineJsonResource<{
+  record: AuthUserRecord;
+  user: AuthUser;
+  established: EstablishedRequest;
+}>()({
+  id: { schema: { type: "integer", minimum: 1 }, read: ({ record }) => record.id },
+  name: { schema: { type: ["string", "null"] }, read: ({ record }) => record.name ?? record.email ?? null },
+  email: { schema: { type: ["string", "null"], format: "email" }, read: ({ record }) => record.email ?? null },
+  platformRole: { schema: { type: "string" }, read: ({ record }) => record.role },
+  abilities: { schema: { type: "array", items: { type: "string" } }, read: ({ user }) => [...(user.abilities ?? [])] },${
+		plan.decisions.rls
+			? `
+  workspace: { schema: workspaceProfile.schema, read: ({ established }) => workspaceProfile(established) },`
+			: ''
+	}
+});
+`
+			: ''
+	}${
+		plan.decisions.token
+			? `
+export const issuedApiToken = defineJsonResource<{ token: string; expiresAt: Date }>()({
+  token: { schema: { type: "string" }, read: (outcome) => outcome.token },
+  expires_at: { schema: { type: "string", format: "date-time" }, read: (outcome) => outcome.expiresAt.toISOString() },
+});
+`
+			: ''
+	}${
+		login
+			? `
 function loginDenied(error: PasswordLoginDenial["error"]): Response {
   if (error === "invalid_credentials") {
     return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
@@ -82,23 +124,7 @@ export function renderApiAuthRoutes(
 
             const record = await authServices.accounts.directory(_ports).findByIdOrThrow(Number(user.id));
 
-            return privateJsonResponse({
-              id: record.id,
-              name: record.name ?? record.email,
-              email: record.email,
-              platformRole: record.role,
-              abilities: user.abilities ?? [],${
-								plan.decisions.rls
-									? `
-              workspace: {
-                id: _ports.established.tenant.id,
-                slug: _ports.established.tenant.slug,
-                role: _ports.established.workspaceMembershipRole ?? null,
-                effectiveRole: _ports.established.memberships[0]?.role ?? null,
-              },`
-									: ''
-							}
-            });
+            return privateJsonResponse(accountProfile({ record, user, established: _ports.established }));
           }`,
 		);
 
@@ -125,12 +151,12 @@ export function renderApiAuthRoutes(
               return privateJsonResponse({ error: "Active workspace membership required." }, { status: 403 });
             }
 
-            return privateJsonResponse({ token: outcome.token, expires_at: outcome.expiresAt.toISOString() });
+            return privateJsonResponse(issuedApiToken(outcome));
           }`,
-					)}, { identity: true, workspace: "account" }),
+					)}, { identity: true, workspace: "account", openApi: { summary: "Issue an API token", body: TokenCredentialsRequest, resource: issuedApiToken, responses: { 401: { description: "Additional authentication required" } } } }),
         },
         "/api/v1/auth/me": {
-          GET: kernel.route(${showUser('showTokenUser')}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
+          GET: kernel.route(${showUser('showTokenUser')}, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Read the current account", resource: accountProfile } }),
         },`
 		: '';
 
@@ -153,13 +179,13 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true }, { status: 201 });
           }`,
-					)}, { throttle: "register", identity: true, workspace: "account" }),
+					)}, { throttle: "register", identity: true, workspace: "account", openApi: { summary: "Register an account", body: RegisterCredentialsRequest, responses: { 201: { description: "Registration request accepted" } } } }),
         },`;
 
 	const apiUser = bearerApi
 		? `
         "/api/user": {
-          GET: kernel.route(${showUser('showUser')}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
+          GET: kernel.route(${showUser('showUser')}, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Read the current account", resource: accountProfile } }),
         },
         "/api/v1/auth/logout": {
           POST: kernel.route(${renderAction(
@@ -201,7 +227,7 @@ ${
 
             return outcome.status === "refused" ? outcome.response : privateJsonResponse({ ok: true });
           }`,
-					)}, { identity: true, workspace: "account" }),
+					)}, { identity: true, workspace: "account", openApi: { summary: "Request a password reset", body: ForgotPasswordRequest } }),
         },
         "/api/v1/auth/reset-password": {
           POST: kernel.route(${renderAction(
@@ -502,7 +528,7 @@ ${
 
             return authServices.workflows.rotateBrowserCsrf(payload);
           }`,
-					)}, { identity: true, workspace: "account" }),
+					)}, { identity: true, workspace: "account", openApi: { summary: "Sign in with a browser session", body: LoginCredentialsRequest, responses: { 200: { description: "Session and refreshed CSRF cookies issued" }, 401: { description: "Additional authentication required" } } } }),
         },`
 		: '';
 
@@ -510,7 +536,7 @@ ${
 		cookie && !bearerApi
 			? `
         "/api/v1/auth/me": {
-          GET: kernel.route(${showUser('showCookieUser')}, { auth: "required", identity: true, workspace: "account" }),
+          GET: kernel.route(${showUser('showCookieUser')}, { auth: "required", identity: true, workspace: "account", openApi: { summary: "Read the current account", resource: accountProfile } }),
         },
         "/api/v1/auth/logout": {
           POST: kernel.route(${renderAction(

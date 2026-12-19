@@ -50,7 +50,7 @@ describe('repository fixture OpenAPI commands', () => {
 		const output = await captured(() => openapiCheckCommand());
 
 		expect(output.errors).toEqual([]);
-		expect(output.logs).toEqual([`OpenAPI spec matches committed file (${routes.length} routes).`]);
+		expect(output.logs).toEqual(['OpenAPI spec matches committed file (2 operations, 2 paths).']);
 	});
 });
 

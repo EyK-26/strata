@@ -8,6 +8,7 @@ import { readRequestCookie } from './cookies.ts';
 import { currentRequestMeta } from './requestMetaContext';
 
 const CSRF_COOKIE = 'strata_csrf';
+const CSRF_HEADER = 'x-csrf-token';
 
 const CSRF_TTL_MS = 60 * 60 * 1000;
 
@@ -83,7 +84,7 @@ function resolveCsrfToken(
 }
 
 function readSubmittedCsrfToken(request: Request): string | null {
-	const headerToken = request.headers.get('x-csrf-token')?.trim();
+	const headerToken = request.headers.get(CSRF_HEADER)?.trim();
 
 	if (headerToken) {
 		return headerToken;
@@ -156,6 +157,7 @@ function resolveCsrfTokenForRequest(request: Request, options: CsrfTokenOptions)
 export type { CsrfTokenOptions };
 export {
 	CSRF_COOKIE,
+	CSRF_HEADER,
 	createCsrfTokenCookie,
 	csrfCookieName,
 	csrfTokenOptionsFromEnvironment,

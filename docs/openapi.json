@@ -6,70 +6,131 @@
   },
   "servers": [
     {
-      "url": "http://localhost:3000/api",
+      "url": "/",
       "description": "Strata API"
-    },
-    {
-      "url": "http://localhost:3000",
-      "description": "Root (health, metrics, SCIM)"
     }
   ],
   "paths": {
     "/api/user": {
       "get": {
-        "summary": "GET /api/user",
+        "summary": "Read the current account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"],
+                      "format": "email"
+                    },
+                    "platformRole": {
+                      "type": "string"
+                    },
+                    "abilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "workspace": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": ["string", "null"]
+                        },
+                        "effectiveRole": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["id", "slug", "role", "effectiveRole"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "platformRole",
+                    "abilities",
+                    "workspace"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf",
-          "authenticated"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
           },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /api/user",
-        "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
-          "authenticated"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+          "token:identity",
+          "authenticated",
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/confirm-password": {
       "post": {
-        "summary": "POST /api/v1/auth/confirm-password",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
           "verified",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -86,16 +147,29 @@
     },
     "/api/v1/auth/credentials": {
       "post": {
-        "summary": "POST /api/v1/auth/credentials",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -112,22 +186,52 @@
     },
     "/api/v1/auth/csrf": {
       "get": {
-        "summary": "GET /api/v1/auth/csrf",
-        "x-strata-middleware": [
-          "csrf"
-        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf", "token:denied"],
         "responses": {
           "default": {
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /api/v1/auth/csrf",
+      }
+    },
+    "/api/v1/auth/email": {
+      "patch": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
-          "csrf"
+          "csrf",
+          "token:identity",
+          "authenticated",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
           "default": {
             "description": "Response from the handler"
           }
@@ -136,14 +240,71 @@
     },
     "/api/v1/auth/forgot-password": {
       "post": {
-        "summary": "POST /api/v1/auth/forgot-password",
+        "summary": "Request a password reset",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    ]
+                  }
+                },
+                "required": ["email"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
-          "identity"
+          "token:denied",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "403": {
             "description": "Forbidden"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "default": {
             "description": "Response from the handler"
@@ -153,27 +314,126 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "summary": "POST /api/v1/auth/login",
-        "x-strata-middleware": [
-          "csrf",
-          "identity"
-        ],
+        "summary": "Sign in with a browser session",
         "responses": {
+          "200": {
+            "description": "Session and refreshed CSRF cookies issued"
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Additional authentication required"
+          },
           "403": {
             "description": "Forbidden"
           },
-          "default": {
-            "description": "Response from the handler"
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    ]
+                  },
+                  "password": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 1024
+                      }
+                    ]
+                  },
+                  "mfa_code": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 128
+                      }
+                    ]
+                  }
+                },
+                "required": ["email", "password"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/logout": {
       "post": {
-        "summary": "POST /api/v1/auth/logout",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
-          "identity"
+          "token:identity",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "403": {
@@ -187,61 +447,120 @@
     },
     "/api/v1/auth/me": {
       "get": {
-        "summary": "GET /api/v1/auth/me",
+        "summary": "Read the current account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"],
+                      "format": "email"
+                    },
+                    "platformRole": {
+                      "type": "string"
+                    },
+                    "abilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "workspace": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": ["string", "null"]
+                        },
+                        "effectiveRole": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["id", "slug", "role", "effectiveRole"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "platformRole",
+                    "abilities",
+                    "workspace"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf",
-          "authenticated",
-          "identity"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
           },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /api/v1/auth/me",
-        "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:identity",
           "authenticated",
-          "identity"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/mfa": {
       "get": {
-        "summary": "GET /api/v1/auth/mfa",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
           "verified",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -256,18 +575,31 @@
         }
       },
       "post": {
-        "summary": "POST /api/v1/auth/mfa",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
           "verified",
           "password-confirm",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -283,19 +615,76 @@
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /api/v1/auth/mfa",
+      }
+    },
+    "/api/v1/auth/mfa/management": {
+      "post": {
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "authenticated",
+          "verified",
+          "identity",
+          "workspace:account"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password": {
+      "patch": {
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:identity",
           "authenticated",
-          "verified",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -312,37 +701,144 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "summary": "POST /api/v1/auth/register",
-        "x-strata-middleware": [
-          "csrf",
-          "identity",
-          "register"
-        ],
+        "summary": "Register an account",
         "responses": {
+          "201": {
+            "description": "Registration request accepted"
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "403": {
             "description": "Forbidden"
           },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests"
-          },
-          "default": {
-            "description": "Response from the handler"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 200
+                      }
+                    ]
+                  },
+                  "email": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    ]
+                  },
+                  "password": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minLength": 8
+                      },
+                      {
+                        "maxLength": 1024
+                      }
+                    ]
+                  }
+                },
+                "required": ["name", "email", "password"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "identity",
+          "workspace:account",
+          "register"
+        ]
       }
     },
     "/api/v1/auth/reset-password": {
       "post": {
-        "summary": "POST /api/v1/auth/reset-password",
+        "parameters": [
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "description": "Unix expiry from the issued signed URL.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
         "security": [
           {
+            "basicAuth": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": [],
             "signedUrlAuth": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "signed",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "403": {
@@ -356,33 +852,186 @@
     },
     "/api/v1/auth/tokens": {
       "post": {
-        "summary": "POST /api/v1/auth/tokens",
-        "x-strata-middleware": [
-          "csrf",
-          "identity"
-        ],
+        "summary": "Issue an API token",
         "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["token", "expires_at"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Additional authentication required"
+          },
           "403": {
             "description": "Forbidden"
           },
-          "default": {
-            "description": "Response from the handler"
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 254
+                          },
+                          {
+                            "type": "string",
+                            "format": "email"
+                          }
+                        ]
+                      },
+                      "password": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 1024
+                          }
+                        ]
+                      },
+                      "mfa_code": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 128
+                          }
+                        ]
+                      },
+                      "token_name": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "minLength": 1
+                          },
+                          {
+                            "maxLength": 80
+                          },
+                          {
+                            "pattern": "^[^\\p{Cc}]+$"
+                          }
+                        ]
+                      },
+                      "abilities": {},
+                      "expires_in_days": {}
+                    },
+                    "required": ["email", "password"]
+                  },
+                  {
+                    "properties": {
+                      "abilities": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[\\w][\\w.:-]{0,99}$"
+                        }
+                      },
+                      "expires_in_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/verification-notification": {
       "post": {
-        "summary": "POST /api/v1/auth/verification-notification",
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:identity",
           "authenticated",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -399,16 +1048,43 @@
     },
     "/api/v1/auth/verify-email": {
       "post": {
-        "summary": "POST /api/v1/auth/verify-email",
+        "parameters": [
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "description": "Unix expiry from the issued signed URL.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
         "security": [
           {
+            "basicAuth": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": [],
             "signedUrlAuth": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "signed",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "403": {
@@ -420,23 +1096,97 @@
         }
       }
     },
-    "/auth/saml": {
-      "get": {
-        "summary": "GET /auth/saml",
+    "/api/v1/auth/workspace-invitation": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
-          "csrf"
+          "csrf",
+          "token:identity",
+          "authenticated",
+          "verified",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
           "default": {
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /auth/saml",
-        "x-strata-middleware": [
-          "csrf"
+      }
+    },
+    "/api/v1/workspace/memberships": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
         ],
+        "x-strata-token-access": {
+          "ability": "workspace:manage"
+        },
+        "x-strata-workspace": "required",
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "ability:workspace:manage"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/auth/saml": {
+      "get": {
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf", "token:denied"],
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -446,11 +1196,9 @@
     },
     "/auth/saml/acs": {
       "post": {
-        "summary": "POST /auth/saml/acs",
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "identity"
-        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "token:denied", "identity"],
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -460,15 +1208,15 @@
     },
     "/health": {
       "get": {
-        "summary": "GET /health",
         "responses": {
           "default": {
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /health",
+      }
+    },
+    "/live": {
+      "get": {
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -478,15 +1226,6 @@
     },
     "/metrics": {
       "get": {
-        "summary": "GET /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /metrics",
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -496,15 +1235,6 @@
     },
     "/ready": {
       "get": {
-        "summary": "GET /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /ready",
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -514,36 +1244,13 @@
     },
     "/scim/v2/ServiceProviderConfig": {
       "get": {
-        "summary": "GET /scim/v2/ServiceProviderConfig",
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /scim/v2/ServiceProviderConfig",
-        "security": [
-          {
-            "scimBearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -556,16 +1263,13 @@
     },
     "/scim/v2/Users": {
       "get": {
-        "summary": "GET /scim/v2/Users",
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -576,36 +1280,13 @@
         }
       },
       "post": {
-        "summary": "POST /scim/v2/Users",
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /scim/v2/Users",
-        "security": [
-          {
-            "scimBearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -618,16 +1299,23 @@
     },
     "/scim/v2/Users/{id}": {
       "get": {
-        "summary": "GET /scim/v2/Users/:id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -638,16 +1326,23 @@
         }
       },
       "put": {
-        "summary": "PUT /scim/v2/Users/:id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -658,16 +1353,23 @@
         }
       },
       "patch": {
-        "summary": "PATCH /scim/v2/Users/:id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -678,36 +1380,23 @@
         }
       },
       "delete": {
-        "summary": "DELETE /scim/v2/Users/:id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /scim/v2/Users/:id",
-        "security": [
-          {
-            "scimBearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -725,14 +1414,48 @@
         "type": "http",
         "scheme": "bearer"
       },
-      "scimBearerAuth": {
+      "basicAuth": {
         "type": "http",
-        "scheme": "bearer"
+        "scheme": "basic"
+      },
+      "sessionCookieDevelopment": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "contract_session",
+        "description": "Development browser session."
+      },
+      "sessionCookieProduction": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-contract_session",
+        "description": "Production browser session."
+      },
+      "csrfCookieDevelopment": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "contract_csrf",
+        "description": "Development browser CSRF cookie."
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-csrf-token",
+        "description": "Submit the application CSRF token with the CSRF cookie and same-origin Origin header."
+      },
+      "csrfCookieProduction": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-contract_csrf",
+        "description": "Production browser CSRF cookie."
       },
       "signedUrlAuth": {
         "type": "apiKey",
         "in": "query",
         "name": "signature"
+      },
+      "scimBearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
       }
     },
     "schemas": {
@@ -747,57 +1470,7 @@
             "additionalProperties": true
           }
         },
-        "required": [
-          "error"
-        ]
-      },
-      "UserResource": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string"
-          }
-        }
-      },
-      "OrganizationResource": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          }
-        }
-      },
-      "PaginatedMeta": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer"
-          },
-          "per_page": {
-            "type": "integer"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "last_page": {
-            "type": "integer"
-          }
-        }
+        "required": ["error"]
       }
     }
   }

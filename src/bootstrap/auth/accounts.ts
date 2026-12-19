@@ -357,10 +357,7 @@ export function createAccountServices(
 				tokenPepper: config.tokenPepper,
 				credentialAdmission,
 				mfaSecrets,
-				mechanisms:
-					(authConfig.token || authConfig.jwt) && env.AUTH_BASIC_ENABLED === 'true'
-						? [...authConfig.guards, 'basic']
-						: authConfig.guards,
+				mechanisms: config.basicEnabled ? [...authConfig.guards, 'basic'] : authConfig.guards,
 				...(authConfig.cookie ? { sessionGuard: session(ports) } : {}),
 			},
 			(id, write) => withAuthIdentifier(ports, id, write),

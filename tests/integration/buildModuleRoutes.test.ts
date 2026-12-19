@@ -95,7 +95,7 @@ describe('buildModuleRoutes', () => {
 
 		expect(getRouteInventory(routes).filter((route) => route.path === '/login')).toEqual([
 			{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/login', middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/login', implicitHead: true, middleware: ['global', 'web'] },
 		]);
 		expect(
 			(await registerAppOpenApiRoutes(async () => ({ routes }))).map((route) => route.path),

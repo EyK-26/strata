@@ -1,10 +1,14 @@
 import { ValidationError } from '@getstrata/core/errors/http';
 
-type ValidationRule = (
+import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
+
+type RuleSchema = Exclude<OpenApiSchema, boolean>;
+
+type ValidationRule = ((
 	field: string,
 	value: unknown,
 	payload: Record<string, unknown>,
-) => string | undefined;
+) => string | undefined) & { readonly schema?: RuleSchema };
 
 type FieldRules =
 	readonly ValidationRule[] | Readonly<{ label: string; rules: readonly ValidationRule[] }>;
@@ -64,8 +68,9 @@ function valueRule<TValue, TKind extends ValueKind>(
 	rule: ValidationRule,
 	valueKind: TKind,
 	normalize: (value: unknown) => TValue | undefined,
+	schema: RuleSchema = { type: valueKind },
 ): ValueValidationRule<TValue, TKind> {
-	return Object.assign(rule, { valueKind, normalize });
+	return Object.assign(rule, { valueKind, normalize, schema });
 }
 
 function normalizedString(value: unknown): string | undefined {
@@ -110,7 +115,7 @@ function stringRule(): ValueValidationRule<string, 'string'> {
 }
 
 function minLength(minimum: number): ValidationRule {
-	return (field, value) => {
+	const rule: ValidationRule = (field, value) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
@@ -121,10 +126,12 @@ function minLength(minimum: number): ValidationRule {
 
 		return undefined;
 	};
+
+	return Object.assign(rule, { schema: { minLength: minimum } });
 }
 
 function maxLength(maximum: number): ValidationRule {
-	return (field, value) => {
+	const rule: ValidationRule = (field, value) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
@@ -135,12 +142,14 @@ function maxLength(maximum: number): ValidationRule {
 
 		return undefined;
 	};
+
+	return Object.assign(rule, { schema: { maxLength: maximum } });
 }
 
 function pattern(expression: RegExp): ValidationRule {
 	const matcher = new RegExp(expression);
 
-	return (field, value) => {
+	const rule: ValidationRule = (field, value) => {
 		if (typeof value !== 'string') {
 			return undefined;
 		}
@@ -152,11 +161,16 @@ function pattern(expression: RegExp): ValidationRule {
 
 		return undefined;
 	};
+
+	return matcher.flags === '' || matcher.flags === 'u'
+		? Object.assign(rule, { schema: { pattern: matcher.source } })
+		: rule;
 }
 
 function enumRule<const TValue extends string>(
-	allowedValues: readonly TValue[],
+	values: readonly TValue[],
 ): ValueValidationRule<TValue, 'enum'> {
+	const allowedValues = [...values];
 	const normalize = (value: unknown) =>
 		typeof value === 'string'
 			? allowedValues.find((allowed) => allowed === value.trim())
@@ -172,7 +186,7 @@ function enumRule<const TValue extends string>(
 			: undefined;
 	};
 
-	return valueRule(rule, 'enum', normalize);
+	return valueRule(rule, 'enum', normalize, { type: 'string', enum: allowedValues });
 }
 
 function optional(): ValidationRule & { default<T>(value: T): DefaultedValidationRule<T> } {
@@ -203,6 +217,7 @@ function parsedRule<T, K extends ValueKind>(
 	kind: K,
 	description: string,
 	normalize: (value: unknown) => T | undefined,
+	schema?: RuleSchema,
 ): ValueValidationRule<T, K> {
 	return valueRule(
 		(field, value) =>
@@ -211,6 +226,7 @@ function parsedRule<T, K extends ValueKind>(
 				: `"${field}" must be ${description}.`,
 		kind,
 		normalize,
+		schema,
 	);
 }
 
@@ -246,33 +262,43 @@ function numberRule(options: IntegerValidationOptions = {}): ValueValidationRule
 }
 
 function urlRule(): ValueValidationRule<string, 'string'> {
-	return parsedRule('string', 'an absolute HTTP(S) URL', (value) => {
-		const text = normalizedString(value);
+	return parsedRule(
+		'string',
+		'an absolute HTTP(S) URL',
+		(value) => {
+			const text = normalizedString(value);
 
-		if (!text || text.includes('\0') || !text.isWellFormed()) {
-			return undefined;
-		}
+			if (!text || text.includes('\0') || !text.isWellFormed()) {
+				return undefined;
+			}
 
-		const url = URL.parse(text);
+			const url = URL.parse(text);
 
-		return url && (url.protocol === 'https:' || url.protocol === 'http:') ? text : undefined;
-	});
+			return url && (url.protocol === 'https:' || url.protocol === 'http:') ? text : undefined;
+		},
+		{ type: 'string', format: 'uri' },
+	);
 }
 
 function dateRule(): ValueValidationRule<string, 'string'> {
-	return parsedRule('string', 'a valid ISO date (YYYY-MM-DD)', (value) => {
-		const text = normalizedString(value);
+	return parsedRule(
+		'string',
+		'a valid ISO date (YYYY-MM-DD)',
+		(value) => {
+			const text = normalizedString(value);
 
-		if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-			return undefined;
-		}
+			if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+				return undefined;
+			}
 
-		const date = new Date(`${text}T00:00:00Z`);
+			const date = new Date(`${text}T00:00:00Z`);
 
-		return Number.isFinite(date.getTime()) && date.toISOString().startsWith(text)
-			? text
-			: undefined;
-	});
+			return Number.isFinite(date.getTime()) && date.toISOString().startsWith(text)
+				? text
+				: undefined;
+		},
+		{ type: 'string', format: 'date' },
+	);
 }
 
 function arrayRule(): ValueValidationRule<unknown[], 'array'>;
@@ -280,45 +306,55 @@ function arrayRule<T>(item: ValueValidationRule<T, ValueKind>): ValueValidationR
 function arrayRule(
 	item?: ValueValidationRule<unknown, ValueKind>,
 ): ValueValidationRule<unknown[], 'array'> {
-	return parsedRule('array', item ? 'an array of valid values' : 'an array', (value) => {
-		if (!Array.isArray(value)) {
-			return undefined;
-		}
-
-		if (!item) {
-			return [...value];
-		}
-
-		const normalized: unknown[] = [];
-
-		for (const child of value) {
-			const result = item.normalize(child);
-
-			if (result === undefined || item('item', child, {}) !== undefined) {
+	return parsedRule(
+		'array',
+		item ? 'an array of valid values' : 'an array',
+		(value) => {
+			if (!Array.isArray(value)) {
 				return undefined;
 			}
 
-			normalized.push(result);
-		}
+			if (!item) {
+				return [...value];
+			}
 
-		return normalized;
-	});
+			const normalized: unknown[] = [];
+
+			for (const child of value) {
+				const result = item.normalize(child);
+
+				if (result === undefined || item('item', child, {}) !== undefined) {
+					return undefined;
+				}
+
+				normalized.push(result);
+			}
+
+			return normalized;
+		},
+		{ type: 'array', ...(item?.schema && { items: item.schema }) },
+	);
 }
 
 function objectRule<const TSchema extends ValidationSchema>(
 	schema: TSchema,
 ): ValueValidationRule<ValidatedObject<TSchema>, 'object'> {
-	return parsedRule('object', 'an object with valid fields', (value) => {
-		try {
-			return validateObject(value, schema);
-		} catch (error) {
-			if (!(error instanceof ValidationError)) {
-				throw error;
-			}
+	return parsedRule(
+		'object',
+		'an object with valid fields',
+		(value) => {
+			try {
+				return validateObject(value, schema);
+			} catch (error) {
+				if (!(error instanceof ValidationError)) {
+					throw error;
+				}
 
-			return undefined;
-		}
-	});
+				return undefined;
+			}
+		},
+		validationObjectSchema(schema),
+	);
 }
 
 interface IntegerValidationOptions {
@@ -359,7 +395,11 @@ function integerRule(
 		return undefined;
 	};
 
-	return valueRule(rule, 'integer', (value) => integerValue(value, options));
+	return valueRule(rule, 'integer', (value) => integerValue(value, options), {
+		type: 'integer',
+		minimum: Number.MIN_SAFE_INTEGER,
+		maximum: Number.MAX_SAFE_INTEGER,
+	});
 }
 
 function emailRule(): ValueValidationRule<string, 'string'> {
@@ -381,7 +421,7 @@ function emailRule(): ValueValidationRule<string, 'string'> {
 		return undefined;
 	};
 
-	return valueRule(rule, 'string', normalizedString);
+	return valueRule(rule, 'string', normalizedString, { type: 'string', format: 'email' });
 }
 
 function confirmed(fieldName: string): ValidationRule {
@@ -415,7 +455,11 @@ function positiveIntegerRule(
 		return undefined;
 	};
 
-	return valueRule(rule, 'integer', (value) => integerValue(value, options));
+	return valueRule(rule, 'integer', (value) => integerValue(value, options), {
+		type: 'integer',
+		minimum: 1,
+		maximum: Number.MAX_SAFE_INTEGER,
+	});
 }
 
 function integerRange(
@@ -441,7 +485,11 @@ function integerRange(
 		return undefined;
 	};
 
-	return valueRule(rule, 'integer', (value) => integerValue(value, options));
+	return valueRule(rule, 'integer', (value) => integerValue(value, options), {
+		type: 'integer',
+		minimum,
+		maximum,
+	});
 }
 
 /** Checks run after decoding and validating a request, using the caller's scoped query. */
@@ -562,6 +610,38 @@ function validateObject<const TSchema extends ValidationSchema>(
 	return Object.fromEntries(output) as ValidatedObject<TSchema>;
 }
 
+/**
+ * Describe the canonical JSON inputs to the same rules that decode the request. Custom
+ * callbacks and database rules remain runtime checks; they need no schema to run.
+ */
+function validationObjectSchema(schema: ValidationSchema): RuleSchema {
+	const properties: Array<[string, OpenApiJson]> = [];
+	const requiredFields: string[] = [];
+
+	for (const [field, definition] of Object.entries(schema)) {
+		const rules = 'rules' in definition ? definition.rules : definition;
+		const constraints = rules.flatMap((rule) => (rule.schema ? [rule.schema] : []));
+
+		if (
+			rules.some((rule) => 'required' in rule && rule.required === true) &&
+			!rules.some((rule) => 'defaultValue' in rule)
+		) {
+			requiredFields.push(field);
+		}
+
+		properties.push([
+			field,
+			constraints.length > 1 ? { allOf: constraints } : (constraints[0] ?? {}),
+		]);
+	}
+
+	return {
+		type: 'object',
+		properties: Object.fromEntries(properties),
+		...(requiredFields.length && { required: requiredFields }),
+	};
+}
+
 export type {
 	DatabaseRule,
 	DatabaseRules,
@@ -594,4 +674,5 @@ export {
 	urlRule,
 	validateDatabaseRules,
 	validateObject,
+	validationObjectSchema,
 };

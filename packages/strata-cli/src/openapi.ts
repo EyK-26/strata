@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
 	compileRouteMap,
@@ -10,6 +11,7 @@ import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 import {
 	generateOpenApiSpec,
 	type OpenApiConfig,
+	type OpenApiSpec,
 	renderOpenApiDocument,
 	resolveOpenApiConfig,
 } from '@getstrata/core/openapi/generator';
@@ -19,14 +21,16 @@ import { withCommandCleanup } from './commandCleanup.ts';
 
 type AppCleanup = () => void | Promise<void>;
 
-type AppBootstrap = () => Promise<{ routes: AppRouteDeclarations }>;
+type AppBootstrap = () => Promise<
+	{ routes: AppRouteDeclarations } | { inventory: readonly RegisteredRoute[] }
+>;
 
 async function registerAppOpenApiRoutes(
 	bootstrap: AppBootstrap,
 ): Promise<readonly RegisteredRoute[]> {
-	const { routes } = await bootstrap();
-
-	const registered = getRouteInventory(compileRouteMap(routes));
+	const app = await bootstrap();
+	const registered =
+		'inventory' in app ? app.inventory : getRouteInventory(compileRouteMap(app.routes));
 
 	return Object.freeze(
 		registered.filter(
@@ -38,14 +42,34 @@ async function registerAppOpenApiRoutes(
 
 function createOpenApiCommand(
 	bootstrap: AppBootstrap,
-	operation: (routes: readonly RegisteredRoute[]) => Promise<number | undefined>,
+	config: OpenApiConfig,
+	operation: (spec: OpenApiSpec, count: string) => Promise<number | undefined>,
 	close: AppCleanup | undefined,
 ) {
+	const selected = Object.freeze({ ...config });
+
 	return async (): Promise<void> => {
 		const exitCode = await withCommandCleanup(async () => {
 			const routes = await registerAppOpenApiRoutes(bootstrap);
+			const spec = generateOpenApiSpec(routes, selected);
+			const errors = validateOpenApiSpec(spec);
 
-			return operation(routes);
+			if (errors.length) {
+				console.error('OpenAPI validation failed:');
+				for (const error of errors) {
+					console.error(`- ${error}`);
+				}
+
+				return 1;
+			}
+
+			const paths = Object.values(spec.paths);
+			const operationCount = paths.reduce(
+				(total, methods) => total + Object.keys(methods).length,
+				0,
+			);
+
+			return operation(spec, `${operationCount} operations, ${paths.length} paths`);
 		}, close);
 
 		if (exitCode === 1) {
@@ -54,24 +78,40 @@ function createOpenApiCommand(
 	};
 }
 
+async function formatOpenApiDocument(spec: OpenApiSpec): Promise<string> {
+	const formatter = Bun.spawn(
+		[process.execPath, 'fmt', '--no-script', '--stdin-filepath=docs/openapi.json'],
+		{ stdin: new Blob([renderOpenApiDocument(spec)]), stdout: 'pipe', stderr: 'pipe' },
+	);
+	const [status, output, error] = await Promise.all([
+		formatter.exited,
+		new Response(formatter.stdout).text(),
+		new Response(formatter.stderr).text(),
+	]);
+
+	if (status !== 0 || !output.trim()) {
+		throw new Error(`Could not format docs/openapi.json. ${error.trim()}`);
+	}
+
+	return output;
+}
+
 function createOpenApiGenerateCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
 ) {
-	config = Object.freeze({ ...config });
-
 	return createOpenApiCommand(
 		bootstrap,
-		async (routes) => {
-			const spec = generateOpenApiSpec(routes, config);
-
+		config,
+		async (spec, count) => {
 			const jsonPath = join(process.cwd(), 'docs/openapi.json');
+			const contents = await formatOpenApiDocument(spec);
 
 			await mkdir(dirname(jsonPath), { recursive: true });
-			await writeFile(jsonPath, renderOpenApiDocument(spec), 'utf8');
+			await writeFile(jsonPath, contents, 'utf8');
 
-			console.log(`OpenAPI spec written to ${jsonPath} (${routes.length} routes).`);
+			console.log(`OpenAPI spec written to ${jsonPath} (${count}).`);
 
 			return undefined;
 		},
@@ -84,41 +124,38 @@ function createOpenApiCheckCommand(
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
 ) {
-	config = Object.freeze({ ...config });
-
 	return createOpenApiCommand(
 		bootstrap,
-		async (routes) => {
-			const spec = generateOpenApiSpec(routes, config);
+		config,
+		async (spec, count) => {
+			const jsonPath = join(process.cwd(), 'docs/openapi.json');
+			const generated: unknown = JSON.parse(renderOpenApiDocument(spec));
+			let committed: unknown;
 
-			const errors = validateOpenApiSpec(spec);
-
-			if (errors.length > 0) {
-				console.error('OpenAPI validation failed:');
-				for (const error of errors) {
-					console.error(`- ${error}`);
+			try {
+				committed = JSON.parse(await readFile(jsonPath, 'utf8'));
+			} catch (error) {
+				if (error instanceof SyntaxError) {
+					console.error('docs/openapi.json is not valid JSON.');
+				} else if (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') {
+					console.error('docs/openapi.json is missing.');
+				} else {
+					throw error;
 				}
 
+				console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
+
 				return 1;
 			}
 
-			const generated = renderOpenApiDocument(spec);
-
-			const jsonPath = join(process.cwd(), 'docs/openapi.json');
-
-			const committed = await readFile(jsonPath, 'utf8');
-
-			if (committed !== generated) {
+			if (!isDeepStrictEqual(committed, generated)) {
 				console.error('OpenAPI spec drift detected.');
 				console.error('Run `bun strata openapi:generate` and commit docs/openapi.json.');
-				console.error(
-					'Add that generate step next to `bun strata openapi:check` in CI so new routes cannot ship undocumented.',
-				);
 
 				return 1;
 			}
 
-			console.log(`OpenAPI spec matches committed file (${routes.length} routes).`);
+			console.log(`OpenAPI spec matches committed file (${count}).`);
 
 			return undefined;
 		},

@@ -235,7 +235,7 @@ test('SDK retains response-only contracts and encodes declared path/query parame
 					operationQuery: { filter: 'space value' },
 				})
 			).json(),
-		).toEqual({ path: '/items/id%2Fsafe', query: 'space value' });
+		).toEqual({ path: '/api/v1/items/id%2Fsafe', query: 'space value' });
 		await expect(client.getItemsItemid2({} as never)).rejects.toThrow(
 			'Required operation path parameter',
 		);
@@ -243,4 +243,21 @@ test('SDK retains response-only contracts and encodes declared path/query parame
 		server.stop(true);
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+test('publishes executable route templates once with an origin-relative server', () => {
+	const handler = () => Response.json({ id: 1 });
+	const routes = compileRouteMap({
+		'/api/v1/items/:id': { GET: handler },
+		'/directory/:name': { GET: handler, HEAD: handler },
+	});
+	const spec = generateOpenApiSpec(getRouteInventory(routes));
+
+	expect(spec.servers).toEqual([{ url: '/', description: 'Strata API' }]);
+	expect(spec.paths['/api/v1/items/{id}']).toMatchObject({
+		get: { parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }] },
+	});
+	expect(spec.paths['/api/v1/items/{id}']).not.toHaveProperty('head');
+	expect(spec.paths['/directory/{name}']).toHaveProperty('head');
+	expect(validateOpenApiSpec(spec)).toEqual([]);
 });

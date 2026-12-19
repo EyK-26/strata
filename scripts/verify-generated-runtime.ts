@@ -80,6 +80,8 @@ try {
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		AUTH_BASIC_ENABLED: 'true',
+		SESSION_COOKIE_NAME: 'contract_session',
+		CSRF_COOKIE_NAME: 'contract_csrf',
 		LOGIN_RATE_LIMIT_PER_WINDOW: String(credentialAttemptLimit),
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
@@ -629,34 +631,38 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 	assert.deepEqual(routes, baseline, 'Generated runtime lost or changed a preserved route.');
 
 	if (checkOpenApi) {
-		await run([cli, 'openapi:generate']);
-		await run([cli, 'openapi:check']);
 		const specPath = join(fixture.app, 'docs/openapi.json');
+		const unavailablePostgres = new URL(fixture.runtimeUrl);
+		const unavailableOperations = new URL(operationsUrl);
+		unavailablePostgres.port = '1';
+		unavailableOperations.port = '1';
+		const contractEnv = {
+			...env,
+			DATABASE_URL: unavailablePostgres.href,
+			APP_DATABASE_URL: unavailablePostgres.href,
+			OPERATIONS_DATABASE_URL: unavailableOperations.href,
+			REDIS_URL: 'redis://127.0.0.1:1',
+		};
+		const missing = await run([cli, 'openapi:check'], { env: contractEnv, success: false });
 
+		assert.equal(missing.code, 1);
+		assert.match(missing.output, /docs\/openapi\.json is missing/);
+
+		await run([cli, 'openapi:generate'], { env: contractEnv });
+		await run(['fmt', '--no-script', '--check', 'docs/openapi.json'], { env: contractEnv });
+		await run([cli, 'openapi:check'], {
+			env: { ...contractEnv, APP_URL: 'https://other.example.test:8443' },
+		});
 		const snapshot = await readFile(join(repoRoot, 'docs/openapi.json'), 'utf8');
-
 		const actual = await readFile(specPath, 'utf8');
-
-		// Production rejects localhost APP_URL. Compare every byte after changing
-		// only the independently asserted server origins in the expected fixture.
-		const expected = JSON.parse(snapshot);
-
-		if (productionRls) {
-			const servers = [
-				{ url: `${env.APP_URL}/api`, description: 'Strata API' },
-				{ url: env.APP_URL, description: 'Root (health, metrics, SCIM)' },
-			];
-
-			assert.deepEqual(JSON.parse(actual).servers, servers);
-			expected.servers = servers;
-		}
 
 		assert.equal(
 			actual,
-			productionRls ? `${JSON.stringify(expected, null, 2)}\n` : snapshot,
+			snapshot,
 			'Generated API-only OpenAPI differs from the committed snapshot.',
 		);
-		await run([cli, 'openapi:check']);
+		await run([cli, 'openapi:generate'], { env: contractEnv });
+		assert.equal(await readFile(specPath, 'utf8'), actual);
 
 		if (productionRls) {
 			const listed = await run([cli, 'queue:failed']);
@@ -676,12 +682,12 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		}
 
 		await Bun.write(specPath, '{"openapi":"3.1.0"}');
-		const drift = await run([cli, 'openapi:check'], { success: false });
+		const drift = await run([cli, 'openapi:check'], { env: contractEnv, success: false });
 
 		assert.equal(drift.code, 1);
 		assert.match(drift.output, /OpenAPI spec drift detected/);
 		await Bun.write(specPath, actual);
-		await run([cli, 'openapi:check']);
+		await run([cli, 'openapi:check'], { env: contractEnv });
 		const spec = JSON.parse(actual);
 
 		const login = spec.paths['/api/v1/auth/login']?.post;
@@ -690,9 +696,19 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		assert.ok(login, 'OpenAPI must retain the JSON login operation.');
 		assert.ok(spec.paths['/api/v1/auth/tokens']?.post, 'Explicit token issuance is missing.');
-		assert.equal(login.security, undefined, 'JSON login is a public operation.');
+		assert.deepEqual(spec.servers, [{ url: '/', description: 'Strata API' }]);
+		assert.ok(
+			login.security.some((requirement: object) => Object.hasOwn(requirement, 'csrfHeader')),
+		);
+		assert.ok(login.requestBody.content['application/json'].schema.properties.email);
+		assert.equal(spec.paths['/api/v1/auth/me']?.head, undefined);
+		assert.ok(
+			spec.paths['/api/v1/auth/me']?.get.responses['200'].content['application/json'].schema
+				.properties.workspace,
+		);
 		assert.deepEqual(scimUsers?.security, [{ scimBearerAuth: [] }]);
 		assert.ok(scimUsers.responses['401'], 'OpenAPI must describe an invalid SCIM credential.');
+		assert.equal(spec.paths['/scim/v2/Users/{id}']?.get.parameters[0]?.name, 'id');
 
 		// Resolve the candidate package installed into this fixture, not a monorepo alias.
 		const require = createRequire(join(fixture.app, 'package.json'));
@@ -705,20 +721,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		const sdkSnapshot = await readFile(join(repoRoot, 'sdk/typescript/client.ts'), 'utf8');
 
-		const defaultOrigin = 'private readonly baseUrl = "http://localhost:3000/api"';
-
-		if (productionRls) {
-			assert.equal(sdkSnapshot.split(defaultOrigin).length, 2);
-		}
-
 		assert.equal(
 			renderTypeScriptSdk(spec, '/api', sdkConfig.sdkClassName),
-			productionRls
-				? sdkSnapshot.replace(
-						defaultOrigin,
-						`private readonly baseUrl = ${JSON.stringify(`${env.APP_URL}/api`)}`,
-					)
-				: sdkSnapshot,
+			sdkSnapshot,
 			'Generated API-only SDK differs from the committed snapshot.',
 		);
 

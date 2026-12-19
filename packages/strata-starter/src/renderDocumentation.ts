@@ -253,16 +253,19 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 function renderOpenApiReadme(): string {
 	return `## OpenAPI
 
-After you add routes, regenerate and commit the spec so CI can catch drift:
+Generate and commit the API contract as part of a route change.
 
 \`\`\`bash
 bun strata openapi:generate
+bun run format:check
 bun strata openapi:check
 \`\`\`
 
-Put \`openapi:check\` in CI. A failure means \`docs/openapi.json\` does not match the live JSON API route map (billing, auth, webhooks, and anything else you added).
+Run \`openapi:check\` in CI with the app's normal feature settings. The commands compile the route declarations without a running PostgreSQL or Redis instance. Keep route factories free of queries and other I/O so they can be inspected with the same configuration. The document uses a relative server URL and includes the API prefix in each applicable path. The CLI reports operation and path counts. Declared HEAD operations are included.
 
-\`openapi:generate\` lists API routes only. HTML admin and storefront paths are not in that file.
+Add \`openApi: { summary, tags, body: StoreRequest, resource: toResource, status: 201 }\` to the options for \`kernel.route\`. Use the same \`FormRequest\` class in the controller to validate the body. Define the JSON projection with \`defineJsonResource\` from \`@getstrata/core/http/resources\` and use the same callable when building the response. Set \`pagination: true\` when the action uses \`parsePaginationQuery\` and returns \`{ data, meta }\`. Use operation metadata for custom parameters and responses. TypeScript types disappear at runtime, so the generator uses the rules and resource declarations it can read.
+
+Use the correct credential for each operation. In a session app, fetch \`/api/v1/auth/csrf\` on the application origin and pass the returned token as \`x-csrf-token\` on writes with the browser's cookies. Opaque API tokens use \`Authorization: Bearer …\` on routes that admit their identity or ability. For workspace routes, use the workspace's approved origin or a token scoped to that workspace. HTML routes stay outside the API contract.
 `;
 }
 

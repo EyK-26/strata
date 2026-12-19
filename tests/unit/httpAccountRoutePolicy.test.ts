@@ -3,8 +3,13 @@ import { expect, test } from 'bun:test';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
+import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { FormRequest } from '@getstrata/core/http/formRequest';
+import { defineJsonResource } from '@getstrata/core/http/resources';
+import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
+import { integerRange, required } from '@getstrata/core/validation/rules';
 
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
@@ -73,6 +78,76 @@ test('stateless API writes omit CSRF while browser writes continue to require it
 
 		expect((await route(write)).status).toBe(sessionEnabled ? 403 : 200);
 	}
+});
+
+test('describes the request, response and actual credentials together at the route', async () => {
+	const Input = FormRequest.rules({ value: [required(), integerRange(1, 10)] });
+	const resource = defineJsonResource<{ value: number }>()({
+		value: { schema: { type: 'integer' }, read: ({ value }) => value },
+	});
+
+	for (const sessionEnabled of [true, false]) {
+		const routes = kernel({
+			tenancy: 'rls',
+			features: {
+				sessionEnabled,
+				tokenEnabled: true,
+				viewsEnabled: false,
+				publicReadsEnabled: false,
+				emailVerificationRequired: false,
+			},
+			invalidSessionCookie: { name: '__Host-fixture_session', expiredHeader: '' },
+			csrf: sessionEnabled
+				? { token: { cookieName: '__Host-fixture_csrf', production: true, secret: 'fixture' } }
+				: undefined,
+		});
+		const handler = routes.route(
+			async (request) => Response.json(resource(await new Input().validate(request))),
+			{
+				auth: 'required',
+				identity: true,
+				workspace: 'account',
+				token: 'identity',
+				openApi: { summary: 'Set the value', body: Input, resource, status: 201 },
+			},
+		);
+		const spec = generateOpenApiSpec(
+			getRouteInventory(compileRouteMap({ '/test/:id': { POST: handler } })),
+		);
+		const expectedSecurity = sessionEnabled
+			? [
+					{ bearerAuth: [] },
+					{ sessionCookieDevelopment: [], csrfCookieDevelopment: [], csrfHeader: [] },
+					{ sessionCookieProduction: [], csrfCookieProduction: [], csrfHeader: [] },
+				]
+			: [{ bearerAuth: [] }];
+
+		expect(spec.paths['/test/{id}']?.post).toMatchObject({
+			summary: 'Set the value',
+			security: expectedSecurity,
+			requestBody: {
+				required: true,
+				content: {
+					'application/json': {
+						schema: {
+							type: 'object',
+							properties: { value: { type: 'integer', minimum: 1, maximum: 10 } },
+							required: ['value'],
+						},
+					},
+				},
+			},
+			responses: {
+				'201': { content: { 'application/json': { schema: resource.schema } } },
+				'422': { description: 'Request validation failed' },
+			},
+			'x-strata-workspace': 'account',
+		});
+		expect(Object.hasOwn(spec.components.securitySchemes, 'csrfHeader')).toBe(sessionEnabled);
+	}
+
+	expect(resource({ value: 5 })).toEqual({ value: 5 });
+	expect(() => new Input().validatePayload({ value: 11 })).toThrow('between 1 and 10');
 });
 
 test('an identity-only account request can report its membership without workspace grants', async () => {
