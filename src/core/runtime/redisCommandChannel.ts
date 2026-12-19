@@ -1,10 +1,18 @@
 import { RedisClient } from 'bun';
 
-/** What a channel's work may use: commands only, never the connection's lifecycle. */
-type RedisCommandClient = Pick<RedisClient, 'send'>;
+/**
+ * What a channel's work may use: commands only, never the connection's lifecycle. Strata owns
+ * this shape, so its published types do not change with the consumer's `bun-types`; a Bun
+ * `RedisClient` satisfies it.
+ */
+interface RedisCommandClient {
+	send(command: string, args: string[]): Promise<unknown>;
+}
 
 /** A connection the channel opens, and so may close. */
-type RedisChannelConnection = Pick<RedisClient, 'send' | 'close'>;
+interface RedisChannelConnection extends RedisCommandClient {
+	close(): void;
+}
 
 interface RedisCommandChannelOptions {
 	readonly redisUrl: string;

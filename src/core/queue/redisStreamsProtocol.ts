@@ -1,4 +1,4 @@
-import type { RedisClient } from 'bun';
+import type { RedisCommandClient } from '../runtime/redisCommandChannel';
 
 import type { QueueJobEnvelope } from './jobRunner';
 import { DEFAULT_QUEUE_VISIBILITY_MS, MAX_STREAM_RETRY_DELAY_MS } from './queueConfig';
@@ -46,7 +46,7 @@ function streamControlKey(key: string, jobId: string): string {
 }
 
 async function cancelStreamJob(
-	client: Pick<RedisClient, 'send'>,
+	client: RedisCommandClient,
 	key: string,
 	jobId: string,
 ): Promise<boolean> {
@@ -62,7 +62,10 @@ async function cancelStreamJob(
 	);
 }
 
-async function readStreamCancellation(client: RedisClient, controlKey: string): Promise<boolean> {
+async function readStreamCancellation(
+	client: RedisCommandClient,
+	controlKey: string,
+): Promise<boolean> {
 	const state = await client.send('HGET', [controlKey, 'state']);
 
 	if (state !== 'active' && state !== 'cancelled') {
@@ -74,7 +77,7 @@ async function readStreamCancellation(client: RedisClient, controlKey: string): 
 
 const MAX_TIMER_MS = 2147483647;
 
-async function readStreamTime(client: Pick<RedisClient, 'send'>): Promise<number> {
+async function readStreamTime(client: RedisCommandClient): Promise<number> {
 	const value = await client.send('TIME', []);
 
 	if (
@@ -110,7 +113,7 @@ async function readStreamTime(client: Pick<RedisClient, 'send'>): Promise<number
 
 // Long deadlines use bounded timers; each wakeup rechecks the authoritative server clock.
 function watchStreamDeadline(
-	client: RedisClient,
+	client: RedisCommandClient,
 	deadlineAtMs: number,
 	remainingMs: number,
 	expire: () => void,
@@ -158,7 +161,7 @@ function watchStreamDeadline(
 // The entire next envelope is the sorted-set member; no orphan payload hash is needed.
 // Fence ownership, preflight types, then persist before removing the source reservation.
 async function scheduleStreamRetry(
-	client: RedisClient,
+	client: RedisCommandClient,
 	key: string,
 	reservation: StreamReservation,
 	envelope: QueueJobEnvelope,
@@ -191,7 +194,7 @@ async function scheduleStreamRetry(
 	}
 }
 
-async function promoteStreamRetries(client: RedisClient, key: string): Promise<number> {
+async function promoteStreamRetries(client: RedisCommandClient, key: string): Promise<number> {
 	return Number(
 		await client.send('EVAL', [PROMOTE_RETRIES, '2', streamQueueKey(key), streamRetryKey(key)]),
 	);
@@ -201,7 +204,7 @@ async function promoteStreamRetries(client: RedisClient, key: string): Promise<n
 // Idle workers pay one Redis round trip instead of a claim and a read on every priority.
 
 async function pollStreamPriorities(
-	client: RedisClient,
+	client: RedisCommandClient,
 	queueKeys: readonly string[],
 	owner: string,
 	cursors: readonly string[],
@@ -267,7 +270,7 @@ async function pollStreamPriorities(
 	};
 }
 
-async function readStreamQueueDepth(client: RedisClient, key: string): Promise<number> {
+async function readStreamQueueDepth(client: RedisCommandClient, key: string): Promise<number> {
 	// An atomic snapshot avoids double-counting during promotion or scheduling.
 	return Number(
 		await client.send('EVAL', [
@@ -283,7 +286,7 @@ type StreamReservation = { id: string; owner: string; payload: string };
 
 type CountedStreamReservation = StreamReservation & { deliveries: number };
 
-async function ensureStreamGroup(client: RedisClient, key: string): Promise<void> {
+async function ensureStreamGroup(client: RedisCommandClient, key: string): Promise<void> {
 	try {
 		await client.send('XGROUP', ['CREATE', streamQueueKey(key), STREAM_GROUP, '0', 'MKSTREAM']);
 	} catch (error) {
@@ -331,7 +334,7 @@ function readStreamEntry(value: unknown, owner: string): StreamReservation | nul
 }
 
 async function updateStreamReservation(
-	client: RedisClient,
+	client: RedisCommandClient,
 	key: string,
 	reservation: StreamReservation,
 	action: QueueReservationAction,
@@ -361,7 +364,7 @@ async function updateStreamReservation(
 }
 
 async function reserveStreamJob(
-	client: RedisClient,
+	client: RedisCommandClient,
 	key: string,
 	owner: string,
 	cursor = '0-0',

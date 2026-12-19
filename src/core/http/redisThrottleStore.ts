@@ -1,8 +1,7 @@
-import type { RedisClient } from 'bun';
-
 import {
 	createRedisCommandChannel,
 	type RedisChannelConnection,
+	type RedisCommandClient,
 } from '../runtime/redisCommandChannel';
 
 import type { ThrottleAttempt, ThrottleStore } from './throttleMiddleware';
@@ -13,7 +12,7 @@ interface RedisThrottleStoreOptions {
 	redisClient?: RedisThrottleClient;
 }
 
-type RedisThrottleClient = Pick<RedisClient, 'send'>;
+type RedisThrottleClient = RedisCommandClient;
 
 // One script prevents a crashed requester from leaving an immortal counter.
 // Repair an existing counter whose expiry is missing in the same operation.
