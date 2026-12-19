@@ -147,16 +147,23 @@ const id: OpenApiParameter = {
 	required: true,
 	schema: { type: 'string', format: 'uuid' },
 };
+
 const ifMatch: OpenApiParameter = { name: 'If-Match', in: 'header', schema: { type: 'string' } };
+
 const ifNoneMatch: OpenApiParameter = {
 	name: 'If-None-Match',
 	in: 'header',
 	schema: { type: 'string' },
 };
+
 const invalid = describe('Invalid SCIM request');
+
 const missing = describe('SCIM user not found');
+
 const conflict = describe('A supplied identifier is unavailable');
+
 const media = describe('Unsupported SCIM media type');
+
 const stale = describe('If-Match precondition failed');
 
 export const scimOpenApi: OpenApiRouteMap = {

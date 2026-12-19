@@ -714,6 +714,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		assert.deepEqual(scimUsers?.security, [{ scimBearerAuth: [] }]);
 		assert.ok(scimUsers.responses['401'], 'OpenAPI must describe an invalid SCIM credential.');
 		const scimRecord = spec.paths['/scim/v2/Users/{id}'];
+
 		assert.equal(scimRecord?.get.parameters[0]?.schema.format, 'uuid');
 		assert.ok(
 			scimRecord?.patch.requestBody.content['application/scim+json'].schema.properties.Operations,
