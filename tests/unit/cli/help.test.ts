@@ -38,7 +38,6 @@ describe('repository CLI help', () => {
 			'dev',
 			'start',
 			'run',
-			'new',
 			'route:list',
 			'openapi:check',
 			'migrate:status',

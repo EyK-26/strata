@@ -26,7 +26,6 @@ export default [
 		'**/docs/openapi.json',
 		'**/sdk/typescript/client.ts',
 		'packages/*/templates/',
-		'templates/',
 		'tests/fixtures/',
 		'.claude/',
 	]),

@@ -1118,12 +1118,12 @@
 		},
 		"reference (no arguments)": {
 			"help": [
-				"Available commands:\n- dev — HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately\n- help — List available commands\n- make:command — CLI command in src/cli/commands\n- make:controller — Controller class in src/http/controllers with optional --resource\n- make:event — Domain event in src/events\n- make:exception — HTTP exception in src/exceptions\n- make:factory — Typed factory scaffold; supply record defaults and invocation-owned persistence\n- make:job — Create a discoverable queue job in src/jobs\n- make:listener — Create a discoverable event listener in src/listeners\n- make:mail — Markdown mail builder in src/mail\n- make:middleware — HTTP middleware in src/http/middleware\n- make:migration — Create a timestamped migration with up/down methods\n- make:model — Model class in src/models with optional -mfsc and --resource\n- make:module — Optional domain grouping with model, controller and routes\n- make:notification — Mail notification in src/notifications\n- make:observer — Model lifecycle observer in src/observers\n- make:policy — Policy class in src/policies\n- make:provider — Application provider in src/providers\n- make:request — FormRequest class in src/http/requests\n- make:resource — JSON resource in src/http/resources\n- make:rule — Validation rule in src/rules\n- make:seeder — Database seed function in src/db/seeders\n- make:test — Feature test in tests/feature or --unit for tests/unit\n- make:view — Create a server-rendered React page\n- migrate — Apply pending migrations; --seed also runs the seed entry\n- migrate:fresh — Development/test only: reset and migrate the database; supports --seed\n- migrate:rollback — Roll back the most recent migration batch; requires --force outside local and test\n- migrate:status — List applied, pending and missing migration definitions\n- new — Create an application; existing output paths are refused\n- openapi:check — Check the generated OpenAPI contract against the checked-in contract\n- openapi:generate — Generate the OpenAPI contract\n- openapi:validate — Validate the OpenAPI contract\n- outbox:failed — List failed deliveries, optionally limited by a row count\n- outbox:prune — Delete a bounded batch of completed events past retention\n- outbox:replay — Requeue one failed delivery by event ID and listener name\n- outbox:work — Poll SQL for durable listener deliveries; requires migrations and registered listeners\n- queue:failed — List failed jobs\n- queue:flush-failed — Delete failed jobs; requires --force\n- queue:flush-quarantined — Delete quarantined messages; requires --force\n- queue:forget-quarantined — Delete one quarantined message by id\n- queue:quarantined — List quarantined queue messages\n- queue:recover-quarantined — Record messages quarantined during a storage outage as failed jobs; requires --force\n- queue:retry — Retry a failed job by id\n- queue:work — Poll Redis for queued jobs; requires REDIS_URL\n- rollback — Roll back the most recent migration batch; requires --force outside local and test\n- route:list — List registered HTTP routes\n- run — Run a TypeScript file with the application preload\n- schedule:install — Install the scheduler cron entry\n- schedule:run — Run due scheduled tasks once\n- schedule:uninstall — Remove the scheduler cron entry\n- sdk:generate — Generate a client SDK from OpenAPI\n- secrets:check — Check this environment against the production settings and secrets rules, without booting\n- seed — Run the application seed entry\n- shell — Interactive application console\n- start — HTTP server; --migrate applies migrations first; workers run separately\n- tinker — Interactive application console\n\nBackground workers are explicit. Run bun strata outbox:work and bun strata queue:work in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Available commands:\n- dev — HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately\n- help — List available commands\n- make:command — CLI command in src/cli/commands\n- make:controller — Controller class in src/http/controllers with optional --resource\n- make:event — Domain event in src/events\n- make:exception — HTTP exception in src/exceptions\n- make:factory — Typed factory scaffold; supply record defaults and invocation-owned persistence\n- make:job — Create a discoverable queue job in src/jobs\n- make:listener — Create a discoverable event listener in src/listeners\n- make:mail — Markdown mail builder in src/mail\n- make:middleware — HTTP middleware in src/http/middleware\n- make:migration — Create a timestamped migration with up/down methods\n- make:model — Model class in src/models with optional -mfsc and --resource\n- make:module — Optional domain grouping with model, controller and routes\n- make:notification — Mail notification in src/notifications\n- make:observer — Model lifecycle observer in src/observers\n- make:policy — Policy class in src/policies\n- make:provider — Application provider in src/providers\n- make:request — FormRequest class in src/http/requests\n- make:resource — JSON resource in src/http/resources\n- make:rule — Validation rule in src/rules\n- make:seeder — Database seed function in src/db/seeders\n- make:test — Feature test in tests/feature or --unit for tests/unit\n- make:view — Create a server-rendered React page\n- migrate — Apply pending migrations; --seed also runs the seed entry\n- migrate:fresh — Development/test only: reset and migrate the database; supports --seed\n- migrate:rollback — Roll back the most recent migration batch; requires --force outside local and test\n- migrate:status — List applied, pending and missing migration definitions\n- openapi:check — Check the generated OpenAPI contract against the checked-in contract\n- openapi:generate — Generate the OpenAPI contract\n- openapi:validate — Validate the OpenAPI contract\n- outbox:failed — List failed deliveries, optionally limited by a row count\n- outbox:prune — Delete a bounded batch of completed events past retention\n- outbox:replay — Requeue one failed delivery by event ID and listener name\n- outbox:work — Poll SQL for durable listener deliveries; requires migrations and registered listeners\n- queue:failed — List failed jobs\n- queue:flush-failed — Delete failed jobs; requires --force\n- queue:flush-quarantined — Delete quarantined messages; requires --force\n- queue:forget-quarantined — Delete one quarantined message by id\n- queue:quarantined — List quarantined queue messages\n- queue:recover-quarantined — Record messages quarantined during a storage outage as failed jobs; requires --force\n- queue:retry — Retry a failed job by id\n- queue:work — Poll Redis for queued jobs; requires REDIS_URL\n- rollback — Roll back the most recent migration batch; requires --force outside local and test\n- route:list — List registered HTTP routes\n- run — Run a TypeScript file with the application preload\n- schedule:run — Run due scheduled tasks once\n- secrets:check — Check this environment against the production settings and secrets rules, without booting\n- seed — Run the application seed entry\n- start — HTTP server; --migrate applies migrations first; workers run separately\n\nBackground workers are explicit. Run bun strata outbox:work and bun strata queue:work in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			]
 		},
 		"reference help": {
 			"help": [
-				"Available commands:\n- dev — HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately\n- help — List available commands\n- make:command — CLI command in src/cli/commands\n- make:controller — Controller class in src/http/controllers with optional --resource\n- make:event — Domain event in src/events\n- make:exception — HTTP exception in src/exceptions\n- make:factory — Typed factory scaffold; supply record defaults and invocation-owned persistence\n- make:job — Create a discoverable queue job in src/jobs\n- make:listener — Create a discoverable event listener in src/listeners\n- make:mail — Markdown mail builder in src/mail\n- make:middleware — HTTP middleware in src/http/middleware\n- make:migration — Create a timestamped migration with up/down methods\n- make:model — Model class in src/models with optional -mfsc and --resource\n- make:module — Optional domain grouping with model, controller and routes\n- make:notification — Mail notification in src/notifications\n- make:observer — Model lifecycle observer in src/observers\n- make:policy — Policy class in src/policies\n- make:provider — Application provider in src/providers\n- make:request — FormRequest class in src/http/requests\n- make:resource — JSON resource in src/http/resources\n- make:rule — Validation rule in src/rules\n- make:seeder — Database seed function in src/db/seeders\n- make:test — Feature test in tests/feature or --unit for tests/unit\n- make:view — Create a server-rendered React page\n- migrate — Apply pending migrations; --seed also runs the seed entry\n- migrate:fresh — Development/test only: reset and migrate the database; supports --seed\n- migrate:rollback — Roll back the most recent migration batch; requires --force outside local and test\n- migrate:status — List applied, pending and missing migration definitions\n- new — Create an application; existing output paths are refused\n- openapi:check — Check the generated OpenAPI contract against the checked-in contract\n- openapi:generate — Generate the OpenAPI contract\n- openapi:validate — Validate the OpenAPI contract\n- outbox:failed — List failed deliveries, optionally limited by a row count\n- outbox:prune — Delete a bounded batch of completed events past retention\n- outbox:replay — Requeue one failed delivery by event ID and listener name\n- outbox:work — Poll SQL for durable listener deliveries; requires migrations and registered listeners\n- queue:failed — List failed jobs\n- queue:flush-failed — Delete failed jobs; requires --force\n- queue:flush-quarantined — Delete quarantined messages; requires --force\n- queue:forget-quarantined — Delete one quarantined message by id\n- queue:quarantined — List quarantined queue messages\n- queue:recover-quarantined — Record messages quarantined during a storage outage as failed jobs; requires --force\n- queue:retry — Retry a failed job by id\n- queue:work — Poll Redis for queued jobs; requires REDIS_URL\n- rollback — Roll back the most recent migration batch; requires --force outside local and test\n- route:list — List registered HTTP routes\n- run — Run a TypeScript file with the application preload\n- schedule:install — Install the scheduler cron entry\n- schedule:run — Run due scheduled tasks once\n- schedule:uninstall — Remove the scheduler cron entry\n- sdk:generate — Generate a client SDK from OpenAPI\n- secrets:check — Check this environment against the production settings and secrets rules, without booting\n- seed — Run the application seed entry\n- shell — Interactive application console\n- start — HTTP server; --migrate applies migrations first; workers run separately\n- tinker — Interactive application console\n\nBackground workers are explicit. Run bun strata outbox:work and bun strata queue:work in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
+				"Available commands:\n- dev — HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately\n- help — List available commands\n- make:command — CLI command in src/cli/commands\n- make:controller — Controller class in src/http/controllers with optional --resource\n- make:event — Domain event in src/events\n- make:exception — HTTP exception in src/exceptions\n- make:factory — Typed factory scaffold; supply record defaults and invocation-owned persistence\n- make:job — Create a discoverable queue job in src/jobs\n- make:listener — Create a discoverable event listener in src/listeners\n- make:mail — Markdown mail builder in src/mail\n- make:middleware — HTTP middleware in src/http/middleware\n- make:migration — Create a timestamped migration with up/down methods\n- make:model — Model class in src/models with optional -mfsc and --resource\n- make:module — Optional domain grouping with model, controller and routes\n- make:notification — Mail notification in src/notifications\n- make:observer — Model lifecycle observer in src/observers\n- make:policy — Policy class in src/policies\n- make:provider — Application provider in src/providers\n- make:request — FormRequest class in src/http/requests\n- make:resource — JSON resource in src/http/resources\n- make:rule — Validation rule in src/rules\n- make:seeder — Database seed function in src/db/seeders\n- make:test — Feature test in tests/feature or --unit for tests/unit\n- make:view — Create a server-rendered React page\n- migrate — Apply pending migrations; --seed also runs the seed entry\n- migrate:fresh — Development/test only: reset and migrate the database; supports --seed\n- migrate:rollback — Roll back the most recent migration batch; requires --force outside local and test\n- migrate:status — List applied, pending and missing migration definitions\n- openapi:check — Check the generated OpenAPI contract against the checked-in contract\n- openapi:generate — Generate the OpenAPI contract\n- openapi:validate — Validate the OpenAPI contract\n- outbox:failed — List failed deliveries, optionally limited by a row count\n- outbox:prune — Delete a bounded batch of completed events past retention\n- outbox:replay — Requeue one failed delivery by event ID and listener name\n- outbox:work — Poll SQL for durable listener deliveries; requires migrations and registered listeners\n- queue:failed — List failed jobs\n- queue:flush-failed — Delete failed jobs; requires --force\n- queue:flush-quarantined — Delete quarantined messages; requires --force\n- queue:forget-quarantined — Delete one quarantined message by id\n- queue:quarantined — List quarantined queue messages\n- queue:recover-quarantined — Record messages quarantined during a storage outage as failed jobs; requires --force\n- queue:retry — Retry a failed job by id\n- queue:work — Poll Redis for queued jobs; requires REDIS_URL\n- rollback — Roll back the most recent migration batch; requires --force outside local and test\n- route:list — List registered HTTP routes\n- run — Run a TypeScript file with the application preload\n- schedule:run — Run due scheduled tasks once\n- secrets:check — Check this environment against the production settings and secrets rules, without booting\n- seed — Run the application seed entry\n- start — HTTP server; --migrate applies migrations first; workers run separately\n\nBackground workers are explicit. Run bun strata outbox:work and bun strata queue:work in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
 			"arguments": [
 				"[] → 0 []",
@@ -1693,28 +1693,6 @@
 			],
 			"production": "0 "
 		},
-		"reference new": {
-			"help": [
-				"Usage: bun strata new [app-name] [options]\nIn-place options: --frontend api|react, --template api|react, --env <file>.\nRun bunx create-strata --help to see project options.\nCreate an application; existing output paths are refused\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for new: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 0 [[\"Name\"]]",
-				"[\"one\",\"two\",\"three\"] → 1 \"new received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for new: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for new: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for new: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for new: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for new: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for new: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for new: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for new: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for new: --database. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
 		"reference openapi:check": {
 			"help": [
 				"Usage: bun strata openapi:check\nCheck the generated OpenAPI contract against the checked-in contract\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
@@ -2001,28 +1979,6 @@
 			],
 			"production": "0 "
 		},
-		"reference schedule:install": {
-			"help": [
-				"Usage: bun strata schedule:install\nInstall the scheduler cron entry\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for schedule:install: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"schedule:install received too many arguments. Use --help for usage.\"",
-				"[\"one\",\"two\",\"three\"] → 1 \"schedule:install received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for schedule:install: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for schedule:install: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for schedule:install: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for schedule:install: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for schedule:install: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for schedule:install: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for schedule:install: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for schedule:install: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for schedule:install: --frontend. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
 		"reference schedule:run": {
 			"help": [
 				"Usage: bun strata schedule:run\nRun due scheduled tasks once\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
@@ -2045,72 +2001,6 @@
 			],
 			"production": "0 "
 		},
-		"reference schedule:uninstall": {
-			"help": [
-				"Usage: bun strata schedule:uninstall\nRemove the scheduler cron entry\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for schedule:uninstall: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"schedule:uninstall received too many arguments. Use --help for usage.\"",
-				"[\"one\",\"two\",\"three\"] → 1 \"schedule:uninstall received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for schedule:uninstall: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for schedule:uninstall: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for schedule:uninstall: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for schedule:uninstall: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for schedule:uninstall: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for schedule:uninstall: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for schedule:uninstall: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for schedule:uninstall: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for schedule:uninstall: --frontend. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
-		"reference sdk:generate": {
-			"help": [
-				"Usage: bun strata sdk:generate\nGenerate a client SDK from OpenAPI\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for sdk:generate: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"sdk:generate received too many arguments. Use --help for usage.\"",
-				"[\"one\",\"two\",\"three\"] → 1 \"sdk:generate received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for sdk:generate: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for sdk:generate: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for sdk:generate: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for sdk:generate: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for sdk:generate: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for sdk:generate: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for sdk:generate: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for sdk:generate: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for sdk:generate: --frontend. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
-		"reference secrets:check": {
-			"help": [
-				"Usage: bun strata secrets:check\nCheck this environment against the production settings and secrets rules, without booting\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for secrets:check: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"secrets:check received too many arguments. Use --help for usage.\"",
-				"[\"one\",\"two\",\"three\"] → 1 \"secrets:check received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for secrets:check: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for secrets:check: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for secrets:check: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for secrets:check: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for secrets:check: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for secrets:check: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for secrets:check: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for secrets:check: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for secrets:check: --frontend. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
 		"reference seed": {
 			"help": [
 				"Usage: bun strata seed\nRun the application seed entry\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
@@ -2130,50 +2020,6 @@
 				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
 				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for seed: --with-web. Use --help for usage.\"",
 				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for seed: --frontend. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
-		"reference shell": {
-			"help": [
-				"Usage: bun strata shell\nInteractive application console\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for shell: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"shell received too many arguments. Use --help for usage.\"",
-				"[\"one\",\"two\",\"three\"] → 1 \"shell received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for shell: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for shell: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for shell: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for shell: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for shell: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for shell: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for shell: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for shell: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for shell: --frontend. Use --help for usage.\""
-			],
-			"production": "0 "
-		},
-		"reference tinker": {
-			"help": [
-				"Usage: bun strata tinker\nInteractive application console\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
-			],
-			"arguments": [
-				"[] → 0 [[]]",
-				"[\"--typo\"] → 1 \"Unknown option for tinker: --typo. Use --help for usage.\"",
-				"[\"Name\"] → 1 \"tinker received too many arguments. Use --help for usage.\"",
-				"[\"one\",\"two\",\"three\"] → 1 \"tinker received too many arguments. Use --help for usage.\"",
-				"[\"--force\"] → 1 \"Unknown option for tinker: --force. Use --help for usage.\"",
-				"[\"--force=yes\"] → 1 \"Unknown option for tinker: --force. Use --help for usage.\"",
-				"[\"--seed\"] → 1 \"Unknown option for tinker: --seed. Use --help for usage.\"",
-				"[\"--migrate\"] → 1 \"Unknown option for tinker: --migrate. Use --help for usage.\"",
-				"[\"Item\",\"-mfsc\",\"--table=items\",\"--resource\"] → 1 \"Unknown option for tinker: -mfsc. Use --help for usage.\"",
-				"[\"--email\",\"admin@example.test\",\"--name\",\"Admin\",\"--password-stdin\",\"--tenant\"] → 1 \"Unknown option for tinker: --email. Use --help for usage.\"",
-				"[\"--\",\"-event\",\"listener\"] → 1 \"Unknown option for tinker: --. Use --help for usage.\"",
-				"[\"script.ts\",\"--help\",\"--verbose\"] → 0 []",
-				"[\"--with-web\",\"--rls\",\"Billing\"] → 1 \"Unknown option for tinker: --with-web. Use --help for usage.\"",
-				"[\"--frontend=api\",\"--database=pg\",\"--auth=jwt\",\"--no-mfa\",\"app\"] → 1 \"Unknown option for tinker: --frontend. Use --help for usage.\""
 			],
 			"production": "0 "
 		}
@@ -2208,7 +2054,9 @@
 			"logs": [
 				"Available commands:\n- dev — HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately\n- help — List available commands\n- make:command — CLI command in src/cli/commands\n- make:controller — Controller class in src/http/controllers with optional --resource\n- make:event — Domain event in src/events\n- make:exception — HTTP exception in src/exceptions\n- make:factory — Typed factory scaffold; supply record defaults and invocation-owned persistence\n- make:job — Create a discoverable queue job in src/jobs\n- make:listener — Create a discoverable event listener in src/listeners\n- make:mail — Markdown mail builder in src/mail\n- make:middleware — HTTP middleware in src/http/middleware\n- make:migration — Create a timestamped migration with up/down methods\n- make:model — Model class in src/models with optional -mfsc and --resource\n- make:module — Optional domain grouping with model, controller and routes\n- make:notification — Mail notification in src/notifications\n- make:observer — Model lifecycle observer in src/observers\n- make:policy — Policy class in src/policies\n- make:provider — Application provider in src/providers\n- make:request — FormRequest class in src/http/requests\n- make:resource — JSON resource in src/http/resources\n- make:rule — Validation rule in src/rules\n- make:seeder — Database seed function in src/db/seeders\n- make:test — Feature test in tests/feature or --unit for tests/unit\n- make:view — Create a server-rendered React page\n- migrate — Apply pending migrations; --seed also runs the seed entry\n- migrate:fresh — Development/test only: reset and migrate the database; supports --seed\n- migrate:rollback — Roll back the most recent migration batch; requires --force outside local and test\n- migrate:status — List applied, pending and missing migration definitions\n- openapi:check — Check the generated OpenAPI contract against the checked-in contract\n- openapi:generate — Generate the OpenAPI contract\n- openapi:validate — Validate the OpenAPI contract\n- outbox:failed — List failed deliveries, optionally limited by a row count\n- outbox:prune — Delete a bounded batch of completed events past retention\n- outbox:replay — Requeue one failed delivery by event ID and listener name\n- outbox:work — Poll SQL for durable listener deliveries; requires migrations and registered listeners\n- queue:failed — List failed jobs\n- queue:flush-failed — Delete failed jobs; requires --force\n- queue:flush-quarantined — Delete quarantined messages; requires --force\n- queue:forget-quarantined — Delete one quarantined message by id\n- queue:quarantined — List quarantined queue messages\n- queue:recover-quarantined — Record messages quarantined during a storage outage as failed jobs; requires --force\n- queue:retry — Retry a failed job by id\n- queue:work — Poll Redis for queued jobs; requires REDIS_URL\n- run — Run a TypeScript file with the application preload\n- schedule:run — Run due scheduled tasks once\n- secrets:check — Check this environment against the production settings and secrets rules, without booting\n- start — HTTP server; --migrate applies migrations first; workers run separately\n\nBackground workers are explicit. Run bun strata outbox:work and bun strata queue:work in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
-			"errors": ["Unknown command: unknown:command"],
+			"errors": [
+				"Unknown command: unknown:command"
+			],
 			"calls": []
 		},
 		"unknown:command": {
@@ -2216,7 +2064,9 @@
 			"logs": [
 				"Available commands:\n- dev — HTTP dev server; discovery additions restart it; --migrate is opt-in; workers run separately\n- help — List available commands\n- make:command — CLI command in src/cli/commands\n- make:controller — Controller class in src/http/controllers with optional --resource\n- make:event — Domain event in src/events\n- make:exception — HTTP exception in src/exceptions\n- make:factory — Typed factory scaffold; supply record defaults and invocation-owned persistence\n- make:job — Create a discoverable queue job in src/jobs\n- make:listener — Create a discoverable event listener in src/listeners\n- make:mail — Markdown mail builder in src/mail\n- make:middleware — HTTP middleware in src/http/middleware\n- make:migration — Create a timestamped migration with up/down methods\n- make:model — Model class in src/models with optional -mfsc and --resource\n- make:module — Optional domain grouping with model, controller and routes\n- make:notification — Mail notification in src/notifications\n- make:observer — Model lifecycle observer in src/observers\n- make:policy — Policy class in src/policies\n- make:provider — Application provider in src/providers\n- make:request — FormRequest class in src/http/requests\n- make:resource — JSON resource in src/http/resources\n- make:rule — Validation rule in src/rules\n- make:seeder — Database seed function in src/db/seeders\n- make:test — Feature test in tests/feature or --unit for tests/unit\n- make:view — Create a server-rendered React page\n- migrate — Apply pending migrations; --seed also runs the seed entry\n- migrate:fresh — Development/test only: reset and migrate the database; supports --seed\n- migrate:rollback — Roll back the most recent migration batch; requires --force outside local and test\n- migrate:status — List applied, pending and missing migration definitions\n- openapi:check — Check the generated OpenAPI contract against the checked-in contract\n- openapi:generate — Generate the OpenAPI contract\n- openapi:validate — Validate the OpenAPI contract\n- outbox:failed — List failed deliveries, optionally limited by a row count\n- outbox:prune — Delete a bounded batch of completed events past retention\n- outbox:replay — Requeue one failed delivery by event ID and listener name\n- outbox:work — Poll SQL for durable listener deliveries; requires migrations and registered listeners\n- queue:failed — List failed jobs\n- queue:flush-failed — Delete failed jobs; requires --force\n- queue:flush-quarantined — Delete quarantined messages; requires --force\n- queue:forget-quarantined — Delete one quarantined message by id\n- queue:quarantined — List quarantined queue messages\n- queue:recover-quarantined — Record messages quarantined during a storage outage as failed jobs; requires --force\n- queue:retry — Retry a failed job by id\n- queue:work — Poll Redis for queued jobs; requires REDIS_URL\n- run — Run a TypeScript file with the application preload\n- schedule:run — Run due scheduled tasks once\n- secrets:check — Check this environment against the production settings and secrets rules, without booting\n- start — HTTP server; --migrate applies migrations first; workers run separately\n\nBackground workers are explicit. Run bun strata outbox:work and bun strata queue:work in separate terminals when your app uses those mechanisms. Use the same application configuration as HTTP. dev/start do not start workers. Idle polling is normal; startup output is not a dependency health check.\n\nAdd --verbose to any command to print the full error, with its causes and stack, when it fails."
 			],
-			"errors": ["Unknown command: unknown:command"],
+			"errors": [
+				"Unknown command: unknown:command"
+			],
 			"calls": []
 		}
 	}

@@ -5,34 +5,6 @@ import type {
 	StrataCommandMap,
 } from '@getstrata/cli';
 
-const newValues = ['--frontend', '--tenancy', '--cache', '--queue', '--mail', '--docker-services'];
-
-const newInPlaceValues = ['--template', '--env'];
-
-/**
- * create-strata's options, copied because the starter exports no list of them.
- * tests/unit/cli/referenceNewOptions.test.ts keeps the copy equal to what the starter parses.
- */
-const newFlags = [
-	'-y',
-	'--yes',
-	'--no-interactive',
-	'--docker',
-	'--no-docker',
-	'--extras',
-	'--corporate',
-	'--passkeys',
-	'--registration',
-	'--no-registration',
-	'--api-tokens',
-	'--mfa',
-	'--email-verification',
-	...['scim', 'metrics', 'oauth-github', 'oidc', 'saml', 'billing', 'webhooks'].flatMap((name) => [
-		`--${name}`,
-		`--no-${name}`,
-	]),
-];
-
 const ROLLBACK_USAGE =
 	'[--force]\nOutside local, development and test environments, --force confirms the rollback.';
 
@@ -44,18 +16,6 @@ interface RepositoryCommand {
 
 /** The commands this repository registers in place of, or next to, the published CLI's. */
 const definitions: Readonly<Record<string, RepositoryCommand>> = {
-	new: {
-		load: async () => (await import('./commands/new.ts')).newCommand,
-		contract: {
-			description: 'Create an application; existing output paths are refused',
-			usage:
-				'[app-name] [options]\nIn-place options: --frontend api|react, --template api|react, --env <file>.\nRun bunx create-strata --help to see project options.',
-			flags: newFlags,
-			values: [...newValues, ...newInPlaceValues],
-			inline: [...newValues, ...newInPlaceValues],
-			maxPositionals: 1,
-		},
-	},
 	migrate: { load: async () => (await import('./commands/migrate.ts')).migrateCommand },
 	'migrate:status': {
 		load: async () => (await import('./commands/migrateStatus.ts')).migrateStatusCommand,
@@ -113,32 +73,12 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 	'openapi:check': {
 		load: async () => (await import('./commands/openapiCheck.ts')).openapiCheckCommand,
 	},
-	'sdk:generate': {
-		load: async () => (await import('./commands/sdkGenerate.ts')).sdkGenerateCommand,
-		contract: { description: 'Generate a client SDK from OpenAPI' },
-	},
 	'schedule:run': {
 		load: async () => {
 			const { scheduleRunCommand } = await import('./commands/scheduleRun.ts');
 
 			return () => scheduleRunCommand();
 		},
-	},
-	'schedule:install': {
-		load: async () => (await import('./commands/scheduleInstall.ts')).scheduleInstallCommand,
-		contract: { description: 'Install the scheduler cron entry' },
-	},
-	'schedule:uninstall': {
-		load: async () => (await import('./commands/scheduleUninstall.ts')).scheduleUninstallCommand,
-		contract: { description: 'Remove the scheduler cron entry' },
-	},
-	shell: {
-		load: async () => (await import('./commands/shell.ts')).shellCommand,
-		contract: { description: 'Interactive application console' },
-	},
-	tinker: {
-		load: async () => (await import('./commands/tinker.ts')).tinkerCommand,
-		contract: { description: 'Interactive application console' },
 	},
 };
 
