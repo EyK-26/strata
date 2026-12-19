@@ -90,10 +90,12 @@ import { SQL } from 'bun';
 import {
 	generateProject,
 	resolveTemplateRoot,
+	runCreateStrata,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
+	usage,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import {
@@ -1320,6 +1322,88 @@ describe('create-strata generate', () => {
 
 		generateFromArgs(root, ['taken', '--yes']);
 		expect(() => generateFromArgs(root, ['taken', '--yes'])).toThrow(/already exists/);
+	});
+});
+
+describe('create-strata entry in process', () => {
+	async function run(argv: string[], cwd: string) {
+		const logs: string[] = [];
+
+		const errors: string[] = [];
+
+		const log = spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+			logs.push(args.join(' '));
+		});
+
+		const error = spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+			errors.push(args.join(' '));
+		});
+
+		try {
+			return { code: await runCreateStrata(argv, cwd), logs, errors };
+		} finally {
+			log.mockRestore();
+			error.mockRestore();
+		}
+	}
+
+	test('accepts every option its help documents and ignores empty arguments', () => {
+		const documented = new Set(
+			[...usage().matchAll(/(?<![\w-])(--?[a-z][a-z-]*)/g)].map(([, option]) => option ?? ''),
+		);
+
+		expect(documented.size).toBeGreaterThan(20);
+
+		for (const option of documented) {
+			let message = '';
+
+			try {
+				parseCreateStrataArgs(['', option]);
+			} catch (error) {
+				message = error instanceof Error ? error.message : String(error);
+			}
+
+			expect(message, option).not.toContain('Unknown option');
+		}
+
+		expect(parseCreateStrataArgs(['', '-h']).help).toBe(true);
+		expect(parseCreateStrataArgs(['--extras']).extrasPrompt).toBe(true);
+		expect(parseCreateStrataArgs(['--corporate']).extrasPrompt).toBe(true);
+	});
+
+	test('prints help and exits 0', async () => {
+		const result = await run(['--help'], await tempDir());
+
+		expect(result.code).toBe(0);
+		expect(result.logs).toEqual([usage()]);
+	});
+
+	test('creates a project and prints the compose and Adminer next steps', async () => {
+		const root = await tempDir();
+
+		const result = await run(['ui-app', '--docker-services=postgres,adminer', '--yes'], root);
+
+		expect(result.errors).toEqual([]);
+		expect(result.code).toBe(0);
+		expect(existsSync(join(root, 'ui-app/strata.layers.json'))).toBe(true);
+		expect(result.logs).toContain('  cd ui-app');
+		expect(result.logs.some((line) => line.trim().startsWith('docker compose'))).toBe(true);
+		expect(result.logs).toContain('  Adminer: http://localhost:8080');
+	});
+
+	test('exits 1 with the reason when the arguments or the target are refused', async () => {
+		const root = await tempDir();
+
+		const unknown = await run(['--not-an-option'], root);
+
+		expect(unknown.code).toBe(1);
+		expect(unknown.errors.join('\n')).toContain('Unknown option --not-an-option');
+
+		expect((await run(['taken', '--yes'], root)).code).toBe(0);
+		const taken = await run(['taken', '--yes'], root);
+
+		expect(taken.code).toBe(1);
+		expect(taken.errors.join('\n')).toMatch(/already exists/);
 	});
 });
 
