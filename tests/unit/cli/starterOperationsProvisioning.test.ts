@@ -60,7 +60,9 @@ for (const tenancy of ['rls', 'none'] as const) {
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
 			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
 		);
-		expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS');
+		expect(sql).toContain(
+			'NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS',
+		);
 
 		if (tenancy === 'rls') {
 			const url = defaultOperationsDatabaseUrl('local-ops');

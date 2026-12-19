@@ -257,9 +257,10 @@ function firstWorkspace(database: 'development' | 'test'): string {
 
 \`\`\`sh
 bun - <<'JS'
+import { createBunSqlPool } from "@getstrata/core/database/bunSql";
 const url = Bun.env.${variable};
 if (!url?.trim()) throw new Error("Missing ${variable}");
-const db = new Bun.SQL(url);
+const db = createBunSqlPool({ url });
 try {
   const [workspace] = await db\`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;\`;
   console.log(workspace.id);

@@ -172,13 +172,19 @@ describe('starter tenancy and private environment contract', () => {
 			expect(sources).toEqual(sourceFiles(second));
 			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');
 			expect(sources['.strata/generator.json']).not.toContain('".env"');
+			const production = {
+				...env,
+				APP_ENV: 'production',
+				APP_URL: 'https://app.example.test',
+				DATABASE_URL: 'postgres://runtime:private@localhost/app',
+				MAIL_DRIVER: 'smtp',
+			};
+
+			expect(() => assertProductionSecrets(production)).toThrow('OPERATIONS_DATABASE_URL');
 			expect(() =>
 				assertProductionSecrets({
-					...env,
-					APP_ENV: 'production',
-					APP_URL: 'https://app.example.test',
-					DATABASE_URL: 'postgres://runtime:private@localhost/app',
-					MAIL_DRIVER: 'smtp',
+					...production,
+					OPERATIONS_DATABASE_URL: 'postgres://operations:dedicated@localhost/app',
 				}),
 			).not.toThrow();
 		} finally {

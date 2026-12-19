@@ -150,6 +150,49 @@ function originalTestNames(template: string): string {
 	return template.replace(/^(TEST_\w*DATABASE_URL=.*\/)\w+$/gm, `$1${name?.slice(0, 58)}_test`);
 }
 
+/** Installers own newly introduced dependencies, not the rest of the app's package metadata. */
+function packageAddition(expected: string, content: string, original: string): string {
+	const before: { dependencies: Record<string, string> } = JSON.parse(expected);
+
+	const after: { dependencies: Record<string, string> } = JSON.parse(content);
+
+	const current: { dependencies?: Record<string, string> } = JSON.parse(original);
+
+	if (
+		!current ||
+		typeof current !== 'object' ||
+		!current.dependencies ||
+		Array.isArray(current.dependencies) ||
+		typeof current.dependencies !== 'object' ||
+		!Object.values(current.dependencies).every((value) => typeof value === 'string') ||
+		JSON.stringify({ ...before, dependencies: undefined }) !==
+			JSON.stringify({ ...after, dependencies: undefined }) ||
+		Object.entries(before.dependencies).some(([name, value]) => after.dependencies[name] !== value)
+	) {
+		throw new Error(
+			'Cannot update package.json. Resolve conflicting dependency changes before installing.',
+		);
+	}
+
+	for (const [name, value] of Object.entries(after.dependencies)) {
+		if (Object.hasOwn(before.dependencies, name)) {
+			continue;
+		}
+
+		if (Object.hasOwn(current.dependencies, name) && current.dependencies[name] !== value) {
+			throw new Error(
+				`Cannot update package.json: ${name} must be ${value}. Resolve this dependency conflict before installing.`,
+			);
+		}
+
+		current.dependencies[name] = value;
+	}
+
+	const indent = /^([\t ]+)"/m.exec(original)?.[1] ?? 2;
+
+	return JSON.stringify(current, null, indent) + (original.endsWith('\n') ? '\n' : '');
+}
+
 function changesFor(
 	root: string,
 	command: string,
@@ -209,6 +252,13 @@ function changesFor(
 
 		const original = read(root, file);
 
+		// Upgrade the two workspace setup examples only in an untouched 9.0.0 README.
+		if (release === '9.0.0' && file === 'README.md' && expected && original !== expected) {
+			expected = expected
+				.replaceAll('import { createBunSqlPool } from "@getstrata/core/database/bunSql";\n', '')
+				.replaceAll('const db = createBunSqlPool({ url });', 'const db = new Bun.SQL(url);');
+		}
+
 		if (
 			release === '9.0.0' &&
 			file === '.env.example' &&
@@ -218,6 +268,11 @@ function changesFor(
 		) {
 			expected = original;
 			content = originalTestNames(content);
+		}
+
+		if (file === 'package.json' && expected && original && owned.has(file)) {
+			content = packageAddition(expected, content, original);
+			expected = original;
 		}
 
 		if (original !== expected || (expected !== undefined && !owned.has(file))) {
@@ -251,10 +306,19 @@ export function applyChanges(
 	{
 		move = renameSync,
 		place = linkSync,
-	}: { move?: (from: string, to: string) => void; place?: (from: string, to: string) => void } = {},
+		deviceOf = (path: string) => lstatSync(path).dev,
+	}: {
+		deviceOf?: (path: string) => number;
+		move?: (from: string, to: string) => void;
+		place?: (from: string, to: string) => void;
+	} = {},
 ) {
 	// A fixed private staging directory also prevents overlapping installer commits.
 	const staging = join(root, '.strata/install-pending');
+
+	if (!lstatSync(join(root, '.strata')).isDirectory()) {
+		throw new Error('Unexpected file type at .strata');
+	}
 
 	try {
 		mkdirSync(staging, { mode: 0o700 });
@@ -281,6 +345,62 @@ export function applyChanges(
 	try {
 		// If recovery is needed, numbered backups may contain .env secrets.
 		writeFileSync(join(staging, '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 });
+
+		for (const change of changes) {
+			read(root, change.file);
+		}
+
+		// Exercise both commit and restoration operations before moving any application file.
+		// Staging is inside the app, but mounted target subdirectories may be on another device.
+		try {
+			const device = deviceOf(staging);
+
+			for (const change of changes) {
+				let path = join(root, change.file);
+
+				while (!lstatSync(path, { throwIfNoEntry: false })) {
+					path = dirname(path);
+				}
+
+				if (deviceOf(path) !== device) {
+					throw new Error(`${change.file} is on a different filesystem from .strata.`);
+				}
+			}
+
+			const source = join(staging, 'probe');
+
+			const saved = join(staging, 'probe.old');
+
+			const linked = join(staging, 'probe.link');
+
+			writeFileSync(source, 'filesystem preflight\n', { flag: 'wx', mode: 0o400 });
+			move(source, saved);
+			place(saved, linked);
+			let exclusive = false;
+
+			try {
+				place(saved, linked);
+			} catch (error) {
+				if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) {
+					throw error;
+				}
+
+				exclusive = true;
+			}
+
+			if (!exclusive || lstatSync(saved).ino !== lstatSync(linked).ino) {
+				throw new Error('Exclusive hard links are not supported.');
+			}
+
+			move(saved, source);
+			rmSync(source);
+			rmSync(linked);
+		} catch (cause) {
+			throw new Error(
+				'Filesystem preflight failed. Use an application filesystem that supports exclusive hard links and same-filesystem renames. No application files were changed.',
+				{ cause },
+			);
+		}
 
 		const prepared = changes.map((change, index) => {
 			if (read(root, change.file) !== change.original) {
@@ -426,17 +546,35 @@ function installedRelease(root: string, command: string, recorded: string | unde
 	// Older inventories did not record the release. They pinned the core range at generation.
 	let release = recorded;
 
-	if (!release) {
-		const dependencies: { dependencies?: Record<string, string> } = JSON.parse(
-			required(root, 'package.json'),
-		);
+	const dependencies: { dependencies?: Record<string, string> } = JSON.parse(
+		required(root, 'package.json'),
+	);
 
+	if (!release) {
+		// The README also records the generating release, independently of dependency upgrades.
 		release = releaseOf(dependencies.dependencies?.['@getstrata/core']);
+		const documented = /^Strata app generated by `create-strata` (\d+\.\d+\.\d+)\./m.exec(
+			read(root, 'README.md') ?? '',
+		)?.[1];
+
+		if (release && documented && majorOf(release) === majorOf(documented)) {
+			release = documented;
+		}
 	}
 
 	const major = release === undefined ? undefined : majorOf(release);
 
 	if (release && major === majorOf(STARTER_VERSION)) {
+		for (const name of ['@getstrata/core', '@getstrata/bootstrap', '@getstrata/cli']) {
+			const declared = releaseOf(dependencies.dependencies?.[name]);
+
+			if (!declared || majorOf(declared) !== major) {
+				throw new Error(
+					`Cannot install with ${name}=${dependencies.dependencies?.[name] ?? '(missing)'}. Use a stable ${major}.x version, caret or tilde range compatible with this app's generator, then retry ${command}.`,
+				);
+			}
+		}
+
 		return release;
 	}
 

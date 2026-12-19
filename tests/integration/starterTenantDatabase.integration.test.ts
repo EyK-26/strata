@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -485,6 +485,12 @@ postgresAdminTest(
 			await withGeneratedStarterMigrations('rls', async (migrations, app) => {
 				const readme = await readFile(join(app, 'README.md'), 'utf8');
 
+				await symlink(
+					join(import.meta.dir, '../../node_modules'),
+					join(app, 'node_modules'),
+					'dir',
+				);
+
 				// The development step runs after `bun run db:migrate`; the test step after the
 				// documented test migration. Each receives only the URLs its section documents.
 				for (const [database, heading, variable] of [
@@ -534,6 +540,9 @@ postgresAdminTest(
 							APP_DATABASE_URL: runtime,
 							TEST_DATABASE_URL: runtime,
 							[variable]: url(operationsRole),
+							// Bun's URL-only constructor can silently pick this database instead.
+							PGDATABASE: 'strata_unrelated_database',
+							PG_DATABASE: 'strata_unrelated_database',
 						},
 						stdout: 'pipe',
 						stderr: 'pipe',
