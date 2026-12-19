@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import {
 	assertResolvedTestDatabase,
+	assertSeparateTestRedis,
 	assertTestDatabaseTargets,
 } from '../../../src/bootstrap/testDatabase';
 
@@ -9,6 +10,30 @@ const application = {
 	DATABASE_URL: 'postgres://app@pooler/shop',
 	MIGRATION_DATABASE_URL: 'postgres://owner@direct/postgres',
 };
+
+test('test Redis settings require valid URLs and separate host and port identities', () => {
+	for (const malformed of [
+		'broken',
+		'https://cache.test/1',
+		'redis:///1',
+		'redis://cache.test/?x=1',
+		'redis://cache.test/#1',
+	]) {
+		expect(() => assertSeparateTestRedis(malformed)).toThrow(
+			'TEST_REDIS_URL must be a Redis URL with an explicit host.',
+		);
+	}
+
+	expect(() => assertSeparateTestRedis('redis://cache.test/1', 'cache.test')).toThrow(
+		'REDIS_URL must be a Redis URL with an explicit host.',
+	);
+	expect(() =>
+		assertSeparateTestRedis('rediss://user@LOCALHOST.:6379/5', 'redis://127.0.0.1/0'),
+	).toThrow('TEST_REDIS_URL must use a separate Redis server from REDIS_URL.');
+	expect(() =>
+		assertSeparateTestRedis('redis://localhost:6380/1', 'redis://127.0.0.1/0'),
+	).not.toThrow();
+});
 
 test('test isolation compares the effective direct administrative database of a pooled application', () => {
 	for (const runtime of [

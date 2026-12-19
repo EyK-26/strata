@@ -146,6 +146,39 @@ function fakeSql(
 }
 
 describe('postgresAppRole', () => {
+	test('shared relation names cannot contain the tenant schema block delimiter', () => {
+		expect(() =>
+			postgresTenantSchemaProblemsSql({
+				unisolatedTables: { exempt: ['fixture$strata_tenant_schema$relation'] },
+			}),
+		).toThrow('Invalid shared relation name.');
+	});
+
+	test('startup role checks refuse RLS ownership and inherited privileged access independently', () => {
+		const role = {
+			rolname: 'application_runtime',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		};
+
+		expect(() => assertPostgresRoleCannotBypassRls(role, 'APP_DATABASE_URL')).not.toThrow();
+		expect(() =>
+			assertPostgresRoleCannotBypassRls({ ...role, owns_rls_tables: true }, 'APP_DATABASE_URL'),
+		).toThrow(
+			'APP_DATABASE_URL role application_runtime owns RLS tables directly or through membership. Use a separate migration owner.',
+		);
+		expect(() =>
+			assertPostgresRoleCannotBypassRls(
+				{ ...role, has_privileged_membership: true },
+				'APP_DATABASE_URL',
+			),
+		).toThrow(
+			'APP_DATABASE_URL role application_runtime is a member of a privileged role (SUPERUSER or BYPASSRLS). Revoke direct and indirect memberships.',
+		);
+	});
+
 	test('accepts any identifier PostgreSQL can store, always quoted, and quotes passwords', () => {
 		for (const [name, quoted] of [
 			['user', '"user"'],
