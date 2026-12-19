@@ -441,7 +441,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 	);
 	await run([admissionProbe]);
 	await run(
-		[cli, 'migrate', '--seed'],
+		[cli, 'migrate', '--seed', '--verbose'],
 		productionRls
 			? { env: { ...env, APP_ENV: 'local', MIGRATION_DATABASE_URL: fixture.migrationUrl } }
 			: {},
@@ -778,10 +778,10 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 				);
 			}
 
-			const match = /Listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(diagnostic);
+			const match = /^Listening on (127\.0\.0\.1:\d+) \(/m.exec(diagnostic);
 
 			if (match) {
-				origin = match[1];
+				origin = `http://${match[1]}`;
 				break;
 			}
 
