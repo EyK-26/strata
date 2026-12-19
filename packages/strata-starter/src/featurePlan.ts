@@ -350,7 +350,11 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 	}
 
 	if (layers.extras.webhooks) {
-		artifacts.push('src/jobs/dispatchOutboundWebhookJob.ts', 'src/webhooks/dispatchWebhook.ts');
+		artifacts.push(
+			'src/jobs/dispatchOutboundWebhookJob.ts',
+			'src/webhooks/dispatchWebhook.ts',
+			'src/http/controllers/WebhookController.ts',
+		);
 	}
 
 	return Object.freeze({

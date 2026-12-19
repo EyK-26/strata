@@ -28,6 +28,7 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		...(decisions.github || decisions.oidc ? { FEATURE_OAUTH: 'true' } : {}),
 		...(decisions.scim ? { FEATURE_SCIM: 'true' } : {}),
 		...(layers.extras.billing ? { FEATURE_BILLING: 'true' } : {}),
+		...(layers.extras.webhooks ? { FEATURE_WEBHOOKS: 'true' } : {}),
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
@@ -64,7 +65,7 @@ import { modelDefinitions } from "../models/register.ts";
 import { apiRoutes } from "../routes/api.ts";
 import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
-${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
+${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners${plan.layers.extras.webhooks ? ', OUTBOX_PUBLISHER' : ''} } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
 ${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
 // \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
@@ -86,7 +87,7 @@ const {
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
   migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
   ensureDatabase: ensureAppDatabase,
-  outbox: { listeners },
+  outbox: { listeners${plan.layers.extras.webhooks ? ', token: OUTBOX_PUBLISHER' : ''} },
   health: readyAfterMigration("0001_starter_schema"),${plan.decisions.rls ? PUBLIC_TENANCY : ''}
 });
 
@@ -123,11 +124,21 @@ function renderStrataConfigTs(): string {
 `;
 }
 
-function renderOutboxRegistryTs(): string {
-	return `import type { DurableListener } from "@getstrata/core/events/outbox";
+function renderOutboxRegistryTs(plan: StarterFeaturePlan): string {
+	const webhook = plan.layers.extras.webhooks;
 
-/** Add listeners before publishing. An empty registry can run, and publish rejects unknown events. */
-const listeners: readonly DurableListener[] = [];
+	return `import type { DurableListener${webhook ? ', SqlOutbox' : ''} } from "@getstrata/core/events/outbox";
+${
+	webhook
+		? `import { createServiceToken } from "@getstrata/core/contracts/token";
+import { webhookListener } from "../webhooks/dispatchWebhook.ts";
+
+export const OUTBOX_PUBLISHER = createServiceToken<Pick<SqlOutbox, "publish">>("application.outbox");
+`
+		: ''
+}
+/** Register a listener for each event you publish. */
+const listeners: readonly DurableListener[] = [${webhook ? 'webhookListener' : ''}];
 
 export { listeners };
 `;

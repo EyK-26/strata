@@ -1403,6 +1403,7 @@ export type { ServeApplicationOptions };
 
 export { CORE_QUEUE_TOKEN as APPLICATION_QUEUE } from '@getstrata/core/contracts/serviceTokens';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
+export { DispatchOutboundWebhookJob, type OutboundWebhooks } from './webhooks';
 
 /** Register application routes alongside discovered modules, using the same middleware. */
 export function applicationRoutes({

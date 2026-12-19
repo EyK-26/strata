@@ -116,14 +116,17 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (layers.extras.billing) {
 		rows.push(
-			"| `POST` | `/billing/webhooks/stripe` | The route declares `csrf: 'exempt'`, verifies the Stripe signature, rejects bodies that are not event objects (400) and applies each event id once (`stripe_webhook_event`). Plan sync is yours. |",
+			"| `POST` | `/billing/webhooks/stripe` | Verifies Stripe's signature, resolves the linked workspace and applies subscription events once. Map Stripe prices to plans in `src/billing/applyStripeWebhook.ts`. |",
 			'| `GET` | `/api/v1/billing/subscription` | Current tenant (or first) subscription row. |',
 		);
 	}
 
 	if (layers.extras.webhooks) {
 		rows.push(
-			'| (job) | `webhook.dispatch` | Discovered from `src/jobs/dispatchOutboundWebhookJob.ts`. No HTTP route; call `dispatchWebhook` from your own routes or listeners. |',
+			'| `GET`, `POST` | `/api/v1/webhooks` | List and create subscriptions. Creation returns the signing secret once. |',
+			'| `DELETE` | `/api/v1/webhooks/:id` | Remove a subscription and its signing secret. |',
+			'| `POST` | `/api/v1/webhooks/:id/test` | Queue a test delivery. |',
+			'| `GET` | `/api/v1/webhooks/:id/deliveries` | Read recent delivery outcomes. |',
 		);
 	}
 
@@ -197,11 +200,9 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 		layers.extras.oidc ? 'OIDC cookie login (`/auth/oidc`, PKCE in `oidc_pkce`)' : null,
 		plan.decisions.saml ? 'SAML cookie login (`/auth/saml`, HTTPS required)' : null,
 		layers.extras.billing
-			? 'Stripe billing stub (`POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`)'
+			? 'Stripe subscription sync (`POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`)'
 			: null,
-		layers.extras.webhooks
-			? 'Outbound webhooks (explicit event dispatcher + `webhook.dispatch` job)'
-			: null,
+		layers.extras.webhooks ? 'Outbound webhook management and durable delivery' : null,
 	].filter((row): row is string => row !== null);
 
 	const lines = [
@@ -224,8 +225,9 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 
 	if (layers.extras.webhooks) {
 		lines.push(
-			'Call `dispatchWebhook({ database, queue, options }, event, data)` from `src/webhooks/dispatchWebhook.ts` after your domain transaction commits. Supply an explicit public payload; never send account credentials. In a route factory, `const webhooks = webhookDispatchPorts(context)` resolves the queue and options (`APPLICATION_QUEUE`, `APPLICATION_WEBHOOKS`) once; a handler then calls `dispatchWebhook({ ...webhooks, database: ports.database }, "order.created", { id })`. Listener declarations can depend on the same two tokens. The dispatcher queues one delivery per active subscription matching the event name or `*`; use a commit-aware model listener or outbox handler for transactional changes. The queued job carries only the subscription id: the worker reads the URL and secret when it sends.',
-			'',
+			'Create and test subscriptions with `/api/v1/webhooks`. Workspace management requires `workspace:manage` under RLS, or administrator access in a single-workspace app. Store the signing secret securely when the create response returns it. The sender uses the configured `KMS_ENCRYPTION_KEYRING` for secrets at rest.',
+			'Publish `webhook.publish` with `{ event, data }` inside your business transaction for durable application events. `src/outbox/registry.ts` registers its listener. Use an explicit public payload. Start `bun run outbox:work`; Redis delivery also requires `bun run queue:work`.',
+
 			'Each delivery is signed in one header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`): `t=<unix seconds>,id=<delivery id>,v1=<signature>`, where `v1` is the hex HMAC-SHA256 of `<t>.<id>.<raw body>` with the subscription secret. The id stays the same across retries. Receivers check it with `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` (five-minute tolerance by default) and drop ids they have already processed.',
 			'',
 		);

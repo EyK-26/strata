@@ -13,15 +13,16 @@ function starterRuntimeGrants(plan: StarterFeaturePlan): PostgresRuntimeGrants {
 		...(plan.decisions.initialAdmin ? { initial_admin_provisioning: null } : {}),
 		...(extras.billing
 			? {
-					// Stripe event ids are global; the runtime only records that an id was applied.
-					stripe_webhook_event: { privileges: ['INSERT'], shared: true },
-					subscription: { privileges: ['SELECT'], forced: true },
+					// Stripe event ids are globally unique, with a forced workspace write policy.
+					stripe_customer_workspace: { privileges: ['SELECT'], forced: true },
+					stripe_webhook_event: { privileges: ['INSERT'], forced: true },
+					subscription: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
 				}
 			: {}),
 		...(extras.webhooks
 			? {
-					webhook_deliveries: { privileges: ['INSERT'] },
-					webhooks: { privileges: ['SELECT'] },
+					webhook_deliveries: { privileges: ['SELECT', 'INSERT'], forced: true },
+					webhooks: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
 				}
 			: {}),
 	};

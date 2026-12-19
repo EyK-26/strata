@@ -771,6 +771,17 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 		phases.length = 0;
 		expect((await make(metadata)(request(), handle)).status).toBe(200);
 		expect(phases).toEqual(['business']);
+		phases.length = 0;
+		const refused = await make(metadata)(
+			request(),
+			handle,
+			undefined,
+			false,
+			undefined,
+			async () => new Response(null, { status: 401 }),
+		);
+		expect(refused.status).toBe(401);
+		expect(phases).toEqual(['metadata']);
 		for (const header of ['cookie', 'authorization', 'x-authenticated-user-id']) {
 			phases.length = 0;
 			await make(metadata)(request({ [header]: 'invalid' }), handle).catch(() => {});

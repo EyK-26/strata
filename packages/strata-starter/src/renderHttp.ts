@@ -4,6 +4,7 @@ import { renderAuthHttp, renderHomeHttp } from './renderAuthFlows.ts';
 import { renderBillingHttp } from './renderIntegrations.ts';
 import { renderPasskeys } from './renderPasskeys.ts';
 import { renderScimHttp } from './renderScim.ts';
+import { renderWebhookHttp } from './renderWebhooks.ts';
 
 /** Render controller implementations and the two explicit application route entry points. */
 export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<string, string>> {
@@ -13,6 +14,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 		...(plan.layers.passkeys ? [renderPasskeys(plan)] : []),
 		renderScimHttp(plan),
 		renderBillingHttp(plan),
+		renderWebhookHttp(plan),
 	].filter((feature): feature is RenderedHttpFeature => feature !== null);
 
 	const files: Record<string, string> = Object.assign(
@@ -30,10 +32,16 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			...(plan.decisions.scim
 				? ['import { ScimController, scimHandler } from "../http/controllers/ScimController.ts";']
 				: []),
+			...(plan.layers.extras.webhooks
+				? [
+						'import { WebhookController } from "../http/controllers/WebhookController.ts";',
+						'import { APPLICATION_WEBHOOKS } from "@getstrata/bootstrap/application";',
+					]
+				: []),
 			...(plan.layers.extras.billing
 				? [
 						'import { BillingController } from "../http/controllers/BillingController.ts";',
-						'import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata/bootstrap/application";',
+						'import { APPLICATION_BILLING } from "@getstrata/bootstrap/application";',
 					]
 				: []),
 		],

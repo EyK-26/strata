@@ -32,6 +32,8 @@ interface HttpRouteOptions<T extends Request = Request> {
 	readonly allowAnonymous?: boolean;
 	readonly home?: WebGuestHome;
 	readonly identity?: boolean;
+	/** Signature-authenticated integration. Selects tenant identity independently of HTTP host and credentials. */
+	readonly verifiedTenant?: import('./persistenceContracts').VerifiedTenantResolver<T>;
 	readonly ability?: string;
 	/** A record-less policy check (`viewAny`, `create`, or an app action via `routePolicy`). */
 	readonly policy?: RoutePolicy;

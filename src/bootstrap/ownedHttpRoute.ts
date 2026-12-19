@@ -6,6 +6,7 @@ import type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 	IdentityPolicyMode,
+	VerifiedTenantResolver,
 } from './persistenceContracts';
 
 export const HTTP_PERSISTENCE_OPTIONS = createServiceToken<HttpPersistenceOptions>(
@@ -48,6 +49,16 @@ export function identityModes(handler: unknown): readonly IdentityPolicyMode[] |
 	return Object.getOwnPropertyDescriptor(handler, identityPolicy)?.value;
 }
 
+const verifiedTenantPolicy: unique symbol = Symbol('http.verified-tenant.policy');
+
+export function verifiedTenantResolver<T extends Request>(
+	handler: unknown,
+): VerifiedTenantResolver<T> | undefined {
+	assertHttpHandler(handler);
+
+	return Object.getOwnPropertyDescriptor(handler, verifiedTenantPolicy)?.value;
+}
+
 const throttlePolicy: unique symbol = Symbol('http.throttle.policy');
 
 /** Whether the route counts each request against the application's request throttle. */
@@ -77,6 +88,7 @@ export function ownedHttpRoute<T extends Request>(
 	modes?: readonly IdentityPolicyMode[],
 	scim?: readonly Middleware[],
 	throttled = false,
+	verifiedTenant?: VerifiedTenantResolver<T>,
 ): ComposedRouteHandler<T> {
 	assertHttpHandler(handler);
 	assertHttpHandler(enter);
@@ -100,6 +112,7 @@ export function ownedHttpRoute<T extends Request>(
 		...(modes ? { [identityPolicy]: Object.freeze([...modes]) } : {}),
 		...(scim ? { [scimPolicy]: Object.freeze([...scim]) } : {}),
 		...(throttled ? { [throttlePolicy]: true } : {}),
+		...(verifiedTenant ? { [verifiedTenantPolicy]: verifiedTenant } : {}),
 	});
 }
 

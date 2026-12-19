@@ -96,3 +96,9 @@ export interface HttpPersistenceOptions {
 }
 
 export type IdentityPolicyMode = 'identifier';
+
+/** Verifies an external request and returns its workspace id (or a terminal response). */
+export type VerifiedTenantResolver<T extends Request = Request> = (
+	request: T,
+	ports: ExecutionPersistence,
+) => Promise<number | Response>;

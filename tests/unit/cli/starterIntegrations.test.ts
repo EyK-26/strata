@@ -215,7 +215,7 @@ describe('create-strata integration extras', () => {
 		expect(billing).toContain('verifyStripeWebhookSignature');
 		expect(billing).toContain('kernel.route(controller.subscription, { auth: "required" })');
 		expect(billing).toContain(
-			'kernel.route(controller.stripeWebhook, { identity: true, csrf: "exempt" })',
+			'kernel.route(controller.stripeWebhook, { verifiedTenant: controller.verifyStripeTenant, csrf: "exempt" })',
 		);
 		expect(billing).not.toContain('withErrorHandling');
 		expect(billing).toContain('applyStripeWebhook');
@@ -223,13 +223,15 @@ describe('create-strata integration extras', () => {
 		const hook = await readFile(join(app, 'src/billing/applyStripeWebhook.ts'), 'utf8');
 
 		expect(hook).toContain('async function applyStripeWebhook');
-		expect(hook).toContain('function isStripeWebhookEvent(value: unknown)');
+		expect(hook).toContain('function readStripeEvent(body: string)');
+		expect(hook).toContain('INSERT INTO subscription');
 		expect(hook).not.toContain('tenant.plan');
 		expect(billing).toContain(
-			'INSERT INTO stripe_webhook_event (id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1 AS recorded',
+			'INSERT INTO stripe_webhook_event (id, event_type, tenant_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1 AS recorded',
 		);
 		expect(billing).toContain('await applyStripeWebhook(event, { ...ports, database });');
-		expect(billing).toContain('{ error: "Invalid Stripe event." }, { status: 400 }');
+		expect(billing).toContain('identifier: subscription.customer');
+		expect(hook).toContain('BadRequestError("Invalid Stripe event.")');
 		const migration = await readFile(join(app, 'src/db/migrations/0002_billing_schema.ts'), 'utf8');
 
 		expect(migration).toContain('stripe_webhook_event');
@@ -257,30 +259,26 @@ describe('create-strata integration extras', () => {
 
 		const job = await readFile(join(app, 'src/jobs/dispatchOutboundWebhookJob.ts'), 'utf8');
 
-		expect(job).toContain('static override readonly jobName = "webhook.dispatch"');
-		expect(job).toContain('webhookSignatureHeaderValue({');
-		expect(job).toContain('allowPrivate: allowPrivate === true');
-		expect(job).toContain('allowHttp: payload.allowPrivate');
-		expect(job).toContain('VALUES ($1, $2, $3, $4, $5, $6)');
-		expect(job).toContain('payload.event');
-		expect(job).toContain('SELECT url, secret, active FROM webhooks WHERE id = $1');
-		expect(job).toContain('context?.withTenantDatabase');
-		expect(job).toContain('Webhook delivery requires an owned queue invocation.');
-		expect(job).not.toContain('runWithMigrationBypass(');
-		expect(job).not.toContain('"notes.created"');
-		expect(existsSync(join(app, 'src/listeners/noteCreatedWebhookListener.ts'))).toBe(false);
+		expect(job).toContain('DispatchOutboundWebhookJob as default');
 		const dispatcher = await readFile(join(app, 'src/webhooks/dispatchWebhook.ts'), 'utf8');
 
-		expect(dispatcher).toContain('dispatchWebhook');
-		expect(dispatcher).toContain('export function webhookDispatchPorts(');
-		expect(dispatcher).toContain('deliveryId: crypto.randomUUID()');
-		expect(dispatcher).toContain('SELECT id, active, events FROM webhooks');
-		// The queued payload names the subscription; URL and secret stay in the database.
-		expect(dispatcher).not.toContain('hook.secret');
-		expect(dispatcher).not.toContain('hook.url');
-		expect(dispatcher).not.toMatch(/SELECT [^"]*\b(url|secret)\b/);
-		expect(dispatcher).not.toContain('Note');
-		expect(existsSync(join(app, 'src/db/migrations/0002_webhooks_schema.ts'))).toBe(true);
+		const registry = await readFile(join(app, 'src/outbox/registry.ts'), 'utf8');
+
+		const routes = await readFile(join(app, 'src/routes/api.ts'), 'utf8');
+
+		const migration = await readFile(
+			join(app, 'src/db/migrations/0002_webhooks_schema.ts'),
+			'utf8',
+		);
+
+		expect(dispatcher).toContain('name: "webhook.publish"');
+		expect(dispatcher).toContain('{ id: event.id }');
+		expect(registry).toContain('[webhookListener]');
+		expect(routes).toContain('/api/v1/webhooks/:id/deliveries');
+		expect(routes).toContain('/api/v1/webhooks/:id/test');
+		expect(migration).toContain('table.text("payload")');
+		expect(migration).toContain('schema.dropIfEmpty("webhook_deliveries", context)');
+		expect(migration).not.toContain('"tenant_id"');
 		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(composition).toContain('defineApp({');
@@ -298,10 +296,14 @@ describe('create-strata integration extras', () => {
 			'--yes',
 		]);
 
-		const job = await readFile(join(app, 'src/jobs/dispatchOutboundWebhookJob.ts'), 'utf8');
+		const migration = await readFile(
+			join(app, 'src/db/migrations/0002_webhooks_schema.ts'),
+			'utf8',
+		);
 
-		expect(job).toContain('VALUES ($1, $2, $3, $4, $5, $6)');
-		expect(job).not.toContain('VALUES (?, ?, ?, ?, ?, ?)');
+		expect(migration).toContain('constrainedToTenant("webhooks")');
+		expect(migration).toContain('schema.enableTenantRls("webhooks")');
+		expect(migration).toContain('schema.enableTenantRls("webhook_deliveries")');
 		const billing =
 			(await readFile(join(app, 'src/http/controllers/BillingController.ts'), 'utf8')) +
 			(await readFile(join(app, 'src/routes/api.ts'), 'utf8'));

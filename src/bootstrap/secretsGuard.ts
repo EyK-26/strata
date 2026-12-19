@@ -651,11 +651,12 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 					(checked) => {
 						if (
 							(envFlagEnabled(checked.FEATURE_FIELD_ENCRYPTION) ||
+								envFlagEnabled(checked.FEATURE_WEBHOOKS) ||
 								envFlagOnUnlessFalse(checked.FEATURE_MFA)) &&
 							!encryption
 						) {
 							throw new Error(
-								'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+								'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
 							);
 						}
 					},

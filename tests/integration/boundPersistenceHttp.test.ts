@@ -873,7 +873,10 @@ test('identity routes cannot select tenant policy or submit its business SQL', a
 		assert.equal(attempted, 1);
 		assert.equal(admitted, 0);
 		assert.ok(policyDenial instanceof Error);
-		assert.equal(policyDenial.message, 'Database policy is not allowed by this route declaration.');
+		assert.equal(
+			policyDenial.message,
+			'Identity routes allow only the declared identifier database policy.',
+		);
 		assert.equal(fixture.envelopes.at(-1)?.metadata?.phase, 'identity-operation');
 		assert.deepEqual(await fixture.rows(), []);
 	} finally {
