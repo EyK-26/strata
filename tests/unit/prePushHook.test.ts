@@ -89,6 +89,7 @@ test('the hook lets nested Git operations discover their own repository', () => 
 			HOME: home,
 			XDG_CONFIG_HOME: join(home, '.config'),
 			TMPDIR: root,
+			GIT_CONFIG_GLOBAL: join(home, '.gitconfig'),
 			GIT_CONFIG_NOSYSTEM: '1',
 			GIT_AUTHOR_NAME: 'Hook fixture',
 			GIT_AUTHOR_EMAIL: 'hook@example.test',
@@ -106,7 +107,9 @@ test('the hook lets nested Git operations discover their own repository', () => 
 
 		for (const directory of [primary, nested]) {
 			gitIn(directory, 'init', '--initial-branch=main', '--template=');
-			gitIn(directory, 'commit', '--allow-empty', '-m', 'Initial fixture');
+			writeFileSync(join(directory, 'tracked.txt'), 'Initial fixture\n');
+			gitIn(directory, 'add', 'tracked.txt');
+			gitIn(directory, 'commit', '-m', 'Initial fixture');
 		}
 
 		gitIn(primary, 'worktree', 'add', '-b', 'linked', linked);
@@ -132,13 +135,16 @@ esac
 		);
 		chmodSync(shim, 0o700);
 
+		const indexPath = (directory: string) =>
+			gitIn(directory, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
+
 		const snapshot = () => ({
 			refs: gitIn(primary, 'show-ref', '--heads'),
 			config: gitIn(primary, 'config', '--local', '--list'),
 			worktrees: [primary, linked].map((directory) => ({
 				head: gitIn(directory, 'symbolic-ref', 'HEAD'),
 				commit: gitIn(directory, 'rev-parse', 'HEAD'),
-				index: gitIn(directory, 'ls-files', '--stage'),
+				index: readFileSync(indexPath(directory)),
 			})),
 		});
 
@@ -150,7 +156,7 @@ esac
 				...env,
 				GIT_DIR: gitIn(linked, 'rev-parse', '--absolute-git-dir'),
 				GIT_WORK_TREE: linked,
-				GIT_INDEX_FILE: gitIn(linked, 'rev-parse', '--path-format=absolute', '--git-path', 'index'),
+				GIT_INDEX_FILE: indexPath(linked),
 				STRATA_HOOK_TEST_NESTED: nested,
 			},
 			stdout: 'pipe',
@@ -161,7 +167,7 @@ esac
 		expect(snapshot()).toEqual(before);
 		expect(gitIn(nested, 'symbolic-ref', 'HEAD')).toBe('refs/heads/nested-check');
 		expect(gitIn(nested, 'config', '--local', '--get', 'strata-hook.result')).toBe('nested');
-		expect(gitIn(nested, 'ls-files')).toBe('probe.txt');
+		expect(gitIn(nested, 'ls-files')).toBe('probe.txt\ntracked.txt');
 	} finally {
 		rmSync(root, { force: true, recursive: true });
 	}
