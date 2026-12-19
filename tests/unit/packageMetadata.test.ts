@@ -9,6 +9,7 @@ import {
 	PACKAGE_DIRS,
 	verifyPackageMetadata,
 } from '../../scripts/verify-package-versions.ts';
+import { git } from '../helpers/git.ts';
 
 const ROOT = join(import.meta.dir, '../..');
 
@@ -19,14 +20,6 @@ afterEach(async () => {
 		await rm(root, { recursive: true, force: true });
 	}
 });
-
-function git(root: string, ...args: string[]): void {
-	const result = Bun.spawnSync(['git', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
-
-	if (result.exitCode !== 0) {
-		throw new Error(`git ${args.join(' ')} failed: ${result.stderr.toString()}`);
-	}
-}
 
 /** A Git checkout holding only the metadata the verifier reads, copied from this repository. */
 async function metadataCopy(): Promise<string> {
