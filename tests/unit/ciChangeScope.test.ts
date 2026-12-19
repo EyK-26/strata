@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -74,12 +74,12 @@ describe('CI change scope', () => {
 			{ CHANGE_BASE: 'abc', CHANGE_HEAD: '0000000' },
 		]) {
 			expect(diffRange(env)).toBeUndefined();
-			expect(resolveScope(env, unused)).toBe('full');
+			expect(resolveScope({ ...env, GITHUB_EVENT_NAME: 'pull_request' }, unused)).toBe('full');
 		}
 	});
 
 	test('the changed files decide the scope, and a git failure runs the full suite', () => {
-		const env = { CHANGE_BASE: ' abc ', CHANGE_HEAD: 'def' };
+		const env = { CHANGE_BASE: ' abc ', CHANGE_HEAD: 'def', GITHUB_EVENT_NAME: 'pull_request' };
 
 		expect(diffRange(env)).toEqual(['abc', 'def']);
 		expect(
@@ -127,17 +127,36 @@ describe('CI change scope', () => {
 			expect(changedFiles(tip, head, repo).sort()).toEqual(['code.ts', 'notes.md']);
 			expect(classifyChangedFiles(changedFiles(tip, head, repo))).toBe('full');
 			expect(() => changedFiles('missing', head, repo)).toThrow('git diff failed');
+
+			await mkdir(join(repo, ' docs'));
+			await writeFile(join(repo, ' docs', 'guide.md'), '# Outside docs\n');
+			git('add', '.');
+			git('commit', '-q', '-m', 'Markdown outside docs');
+			const misplaced = changedFiles(tip, git('rev-parse', 'HEAD'), repo);
+
+			expect(misplaced).toEqual([' docs/guide.md']);
+			expect(classifyChangedFiles(misplaced)).toBe('full');
 		} finally {
 			await rm(repo, { recursive: true, force: true });
 		}
 	});
 });
 
-test('documentation-only pushes still provide full release evidence', () => {
+test('only pull requests can use documentation-only scope', () => {
 	const env = { CHANGE_BASE: 'a', CHANGE_HEAD: 'b' };
 
-	const docs = () => ['README.md'];
+	let diffs = 0;
+
+	const docs = () => {
+		diffs++;
+
+		return ['README.md'];
+	};
 
 	expect(resolveScope({ ...env, GITHUB_EVENT_NAME: 'push' }, docs)).toBe('full');
+	expect(resolveScope({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' }, docs)).toBe('full');
+	expect(resolveScope(env, docs)).toBe('full');
+	expect(diffs).toBe(0);
 	expect(resolveScope({ ...env, GITHUB_EVENT_NAME: 'pull_request' }, docs)).toBe('docs');
+	expect(diffs).toBe(1);
 });

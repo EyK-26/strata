@@ -19,8 +19,8 @@ env:
   SKIP_FIXTURE_TEST_BOOTSTRAP: 1
 
 jobs:
-  # Documentation-only changes run the static job only; every other change also runs the
-  # service-backed jobs. See scripts/ci-change-scope.ts.
+  # Documentation-only pull requests run the static job only. Main pushes always run
+  # the service-backed jobs. See scripts/ci-change-scope.ts.
   changes:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -94,6 +94,10 @@ jobs:
 
       - name: Built package surfaces and generated apps
         run: scripts/with-host-env.sh sh -c 'bun run verify:packages:built && bun run verify:generated-app:built'
+
+      - name: Commercial and pairwise consumer qualification
+        if: github.event_name == 'push'
+        run: bun run verify:consumers:built
 
       - name: Set up release Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -176,8 +180,8 @@ jobs:
         if: matrix.phase == 'parallel'
         run: scripts/with-host-env.sh bun run test:qualification
 
-  # The required check. It needs every other job, so a new job cannot escape it. A
-  # documentation-only change may skip the service-backed jobs; nothing else may be skipped.
+  # The required check aggregates every validation job. Only documentation-only pull
+  # requests may skip the service-backed jobs.
   test:
     if: ${{ !cancelled() }}
     needs: [changes, static, packages, coverage, e2e]
@@ -189,8 +193,8 @@ jobs:
           SCOPE: ${{ needs.changes.outputs.scope }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          jq -e --arg scope "$SCOPE" '
-            ($scope == "full" or $scope == "docs")
+          jq -e --arg scope "$SCOPE" --arg event "$GITHUB_EVENT_NAME" '
+            ($scope == "full" or ($scope == "docs" and $event == "pull_request"))
             and all(to_entries[];
               .value.result == "success"
               or ($scope == "docs" and .value.result == "skipped"

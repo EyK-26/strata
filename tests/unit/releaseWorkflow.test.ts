@@ -150,6 +150,26 @@ describe('ci.yml quality gate', () => {
 			expect(workflow.on.push?.branches).toContain('main');
 		}
 	});
+
+	test('main pushes require commercial and pairwise consumer qualification once', async () => {
+		const workflow = Bun.YAML.parse(await workflowSource('ci.yml')) as Workflow;
+
+		const gate = workflow.jobs.test;
+
+		const packages = workflow.jobs.packages;
+
+		const qualification = packages?.steps.find(
+			(step) => step.run === 'bun run verify:consumers:built',
+		);
+
+		const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);
+
+		expect(steps.filter((step) => step.run?.includes('verify:consumers:built'))).toHaveLength(1);
+		expect(qualification?.if).toBe("github.event_name == 'push'");
+		expect(qualification?.['continue-on-error']).not.toBe(true);
+		expect(packages?.['continue-on-error']).not.toBe(true);
+		expect(gate?.needs).toEqual(Object.keys(workflow.jobs).filter((name) => name !== 'test'));
+	});
 });
 
 describe('release.yml admission', () => {
@@ -165,6 +185,11 @@ describe('release.yml admission', () => {
 		expect(admission).toBeDefined();
 		expect(admission?.permissions).toEqual({ actions: 'read', contents: 'read' });
 		expect(admission?.['continue-on-error']).not.toBe(true);
+		for (const job of [admission, publisher]) {
+			expect(job?.steps.find((step) => step.uses?.startsWith('actions/checkout@'))?.with?.ref).toBe(
+				`refs/tags/\${{ env.RELEASE_TAG }}`,
+			);
+		}
 
 		expect(admission?.steps.some((step) => step.run === 'bun scripts/await-release-ci.ts')).toBe(
 			true,

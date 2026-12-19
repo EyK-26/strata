@@ -158,6 +158,26 @@ test.each([
 		],
 	],
 	[
+		'an unbounded pre-1.0 runtime dependency',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace('"@xmldom/xmldom": "^0.9.12"', '"@xmldom/xmldom": ">=0.9.12"'),
+			),
+		[
+			'packages/strata-core/package.json: dependencies.@xmldom/xmldom must be a caret range, got ">=0.9.12".',
+		],
+	],
+	[
+		'a published range with a noncanonical version',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace('"@xmldom/xmldom": "^0.9.12"', '"@xmldom/xmldom": "^0.09.12"'),
+			),
+		[
+			'packages/strata-core/package.json: dependencies.@xmldom/xmldom must be a caret range, got "^0.09.12".',
+		],
+	],
+	[
 		'a caret range',
 		(root: string) =>
 			edit(root, 'package.json', (text) =>
@@ -241,6 +261,29 @@ test.each([
 			`packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ${releaseRange}; framework packages move together on one major.`,
 			'package.json: dependencies.@getstrata/cli must be workspace:*; framework packages move together on one major.',
 		],
+	],
+	[
+		'SAML and WebAuthn peers required by default',
+		async (root: string) => {
+			for (const file of [core, 'packages/strata-bootstrap/package.json']) {
+				await edit(root, file, (text) => text.replace('"optional": true', '"optional": false'));
+			}
+		},
+		[
+			'@getstrata/core: @node-saml/node-saml must be declared only as an optional peer.',
+			'@getstrata/bootstrap: @simplewebauthn/server must be declared only as an optional peer.',
+		],
+	],
+	[
+		'an optional peer also listed as a direct runtime dependency',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace(
+					'"@xmldom/xmldom": "^0.9.12"',
+					'"@xmldom/xmldom": "^0.9.12",\n\t\t"@node-saml/node-saml": "^5.2.0"',
+				),
+			),
+		['@getstrata/core: @node-saml/node-saml must be declared only as an optional peer.'],
 	],
 	[
 		'tracked shims or build output in a package built from src',

@@ -109,9 +109,12 @@ release and [npm](https://www.npmjs.com/package/@getstrata/core) for published v
 Installing an update does not rewrite an existing application's generated files.
 
 Published libraries use caret ranges for runtime dependencies and peers, starting
-at the versions in `bun.lock`. Framework packages ship together on one major so
-applications load one copy of each framework class. Workspace tools use minimum
-versions. `bun run verify:versions` checks these ranges.
+at the versions in `bun.lock`. Caret ranges below 1.0 stay within the tested minor
+for dependencies such as the OpenTelemetry HTTP exporter and `@xmldom/xmldom`.
+Generated applications declare the optional SAML and WebAuthn peers only when
+those capabilities are selected. Framework packages ship together on one major
+so applications load one copy of each framework class. Workspace tools use
+minimum versions. `bun run verify:versions` checks these ranges.
 
 ## AI-assisted application development
 

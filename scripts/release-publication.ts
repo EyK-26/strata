@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
+import { gitEnvironment } from './git-environment.ts';
 import { fetchPublishedVersions } from './published-package-versions.ts';
 import { checkReleaseReadiness } from './release-readiness.ts';
 
@@ -31,7 +32,7 @@ async function main() {
 
 	const dryRun = mode === 'dry-run';
 
-	const source = Bun.spawnSync(['git', 'rev-parse', 'HEAD']);
+	const source = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { env: gitEnvironment(process.env) });
 
 	const commit = source.stdout.toString().trim();
 
