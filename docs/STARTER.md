@@ -86,10 +86,17 @@ values in your environment, then run `bun install`, `bun run db:migrate` and
 
 Installers compare templates using `strata.layers.json` and the generator
 inventory. Keep these files in version control. The installer skips an already
-selected capability. It leaves `.env` and applied migrations alone and refuses
-to overwrite a conflicting edit. If a target has local changes, save the diff,
-restore its generated version, install, then reapply and review your changes.
-Updating package versions alone never rewrites generated files.
+selected capability and preserves existing migrations and `.env` values. It
+adds missing settings for the new capability to an existing `.env`. If the file
+is missing, run `bun strata env:init` after installation. Resolve duplicate keys
+before retrying. If a target has conflicting edits, save the diff, restore its
+generated version, install, then reapply and review your changes. Updating
+package versions alone never rewrites generated files.
+
+If a concurrent change prevents rollback, keep `.strata/install-pending` private.
+Its `files.json` lists the paths in order, starting at index zero. Compare each
+numbered `.old` backup with the corresponding file and restore your changes before
+removing the pending directory and retrying. Backups can contain secrets.
 
 ## Docker or local services
 
@@ -119,6 +126,16 @@ request it installs from the committed `bun.lock`, writes a throwaway `.env` wit
 `bun strata env:init`, typechecks, checks formatting, creates the database roles on a
 PostgreSQL 19 service, runs `bun run db:migrate:test` (and creates workspace 1 with RLS)
 and runs `bun test`. Add `bun strata openapi:check` once `docs/openapi.json` is committed.
+
+For local tests, set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` to
+the same dedicated database on your PostgreSQL server. With RLS, also set
+`TEST_OPERATIONS_DATABASE_URL` with its separate operations login. Generated
+test database names start with `_strata_` to keep them distinct from generated
+development database names. Run `bun run db:migrate:test` before `bun test`.
+To include demo accounts in the test database, run `bun strata migrate --test --seed`.
+Use the same PostgreSQL hostname spelling for the test runtime, migration and
+operations URLs. When you use DNS aliases or proxies, verify that none of the
+test URLs reaches a development or deployment database.
 
 ## AI coding agents
 

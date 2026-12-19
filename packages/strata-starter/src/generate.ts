@@ -139,7 +139,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
 	writeText(join(targetDir, 'package.json'), renderPackageJson(projectName, { ...options, plan }));
-	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan));
+	writeText(join(targetDir, 'README.md'), renderReadme(projectName, plan, options.starterVersion));
 
 	if (decisions.apiDocs) {
 		writeText(join(targetDir, 'docs/API.md'), renderApiDocs(projectName, plan));
@@ -243,7 +243,10 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
 	}
 
-	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
+	const legacySeed =
+		options.starterVersion === '9.0.0' && options.starterVersion !== STARTER_VERSION;
+
+	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan, legacySeed));
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}
@@ -406,7 +409,7 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 			JSON.stringify(
 				{
 					version: plan.version,
-					starter: STARTER_VERSION,
+					starter: options.starterVersion ?? STARTER_VERSION,
 					formatter,
 					emittedArtifacts: [
 						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
@@ -465,7 +468,7 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 				throw new Error('Run the installer without options in the project directory.');
 			}
 
-			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject, true);
+			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
 
 			if (files.length === 0) {
 				console.log('Capability already installed.');

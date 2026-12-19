@@ -1,5 +1,6 @@
 import {
 	chmodSync,
+	linkSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -19,7 +20,7 @@ import { formatGeneratedTree } from './copy.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
 import { renderCapabilityMigration } from './renderMigrations.ts';
 import type { GenerateOptions, StarterLayers } from './types.ts';
-import { majorOf, STARTER_VERSION } from './version.ts';
+import { majorOf, releaseOf, STARTER_VERSION } from './version.ts';
 
 const inventory = '.strata/generator.json';
 
@@ -40,11 +41,11 @@ function read(root: string, file: string) {
 
 	const parts = file.split('/');
 
-	for (const [index, part] of parts.entries()) {
-		if (!part || part === '.' || part === '..' || part.includes('\\')) {
-			throw new Error(`Invalid starter path: ${file}`);
-		}
+	if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\\'))) {
+		throw new Error(`Invalid starter path: ${file}`);
+	}
 
+	for (const [index, part] of parts.entries()) {
 		path = join(path, part);
 		const entry = lstatSync(path, { throwIfNoEntry: false });
 
@@ -142,22 +143,6 @@ function parseInventory(source: string) {
 	return data;
 }
 
-/** Recreate release-specific bytes without accepting edits elsewhere in an owned file. */
-function recordedTemplate(file: string, text: string, version: string): string {
-	if (file === 'README.md') {
-		return text.replace(`\`create-strata\` ${STARTER_VERSION}.`, `\`create-strata\` ${version}.`);
-	}
-
-	if (file === 'package.json') {
-		return text.replace(
-			/("@getstrata\/(?:core|bootstrap|cli)": "\^)\d+\.\d+\.\d+"/g,
-			`$1${version}"`,
-		);
-	}
-
-	return text;
-}
-
 /** The first 9.0 templates used a plain suffix. Preserve those existing local settings. */
 function originalTestNames(template: string): string {
 	const name = /^DATABASE_URL=.*\/([a-z0-9_]+)$/m.exec(template)?.[1];
@@ -172,12 +157,12 @@ function changesFor(
 	newDir: string,
 	before: StarterFeaturePlan,
 	after: StarterFeaturePlan,
+	release: string,
+	previous: string,
 ): Change[] {
 	const changes: Change[] = [];
 
-	const previous = required(root, inventory);
-
-	const { starter, formatter, emittedArtifacts } = parseInventory(previous);
+	const { formatter, emittedArtifacts } = parseInventory(previous);
 
 	const owned = new Set(emittedArtifacts);
 
@@ -214,13 +199,9 @@ function changesFor(
 			continue;
 		}
 
-		const template = read(oldDir, file);
+		let expected = read(oldDir, file);
 
-		const version = starter ?? STARTER_VERSION;
-
-		let expected = template === undefined ? undefined : recordedTemplate(file, template, version);
-
-		let content = recordedTemplate(file, required(newDir, file), version);
+		let content = required(newDir, file);
 
 		if (expected === content) {
 			continue;
@@ -229,6 +210,7 @@ function changesFor(
 		const original = read(root, file);
 
 		if (
+			release === '9.0.0' &&
 			file === '.env.example' &&
 			expected &&
 			original !== expected &&
@@ -251,7 +233,7 @@ function changesFor(
 	}
 
 	const updated = JSON.stringify(
-		{ version: 1, starter, formatter, emittedArtifacts: [...owned].sort() },
+		{ version: 1, starter: release, formatter, emittedArtifacts: [...owned].sort() },
 		null,
 		2,
 	);
@@ -260,40 +242,81 @@ function changesFor(
 		changes.push({ file: inventory, original: previous, content: `${updated}\n` });
 	}
 
-	changes.push({
-		file: manifest,
-		original: required(oldDir, manifest),
-		content: required(newDir, manifest),
-	});
-
 	return changes;
 }
 
-export function applyChanges(root: string, changes: Change[], move = renameSync) {
-	const staging = mkdtempSync(join(root, '.strata/install-'));
+export function applyChanges(
+	root: string,
+	changes: Change[],
+	{
+		move = renameSync,
+		place = linkSync,
+	}: { move?: (from: string, to: string) => void; place?: (from: string, to: string) => void } = {},
+) {
+	// A fixed private staging directory also prevents overlapping installer commits.
+	const staging = join(root, '.strata/install-pending');
 
-	const completed: Change[] = [];
+	try {
+		mkdirSync(staging, { mode: 0o700 });
+	} catch (error) {
+		if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+			throw new Error(`Another installation is pending in ${staging}.`);
+		}
+
+		throw error;
+	}
+
+	const completed: Array<{
+		index: number;
+		change: Change;
+		mode: number;
+		saved: boolean;
+		installed: boolean;
+	}> = [];
 
 	const created: string[] = [];
 
 	let clean = true;
 
 	try {
-		for (const [index, change] of changes.entries()) {
+		// If recovery is needed, numbered backups may contain .env secrets.
+		writeFileSync(join(staging, '.gitignore'), '*\n', { flag: 'wx', mode: 0o600 });
+
+		const prepared = changes.map((change, index) => {
 			if (read(root, change.file) !== change.original) {
 				throw new Error(`Local changes in ${change.file}.`);
 			}
 
 			const target = join(root, change.file);
 
-			const mode = change.original === undefined ? 0o644 : lstatSync(target).mode & 0o777;
+			const originalMode =
+				change.original === undefined ? undefined : lstatSync(target).mode & 0o777;
+
+			// A replacement dotenv file is readable only by its owner, including on older apps.
+			const mode =
+				change.file === '.env'
+					? 0o400 | ((originalMode ?? 0o600) & 0o200)
+					: (originalMode ?? 0o644);
 
 			writeFileSync(join(staging, String(index)), change.content, { flag: 'wx', mode });
 			// The umask applies to `mode` on create; generated files get the stated mode.
 			chmodSync(join(staging, String(index)), mode);
-		}
 
-		for (const [index, change] of changes.entries()) {
+			return { change, mode, originalMode };
+		});
+
+		// Record which original path each numbered backup belongs to if disk recovery is needed.
+		writeFileSync(
+			join(staging, 'files.json'),
+			`${JSON.stringify(
+				changes.map(({ file }) => file),
+				null,
+				2,
+			)}\n`,
+			{ flag: 'wx', mode: 0o600 },
+		);
+
+		for (const [index, { change, mode, originalMode }] of prepared.entries()) {
 			const target = join(root, change.file);
 
 			if (read(root, change.file) !== change.original) {
@@ -303,41 +326,92 @@ export function applyChanges(root: string, changes: Change[], move = renameSync)
 			const first = mkdirSync(dirname(target), { recursive: true });
 
 			if (first) {
+				const directories: string[] = [];
+
 				for (let path = dirname(target); ; path = dirname(path)) {
-					created.push(path);
-					chmodSync(path, 0o755);
+					directories.push(path);
 
 					if (!relative(first, path)) {
 						break;
 					}
 				}
-			}
 
-			if (change.original !== undefined) {
-				move(target, join(staging, `${index}.old`));
-			}
-
-			completed.push(change);
-			move(join(staging, String(index)), target);
-		}
-	} catch (error) {
-		try {
-			for (const [index, change] of Array.from(completed.entries()).reverse()) {
-				const target = join(root, change.file);
-
-				if (change.original === undefined) {
-					rmSync(target, { force: true });
-				} else {
-					move(join(staging, `${index}.old`), target);
+				created.unshift(...directories);
+				for (const path of directories) {
+					chmodSync(path, 0o755);
 				}
 			}
 
-			for (const path of created) {
-				rmdirSync(path);
+			const entry = { index, change, mode, saved: false, installed: false };
+
+			completed.push(entry);
+
+			if (change.original !== undefined) {
+				const backup = join(staging, `${index}.old`);
+
+				move(target, backup);
+				entry.saved = true;
+				const original = lstatSync(backup);
+
+				if (
+					!original.isFile() ||
+					(original.mode & 0o777) !== originalMode ||
+					readFileSync(backup, 'utf8') !== change.original
+				) {
+					throw new Error(`Concurrent change in ${change.file}.`);
+				}
 			}
-		} catch (rollback) {
+
+			// A path created by another writer since preflight must not be overwritten.
+			place(join(staging, String(index)), target);
+			entry.installed = true;
+		}
+	} catch (error) {
+		const failures = [];
+
+		for (const { index, change, mode, saved, installed } of completed.reverse()) {
+			try {
+				const target = join(root, change.file);
+
+				if (installed) {
+					const current = lstatSync(target);
+
+					const staged = lstatSync(join(staging, String(index)));
+
+					if (
+						current.dev !== staged.dev ||
+						current.ino !== staged.ino ||
+						(current.mode & 0o777) !== mode ||
+						read(root, change.file) !== change.content
+					) {
+						throw new Error(`Concurrent change in ${change.file} during rollback.`);
+					}
+
+					rmSync(target);
+				}
+
+				if (saved) {
+					place(join(staging, `${index}.old`), target);
+				}
+			} catch (rollback) {
+				failures.push(rollback);
+			}
+		}
+
+		for (const path of created) {
+			try {
+				rmdirSync(path);
+			} catch (rollback) {
+				failures.push(rollback);
+			}
+		}
+
+		if (failures.length > 0) {
 			clean = false;
-			throw new AggregateError([error, rollback], `Restore saved files from ${staging}.`);
+			throw new AggregateError(
+				[error, ...failures],
+				`Restore saved files from ${staging}, using its files.json to identify the original paths.`,
+			);
 		}
 
 		throw error;
@@ -348,24 +422,22 @@ export function applyChanges(root: string, changes: Change[], move = renameSync)
 	}
 }
 
-/**
- * An installer renders this release's templates and compares them with the app's files, so it
- * only works on an app from the same major. Apps generated before the version was recorded
- * are matched by their @getstrata/core range.
- */
-function assertSameMajor(root: string, command: string): void {
-	const recorded = parseInventory(required(root, inventory)).starter;
+function installedRelease(root: string, command: string, recorded: string | undefined): string {
+	// Older inventories did not record the release. They pinned the core range at generation.
+	let release = recorded;
 
-	const dependencies: { dependencies?: Record<string, string> } = JSON.parse(
-		required(root, 'package.json'),
-	);
+	if (!release) {
+		const dependencies: { dependencies?: Record<string, string> } = JSON.parse(
+			required(root, 'package.json'),
+		);
 
-	const major = majorOf(recorded) ?? majorOf(dependencies.dependencies?.['@getstrata/core']);
+		release = releaseOf(dependencies.dependencies?.['@getstrata/core']);
+	}
 
-	const current = majorOf(STARTER_VERSION);
+	const major = release === undefined ? undefined : majorOf(release);
 
-	if (major === current) {
-		return;
+	if (release && major === majorOf(STARTER_VERSION)) {
+		return release;
 	}
 
 	throw new Error(
@@ -379,15 +451,19 @@ function assertSameMajor(root: string, command: string): void {
 function stageSettings(root: string, changes: Change[]): void {
 	const example = changes.find((change) => change.file === '.env.example');
 
-	const original = read(root, '.env');
-
-	if (!example || original === undefined) {
+	if (!example) {
 		return;
 	}
 
 	const before = settingKeys(example.original ?? '');
 
 	const introduced = new Set([...settingKeys(example.content)].filter((key) => !before.has(key)));
+
+	const original = introduced.size > 0 ? read(root, '.env') : undefined;
+
+	if (original === undefined) {
+		return;
+	}
 
 	const { addition } = environmentAddition(example.content, original, introduced);
 
@@ -401,17 +477,20 @@ export function installCapability(
 	command: string,
 	templateRoot: string,
 	render: Render,
-	updateEnvironment = false,
 ): string[] {
-	const data: { generatedBy: string; name: string; layers: StarterLayers } = JSON.parse(
-		required(root, manifest),
-	);
+	const previousManifest = required(root, manifest);
+
+	const data: { generatedBy: string; name: string; layers: StarterLayers } =
+		JSON.parse(previousManifest);
 
 	if (data.generatedBy !== 'create-strata' || typeof data.name !== 'string') {
 		throw new Error('Run the installer in a generated Strata project.');
 	}
 
-	assertSameMajor(root, command);
+	const previousInventory = required(root, inventory);
+
+	const release = installedRelease(root, command, parseInventory(previousInventory).starter);
+
 	const current = compileStarterFeatures(data.layers);
 
 	const layers = enable(command, current.layers);
@@ -421,7 +500,6 @@ export function installCapability(
 	}
 
 	compileStarterFeatures(layers);
-	required(root, inventory);
 	const scratch = mkdtempSync(join(tmpdir(), 'strata-capability-'));
 
 	try {
@@ -429,17 +507,33 @@ export function installCapability(
 
 		const newDir = join(scratch, 'after');
 
-		const base = { projectName: data.name, templateRoot };
+		const base = { projectName: data.name, templateRoot, starterVersion: release };
 
 		const before = render({ ...base, layers: current.layers, targetDir: oldDir });
 
+		if (required(oldDir, manifest) !== previousManifest) {
+			throw new Error(`Cannot update ${manifest}. Resolve local changes before installing.`);
+		}
+
 		const after = render({ ...base, layers, targetDir: newDir });
 
-		const changes = changesFor(root, command, oldDir, newDir, before, after);
+		const changes = changesFor(
+			root,
+			command,
+			oldDir,
+			newDir,
+			before,
+			after,
+			release,
+			previousInventory,
+		);
 
-		if (updateEnvironment) {
-			stageSettings(root, changes);
-		}
+		stageSettings(root, changes);
+		changes.push({
+			file: manifest,
+			original: previousManifest,
+			content: required(newDir, manifest),
+		});
 
 		applyChanges(root, changes);
 

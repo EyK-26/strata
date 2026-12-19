@@ -1,12 +1,15 @@
 import { expect, test } from 'bun:test';
 import {
+	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from 'node:fs';
@@ -27,8 +30,9 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { git } from '../../helpers/git.ts';
 
-function project(args: string[]) {
+function project(args: string[], starterVersion?: string) {
 	const dir = mkdtempSync(join(tmpdir(), 'strata-install-test-'));
 
 	const root = join(dir, 'shop');
@@ -40,6 +44,7 @@ function project(args: string[]) {
 		targetDir: root,
 		templateRoot,
 		layers: layersFromFlags(parseCreateStrataArgs(['shop', '--yes', ...args])),
+		starterVersion,
 	});
 
 	return {
@@ -102,6 +107,10 @@ test('installers compose, preserve registration and leave applied migrations and
 		expect(sql).toContain('idx_api_tokens_expiry');
 		expect(sql).not.toContain('CREATE TABLE users');
 		expect(install('install:api')).toEqual([]);
+		// The API install added one setting to .env.example; .env gets it and keeps every line.
+		const apiEnvironment = 'LOCAL=original\n# Added from .env.example\nAUTH_BASIC_ENABLED=false\n';
+
+		expect(read('.env')).toBe(apiEnvironment);
 		expect(await runCreateStrata(['install:api'], root)).toBe(0);
 		expect(await runCreateStrata(['install:api', '--force'], root)).toBe(1);
 		expect(install('install:oidc')).toContain('src/config/auth.ts');
@@ -112,10 +121,9 @@ test('installers compose, preserve registration and leave applied migrations and
 		expect(read('src/config/auth.ts')).toContain('oidc: true');
 		expect(read('src/config/auth.ts')).toContain('scim: true');
 		expect(read('strata.layers.json')).toContain('"registration": true');
-		// The API install added one setting to .env.example; .env gets it and keeps every line.
-		expect(read('.env')).toBe(
-			'LOCAL=original\n# Added from .env.example\nAUTH_BASIC_ENABLED=false\n',
-		);
+		expect(read('.env').startsWith(apiEnvironment)).toBe(true);
+		expect(read('.env')).toMatch(/^OAUTH_STATE_SECRET=[0-9a-f]{64}$/m);
+		expect(read('.env')).toMatch(/^SCIM_BEARER_TOKEN=[0-9a-f]{64}$/m);
 		expect(read('src/policies/register.ts')).toBe('// custom policy');
 		expect([read(schema), read(indexes)]).toEqual(baseline);
 		expect(install('install:saml')).toEqual([]);
@@ -173,14 +181,192 @@ test('a change discovered during replacement rolls back earlier writes and new f
 		writeFileSync(join(root, 'file'), 'original');
 		const change = { file: 'file', original: 'original', content: 'replacement' };
 
-		expect(() => applyChanges(root, [change, { file: 'a/b/new', content: 'new' }, change])).toThrow(
-			'Concurrent change',
-		);
+		expect(() =>
+			applyChanges(root, [
+				change,
+				{ file: 'a/b/new', content: 'new' },
+				{ file: 'a/c/new', content: 'new' },
+				change,
+			]),
+		).toThrow('Concurrent change');
 		expect(readFileSync(join(root, 'file'), 'utf8')).toBe('original');
 		expect(readdirSync(root).sort()).toEqual(['.strata', 'file']);
 		expect(readdirSync(join(root, '.strata'))).toEqual([]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test.each(['.env', 'strata.layers.json'])(
+	'a write failure in %s restores source and environment, with their original modes',
+	(file) => {
+		const { root, read, cleanup } = project([]);
+
+		try {
+			const env = join(root, '.env');
+
+			writeFileSync(env, 'SESSION_SECRET=mine\n', { mode: 0o600 });
+			const source = 'src/config/auth.ts';
+
+			const manifest = 'strata.layers.json';
+
+			const originalEnv = read('.env');
+
+			const originalSource = read(source);
+
+			const originalManifest = read(manifest);
+
+			const changes = [
+				{ file: source, original: originalSource, content: '// replacement' },
+				{ file: '.env', original: originalEnv, content: `${originalEnv}FEATURE_SCIM=false\n` },
+				{ file: manifest, original: originalManifest, content: '{}' },
+			];
+
+			expect(() =>
+				applyChanges(root, changes, {
+					place(from, to) {
+						if (to === join(root, file) && !from.endsWith('.old')) {
+							throw new Error('Simulated write failure');
+						}
+
+						linkSync(from, to);
+					},
+				}),
+			).toThrow('Simulated write failure');
+			expect([read(source), read('.env'), read(manifest)]).toEqual([
+				originalSource,
+				originalEnv,
+				originalManifest,
+			]);
+			expect(statSync(env).mode & 0o777).toBe(0o600);
+			expect(readdirSync(join(root, '.strata'))).toEqual(['generator.json']);
+			applyChanges(root, changes);
+			expect(read('.env')).toBe(`${originalEnv}FEATURE_SCIM=false\n`);
+			expect(statSync(env).mode & 0o777).toBe(0o600);
+		} finally {
+			cleanup();
+		}
+	},
+);
+
+test('a concurrent edit during replacement is preserved and an overlapping commit is refused', () => {
+	const { root, read, cleanup } = project([]);
+
+	try {
+		const file = 'src/config/auth.ts';
+
+		expect(() =>
+			applyChanges(root, [{ file, original: read(file), content: '// installer' }], {
+				move(from, to) {
+					expect(() => applyChanges(root, [])).toThrow('Another installation is pending');
+					writeFileSync(from, '// concurrent');
+					renameSync(from, to);
+				},
+			}),
+		).toThrow(`Concurrent change in ${file}`);
+		expect(read(file)).toBe('// concurrent');
+		expect(readdirSync(join(root, '.strata'))).toEqual(['generator.json']);
+	} finally {
+		cleanup();
+	}
+});
+
+test('a concurrent file creation is preserved and existing parent modes are retained', () => {
+	const { root, read, cleanup } = project([]);
+
+	try {
+		const parent = join(root, 'src/config');
+
+		chmodSync(parent, 0o750);
+		const file = 'src/config/concurrent.ts';
+
+		expect(() =>
+			applyChanges(root, [{ file, content: '// installer' }], {
+				place(from, to) {
+					writeFileSync(to, '// concurrent');
+					linkSync(from, to);
+				},
+			}),
+		).toThrow('EEXIST');
+		expect(read(file)).toBe('// concurrent');
+		applyChanges(root, [{ file: 'src/config/new/child.ts', content: '// installed' }]);
+		expect(statSync(parent).mode & 0o777).toBe(0o750);
+		expect(statSync(join(parent, 'new')).mode & 0o777).toBe(0o755);
+		expect(statSync(join(parent, 'new/child.ts')).mode & 0o777).toBe(0o644);
+		expect(readdirSync(join(root, '.strata'))).toEqual(['generator.json']);
+	} finally {
+		cleanup();
+	}
+});
+
+test('rollback preserves files in a newly created directory when another writer changed them', () => {
+	const { root, read, cleanup } = project([]);
+
+	try {
+		const file = join(root, 'new/child.ts');
+
+		expect(() =>
+			applyChanges(
+				root,
+				[
+					{ file: 'new/child.ts', content: '// installed' },
+					{ file: 'second.ts', content: '// planned' },
+				],
+				{
+					place(from, to) {
+						if (to === join(root, 'second.ts')) {
+							writeFileSync(file, '// concurrent');
+							throw new Error('Simulated write failure');
+						}
+
+						linkSync(from, to);
+					},
+				},
+			),
+		).toThrow('Restore saved files');
+		expect(read('new/child.ts')).toBe('// concurrent');
+		expect(existsSync(join(root, 'second.ts'))).toBe(false);
+	} finally {
+		cleanup();
+	}
+});
+
+test('recovery copies of .env stay private and outside Git after a concurrent edit', () => {
+	const { root, read, cleanup } = project([]);
+
+	try {
+		git(root, 'init', '-q');
+		const env = join(root, '.env');
+
+		writeFileSync(env, 'SESSION_SECRET=original', { mode: 0o600 });
+		expect(() =>
+			applyChanges(
+				root,
+				[
+					{ file: '.env', original: read('.env'), content: 'SESSION_SECRET=staged' },
+					{ file: 'second.ts', content: '// planned' },
+				],
+				{
+					place(from, to) {
+						if (to === join(root, 'second.ts')) {
+							writeFileSync(env, 'SESSION_SECRET=developer');
+							throw new Error('Simulated write failure');
+						}
+
+						linkSync(from, to);
+					},
+				},
+			),
+		).toThrow('Restore saved files');
+		const pending = '.strata/install-pending';
+
+		expect(read('.env')).toBe('SESSION_SECRET=developer');
+		expect(statSync(join(root, pending)).mode & 0o777).toBe(0o700);
+		expect(read(`${pending}/0.old`)).toBe('SESSION_SECRET=original');
+		expect(JSON.parse(read(`${pending}/files.json`))).toEqual(['.env', 'second.ts']);
+		expect(git(root, 'ls-files', '--others', '--exclude-standard', '--', pending)).toBe('');
+	} finally {
+		cleanup();
 	}
 });
 
@@ -198,6 +384,8 @@ test('installer refuses incomplete projects, unsupported guards and invalid prov
 		expect(() => install('install:api')).toThrow('generated Strata project');
 		writeFileSync(file, original.replace('"auth": "cookie"', '"auth": "token"'));
 		expect(() => install('install:api')).toThrow('current React or API');
+		writeFileSync(file, original.replace('Generation provenance only.', 'Custom notes.'));
+		expect(() => install('install:api')).toThrow(`Cannot update ${manifest}`);
 		writeFileSync(file, original);
 		writeFileSync(join(root, '.strata/generator.json'), '{}');
 		expect(() => install('install:api')).toThrow('Unsupported generator inventory');
@@ -257,7 +445,7 @@ test('install staging refuses invalid paths and retains the original on failed r
 	const { root, read, cleanup } = project([]);
 
 	try {
-		expect(() => applyChanges(root, [{ file: '../other', content: 'new' }])).toThrow(
+		expect(() => applyChanges(root, [{ file: 'missing/../../other', content: 'new' }])).toThrow(
 			'Invalid starter path',
 		);
 		const file = 'src/config/auth.ts';
@@ -265,22 +453,19 @@ test('install staging refuses invalid paths and retains the original on failed r
 		const original = read(file);
 
 		expect(() => applyChanges(root, [{ file, content: 'new' }])).toThrow('Local changes');
-		let moves = 0;
-
 		expect(() =>
-			applyChanges(root, [{ file, original, content: 'new' }], (from, to) => {
-				moves += 1;
-
-				if (moves > 1) {
+			applyChanges(root, [{ file, original, content: 'new' }], {
+				place() {
 					throw new Error('Simulated storage error');
-				}
-
-				renameSync(from, to);
+				},
 			}),
 		).toThrow('Restore saved files');
 		const saved = readdirSync(join(root, '.strata')).find((entry) => entry.startsWith('install-'));
 
 		expect(read(`.strata/${saved}/0.old`)).toBe(original);
+		expect(JSON.parse(read(`.strata/${saved}/files.json`))).toEqual([file]);
+		rmSync(join(root, '.strata'), { recursive: true });
+		expect(() => applyChanges(root, [])).toThrow('ENOENT');
 	} finally {
 		cleanup();
 	}
@@ -315,7 +500,8 @@ test('CLI output stays formatted through capability installs while preserving se
 			expect(install(command)).toEqual([]);
 		}
 
-		expect(read('.env')).toBe(secrets);
+		expect(read('.env').startsWith(secrets)).toBe(true);
+		expect(read('.env')).toMatch(/^SCIM_BEARER_TOKEN=[0-9a-f]{64}$/m);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -448,6 +634,11 @@ test('installers refuse an app generated by another create-strata major', async 
 		expect(() =>
 			installCapability(root, 'install:scim', resolveTemplateRoot(), generateProject),
 		).toThrow('Cannot tell which create-strata release generated this app.');
+		delete manifest.dependencies['@getstrata/core'];
+		writeFileSync(join(root, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+		expect(() =>
+			installCapability(root, 'install:scim', resolveTemplateRoot(), generateProject),
+		).toThrow('Cannot tell which create-strata release generated this app.');
 		expect(read('src/config/auth.ts')).not.toContain('scim: true');
 	} finally {
 		cleanup();
@@ -458,12 +649,34 @@ test('an install in a project without .env leaves it to env:init', () => {
 	const { root, cleanup } = project(['--frontend=react']);
 
 	try {
-		installCapability(root, 'install:scim', resolveTemplateRoot(), generateProject, true);
+		installCapability(root, 'install:scim', resolveTemplateRoot(), generateProject);
 		expect(existsSync(join(root, '.env'))).toBe(false);
 	} finally {
 		cleanup();
 	}
 });
+
+test.each([
+	[0o400, 0o400],
+	[0o644, 0o600],
+])(
+	'an updated dotenv file keeps its owner access and becomes private (%i)',
+	(initial, expected) => {
+		const { root, read, install, cleanup } = project([]);
+
+		try {
+			const env = join(root, '.env');
+
+			writeFileSync(env, 'SESSION_SECRET=mine\n');
+			chmodSync(env, initial);
+			expect(install('install:scim')).toContain('.env');
+			expect(read('.env')).toMatch(/^SESSION_SECRET=mine$/m);
+			expect(statSync(env).mode & 0o777).toBe(expected);
+		} finally {
+			cleanup();
+		}
+	},
+);
 
 test('a settings conflict leaves the application unchanged for retry', async () => {
 	const { root, read, cleanup } = project(['--frontend=react']);
@@ -500,31 +713,49 @@ test('patch releases recognize pristine versioned files and preserve real edits'
 			writeFileSync(join(root, file), read(file).replaceAll(release, recorded));
 		}
 
+		const inventory = JSON.parse(read('.strata/generator.json'));
+
+		delete inventory.starter;
+		writeFileSync(join(root, '.strata/generator.json'), `${JSON.stringify(inventory, null, 2)}\n`);
+
 		const readme = read('README.md');
 
-		writeFileSync(join(root, 'README.md'), readme + 'My change\n');
+		writeFileSync(join(root, 'README.md'), `${readme}My change\n`);
 		expect(() => install('install:passkeys')).toThrow('README.md');
 		writeFileSync(join(root, 'README.md'), readme);
 		expect(install('install:passkeys')).toContain('README.md');
 		expect(read('README.md')).toContain(recorded);
 		expect(read('package.json')).toContain(`^${recorded}`);
+		expect(JSON.parse(read('.strata/generator.json')).starter).toBe(recorded);
 		expect(install('install:passkeys')).toEqual([]);
 	} finally {
 		cleanup();
 	}
 });
 
-test('installing on an original 9.0 template preserves its test URLs', () => {
-	const { root, read, install, cleanup } = project(['--frontend=react']);
+test('installing on a 9.0.0 template preserves its test URLs and seed provisioning behavior', () => {
+	const { root, read, install, cleanup } = project(['--frontend=react'], '9.0.0');
 
 	try {
 		const pattern = /_strata_shop_[a-f0-9]{12}_test/g;
 
 		const previous = read('.env.example').replaceAll(pattern, 'shop_test');
 
+		const seed = 'src/db/seed.ts';
+
+		const provision = 'await ensureAppDatabase({ provision: true, environment })';
+
+		const previousSeed = read(seed);
+
 		writeFileSync(join(root, '.env.example'), previous);
-		expect(install('install:scim')).toContain('.env.example');
+		const changed = install('install:scim');
+
+		expect(changed).toContain('.env.example');
+		expect(changed).toContain(seed);
 		expect(read('.env.example')).toContain('/shop_test');
+		expect(read(seed)).not.toBe(previousSeed);
+		expect(read(seed).includes(provision)).toBe(previousSeed.includes(provision));
+		expect(install('install:passkeys')).toContain('strata.layers.json');
 	} finally {
 		cleanup();
 	}

@@ -36,7 +36,11 @@ logs/
 
 function renderPackageJson(
 	projectName: string,
-	options: { workspaceDependencies?: boolean; plan?: StarterFeaturePlan } = {},
+	options: {
+		workspaceDependencies?: boolean;
+		starterVersion?: string;
+		plan?: StarterFeaturePlan;
+	} = {},
 ): string {
 	// The framework packages ship together and stay on one major; see verify-package-versions.ts.
 	const coreDeps: Record<string, string> = options.workspaceDependencies
@@ -50,6 +54,12 @@ function renderPackageJson(
 				'@getstrata/cli': '^9.0.0',
 				'@getstrata/core': '^9.0.0',
 			};
+
+	if (options.starterVersion && !options.workspaceDependencies) {
+		for (const name of Object.keys(coreDeps)) {
+			coreDeps[name] = `^${options.starterVersion}`;
+		}
+	}
 
 	const devDependencies: Record<string, string> = {
 		'@types/bun': BUN_TYPES_RANGE,
