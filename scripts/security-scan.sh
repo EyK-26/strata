@@ -3,6 +3,8 @@ set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 FAILED=0
+REPORT=$(mktemp)
+trap 'rm -f "$REPORT"' EXIT
 
 echo "Scanning for default published test credential literals outside approved paths..."
 
@@ -15,18 +17,16 @@ PATTERN='strata-(admin|member|scim)-test-token'
 
 if rg -n \
   --glob '!.env*' \
-  --glob '!README.md' \
   --glob '!scripts/security-scan.sh' \
-  --glob '!scripts/smoke-test.ts' \
   --glob '!tests/**' \
   --glob '!src/domain/**' \
   --glob '!src/bootstrap/secretsGuard.ts' \
   --glob '!src/db/seeders/**' \
   --glob '!docs/**' \
   "${PATTERN}" \
-  "${ROOT}" >/tmp/strata-secret-scan.txt 2>/dev/null; then
+  "${ROOT}" >"$REPORT" 2>/dev/null; then
   echo "Default credential literals found outside approved paths:" >&2
-  cat /tmp/strata-secret-scan.txt >&2
+  cat "$REPORT" >&2
   FAILED=1
 else
   echo "No default credential literals detected outside approved paths."
