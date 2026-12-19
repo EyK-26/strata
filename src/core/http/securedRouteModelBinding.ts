@@ -21,12 +21,30 @@ type RouteModelAuthorization<Model = unknown> = (
 	{ resource: string; action: 'view' | 'update' | 'delete' } | CheckedRecordPolicy<Model>
 ) & {
 	readonly requireIfMatch?: boolean;
+	/** Present a denied record as missing to this request. */
 	readonly conceal?: boolean;
 	/** Opt in (`true`) or out (`false`) of GET ETags. HTML and composites are off by default. */
 	readonly etag?: boolean;
 };
 
 type ModelResponsePolicy = Pick<RouteModelAuthorization, 'action' | 'etag' | 'requireIfMatch'>;
+
+function checksModelPrecondition(authorization: ModelResponsePolicy, method: string): boolean {
+	return (
+		(authorization.requireIfMatch === true ||
+			authorization.action === 'update' ||
+			authorization.action === 'delete') &&
+		!['GET', 'HEAD', 'OPTIONS'].includes(method)
+	);
+}
+
+function mayApplyModelEtag(authorization: ModelResponsePolicy, method: string): boolean {
+	return (
+		authorization.etag !== false &&
+		(authorization.action === 'view' || authorization.etag === true) &&
+		(method === 'GET' || method === 'HEAD')
+	);
+}
 
 interface RouteModelBindingPorts {
 	readonly auth: Pick<AuthReader, 'resolve'>;
@@ -68,12 +86,7 @@ function enforceWritePrecondition(
 	model: unknown,
 	authorization: ModelResponsePolicy,
 ): void {
-	if (
-		(authorization.requireIfMatch === true ||
-			authorization.action === 'update' ||
-			authorization.action === 'delete') &&
-		!['GET', 'HEAD', 'OPTIONS'].includes(request.method)
-	) {
+	if (checksModelPrecondition(authorization, request.method)) {
 		assertIfMatch(request, etagFromModel(model), {
 			required: authorization.requireIfMatch ?? currentRequestMeta().errorFormat !== 'web',
 		});
@@ -132,10 +145,10 @@ function requireResolvedModel<TModel>(model: TModel): NonNullable<TModel> {
 	return model;
 }
 
-async function authorizeBoundModel<Model>(
+async function authorizeBoundModel(
 	request: Request,
 	model: unknown,
-	authorization: RouteModelAuthorization<Model>,
+	authorization: Pick<RouteModelAuthorization, 'resource' | 'action' | 'conceal'>,
 	ports: RouteModelBindingPorts,
 ) {
 	const user = await ports.auth.resolve(request);
@@ -242,8 +255,7 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 
 		if (
 			selected.etagEnabled &&
-			(authorization.action === 'view' || authorization.etag === true) &&
-			(request.method === 'GET' || request.method === 'HEAD') &&
+			mayApplyModelEtag(authorization, request.method) &&
 			shouldApplyViewEtag(response, model, authorization)
 		) {
 			return applyConditionalGet(request, response, etagFromModel(model), {
@@ -256,4 +268,10 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 }
 
 export type { RouteModelAuthorization, RouteModelBindingPorts };
-export { prepareModelAuthorization, securedBindRouteModel, securedBindRouteModelByKey };
+export {
+	checksModelPrecondition,
+	mayApplyModelEtag,
+	prepareModelAuthorization,
+	securedBindRouteModel,
+	securedBindRouteModelByKey,
+};

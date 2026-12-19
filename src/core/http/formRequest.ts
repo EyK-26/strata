@@ -4,23 +4,38 @@ import {
 	validateDatabaseRules,
 	type ValidatedObject,
 	validateObject,
+	validationObjectSchema,
 	type ValidationSchema,
 } from '@getstrata/core/validation/rules';
 
+import type { OpenApiSchema } from '../openapi/registeredRoute';
+
 import { parseJsonBody } from './validation';
 
+interface FormRequestClass<T extends FormRequest<unknown> = FormRequest<unknown>> {
+	new (): T;
+	readonly schema?: OpenApiSchema;
+}
+
 abstract class FormRequest<TOutput> {
+	/** Override for custom parsers; rules-based subclasses inherit the derived schema. */
+	static readonly schema: OpenApiSchema | undefined;
+
 	static rules<const TSchema extends ValidationSchema>(
 		schema: TSchema,
-	): new () => SchemaFormRequest<TSchema> {
+	): FormRequestClass<SchemaFormRequest<TSchema>> {
 		return FormRequest.schemaRequest(schema, FormRequest.readJsonPayload);
 	}
 
 	protected static schemaRequest<const TSchema extends ValidationSchema>(
 		schema: TSchema,
 		readPayload: (request: Request) => Promise<unknown>,
-	): new () => SchemaFormRequest<TSchema> {
+	): FormRequestClass<SchemaFormRequest<TSchema>> {
 		return class extends SchemaFormRequest<TSchema> {
+			static override get schema(): OpenApiSchema {
+				return validationObjectSchema(schema);
+			}
+
 			constructor() {
 				super(schema, readPayload);
 			}
@@ -93,4 +108,5 @@ abstract class QueryFormRequest<TOutput> {
 	protected abstract parseQuery(request?: Request): TOutput;
 }
 
+export type { FormRequestClass, SchemaFormRequest };
 export { FormRequest, QueryFormRequest };

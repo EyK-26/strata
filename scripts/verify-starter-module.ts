@@ -318,9 +318,28 @@ try {
 	await command(['openapi:check']);
 	const spec = JSON.parse(await readFile(join(fixture.app, 'docs/openapi.json'), 'utf8'));
 
-	assert.ok(spec.paths[apiBase].post);
-	assert.ok(spec.paths[`${apiBase}/{id}`].patch);
-	assert.ok(spec.paths[`${apiBase}/{id}`].delete);
+	const collection = spec.paths[apiBase];
+	const record = spec.paths[`${apiBase}/{id}`];
+
+	assert.equal(
+		collection.get.parameters.find((parameter: { name: string }) => parameter.name === 'per_page')
+			?.schema.maximum,
+		100,
+	);
+	assert.ok(collection.get.responses['200'].content['application/json'].schema.properties.meta);
+	assert.ok(
+		collection.post.requestBody.content['application/json'].schema.required.includes('name'),
+	);
+	assert.ok(collection.post.responses['201'].content['application/json'].schema.properties.id);
+	assert.equal(
+		record.patch.parameters.find((parameter: { name: string }) => parameter.name === 'id')?.schema
+			.type,
+		'integer',
+	);
+	assert.ok(record.patch.responses['404']);
+	assert.ok(record.patch.responses['412']);
+	assert.ok(record.delete.responses['204']);
+	assert.equal(record.head, undefined);
 	assert.equal(spec.paths['/login'], undefined);
 
 	if (withWeb) {

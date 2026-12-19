@@ -95,7 +95,7 @@ describe('buildModuleRoutes', () => {
 
 		expect(getRouteInventory(routes).filter((route) => route.path === '/login')).toEqual([
 			{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/login', middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/login', implicitHead: true, middleware: ['global', 'web'] },
 		]);
 		expect(
 			(await registerAppOpenApiRoutes(async () => ({ routes }))).map((route) => route.path),
@@ -196,7 +196,7 @@ describe('buildModuleRoutes', () => {
 
 			expect(getRouteInventory(routes)).toEqual([
 				{ method: 'GET', path, middleware: ['global', 'api'] },
-				{ method: 'HEAD', path, middleware: ['global', 'api'] },
+				{ method: 'HEAD', path, implicitHead: true, middleware: ['global', 'api'] },
 			]);
 
 			const server = Bun.serve({

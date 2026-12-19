@@ -28,11 +28,11 @@ test('nested route compositions inherit their boundary without replacing explici
 
 	expect(plan.inventory.filter((route) => route.path === '/login')).toEqual([
 		{ method: 'GET', path: '/login', middleware: ['global', 'web'] },
-		{ method: 'HEAD', path: '/login', middleware: ['global', 'web'] },
+		{ method: 'HEAD', path: '/login', implicitHead: true, middleware: ['global', 'web'] },
 	]);
 	expect(plan.inventory.filter((route) => route.path === '/custom')).toEqual([
 		{ method: 'GET', path: '/custom', middleware: ['custom'] },
-		{ method: 'HEAD', path: '/custom', middleware: ['custom'] },
+		{ method: 'HEAD', path: '/custom', implicitHead: true, middleware: ['custom'] },
 	]);
 	expect(plain.inventory.every((route) => route.middleware.length === 0)).toBe(true);
 });
@@ -61,8 +61,12 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 			{
 				name: 'notes',
 				routes: ({ kernel }) => ({
-					'/notes': { GET: kernel.route(handler, { auth: 'required' }), POST: handler },
+					'/notes': {
+						GET: kernel.route(handler, { auth: 'required', token: 'identity' }),
+						POST: handler,
+					},
 					'/accepted': { GET: new Response('accepted', { status: 202 }) },
+					'/session': { GET: kernel.route(handler, { auth: 'required' }) },
 				}),
 				openApi: {
 					'/notes': {
@@ -86,9 +90,9 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 	const notes = inventory.filter(({ path }) => path === '/notes');
 
 	expect(notes.map(({ method, middleware }) => [method, middleware])).toEqual([
-		['GET', ['global', 'api', 'csrf', 'authenticated']],
+		['GET', ['global', 'api', 'csrf', 'token:identity', 'authenticated']],
 		['POST', ['global', 'api']],
-		['HEAD', ['global', 'api', 'csrf', 'authenticated']],
+		['HEAD', ['global', 'api', 'csrf', 'token:identity', 'authenticated']],
 	]);
 	expect(Object.isFrozen(notes[0]?.middleware)).toBe(true);
 
@@ -99,14 +103,13 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 		security: [{ bearerAuth: [] }],
 		responses: { '200': { description: 'Notes' }, '401': { description: 'Unauthorized' } },
 	});
-	expect(paths['/notes']?.head).toMatchObject({
-		security: [{ bearerAuth: [] }],
-		responses: { '200': { description: 'Notes' }, '401': { description: 'Unauthorized' } },
-	});
-	expect(paths['/notes']?.head).not.toHaveProperty('operationId');
-	expect(paths['/notes']?.head).not.toHaveProperty('responses.200.content');
+	expect(paths['/notes']?.head).toBeUndefined();
+	expect(notes[2]?.implicitHead).toBe(true);
+	expect(notes[2]?.openApi).not.toHaveProperty('operationId');
+	expect(notes[2]?.openApi).not.toHaveProperty('responses.200.content');
 	expect(paths['/notes']?.post).not.toHaveProperty('security');
-	expect(paths['/accepted']?.head).toHaveProperty('responses.202');
+	expect(paths['/accepted']?.get).toHaveProperty('responses.202');
+	expect(paths['/session']?.get).toHaveProperty('x-strata-token-access', 'denied');
 });
 
 test('classifies a route once across preparation, publishing and composition', () => {
@@ -306,7 +309,7 @@ test('bare handlers publish GET and HEAD only; native files keep wildcard OpenAP
 	]);
 	const spec = generateOpenApiSpec([...plan.inventory]);
 
-	expect(Object.keys(spec.paths['/items'] ?? {})).toEqual(['get', 'head']);
+	expect(Object.keys(spec.paths['/items'] ?? {})).toEqual(['get']);
 	expect(spec.paths['/items']?.get).toMatchObject({
 		operationId: 'readItems',
 		summary: 'Read items',

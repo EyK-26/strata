@@ -8,6 +8,12 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 			'parseTokenCredentials',
 			'parseRegisterCredentials',
 			'parseForgotPasswordEmail',
+			'LoginCredentialsRequest',
+			'TokenCredentialsRequest',
+			'RegisterCredentialsRequest',
+			'ForgotPasswordRequest',
+			'PASSWORD_MIN_LENGTH',
+			'PASSWORD_MAX_LENGTH',
 		],
 	],
 	[
@@ -20,6 +26,9 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 		],
 	],
 	['../../bootstrap/auth.ts', ['type StarterAuthServices']],
+	['@getstrata/core/auth/authContext', ['type AuthUser']],
+	['@getstrata/core/contracts/authUserDirectory', ['type AuthUserRecord']],
+	['@getstrata/core/http/resources', ['defineJsonResource']],
 	['@getstrata/bootstrap/web/forms', ['parseFormBody']],
 	['@getstrata/core/auth/oauth/providers', ['GitHubOAuthProvider']],
 	['@getstrata/bootstrap/membershipService', ['changeWorkspaceMember', 'parseWorkspaceChange']],
@@ -48,7 +57,10 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 	['@getstrata/core/http/response', ['privateJsonResponse']],
 	['@getstrata/core/http/csrfToken', ['resolveCsrfTokenForRequest']],
 	['@getstrata/core/http/signedUrl', ['assertValidSignature']],
-	['@getstrata/bootstrap/persistenceContracts', ['type BusinessRouteHandler']],
+	[
+		'@getstrata/bootstrap/persistenceContracts',
+		['type BusinessRouteHandler', 'type EstablishedRequest'],
+	],
 	['@getstrata/core/view', ['type NamespacedViewRenderer']],
 ];
 

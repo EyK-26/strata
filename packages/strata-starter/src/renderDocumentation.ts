@@ -270,16 +270,41 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 function renderOpenApiReadme(): string {
 	return `## OpenAPI
 
-After you add routes, regenerate and commit the spec so CI can catch drift:
+Generate and commit the API contract as part of a route change.
 
 \`\`\`bash
 bun strata openapi:generate
+bun run format:check
 bun strata openapi:check
 \`\`\`
 
-Put \`openapi:check\` in CI. A failure means \`docs/openapi.json\` does not match the live JSON API route map (billing, auth, webhooks, and anything else you added).
+Run \`openapi:check\` in CI with the app's normal feature settings. The commands compile the route declarations without a running PostgreSQL or Redis instance. Keep route factories free of queries and other I/O so they can be inspected with the same configuration. The document uses a relative server URL and includes the API prefix in each applicable path. The CLI reports operation and path counts. Declared HEAD operations are included.
 
-\`openapi:generate\` lists the application’s JSON API routes.
+Add \`openApi: { summary, tags, body: StoreRequest, resource: toResource, status: 201 }\` to the options for \`kernel.route\`. Use the same \`FormRequest\` class in the controller to validate the body. Define the JSON projection with \`defineJsonResource\` from \`@getstrata/core/http/resources\` and use the same callable when building the response. Set \`pagination: true\` when the action uses \`parsePaginationQuery\` and returns \`{ data, meta }\`. The generated CRUD module uses these options. \`kernel.bindModel\` documents the record parameter, missing records and the route's enabled ETag behavior. Use operation metadata for custom parameters and responses. TypeScript types disappear at runtime, so the generator uses the rules and resource declarations it can read.
+
+Use the correct credential for each operation. In a session app, fetch \`/api/v1/auth/csrf\` on the application origin and pass the returned token as \`x-csrf-token\` on writes with the browser's cookies. Opaque API tokens use \`Authorization: Bearer …\` on routes that admit their identity or ability. For workspace routes, use the workspace's approved origin or a token scoped to that workspace. HTML routes stay outside the API contract.
+`;
+}
+
+function firstWorkspace(database: 'development' | 'test'): string {
+	const variable = database === 'test' ? 'TEST_OPERATIONS_DATABASE_URL' : 'OPERATIONS_DATABASE_URL';
+
+	return `Guest routes require the default workspace (tenant ID 1). Run this once on a freshly migrated, empty ${database} database. It creates no users. Verify the returned ID is 1. Skip this step on subsequent runs. It connects with \`${variable}\`: the runtime role cannot write the \`tenant\` table.
+
+\`\`\`sh
+bun - <<'JS'
+import { createBunSqlPool } from "@getstrata/core/database/bunSql";
+const url = Bun.env.${variable};
+if (!url?.trim()) throw new Error("Missing ${variable}");
+const db = createBunSqlPool({ url });
+try {
+  const [workspace] = await db\`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;\`;
+  console.log(workspace.id);
+} finally {
+  await db.close();
+}
+JS
+\`\`\`
 `;
 }
 

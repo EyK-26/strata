@@ -11,6 +11,7 @@ import type {
 } from '@getstrata/core/openapi/registeredRoute';
 
 import { readHttpRoutePolicy } from './httpRoutePolicy';
+import { immutableCopy, readRouteContract } from './routeContract';
 import {
 	isBunFile,
 	isDirectoryRoute,
@@ -76,51 +77,6 @@ interface CompiledRoutePlan {
 interface ClassifiedRoute {
 	methods: readonly string[];
 	handler: AppRouteEntry;
-}
-
-/**
- * Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry.
- * The copy keeps the input's JSON shape, which the public overload states; the implementation
- * builds it structurally and so works on `unknown`.
- */
-function immutableCopy<T>(value: T): T;
-function immutableCopy(value: unknown, ancestors?: Set<object>): unknown;
-function immutableCopy(value: unknown, ancestors = new Set<object>()): unknown {
-	if (value === null || typeof value !== 'object') {
-		if (
-			typeof value === 'function' ||
-			typeof value === 'symbol' ||
-			typeof value === 'bigint' ||
-			(typeof value === 'number' && !Number.isFinite(value))
-		) {
-			throw new Error('Route metadata must contain only JSON values');
-		}
-
-		return value;
-	}
-
-	if (ancestors.has(value)) {
-		throw new Error('Route metadata must not contain cycles');
-	}
-
-	if (
-		!Array.isArray(value) &&
-		Object.getPrototypeOf(value) !== Object.prototype &&
-		Object.getPrototypeOf(value) !== null
-	) {
-		throw new Error('Route metadata must contain only JSON objects');
-	}
-
-	ancestors.add(value);
-	const copy = Array.isArray(value)
-		? value.map((entry) => immutableCopy(entry, ancestors))
-		: Object.fromEntries(
-				Object.entries(value).map(([key, entry]) => [key, immutableCopy(entry, ancestors)]),
-			);
-
-	ancestors.delete(value);
-
-	return Object.freeze(copy);
 }
 
 function normalizeRoutePath(path: string, prefix = '', source?: string): string {
@@ -233,6 +189,7 @@ function operationHandler(handler: unknown, method: string): unknown {
 function operationPolicy(handler: unknown, middleware: readonly string[]) {
 	return {
 		middleware: readHttpRoutePolicy(handler) ?? middleware,
+		...readRouteContract(handler),
 		...(handler instanceof Response ? { responseStatus: handler.status } : {}),
 	};
 }
@@ -390,12 +347,13 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			} else {
 				for (const method of methods) {
 					const openApi = operations.get(method);
+					const policy = operationPolicy(operationHandler(handler, method), middleware);
 
 					inventory.push({
 						method,
 						path,
-						...operationPolicy(operationHandler(handler, method), middleware),
-						...(openApi ? { openApi } : {}),
+						...policy,
+						...(openApi ? { openApi: immutableCopy({ ...policy.openApi, ...openApi }) } : {}),
 					});
 				}
 
@@ -413,17 +371,20 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 
 			if (methods.includes('GET') && !methods.includes('HEAD')) {
 				const inheritedGet = inherited?.find((entry) => entry.method === 'GET');
+				const get = inheritedGet ?? operationPolicy(operationHandler(handler, 'GET'), middleware);
+				const inheritedHead = inherited?.find((entry) => entry.method === 'HEAD');
 
 				const openApi =
 					metadata?.HEAD ??
-					inherited?.find((entry) => entry.method === 'HEAD')?.openApi ??
-					implicitHeadContract(operations.get('GET'));
-
-				const get = inheritedGet ?? operationPolicy(operationHandler(handler, 'GET'), middleware);
+					inheritedHead?.openApi ??
+					implicitHeadContract(operations.get('GET') ?? get.openApi);
 
 				implicitHeads.set(path, {
 					method: 'HEAD',
 					path,
+					implicitHead: !metadata?.HEAD && (inheritedHead?.implicitHead ?? true),
+					...(get.credentials ? { credentials: get.credentials } : {}),
+					...(get.model ? { model: get.model } : {}),
 					middleware: get.middleware.length ? get.middleware : middleware,
 					...(get.responseStatus !== undefined ? { responseStatus: get.responseStatus } : {}),
 					...(openApi ? { openApi } : {}),

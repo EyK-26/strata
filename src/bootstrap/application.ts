@@ -32,7 +32,7 @@ import {
 	createMetricsRuntime,
 	type MetricsRuntimeOptions,
 } from '@getstrata/bootstrap/metricsRoutes';
-import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
+import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
 import {
@@ -301,6 +301,9 @@ export interface ApplicationAuthServices {
 	readonly config: {
 		readonly signatureSecret: string;
 		readonly sessionEnabled?: boolean;
+		readonly tokenEnabled?: boolean;
+		readonly jwtEnabled?: boolean;
+		readonly basicEnabled?: boolean;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
 		readonly scimTenantForToken?: (token: string) => number | null;
 		readonly passwordConfirmation: NonNullable<HttpPersistenceOptions['passwordConfirmation']>;
@@ -783,7 +786,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		options: BootOptionsFor<M>,
 	): Promise<BootstrappedAppFor<M>>;
 	function bootstrapApp(options?: BootstrapOptions): Promise<BootstrappedApp>;
-	async function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
+	function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
+		return bootApplication(options);
+	}
+
+	async function bootApplication(
+		options: BootstrapOptions,
+		inspectRoutesOnly = false,
+	): Promise<BootstrappedApp> {
 		const profile = bootProfile(options.mode ?? 'command');
 
 		const {
@@ -940,18 +950,22 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const redisUrl = env.REDIS_URL?.trim();
 
 		// An unsupported Redis refuses the boot before any schema side effect.
-		if (redisUrl) {
-			await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
+		if (!inspectRoutesOnly) {
+			if (redisUrl) {
+				await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
+			}
+
+			// The migration path closes its admin connection before runtime starts.
+			await migrateFromBoot(env, dbOptions, production, options.migrate === true);
+
+			if (privileged) {
+				await assertOperationsDatabase(privileged, undefined, dbOptions);
+			}
 		}
 
-		// The migration path owns provisioning and closes its admin connection before runtime starts.
-		await migrateFromBoot(env, dbOptions, production, options.migrate === true);
-
-		if (privileged) {
-			await assertOperationsDatabase(privileged, undefined, dbOptions);
-		}
-
-		const expectedMigrations = migrationInventoryCheck(definition.migrations ? await load() : []);
+		const expectedMigrations = migrationInventoryCheck(
+			definition.migrations && !inspectRoutesOnly ? await load() : [],
+		);
 
 		const inspectTenantSchema = createTenantSchemaCheck(env, definition.migrations?.runtimeGrants);
 
@@ -1060,6 +1074,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					viewsEnabled: isViewsMode(frontendMode),
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					sessionEnabled: auth.config.sessionEnabled,
+					tokenEnabled: auth.config.tokenEnabled,
+					jwtEnabled: auth.config.jwtEnabled,
+					basicEnabled: auth.config.basicEnabled,
 					etagEnabled: env.FEATURE_ETAG !== 'false',
 				},
 				csrf:
@@ -1271,14 +1288,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									);
 								},
 							}),
-							...createDatabaseReadinessBindings(
-								'main',
-								{
-									...env,
-									APP_DATABASE_URL: dbOptions.url,
-								},
-								inspectTenantSchema,
-							),
+							...(inspectRoutesOnly
+								? []
+								: createDatabaseReadinessBindings(
+										'main',
+										{
+											...env,
+											APP_DATABASE_URL: dbOptions.url,
+										},
+										inspectTenantSchema,
+									)),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({
 								default: 'main',
@@ -1379,6 +1398,18 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		return bootstrapApp({ migrate: false, ...options });
 	}
 
+	/** Compile the application route inventory without acquiring a transport or probing live data. */
+	async function inspectRoutes(environment: NonNullable<BootstrapOptions['environment']>) {
+		const snapshot = Object.freeze({ ...environment });
+		const app = await bootApplication({ mode: 'command', environment: snapshot }, true);
+
+		try {
+			return { inventory: getRouteInventory(app.routes) };
+		} finally {
+			await app.context.dispose();
+		}
+	}
+
 	/** HTTP acquisition is declared before startup, never added to an already ready application. */
 	function createAppServer(
 		options: Omit<BootstrapOptions, 'mode'> = {},
@@ -1453,6 +1484,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		checkEnvironment,
 		createApp,
 		createAppServer,
+		inspectRoutes,
 		migrations,
 		accountCommands,
 	});

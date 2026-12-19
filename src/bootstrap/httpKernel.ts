@@ -77,6 +77,7 @@ import type {
 } from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 import { withRouteRequestPolicy } from './requestPolicy';
+import { recordModelRouteContract, recordRouteContract } from './routeContract';
 
 /** Custom throttles may expose a `dispose` method; only a callable one is owned. */
 function isDisposable<T extends Middleware>(throttle: T): throttle is T & { dispose(): void } {
@@ -196,7 +197,7 @@ class HttpKernel {
 	): ComposedRouteHandler<RouteRequest<Params>> {
 		const policy = prepareModelAuthorization(authorization);
 
-		return this.route<RouteRequest<Params>>(
+		const route = this.route<RouteRequest<Params>>(
 			(request, ports) =>
 				securedBindRouteModel<Params, Model | null | undefined, Param>(
 					param,
@@ -207,6 +208,15 @@ class HttpKernel {
 				)(request),
 			options,
 		);
+
+		return recordModelRouteContract(route, {
+			parameter: param,
+			action: policy.action,
+			etagEnabled: this.etagEnabled,
+			etag: policy.etag,
+			requireIfMatch: policy.requireIfMatch,
+			conceal: policy.conceal,
+		});
 	}
 
 	dispose(): void {
@@ -455,6 +465,7 @@ class HttpKernel {
 		);
 
 		recordHttpRoutePolicy<T>(route, compiled.labels);
+		recordRouteContract(route, compiled.labels, this.routeServices.http, captured.openApi, handler);
 		this.handlers.add(route);
 
 		return captured.request ? withRouteRequestPolicy(route, captured.request) : route;

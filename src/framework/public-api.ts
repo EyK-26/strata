@@ -538,7 +538,9 @@ export { createRequireAbilityMiddleware } from '../core/http/requireAbilityMiddl
 export { createRequireGlobalAdminMiddleware } from '../core/http/requireGlobalAdminMiddleware.ts';
 export { createRequireWebAuthMiddleware } from '../core/http/requireWebAuthMiddleware.ts';
 export {
+	defineJsonResource,
 	JsonResource,
+	paginatedResourceSchema,
 	ResourceCollection,
 	serializeDate,
 	toPaginatedResourceCollection,

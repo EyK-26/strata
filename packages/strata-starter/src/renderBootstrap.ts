@@ -76,6 +76,7 @@ const {
   checkEnvironment,
   createApp,
   createAppServer,
+  inspectRoutes,
   loadAppModules,
   migrations,
 } = defineApp({
@@ -104,6 +105,7 @@ export {
   checkEnvironment,
   createApp,
   createAppServer,
+  inspectRoutes,
   loadAppModules,
   migrations,
 };

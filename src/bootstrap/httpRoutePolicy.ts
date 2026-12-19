@@ -20,6 +20,7 @@ import { CORE_POLICY_GATE_TOKEN } from './config';
 import type { AppDependencies } from './contracts';
 import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistenceContracts';
 import type { RouteRequestPolicy } from './requestPolicy';
+import type { HttpRouteContract } from './routeContract';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
@@ -57,6 +58,7 @@ interface HttpRouteOptions<T extends Request = Request> {
 	/** Bypass cookie CSRF protection for an independently authenticated integration. */
 	readonly csrf?: 'exempt';
 	readonly request?: RouteRequestPolicy;
+	readonly openApi?: HttpRouteContract;
 	readonly middleware?: readonly Middleware[];
 }
 

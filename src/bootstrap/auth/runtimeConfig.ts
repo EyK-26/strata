@@ -136,6 +136,9 @@ export function createAuthRuntimeConfig(
 	return Object.freeze({
 		sessionCookie,
 		sessionEnabled: features.cookie,
+		tokenEnabled: features.token,
+		jwtEnabled: features.jwt,
+		basicEnabled: (features.token || features.jwt) && env.AUTH_BASIC_ENABLED === 'true',
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',

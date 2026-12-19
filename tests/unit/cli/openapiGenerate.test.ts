@@ -46,7 +46,7 @@ describe('createOpenApiGenerateCommand', () => {
 			let cleanupRuns = 0;
 
 			const command = createOpenApiGenerateCommand(
-				async () => ({ routes: {} }),
+				async () => ({ routes: { '/items': () => Response.json([]) } }),
 				() => {
 					cleanupRuns++;
 				},
@@ -67,7 +67,7 @@ describe('createOpenApiGenerateCommand', () => {
 			expect(contents).toContain('"openapi"');
 			expect(cleanupRuns).toBe(1);
 			expect(output.logs[0]).toMatch(
-				/^OpenAPI spec written to .*docs\/openapi\.json \(\d+ routes\)\.$/,
+				/^OpenAPI spec written to .*docs\/openapi\.json \(\d+ operations, \d+ paths\)\.$/,
 			);
 		});
 	});
@@ -76,7 +76,9 @@ describe('createOpenApiGenerateCommand', () => {
 		await withTempWorkspace(async (workspace) => {
 			await mkdir(join(workspace, 'docs'), { recursive: true });
 
-			const command = createOpenApiGenerateCommand(async () => ({ routes: {} }));
+			const command = createOpenApiGenerateCommand(async () => ({
+				routes: { '/items': () => Response.json([]) },
+			}));
 
 			const output = captureConsole();
 
@@ -190,7 +192,10 @@ test('OpenAPI closes after bootstrap or output failure and propagates cleanup fa
 	await withTempWorkspace(async (workspace) => {
 		await Bun.write(join(workspace, 'docs'), 'not a directory');
 		await expect(
-			createOpenApiGenerateCommand(async () => ({ routes: {} }), close)(),
+			createOpenApiGenerateCommand(
+				async () => ({ routes: { '/items': () => Response.json([]) } }),
+				close,
+			)(),
 		).rejects.toThrow();
 		expect(closes).toBe(2);
 	});
@@ -199,7 +204,7 @@ test('OpenAPI closes after bootstrap or output failure and propagates cleanup fa
 
 		await expect(
 			createOpenApiGenerateCommand(
-				async () => ({ routes: {} }),
+				async () => ({ routes: { '/items': () => Response.json([]) } }),
 				() => {
 					throw failure;
 				},

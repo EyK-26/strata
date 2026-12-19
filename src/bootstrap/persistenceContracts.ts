@@ -90,6 +90,9 @@ export interface HttpPersistenceOptions {
 		publicReadsEnabled: boolean;
 		etagEnabled?: boolean;
 		sessionEnabled?: boolean;
+		tokenEnabled?: boolean;
+		jwtEnabled?: boolean;
+		basicEnabled?: boolean;
 	}>;
 	readonly intendedUrl?: import('@getstrata/core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
 	readonly flash?: import('@getstrata/core/http/flashSession').FlashSessionOptions;

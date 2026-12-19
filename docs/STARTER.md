@@ -128,7 +128,12 @@ and [production configuration](PRODUCTION.md).
 request it installs from the committed `bun.lock`, writes a throwaway `.env` with
 `bun strata env:init`, typechecks, checks formatting, creates the database roles on a
 PostgreSQL 19 service, runs `bun run db:migrate:test` (and creates workspace 1 with RLS)
-and runs `bun test`. Add `bun strata openapi:check` once `docs/openapi.json` is committed.
+and runs `bun test`. Commit the result of `bun strata openapi:generate` and add
+`bun strata openapi:check`. Both commands inspect API route declarations with the app's
+feature settings and run without live PostgreSQL or Redis. The generated JSON uses the
+app's Bun formatting configuration and a relative server URL. Use `openApi` in route
+options to reuse a `FormRequest` and JSON resource and to describe custom parameters,
+responses, summaries and tags.
 
 For local tests, set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` to
 the same dedicated database on your PostgreSQL server. With RLS, also set

@@ -79,11 +79,11 @@ describe('buildWebModuleRoutes', () => {
 		expect(getRouteInventory(routes)).toEqual([
 			// A bare handler serves GET and its implicit HEAD only.
 			{ method: 'GET', path: '/kept', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/kept', middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/kept', implicitHead: true, middleware: ['global', 'web'] },
 			{ method: 'DELETE', path: '/shared', middleware: ['global', 'web'] },
 			{ method: 'GET', path: '/shared', middleware: ['global', 'web'] },
 			{ method: 'POST', path: '/shared', middleware: ['global', 'web'] },
-			{ method: 'HEAD', path: '/shared', middleware: ['global', 'web'] },
+			{ method: 'HEAD', path: '/shared', implicitHead: true, middleware: ['global', 'web'] },
 		]);
 	});
 	test('skips API-only modules that declare no webRoutes hook', () => {

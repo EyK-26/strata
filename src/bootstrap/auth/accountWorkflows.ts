@@ -12,6 +12,7 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
+import { FormRequest } from '@getstrata/core/http/formRequest';
 import { appLogger, type Logger } from '@getstrata/core/logging/logger';
 import {
 	type MailMessage,
@@ -34,12 +35,61 @@ export const PASSWORD_MIN_LENGTH = 8;
 
 export const PASSWORD_MAX_LENGTH = 1024;
 
+const emailField = [required(), stringRule(), maxLength(254), emailRule()] as const;
+
+const loginRules = {
+	email: emailField,
+	password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+	mfa_code: [stringRule(), maxLength(128)],
+} as const;
+
+const tokenRules = {
+	token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
+	abilities: [],
+	expires_in_days: [],
+} as const;
+
+const tokenAbility = /^[\w][\w.:-]{0,99}$/;
+const maximumTokenAbilities = 64;
+
+export const LoginCredentialsRequest = FormRequest.rules(loginRules);
+export const RegisterCredentialsRequest = FormRequest.rules({
+	name: [required(), stringRule(), maxLength(200)],
+	email: emailField,
+	password: [
+		required(),
+		stringRule(),
+		minLength(PASSWORD_MIN_LENGTH),
+		maxLength(PASSWORD_MAX_LENGTH),
+	],
+});
+export const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
+const TokenFieldsRequest = FormRequest.rules(tokenRules);
+
+const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
+
+export class TokenCredentialsRequest extends TokenRequestBase {
+	static override get schema() {
+		return {
+			allOf: [
+				TokenRequestBase.schema ?? {},
+				{
+					properties: {
+						abilities: {
+							type: 'array',
+							maxItems: maximumTokenAbilities,
+							items: { type: 'string', pattern: tokenAbility.source },
+						},
+						expires_in_days: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+					},
+				},
+			],
+		};
+	}
+}
+
 export function parseLoginCredentials(payload: unknown) {
-	const body = validateObject(payload, {
-		email: [required(), stringRule(), maxLength(254), emailRule()],
-		password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
-		mfa_code: [stringRule(), maxLength(128)],
-	});
+	const body = new LoginCredentialsRequest().validatePayload(payload);
 
 	return {
 		email: body.email.toLowerCase(),
@@ -51,25 +101,20 @@ export function parseLoginCredentials(payload: unknown) {
 /** Omitted abilities issue an identity-only credential. Never infer a wildcard. */
 export function parseTokenCredentials(payload: unknown) {
 	const login = parseLoginCredentials(payload);
-
 	const {
 		token_name,
 		abilities = [],
 		expires_in_days,
-	} = validateObject(payload, {
-		token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
-		abilities: [],
-		expires_in_days: [],
-	});
+	} = new TokenFieldsRequest().validatePayload(payload);
 
-	if (!Array.isArray(abilities) || abilities.length > 64) {
+	if (!Array.isArray(abilities) || abilities.length > maximumTokenAbilities) {
 		throw new ValidationError('Expected an array of up to 64 token abilities.');
 	}
 
 	const requested = new Set<string>();
 
 	for (const item of abilities) {
-		if (typeof item !== 'string' || !/^[\w][\w.:-]{0,99}$/.test(item)) {
+		if (typeof item !== 'string' || !tokenAbility.test(item)) {
 			throw new ValidationError('Expected a named token ability.');
 		}
 
@@ -102,8 +147,9 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 }
 
 export function parseCredentialManagement(payload: unknown, allowConfirmation = false) {
+	const passwordRules = [stringRule(), maxLength(PASSWORD_MAX_LENGTH)] as const;
 	const { password, revoke } = validateObject(payload, {
-		password: [stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+		password: allowConfirmation ? passwordRules : ([required(), ...passwordRules] as const),
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
 	});
 
@@ -119,16 +165,7 @@ export function parseCredentialManagement(payload: unknown, allowConfirmation = 
 }
 
 export function parseRegisterCredentials(payload: unknown) {
-	const body = validateObject(payload, {
-		name: [required(), stringRule(), maxLength(200)],
-		email: [required(), stringRule(), maxLength(254), emailRule()],
-		password: [
-			required(),
-			stringRule(),
-			minLength(PASSWORD_MIN_LENGTH),
-			maxLength(PASSWORD_MAX_LENGTH),
-		],
-	});
+	const body = new RegisterCredentialsRequest().validatePayload(payload);
 
 	return {
 		name: body.name,
@@ -138,9 +175,7 @@ export function parseRegisterCredentials(payload: unknown) {
 }
 
 export function parseForgotPasswordEmail(payload: unknown) {
-	const body = validateObject(payload, {
-		email: [required(), stringRule(), maxLength(254), emailRule()],
-	});
+	const body = new ForgotPasswordRequest().validatePayload(payload);
 
 	return String(body.email).toLowerCase();
 }
