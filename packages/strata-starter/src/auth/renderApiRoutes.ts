@@ -48,6 +48,14 @@ export const accountProfile = defineJsonResource<{
 `
 			: ''
 	}${
+		cookie
+			? `
+export const csrfResponse = defineJsonResource<string>()({
+  token: { schema: { type: "string" }, read: (token) => token },
+});
+`
+			: ''
+	}${
 		plan.decisions.token
 			? `
 export const issuedApiToken = defineJsonResource<{ token: string; expiresAt: Date }>()({
@@ -161,6 +169,14 @@ export function renderApiAuthRoutes(
 		: '';
 
 	const verificationLink = htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email';
+	const accountLinkParameters = `[
+    { in: "query" as const, name: "token", required: true, description: "Token from the issued link.", schema: { type: "string" } },${
+			plan.decisions.rls
+				? `
+    { in: "query" as const, name: "workspace", required: true, description: "Workspace from the issued link.", schema: { type: "integer", minimum: 1 } },`
+				: ''
+		}
+  ]`;
 
 	const jsonRegister = `
         "/api/v1/auth/register": {
@@ -254,7 +270,13 @@ ${
 
             return privateJsonResponse({ ok: true });
           }`,
-					)}, { signed: ${htmlAuth ? '["/reset-password"]' : 'true'}, identity: true, workspace: "account" }),
+					)}, { signed: ${htmlAuth ? '["/reset-password"]' : 'true'}, identity: true, workspace: "account", openApi: {
+            summary: "Complete a password reset",
+            parameters: [...${accountLinkParameters}, { in: "query", name: "email", required: true, description: "Email from the issued link.", schema: { type: "string", format: "email" } }],
+            requestBody: { required: true, content: { "application/json": {
+              schema: { type: "object", properties: { password: { type: "string", minLength: PASSWORD_MIN_LENGTH, maxLength: PASSWORD_MAX_LENGTH } }, required: ["password"] },
+            } } },
+          } }),
         },`;
 
 	const jsonVerify = verify
@@ -272,7 +294,7 @@ ${
 
             return privateJsonResponse({ ok: true });
           }`,
-					)}, { signed: ${htmlAuth ? '["/email/verify"]' : 'true'}, identity: true, workspace: "account" }),
+					)}, { signed: ${htmlAuth ? '["/email/verify"]' : 'true'}, identity: true, workspace: "account", openApi: { summary: "Verify the account email", parameters: ${accountLinkParameters} } }),
         },`
 		: '';
 
@@ -497,9 +519,9 @@ ${
 						actions,
 						'csrf',
 						`async (request, _ports) => {
-            return privateJsonResponse({ token: resolveCsrfTokenForRequest(request, authServices.csrf) });
+            return privateJsonResponse(csrfResponse(resolveCsrfTokenForRequest(request, authServices.csrf)));
           }`,
-					)}),
+					)}, { openApi: { summary: "Fetch a browser CSRF token", resource: csrfResponse } }),
         },`
 		: '';
 

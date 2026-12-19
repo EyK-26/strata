@@ -225,7 +225,7 @@ describe('generateOpenApiSpec', () => {
 		});
 		expect(operation(spec, '/orders', 'post')?.responses).not.toHaveProperty('204');
 		expect(operation(spec, '/orders', 'get')?.security).toEqual([]);
-		expect(operation(spec, '/orders', 'get')?.responses).toHaveProperty('422');
+		expect(operation(spec, '/orders', 'get')?.responses).not.toHaveProperty('422');
 		expect(operation(spec, '/orders', 'get')?.responses).not.toHaveProperty('400');
 		expect(operation(spec, '/private', 'get')?.security).toEqual([{ bearerAuth: [] }]);
 	});
@@ -289,5 +289,16 @@ describe('generateOpenApiSpec', () => {
 		expect(spec.paths['/health']).toBeDefined();
 		expect(serialized).not.toContain('/webhooks');
 		expect(serialized).not.toContain('/billing');
+	});
+
+	test('the SDK accepts the credentials and parameters of an issued signed link', () => {
+		const spec = generateOpenApiSpec([
+			{ method: 'POST', path: '/api/v1/action/:id', middleware: ['signed'] },
+		]);
+		const sdk = renderTypeScriptSdk(spec, '/api/v1');
+
+		expect(sdk).toContain('operationQuery: { "expires": number; "signature": string }');
+		expect(sdk).toContain('query.set("signature"');
+		expect(sdk).toContain('let path = "/api/v1/action/{id}"');
 	});
 });

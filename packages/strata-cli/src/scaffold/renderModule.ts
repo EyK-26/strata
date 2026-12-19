@@ -15,6 +15,29 @@ function moduleAbilities(collection: string, indent: string): string {
 }
 
 /** Render module sources without consulting or changing the application filesystem. */
+function renderModuleFormRequest(
+	moduleName: string,
+	action: 'Store' | 'Update',
+	defaultExport: boolean,
+): string {
+	const name = `${action}${moduleName}`;
+	const store = action === 'Store';
+
+	return `import { FormRequest } from "@getstrata/core/http/formRequest";
+import { maxLength, minLength, ${store ? 'required, ' : ''}stringRule } from "@getstrata/core/validation/rules";
+
+export ${defaultExport ? 'default ' : ''}class ${name}Request extends FormRequest.rules({
+  name: [${store ? 'required(), ' : ''}stringRule(), minLength(1), maxLength(120)],
+}) {}${
+		defaultExport
+			? `
+
+export type ${name}Data = ReturnType<${name}Request["validatePayload"]>;
+`
+			: '\n'
+	}`;
+}
+
 function renderModuleScaffold({
 	moduleSlug,
 	moduleName,
@@ -81,67 +104,24 @@ export default ${moduleName}Policy;
 		],
 		[
 			`http/requests/Store${moduleName}Request.ts`,
-			`import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, minLength, required, stringRule, validateObject } from "@getstrata/core/validation/rules";
-
-interface Store${moduleName}Data {
-  name: string;
-}
-
-class Store${moduleName}Request extends FormRequest<Store${moduleName}Data> {
-  protected parse(payload: unknown): Store${moduleName}Data {
-    const data = validateObject(payload, {
-      name: [required(), stringRule(), minLength(1), maxLength(120)],
-    });
-
-    return { name: data.name };
-  }
-}
-
-export default Store${moduleName}Request;
-export type { Store${moduleName}Data };
-`,
+			renderModuleFormRequest(moduleName, 'Store', true),
 		],
 		[
 			`http/requests/Update${moduleName}Request.ts`,
-			`import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, minLength, stringRule, validateObject } from "@getstrata/core/validation/rules";
-
-interface Update${moduleName}Data {
-  name?: string;
-}
-
-class Update${moduleName}Request extends FormRequest<Update${moduleName}Data> {
-  protected parse(payload: unknown): Update${moduleName}Data {
-    const data = validateObject(payload, {
-      name: [stringRule(), minLength(1), maxLength(120)],
-    });
-
-    return data.name === undefined ? {} : { name: data.name };
-  }
-}
-
-export default Update${moduleName}Request;
-export type { Update${moduleName}Data };
-`,
+			renderModuleFormRequest(moduleName, 'Update', true),
 		],
 		[
 			'resources.ts',
-			`import { toPaginatedResourceCollection, toResourceCollection } from "@getstrata/core/http/resources";
+			`import { defineJsonResource, toPaginatedResourceCollection, toResourceCollection } from "@getstrata/core/http/resources";
 import type { PaginationMeta } from "@getstrata/core/pagination";
 import type { ${moduleName}Record } from "./models/${moduleName}.ts";
 
-interface ${moduleName}Resource {
-  id: number;
-  name: string;
-}
+const to${moduleName}Resource = defineJsonResource<${moduleName}Record>()({
+  id: { schema: { type: "integer", minimum: 1 }, read: (record) => record.id },
+  name: { schema: { type: "string" }, read: (record) => record.name },
+});
 
-function to${moduleName}Resource(record: ${moduleName}Record): ${moduleName}Resource {
-  return {
-    id: record.id,
-    name: record.name,
-  };
-}
+type ${moduleName}Resource = ReturnType<typeof to${moduleName}Resource>;
 
 function to${moduleName}ResourceCollection(
   records: readonly ${moduleName}Record[],
@@ -237,6 +217,9 @@ import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import { definePolicies, recordPolicy, routePolicy } from "@getstrata/core/auth/policy";
 import type { AppRouteDeclarations, CachedJson } from "@getstrata/core/contracts/di";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller.ts";
+import Store${moduleName}Request from "./http/requests/Store${moduleName}Request.ts";
+import Update${moduleName}Request from "./http/requests/Update${moduleName}Request.ts";
+import { to${moduleName}Resource } from "./resources.ts";
 import { ${moduleName} } from "./models/${moduleName}.ts";
 import ${moduleName}Policy from "./policies/${moduleName}Policy.ts";
 
@@ -254,13 +237,13 @@ function create${moduleName}Routes(
 
   return {
     [apiBase]: {
-      GET: kernel.route(controller.index, { auth: "required", ability: "${pluralSlug}:list", policy: routePolicy(policies, "${pluralSlug}", "viewAny") }),
-      POST: kernel.route(controller.store, { auth: "required", ability: "${pluralSlug}:create", policy: routePolicy(policies, "${pluralSlug}", "create") }),
+      GET: kernel.route(controller.index, { auth: "required", ability: "${pluralSlug}:list", policy: routePolicy(policies, "${pluralSlug}", "viewAny"), openApi: { summary: "List ${pluralSlug}", resource: to${moduleName}Resource, pagination: true } }),
+      POST: kernel.route(controller.store, { auth: "required", ability: "${pluralSlug}:create", policy: routePolicy(policies, "${pluralSlug}", "create"), openApi: { summary: "Create ${moduleName}", body: Store${moduleName}Request, resource: to${moduleName}Resource, status: 201 } }),
     },
     [apiBase + "/:id"]: {
-      GET: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "view"), controller.show, { auth: "required", ability: "${pluralSlug}:view" }),
-      PATCH: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "update"), controller.update, { auth: "required", ability: "${pluralSlug}:update" }),
-      DELETE: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "delete"), controller.destroy, { auth: "required", ability: "${pluralSlug}:delete" }),
+      GET: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "view"), controller.show, { auth: "required", ability: "${pluralSlug}:view", openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } }),
+      PATCH: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "update"), controller.update, { auth: "required", ability: "${pluralSlug}:update", openApi: { summary: "Update ${moduleName}", body: Update${moduleName}Request, resource: to${moduleName}Resource } }),
+      DELETE: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "delete"), controller.destroy, { auth: "required", ability: "${pluralSlug}:delete", openApi: { summary: "Delete ${moduleName}", responses: { 204: { description: "Record deleted" } } } }),
     },
   } satisfies AppRouteDeclarations;
 }
@@ -415,4 +398,4 @@ export { create${moduleName}WebRoutes };
 	return { webFiles, viewFiles };
 }
 
-export { moduleAbilities, renderModuleScaffold, renderModuleWebScaffold };
+export { moduleAbilities, renderModuleFormRequest, renderModuleScaffold, renderModuleWebScaffold };

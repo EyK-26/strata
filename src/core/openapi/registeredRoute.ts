@@ -57,12 +57,22 @@ interface RouteCredentials {
 	readonly workspace?: 'required' | 'account';
 }
 
+interface RouteModelContract {
+	readonly parameter: string;
+	readonly action: string;
+	readonly etag?: boolean;
+	readonly etagEnabled: boolean;
+	readonly requireIfMatch?: boolean;
+	readonly conceal?: boolean;
+}
+
 interface RegisteredRoute {
 	readonly method: string;
 	readonly path: string;
 	readonly middleware: readonly string[];
 	readonly implicitHead?: boolean;
 	readonly credentials?: RouteCredentials;
+	readonly model?: RouteModelContract;
 	/** The status of a statically declared response, where the transport knows it. */
 	readonly responseStatus?: number;
 	readonly openApi?: Readonly<OpenApiOperation>;
@@ -78,4 +88,5 @@ export type {
 	OpenApiSchema,
 	RegisteredRoute,
 	RouteCredentials,
+	RouteModelContract,
 };

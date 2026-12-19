@@ -7,6 +7,7 @@ import type {
 	OpenApiSchema,
 	RegisteredRoute,
 	RouteCredentials,
+	RouteModelContract,
 } from '@getstrata/core/openapi/registeredRoute';
 
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -22,6 +23,7 @@ interface HttpRouteContract extends OpenApiOperation {
 }
 
 const contractKey = Symbol.for('@getstrata/route-contract');
+const modelContractKey = Symbol.for('@getstrata/route-model-contract');
 
 /**
  * Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry.
@@ -70,10 +72,27 @@ function immutableCopy(value: unknown, ancestors = new Set<object>()): unknown {
 
 type RouteContract = Pick<RegisteredRoute, 'openApi' | 'credentials'>;
 
-function readRouteContract(handler: unknown): RouteContract | undefined {
-	return typeof handler === 'function'
-		? Object.getOwnPropertyDescriptor(handler, contractKey)?.value
-		: undefined;
+function readRouteContract(
+	handler: unknown,
+): (RouteContract & Pick<RegisteredRoute, 'model'>) | undefined {
+	if (typeof handler !== 'function') {
+		return undefined;
+	}
+
+	const contract: RouteContract | undefined = Object.getOwnPropertyDescriptor(
+		handler,
+		contractKey,
+	)?.value;
+	const model: RouteModelContract | undefined = Object.getOwnPropertyDescriptor(
+		handler,
+		modelContractKey,
+	)?.value;
+
+	return model ? { ...contract, model } : contract;
+}
+
+function recordModelRouteContract<T extends object>(handler: T, model: RouteModelContract): T {
+	return Object.defineProperty(handler, modelContractKey, { value: Object.freeze({ ...model }) });
 }
 
 function recordRouteContract(
@@ -173,6 +192,10 @@ function recordRouteContract(
 			...(http ? { credentials } : {}),
 		}),
 	});
+
+	if (previous?.model) {
+		recordModelRouteContract(handler, previous.model);
+	}
 }
 
 function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {
@@ -181,4 +204,4 @@ function cookieNames(browserName: string): NonNullable<RouteCredentials['session
 }
 
 export type { HttpRouteContract };
-export { immutableCopy, readRouteContract, recordRouteContract };
+export { immutableCopy, readRouteContract, recordModelRouteContract, recordRouteContract };

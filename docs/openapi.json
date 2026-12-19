@@ -186,14 +186,29 @@
     },
     "/api/v1/auth/csrf": {
       "get": {
+        "summary": "Fetch a browser CSRF token",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["token"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
         "x-strata-token-access": "denied",
         "x-strata-workspace": "required",
-        "x-strata-middleware": ["csrf", "token:denied"],
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-middleware": ["csrf", "token:denied"]
       }
     },
     "/api/v1/auth/email": {
@@ -802,7 +817,37 @@
     },
     "/api/v1/auth/reset-password": {
       "post": {
+        "summary": "Complete a password reset",
         "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "description": "Token from the issued link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "description": "Workspace from the issued link.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "email",
+            "required": true,
+            "description": "Email from the issued link.",
+            "schema": {
+              "type": "string",
+              "format": "email"
+            }
+          },
           {
             "name": "expires",
             "in": "query",
@@ -815,6 +860,24 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 1024
+                  }
+                },
+                "required": ["password"]
+              }
+            }
+          }
+        },
         "security": [
           {
             "basicAuth": [],
@@ -841,8 +904,21 @@
           "workspace:account"
         ],
         "responses": {
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "403": {
             "description": "Forbidden"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "default": {
             "description": "Response from the handler"
@@ -1048,7 +1124,27 @@
     },
     "/api/v1/auth/verify-email": {
       "post": {
+        "summary": "Verify the account email",
         "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "description": "Token from the issued link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "description": "Workspace from the issued link.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
           {
             "name": "expires",
             "in": "query",

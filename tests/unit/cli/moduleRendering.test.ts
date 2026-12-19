@@ -76,7 +76,7 @@ for (const { profile } of baselines) {
 					'utf8',
 				);
 
-				expect(source).toContain(`class ${request}${className}Request extends FormRequest<`);
+				expect(source).toContain(`class ${request}${className}Request extends FormRequest.rules(`);
 			}
 
 			if (profile.withWeb) {

@@ -1,4 +1,5 @@
 import { CSRF_HEADER } from '../http/csrfToken';
+import { checksModelPrecondition, mayApplyModelEtag } from '../http/securedRouteModelBinding';
 import { apiPrefix, appDisplayName, sdkClientClassName } from '../runtime/appKeyPrefix';
 
 import type {
@@ -47,7 +48,7 @@ interface OperationMetadata {
 	readonly requestBody?: unknown;
 	readonly operationId?: unknown;
 	readonly responses?: unknown;
-	readonly security?: unknown;
+	readonly security?: OpenApiOperation['security'];
 }
 
 /**
@@ -64,6 +65,13 @@ const BODY_MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const DEFAULT_RESPONSES = {
 	default: { description: 'Response from the handler' },
+};
+
+const POSITIVE_INTEGER = { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+
+const ETAG = {
+	description: 'ETag for this representation.',
+	schema: { type: 'string' },
 };
 
 /** Only a `:` that starts a segment is a parameter; Bun reads `/files:batchGet` literally. */
@@ -202,6 +210,48 @@ function operationSecurity(
 
 function operationParameters(route: RegisteredRoute, path: string): OpenApiParameter[] {
 	const parameters = [...(route.openApi?.parameters ?? [])];
+	const model = route.model;
+	const method = route.method.toUpperCase();
+	const addContract = (parameter: OpenApiParameter) => {
+		const index = parameters.findIndex(
+			(entry) =>
+				entry.in === parameter.in &&
+				(parameter.in === 'header'
+					? entry.name.toLowerCase() === parameter.name.toLowerCase()
+					: entry.name === parameter.name),
+		);
+
+		if (index === -1) {
+			parameters.push(parameter);
+		} else {
+			parameters[index] = { ...parameters[index], ...parameter };
+		}
+	};
+
+	if (model) {
+		addContract({ name: model.parameter, in: 'path', required: true, schema: POSITIVE_INTEGER });
+
+		if (model.etagEnabled && checksModelPrecondition(model, method)) {
+			addContract({
+				name: 'If-Match',
+				in: 'header',
+				required: model.requireIfMatch ?? !route.middleware.includes('web'),
+				description: 'Current resource ETag.',
+				schema: { type: 'string' },
+			});
+		}
+
+		if (model.etagEnabled && mayApplyModelEtag(model, method)) {
+			addContract({
+				name: 'If-None-Match',
+				in: 'header',
+				required: false,
+				description: 'Previously received resource ETag.',
+				schema: { type: 'string' },
+			});
+		}
+	}
+
 	const seen = new Set(
 		parameters.filter(({ in: location }) => location === 'path').map(({ name }) => name),
 	);
@@ -215,16 +265,13 @@ function operationParameters(route: RegisteredRoute, path: string): OpenApiParam
 		}
 	}
 
-	if (
-		route.middleware.includes('signed') &&
-		!parameters.some((parameter) => parameter.in === 'query' && parameter.name === 'expires')
-	) {
-		parameters.push({
+	if (route.middleware.includes('signed')) {
+		addContract({
 			name: 'expires',
 			in: 'query',
 			required: true,
 			description: 'Unix expiry from the issued signed URL.',
-			schema: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+			schema: POSITIVE_INTEGER,
 		});
 	}
 
@@ -280,13 +327,6 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 		responses['403'] = { description: 'Forbidden' };
 	}
 
-	if (
-		route.openApi?.parameters?.some((parameter) => parameter.schema !== undefined) ||
-		requestMedia.some(([, media]) => media.schema !== undefined)
-	) {
-		responses['422'] = { description: 'Request validation failed' };
-	}
-
 	if (middleware.includes('password-confirm')) {
 		responses['423'] = { description: 'Password confirmation required' };
 	}
@@ -299,14 +339,55 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 		responses['429'] = { description: 'Too many requests' };
 	}
 
-	if (requestMedia.some(([, media]) => media.schema !== undefined)) {
+	if (route.model || requestMedia.some(([, media]) => media.schema !== undefined)) {
 		responses['422'] = {
 			description: 'Request validation failed',
 			content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
 		};
 	}
 
-	return { ...responses, ...declared };
+	const model = route.model;
+	const method = route.method.toUpperCase();
+
+	if (model) {
+		responses['404'] = { description: 'Record not found' };
+
+		if (!model.conceal) {
+			responses['403'] ??= { description: 'Forbidden' };
+		}
+
+		if (model.etagEnabled && checksModelPrecondition(model, method)) {
+			responses['412'] = {
+				description:
+					(model.requireIfMatch ?? !middleware.includes('web'))
+						? 'If-Match precondition failed or required header is missing'
+						: 'If-Match precondition failed',
+			};
+		}
+	}
+
+	const combined = { ...responses, ...declared };
+
+	if (model?.etagEnabled && mayApplyModelEtag(model, method)) {
+		const notModified = combined['304'] ?? { description: 'Not modified' };
+
+		combined['304'] = {
+			...notModified,
+			headers: { ETag: ETAG, ...notModified.headers },
+		};
+
+		const successStatuses = Object.keys(combined).filter((status) =>
+			/^2(?:\d{2}|XX)$/.test(status),
+		);
+
+		for (const status of successStatuses.length ? successStatuses : ['200']) {
+			const successful = combined[status] ?? { description: 'Successful response' };
+
+			combined[status] = { ...successful, headers: { ETag: ETAG, ...successful.headers } };
+		}
+	}
+
+	return combined;
 }
 
 function generateOpenApiSpec(
@@ -425,6 +506,35 @@ function toMethodName(method: string, path: string, apiPrefix: string): string {
 	return `${method.toLowerCase()}${segments.join('')}`;
 }
 
+function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
+	const parameters = metadata.parameters?.filter((parameter) => parameter.in === 'query') ?? [];
+	const requirements = metadata.security ?? [];
+
+	for (const [key, scheme] of Object.entries(spec.components.securitySchemes)) {
+		if (
+			!requirements.some((requirement) => Object.hasOwn(requirement, key)) ||
+			!scheme ||
+			typeof scheme !== 'object' ||
+			!('in' in scheme) ||
+			scheme.in !== 'query' ||
+			!('name' in scheme) ||
+			typeof scheme.name !== 'string' ||
+			parameters.some((parameter) => parameter.name === scheme.name)
+		) {
+			continue;
+		}
+
+		parameters.push({
+			name: scheme.name,
+			in: 'query',
+			required: requirements.every((requirement) => Object.hasOwn(requirement, key)),
+			schema: { type: 'string' },
+		});
+	}
+
+	return parameters;
+}
+
 function renderTypeScriptSdk(
 	spec: OpenApiSpec,
 	prefix = defaultOpenApiConfig.apiPrefix,
@@ -493,8 +603,7 @@ function renderTypeScriptSdk(
 			const pathParameters =
 				metadata.parameters?.filter((parameter) => parameter.in === 'path') ?? [];
 
-			const queryParameters =
-				metadata.parameters?.filter((parameter) => parameter.in === 'query') ?? [];
+			const queryParameters = sdkQueryParameters(metadata, spec);
 
 			const groups = [
 				{ field: 'operationHeaders', parameters: headers },

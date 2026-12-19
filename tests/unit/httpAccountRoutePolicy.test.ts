@@ -102,7 +102,8 @@ test('describes the request, response and actual credentials together at the rou
 				: undefined,
 		});
 		const handler = routes.route(
-			async (request) => Response.json(resource(await new Input().validate(request))),
+			async (request) =>
+				Response.json(resource(await new Input().validate(request)), { status: 201 }),
 			{
 				auth: 'required',
 				identity: true,
@@ -147,7 +148,56 @@ test('describes the request, response and actual credentials together at the rou
 	}
 
 	expect(resource({ value: 5 })).toEqual({ value: 5 });
-	expect(() => new Input().validatePayload({ value: 11 })).toThrow('between 1 and 10');
+	expect(() => new Input().validatePayload({ value: 11 })).toThrow('The given data was invalid.');
+});
+
+test('model binding publishes lookup errors and respects its method-specific ETag policy', () => {
+	const routes = kernel({
+		features: {
+			etagEnabled: true,
+			viewsEnabled: false,
+			publicReadsEnabled: false,
+			emailVerificationRequired: false,
+		},
+	});
+	const resolve = async (id: number) => ({ id });
+	const show = () => Response.json({});
+	const compiled = compileRouteMap({
+		'/items/:id': {
+			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view' }, show),
+			PATCH: routes.bindModel('id', resolve, { resource: 'items', action: 'update' }, show),
+			DELETE: routes.bindModel(
+				'id',
+				resolve,
+				{
+					resource: 'items',
+					action: 'delete',
+					requireIfMatch: false,
+					conceal: true,
+				},
+				show,
+			),
+		},
+	});
+	const methods = generateOpenApiSpec(getRouteInventory(compiled)).paths['/items/{id}'];
+
+	expect(methods?.get).toMatchObject({
+		parameters: [
+			{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+			{ name: 'If-None-Match', in: 'header', required: false },
+		],
+		responses: {
+			200: { headers: { ETag: { schema: { type: 'string' } } } },
+			304: { headers: { ETag: { schema: { type: 'string' } } } },
+			404: { description: 'Record not found' },
+			422: { description: 'Request validation failed' },
+		},
+	});
+	expect(methods?.patch).toHaveProperty('parameters.1.required', true);
+	expect(methods?.patch).toHaveProperty('responses.412');
+	expect(methods?.delete).toHaveProperty('parameters.1.required', false);
+	expect(methods?.delete).toHaveProperty('responses.412');
+	expect(methods?.head).toBeUndefined();
 });
 
 test('an identity-only account request can report its membership without workspace grants', async () => {

@@ -196,7 +196,7 @@ describe('buildModuleRoutes', () => {
 
 			expect(getRouteInventory(routes)).toEqual([
 				{ method: 'GET', path, middleware: ['global', 'api'] },
-				{ method: 'HEAD', path, middleware: ['global', 'api'] },
+				{ method: 'HEAD', path, implicitHead: true, middleware: ['global', 'api'] },
 			]);
 
 			const server = Bun.serve({

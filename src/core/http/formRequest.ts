@@ -107,5 +107,5 @@ abstract class QueryFormRequest<TOutput> {
 	protected abstract parseQuery(request?: Request): TOutput;
 }
 
-export type { FormRequestClass };
+export type { FormRequestClass, SchemaFormRequest };
 export { FormRequest, QueryFormRequest };

@@ -384,6 +384,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 					path,
 					implicitHead: !metadata?.HEAD && (inheritedHead?.implicitHead ?? true),
 					...(get.credentials ? { credentials: get.credentials } : {}),
+					...(get.model ? { model: get.model } : {}),
 					middleware: get.middleware.length ? get.middleware : middleware,
 					...(get.responseStatus !== undefined ? { responseStatus: get.responseStatus } : {}),
 					...(openApi ? { openApi } : {}),

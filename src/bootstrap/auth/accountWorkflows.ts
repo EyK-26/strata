@@ -66,13 +66,13 @@ export const RegisterCredentialsRequest = FormRequest.rules({
 export const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
 const TokenFieldsRequest = FormRequest.rules(tokenRules);
 
-export class TokenCredentialsRequest extends FormRequest.rules({ ...loginRules, ...tokenRules }) {
-	static override get schema() {
-		const schema = super.schema;
+const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
 
+export class TokenCredentialsRequest extends TokenRequestBase {
+	static override get schema() {
 		return {
 			allOf: [
-				schema ?? {},
+				TokenRequestBase.schema ?? {},
 				{
 					properties: {
 						abilities: {

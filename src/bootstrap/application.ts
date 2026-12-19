@@ -975,7 +975,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			connection: 'main',
 			tenancy: definition.tenancy,
 			listeners: [
-				...durableListeners,
+				...definition.outbox.listeners,
 				...modules.flatMap((module) => module.durableListeners ?? []),
 			],
 			maxAttempts: definition.outbox.maxAttempts,

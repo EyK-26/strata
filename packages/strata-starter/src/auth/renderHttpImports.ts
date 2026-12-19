@@ -12,6 +12,8 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 			'TokenCredentialsRequest',
 			'RegisterCredentialsRequest',
 			'ForgotPasswordRequest',
+			'PASSWORD_MIN_LENGTH',
+			'PASSWORD_MAX_LENGTH',
 		],
 	],
 	['@getstrata/bootstrap/auth/accounts', ['type PasswordLoginDenial', 'type SsoLoginOutcome']],

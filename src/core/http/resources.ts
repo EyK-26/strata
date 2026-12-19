@@ -19,10 +19,15 @@ function defineJsonResource<T>() {
 			required: entries.map(({ name }) => name),
 			additionalProperties: false,
 		};
+		// The snapshot has exactly one entry for each declared field and preserves its reader.
 		const serialize = (source: T) =>
-			Object.fromEntries(entries.map(({ name, read }) => [name, read(source)]));
+			Object.fromEntries(entries.map(({ name, read }) => [name, read(source)])) as {
+				[Name in keyof Fields]: ReturnType<Fields[Name]['read']>;
+			};
 
-		return Object.freeze(Object.assign(serialize, { schema }));
+		const resource = Object.assign(serialize, { schema });
+		Object.freeze(resource);
+		return resource;
 	};
 }
 
@@ -150,7 +155,11 @@ class JsonResource<T = unknown> {
 
 	toArray(): Record<string, unknown> {
 		if (this.resource && typeof this.resource === 'object' && 'toArray' in this.resource) {
-			return (this.resource as { toArray: () => Record<string, unknown> }).toArray();
+			if (typeof this.resource.toArray !== 'function') {
+				throw new TypeError('Resource toArray must be a function.');
+			}
+
+			return this.resource.toArray();
 		}
 
 		return spreadRecord(this.resource);

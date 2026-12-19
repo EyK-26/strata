@@ -30,7 +30,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			...(plan.layers.passkeys
 				? ['import { passkeyRoutes } from "../http/controllers/PasskeyController.ts";']
 				: []),
-			`import { AuthController${auth.api?.source.includes('resource: accountProfile') ? ', accountProfile' : ''}${plan.decisions.token ? ', issuedApiToken' : ''} } from "../http/controllers/AuthController.ts";`,
+			`import { AuthController${auth.api?.source.includes('resource: accountProfile') ? ', accountProfile' : ''}${auth.api?.source.includes('resource: csrfResponse') ? ', csrfResponse' : ''}${plan.decisions.token ? ', issuedApiToken' : ''} } from "../http/controllers/AuthController.ts";`,
 			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 			...(plan.decisions.scim
 				? ['import { ScimController, scimHandler } from "../http/controllers/ScimController.ts";']

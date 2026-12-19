@@ -29,6 +29,23 @@ type RouteModelAuthorization<Model = unknown> = (
 
 type ModelResponsePolicy = Pick<RouteModelAuthorization, 'action' | 'etag' | 'requireIfMatch'>;
 
+function checksModelPrecondition(authorization: ModelResponsePolicy, method: string): boolean {
+	return (
+		(authorization.requireIfMatch === true ||
+			authorization.action === 'update' ||
+			authorization.action === 'delete') &&
+		!['GET', 'HEAD', 'OPTIONS'].includes(method)
+	);
+}
+
+function mayApplyModelEtag(authorization: ModelResponsePolicy, method: string): boolean {
+	return (
+		authorization.etag !== false &&
+		(authorization.action === 'view' || authorization.etag === true) &&
+		(method === 'GET' || method === 'HEAD')
+	);
+}
+
 interface RouteModelBindingPorts {
 	readonly auth: Pick<AuthReader, 'resolve'>;
 	readonly authorize: (
@@ -69,12 +86,7 @@ function enforceWritePrecondition(
 	model: unknown,
 	authorization: ModelResponsePolicy,
 ): void {
-	if (
-		(authorization.requireIfMatch === true ||
-			authorization.action === 'update' ||
-			authorization.action === 'delete') &&
-		!['GET', 'HEAD', 'OPTIONS'].includes(request.method)
-	) {
+	if (checksModelPrecondition(authorization, request.method)) {
 		assertIfMatch(request, etagFromModel(model), {
 			required: authorization.requireIfMatch ?? currentRequestMeta().errorFormat !== 'web',
 		});
@@ -243,8 +255,7 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 
 		if (
 			selected.etagEnabled &&
-			(authorization.action === 'view' || authorization.etag === true) &&
-			(request.method === 'GET' || request.method === 'HEAD') &&
+			mayApplyModelEtag(authorization, request.method) &&
 			shouldApplyViewEtag(response, model, authorization)
 		) {
 			return applyConditionalGet(request, response, etagFromModel(model), {
@@ -257,4 +268,10 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 }
 
 export type { RouteModelAuthorization, RouteModelBindingPorts };
-export { prepareModelAuthorization, securedBindRouteModel, securedBindRouteModelByKey };
+export {
+	checksModelPrecondition,
+	mayApplyModelEtag,
+	prepareModelAuthorization,
+	securedBindRouteModel,
+	securedBindRouteModelByKey,
+};
