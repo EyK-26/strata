@@ -670,7 +670,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(role.rolsuper).toBe(false);
 				expect(role.rolbypassrls).toBe(false);
 				await admin.unsafe(
-					"INSERT INTO tenant (id,slug) VALUES (1,'guest'),(2,'race-initial'),(3,'neighbor'),(4,'race-replacement')",
+					"INSERT INTO tenant (id,slug) VALUES (2,'race-initial'),(3,'neighbor'),(4,'race-replacement')",
 				);
 				const password = 'Initial!Password123';
 
@@ -887,7 +887,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				const password = 'Initial!Password123';
 
-				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'other')");
+				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
 				await db.unsafe(
 					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id) VALUES('Lead',$1,$2,$3,true,now(),1)",
 					[stored.email, stored.email_lookup, await hashPassword(password)],
@@ -1053,7 +1053,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 			const boot: BootstrappedApp = await bootstrapApp({ mode: 'command', migrate: true });
 
 			try {
-				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'other')");
+				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(2,'other')");
 				const lead = emailColumns('lead@example.test');
 
 				await db.unsafe(

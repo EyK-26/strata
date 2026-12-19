@@ -441,9 +441,8 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 				expect(seeded.exitCode, seeded.output).toBe(0);
 				expect(await Bun.file(trace).text()).toBe('true\ntrue\nfalse\n');
-				expect(await testing.unsafe('SELECT name FROM users ORDER BY name')).toEqual([
-					{ name: 'Admin User' },
-					{ name: 'Demo User' },
+				expect(await testing.unsafe('SELECT name, is_admin FROM users ORDER BY name')).toEqual([
+					{ name: 'Demo User', is_admin: false },
 				]);
 				await verifyDevelopment();
 
@@ -1283,7 +1282,9 @@ describe('create-strata generate', () => {
 		expect(ensure).not.toMatch(/url\.pathname\s*=/);
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(createApp).toContain('migrations: { directory: "src/db/migrations", runtimeGrants }');
+		expect(createApp).toContain(
+			'migrations: { directory: "src/db/migrations", runtimeGrants, initializeLocalWorkspace: true }',
+		);
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).toContain('/acme');
@@ -1304,7 +1305,9 @@ describe('create-strata generate', () => {
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		expect(existsSync(join(app, 'docker/postgres-init/01-strata-app-role.sql'))).toBe(false);
 		// RLS migrations grant the runtime role what src/db/runtimeGrants.ts declares.
-		expect(createApp).toContain('migrations: { directory: "src/db/migrations", runtimeGrants }');
+		expect(createApp).toContain(
+			'migrations: { directory: "src/db/migrations", runtimeGrants, initializeLocalWorkspace: true }',
+		);
 		expect(existsSync(join(app, 'src/db/fresh.ts'))).toBe(false);
 		expect(existsSync(join(app, 'src/db/rollback.ts'))).toBe(false);
 	});
@@ -1450,7 +1453,7 @@ describe('create-strata generate', () => {
 			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true, workspace: "account" })',
 		);
 		expect(auth).toMatch(
-			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: \["\/reset-password"\], identity: true, workspace: "account" \}\)/,
+			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: \["\/reset-password"\], identity: true, workspace: "account", openApi: \{\s*summary: "Complete a password reset"/,
 		);
 		expect(auth).not.toContain('isValidEmail');
 		expect(auth).not.toContain('hasFreshPasswordConfirmation');
@@ -1479,7 +1482,7 @@ describe('create-strata generate', () => {
 
 		expect(seed).toContain('await factory.create({');
 		expect(seed).toContain('createUserFactory');
-		expect(seed).toContain('users.query().value("id")');
+		expect(seed).toContain('users.where(emailWhere(email)).first()');
 		expect(seed).not.toContain('INSERT INTO users');
 		expect(seed).not.toContain('INSERT INTO notes');
 
@@ -1532,7 +1535,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseTokenCredentials)');
 		expect(auth).toMatch(
-			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true, workspace: "account" \}\)/,
+			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true, workspace: "account", openApi: \{\s*summary: "Complete a password reset"/,
 		);
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
 	});
@@ -2443,7 +2446,6 @@ export default probeModule;
 			}
 
 			run = fixtureRun({ invoke: command.operations });
-			await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
 			await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 			const password = await hashPassword('Initial!Password123');
 
@@ -2736,7 +2738,11 @@ export default probeModule;
 
 					expect(missingTenant.status).toBe(401);
 					expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
-					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+
+					if (tenancy !== 'rls') {
+						await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+					}
+
 					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 					const password = await hashPassword('Initial!Password123');
 
