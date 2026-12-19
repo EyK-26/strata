@@ -20,7 +20,7 @@ and review the migration before exposing the routes.
 | Handle requests        | Inject the ports a controller needs and use a form request for input                                   | Share middleware across routes with the same requirements                 |
 | Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and providers            |
 | Authorize an operation | Bind a resource policy in `src/policies/register.ts`                                                   | Separate tenant membership from platform privileges                       |
-| Evolve data            | Pair a migration with factory fixtures                                                                 | Set `readyAfterMigration` to the migration required to serve traffic      |
+| Evolve data            | Pair a migration with factory fixtures                                                                 | Add an application health check for additional readiness criteria         |
 | Run background work    | Use an event for a fact and a job for work. Register durable listeners in `src/outbox/registry.ts`     | Use the transactional outbox when delivery must survive a restart         |
 | Test HTTP              | Give `tests/http.test.ts` a migrated `TEST_DATABASE_URL` and, with RLS, `TEST_OPERATIONS_DATABASE_URL` | Pass a custom start function to `createTestApp` for alternate providers   |
 

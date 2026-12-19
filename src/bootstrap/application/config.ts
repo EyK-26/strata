@@ -20,6 +20,7 @@ export interface ApplicationConfig {
 	readonly hostname?: string;
 	readonly appUrl: string;
 	readonly environment?: string;
+	readonly appKeyPrefix?: string;
 	readonly databaseUrl: string;
 	/** How long a graceful shutdown may take, from this boot's environment. */
 	readonly shutdownTimeoutMs: number;
@@ -81,6 +82,7 @@ export function loadApplicationConfig(
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
 		environment: effectiveAppEnv(env),
+		appKeyPrefix: env.APP_KEY_PREFIX?.trim() || undefined,
 		databaseUrl: values.DATABASE_URL,
 		shutdownTimeoutMs: lifecycle.SHUTDOWN_TIMEOUT_MS,
 		postCommitTimeoutMs: lifecycle.POST_COMMIT_TIMEOUT_MS,

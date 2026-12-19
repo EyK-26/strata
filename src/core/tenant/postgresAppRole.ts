@@ -136,7 +136,7 @@ function postgresDatabaseNameFromUrl(raw: string): string {
 
 /** Maintenance databases may be used for administrative connections, but never as app targets. */
 function assertPostgresApplicationDatabase(name: string): string {
-	if (POSTGRES_SYSTEM_DATABASES.includes(name.toLowerCase())) {
+	if (POSTGRES_SYSTEM_DATABASES.includes(name)) {
 		throw new Error('A PostgreSQL system database cannot be used as an application database.');
 	}
 
@@ -168,11 +168,13 @@ function withPostgresDatabaseName(raw: string, database?: string): string {
 function resolvePostgresAdminUrl(runtimeUrl: string, migrationUrl?: string): string {
 	const administrative = migrationUrl?.trim() || runtimeUrl.trim();
 
-	const database = isPostgresUrl(runtimeUrl)
-		? assertPostgresApplicationDatabase(postgresDatabaseNameFromUrl(runtimeUrl))
-		: undefined;
+	const database = isPostgresUrl(runtimeUrl) ? postgresDatabaseNameFromUrl(runtimeUrl) : undefined;
 
-	return withPostgresDatabaseName(administrative, database);
+	const resolved = withPostgresDatabaseName(administrative, database);
+
+	assertPostgresApplicationDatabase(postgresDatabaseNameFromUrl(resolved));
+
+	return resolved;
 }
 
 type AdminCandidate = {
@@ -735,6 +737,13 @@ function postgresTenantSchemaProblemsSql(
 
 	const exempt = shared.map(quoteSqlLiteral).join(', ');
 
+	const requiresIsolation = [...tables]
+		.filter(([, grant]) => grant && !grant.forced && !grant.shared)
+		.map(([name]) => quoteSqlLiteral(name))
+		.join(', ');
+
+	const declared = requiresIsolation ? `r.relname IN (${requiresIsolation}) OR ` : '';
+
 	return `WITH RECURSIVE memberships(oid) AS (
   ${postgresRoleMembershipsSql(`rolname = ${role}`)}
 ), relations AS (
@@ -762,11 +771,11 @@ function postgresTenantSchemaProblemsSql(
     END AS reason
   FROM relations r
   WHERE NOT r.forced AND NOT r.security_invoker AND r.relname NOT IN (${exempt})
-    AND EXISTS (
+    AND (${declared}EXISTS (
       SELECT 1 FROM memberships m
       WHERE has_any_column_privilege(m.oid, r.oid, 'SELECT, INSERT, UPDATE')
         OR has_table_privilege(m.oid, r.oid, 'DELETE')
-    )
+    ))
 ), tenant_foreign_keys AS (
   SELECT format('%I.%I', child.relname, f.conname) AS name,
     'foreign key between tenant tables must pair their tenant columns' AS reason

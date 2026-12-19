@@ -288,11 +288,21 @@ export default defineMigration({
 });
 ```
 
-Run `bun run db:migrate`; use `bun strata migrate:status` to inspect supplied
-migration history. Files live in `src/db/migrations`, tracked in
-`framework_migrations`. Seed separately. Preserve applied filenames and definitions;
-add a new migration for later changes. `migrate:fresh` is a destructive development
-reset, not a production upgrade. Restore missing historical files before rollback.
+Run `bun run db:migrate` to apply the files in `src/db/migrations`. A migration's
+exported name must match its filename without the extension. The
+`framework_migrations` history stores the checksum of each discovered file.
+Preserve applied files and add a migration for later changes.
+
+Use `bun strata migrate:status` to inspect applied, pending, changed or missing
+entries. With `--json` it emits JSON. Add `--check` to fail when the inventory
+is incomplete. Use `bun strata migrate --pretend` on an existing history to list
+pending work without running it. HTTP readiness checks the running application's
+migration inventory and dependency access.
+
+`migrate:fresh` replaces the `public` schema and reapplies the current migration
+files. It works after a branch change and does not execute down methods. Run it
+only on a disposable development or test database, with the application and
+workers stopped. PostgreSQL removes objects dependent on the dropped schema.
 
 A failed migration prints its name, direction and, for a PostgreSQL error, the SQLSTATE
 and server message: `Migration 0007_tags failed during up. PostgreSQL 42701: column "..."
@@ -310,11 +320,17 @@ schema and history changes. Previous successful migrations stay applied.
 `transactional: false` for operations that PostgreSQL requires outside transactions.
 The setting applies to rollback too.
 
-`migrate:rollback` and `migrate:fresh` run the downs of consecutive transactional
-migrations in one transaction. A down that fails or refuses (a rollback guard such as
-the starter's account-state migration) therefore undoes every down before it, and the
-batch stays fully applied. A `transactional: false` migration commits on its own, so
-downs that ran before it stay rolled back.
+`migrate:rollback` undoes the latest batch by default. Use `--step <count>`
+to select a number of migrations. Restore missing or changed migration files
+before rolling them back. Consecutive transactional downs share a transaction,
+so a failed rollback guard leaves that segment applied. A nontransactional
+migration runs on its own.
+
+A fresh reset whose inventory is fully transactional either replaces and reapplies
+the full schema, or preserves the original state when a migration fails. A
+nontransactional migration requires PostgreSQL to commit the reset before
+reapplication. If one fails, inspect the reported migration and use the normal
+migration command to resume pending work after correcting the cause.
 
 Schema details worth deciding before migration:
 
@@ -329,8 +345,8 @@ Schema details worth deciding before migration:
   `down(schema, db, context)` when existing rows must prevent a rollback: it locks the
   table, checks for rows with row security off (rows a policy hides still count, and a
   role that row security applies to fails instead of seeing none) and refuses with
-  `Cannot roll back <table> while it contains data.`. Under `migrate:fresh` it drops the
-  table. `make:model -m` and `make:module` generate this rollback.
+  `Cannot roll back <table> while it contains data.`. `make:model -m` and
+  `make:module` generate this rollback.
 - `schema.enableTenantRls(table)` enables and forces the tenant isolation policy
   (`tenant_id = app_current_tenant_id()`) of a tenancy application on a table with a
   `tenant_id` column, in the same migration that creates it.

@@ -11,7 +11,7 @@ import type { StrataCommand } from './types.ts';
 
 interface QueueCommandApplication {
 	readonly application: Application;
-	readonly config?: { readonly shutdownTimeoutMs: number };
+	readonly config?: { readonly shutdownTimeoutMs: number; readonly appKeyPrefix?: string };
 	readonly invoke: QueueInvocation;
 	readonly queueServices: QueueServices;
 	/** `queue:retry` needs `failedJobs`; the other failed-job commands need only the services. */

@@ -207,7 +207,13 @@ async function migrateRollbackCommand(app: StrataAppConfig, args: string[]): Pro
 		await applicationMigrations(app)
 	).rollback(Object.freeze({ ...process.env }), { force: args.includes('--force'), step });
 
-	console.log(rolledBack === 0 ? 'Nothing to roll back.' : 'Rolled back last migration batch.');
+	console.log(
+		rolledBack === 0
+			? 'Nothing to roll back.'
+			: step === undefined
+				? 'Rolled back last migration batch.'
+				: `Rolled back ${rolledBack} migration(s).`,
+	);
 }
 
 export {
