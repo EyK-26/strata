@@ -41,12 +41,14 @@ test('strata.config.ts entries register the commands that need them', () => {
 
 	expect(Object.keys(cliCommands({ root })).sort()).toEqual([
 		'dev',
+		'env:init',
 		'run',
 		'secrets:check',
 		'start',
 	]);
 	expect(Object.keys(cliCommands({ root, migrate: '', fresh: '' })).sort()).toEqual([
 		'dev',
+		'env:init',
 		'run',
 		'secrets:check',
 		'start',
@@ -64,6 +66,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 		).sort(),
 	).toEqual([
 		'dev',
+		'env:init',
 		'migrate',
 		'migrate:fresh',
 		'migrate:rollback',

@@ -1,19 +1,10 @@
-import { randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { withFreshSecrets } from '../../strata-cli/src/environmentFile.ts';
+
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { renderEnvExample } from './renderEnvironment.ts';
-
-const PRIVATE_KEYS = new Set([
-	'SESSION_SECRET',
-	'CSRF_SECRET',
-	'SIGNED_URL_SECRET',
-	'TOKEN_HASH_PEPPER',
-	'OAUTH_STATE_SECRET',
-	'METRICS_TOKEN',
-	'SCIM_BEARER_TOKEN',
-]);
 
 /** Private CLI output is separate from reproducible source rendering. */
 function createProjectEnvironment(
@@ -21,23 +12,7 @@ function createProjectEnvironment(
 	projectName: string,
 	plan: StarterFeaturePlan,
 ): void {
-	const content = renderEnvExample(projectName, plan).replace(
-		/^([A-Z_]+)=.*$/gm,
-		(line, key: string) => {
-			if (key === 'KMS_ENCRYPTION_KEYRING') {
-				// Unquoted: Docker --env-file keeps quotes literally, and compact JSON holds no
-				// whitespace, # or $ that dotenv would treat differently.
-				return `${key}=${JSON.stringify({
-					version: 2,
-					activeKeyId: 'local',
-					encryptionKeys: { local: randomBytes(32).toString('hex') },
-					lookupKey: randomBytes(32).toString('hex'),
-				})}`;
-			}
-
-			return PRIVATE_KEYS.has(key) ? `${key}=${randomBytes(32).toString('hex')}` : line;
-		},
-	);
+	const content = withFreshSecrets(renderEnvExample(projectName, plan));
 
 	try {
 		writeFileSync(join(targetDir, '.env'), content, { flag: 'wx', mode: 0o600 });

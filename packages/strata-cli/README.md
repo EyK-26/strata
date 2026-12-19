@@ -22,7 +22,7 @@ bun strata make:migration create_tasks
 
 Add `--verbose` to any command to print the full error, with its causes and stack, when it fails. Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate`. The binary is installed locally; use these scripts or `bun strata` inside the app.
 
-Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment without booting the application. Generated files are formatted with the application's `bun fmt` settings.
+Before a release, `APP_ENV=production bun strata secrets:check` applies the production settings and secrets rules to the deployment environment, with the application's `defineApp` defaults, without booting the application. In a fresh clone, `bun strata env:init` creates `.env` from `.env.example` with new local secrets; on later runs it adds only the keys `.env` lacks and never changes existing ones. Generated files are formatted with the application's `bun fmt` settings.
 
 Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 

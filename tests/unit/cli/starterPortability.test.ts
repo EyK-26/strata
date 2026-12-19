@@ -641,8 +641,22 @@ describe('production defaults', () => {
 		expect(readme).toContain('FEATURE_PUBLIC_READS');
 		expect(readme).toContain('default requires login');
 		expect(readme).toContain('kernel.route(handler, { auth: "public-read" })');
-		expect(readme).toContain('CORE_PUBLIC_TENANCY_TOKEN');
+		// Only a tenancy app has a host resolver to configure.
+		expect(readme).not.toContain('createPublicTenancy');
 		expect(readme).toContain('TENANT_DEV_HEADERS=false');
+
+		const rls = generateFromArgs(root, ['pr-rls', '--frontend=react', '--tenancy=rls', '--yes']);
+
+		const rlsReadme = await readFile(join(rls, 'README.md'), 'utf8');
+
+		const composition = await readFile(join(rls, 'src/bootstrap/createApp.ts'), 'utf8');
+
+		// Guests on any host but APP_URL's answer 403 in production: say where to map hosts.
+		expect(rlsReadme).toContain(
+			'only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403',
+		);
+		expect(composition).toContain('createPublicTenancy: ({ environment }) => {');
+		expect(composition).toContain('if (!isProductionEnv(environment)) {');
 	});
 
 	test('api apps ship the production-safe default', async () => {

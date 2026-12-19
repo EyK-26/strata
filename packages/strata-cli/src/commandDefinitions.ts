@@ -6,6 +6,7 @@ import { migrateCommand, migrateFreshCommand } from './commands/migrate.ts';
 import { runCommand } from './commands/run.ts';
 import { secretsCheckCommand } from './commands/secretsCheck.ts';
 import { startCommand } from './commands/start.ts';
+import { envInitCommand } from './environmentFile.ts';
 import { SCAFFOLD_DEFINITIONS } from './scaffold/definitions.ts';
 import type {
 	CommandContract,
@@ -298,11 +299,23 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{
 		name: 'secrets:check',
 		description:
-			'Check this environment against the production settings and secrets rules, without booting',
+			"Check this environment, with the application's defaults, against the production settings and secrets rules, without booting",
 		mode: 'cli',
-		handler: () => async () => async () => {
-			await secretsCheckCommand(Object.freeze({ ...process.env }));
+		handler: (app) => async () => async () => {
+			await secretsCheckCommand(Object.freeze({ ...process.env }), app.application);
 		},
+	},
+	{
+		name: 'env:init',
+		description:
+			'Create .env from .env.example with fresh local secrets, or add the keys .env lacks; never changes existing keys',
+		mode: 'cli',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				envInitCommand(app.root, args);
+			},
 	},
 	{
 		name: 'auth:provision-admin',

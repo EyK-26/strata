@@ -86,7 +86,11 @@ describe('create-strata integration extras', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('FEATURE_OAUTH=true');
+		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
+
+		// The generation-time choice is an application default, so production keeps it.
+		expect(config).toContain('"FEATURE_OAUTH": "true"');
+		expect(env).not.toContain('FEATURE_OAUTH=');
 		expect(env).toContain('GITHUB_REDIRECT_URI=http://localhost:3000/auth/github/callback');
 		expect(env).toMatch(/^OAUTH_STATE_SECRET=.*change-me/m);
 		const auth = await readAuthSources(app);
@@ -115,7 +119,9 @@ describe('create-strata integration extras', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('FEATURE_OAUTH=true');
+		const appConfig = await readFile(join(app, 'src/config/app.ts'), 'utf8');
+
+		expect(appConfig).toContain('"FEATURE_OAUTH": "true"');
 		expect(env).toContain('OIDC_ISSUER=http://127.0.0.1:8080');
 		expect(env).toContain('OIDC_REDIRECT_URI=http://localhost:3000/auth/oidc/callback');
 		expect(env.split('\n').some((line) => line.startsWith('OIDC_ALLOW_PRIVATE='))).toBe(false);
@@ -230,7 +236,10 @@ describe('create-strata integration extras', () => {
 		expect(migration).toContain('stripe_customer_id');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('FEATURE_BILLING=true');
+		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
+
+		expect(config).toContain('"FEATURE_BILLING": "true"');
+		expect(env).not.toContain('FEATURE_BILLING=');
 		expect(env).toMatch(/^STRIPE_WEBHOOK_SECRET=.*change-me/m);
 		const api = await readFile(join(app, 'docs/API.md'), 'utf8');
 

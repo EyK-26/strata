@@ -63,7 +63,7 @@ Production checks also apply to staging, `NODE_ENV=production`, unrecognized `AP
 APP_ENV=production bun strata secrets:check
 ```
 
-`secrets:check` validates the framework settings and applies the production secret rules to the environment it runs with (Bun also loads `.env` from the current directory). It does not boot the application, open connections or print values, and it refuses to run unless that environment counts as production. Settings that the application supplies through `defineApp` defaults are not part of the check.
+`secrets:check` validates the framework settings and applies the production secret rules to the environment it runs with (Bun also loads `.env` from the current directory). It does not boot the application, open connections or print values, and it refuses to run unless that environment counts as production. When `strata.config.ts` names an `application` entry that exports `checkEnvironment` (the generated `src/bootstrap/createApp.ts` does), the check resolves the environment through it: the application's `defineApp` defaults apply exactly as at boot, and the boot's production warnings print. Without that export it checks the environment alone and says so. For a production app with tenancy and no `publicTenancy` or `createPublicTenancy`, boot and the check warn that guests are served only on the `APP_URL` host.
 
 The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `DATABASE_URL`, `TOKEN_HASH_PEPPER` or CSRF key, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. They run before any other production setting is read, and one error lists every problem they find, for example:
 

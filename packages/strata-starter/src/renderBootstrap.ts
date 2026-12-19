@@ -17,16 +17,38 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,
 		MAIL_DRIVER: layers.mail,
-		// The framework enforces both unless they are "false". A container never sees .env, so
-		// the application's choice lives here, where every environment reads it.
+		// Every feature chosen at generation lives here, where every environment reads it: a
+		// container never sees .env. The environment can still override each one.
 		FEATURE_EMAIL_VERIFICATION: String(decisions.emailVerification),
 		FEATURE_MFA: String(decisions.mfa),
+		FEATURE_REGISTRATION: String(layers.registration === true),
+		...(decisions.token ? { FEATURE_API_TOKENS: 'true', API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
+		...(decisions.github || decisions.oidc ? { FEATURE_OAUTH: 'true' } : {}),
+		...(decisions.scim ? { FEATURE_SCIM: 'true' } : {}),
+		...(layers.extras.billing ? { FEATURE_BILLING: 'true' } : {}),
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
 export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
 `;
 }
+
+/**
+ * Guests have no account, so the hostname picks their workspace. Production serves workspace 1
+ * on the APP_URL host; every other host answers 403. Outside production guests use workspace 1.
+ */
+const PUBLIC_TENANCY = `
+  // Guest pages (/, /login, /register) run in the workspace their hostname maps to.
+  // Map each public hostname to its workspace id; unknown hosts answer 403.
+  createPublicTenancy: ({ environment }) => {
+    if (!isProductionEnv(environment)) {
+      return undefined; // Outside production every guest uses workspace 1.
+    }
+
+    const approved = new Map([[new URL(String(environment.APP_URL)).hostname, 1]]);
+
+    return { resolveTenantId: async (hostname) => approved.get(hostname) ?? null };
+  },`;
 
 function renderCreateAppTs(plan: StarterFeaturePlan): string {
 	return `import { applicationRoutes, defineApp, readyAfterMigration, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
@@ -42,8 +64,8 @@ import { policies } from "../policies/register.ts";
 import { migrate } from "../db/migrate.ts";
 import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
-${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
-const { bootstrapApp, createApp, createAppServer } = defineApp({
+${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
+const { bootstrapApp, checkEnvironment, createApp, createAppServer } = defineApp({
   ...config,
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
@@ -55,10 +77,10 @@ const { bootstrapApp, createApp, createAppServer } = defineApp({
   migrate,
   ensureDatabase: ensureAppDatabase,
   outbox: { listeners${plan.decisions.workTracker ? ', token: WORK_TRACKER_OUTBOX' : ''} },
-  health: readyAfterMigration("0001_starter_schema"),
+  health: readyAfterMigration("0001_starter_schema"),${plan.decisions.rls ? PUBLIC_TENANCY : ''}
 });
 
-export { bootstrapApp, createApp, createAppServer };
+export { bootstrapApp, checkEnvironment, createApp, createAppServer };
 export type { BootstrappedApp, BootstrapOptions };
 `;
 }

@@ -378,6 +378,23 @@ export interface AppDefinition<
 	) => readonly ServiceProvider[];
 }
 
+/**
+ * A production tenancy app without its own public tenancy serves guests tenant 1 on the APP_URL
+ * host only, so a guest page on any other host answers 403. Say so once per boot or check.
+ */
+function warnDefaultPublicTenancy<A extends ApplicationAuthServices>(
+	definition: AppDefinition<A>,
+	env: Readonly<Record<string, string | undefined>>,
+): void {
+	if (definition.tenancy !== 'rls' || definition.publicTenancy || definition.createPublicTenancy) {
+		return;
+	}
+
+	console.warn(
+		`[production] Tenancy is on and defineApp has no publicTenancy: guests get tenant 1 on the APP_URL host (${new URL(env.APP_URL?.trim() ?? '').hostname}) only, and guest requests for any other host answer 403. Pass publicTenancy or createPublicTenancy to defineApp to map hostnames to tenants.`,
+	);
+}
+
 function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	definition: AppDefinition<A>,
 	options: BootstrapOptions,
@@ -436,6 +453,7 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	// first one it needs.
 	if (production) {
 		assertProductionSecrets(env);
+		warnDefaultPublicTenancy(definition, env);
 	}
 
 	// Every deterministic setting is resolved here, before provisioning or migrations, and the
@@ -1154,7 +1172,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		return bootstrapApp({ ...options, mode: 'http' });
 	}
 
-	return Object.freeze({ bootstrapApp, createApp, createAppServer });
+	/**
+	 * Resolve `environment` the way a boot does, with this application's defaults, and apply the
+	 * same validation and production rules, without connecting or starting anything. Throws what
+	 * the boot would throw; prints the boot's production warnings.
+	 */
+	function checkEnvironment(environment: Readonly<Record<string, string | undefined>>): void {
+		resolveBootConfiguration(definition, {}, environment);
+	}
+
+	return Object.freeze({ bootstrapApp, checkEnvironment, createApp, createAppServer });
 }
 
 /**

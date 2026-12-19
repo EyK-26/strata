@@ -74,8 +74,13 @@ test('default generation omits unused integration settings, providers, routes an
 
 	const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
-	expect(env).toContain('FEATURE_MFA=true');
-	expect(env).toContain('FEATURE_EMAIL_VERIFICATION=true');
+	const config = readFileSync(join(directory, 'src/config/app.ts'), 'utf8');
+
+	// Generation-time features are application defaults, not .env lines a container never sees.
+	expect(config).toContain('"FEATURE_MFA": "true"');
+	expect(config).toContain('"FEATURE_EMAIL_VERIFICATION": "true"');
+	expect(config).toContain('"FEATURE_REGISTRATION": "false"');
+	expect(env).not.toMatch(/^FEATURE_(MFA|EMAIL_VERIFICATION|REGISTRATION)=/m);
 
 	for (const name of [
 		'SAML_',

@@ -296,7 +296,8 @@ describe('starter tenancy and private environment contract', () => {
 			expect(encryptionKey).not.toBe(otherConfig.encryptionKeys.local);
 			expect(lookupKey).not.toBe(otherConfig.lookupKey);
 			expect(config.version).toBe(2);
-			expect(env.FEATURE_MFA).toBe('true');
+			// MFA is on unless FEATURE_MFA=false; the app's choice is a default in src/config/app.ts.
+			expect(env.FEATURE_MFA).toBeUndefined();
 			expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
 			const secrets = createMfaSecretCodec(env);
 
