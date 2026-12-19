@@ -16,9 +16,10 @@ test('enableTenantRls publishes the table under the tenant isolation policy', ()
 });
 
 test('dropIfEmpty checks for rows with row security off before dropping, except on fresh', () => {
-	const [setting, guarded, ...rest] = Schema.builder().dropIfEmpty('projects').toSql();
+	const [guarded, ...rest] = Schema.builder().dropIfEmpty('projects').toSql();
 
-	expect(setting).toBe('SET LOCAL row_security = off');
+	expect(guarded).toContain("PERFORM set_config('row_security', 'off', true);");
+	expect(guarded).toContain("PERFORM set_config('row_security', previous, true);");
 	expect(guarded).toContain('LOCK TABLE "projects" IN ACCESS EXCLUSIVE MODE;');
 	expect(guarded).toContain(
 		`IF EXISTS (SELECT 1 FROM "projects") THEN\n    RAISE EXCEPTION 'Cannot roll back projects while it contains data.';`,

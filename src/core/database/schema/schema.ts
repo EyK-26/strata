@@ -63,18 +63,21 @@ class SchemaBuilder {
 			return this;
 		}
 
-		this.#statements.push(
-			'SET LOCAL row_security = off',
-			`DO $rollback$
+		// Row security is off for the check only: consecutive downs share one transaction, so a
+		// transaction-wide setting would reach every later down of the batch.
+		this.#statements.push(`DO $rollback$
+DECLARE
+  previous text := current_setting('row_security');
 BEGIN
+  PERFORM set_config('row_security', 'off', true);
   LOCK TABLE "${name}" IN ACCESS EXCLUSIVE MODE;
   IF EXISTS (SELECT 1 FROM "${name}") THEN
     RAISE EXCEPTION 'Cannot roll back ${name} while it contains data.';
   END IF;
   DROP TABLE "${name}";
+  PERFORM set_config('row_security', previous, true);
 END
-$rollback$`,
-		);
+$rollback$`);
 
 		return this;
 	}

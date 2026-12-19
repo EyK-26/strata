@@ -29,6 +29,36 @@ const projects = defineMigration({
 	},
 });
 
+/** A table without row security: its owner passes the emptiness check. */
+const tags = defineMigration({
+	name: 'create_tags',
+	up(schema) {
+		schema.create('tags', (table) => {
+			table.id();
+		});
+	},
+	down(schema, _db, context) {
+		schema.dropIfEmpty('tags', context);
+	},
+});
+
+/** Applied before `tags`, so a batch rollback runs its down after `tags`' down. */
+const labels = defineMigration({
+	name: 'create_labels',
+	up(schema) {
+		schema.create('labels', (table) => {
+			table.id();
+			table.foreignId('tenant_id', 'integer').constrained('tenant');
+		});
+		schema.enableTenantRls('labels');
+	},
+	async down(schema, db) {
+		// A plain read under FORCE ROW LEVEL SECURITY: it fails if row security stayed off.
+		await db.unsafe('SELECT id FROM labels');
+		schema.drop('labels');
+	},
+});
+
 async function tableExists(db: SQL): Promise<boolean> {
 	const [row] = await db.unsafe<{ name: string | null }[]>(
 		"SELECT to_regclass('projects')::text AS name",
@@ -112,6 +142,16 @@ test('a migration role that row security applies to cannot roll back rows it can
 			await expect(rollbackDatabase(owner, [projects])).rejects.toThrow('row-level security');
 			expect(await tableExists(admin)).toBe(true);
 			expect(await admin.unsafe('SELECT name FROM projects')).toEqual([{ name: 'hidden' }]);
+
+			// Row security is back on after the check: a later down in the same transaction
+			// reads a forced table through its policy.
+			await migrateDatabase(owner, [labels, tags]);
+			expect(await rollbackDatabase(owner, [labels, tags])).toBe(2);
+			expect(
+				await admin.unsafe(
+					"SELECT to_regclass('labels')::text AS labels, to_regclass('tags')::text AS tags",
+				),
+			).toEqual([{ labels: null, tags: null }]);
 		} finally {
 			await owner.close();
 			await admin.unsafe(`DROP OWNED BY ${role}`);
