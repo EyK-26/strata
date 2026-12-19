@@ -183,7 +183,7 @@ try {
 	} as never);
 	await drain();
 	assert.equal(received.filter((row) => row.event === 'unversioned').length, 0);
-	assert.deepEqual(await deliveriesFor('unversioned'), []);
+	assert.deepEqual(Array.from(await deliveriesFor('unversioned')), []);
 	const refused = (await failed.listRecent()).filter((row) => row.payload.event === 'unversioned');
 	assert.equal(refused.length, 1);
 	assert.ok(refused[0]?.exception.includes('Invalid webhook.dispatch payload.'));
