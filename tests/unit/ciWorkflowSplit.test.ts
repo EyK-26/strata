@@ -199,7 +199,7 @@ test('only pull request runs are replaced by newer pushes', async () => {
 });
 
 describe('the test gate', () => {
-	async function gate(scope: string, results: Record<string, string>): Promise<number> {
+	async function gate(scope: string, results: Record<string, string>): Promise<number | null> {
 		const config = await workflow('ci.yml');
 
 		const step = config.jobs.test?.steps[0];

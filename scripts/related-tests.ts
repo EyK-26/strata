@@ -131,7 +131,8 @@ export function affectedTests(
 }
 
 export type GitRunner = (args: readonly string[]) => {
-	exitCode: number;
+	/** `null` when git was killed by a signal; anything but 0 is a failure. */
+	exitCode: number | null;
 	stdout: string;
 	stderr: string;
 };
@@ -256,7 +257,7 @@ if (import.meta.main) {
 				cwd: repository,
 				env,
 				stdio: ['inherit', 'inherit', 'inherit'],
-			}).exitCode,
+			}).exitCode ?? 1,
 	);
 
 	process.exit(result);
