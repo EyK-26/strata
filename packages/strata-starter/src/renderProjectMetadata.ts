@@ -115,6 +115,7 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 				database: 'postgres',
 				auth: layers.auth,
 				...(layers.passkeys ? { passkeys: true } : {}),
+				...(layers.ci ? { ci: layers.ci } : {}),
 				...(layers.registration ? { registration: true } : {}),
 				tenancy: layers.tenancy,
 				cache: layers.cache,

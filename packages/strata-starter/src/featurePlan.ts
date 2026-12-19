@@ -216,11 +216,16 @@ export function compileStarterFeatures(
 		throw new Error(`Invalid starter feature plan: ${conflicts.join(' ')}`);
 	}
 
+	if (input.ci !== undefined && input.ci !== 'github') {
+		throw new Error('Invalid CI setting: only github is supported.');
+	}
+
 	if (input.registration !== undefined && typeof input.registration !== 'boolean') {
 		throw new Error('Invalid public registration setting.');
 	}
 
 	const layers = Object.freeze({
+		...(input.ci ? { ci: input.ci } : {}),
 		...(input.passkeys ? { passkeys: true } : {}),
 		...(input.registration === true ? { registration: true } : {}),
 		frontend: input.frontend,

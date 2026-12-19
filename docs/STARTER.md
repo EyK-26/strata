@@ -112,6 +112,14 @@ PostgreSQL applications use a restricted runtime role. Migrations/provisioning u
 separate administrative credentials. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md)
 and [production configuration](PRODUCTION.md).
 
+## Continuous integration
+
+`--ci github` adds `.github/workflows/ci.yml`. On every push to `main` and every pull
+request it installs from the committed `bun.lock`, writes a throwaway `.env` with
+`bun strata env:init`, typechecks, checks formatting, creates the database roles on a
+PostgreSQL 19 service, runs `bun run db:migrate:test` (and creates workspace 1 with RLS)
+and runs `bun test`. Add `bun strata openapi:check` once `docs/openapi.json` is committed.
+
 ## AI coding agents
 
 Every generated application includes `AGENTS.md` with its selected frontend,

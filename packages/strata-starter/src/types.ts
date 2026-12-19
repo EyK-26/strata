@@ -61,6 +61,8 @@ interface DockerNeedles {
 }
 
 interface StarterLayers {
+	/** `github`: generate a GitHub Actions workflow (`--ci github`). */
+	ci?: 'github';
 	passkeys?: boolean;
 	registration?: boolean;
 	frontend: FrontendMode;

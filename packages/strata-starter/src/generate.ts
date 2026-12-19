@@ -27,6 +27,7 @@ import {
 	renderServerTs,
 	renderStrataConfigTs,
 } from './renderBootstrap.ts';
+import { CI_WORKFLOW, renderCiWorkflow } from './renderCi.ts';
 import { renderCliRegisterTs } from './renderCli.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
 import {
@@ -160,6 +161,12 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(targetDir, 'strata.layers.json'), renderLayersManifest(projectName, plan));
 	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(plan));
+
+	if (plan.layers.ci === 'github') {
+		writeText(join(targetDir, CI_WORKFLOW), renderCiWorkflow(projectName, plan));
+	} else {
+		removeIfExists(join(targetDir, CI_WORKFLOW));
+	}
 
 	writeText(join(targetDir, 'Dockerfile'), renderDockerfile());
 	writeText(join(targetDir, '.dockerignore'), renderDockerignore());

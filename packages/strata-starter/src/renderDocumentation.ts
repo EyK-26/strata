@@ -369,7 +369,7 @@ ${renderIntegrationsReadme(plan)}
 bun run db:migrate:test
 \`\`\`
 
-${plan.decisions.rls ? `${firstWorkspace('test')}\n` : ''}Then run \`bun test\`. \`tests/http.test.ts\` skips when \`TEST_DATABASE_URL\` is unset.
+${plan.decisions.rls ? `${firstWorkspace('test')}\n` : ''}Then run \`bun test\`. \`tests/http.test.ts\` skips when \`TEST_DATABASE_URL\` is unset.${plan.layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on a PostgreSQL service for every push to main and every pull request, after `bun run check` and `bun run format:check`; commit `bun.lock`, which it installs from.' : ''}
 
 The example boots createApp with migrations disabled and makes socket-free requests through @getstrata/bootstrap/testing, with the array cache, the synchronous queue and log mail. Each app.client() has its own cookies and credentials; withCsrf() fetches the real token endpoint and actingAs({ bearer: token }) uses the application's real guard. Always await app.stop() in finally; no test user, migration or listener is created for you.
 

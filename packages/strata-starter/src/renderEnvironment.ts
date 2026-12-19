@@ -195,4 +195,4 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	return `${lines.join('\n')}\n`;
 }
 
-export { renderEnvExample, renderPostgresAppRoleInitSql };
+export { renderEnvExample, renderPostgresAppRoleInitSql, testDatabaseUrl };

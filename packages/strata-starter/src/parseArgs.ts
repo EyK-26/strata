@@ -28,6 +28,7 @@ interface ParsedFlags {
 	frontend?: FrontendMode;
 	apiTokens?: boolean;
 	passkeys?: boolean;
+	ci?: 'github';
 	registration?: boolean;
 	tenancy?: TenancyLayer;
 	cache?: CacheLayer;
@@ -70,6 +71,7 @@ Options:
   --saml / --no-saml
   --billing / --no-billing
   --webhooks / --no-webhooks
+  --ci github         Add a GitHub Actions workflow: typecheck, format, test database, bun test
   --docker            Write Docker Compose for every selected tool that needs a service
   --no-docker         Skip docker-compose.yml; use installs already on this machine
   --docker-services   Subset: postgres, redis, mailpit, adminer (comma-separated)
@@ -255,6 +257,12 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 					flags.mail = parseEnum(value, MAIL_DRIVERS, 'mail');
 				},
 			],
+			[
+				'--ci',
+				(value) => {
+					flags.ci = parseEnum(value, ['github'] as const, 'ci');
+				},
+			],
 		];
 
 		let matched = false;
@@ -390,6 +398,7 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 	const next: StarterLayers = {
 		...base,
 		...(flags.passkeys ? { passkeys: true } : {}),
+		...(flags.ci ? { ci: flags.ci } : {}),
 		...(flags.registration !== undefined ? { registration: flags.registration } : {}),
 		tenancy: flags.tenancy ?? base.tenancy,
 		cache: flags.cache ?? base.cache,
