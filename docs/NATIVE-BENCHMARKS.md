@@ -50,3 +50,19 @@ consumption. The generated server-rendered home page currently has no hydration
 bundle. The script count records this assumption. If the page acquires client
 scripts, add a browser measurement for hydration before attributing interactive
 latency to SSR.
+
+## HTTP route registration
+
+After `bun run build:packages`, run `bun scripts/bench-routes.ts` on an idle
+host. The script reports the median of three starts at 100, 1,000, 5,000 and
+8,000 GET routes, times declaration compilation and listener registration
+separately, and verifies a request to the last declared route. It enforces
+a startup budget of 250 ms or 0.25 ms per route, whichever is greater.
+Application boot and database startup are outside this measurement.
+
+Large callable maps (at least 256 paths) use the same path index as the
+socket-free test client. A complete literal match wins over a parameter,
+then a trailing wildcard. Parameter decoding happens after matching.
+Malformed parameter escapes on indexed paths return 400. Applications with
+native assets or Bun-specific route syntax keep Bun's native dispatch for
+the entire map so that asset precedence is preserved.

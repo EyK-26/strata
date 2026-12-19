@@ -33,6 +33,7 @@ import { compileRouteMap } from '../routePlan';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
+import { indexRoutes } from './routeIndex';
 import { staticFileResponse } from './staticFileResponse';
 
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
@@ -530,7 +531,20 @@ function openWebServer<T>(
 		? convertRoutes(options.routes, cors, onRequest, track, options.enter, transport, budgets)
 		: undefined;
 
-	const bunRoutes = converted ? { ...converted.native, ...converted.handlers } : undefined;
+	// Bun 1.5 spends seconds registering thousands of independent callbacks.
+	// Keep native asset precedence and Bun-specific patterns intact. Large
+	// callable maps can select the same wrapped handlers in one indexed lookup.
+	const index =
+		converted &&
+		!Object.keys(converted.native).length &&
+		Object.keys(converted.handlers).length >= 256
+			? indexRoutes(converted.handlers)
+			: undefined;
+
+	const select = typeof index === 'function' ? index : undefined;
+
+	const bunRoutes =
+		converted && !select ? { ...converted.native, ...converted.handlers } : undefined;
 
 	const { websocket, ...native } = options.native ?? {};
 
@@ -544,7 +558,17 @@ function openWebServer<T>(
 		port: options.port,
 		...(bunRoutes ? { routes: bunRoutes } : {}),
 		async fetch(request: Request, server: Server<T>) {
+			const matched = select?.(request);
+
+			if (typeof matched === 'function') {
+				return matched(request, server);
+			}
+
 			return enterTransportRequest(request, server, track, transport, fallbackBudget, async () => {
+				if (matched) {
+					return respond(request, () => matched);
+				}
+
 				const url = new URL(request.url);
 
 				let assetAdmission = false;
@@ -847,100 +871,30 @@ export function createInProcessHandler(options: {
 		budgets,
 	);
 
-	const patterns = Object.entries(routes)
-		.map(([path, handler]) => {
-			const names: string[] = [];
+	const select = indexRoutes(routes);
 
-			const rank: number[] = [];
-
-			const parts = path
-				.split('/')
-				.slice(1)
-				.map((part, index, all) => {
-					if (part === '*' && index === all.length - 1) {
-						rank.push(0);
-
-						return '.*';
-					}
-
-					if (/^:[A-Za-z_]\w*$/.test(part)) {
-						names.push(part.slice(1));
-						rank.push(1);
-
-						return '([^/]+)';
-					}
-
-					if (/[:*?()[\]{}\\]/.test(part)) {
-						throw new TypeError('Unsupported in-process route pattern: ' + path);
-					}
-
-					rank.push(2);
-
-					return part.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&');
-				});
-
-			return { handler, expression: new RegExp('^/' + parts.join('/') + '$'), names, rank };
-		})
-		.sort((left, right) => {
-			for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
-				const difference = (right.rank[index] ?? -1) - (left.rank[index] ?? -1);
-
-				if (difference) {
-					return difference;
-				}
-			}
-
-			return 0;
-		});
+	if (typeof select === 'string') {
+		throw new TypeError('Unsupported in-process route pattern: ' + select);
+	}
 
 	const handle = async (request: Request): Promise<Response> => {
-		const pathname = new URL(request.url).pathname;
+		const selected = select(request);
 
-		for (const { handler, expression, names } of patterns) {
-			const match = expression.exec(pathname);
-
-			if (!match) {
-				continue;
-			}
-
-			const params: Record<string, string> = Object.create(null);
-
-			try {
-				names.forEach((name, index) => {
-					params[name] = decodeURIComponent(match[index + 1] ?? '');
-				});
-			} catch {
-				return new Response('Bad Request', { status: 400 });
-			}
-			Object.defineProperty(request, 'params', { value: params, configurable: true });
-
-			const response = await handler(request);
-
-			if (request.method !== 'HEAD') {
-				return response;
-			}
-
-			await response.body?.cancel();
-
-			return new Response(null, {
-				status: response.status,
-				statusText: response.statusText,
-				headers: response.headers,
-			});
-		}
-
-		const missing = await missingRouteResponse(request);
+		const response =
+			typeof selected === 'function'
+				? await selected(request)
+				: (selected ?? (await missingRouteResponse(request)));
 
 		if (request.method !== 'HEAD') {
-			return missing;
+			return response;
 		}
 
-		await missing.body?.cancel();
+		await response.body?.cancel();
 
 		return new Response(null, {
-			status: missing.status,
-			statusText: missing.statusText,
-			headers: missing.headers,
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers,
 		});
 	};
 
