@@ -10,9 +10,8 @@ import {
 	writeText,
 } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
-import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import { installCapability } from './installCapability.ts';
+import { appendNewSettings, currentEnvExample, installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
@@ -30,7 +29,12 @@ import {
 } from './renderBootstrap.ts';
 import { renderCliRegisterTs } from './renderCli.ts';
 import { renderDatabaseTs, renderEnsureDatabaseTs } from './renderDatabase.ts';
-import { renderDockerCompose, renderDockerfile, renderDockerignore } from './renderDocker.ts';
+import {
+	POSTGRES_ROLE_SCRIPT,
+	renderDockerCompose,
+	renderDockerfile,
+	renderDockerignore,
+} from './renderDocker.ts';
 import {
 	encryptionRotationMigrationName,
 	renderEncryptionRotationCommand,
@@ -85,6 +89,7 @@ import {
 	renderWorkTrackerModels,
 } from './renderWorkTracker.ts';
 import type { GenerateOptions } from './types.ts';
+import { STARTER_VERSION } from './version.ts';
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/i;
 
@@ -169,13 +174,8 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	const postgresInit = renderPostgresAppRoleInitSql(projectName, plan);
 
-	writeText(join(targetDir, 'db/ensure-postgres-app-role.sql'), postgresInit);
-
-	if (usesComposePostgres(plan)) {
-		writeText(join(targetDir, 'docker/postgres-init/01-strata-app-role.sql'), postgresInit);
-	} else {
-		removeIfExists(join(targetDir, 'docker/postgres-init'));
-	}
+	// Compose mounts this one file as its init script; rerun it by hand on an existing volume.
+	writeText(join(targetDir, POSTGRES_ROLE_SCRIPT), postgresInit);
 
 	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
 	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
@@ -436,6 +436,7 @@ function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFe
 			JSON.stringify(
 				{
 					version: plan.version,
+					starter: STARTER_VERSION,
 					formatter,
 					emittedArtifacts: [
 						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
@@ -494,13 +495,22 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 				throw new Error('Run the installer without options in the project directory.');
 			}
 
+			const previousExample = currentEnvExample(cwd);
+
 			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
 
 			if (files.length === 0) {
 				console.log('Capability already installed.');
 			} else {
 				console.log(files.join('\n'));
-				console.log('Review .env.example, configure .env, run bun install and bun run db:migrate.');
+
+				const added = appendNewSettings(cwd, previousExample);
+
+				if (added.length > 0) {
+					console.log(`Added to .env with fresh local values: ${added.join(', ')}.`);
+				}
+
+				console.log('Review .env and .env.example, run bun install and bun run db:migrate.');
 			}
 
 			return 0;

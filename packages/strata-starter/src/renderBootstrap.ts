@@ -19,6 +19,8 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		MAIL_DRIVER: layers.mail,
 		// Every feature chosen at generation lives here, where every environment reads it: a
 		// container never sees .env. The environment can still override each one.
+		// Production refuses any other value; stating it here keeps it out of the Dockerfile.
+		AUTH_DEV_HEADERS: 'false',
 		FEATURE_EMAIL_VERIFICATION: String(decisions.emailVerification),
 		FEATURE_MFA: String(decisions.mfa),
 		FEATURE_REGISTRATION: String(layers.registration === true),

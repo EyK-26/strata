@@ -215,7 +215,7 @@ async function useTarballs(appDir: string, tarballs: Record<string, string>): Pr
 	await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-// Generated apps declare TypeScript 7.1.2 as their minimum (GENERATED_DEPENDENCY_MINIMUMS); the
+// Generated apps declare TypeScript 7.1.2 as their minimum (GENERATED_DEPENDENCY_VERSIONS); the
 // gate typechecks every case with exactly that compiler.
 const TYPESCRIPT_VERSION = '7.1.2';
 

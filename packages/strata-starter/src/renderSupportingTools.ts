@@ -18,6 +18,18 @@ function localEnvVars(services: DockerServiceName[]): string[] {
 	return [...new Set(vars)];
 }
 
+/** The Compose port variables for the selected services, with their defaults. */
+function ports(services: readonly DockerServiceName[]): string {
+	const variables: Record<DockerServiceName, string[]> = {
+		postgres: ['`POSTGRES_PORT` (5432)'],
+		redis: ['`REDIS_PORT` (6379)'],
+		mailpit: ['`MAILPIT_SMTP_PORT` (1025)', '`MAILPIT_UI_PORT` (8025)'],
+		adminer: ['`ADMINER_PORT` (8080)'],
+	};
+
+	return services.flatMap((name) => variables[name]).join(', ');
+}
+
 function renderSupportingToolsReadme(projectName: string, plan: StarterFeaturePlan): string {
 	const needed = plan.services.required;
 
@@ -44,6 +56,8 @@ function renderSupportingToolsReadme(projectName: string, plan: StarterFeaturePl
 			'```',
 			'',
 			'Wait for this command to succeed before migrating. It waits up to 180 seconds for selected services to be healthy; inspect `docker compose ps` and `docker compose logs` if it fails. Increasing `--wait-timeout` can accommodate a slow first initialization. These checks do not run application migrations.',
+			'',
+			`Services listen on localhost only. If a port is taken (a local Postgres, or another app), set ${ports(dockerOn)} in \`.env\` and change the port in the matching URLs there; Compose reads \`.env\` too.`,
 			'',
 		);
 

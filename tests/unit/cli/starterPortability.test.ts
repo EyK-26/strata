@@ -137,9 +137,14 @@ describe('database name resolution', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
+		// Only the dedicated test URLs name the _test database; the app's own never do.
 		expect(ensure).not.toContain('_test');
-		expect(env).not.toContain('_test');
-		expect(env).toContain('/acme_postgres');
+		expect(env).toMatch(/^DATABASE_URL=.*\/acme_postgres$/m);
+		expect(env).toMatch(/^MIGRATION_DATABASE_URL=.*\/acme_postgres$/m);
+		expect(env).toMatch(/^TEST_DATABASE_URL=postgresql:\/\/strata_app:.*\/acme_postgres_test$/m);
+		expect(env).toMatch(
+			/^TEST_MIGRATION_DATABASE_URL=postgresql:\/\/postgres:.*\/acme_postgres_test$/m,
+		);
 	});
 
 	test('APP_DATABASE_URL stays the documented override', async () => {
@@ -401,7 +406,7 @@ describe('generated API docs', () => {
 
 			const run = readme.split('## Run it')[1]?.split('Open http://localhost:3000')[0] ?? '';
 
-			const http = readme.split('## HTTP tests')[1]?.split('## Layers')[0] ?? '';
+			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
 
 			const sql = "INSERT INTO tenant (slug) VALUES ('default') RETURNING id;";
 
@@ -416,18 +421,11 @@ describe('generated API docs', () => {
 			expect(readme).toContain('existing approved workspace ID');
 			expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).toContain('create workspace 1');
 
-			expect(http).toContain(`export DATABASE_URL="\${TEST_DATABASE_URL:?required}"`);
-			expect(http).toContain('export APP_DATABASE_URL="$DATABASE_URL"');
-			expect(http).toContain(
-				`export MIGRATION_DATABASE_URL="\${TEST_MIGRATION_DATABASE_URL:?required}"`,
-			);
-			expect(http).toContain(
-				`export OPERATIONS_DATABASE_URL="\${TEST_OPERATIONS_DATABASE_URL:?required}"`,
-			);
+			// The test database is migrated by one command, then gets its own workspace 1.
 			expect(http).toContain('const url = Bun.env.TEST_OPERATIONS_DATABASE_URL;');
-			expect(http).toContain('bun run db:migrate');
-			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate'));
-			expect(http.indexOf('bun test tests/http.test.ts')).toBeGreaterThan(http.indexOf(sql));
+			expect(http).toContain('bun run db:migrate:test');
+			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate:test'));
+			expect(http.indexOf('Then run `bun test`')).toBeGreaterThan(http.indexOf(sql));
 		});
 	}
 
@@ -438,7 +436,7 @@ describe('generated API docs', () => {
 
 		expect(readme).not.toContain('INSERT INTO tenant');
 		expect(readme).not.toContain('TEST_OPERATIONS_DATABASE_URL');
-		expect(readme).toContain('TEST_MIGRATION_DATABASE_URL');
+		expect(readme).toContain('bun run db:migrate:test');
 		expect(readme).toContain('bun run db:migrate\nbun run dev');
 	});
 
@@ -716,10 +714,11 @@ describe('generated deploy files', () => {
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		expect(manifest.engines.bun).toBe('>=1.5.0');
-		expect(manifest.overrides['bun-types']).toBe('>=1.5.0');
+		expect(manifest.overrides['bun-types']).toBe('~1.5.0');
 		expect(dockerfile).toContain('bun install --frozen-lockfile --production');
 		expect(dockerfile).toContain('ENV APP_ENV=production');
-		expect(dockerfile).toContain('ENV AUTH_DEV_HEADERS=false');
+		// BuildKit flags secret-like ENV names; the app's defaults state AUTH_DEV_HEADERS instead.
+		expect(dockerfile).not.toContain('AUTH_DEV_HEADERS');
 		expect(dockerfile).toContain('USER bun');
 		expect(dockerfile).toContain('    && mkdir -p storage && chown bun:bun storage\nUSER bun');
 		expect(dockerfile).not.toContain('chown -R');
@@ -750,7 +749,7 @@ describe('generated deploy files', () => {
 		expect(readme).toContain('## Deploy');
 		expect(readme).toContain('docker build -t deploy-lite .');
 		expect(readme).toContain('docker run --rm --stop-timeout 35');
-		expect(readme).toContain('longer than the application’s `SHUTDOWN_TIMEOUT_MS`');
+		expect(readme).toContain('Choose a stop timeout longer than `SHUTDOWN_TIMEOUT_MS`');
 		expect(readme).not.toContain('mount a volume');
 	});
 
@@ -800,8 +799,8 @@ describe('generated deploy files', () => {
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
 		expect(manifest.engines.bun).toBe('>=1.5.0');
-		expect(manifest.devDependencies['@types/bun']).toBe('>=1.5.0');
-		expect(manifest.overrides['bun-types']).toBe('>=1.5.0');
+		expect(manifest.devDependencies['@types/bun']).toBe('~1.5.0');
+		expect(manifest.overrides['bun-types']).toBe('~1.5.0');
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);

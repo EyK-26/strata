@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,11 +55,10 @@ for (const tenancy of ['rls', 'none'] as const) {
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
 
-		expect(await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8')).toBe(
-			sql,
-		);
+		// One role script: Compose mounts it as the init script, so the copies cannot drift.
+		expect(existsSync(join(app, 'docker/postgres-init'))).toBe(false);
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
-			'./docker/postgres-init:/docker-entrypoint-initdb.d:ro',
+			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
 		);
 		expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS');
 

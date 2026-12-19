@@ -91,9 +91,7 @@ test('an existing .env keeps every line; only the keys it lacks are appended', a
 
 	const env = await readFile(join(root, '.env'), 'utf8');
 
-	expect(env.startsWith(`${existing}\n# Added by bun strata env:init from .env.example\n`)).toBe(
-		true,
-	);
+	expect(env.startsWith(`${existing}\n# Added from .env.example\n`)).toBe(true);
 	expect(setting(env, 'APP_NAME')).toBe('mine');
 	expect(setting(env, 'SESSION_SECRET')).toBe('keep-this-secret');
 	expect(setting(env, 'TOKEN_HASH_PEPPER')).toMatch(/^[0-9a-f]{64}$/);

@@ -27,6 +27,11 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	];
 }
 
+/** The same server and roles, on the database name with a `_test` suffix (63 bytes at most). */
+function testDatabaseUrl(url: string): string {
+	return url.replace(/\/([^/]+)$/, (_, name: string) => `/${name.slice(0, 58)}_test`);
+}
+
 function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeaturePlan): string {
 	const operations = plan?.decisions.rls
 		? postgresOperationsRoleSql({
@@ -67,6 +72,14 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			? [
 					'# Dedicated RLS operations login; production credentials are managed externally.',
 					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
+				]
+			: []),
+		'# bun test uses its own database; `bun run db:migrate:test` creates and migrates it.',
+		`TEST_DATABASE_URL=${testDatabaseUrl(defaultDatabaseUrl(projectName))}`,
+		`TEST_MIGRATION_DATABASE_URL=${testDatabaseUrl(defaultMigrationDatabaseUrl(projectName))}`,
+		...(decisions.rls
+			? [
+					`TEST_OPERATIONS_DATABASE_URL=${testDatabaseUrl(defaultOperationsDatabaseUrl(projectName))}`,
 				]
 			: []),
 		`FRONTEND_MODE=${layers.frontend}`,

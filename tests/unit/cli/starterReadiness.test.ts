@@ -34,8 +34,8 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 	const services = (Bun.YAML.parse(compose) as { services: Record<string, { volumes?: string[] }> })
 		.services;
 
-	// Redis 8 images no longer declare VOLUME /data; the service keeps it in a volume.
-	expect(services.redis?.volumes).toEqual(['/data']);
+	// Redis 8 images no longer declare VOLUME /data; a named volume keeps it across `down`.
+	expect(services.redis?.volumes).toEqual(['redisdata:/data']);
 	expect(dockerComposeUpCommand(layers)).toBe(
 		'docker compose --profile debug up -d --wait --wait-timeout 180',
 	);

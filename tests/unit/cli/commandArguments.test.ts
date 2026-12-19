@@ -24,14 +24,14 @@ test('HTTP test instructions join the generated database credentials for each te
 			fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes', `--tenancy=${tenancy}`])),
 		);
 
-		const heading = '`TEST_DATABASE_URL` (restricted runtime role)';
+		const readme = renderReadme('app', plan);
 
-		const migration = '`TEST_MIGRATION_DATABASE_URL` (migration owner)';
-
-		expect(renderReadme('app', plan)).toContain(
+		// One command migrates the test database named in .env; RLS also needs the operations URL.
+		expect(readme).toContain('bun run db:migrate:test');
+		expect(readme).toContain(
 			tenancy === 'rls'
-				? `${heading}, ${migration} and \`TEST_OPERATIONS_DATABASE_URL\``
-				: `${heading} and ${migration} for the same dedicated test database`,
+				? '`bun test` reads `TEST_DATABASE_URL` and `TEST_OPERATIONS_DATABASE_URL` from `.env`'
+				: '`bun test` reads `TEST_DATABASE_URL` from `.env`',
 		);
 	}
 });

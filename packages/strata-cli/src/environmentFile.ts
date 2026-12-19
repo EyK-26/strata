@@ -42,10 +42,14 @@ function settingKeys(content: string): Set<string> {
 }
 
 /**
- * Create `.env` from `.env.example` with fresh secrets, or append the settings `.env` lacks.
- * Never changes a line that `.env` already has. Returns the keys it wrote.
+ * Create `.env` from `.env.example` with fresh secrets, or append the settings `.env` lacks
+ * (only those in `only`, when given). Never changes a line that `.env` already has. Returns the
+ * keys it wrote.
  */
-function initEnvironmentFile(root: string): { created: boolean; added: string[] } {
+function initEnvironmentFile(
+	root: string,
+	only?: ReadonlySet<string>,
+): { created: boolean; added: string[] } {
 	const examplePath = join(root, '.env.example');
 
 	if (!existsSync(examplePath)) {
@@ -72,14 +76,14 @@ function initEnvironmentFile(root: string): { created: boolean; added: string[] 
 	const missing = Array.from(example.matchAll(SETTING), (match) => ({
 		line: match[0],
 		key: match[1] ?? '',
-	})).filter(({ key }) => !present.has(key));
+	})).filter(({ key }) => !present.has(key) && (only === undefined || only.has(key)));
 
 	if (missing.length > 0) {
 		const lines = missing.map(({ line, key }) => freshLine(line, key));
 
 		appendFileSync(
 			target,
-			`${current === '' || current.endsWith('\n') ? '' : '\n'}# Added by bun strata env:init from .env.example\n${lines.join('\n')}\n`,
+			`${current === '' || current.endsWith('\n') ? '' : '\n'}# Added from .env.example\n${lines.join('\n')}\n`,
 		);
 	}
 
@@ -103,4 +107,4 @@ function envInitCommand(root: string, args: readonly string[]): void {
 	);
 }
 
-export { envInitCommand, initEnvironmentFile, withFreshSecrets };
+export { envInitCommand, initEnvironmentFile, settingKeys, withFreshSecrets };
