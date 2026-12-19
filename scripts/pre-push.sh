@@ -1,6 +1,16 @@
 #!/usr/bin/env sh
 set -eu
 
+# Git exports repository-local settings to hooks. Tests that create their own
+# repositories must let Git discover each of those repositories instead.
+if ! git_env_vars=$(git rev-parse --local-env-vars) || [ -z "$git_env_vars" ]; then
+  echo "pre-push: unable to identify repository-local Git environment variables." >&2
+  exit 1
+fi
+for git_var in $git_env_vars; do
+  unset "$git_var"
+done
+
 # CI uses the version in .bun-version; a different local Bun is allowed (see engines.bun)
 # but can explain results that differ from CI, so mention it without blocking.
 pinned=$(tr -d ' \n' < .bun-version)
