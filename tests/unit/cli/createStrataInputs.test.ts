@@ -329,10 +329,19 @@ describe('generated dependency ranges', () => {
 			].sort(),
 		);
 
+		// The release this checkout is on, so the expectation follows every version bump.
+		const release = (
+			(await Bun.file(
+				join(import.meta.dir, '../../../packages/strata-core/package.json'),
+			).json()) as { version: string }
+		).version;
+
+		const nextMajor = `${Number(release.split('.')[0]) + 1}.0.0`;
+
 		for (const [name, range] of Object.entries(ranges)) {
 			if (name.startsWith('@getstrata/')) {
-				expect(range, name).toBe('^7.0.0');
-				expect(Bun.semver.satisfies('8.0.0', range), name).toBe(false);
+				expect(range, name).toBe(`^${release}`);
+				expect(Bun.semver.satisfies(nextMajor, range), name).toBe(false);
 				continue;
 			}
 
