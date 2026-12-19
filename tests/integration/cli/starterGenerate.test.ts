@@ -839,7 +839,7 @@ describe('create-strata generate', () => {
 		expect(compose).toContain('redis:');
 		expect(compose).toContain('mailpit:');
 		expect(compose).not.toContain('adminer:');
-		expect(compose).toContain('"127.0.0.1:${POSTGRES_PORT:-5432}:5432"');
+		expect(compose).toContain(`"127.0.0.1:\${POSTGRES_PORT:-5432}:5432"`);
 		expect(compose).toContain(
 			'./db/ensure-postgres-app-role.sql:/docker-entrypoint-initdb.d/01-strata-app-role.sql:ro',
 		);
@@ -1451,8 +1451,9 @@ describe('create-strata entry in process', () => {
 		}
 
 		expect(parseCreateStrataArgs(['', '-h']).help).toBe(true);
-		expect(parseCreateStrataArgs(['--extras']).extrasPrompt).toBe(true);
-		expect(parseCreateStrataArgs(['--corporate']).extrasPrompt).toBe(true);
+		for (const removed of ['--extras', '--corporate']) {
+			expect(() => parseCreateStrataArgs(['', removed]), removed).toThrow('Unknown option');
+		}
 	});
 
 	test('prints help and exits 0', async () => {

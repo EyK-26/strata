@@ -54,9 +54,9 @@ test('generated applications require Bun 1.5.0 for their formatter and matching 
 	}
 
 	// The runtime is a minimum; its types stay on the pinned minor, never advertising newer APIs.
-	expect(Bun.semver.satisfies('1.5.0', manifest.engines.bun)).toBe(true);
-	expect(Bun.semver.satisfies('1.5.0', manifest.devDependencies['@types/bun'])).toBe(false);
-	expect(Bun.semver.satisfies('1.5.0', manifest.overrides['bun-types'])).toBe(false);
+	expect(Bun.semver.satisfies('1.6.0', manifest.engines.bun)).toBe(true);
+	expect(Bun.semver.satisfies('1.6.0', manifest.devDependencies['@types/bun'])).toBe(false);
+	expect(Bun.semver.satisfies('1.6.0', manifest.overrides['bun-types'])).toBe(false);
 });
 
 test('the qualified repository runtime and framework Docker stages use the same supported patch', async () => {
