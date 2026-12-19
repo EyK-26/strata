@@ -342,8 +342,8 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return jsonResponse(organization?await service.tasks(organization):await service.organizations());
       }`,
-			)}, { auth: "required" }),
-      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required" }),
+			)}, { auth: "required", ability: "work:access" }),
+      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required", ability: "work:access" }),
     }};
   }${actions ? '' : ','}
 `;

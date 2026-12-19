@@ -63,12 +63,16 @@ try {
   maintenance=await bootstrapApp({mode:"command",migrate:false});
   const password=await hashPassword("Reference-password-2026!");
   await invoke(async db=>{
-    await execute(db,"INSERT INTO tenant(id,slug) VALUES(1,'alpha'),(2,'beta')");
+    const [home]=await execute<{slug:string}>(db,"SELECT slug FROM tenant WHERE id=1");
+    assert.equal(home?.slug,'default');
+    const [second]=await execute<{id:number}>(db,"INSERT INTO tenant(slug) VALUES ('beta') RETURNING id");
+    assert.equal(second?.id,2);
     // Account emails are stored through the app's codec, beside the lookup sign-in matches.
     const emails=accounts.bindEmails(createFieldEncryptionCodec(process.env));
     for(const [id,tenant] of [[1,1],[2,1],[3,1],[4,2]]){
       const stored=emails.emailColumns(`actor${id}@example.test`);
       await execute(db,"INSERT INTO users(id,name,email,email_lookup,password,is_admin,tenant_id) VALUES(?,?,?,?,?,FALSE,?)",[id,"Actor "+id,stored.email,stored.email_lookup,password,tenant]);
+      await execute(db,"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(?,?,'member','active')",[tenant,id]);
     }
   });
   async function credential(id:number){
@@ -84,11 +88,15 @@ try {
       const response=await fetch(origin+"/login",{method:"POST",redirect:"manual",headers:{cookie,origin,"x-tenant-id":String(tenant),"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({_token:csrf,email:`actor${id}@example.test`,password:"Reference-password-2026!"})});
       assert.equal(response.status,302,await response.clone().text());
       cookie=merge(response,cookie);
+      const challenge=await fetch(origin+"/api/v1/auth/csrf",{headers:{cookie,"x-tenant-id":String(tenant)}});
+      assert.equal(challenge.status,200);
+      cookie=merge(challenge,cookie);
+      const authenticated=(await challenge.json() as {token:string}).token;
+      assert.ok(authenticated);
+      assert.notEqual(authenticated,csrf);
+      csrf=authenticated;
     }else{
-      const challenge=await fetch(origin+"/api/v1/auth/csrf",{headers:{"x-tenant-id":String(tenant)}});
-      cookie=merge(challenge);
-      csrf=(await challenge.json() as {token:string}).token;
-      const response=await fetch(origin+"/api/v1/auth/login",{method:"POST",headers:{cookie,origin,"x-tenant-id":String(tenant),"x-csrf-token":csrf,"content-type":"application/json"},body:JSON.stringify({email:`actor${id}@example.test`,password:"Reference-password-2026!"})});
+      const response=await fetch(origin+"/api/v1/auth/login",{method:"POST",headers:{"x-tenant-id":String(tenant),"content-type":"application/json"},body:JSON.stringify({email:`actor${id}@example.test`,password:"Reference-password-2026!",abilities:["work:access"]})});
       assert.equal(response.status,200,await response.clone().text());
       token=(await response.json() as {token:string}).token;
       assert.ok(token);

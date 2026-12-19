@@ -46,6 +46,8 @@ const env = {
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	TENANCY_DRIVER: 'rls',
+	// The operator grants explicit row privileges on this application-owned shared table.
+	RLS_UNISOLATED_TABLES: 'operator_keep',
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',
