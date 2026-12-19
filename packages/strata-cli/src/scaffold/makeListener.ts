@@ -6,6 +6,7 @@ import { appRelativePath, scaffoldNameParts, writeScaffoldFile } from './scaffol
 import { moduleDirectory, toKebabCase, toPascalCase } from './utils.ts';
 
 const LIFECYCLE_EVENTS = new Set(['created', 'updated', 'deleted', 'restored', 'force-deleted']);
+const USAGE = 'Usage: bun strata make:listener <Name> --event <dotted.event> [--durable]';
 
 function relativeImport(from: string, to: string): string {
 	const path = relative(from, to).split(sep).join('/');
@@ -88,6 +89,12 @@ export const listener: DurableListener = {
 }
 
 async function makeListenerCommand(...args: string[]): Promise<void> {
+	if (args.includes('--help') || args.includes('-h')) {
+		console.log(USAGE);
+
+		return;
+	}
+
 	const eventFlag = args.findIndex((arg) => arg === '--event' || arg.startsWith('--event='));
 
 	const flag = args[eventFlag];
@@ -109,7 +116,7 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 		!/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(optionValue) ||
 		args.filter((arg) => arg === '--durable').length > 1
 	) {
-		throw new Error('Usage: bun strata make:listener <Name> --event <dotted.event> [--durable]');
+		throw new Error(USAGE);
 	}
 
 	const parts = scaffoldNameParts(positionals[0], 'make:listener').map(toPascalCase);

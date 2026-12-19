@@ -39,11 +39,16 @@ test('all scaffold help and malformed arguments avoid filesystem writes', async 
 	await setup();
 	for (const [name, loader] of Object.entries(scaffoldCommands)) {
 		const command = await loader();
+		const required = name === 'make:listener' ? ['--event', 'fixture.completed'] : [];
 
 		await command('--help');
-		await expect(Promise.resolve().then(() => command('!!!'))).rejects.toThrow();
-		await expect(Promise.resolve().then(() => command('Product', '--unknown'))).rejects.toThrow();
-		await expect(Promise.resolve().then(() => command('../Product'))).rejects.toThrow();
+		await expect(Promise.resolve().then(() => command('!!!', ...required))).rejects.toThrow();
+		await expect(
+			Promise.resolve().then(() => command('Product', '--unknown', ...required)),
+		).rejects.toThrow();
+		await expect(
+			Promise.resolve().then(() => command('../Product', ...required)),
+		).rejects.toThrow();
 		expect(await readdir(workspace)).toEqual([]);
 		expect(name).toStartWith('make:');
 	}
@@ -79,9 +84,14 @@ test('module uses configured directory and ordinary model without pass-through s
 	expect(files).not.toContain('repository.ts');
 	expect(files).not.toContain('service.ts');
 	expect(files).not.toContain('provider.ts');
-	expect(await Bun.file(join(workspace, 'app/features/product/index.ts')).text()).toContain(
-		'policies: { product: new ProductPolicy() }',
-	);
+	const index = await Bun.file(join(workspace, 'app/features/product/index.ts')).text();
+
+	expect(index).toContain('import { createProductRoutes, policies } from "./routes.ts";');
+	expect(index).toContain('  policies,');
+	const routes = await Bun.file(join(workspace, 'app/features/product/routes.ts')).text();
+
+	expect(routes).toMatch(/definePolicies\(\{\s*products: new ProductPolicy\(\)/);
+	expect(routes).toContain('recordPolicy(policies, "products", "view")');
 });
 
 test('a migration write failure rolls back the module and web views and allows retry', async () => {
@@ -223,10 +233,15 @@ test('model, factory and module journey preserves factory and typechecks emitted
 	const before = await Bun.file(factory).text();
 
 	await makeModuleCommand('Product', '--with-web');
-	await makeListenerCommand('ProductCreated', 'products.created');
-	await expect(makeListenerCommand('ProductCreated', 'products.created')).rejects.toThrow(
-		'Listener already exists',
-	);
+	await makeListenerCommand('ProductCreated', '--event', 'products.created');
+	const listener = Bun.file(join(workspace, 'src/listeners/ProductCreated.ts'));
+	const originalListener = await listener.text();
+
+	await expect(
+		makeListenerCommand('ProductCreated', '--event', 'products.created'),
+	).rejects.toThrow('Listener already exists');
+	expect(await listener.text()).toBe(originalListener);
+	expect(originalListener).toContain('defineModelListener(Product, "created"');
 	await makeJobCommand('SendProductJob');
 	await makeControllerCommand('ProductController');
 	await makeRequestCommand('StoreProductRequest');
@@ -328,7 +343,7 @@ test('controller, request and policy use conventional nested names and preserve 
 	const source = await Bun.file(controller).text();
 
 	expect(source).toContain('class ProductController');
-	expect(source).toContain('readonly index = (): Response =>');
+	expect(source).toContain('readonly index: BusinessRouteHandler = () =>');
 	expect(source).not.toContain('constructor(');
 	expect(source).not.toContain('_request');
 	expect(

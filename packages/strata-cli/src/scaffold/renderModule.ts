@@ -248,7 +248,9 @@ function create${moduleName}Routes(
   apiPrefix = "",
 ) {
   const controller = new ${moduleName}Controller(cachedJson);
+
   const apiBase = apiPrefix + "/${pluralSlug}";
+
   const find = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
     database.model(${moduleName}).find(id);
 

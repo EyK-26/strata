@@ -48,7 +48,7 @@ test('make:controller emits a detached zero-input arrow action without dummy con
 
 	const source = await readFile(path, 'utf8');
 
-	expect(source).toContain('readonly index = (): Response =>');
+	expect(source).toContain('readonly index: BusinessRouteHandler = () =>');
 	expect(source).not.toContain('constructor(');
 	expect(source).not.toContain('_request');
 	await writeFile(path, publicImports(source));
@@ -113,13 +113,13 @@ test('resource controllers live for the application and take request state from 
 	]) {
 		expect(source).toBeDefined();
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source ?? '')).not.toThrow();
-		expect(source).toContain('constructor(');
 		expect(source).toContain(
 			'readonly index: BusinessRouteHandler = async (request, { database }) =>',
 		);
 		// Nothing request-scoped is retained by an application-lifetime controller.
 		expect(source).not.toMatch(/private readonly (database|user|tenantId|binding)\b/);
 		expect(source).not.toMatch(/^ {2}async (index|show|store|update|destroy)\(/m);
+		expect(source).not.toMatch(/HttpKernel|routeModelBindingPorts|securedBindRouteModel/);
 	}
 
 	for (const source of [
@@ -128,17 +128,27 @@ test('resource controllers live for the application and take request state from 
 	]) {
 		for (const name of ['show', 'update', 'destroy']) {
 			expect(source).toMatch(
-				new RegExp(`readonly ${name}: BusinessRouteHandler<\\w+> = \\(request, ports\\) =>`),
+				new RegExp(`readonly ${name} = (?:async )?\\(_?request: \\w+, record: \\w+\\)`),
 			);
 		}
 
-		expect(source).toContain('securedBindRouteModel(');
 		expect(source).not.toContain('authorize(');
 	}
 
 	for (const routes of [ordinary.files.get('routes.ts'), rls.files.get('routes.ts')]) {
-		for (const name of ['index', 'store', 'show', 'update', 'destroy']) {
+		for (const name of ['index', 'store']) {
 			expect(routes).toContain(`kernel.route(controller.${name}, {`);
+		}
+		for (const [action, name] of [
+			['view', 'show'],
+			['update', 'update'],
+			['delete', 'destroy'],
+		]) {
+			expect(routes).toMatch(
+				new RegExp(
+					`kernel\\.bindModel\\("id", find, [^\\n]*recordPolicy\\(policies, "tickets", "${action}"\\)[^\\n]*controller\\.${name}`,
+				),
+			);
 		}
 	}
 
@@ -152,17 +162,7 @@ test('resource controllers live for the application and take request state from 
 	}
 
 	const { TicketController } = await import(join(root, 'http/controllers/TicketController.ts'));
-
-	const bound: unknown[] = [];
-
-	const kernel = {
-		routeModelBindingPorts(auth: unknown) {
-			bound.push(auth);
-			throw new Error('Binding was requested.');
-		},
-	};
-
-	const controller = new TicketController(kernel);
+	const controller = new TicketController();
 
 	for (const action of ['index', 'show', 'store', 'update', 'destroy']) {
 		expect(Object.hasOwn(controller, action)).toBe(true);
@@ -170,17 +170,49 @@ test('resource controllers live for the application and take request state from 
 		expect(TicketController.prototype[action]).toBeUndefined();
 	}
 
-	// Construction binds nothing; a detached action binds with the ports of its own call.
-	expect(bound).toEqual([]);
-	const show = controller.show;
+	const { createTicketRoutes } = await import(join(root, 'routes.ts'));
+	const { Ticket } = await import(join(root, 'models/Ticket.ts'));
+	const selected = { id: 17, name: 'Current workspace ticket', tenant_id: 3 };
+	const record = { get: (field: keyof typeof selected) => selected[field] };
+	const database = {
+		model(model: unknown) {
+			expect(model).toBe(Ticket);
 
-	const auth = { resolve: async () => null };
+			return { find: async (id: number) => (id === selected.id ? record : null) };
+		},
+	};
+	const request = Object.assign(new Request('http://example.test/backend/tickets/17'), {
+		params: { id: '17' },
+	});
+	const routes = createTicketRoutes(
+		{
+			route: (handler: unknown) => handler,
+			bindModel(
+				name: string,
+				find: (
+					id: number,
+					request: Request,
+					ports: { database: typeof database },
+				) => Promise<typeof record | null>,
+				policy: { resource: string; action: string },
+				handler: unknown,
+			) {
+				expect(name).toBe('id');
+				expect(policy.resource).toBe('tickets');
 
-	expect(() =>
-		show(Object.assign(new Request('http://example.test/tickets/1'), { params: { id: '1' } }), {
-			database: {},
-			auth,
-		}),
-	).toThrow('Binding was requested.');
-	expect(bound).toEqual([auth]);
+				return { find, handler, action: policy.action };
+			},
+		},
+		'/backend',
+	);
+	const read = routes['/backend/tickets/:id'].GET;
+	const show = read.handler;
+
+	expect(read.action).toBe('view');
+	expect(await read.find(17, request, { database })).toBe(record);
+	expect(await read.find(18, request, { database })).toBeNull();
+	const response = show(request, record);
+
+	expect(response.headers.get('cache-control')).toBe('private, no-store');
+	expect(await response.json()).toEqual({ id: 17, name: selected.name });
 });

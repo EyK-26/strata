@@ -255,8 +255,9 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
 
-		expect(migration).toContain(
-			'      table.id();\n      table.foreignId("tenant_id", "integer").constrained("tenant");',
+		expect(migration).toContain('table.id();');
+		expect(migration).toMatch(
+			/table\s*\.foreignId\("tenant_id", "integer"\)\s*\.defaultRaw\("app_current_tenant_id\(\)"\)\s*\.constrained\("tenant"\);/,
 		);
 		// Unique, so a child table can hold a tenant-scoped composite foreign key to it.
 		expect(migration).toContain('table.unique(["tenant_id", "id"], "invoices_tenant_id_id_idx");');

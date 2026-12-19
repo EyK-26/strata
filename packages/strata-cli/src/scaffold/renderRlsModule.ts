@@ -180,7 +180,9 @@ export const policies = definePolicies({ "${collection}": new ${moduleName}Polic
 
 export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
   const controller = new ${moduleName}Controller();
+
   const apiBase = apiPrefix + "/${collection}";
+
   const find = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
     database.model(${moduleName}).find(id);
 
