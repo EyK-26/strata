@@ -168,10 +168,6 @@ export function parseCredentialManagement(payload: unknown, allowConfirmation = 
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
 	});
 
-	if (!allowConfirmation && !password) {
-		throw new ValidationError('A current password is required.');
-	}
-
 	return {
 		password,
 		device: revoke?.startsWith('device:') ? revoke.slice(7) : undefined,
