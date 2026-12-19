@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 
+import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
 import type { ExecutionPersistence, SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { Model } from '@getstrata/core/database/model';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
-import { createSignedSamlResponse } from '../tests/helpers/samlFixture.ts';
+import { createSignedSamlResponse, samlFixtureRequestId } from '../tests/helpers/samlFixture.ts';
 
 const tenancy = process.argv[2];
 
@@ -163,6 +164,7 @@ try {
 		);
 
 	const browserCookies = new Map<string, string>();
+	const requestIds = new Map<string, string>();
 
 	async function relay() {
 		const start = await fetch(`${origin}/auth/saml`, {
@@ -190,17 +192,19 @@ try {
 		assert.ok(setCookie.includes('SameSite=None'));
 		assert.ok(setCookie.includes('Secure'));
 		browserCookies.set(state, mergeCookies(start));
+		requestIds.set(state, samlFixtureRequestId(target.href));
 
 		return state;
 	}
 
-	const assertion = (options: Parameters<typeof createSignedSamlResponse>[0] = {}) =>
+	const assertion = (state: string, options: Parameters<typeof createSignedSamlResponse>[0] = {}) =>
 		createSignedSamlResponse({
 			audience,
 			destination,
 			issuer,
 			cert: material.cert,
 			privateKey: material.privateKey,
+			requestId: requestIds.get(state),
 			...options,
 		});
 
@@ -217,7 +221,7 @@ try {
 			// This loopback protocol fixture does not send an application session or CSRF token.
 			headers: {
 				origin: 'https://idp.example.test',
-				accept: 'text/html',
+				accept: 'application/json',
 				'content-type': 'application/x-www-form-urlencoded',
 				cookie: browserCookie,
 			},
@@ -233,11 +237,33 @@ try {
 		);
 	}
 
+	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
+	const { createFieldEncryptionCodec } = (await import(
+		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
+	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
+	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
+	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+	const binding = enterpriseIdentityBinding(
+		1,
+		'saml',
+		JSON.stringify([issuer, audience, '', '']),
+		'sample-persistent-subject',
+	);
+	await run(async ({ database }) => {
+		const [demo] = await database.execute<{ id: number }>({
+			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = 1',
+			params: [accountEmails.emailIdentifier('demo@example.com')],
+		});
+		assert.ok(demo);
+		await database.execute({
+			text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 1, $3)',
+			params: [binding.bindingKey, binding.providerKey, demo.id],
+		});
+	});
+
 	const assertionId = `q01_${crypto.randomUUID().replaceAll('-', '')}`;
-
-	const signed = await assertion({ email: 'DEMO@EXAMPLE.COM', assertionId });
-
 	const state = await relay();
+	const signed = await assertion(state, { email: 'DEMO@EXAMPLE.COM', assertionId });
 
 	await denied(await post(signed.responseB64, state, ''), 403, 'Invalid SAML state.');
 	const otherBrowserState = await relay();
@@ -275,7 +301,7 @@ try {
 	await denied(await post(signed.responseB64, await relay()), 400, 'Invalid SAML response.');
 	assert.equal(await replayCount(), 1);
 	await denied(
-		await post((await assertion()).responseB64, 'wrong-state'),
+		await post((await assertion('wrong-state')).responseB64, 'wrong-state'),
 		403,
 		'Invalid SAML state.',
 	);
@@ -287,27 +313,37 @@ try {
 		{ destination: `${origin}/wrong-response-destination`, recipient: destination },
 		{ recipient: `${origin}/wrong-recipient` },
 	]) {
+		const state = await relay();
 		await denied(
-			await post((await assertion(options)).responseB64, await relay()),
+			await post((await assertion(state, options)).responseB64, state),
 			400,
 			'Invalid SAML response.',
 		);
 	}
 
 	const otherMaterial = await createSignedSamlResponse();
+	const otherIdpState = await relay();
 
 	await denied(
 		await post(
-			(await assertion({ cert: otherMaterial.cert, privateKey: otherMaterial.privateKey }))
-				.responseB64,
-			await relay(),
+			(
+				await assertion(otherIdpState, {
+					cert: otherMaterial.cert,
+					privateKey: otherMaterial.privateKey,
+				})
+			).responseB64,
+			otherIdpState,
 		),
 		400,
 		'Invalid SAML response.',
 	);
-	const fresh = await assertion({ email: 'New.Saml@Example.Test' });
+	const freshState = await relay();
+	const fresh = await assertion(freshState, {
+		email: 'New.Saml@Example.Test',
+		nameId: 'new-persistent-subject',
+	});
 
-	const created = await post(fresh.responseB64, await relay());
+	const created = await post(fresh.responseB64, freshState);
 
 	assert.equal(created.status, 302);
 	const newMe = await fetch(`${origin}/api/v1/auth/me`, {
@@ -322,17 +358,6 @@ try {
 	);
 	assert.equal(newUser.email, 'new.saml@example.test');
 	assert.notEqual(newUser.id, user.id);
-	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
-
-	const { createFieldEncryptionCodec } = (await import(
-		fixture.resolve('@getstrata/core/crypto/fieldEncryption')
-	)) as typeof import('@getstrata/core/crypto/fieldEncryption');
-
-	const { accounts } = await import(join(fixture.app, 'src/bootstrap/authDirectory.ts'));
-
-	// The configured keyring encrypts account emails, so users are found by their email lookup.
-	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
-
 	const userId = user.id;
 
 	assert.equal(typeof userId, 'number');
@@ -359,9 +384,10 @@ try {
 
 		return database.transaction(work);
 	});
+	const mfaState = await relay();
 	const mfa = await post(
-		(await assertion({ email: 'demo@example.com' })).responseB64,
-		await relay(),
+		(await assertion(mfaState, { email: 'demo@example.com' })).responseB64,
+		mfaState,
 	);
 
 	assert.equal(mfa.status, 302);

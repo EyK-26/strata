@@ -250,6 +250,7 @@ describe('OidcProvider', () => {
 
 		expect(profile).toEqual({
 			providerUserId: 'user-1',
+			providerScope: JSON.stringify([options.issuer, options.clientId, '']),
 			email: 'user@example.com',
 			name: 'OIDC User',
 		});
@@ -294,6 +295,7 @@ describe('OidcProvider', () => {
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
 		).resolves.toEqual({
 			providerUserId: 'user-3',
+			providerScope: JSON.stringify([options.issuer, options.clientId, '']),
 			email: 'noname@example.com',
 			name: 'user-3',
 		});
@@ -369,6 +371,7 @@ describe('OidcProvider', () => {
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
 		).resolves.toEqual({
 			providerUserId: 'user-jwt',
+			providerScope: JSON.stringify([options.issuer, options.clientId, '']),
 			email: 'jwt@example.com',
 			name: 'JWT User',
 		});
@@ -595,6 +598,7 @@ describe('OidcProvider', () => {
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
 		).resolves.toEqual({
 			providerUserId: 'user-pair',
+			providerScope: JSON.stringify([options.issuer, options.clientId, '']),
 			email: 'pair@example.com',
 			name: 'Pair User',
 		});
@@ -680,5 +684,38 @@ test('provider discovery caches are private to their owner', async () => {
 	await first.createAuthorization('state');
 	await expect(oidcProvider(options).createAuthorization('state')).rejects.toThrow(
 		'did not include',
+	);
+});
+
+test('an authorized provider email hint can omit its verification flag but cannot assert false', async () => {
+	mockPublicDns();
+	const issuer = 'https://issuer.example.com';
+	const options = {
+		name: 'oidc',
+		issuer,
+		clientId: 'client',
+		clientSecret: 'synthetic-idp-secret',
+		redirectUri: 'https://app.example.test/auth/oidc/callback',
+		emailClaim: 'preferred_username',
+	};
+	const handshake = createOidcHandshake();
+	const claims = {
+		sub: 'stable',
+		iss: issuer,
+		aud: options.clientId,
+		nonce: handshake.nonce,
+		preferred_username: 'owner@example.test',
+	};
+	mockOidcNetwork(signRs256IdToken({ ...claims, email_verified: undefined }));
+	await expect(
+		oidcProvider(options).exchangeCode('code', options.redirectUri, handshake),
+	).rejects.toThrow('email is not verified');
+	const trusted = oidcProvider({ ...options, trustProviderEmail: true });
+	await expect(trusted.exchangeCode('code', options.redirectUri, handshake)).resolves.toMatchObject(
+		{ providerUserId: 'stable', email: 'owner@example.test' },
+	);
+	mockOidcNetwork(signRs256IdToken({ ...claims, email_verified: false }));
+	await expect(trusted.exchangeCode('code', options.redirectUri, handshake)).rejects.toThrow(
+		'email is not verified',
 	);
 });

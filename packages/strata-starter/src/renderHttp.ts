@@ -28,7 +28,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 			'import { AuthController } from "../http/controllers/AuthController.ts";',
 			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 			...(plan.decisions.scim
-				? ['import { ScimController, scimHandler } from "../http/controllers/ScimController.ts";']
+				? ['import { ScimController } from "../http/controllers/ScimController.ts";']
 				: []),
 			...(plan.layers.extras.billing
 				? [

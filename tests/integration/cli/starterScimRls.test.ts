@@ -227,39 +227,23 @@ postgresAdminTest(
 				expect(role.rolbypassrls).toBe(false);
 				const password = await hashPassword('Initial!Password123');
 
-				const { target, neighbor } = await run(async (database) => {
+				const neighbor = await run(async (database) => {
 					await database.execute({
-						text: 'INSERT INTO tenant (slug) VALUES ($1)',
-						params: ['first'],
+						text: "INSERT INTO tenant (slug) VALUES ('first'), ('second')",
+						params: [],
 					});
-					await database.execute({
-						text: 'INSERT INTO tenant (slug) VALUES ($1)',
-						params: ['second'],
-					});
-
-					return {
-						target: await selectedUsers(database).create({
-							name: 'Original',
-							email: 'scim-target@example.test',
-							email_lookup: 'scim-target@example.test',
-							password,
-							is_admin: false,
-							tenant_id: 2,
-						}),
-						neighbor: await selectedUsers(database).create({
-							name: 'Neighbor',
+					return selectedUsers(database).create(
+						{ name: 'Neighbor' },
+						{
 							email: 'scim-neighbor@example.test',
 							email_lookup: 'scim-neighbor@example.test',
 							password,
 							is_admin: false,
 							tenant_id: 1,
-						}),
-					};
+						},
+					);
 				});
 
-				const id = target.get('id');
-
-				observedUserId = id;
 				async function request(token: string, path: string, method = 'GET', payload?: unknown) {
 					const response = await fetch(`${origin}/scim/v2/${path}`, {
 						method,
@@ -276,13 +260,33 @@ postgresAdminTest(
 					return { status: response.status, body: body as Record<string, unknown> };
 				}
 
+				const schema = 'urn:ietf:params:scim:schemas:core:2.0:User';
+				const created = await request('fixture-two', 'Users', 'POST', {
+					schemas: [schema],
+					userName: 'scim-target',
+					externalId: 'target-ref',
+					emails: [{ value: 'scim-target@example.test', primary: true, type: 'work' }],
+					displayName: 'Original',
+				});
+				expect(created.status).toBe(201);
+				const id = String(created.body.id);
+				const databaseId = await run(async (database) => {
+					const [managed] = await database.execute<{ user_id: number }>({
+						text: 'SELECT user_id FROM auth_scim_profiles WHERE id = $1 AND tenant_id = 2',
+						params: [id],
+					});
+					if (!managed) throw new Error('Missing provisioned account');
+					return managed.user_id;
+				});
+				observedUserId = databaseId;
+
 				const patch = (Operations: unknown) => ({
 					schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
 					Operations,
 				});
 
 				for (const body of [
-					patch([{ op: 'replace', path: 'active', value: 'false' }]),
+					patch([{ op: 'replace', path: 'active', value: '0' }]),
 					patch([
 						{ op: 'replace', path: 'displayName', value: 'Partial' },
 						{ op: 'remove', path: 'active' },
@@ -293,7 +297,7 @@ postgresAdminTest(
 					expect(result.status).toBe(400);
 					expect(result.body.status).toBe('400');
 					expect(
-						(await run((database) => selectedUsers(database).findOrFail(id))).get('name'),
+						(await run((database) => selectedUsers(database).findOrFail(databaseId))).get('name'),
 					).toBe('Original');
 				}
 
@@ -301,9 +305,10 @@ postgresAdminTest(
 					expect(
 						(
 							await request('fixture-two', method === 'POST' ? 'Users' : `Users/${id}`, method, {
+								schemas: [schema],
 								userName: 'inactive@example.test',
 								displayName: 'Inactive',
-								active: 'false',
+								active: 'invalid',
 							})
 						).status,
 					).toBe(400);
@@ -320,13 +325,13 @@ postgresAdminTest(
 								patch([{ op: 'replace', path: 'displayName', value: 'Rollback' }]),
 							)
 						).status,
-					).toBe(500);
+					).toBe(503);
 				} finally {
 					rejectUpdate = false;
 				}
-				expect((await run((database) => selectedUsers(database).findOrFail(id))).get('name')).toBe(
-					'Original',
-				);
+				expect(
+					(await run((database) => selectedUsers(database).findOrFail(databaseId))).get('name'),
+				).toBe('Original');
 				const changed = await request(
 					'fixture-two',
 					`Users/${id}`,
@@ -335,7 +340,7 @@ postgresAdminTest(
 				);
 
 				expect(changed.status).toBe(200);
-				expect(changed.body.name).toEqual({ formatted: 'Updated' });
+				expect(changed.body.displayName).toBe('Updated');
 				for (let round = 0; round < 2; round++) {
 					expect((await request('fixture-one', `Users/${id}`)).status).toBe(404);
 					expect((await request('fixture-two', `Users/${neighbor.get('id')}`)).status).toBe(404);
@@ -349,7 +354,7 @@ postgresAdminTest(
 					expect(
 						await selectedUsers(database).where({ email: 'inactive@example.test' }).count(),
 					).toBe(0);
-					expect((await selectedUsers(database).findOrFail(id)).get('password')).toBe(password);
+					expect((await selectedUsers(database).findOrFail(databaseId)).get('password')).toBe('');
 				});
 			} finally {
 				await closeApp();

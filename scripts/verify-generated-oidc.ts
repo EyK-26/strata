@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { join } from 'node:path';
 
+import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
 import type {
 	ExecutionPersistence,
 	PersistenceInvocation,
@@ -72,6 +73,7 @@ try {
 	let mode = 'valid';
 
 	let email = 'DEMO@EXAMPLE.COM';
+	let subject = 'owned-provider-user';
 
 	let tokenRequests = 0;
 
@@ -169,7 +171,7 @@ try {
 					const payload: Record<string, unknown> = {
 						iss: issuer,
 						aud: 'q01-client',
-						sub: 'owned-provider-user',
+						sub: subject,
 						iat: now,
 						exp: now + 120,
 						nonce: params.get('nonce'),
@@ -386,7 +388,7 @@ try {
 	const request = (url: string, cookie = '') =>
 		fetch(url, {
 			redirect: 'manual',
-			headers: { cookie, accept: 'text/html' },
+			headers: { cookie, accept: 'application/json' },
 			signal: AbortSignal.timeout(10000),
 		});
 
@@ -465,22 +467,6 @@ try {
 		return user.id;
 	}
 
-	const demoId = await login('demo@example.com');
-
-	email = 'demo@example.com';
-	assert.equal(
-		await login('demo@example.com'),
-		demoId,
-		'Case normalization must reuse the same account.',
-	);
-	email = 'New.Q01@Example.Test';
-	const newId = await login('new.q01@example.test');
-
-	assert.notEqual(newId, demoId);
-	assert.equal(await login('new.q01@example.test'), newId);
-	// The generated definition is selected on the trusted invocation's real child.
-	// Column drivers use explicit tenant predicates; PostgreSQL additionally enforces RLS.
-	assert.ok(typeof demoId === 'number' && Number.isSafeInteger(demoId) && demoId > 0);
 	const { User } = await import(join(fixture.app, 'src/models/User.ts'));
 
 	const { createFieldEncryptionCodec } = (await import(
@@ -491,6 +477,45 @@ try {
 
 	// The configured keyring encrypts account emails, so users are found by their email lookup.
 	const accountEmails = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+
+	const binding = enterpriseIdentityBinding(
+		tenant.id,
+		'oidc',
+		JSON.stringify([issuer, 'q01-client', '']),
+		subject,
+	);
+	const [demo] = await withTenant((database) =>
+		database.execute<{ id: number }>({
+			text: 'SELECT id FROM users WHERE email_lookup = $1 AND tenant_id = $2',
+			params: [accountEmails.emailIdentifier('demo@example.com'), tenant.id],
+		}),
+	);
+	assert.ok(demo);
+	await run(({ database, policy }) =>
+		policy.run(
+			database,
+			{ kind: 'identifier', identifier: binding.bindingKey },
+			async (selected) => {
+				await selected.execute({
+					text: 'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, $3, $4)',
+					params: [binding.bindingKey, binding.providerKey, tenant.id, demo.id],
+				});
+			},
+		),
+	);
+	const demoId = await login('demo@example.com');
+	assert.equal(demoId, demo.id);
+	email = 'renamed@example.test';
+	assert.equal(
+		await login('demo@example.com'),
+		demoId,
+		'The same subject keeps its account when the profile address changes.',
+	);
+	email = 'New.Q01@Example.Test';
+	subject = 'owned-provider-new-user';
+	const newId = await login('new.q01@example.test');
+	assert.notEqual(newId, demoId);
+	assert.equal(await login('new.q01@example.test'), newId);
 
 	type UserFields = {
 		id: number;
@@ -531,6 +556,7 @@ try {
 		assert.ok(enabled === true || enabled === 1);
 	});
 	email = 'DEMO@EXAMPLE.COM';
+	subject = 'owned-provider-user';
 	const mfaIssued = await handshake();
 
 	const mfa = await request(mfaIssued.callback, mfaIssued.cookie);
@@ -611,6 +637,7 @@ try {
 	);
 	await reboot({ FEATURE_REGISTRATION: 'false', FEATURE_OAUTH: 'true' });
 	email = 'not-provisioned@example.test';
+	subject = 'unprovisioned-provider-user';
 	const unprovisioned = await handshake();
 
 	const refused = await request(unprovisioned.callback, unprovisioned.cookie);
@@ -700,5 +727,5 @@ try {
 }
 throwFailures(failures, 'OIDC acceptance and cleanup failed.');
 console.log(
-	`Packed ${tenancy} OIDC passed: real discovery/authorize/token/JWKS, PKCE, persisted cookie login, normalized lookup/JIT, invalid claims, replay, state and feature gates.`,
+	`Packed ${tenancy} OIDC passed: real discovery/authorize/token/JWKS, PKCE, persisted cookie login, subject binding/JIT, invalid claims, replay, state and feature gates.`,
 );

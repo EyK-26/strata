@@ -121,7 +121,13 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 }
 
 export function renderBrowserAuthRoutes(
-	{ htmlAuth, mfa, verify }: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify'>,
+	{
+		htmlAuth,
+		mfa,
+		verify,
+		oidc,
+		saml,
+	}: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify' | 'oidc' | 'saml'>,
 	actions?: ControllerActions,
 ): string {
 	if (!htmlAuth) {
@@ -132,6 +138,12 @@ export function renderBrowserAuthRoutes(
               redirectTo("/login"),
               { level: "success", message: "If that email is available, continue from the sign-in page." }, authServices.flash,
             );`;
+
+	const enterpriseLoginProps = `${oidc ? ', oidcLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")' : ''}${saml ? ', samlLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")' : ''}`;
+	const loginErrors =
+		saml || oidc
+			? 'new URL(request.url).searchParams.get("sso_error") === "1" ? { form: "Enterprise sign-in did not complete. Try again or contact your administrator." } : {}'
+			: '{}';
 
 	const resetForm = `views.render("reset-password", { layout: { title: "Reset password" }, errors: ERRORS, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request })`;
 
@@ -196,8 +208,8 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
           GET: kernel.route(${renderAction(
 						actions,
 						'showLogin',
-						`async (request) =>
-            views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
+						`async (request${enterpriseLoginProps ? ', _ports' : ''}) =>
+            views.render("login", { layout: { title: "Sign in" }, errors: ${loginErrors}, email: "", password: ""${enterpriseLoginProps} }, { request })`,
 					)}, { surface: "web", auth: "guest" }),
           POST: kernel.route(${renderAction(
 						actions,
@@ -210,7 +222,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             const outcome = await authServices.workflows.signInBrowser(_ports, request, { email, password, mfa_code });
 
             if (outcome.status === "denied") {
-              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
+              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: ""${enterpriseLoginProps} }, { request });
             }
 
             return outcome.response;

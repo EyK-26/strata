@@ -28,6 +28,59 @@ function samlTable(): string {
   )`;
 }
 
+function samlRequests(): string[] {
+	return [
+		`CREATE TABLE IF NOT EXISTS auth_saml_requests (
+    request_key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+  )`,
+		'CREATE INDEX auth_saml_requests_expiry ON auth_saml_requests (expires_at)',
+	];
+}
+
+function enterpriseIdentityStatements(plan: StarterFeaturePlan): string[] {
+	return [
+		`CREATE TABLE IF NOT EXISTS auth_external_identities (
+    binding_key TEXT PRIMARY KEY CHECK (binding_key ~ '^sso:[0-9a-f]{64}$'),
+    provider_key TEXT NOT NULL CHECK (provider_key ~ '^[0-9a-f]{64}$'),
+    workspace_id INTEGER NOT NULL CHECK (workspace_id > 0)${plan.decisions.rls ? ' REFERENCES tenant(id) ON DELETE CASCADE' : ''},
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    UNIQUE (workspace_id, user_id, provider_key)
+  )`,
+		'CREATE INDEX auth_external_identities_user ON auth_external_identities (user_id)',
+		...(plan.decisions.rls
+			? [
+					'ALTER TABLE auth_external_identities ENABLE ROW LEVEL SECURITY',
+					'ALTER TABLE auth_external_identities FORCE ROW LEVEL SECURITY',
+					'CREATE POLICY external_identity_binding ON auth_external_identities USING (binding_key = (SELECT app_bypass_identifier())) WITH CHECK (binding_key = (SELECT app_bypass_identifier()))',
+				]
+			: []),
+	];
+}
+
+function scimProfileStatements(plan: StarterFeaturePlan): string[] {
+	return [
+		`CREATE TABLE IF NOT EXISTS auth_scim_profiles (
+    id UUID PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL UNIQUE,
+    user_name TEXT NOT NULL CHECK (length(user_name) BETWEEN 1 AND 254),
+    user_name_key TEXT NOT NULL,
+    external_id TEXT,
+    name JSONB NOT NULL,
+    display_name TEXT,
+    email_type TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
+    UNIQUE (tenant_id, user_name_key),
+    UNIQUE (tenant_id, external_id),
+    FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+  )`,
+		...(plan.decisions.rls ? [enableTenantRlsSql('auth_scim_profiles')] : []),
+	];
+}
+
 function tokenTable(plan: StarterFeaturePlan): string {
 	const d = SQL_COLUMNS;
 
@@ -184,7 +237,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	}
 
 	if (plan.decisions.saml) {
-		statements.push(samlTable());
+		statements.push(samlTable(), ...samlRequests());
 	}
 
 	if (plan.decisions.token) {
@@ -262,6 +315,16 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		if (plan.decisions.token) {
 			statements.push(...tokenPolicies());
 		}
+	}
+
+	if (plan.decisions.saml || plan.decisions.oidc) {
+		statements.push(...enterpriseIdentityStatements(plan));
+	}
+	if (plan.decisions.scim) {
+		if (!plan.decisions.rls) {
+			statements.push('CREATE UNIQUE INDEX idx_users_tenant_id ON users (tenant_id, id)');
+		}
+		statements.push(...scimProfileStatements(plan));
 	}
 
 	return statements;
@@ -453,7 +516,14 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 	}
 
 	if (plan.decisions.saml) {
-		ordered.push('auth_saml_assertions');
+		ordered.push('auth_saml_requests', 'auth_saml_assertions');
+	}
+
+	if (plan.decisions.saml || plan.decisions.oidc) {
+		ordered.push('auth_external_identities');
+	}
+	if (plan.decisions.scim) {
+		ordered.push('auth_scim_profiles');
 	}
 
 	ordered.push('auth_one_time_tokens');
@@ -543,8 +613,8 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 	}
 
 	if (after.decisions.saml && !before.decisions.saml) {
-		up.push(samlTable());
-		down.push('DROP TABLE auth_saml_assertions');
+		up.push(samlTable(), ...samlRequests());
+		down.push('DROP TABLE auth_saml_requests', 'DROP TABLE auth_saml_assertions');
 	}
 
 	if (after.decisions.schemaTenants && !before.decisions.schemaTenants) {
@@ -555,6 +625,25 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 			'ALTER TABLE users ALTER COLUMN tenant_id SET NOT NULL',
 		);
 		down.push('ALTER TABLE users DROP COLUMN tenant_id', 'DROP TABLE tenant');
+	}
+
+	if (
+		(after.decisions.oidc || after.decisions.saml) &&
+		!before.decisions.oidc &&
+		!before.decisions.saml
+	) {
+		up.push(...enterpriseIdentityStatements(after));
+		down.push('DROP TABLE auth_external_identities');
+	}
+	if (after.decisions.scim && !before.decisions.scim) {
+		if (!after.decisions.rls) {
+			up.push('CREATE UNIQUE INDEX idx_users_tenant_id ON users (tenant_id, id)');
+		}
+		up.push(...scimProfileStatements(after));
+		down.unshift(
+			'DROP TABLE auth_scim_profiles',
+			...(!after.decisions.rls ? ['DROP INDEX idx_users_tenant_id'] : []),
+		);
 	}
 
 	if (!up.length) {

@@ -341,9 +341,9 @@ function assertSamlProductionSecrets(env: Record<string, string | undefined>): v
 			);
 		}
 
-		if (env.SAML_WANT_RESPONSE_SIGNED === 'false') {
+		if (env.SAML_WANT_RESPONSE_SIGNED === 'false' && env.SAML_WANT_ASSERTION_SIGNED === 'false') {
 			throw new Error(
-				'Production startup blocked: signed SAML responses are required (do not set SAML_WANT_RESPONSE_SIGNED=false).',
+				'Production startup blocked: require a SAML response signature, an assertion signature, or both.',
 			);
 		}
 	}

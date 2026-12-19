@@ -14,55 +14,18 @@ Validate env: `APP_ENV=production bun strata secrets:check`
 
 ## SCIM 2.0 (`FEATURE_SCIM=true`)
 
-Generate with `--scim` or run `bunx create-strata install:scim`. The generated authentication configuration reads `FEATURE_SCIM` at boot and supplies one token resolver to the directory adapter and the HTTP kernel. Restart after rotating credentials.
+Generate with `--scim` or run `bunx create-strata install:scim`. The generated controller mounts the framework SCIM service at `/scim/v2`. Configure Entra or Okta with that base URL and a workspace bearer token. Set `SCIM_TENANT_TOKENS` to comma-separated `tenantId:secret` pairs. `SCIM_BEARER_TOKEN` is an optional token for workspace 1. Each production token must have at least 32 characters. Restart after rotating credentials.
 
-Set `SCIM_TENANT_TOKENS` to a comma-separated list of `tenantId:secret` pairs. Use a distinct random secret per tenant; production refuses to boot when any of them, or `SCIM_BEARER_TOKEN`, is shorter than 32 characters. A separate `SCIM_BEARER_TOKEN` is optional and maps only to tenant 1. Rejecting ambiguous credentials at startup prevents one credential from selecting multiple tenants.
+The Users resource supports create, get, list, replace, patch and delete. `/ServiceProviderConfig`, `/Schemas` and `/ResourceTypes` advertise the Users contract. Groups, Bulk and Me receive SCIM 404 responses. Disable group push in the provisioning client. The service accepts JSON and `application/scim+json` with the applicable SCIM `schemas` array.
 
-The adapter exposes `/scim/v2/Users` and `/scim/v2/ServiceProviderConfig`. It scopes user queries to the established tenant and refuses missing tenant context. With `--tenancy=rls`, PostgreSQL also enforces row isolation on users and the selected account tables. Extend the module if you need Groups.
+- `userName` and the selected email can differ. The service stores case-insensitive directory usernames, case-sensitive `externalId`, structured `name`, `displayName`, and account status. It selects the primary email, then a `work` entry or the first entry. The selected email must be valid. A username that is a valid email supplies a fallback when a request creates a user without an explicit email. Additional email entries are accepted and the selected address is returned. Configuration and profile attributes such as department or title are accepted without persistence.
+- PATCH accepts case-insensitive `add`, `replace` and `remove`, pathless profile objects, dotted name attributes and paths such as `emails[type eq "work"].value`. Immutable IDs reject changes. The service validates the full operation before changing the account.
+- `active` accepts the JSON booleans and the case-insensitive strings `true` and `false` used by Entra. Suspension and reactivation advance the account epoch and invalidate sessions and API tokens across its workspaces. Replacing the login email clears verification and invalidates credentials. Repeating an unchanged status is idempotent. `DELETE` suspends the account and hides the SCIM resource while reserving its identity. Use suspension for users who may return.
+- `GET /Users` supports exact `eq` filters on `userName`, `emails.value`, `externalId` and `id`, with JSON string values. Pages use one-based `startIndex` and a `count` capped at 200. User resources return opaque IDs and entity tags. `If-None-Match` is supported for reads and `If-Match` for mutations.
 
-### Minimal generated SCIM mutation contract
+A workspace token sees and mutates accounts created through that workspace's SCIM directory. Strata keeps one global login address per account, including accounts created through other workspaces or outside SCIM. An unavailable address returns a generic `409 uniqueness`. A provisioning administrator can infer that an address is unavailable for a new account. The response exposes no matching account, workspace or profile. SCIM `externalId` and `userName` uniqueness are scoped to the workspace directory. A `userName` supplied separately from the account email is directory metadata and can contain identifying information. Apply the appropriate retention and access controls to it.
 
-The generated Users adapter stores a single canonical email and display name; it is not a complete SCIM directory. Profile PATCH supports `add`/`replace` on `userName`, `emails` (one `{ value, primary?: true }` entry), `name`, `name.formatted` and `displayName`, plus a pathless object containing those fields. Name objects accept `formatted`, `givenName` and `familyName` and render a formatted name. Unsupported paths, remove/unknown operations, malformed values and empty/malformed Operations reject with HTTP 400 and a SCIM error before any write. The entire request is validated before its single profile update, so a supported operation followed by an unsupported one cannot partially apply. Mutation handlers use the selected session transaction; SQL or immediate observer failures roll back creation, update or deletion, including non-RLS apps.
-
-The current generated schema persists account status. Boolean `active` is supported on POST/PUT/PATCH; malformed status still rejects. Both suspension and reactivation advance an authentication epoch and revoke stored credentials in the same tenant-scoped, account-locked transaction. Reactivation never revives old proofs. See the [account state and authentication protocol](AUTH.md#persisted-account-state), including the users/session migration, pending MFA binding and custom-directory obligations. Live IdP deprovisioning, filtered PATCH, Groups and multi-email semantics remain separate qualification/extension boundaries. Feature flags, tenant bearer resolution, RLS and profile error contracts stay unchanged.
-
-### Generated SCIM query, error and version contract
-
-- **Filters.** `GET /scim/v2/Users` accepts exactly one of `userName eq "…"`,
-  `emails.value eq "…"` and `id eq "…"`, with a JSON string value; addresses match case
-  insensitively. Any other non-empty filter, including `externalId`, logical operators and
-  other operators, returns 400 with `scimType: "invalidFilter"`, never an unfiltered list.
-- **Paging.** `startIndex` and `count` must be integers; anything else returns 400 with
-  `scimType: "invalidValue"`. A `startIndex` below 1 counts as 1 and a negative `count` as 0;
-  `count` is capped at 200. `count=0` returns only `totalResults`, and a `startIndex` past
-  the end returns an empty page. Results are ordered by `id`.
-- **Errors.** Responses use the SCIM error schema. A `userName` that another account holds
-  returns 409 with `scimType: "uniqueness"`, also when the conflict surfaces as a database
-  unique violation on create or update. `GET`, `PUT`, `PATCH` and `DELETE` of a user that is
-  not in the tenant return 404, and malformed ids, emails and bodies return 400. `userName`
-  must be an email address.
-- **Versions.** Every user carries `meta.location`, `meta.created`, `meta.lastModified`
-  (from `users.updated_at`, which a trigger maintains) and `meta.version`, a weak entity tag
-  that the `ETag` response header repeats. `PUT`, `PATCH` and `DELETE` honour `If-Match`; a
-  stale tag returns 412 and changes nothing. `ServiceProviderConfig` reports `etag` as
-  supported.
-- **Email changes.** A new address is unproven: changing `userName` or `emails` clears
-  `email_verified_at`, advances the authentication epoch and revokes sessions and API tokens,
-  like suspension does.
-- **Security events.** Creation logs `auth.provisioning` (success), email changes
-  `auth.account-email-change`, suspension and reactivation `auth.account-suspension` and
-  `auth.account-reactivation`, deletion `auth.account-deletion`, and a missing, unknown or
-  tenantless bearer token `auth.provisioning` (denied), all with mechanism `scim`. Events of a
-  write are logged after it commits.
-
-Accounts are global identities: one address belongs to one account across the deployment, and
-sign-in by email does not depend on the tenant. A tenant's SCIM client therefore cannot create
-an address that another tenant holds. It receives the same 409 whether the address is taken in
-its own tenant or another, so it never learns which tenant holds an account. It can still learn
-that an address is registered somewhere in the deployment, as sign-up can.
-
-Unrecognized SCIM credentials are throttled per client address, issued ones per tenant and
-token (see [throttling](TENANCY.md)).
+SCIM lifecycle events carry fixed labels, including `auth.account-suspension`, `auth.account-reactivation` and `auth.account-deletion`. Successful events follow the commit. Unavailable data-store operations return a SCIM error and emit `auth.provisioning` with outcome `unavailable`.
 
 ## Billing (`FEATURE_BILLING=true`)
 
@@ -134,11 +97,31 @@ Local receivers on private IPs need `WEBHOOK_ALLOW_PRIVATE=true` **and** a non-p
 
 `--oauth-github` (cookie HTML only) generates `GET /auth/github` and `GET /auth/github/callback`, a login link, and JIT user creation with the same MFA gate as SAML ACS. Set `FEATURE_OAUTH=true`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_REDIRECT_URI`. Production also wants `OAUTH_STATE_SECRET`. GitHub sign-in uses PKCE (RFC 7636, `S256`). The start route signs fresh state with `createOAuthState()`, calls `GitHubOAuthProvider.createAuthorization()` and stores the state and code verifier with `sealOAuthPkceCookie()` in the AES-256-GCM encrypted, HttpOnly, SameSite=Lax `oauth_pkce` cookie (`__Host-oauth_pkce` and Secure in production; ten minutes). The callback checks the signed state, reads the verifier with `readOAuthPkceCookie()` (which also binds the state to the browser), passes it to `exchangeCode(code, redirectUri, { codeVerifier })` and clears the cookie on success or rejection. `GitHubOAuthProvider.getAuthorizationUrl()` throws and `exchangeCode()` refuses to run without the verifier. GitHub OAuth uses `safeFetch`, always reads `/user/emails`, and throws unless a verified address exists (no `{login}@users.noreply.github.com`, and an unverified `profile.email` is ignored). Callback failures are JSON (`Invalid GitHub OAuth state.` / `Invalid GitHub OAuth response.`), without rendering the login page.
 
-`--oidc` (cookie HTML only) generates `GET /auth/oidc` and `GET /auth/oidc/callback`. The start route calls `createAuthorization()` and encrypts `nonce`, `codeVerifier`, bound OAuth `state` and issuance/expiry times with AES-256-GCM in the HttpOnly `oidc_pkce` cookie using `sealOidcPkceCookie()` (`__Host-oidc_pkce` in production). Each seal uses a fresh nonce and a purpose-specific key. Cookies expire after ten minutes; malformed, noncanonical, tampered or expired values reject, as do timestamps over sixty seconds in the future. The old signed readable JSON format is unsupported. The callback reads that cookie with `readOidcPkceCookie()` and passes the handshake to `exchangeCode()`. `getAuthorizationUrl()` still throws so PKCE cannot be dropped. Set `FEATURE_OAUTH=true`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI`. The application builds one `OidcProvider` at boot (`authServices.oidc`, `null` until the issuer and client credentials are set), so the discovery document and JWKS are cached across requests. Discovery must declare exactly the configured issuer. ID token `exp`, `nbf` and `iat` (required) are checked with a sixty-second clock-skew allowance (`clockToleranceSeconds` on a directly constructed provider). The login link stays hidden unless `FEATURE_OAUTH=true` and `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` are set. `GET /auth/oidc` is 404 until then. Callback failures are JSON (`Invalid OIDC state.` / `Invalid OIDC response.`), without rendering the login page. SSO lookup lowercases the email so it matches password registration.
+### OIDC
 
-Discovery, token, and JWKS fetches allow loopback hosts (`127.0.0.1`, `localhost`, `::1`) when `APP_ENV` is not production. Other private issuers need `OIDC_ALLOW_PRIVATE=true`. Production ignores that flag. Authorization, token, and JWKS URLs come from discovery. Inbound OIDC ID tokens are verified as RS256 via discovery JWKS (`iss` / `aud` / `azp` / `at_hash` / `exp` / `nbf` / `nonce`). App JWTs stay HS256. Multi-valued `aud` requires `azp` equal to the client id. `at_hash` is verified when present; omitted `access_token` plus `at_hash` throws. Missing or unverified email throws.
+Set `FEATURE_OAUTH=true`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI` ending in `/auth/oidc/callback`. Use the tenant-specific issuer for Entra. For Okta confidential clients that require `client_secret_basic`, set `OIDC_TOKEN_AUTH_METHOD=client_secret_basic`. The default is `client_secret_post`.
 
-SAML is a real service provider (`SamlServiceProvider`); set `FEATURE_SAML=true` plus `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_SP_ENTITY_ID`, `SAML_ACS_URL`, and `SAML_IDP_ISSUER`. Signed responses are required; production boot rejects `SAML_WANT_RESPONSE_SIGNED=false`. Start issues a dedicated HttpOnly `saml_state` cookie (`__Host-saml_state` in production) with `SameSite=None; Secure`. SAML and OAuth state signatures use distinct purpose keys. Issue, verify and clear must receive the same application options; in particular call `clearSamlStateCookie(options)`. ACS requires a matching signed RelayState before verifying the assertion, clears that cookie on success or rejection, and checks assertion issuer. Browser SAML login requires HTTPS even in development so the cookie can accompany the cross-site IdP POST. Replay defaults to SQL `auth_saml_assertions`; tests may use in-memory. Both drop IDs after 1 hour. The old `saml:email:name` stub is gone. SAML ACS still challenges MFA when the user is already enrolled.
+OIDC uses the authorization-code flow with PKCE, a nonce and an encrypted, ten-minute browser-state cookie. The provider verifies the exact discovery and token issuer, client audience, nonce, timestamps, authorized party and any access-token hash. `OIDC_ID_TOKEN_ALGORITHM` pins JWKS validation to one of `RS256` (default), `PS256` or `ES256`. Discovery and JWKS are cached per application. Development supports loopback IdPs, and other private development issuers require `OIDC_ALLOW_PRIVATE=true`. Production blocks private IdP addresses and requires HTTPS.
+
+The `email` and `email_verified` claims are the defaults. Use `OIDC_EMAIL_CLAIM` and `OIDC_EMAIL_VERIFIED_CLAIM` for different claim names. Entra can omit `email_verified`. Set `OIDC_TRUST_PROVIDER_EMAIL=true` only when your tenant guarantees that the configured address claim belongs to the authenticated user. This permits an absent verification claim. An explicit false or unsupported value is still refused.
+
+### SAML
+
+Set `FEATURE_SAML=true`, `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_SP_ENTITY_ID`, `SAML_ACS_URL` and `SAML_IDP_ISSUER`. Retrieve SP metadata from `/auth/saml/metadata` on the configured host and set the ACS to `/auth/saml/acs`. Both assertion and response signatures are required by default. Set `SAML_WANT_RESPONSE_SIGNED=false` for an IdP configured to sign assertions only. For response-only signing, keep response signing required and set `SAML_WANT_ASSERTION_SIGNED=false`. When the IdP requires signed AuthnRequests, configure `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERT` as PEM values.
+
+Use a stable opaque NameID, or configure `SAML_SUBJECT_ATTRIBUTE` with a signed, immutable, single-valued attribute. For example, Entra can map `http://schemas.microsoft.com/identity/claims/objectidentifier`. Use `SAML_EMAIL_ATTRIBUTE` to select an email attribute explicitly. The defaults accept the ordinary `email` attribute, the LDAP mail OID, the Entra email-address claim and an email-format NameID as an address. An email-format or transient NameID requires a separate stable subject attribute.
+
+The service starts login at `/auth/saml` and correlates the signed ACS response with the request ID stored in PostgreSQL for that ten-minute browser flow. The dedicated HttpOnly cookie uses `SameSite=None; Secure`. Use HTTPS for browser testing, including development outside loopback. Each browser tab has a separate flow. An atomic request receipt and a separate assertion receipt prevent reuse across workers. The starter supports SP-initiated login. Launch a tile at the application's sign-in URL to begin a correlated flow.
+
+### Enterprise account ownership and workspace configuration
+
+The starter supports one OIDC and one SAML connection for `ENTERPRISE_SSO_WORKSPACE_ID`, which defaults to workspace 1. Map each enabled provider's callback host to that workspace. Login links appear on the matching host and workspace. The browser receives a generic sign-in message on failure. Server-side `auth.login` events classify state, protocol and profile failures using fixed labels. Credentials, callbacks and provider claims stay out of these events.
+
+OIDC binds the issuer and client ID to the verified `sub`. SAML binds the IdP issuer, SP entity ID and subject-attribute selection to the verified subject. Both store a durable mapping to the account in `auth_external_identities`, scoped to the configured workspace. Email is profile data used for initial provisioning. Existing bindings keep their account when the IdP address changes. When registration is enabled an unbound identity can create an account with an available email. In an RLS app the new account receives an invitation for the configured workspace and follows the ordinary membership admission flow. Local password recovery and existing MFA use the same account data.
+
+To link an existing account, including one created through SCIM, a trusted operator must verify ownership of both the application account and the immutable provider subject. Use `enterpriseIdentityBinding` from `@getstrata/bootstrap/auth/accounts` to compute the `binding_key` and `provider_key`. Pass the workspace ID, `oidc` or `saml`, the provider scope and the exact subject. The OIDC scope is `JSON.stringify([issuer, clientId, namespace])` and the SAML scope is `JSON.stringify([idpIssuer, spEntityId, subjectAttribute, namespace])`. Use empty strings for optional values. Insert those keys with the `workspace_id` and verified `user_id` using the administrative connection. The runtime can look up or create a binding. Only administrative maintenance can reassign an existing link. Keep SCIM directory IDs separate from SSO identifiers unless the provider guarantees their relationship and the operator has checked it.
+
+Certificate and client-secret rotations preserve the identity namespace. A different issuer, client, SP entity ID or subject mapping creates a new namespace. If replacing an identity authority under the same identifiers, set a fresh `OIDC_IDENTITY_NAMESPACE` or `SAML_IDENTITY_NAMESPACE` and establish new verified links before using it. To remove an identity authority, disable its connection and revoke the application credentials issued to its accounts. IdP and application sessions have independent lifetimes. The starter's logout ends the application session. The starter issues no IdP logout requests and leaves local passwords available if users set one.
 
 Outbound URL helpers resolve DNS, reject blocked answers, and fetch the resolved IP with the original Host and TLS server name. `allowPrivate: true` is ignored in production.
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import { createSign, generateKeyPairSync } from 'node:crypto';
+import { constants, createSign, generateKeyPairSync } from 'node:crypto';
 
 import { createOidcClient, oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import type { DnsLookup } from '@getstrata/core/security/safeUrl';
@@ -773,5 +773,48 @@ test('owned OIDC policies stay isolated after caller and environment mutations',
 		} else {
 			process.env.APP_ENV = previous;
 		}
+	}
+});
+
+test('pins ES256 and PS256 to the configured algorithm and verifies valid provider tokens', async () => {
+	mockPublicDns();
+	const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+	const issuer = 'https://issuer.example.com';
+	const now = Math.floor(Date.now() / 1000);
+	const options = { issuer, clientId: 'client', nonce: 'issuer-nonce', jwksUri: `${issuer}/jwks` };
+	for (const algorithm of ['ES256', 'PS256'] as const) {
+		const keys = algorithm === 'ES256' ? ec : { publicKey, privateKey };
+		const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: algorithm, alg: algorithm };
+		const header = Buffer.from(JSON.stringify({ alg: algorithm, kid: algorithm })).toString(
+			'base64url',
+		);
+		const claims = Buffer.from(
+			JSON.stringify({
+				sub: 'durable-user',
+				iss: issuer,
+				aud: options.clientId,
+				nonce: options.nonce,
+				iat: now,
+				exp: now + 60,
+			}),
+		).toString('base64url');
+		const signed = `${header}.${claims}`;
+		const signer = createSign('sha256');
+		signer.update(signed);
+		const signature = signer.sign(
+			algorithm === 'ES256'
+				? { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }
+				: { key: keys.privateKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
+			'base64url',
+		);
+		const token = `${signed}.${signature}`;
+		mockOidcDocuments({ keys: [jwk] });
+		const verifier = createOidcClient({ production: true, lookup });
+		await expect(verifier.verifyIdToken(token, { ...options, algorithm })).resolves.toMatchObject({
+			sub: 'durable-user',
+		});
+		await expect(verifier.verifyIdToken(token, options)).rejects.toThrow(
+			'OIDC ID token algorithm must be RS256',
+		);
 	}
 });

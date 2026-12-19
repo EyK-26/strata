@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { inflateRawSync } from 'node:zlib';
 
 import { SignedXml } from 'xml-crypto';
 
@@ -11,7 +12,8 @@ interface SamlFixtureOptions {
 	name?: string;
 	nameId?: string;
 	assertionId?: string;
-	signed?: boolean;
+	signed?: boolean | 'response' | 'assertion';
+	requestId?: string;
 	cert?: string;
 	privateKey?: string;
 }
@@ -122,14 +124,15 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 
 	const name = options.name ?? 'SAML User';
 
-	const nameId = options.nameId ?? email;
+	const nameId = options.nameId ?? 'sample-persistent-subject';
+	const correlation = options.requestId ? ` InResponseTo="${options.requestId}"` : '';
 
 	const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${now.toISOString()}" Version="2.0">
   <saml:Issuer>${issuer}</saml:Issuer>
   <saml:Subject>
-    <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">${nameId}</saml:NameID>
+    <saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">${nameId}</saml:NameID>
     <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
-      <saml:SubjectConfirmationData NotOnOrAfter="${notOnOrAfter}" Recipient="${options.recipient ?? destination}" />
+      <saml:SubjectConfirmationData NotOnOrAfter="${notOnOrAfter}" Recipient="${options.recipient ?? destination}"${correlation} />
     </saml:SubjectConfirmation>
   </saml:Subject>
   <saml:Conditions NotBefore="${notBefore}" NotOnOrAfter="${notOnOrAfter}">
@@ -152,7 +155,7 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
   </saml:AttributeStatement>
 </saml:Assertion>`;
 
-	const unsigned = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${responseId}" Version="2.0" IssueInstant="${now.toISOString()}" Destination="${destination}">
+	const unsigned = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${responseId}" Version="2.0" IssueInstant="${now.toISOString()}" Destination="${destination}"${correlation}>
   <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${issuer}</saml:Issuer>
   <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
   ${assertion}
@@ -160,8 +163,10 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 
 	let xml = unsigned;
 
-	if (options.signed !== false) {
-		xml = signSamlElement(unsigned, 'Assertion', privateKey, cert);
+	if (options.signed !== false && options.signed !== 'response') {
+		xml = signSamlElement(xml, 'Assertion', privateKey, cert);
+	}
+	if (options.signed !== false && options.signed !== 'assertion') {
 		xml = signSamlElement(xml, 'Response', privateKey, cert);
 	}
 
@@ -171,6 +176,16 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 		responseB64: Buffer.from(xml).toString('base64'),
 		email,
 	};
+}
+
+export function samlFixtureRequestId(authorizationUrl: string): string {
+	const request = new URL(authorizationUrl).searchParams.get('SAMLRequest');
+	const xml = inflateRawSync(Buffer.from(request ?? '', 'base64')).toString();
+	const id = /\bID="([_a-f\d]+)"/u.exec(xml)?.[1];
+	if (!id) {
+		throw new Error('The local fixture did not receive a SAML request id.');
+	}
+	return id;
 }
 
 export { createSignedSamlResponse };

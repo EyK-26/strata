@@ -352,7 +352,7 @@ ${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" act
       <>
         {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
         <a href="/forgot-password">Forgot password</a>
-${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a>\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}      </>
+${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}\n' : ''}${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a>\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}      </>
     }>
       <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
       <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />

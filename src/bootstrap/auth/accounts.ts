@@ -11,6 +11,7 @@ import {
 import {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
+	createSqlSamlRequestCache,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
@@ -47,6 +48,7 @@ import { type AccountFlows, createAccountFlows, type PendingMfaProof } from './a
 import type { PasswordResetDispatcher } from './accountWorkflows';
 import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
+import { createScimHandler } from './scim';
 
 export type AccountServicesOptions = Omit<
 	MetadataAuthOptions,
@@ -248,7 +250,8 @@ export type AccountServices<C extends AccountConfig> = Readonly<
 			{ readonly workspace: ReturnType<typeof createWorkspacePolicy> }
 		> &
 		Capability<C['oidc'], { readonly oidc: OidcProvider | null }> &
-		Capability<C['saml'], SamlCapability>
+		Capability<C['saml'], SamlCapability> &
+		Capability<C['scim'], { readonly scim: ReturnType<typeof createScimHandler> }>
 >;
 
 function createPendingMfaProof(options: AccountServicesOptions, secret: string): PendingMfaProof {
@@ -403,6 +406,17 @@ export function createAccountServices(
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 		...(workspace ? { workspace } : {}),
 		...(authConfig.oidc ? { oidc: oidcProvider(config.oidc) } : {}),
+		...(authConfig.scim
+			? {
+					scim: createScimHandler({
+						enabled: config.scimEnabled,
+						appUrl: config.appUrl,
+						accounts: store,
+						definition: accounts,
+						events,
+					}),
+				}
+			: {}),
 		...(authConfig.saml
 			? {
 					saml: (ports: AccountPersistence) => {
@@ -413,6 +427,7 @@ export function createAccountServices(
 						return createSamlServiceProvider({
 							...config.saml,
 							replayStore: createSqlSamlAssertionReplayStore(ports.database),
+							requestCache: createSqlSamlRequestCache(ports.database),
 						});
 					},
 				}
@@ -437,24 +452,17 @@ export function createAccountServices(
 }
 
 /** One provider per application: it owns the discovery and JWKS caches across requests. */
-function oidcProvider({
-	issuer,
-	clientId,
-	clientSecret,
-	redirectUri,
-	networkPolicy,
-}: AccountRuntime['oidc']) {
+function oidcProvider({ issuer, clientId, clientSecret, ...settings }: AccountRuntime['oidc']) {
 	return issuer && clientId && clientSecret
-		? new OidcProvider({
-				name: 'oidc',
-				issuer,
-				clientId,
-				clientSecret,
-				redirectUri,
-				networkPolicy,
-			})
+		? new OidcProvider({ name: 'oidc', issuer, clientId, clientSecret, ...settings })
 		: null;
 }
+
+export {
+	enterpriseFailureResponse,
+	enterpriseIdentityBinding,
+	recordEnterpriseFailure,
+} from './enterpriseIdentity';
 
 export type {
 	AccountFlows,

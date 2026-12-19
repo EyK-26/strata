@@ -151,7 +151,7 @@ describe('assertProductionSecrets', () => {
 		).toThrow(/SAML_IDP_ISSUER/);
 	});
 
-	test('blocks SAML_WANT_RESPONSE_SIGNED=false when SAML is enabled in production', () => {
+	test('requires a configured signature when SAML is enabled in production', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -170,8 +170,9 @@ describe('assertProductionSecrets', () => {
 				SAML_ACS_URL: 'https://app.example/auth/saml/acs',
 				SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
 				SAML_WANT_RESPONSE_SIGNED: 'false',
+				SAML_WANT_ASSERTION_SIGNED: 'false',
 			}),
-		).toThrow(/signed SAML responses are required/);
+		).toThrow(/require a SAML response signature/);
 	});
 
 	test('blocks missing STRIPE_WEBHOOK_SECRET when billing is enabled in production', () => {
