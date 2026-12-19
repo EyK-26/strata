@@ -147,6 +147,8 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	if (plan.decisions.scim) {
 		rows.push(
 			'| `GET` | `/scim/v2/ServiceProviderConfig` | SCIM provider capabilities. |',
+			'| `GET` | `/scim/v2/Schemas`, `/scim/v2/Schemas/:id` | List or read advertised schemas. |',
+			'| `GET` | `/scim/v2/ResourceTypes`, `/scim/v2/ResourceTypes/:id` | List or read supported resource types. |',
 			'| `GET`, `POST` | `/scim/v2/Users` | List or create accounts in the credential’s workspace. |',
 			'| `GET`, `PUT`, `PATCH`, `DELETE` | `/scim/v2/Users/:id` | Read, update or remove an account. |',
 		);
