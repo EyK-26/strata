@@ -70,9 +70,10 @@ Run it with `bun strata catalog:refresh`.
 
 In a non-tenanted app, `bun strata make:module BlogPost` uses the same `blog_posts`
 table as `make:model BlogPost`. Collection routes and abilities use `blog-posts`.
-Run `bun strata make:migration create_blog_posts`, then edit the migration stub
-to create the table with an `id` primary key and a `name` column. Define the reverse
-operation before running `bun strata migrate`. In an RLS app, `make:module BlogPost --rls`
+It also writes `<timestamp>_create_blog_posts.ts`, which creates the table with an `id`
+primary key and a `name` column through the schema builder, in the same template as
+`make:model -m`; its rollback refuses while the table holds rows. Review it before running
+`bun strata migrate`. In an RLS app, `make:module BlogPost --rls`
 generates its own migration for `module_blog_post`. The singular `module_` prefix is
 reserved for these per-module RLS tables: `make:model` (derived names and `--table`),
 `make:module` without `--rls` and `make:migration create_module_…` refuse a table that

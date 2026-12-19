@@ -272,24 +272,12 @@ try {
 	}
 
 	if (withWeb || crud) {
-		await command(['make:migration', 'create_targets']);
 		const directory = join(fixture.app, 'src/db/migrations');
 
 		const file = (await readdir(directory)).find((name) => name.endsWith('_create_targets.ts'));
 
 		assert.ok(file, "The installed CLI must generate the module's migration.");
-		await writeFile(
-			join(directory, file),
-			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { Schema } from "@getstrata/core/database/schema";
-const migration: Migration = {
- name: ${JSON.stringify(file.slice(0, -3))},
- async up(db) { await Schema.run(db, schema => { schema.create("targets", table => { table.id(); table.string("name"); }); }); },
- async down(db) { await Schema.run(db, schema => { schema.drop("targets"); }); },
-};
-export default migration;
-`,
-		);
+		assert.match(await readFile(join(directory, file), 'utf8'), /schema\.create\("targets"/);
 	}
 
 	if (cachedJson) {

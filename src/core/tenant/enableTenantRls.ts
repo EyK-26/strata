@@ -1,10 +1,8 @@
-function assertSafeIdentifier(identifier: string): string {
-	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier)) {
-		throw new Error(`Invalid SQL identifier: ${identifier}`);
-	}
-
-	return identifier;
-}
+import {
+	assertSafeIdentifier,
+	enableTenantRlsSql,
+	tenantIsolationPolicy,
+} from './tenantRlsPolicy.ts';
 
 const RLS_HELPER_SQL = `
 CREATE OR REPLACE FUNCTION app_bypass_identifier()
@@ -27,27 +25,6 @@ EXCEPTION
 END;
 $$ LANGUAGE plpgsql STABLE;
 `;
-
-function tenantIsolationPolicy(table: string, predicate: string): string {
-	return `
-ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
-ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS tenant_isolation ON ${table};
-CREATE POLICY tenant_isolation ON ${table}
-USING (
-  ${predicate}
-)
-WITH CHECK (
-  ${predicate}
-);
-`;
-}
-
-function enableTenantRlsSql(tableName: string): string {
-	const table = assertSafeIdentifier(tableName);
-
-	return tenantIsolationPolicy(table, `tenant_id = app_current_tenant_id()`);
-}
 
 /** Accounts are found by id or by `email_lookup`, the email column's normalized or keyed form. */
 function enableUsersRlsSql(): string {

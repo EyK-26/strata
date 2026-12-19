@@ -208,10 +208,13 @@ export function create${moduleName}Routes(kernel: HttpKernel) {
 		],
 	]);
 
-	const migration = renderTableMigration(migrationName, table, 'id SERIAL PRIMARY KEY', {
-		index,
+	const migration = renderTableMigration({
+		name: migrationName,
+		table,
 		key: 'id',
-		extraColumns: ', name VARCHAR(120) NOT NULL',
+		keyType: 'serial',
+		nameColumn: true,
+		tenantKey: index,
 	});
 
 	return { files, migration };

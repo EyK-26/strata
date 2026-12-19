@@ -220,7 +220,13 @@ console.log('installed inflection contract passed');
 		} finally {
 			await writeFile(configPath, configBefore);
 		}
-		assert.deepEqual(await readdir(migrations), initialMigrations);
+		// make:module writes its table's migration; the model and factory generators write none.
+		assert.deepEqual(
+			(await readdir(migrations))
+				.filter((name) => !initialMigrations.includes(name))
+				.map((name) => name.replace(/^\d{14}_/, '')),
+			['create_products.ts'],
+		);
 		await run([
 			cli,
 			'make:model',

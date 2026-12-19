@@ -222,9 +222,11 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(migrations).toEqual([expect.stringMatching(/^\d{14}_create_shop_products\.ts$/)]);
 		const schema = await read(`db/migrations/${migrations[0]}`);
 
-		expect(schema).toContain('CREATE TABLE "shop_products" ("sku" TEXT PRIMARY KEY)');
+		expect(schema).toContain(
+			'    schema.create("shop_products", (table) => {\n      table.text("sku").primary();\n    });',
+		);
 		expect(schema).not.toContain('tenant_id');
-		expect(schema).toContain('Cannot roll back shop_products while it contains data');
+		expect(schema).toContain('schema.dropIfEmpty("shop_products", context);');
 	}));
 
 test('make:model honors RLS for a bundled migration and excludes untrusted tenant assignment', () =>
@@ -253,13 +255,12 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
 
 		expect(migration).toContain(
-			'CREATE TABLE "invoices" ("id" SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id)',
+			'      table.id();\n      table.foreignId("tenant_id", "integer").constrained("tenant");',
 		);
 		// Unique, so a child table can hold a tenant-scoped composite foreign key to it.
-		expect(migration).toContain(
-			'CREATE UNIQUE INDEX "invoices_tenant_id_id_idx" ON "invoices" (tenant_id, "id");',
-		);
-		expect(migration).toContain('enableTenantRlsSql("invoices")');
+		expect(migration).toContain('table.unique(["tenant_id", "id"], "invoices_tenant_id_id_idx");');
+		expect(migration).toContain('schema.enableTenantRls("invoices");');
+		expect(migration).toContain('schema.dropIfEmpty("invoices", context);');
 		const controller = await readFile(
 			join(root, 'src/http/controllers/InvoiceController.ts'),
 			'utf8',
@@ -350,9 +351,9 @@ test('only make:module --rls may name a table with the reserved module_ prefix',
 		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
 		const moduleSql = await readFile(join(root, `src/db/migrations/${moduleMigration}`), 'utf8');
 
-		expect(moduleSql).toContain('CREATE TABLE "module_tasks"');
+		expect(moduleSql).toContain('schema.create("module_tasks", (table) => {');
 		expect(moduleSql).toContain(
-			'CREATE UNIQUE INDEX "module_tasks_tenant_id_id_idx" ON "module_tasks" (tenant_id, id);',
+			'table.unique(["tenant_id", "id"], "module_tasks_tenant_id_id_idx");',
 		);
 
 		for (const args of [

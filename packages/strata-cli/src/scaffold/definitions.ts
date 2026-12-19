@@ -67,7 +67,7 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	},
 	{
 		name: 'make:module',
-		description: 'Optional domain grouping with model, controller and routes',
+		description: 'Optional domain grouping with model, controller, routes and table migration',
 		...NAME,
 		usage: '<Name> [--with-web|--web] [--rls]',
 		flags: ['--with-web', '--web', '--rls'],

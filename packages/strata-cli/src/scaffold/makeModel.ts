@@ -82,16 +82,15 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 
 	const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${table}`;
 
-	const primaryKey = `"${key}" ${keyType === 'string' ? 'TEXT' : 'SERIAL'} PRIMARY KEY`;
-
 	return {
 		segments: ['src', 'db', 'migrations', `${migrationName}.ts`],
-		content: renderTableMigration(
-			migrationName,
+		content: renderTableMigration({
+			name: migrationName,
 			table,
-			primaryKey,
-			rls ? { index, key: `"${key}"`, extraColumns: '' } : undefined,
-		),
+			key,
+			keyType: keyType === 'string' ? 'text' : 'serial',
+			...(rls ? { tenantKey: index } : {}),
+		}),
 		label: 'Migration',
 	};
 }
