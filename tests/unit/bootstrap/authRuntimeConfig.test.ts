@@ -9,6 +9,7 @@ import {
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { sessionTtlSeconds } from '@getstrata/core/auth/sessionCookie';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { createOAuthState } from '@getstrata/core/security/oauthState';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
@@ -343,4 +344,133 @@ test('a JWT app without JWT_SECRET names the variable to set', () => {
 			{ ...features, jwt: true },
 		),
 	).toThrow('Set JWT_SECRET (32+ characters) for JWT authentication.');
+});
+
+const enterpriseEnvironment = {
+	TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+	FEATURE_OAUTH: 'true',
+	FEATURE_SAML: 'true',
+	ENTERPRISE_SSO_WORKSPACE_ID: ' 7 ',
+	OIDC_ISSUER: 'https://idp.example.test',
+	OIDC_CLIENT_ID: 'oidc-id',
+	OIDC_CLIENT_SECRET: 'oidc-secret',
+	OIDC_REDIRECT_URI: 'https://oidc.example.test:8443/callback',
+	SAML_IDP_SSO_URL: 'https://idp.example.test/login',
+	SAML_IDP_CERT: 'certificate',
+	SAML_SP_ENTITY_ID: 'saml-application',
+	SAML_IDP_ISSUER: 'idp',
+	SAML_ACS_URL: 'https://saml.example.test/acs',
+};
+
+function enterpriseRuntime(environment: Record<string, string> = enterpriseEnvironment) {
+	return createAuthRuntimeConfig(
+		{
+			environment,
+			production: true,
+			jwtSecret: 'j'.repeat(40),
+			sessionSecret: 'session-secret-for-runtime-tests',
+		},
+		{ ...features, cookie: true, oidc: true, saml: readSamlEnvOptions },
+	);
+}
+
+test.each([
+	['OIDC_ID_TOKEN_ALGORITHM', 'HS256', 'OIDC_ID_TOKEN_ALGORITHM must be RS256, PS256, or ES256.'],
+	[
+		'OIDC_TOKEN_AUTH_METHOD',
+		'none',
+		'OIDC_TOKEN_AUTH_METHOD must be client_secret_post or client_secret_basic.',
+	],
+	[
+		'ENTERPRISE_SSO_WORKSPACE_ID',
+		'0',
+		'ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.',
+	],
+	[
+		'ENTERPRISE_SSO_WORKSPACE_ID',
+		'1.5',
+		'ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.',
+	],
+	[
+		'ENTERPRISE_SSO_WORKSPACE_ID',
+		'9007199254740992',
+		'ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.',
+	],
+	['OIDC_REDIRECT_URI', 'http://localhost:3000/callback', 'Enterprise callbacks require HTTPS'],
+	['SAML_ACS_URL', 'https://saml.example.test/acs?test=1', 'Enterprise callbacks require HTTPS'],
+])('enterprise configuration rejects unsupported %s=%s at startup', (field, value, message) => {
+	expect(() => enterpriseRuntime({ ...enterpriseEnvironment, [field]: value })).toThrow(message);
+});
+
+test('enterprise runtime binds login to the configured callback host and workspace', async () => {
+	const environment = {
+		...enterpriseEnvironment,
+		OIDC_ID_TOKEN_ALGORITHM: ' ES256 ',
+		OIDC_TOKEN_AUTH_METHOD: ' client_secret_basic ',
+	};
+
+	const config = enterpriseRuntime(environment);
+
+	environment.OIDC_REDIRECT_URI = 'https://replacement.example.test/callback';
+	environment.ENTERPRISE_SSO_WORKSPACE_ID = '8';
+
+	const oidc = new Request('https://oidc.example.test:8443/callback');
+
+	const saml = new Request('https://saml.example.test/acs');
+
+	expect(config.enterpriseWorkspaceId).toBe(7);
+	expect(config.oidc.idTokenAlgorithm).toBe('ES256');
+	expect(config.oidc.tokenAuthMethod).toBe('client_secret_basic');
+	expect(config.enterpriseLoginAllowed(oidc, 7, 'oidc')).toBe(true);
+	expect(config.enterpriseLoginAllowed(saml, 7, 'saml')).toBe(true);
+	expect(config.enterpriseLoginAllowed(saml, 7, 'oidc')).toBe(false);
+	expect(config.enterpriseLoginAllowed(oidc, 8, 'oidc')).toBe(false);
+	expect(
+		config.enterpriseLoginAllowed(new Request('https://oidc.example.test/callback'), 7, 'oidc'),
+	).toBe(false);
+	expect(config.enterpriseLoginAllowed(new Request(environment.OIDC_REDIRECT_URI), 7, 'oidc')).toBe(
+		false,
+	);
+
+	const forwarded = new Request('https://internal.example.test', {
+		headers: { host: 'internal.example.test', 'x-forwarded-host': 'OIDC.example.test:8443' },
+	});
+
+	const direct = new Request('https://internal.example.test', {
+		headers: { host: 'SAML.example.test', 'x-forwarded-host': 'untrusted.example.test' },
+	});
+
+	const directWithoutForwarding = new Request(direct.url, {
+		headers: { host: 'saml.example.test' },
+	});
+
+	const requestMeta = { ipAddress: null, userAgent: null, forwardedHostTrusted: true };
+
+	expect(config.enterpriseLoginAllowed(forwarded, 7, 'oidc')).toBe(false);
+	expect(config.enterpriseLoginAllowed(direct, 7, 'saml')).toBe(true);
+	await runWithRequestMeta(requestMeta, async () => {
+		expect(config.enterpriseLoginAllowed(forwarded, 7, 'oidc')).toBe(true);
+		expect(config.enterpriseLoginAllowed(direct, 7, 'saml')).toBe(false);
+		expect(config.enterpriseLoginAllowed(directWithoutForwarding, 7, 'saml')).toBe(true);
+	});
+
+	const disabled = enterpriseRuntime({
+		...enterpriseEnvironment,
+		FEATURE_OAUTH: 'false',
+		FEATURE_SAML: 'false',
+	});
+
+	expect(disabled.enterpriseLoginAllowed(oidc, 7, 'oidc')).toBe(false);
+	expect(disabled.enterpriseLoginAllowed(saml, 7, 'saml')).toBe(false);
+});
+
+test('enterprise-free runtime with no user accounts needs no token pepper', () => {
+	const config = createAuthRuntimeConfig(
+		{ environment: {}, production: true, jwtSecret: '' },
+		{ users: false, cookie: false, token: false, jwt: false, signedUrls: false },
+	);
+
+	expect(config.tokenPepper).toBe('');
+	expect(config.oauthEnabled).toBe(false);
+	expect(config.samlEnabled).toBe(false);
 });

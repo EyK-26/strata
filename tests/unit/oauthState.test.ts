@@ -224,6 +224,18 @@ describe('oauth browser state', () => {
 		}
 	});
 
+	test('SAML state cleanup requires the exact canonical RelayState before setting a cookie', () => {
+		const { state } = createSamlStateCookie(options);
+
+		for (const value of ['', `${state}0`, 'A'.repeat(48), `${state}; Path=/other`]) {
+			expect(clearSamlStateCookie(value, options)).toBeUndefined();
+		}
+
+		expect(clearSamlStateCookie(state, options)).toBe(
+			`saml_state_${state}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`,
+		);
+	});
+
 	test('optional ambient configuration still issues and clears production names consistently', () => {
 		const appEnv = process.env.APP_ENV;
 

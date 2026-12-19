@@ -118,6 +118,17 @@ describe('OidcProvider', () => {
 		expect(() => oidcProvider({ ...options, clockToleranceSeconds: 0 })).not.toThrow();
 	});
 
+	test('rejects unsupported token authentication methods and ID token signing algorithms', () => {
+		expect(() =>
+			Reflect.construct(OidcProvider, [{ ...options, tokenAuthMethod: 'none' }]),
+		).toThrow(
+			'OIDC token endpoint authentication must be client_secret_post or client_secret_basic.',
+		);
+		expect(() =>
+			Reflect.construct(OidcProvider, [{ ...options, idTokenAlgorithm: 'HS256' }]),
+		).toThrow('OIDC ID token algorithm must be RS256, PS256, or ES256.');
+	});
+
 	test('builds an authorization url from discovery', async () => {
 		mockPublicDns();
 		mockOidcNetwork();
@@ -178,56 +189,90 @@ describe('OidcProvider', () => {
 		expect(createOidcHandshake().codeVerifier).not.toBe(handshake.codeVerifier);
 	});
 
-	test('exchanges a code using an override redirect uri', async () => {
-		mockPublicDns();
-		let tokenBody = '';
+	test.each(['client_secret_post', 'client_secret_basic'] as const)(
+		'exchanges a code with an override redirect URI and %s credentials',
+		async (tokenAuthMethod) => {
+			mockPublicDns();
+			let tokenRequest: RequestInit | undefined;
 
-		const handshake = createOidcHandshake();
+			const clientId = 'client:id +/%';
 
-		const idToken = signRs256IdToken({
-			sub: 'user-web',
-			iss: 'https://issuer.example.com',
-			aud: ['client-id', 'other'],
-			azp: 'client-id',
-			nonce: handshake.nonce,
-			email: 'web@example.com',
-			name: 'Web OIDC',
-		});
+			const clientSecret = 'test credential:+% &/';
 
-		globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
-			const path = requestPath(input);
+			const redirectUri = 'https://app.example.com/oauth/oidc/callback';
 
-			if (path.includes('openid-configuration')) {
-				return Promise.resolve(
-					Response.json({
-						issuer: 'https://issuer.example.com',
-						authorization_endpoint: 'https://issuer.example.com/oauth/v2/authorize',
-						token_endpoint: 'https://issuer.example.com/token',
-						jwks_uri: 'https://issuer.example.com/jwks',
-					}),
-				);
+			const handshake = createOidcHandshake();
+
+			const idToken = signRs256IdToken({
+				sub: 'user-web',
+				iss: 'https://issuer.example.com',
+				aud: [clientId, 'other'],
+				azp: clientId,
+				nonce: handshake.nonce,
+				email: 'web@example.com',
+				name: 'Web OIDC',
+			});
+
+			globalThis.fetch = mock((input: string | URL | Request, init?: RequestInit) => {
+				const path = requestPath(input);
+
+				if (path.includes('openid-configuration')) {
+					return Promise.resolve(
+						Response.json({
+							issuer: 'https://issuer.example.com',
+							authorization_endpoint: 'https://issuer.example.com/oauth/v2/authorize',
+							token_endpoint: 'https://issuer.example.com/token',
+							jwks_uri: 'https://issuer.example.com/jwks',
+						}),
+					);
+				}
+
+				if (path === '/jwks') {
+					return Promise.resolve(Response.json(JWKS));
+				}
+
+				if (path !== '/token') {
+					throw new Error(`Unexpected OIDC request: ${path}`);
+				}
+
+				tokenRequest = init;
+
+				return Promise.resolve(Response.json({ access_token: 'access-token', id_token: idToken }));
+			}) as unknown as typeof fetch;
+
+			const provider = oidcProvider({ ...options, clientId, clientSecret, tokenAuthMethod });
+
+			await expect(
+				provider.exchangeCode('auth-code', redirectUri, handshake),
+			).resolves.toMatchObject({
+				providerUserId: 'user-web',
+				email: 'web@example.com',
+			});
+			const headers = new Headers(tokenRequest?.headers);
+
+			expect(tokenRequest?.method).toBe('POST');
+			expect(headers.get('content-type')).toBe('application/x-www-form-urlencoded');
+			expect(Object.fromEntries(new URLSearchParams(String(tokenRequest?.body)))).toEqual({
+				grant_type: 'authorization_code',
+				code: 'auth-code',
+				redirect_uri: redirectUri,
+				code_verifier: handshake.codeVerifier,
+				...(tokenAuthMethod === 'client_secret_post'
+					? { client_id: clientId, client_secret: clientSecret }
+					: {}),
+			});
+
+			if (tokenAuthMethod === 'client_secret_basic') {
+				const expected = Buffer.from(
+					'client%3Aid+%2B%2F%25:test+credential%3A%2B%25+%26%2F',
+				).toString('base64');
+
+				expect(headers.get('authorization')).toBe(`Basic ${expected}`);
+			} else {
+				expect(headers.get('authorization')).toBeNull();
 			}
-
-			if (path === '/jwks') {
-				return Promise.resolve(Response.json(JWKS));
-			}
-
-			tokenBody = String(init?.body ?? '');
-
-			return Promise.resolve(Response.json({ access_token: 'access-token', id_token: idToken }));
-		}) as unknown as typeof fetch;
-
-		const provider = oidcProvider(options);
-
-		await provider.exchangeCode(
-			'auth-code',
-			'https://app.example.com/oauth/oidc/callback',
-			handshake,
-		);
-
-		expect(tokenBody).toContain(encodeURIComponent('https://app.example.com/oauth/oidc/callback'));
-		expect(tokenBody).toContain('code_verifier');
-	});
+		},
+	);
 
 	test('exchanges a code for a profile from a signed ID token', async () => {
 		mockPublicDns();

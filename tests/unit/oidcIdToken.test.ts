@@ -412,6 +412,55 @@ describe('oidcIdToken', () => {
 		await expect(verifyOidcIdToken(token, options)).rejects.toThrow('signature is invalid');
 	});
 
+	test.each([{ use: 'enc' }, { key_ops: ['sign'] }, { key_ops: 'verify' }])(
+		'ignores a JWK without permission to verify signatures: %o',
+		(restrictions) => {
+			mockPublicDns();
+			mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key', ...restrictions }] });
+			const token = signRs256IdToken({
+				sub: 'user-1',
+				iss: options.issuer,
+				aud: options.clientId,
+				nonce: options.nonce,
+			});
+
+			return expect(verifyOidcIdToken(token, options)).rejects.toThrow('signing keys');
+		},
+	);
+
+	test('rejects a JWK whose advertised algorithm differs from the ID token algorithm', async () => {
+		mockPublicDns();
+		mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key', alg: 'PS256' }] });
+		const token = signRs256IdToken({
+			sub: 'user-1',
+			iss: options.issuer,
+			aud: options.clientId,
+			nonce: options.nonce,
+		});
+
+		await expect(verifyOidcIdToken(token, options)).rejects.toThrow('signature is invalid');
+	});
+
+	test.each([1, ' ', 'x'.repeat(256)])(
+		'rejects a signed token without a stable string subject: %p',
+		async (sub) => {
+			mockPublicDns();
+			mockOidcDocuments({
+				keys: [{ ...rsaJwk, kid: 'test-key', use: 'sig', key_ops: ['verify'] }],
+			});
+			const token = signRs256IdToken({
+				sub,
+				iss: options.issuer,
+				aud: options.clientId,
+				nonce: options.nonce,
+			});
+
+			await expect(verifyOidcIdToken(token, options)).rejects.toThrow(
+				'did not include a stable subject',
+			);
+		},
+	);
+
 	test('rejects a token whose signature does not match the JWKS key', async () => {
 		mockPublicDns();
 		mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key' }] });
@@ -820,8 +869,25 @@ test('pins ES256 and PS256 to the configured algorithm and verifies valid provid
 
 		const token = `${signed}.${signature}`;
 
-		mockOidcDocuments({ keys: [jwk] });
 		const verifier = createOidcClient({ production: true, lookup });
+
+		if (algorithm === 'ES256') {
+			const unusableKeys = [
+				{ ...jwk, crv: 'P-384' },
+				{ ...jwk, x: undefined },
+				{ ...jwk, x: 'AA', y: 'AA' },
+			];
+
+			mockOidcDocuments({ keys: unusableKeys });
+			const rejected = createOidcClient({ production: true, lookup });
+
+			await expect(rejected.verifyIdToken(token, { ...options, algorithm })).rejects.toThrow(
+				'signature is invalid',
+			);
+			mockOidcDocuments({ keys: [...unusableKeys, jwk] });
+		} else {
+			mockOidcDocuments({ keys: [jwk] });
+		}
 
 		await expect(verifier.verifyIdToken(token, { ...options, algorithm })).resolves.toMatchObject({
 			sub: 'durable-user',
@@ -830,4 +896,36 @@ test('pins ES256 and PS256 to the configured algorithm and verifies valid provid
 			'OIDC ID token algorithm must be RS256',
 		);
 	}
+});
+
+test('OIDC rejects invalid network policy and issuer URLs before outbound work', async () => {
+	for (const policy of [
+		{},
+		{ production: true, lookup: true },
+		{ production: false, allowPrivate: 'yes' },
+	]) {
+		expect(() => Reflect.apply(createOidcClient, undefined, [policy])).toThrow(
+			'OIDC requires an explicit valid network policy.',
+		);
+	}
+
+	const dns = mock(async () => [{ address: '1.1.1.1', family: 4 as const }]);
+
+	const client = createOidcClient({ production: false, lookup: dns });
+
+	for (const issuer of [
+		' https://idp.example.test',
+		'ftp://idp.example.test',
+		'https://user:password@idp.example.test',
+		'https://idp.example.test?query=1',
+		'https://idp.example.test#fragment',
+	]) {
+		await expect(client.loadDiscovery(issuer)).rejects.toThrow('Invalid OIDC issuer URL.');
+	}
+
+	expect(dns).not.toHaveBeenCalled();
+	expect(client.fetchOptions('invalid URL')).toMatchObject({
+		production: false,
+		allowPrivate: false,
+	});
 });

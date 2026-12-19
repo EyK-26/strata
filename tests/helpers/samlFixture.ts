@@ -11,6 +11,10 @@ interface SamlFixtureOptions {
 	issuer?: string;
 	name?: string;
 	nameId?: string;
+	nameIdFormat?: string;
+	nameQualifier?: string;
+	spNameQualifier?: string;
+	attributes?: Readonly<Record<string, string>>;
 	assertionId?: string;
 	signed?: boolean | 'response' | 'assertion';
 	requestId?: string;
@@ -126,12 +130,28 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
 
 	const nameId = options.nameId ?? 'sample-persistent-subject';
 
+	const nameIdFormat =
+		options.nameIdFormat ?? 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
+
+	const nameQualifier = options.nameQualifier ? ` NameQualifier="${options.nameQualifier}"` : '';
+
+	const spNameQualifier = options.spNameQualifier
+		? ` SPNameQualifier="${options.spNameQualifier}"`
+		: '';
+
+	const attributes = Object.entries(options.attributes ?? {})
+		.map(
+			([key, value]) =>
+				`<saml:Attribute Name="${key}"><saml:AttributeValue>${value}</saml:AttributeValue></saml:Attribute>`,
+		)
+		.join('');
+
 	const correlation = options.requestId ? ` InResponseTo="${options.requestId}"` : '';
 
 	const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${now.toISOString()}" Version="2.0">
   <saml:Issuer>${issuer}</saml:Issuer>
   <saml:Subject>
-    <saml:NameID Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent">${nameId}</saml:NameID>
+    <saml:NameID Format="${nameIdFormat}"${nameQualifier}${spNameQualifier}>${nameId}</saml:NameID>
     <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
       <saml:SubjectConfirmationData NotOnOrAfter="${notOnOrAfter}" Recipient="${options.recipient ?? destination}"${correlation} />
     </saml:SubjectConfirmation>
@@ -152,7 +172,7 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
     </saml:Attribute>
     <saml:Attribute Name="name" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">
       <saml:AttributeValue>${name}</saml:AttributeValue>
-    </saml:Attribute>
+    </saml:Attribute>${attributes ? `\n    ${attributes}` : ''}
   </saml:AttributeStatement>
 </saml:Assertion>`;
 
