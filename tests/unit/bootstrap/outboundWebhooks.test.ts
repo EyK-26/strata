@@ -13,6 +13,50 @@ import {
 
 const env = { TENANCY_DRIVER: 'rls', FEATURE_WEBHOOKS: 'true', APP_ENV: 'test' };
 
+test('webhook jobs validate their payload before resolving services or attempting delivery', async () => {
+	const job = new DispatchOutboundWebhookJob();
+
+	const payload = {
+		webhookId: 1,
+		event: 'order.created',
+		body: '{}',
+		deliveryId: 'a'.repeat(64),
+	};
+
+	for (const invalid of [
+		{ webhookId: 0 },
+		{ webhookId: 1.5 },
+		{ webhookId: 2147483648 },
+		{ event: '*' },
+		{ event: 'x'.repeat(129) },
+		{ body: JSON.parse('null') },
+		{ deliveryId: 'a'.repeat(63) },
+		{ deliveryId: 'A'.repeat(64) },
+	]) {
+		await expect(job.handle({ ...payload, ...invalid })).rejects.toThrow(
+			'Invalid webhook.dispatch payload.',
+		);
+	}
+
+	await expect(job.handle(payload)).rejects.toThrow(
+		'Webhook delivery requires an owned queue invocation.',
+	);
+});
+
+test('outbound webhook configuration only permits private destinations in development', () => {
+	const DEV = { ...env, APP_ENV: 'development', WEBHOOK_ALLOW_PRIVATE: 'true' };
+
+	expect(new OutboundWebhooks(DEV).allowPrivate).toBe(true);
+	expect(new OutboundWebhooks({ ...DEV, APP_ENV: 'production' }).allowPrivate).toBe(false);
+	expect(
+		new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: ' X-Synthetic-Signature ' })
+			.signatureHeader,
+	).toBe('x-synthetic-signature');
+	expect(() => new OutboundWebhooks({ ...DEV, WEBHOOK_SIGNATURE_HEADER: 'signature' })).toThrow(
+		'WEBHOOK_SIGNATURE_HEADER must be an x- prefixed HTTP field name.',
+	);
+});
+
 test('webhook dispatch requires tenant context and preserves a workspace-specific delivery id', async () => {
 	const service = new OutboundWebhooks(env);
 

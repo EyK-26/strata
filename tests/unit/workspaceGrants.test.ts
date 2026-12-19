@@ -1,6 +1,47 @@
 import { expect, test } from 'bun:test';
 
-import { createWorkspacePolicy, runWorkspaceAction } from '@getstrata/bootstrap/membershipService';
+import {
+	createWorkspacePolicy,
+	parseWorkspaceChange,
+	runWorkspaceAction,
+} from '@getstrata/bootstrap/membershipService';
+
+test('membership commands validate the action and integral account identity', () => {
+	for (const payload of [null, 'invite', { userId: 7 }, { action: 'invite' }]) {
+		expect(() => parseWorkspaceChange(payload)).toThrow(
+			'A membership action and user id are required.',
+		);
+	}
+
+	for (const userId of ['7', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		expect(() => parseWorkspaceChange({ action: 'invite', userId })).toThrow(
+			'The user id must be a positive integer.',
+		);
+	}
+
+	for (const payload of [
+		{ action: 'grant', userId: 7 },
+		{ action: 'role', userId: 7 },
+		{ action: 'role', userId: 7, role: 'owner' },
+	]) {
+		expect(() => parseWorkspaceChange(payload)).toThrow('The membership action is invalid.');
+	}
+
+	for (const action of ['invite', 'remove', 'suspend', 'resume'] as const) {
+		expect(parseWorkspaceChange({ action, userId: 7, role: 'owner' })).toEqual({
+			action,
+			userId: 7,
+		});
+	}
+
+	for (const role of ['admin', 'member'] as const) {
+		expect(parseWorkspaceChange({ action: 'role', role, userId: 7, tenantId: 2 })).toEqual({
+			action: 'role',
+			role,
+			userId: 7,
+		});
+	}
+});
 
 test('workspace policies snapshot named grants independently from platform privileges', () => {
 	const extra = { member: [], admin: ['manage'], owner: ['transfer', 'manage'] };
