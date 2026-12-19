@@ -114,6 +114,7 @@ import {
 	createIsolatedPostgresDatabases,
 	type IsolatedPostgres,
 } from '../../helpers/isolatedPostgres';
+import { isolatedRuntimeEnvironment } from '../../helpers/isolatedRuntimeEnvironment';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { LEGACY_APP_NAME } from '../../helpers/legacyNames';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -130,8 +131,6 @@ const databases: IsolatedPostgres[] = [];
 
 const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
 
-const runtimeDatabaseSource = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
-
 /** A throwaway PostgreSQL database for one generated app, dropped after the test. */
 async function isolatedDatabaseUrl(): Promise<string> {
 	const database = await createIsolatedPostgres('starter_generate');
@@ -139,22 +138,6 @@ async function isolatedDatabaseUrl(): Promise<string> {
 	databases.push(database);
 
 	return database.url;
-}
-
-function isolatedRuntimeEnvironment(databaseUrl: string) {
-	if (!runtimeDatabaseSource) {
-		throw new Error('Generated HTTP fixtures require a restricted runtime PostgreSQL URL.');
-	}
-
-	const runtime = new URL(runtimeDatabaseSource);
-
-	runtime.pathname = new URL(databaseUrl).pathname;
-
-	return {
-		DATABASE_URL: runtime.href,
-		APP_DATABASE_URL: runtime.href,
-		MIGRATION_DATABASE_URL: databaseUrl,
-	};
 }
 
 /** Keep RLS HTTP traffic restricted and fixture maintenance on its own role. */
