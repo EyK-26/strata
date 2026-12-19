@@ -134,11 +134,6 @@
 			"import": "./dist/entries/health.js",
 			"default": "./dist/entries/health.js"
 		},
-		"./http/securedRouteModelBinding": {
-			"types": "./dist/bootstrap/http/securedRouteModelBinding.d.ts",
-			"import": "./dist/entries/http/securedRouteModelBinding.js",
-			"default": "./dist/entries/http/securedRouteModelBinding.js"
-		},
 		"./httpKernel": {
 			"types": "./dist/bootstrap/httpKernel.d.ts",
 			"import": "./dist/entries/httpKernel.js",

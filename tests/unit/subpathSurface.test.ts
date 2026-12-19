@@ -140,3 +140,28 @@ test('bootstrap exposes one root name per queue token and database health check'
 	expect(bootstrap.APPLICATION_QUEUE).toBe(config.CORE_QUEUE_TOKEN);
 	expect(bootstrap.pingDatabase).toBe(health.checkDatabase);
 });
+
+test.each([
+	['strata-core', './runtime/asyncContextStore'],
+	['strata-core', './terminal/runShell'],
+	['strata-bootstrap', './http/securedRouteModelBinding'],
+])('%s omits the retired public entry %s', async (packageDirectory, subpath) => {
+	const manifest = await Bun.file(
+		new URL(`../../packages/${packageDirectory}/package.json`, import.meta.url),
+	).json();
+
+	expect(Object.hasOwn(manifest.exports, subpath)).toBe(false);
+});
+
+test('Core owns secured route model binding', async () => {
+	const bootstrap = await import('../../src/bootstrap/public-api.ts');
+
+	const core = await import('../../src/framework/public-api.ts');
+
+	const routeBinding = await import('@getstrata/core/http/securedRouteModelBinding');
+
+	expect('securedBindRouteModel' in bootstrap).toBe(false);
+	expect('securedBindRouteModelByKey' in bootstrap).toBe(false);
+	expect(core.securedBindRouteModel).toBe(routeBinding.securedBindRouteModel);
+	expect(core.securedBindRouteModelByKey).toBe(routeBinding.securedBindRouteModelByKey);
+});

@@ -119,12 +119,6 @@ export { createModuleDiscovery, ensureModulesLoaded } from './discoverModules.ts
 export type { CreateHealthRoutesOptions } from './health.ts';
 export { checkRedis, createHealthRoutes, pingDatabase } from './health.ts';
 export {
-	type RouteModelAuthorization,
-	type RouteModelBindingPorts,
-	securedBindRouteModel,
-	securedBindRouteModelByKey,
-} from './http/securedRouteModelBinding.ts';
-export {
 	createHttpKernel,
 	type HttpKernel,
 	type HttpRouteOptions,
