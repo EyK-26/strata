@@ -22,15 +22,15 @@ import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/loggin
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
-import type { Serve, Server } from 'bun';
+import type { HTMLBundle, Serve, Server } from 'bun';
 
 import { dispatchOwnedRoute } from '#strata-http-route';
 
-import type { AppRouteDeclarations } from '../contracts.ts';
+import type { AppNativeRouteValue, AppRouteDeclarations } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { compileRouteMap } from '../routePlan';
-import { isNativeRouteValue } from '../routeValues';
+import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
 import { staticFileResponse } from './staticFileResponse';
@@ -97,6 +97,14 @@ type BunRouteHandler<T = unknown> = (
 	request: Request,
 	server?: Server<T>,
 ) => Response | Promise<Response>;
+
+/**
+ * A route Bun serves itself: a file or directory as declared, or an HTML bundle inside a method
+ * map that limits it to GET and HEAD.
+ */
+type NativeBunRoute<T = unknown> =
+	| Exclude<AppNativeRouteValue, HTMLBundle>
+	| Readonly<Record<string, BunRouteHandler<T> | HTMLBundle>>;
 
 type NativeRouteCallback<T> = (
 	request: Request,
@@ -251,6 +259,11 @@ function wrapRouteHandler<T>(
 		);
 }
 
+/**
+ * The callable routes of an application route map, for an embedding host or `Bun.serve`. Native
+ * values (HTML bundles, files and directories) are left out: Bun serves them itself, and
+ * `createWebServer` adds them.
+ */
 function convertAppRoutesToBunRoutes<T = unknown>(
 	routes: Readonly<Record<string, unknown>>,
 	cors: CorsOptions = {},
@@ -260,7 +273,24 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 	transport: TransportEntry<T> = directTransport(),
 	budgets = createRequestBudgets(),
 ): Record<string, BunRouteHandler<T>> {
+	return convertRoutes(routes, cors, onRequest, track, enter, transport, budgets).handlers;
+}
+
+function convertRoutes<T>(
+	routes: Readonly<Record<string, unknown>>,
+	cors: CorsOptions | undefined,
+	onRequest: WebServerOptions<T>['onRequest'],
+	track: TrackRequest | undefined,
+	enter: WebServerOptions<T>['enter'],
+	transport: TransportEntry<T>,
+	budgets: ReturnType<typeof createRequestBudgets>,
+): {
+	handlers: Record<string, BunRouteHandler<T>>;
+	native: Record<string, NativeBunRoute<T>>;
+} {
 	const bunRoutes: Record<string, BunRouteHandler<T>> = Object.create(null);
+
+	const native: Record<string, NativeBunRoute<T>> = Object.create(null);
 
 	const middleware = createCorsMiddleware(cors);
 
@@ -280,6 +310,47 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 			undefined,
 			transport,
 		);
+
+		const methodNotAllowed = (allow: string) =>
+			wrapRouteHandler<T>(
+				(request) =>
+					budgets.present(
+						request,
+						() => new Response(null, { status: 405, headers: { Allow: allow } }),
+					),
+				path,
+				defaultBudget,
+				undefined,
+				track,
+				undefined,
+				transport,
+			);
+
+		// Bun answers a bare HTML bundle for every method in production and only GET and HEAD in
+		// development. A method map serves it as the route inventory lists it, in both modes.
+		if (isHtmlBundle(handler)) {
+			const rejected = methodNotAllowed('GET, HEAD, OPTIONS');
+
+			native[path] = Object.freeze({
+				GET: handler,
+				HEAD: handler,
+				OPTIONS: preflight,
+				POST: rejected,
+				PUT: rejected,
+				DELETE: rejected,
+				PATCH: rejected,
+				TRACE: rejected,
+			});
+
+			continue;
+		}
+
+		// Bun answers every method for a file or directory, in both modes, as the inventory lists.
+		if (isBunFile(handler) || isDirectoryRoute(handler)) {
+			native[path] = handler;
+
+			continue;
+		}
 
 		// A wildcard fallback (`/prefix/*`), such as a catch-all 404, answers every method.
 		if (typeof handler === 'function' && path.endsWith('/*')) {
@@ -352,28 +423,14 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 			methods.set('OPTIONS', preflight);
 		}
 
-		const allow = [...methods.keys()].join(', ');
-
-		const methodNotAllowed = wrapRouteHandler<T>(
-			(request) =>
-				budgets.present(
-					request,
-					() => new Response(null, { status: 405, headers: { Allow: allow } }),
-				),
-			path,
-			defaultBudget,
-			undefined,
-			track,
-			undefined,
-			transport,
-		);
+		const rejected = methodNotAllowed([...methods.keys()].join(', '));
 
 		// Let Bun select the path and populate params before checking its allowed methods.
 		bunRoutes[path] = (request, server) =>
-			(methods.get(request.method) ?? methodNotAllowed)(request, server);
+			(methods.get(request.method) ?? rejected)(request, server);
 	}
 
-	return bunRoutes;
+	return { handlers: bunRoutes, native };
 }
 
 export function createWebServer<T = unknown>(options: WebServerOptions<T>): Server<T> {
@@ -469,17 +526,11 @@ function openWebServer<T>(
 
 	const respond = budgets.present;
 
-	const bunRoutes = options.routes
-		? convertAppRoutesToBunRoutes(
-				options.routes,
-				cors,
-				onRequest,
-				track,
-				options.enter,
-				transport,
-				budgets,
-			)
+	const converted = options.routes
+		? convertRoutes(options.routes, cors, onRequest, track, options.enter, transport, budgets)
 		: undefined;
+
+	const bunRoutes = converted ? { ...converted.native, ...converted.handlers } : undefined;
 
 	const { websocket, ...native } = options.native ?? {};
 

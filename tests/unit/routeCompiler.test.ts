@@ -2,10 +2,11 @@ import { expect, test } from 'bun:test';
 
 import { buildModuleRoutes } from '../../src/bootstrap/buildModuleRoutes';
 import { ServiceContainer } from '../../src/bootstrap/contracts';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { compileRoutePlan, getRouteInventory } from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
 import { compileRouteMap, composeRouteMaps } from '../../src/bootstrap/routePlan';
-import { convertAppRoutesToBunRoutes } from '../../src/bootstrap/web/server';
+import { convertAppRoutesToBunRoutes, createWebServer } from '../../src/bootstrap/web/server';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
 
@@ -468,18 +469,65 @@ test('rejects malformed paths, primitive handlers and non-JSON metadata objects'
 	expect(() => getRouteInventory({})).toThrow('not been compiled');
 });
 
-test('native HTML bundles retain GET/HEAD coverage and native Bun files retain wildcard coverage', async () => {
+async function statuses(
+	server: { url: URL },
+	requests: readonly (readonly [path: string, method: string])[],
+): Promise<string[]> {
+	const results: string[] = [];
+
+	for (const [path, method] of requests) {
+		const response = await fetch(new URL(path, server.url), { method });
+
+		const allow = response.headers.get('allow');
+
+		results.push(`${method} ${path} ${response.status}${allow ? ` (${allow})` : ''}`);
+		await response.arrayBuffer();
+	}
+
+	return results;
+}
+
+const NATIVE_REQUESTS = [
+	['/bundle', 'GET'],
+	['/bundle', 'HEAD'],
+	['/bundle', 'OPTIONS'],
+	['/bundle', 'POST'],
+	['/bundle', 'PUT'],
+	['/bundle', 'DELETE'],
+	['/bundle', 'PATCH'],
+	['/bundle', 'TRACE'],
+	['/file', 'GET'],
+	['/file', 'POST'],
+	['/file', 'TRACE'],
+	['/docs/PRODUCTION.md', 'GET'],
+	['/docs/PRODUCTION.md', 'DELETE'],
+] as const;
+
+async function nativeRoutePlan() {
 	const { default: index } = await import('../../index.html');
 
 	const file = Bun.file(new URL('../../index.html', import.meta.url));
 
-	const plan = compileRoutePlan([{ name: 'native', routes: { '/bundle': index, '/file': file } }]);
+	const dir = new URL('../../docs', import.meta.url).pathname;
+
+	return {
+		index,
+		file,
+		plan: compileRoutePlan([
+			{ name: 'native', routes: { '/bundle': index, '/file': file, '/docs/*': { dir } } },
+		]),
+	};
+}
+
+test('native HTML bundles are listed as GET/HEAD and native Bun files and directories as every method', async () => {
+	const { index, file, plan } = await nativeRoutePlan();
 
 	expect(plan.routes['/bundle']).toBe(index);
 	expect(plan.routes['/file']).toBe(file);
 	expect(plan.inventory).toEqual([
 		{ method: 'GET', path: '/bundle', middleware: [] },
 		{ method: 'HEAD', path: '/bundle', middleware: [] },
+		{ method: '*', path: '/docs/*', middleware: [] },
 		{ method: '*', path: '/file', middleware: [] },
 	]);
 	expect(() =>
@@ -488,21 +536,60 @@ test('native HTML bundles retain GET/HEAD coverage and native Bun files retain w
 			{ name: 'method', routes: { '/bundle': { POST: handler } } },
 		]),
 	).toThrow('Cannot merge native');
-	const server = Bun.serve({ port: 0, routes: plan.routes as never });
+	// Callable conversion leaves native values to the server.
+	expect(Object.keys(convertAppRoutesToBunRoutes(plan.routes))).toEqual([]);
+});
 
-	try {
-		for (const [path, method, status] of [
-			['/bundle', 'GET', 200],
-			['/bundle', 'HEAD', 200],
-			['/bundle', 'POST', 405],
-			['/file', 'TRACE', 200],
-		] as const) {
-			const response = await fetch(new URL(path, server.url), { method });
+test('the framework server serves native values as the inventory lists them, in development and production', async () => {
+	const { plan } = await nativeRoutePlan();
 
-			expect(response.status).toBe(status);
-			await response.arrayBuffer();
+	for (const production of [false, true]) {
+		const server = createWebServer({
+			port: 0,
+			routes: plan.routes,
+			responsePolicy: resolveHttpResponsePolicy({ APP_ENV: production ? 'production' : 'local' }),
+		});
+
+		try {
+			expect(server.development).toBe(!production);
+			expect(await statuses(server, NATIVE_REQUESTS)).toEqual([
+				'GET /bundle 200',
+				'HEAD /bundle 200',
+				// OPTIONS goes to CORS, as on every framework route.
+				'OPTIONS /bundle 204',
+				...['POST', 'PUT', 'DELETE', 'PATCH', 'TRACE'].map(
+					(method) => `${method} /bundle 405 (GET, HEAD, OPTIONS)`,
+				),
+				'GET /file 200',
+				'POST /file 200',
+				'TRACE /file 200',
+				'GET /docs/PRODUCTION.md 200',
+				'DELETE /docs/PRODUCTION.md 200',
+			]);
+		} finally {
+			server.stop(true);
 		}
-	} finally {
-		server.stop(true);
+	}
+});
+
+test('Bun alone answers a bare HTML bundle by mode, which is why the framework server guards it', async () => {
+	const { plan } = await nativeRoutePlan();
+
+	for (const development of [true, false]) {
+		const server = Bun.serve({ port: 0, development, routes: plan.routes as never });
+
+		try {
+			expect(
+				await statuses(server, [
+					['/bundle', 'GET'],
+					['/bundle', 'POST'],
+				]),
+			).toEqual([
+				'GET /bundle 200',
+				development ? 'POST /bundle 405 (GET, HEAD)' : 'POST /bundle 200',
+			]);
+		} finally {
+			server.stop(true);
+		}
 	}
 });

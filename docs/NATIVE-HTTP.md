@@ -52,6 +52,8 @@ When both are passed, `responsePolicy` wins and `env` is not read.
 
 A route value is a method map (`{ GET, POST, ... }`), a bare handler, a static `Response` or a native Bun file, directory or HTML bundle. A bare handler serves `GET` and `HEAD` only. `OPTIONS` goes to CORS and every other method, including `TRACE` and extension methods such as `PROPFIND`, gets `405` with an `Allow` header, as on a method map. Declare a method map to accept writes. A bare handler on a wildcard path (`/prefix/*`) is a fallback, such as a catch-all 404, and answers every method. A bare handler owns its path: it cannot be merged with a method map for the same path. Route inventories and OpenAPI list a bare handler as `GET` and `HEAD`.
 
+Bun serves native values itself, so module middleware, security headers and request budgets do not apply to them. An HTML bundle answers `GET` and `HEAD`; `OPTIONS` goes to CORS and `POST`, `PUT`, `DELETE`, `PATCH` and `TRACE` get `405`, in development and production alike. A file or a directory (on a `/prefix/*` path) answers every method. Route inventories list them that way. Passed straight to `Bun.serve` instead, a bare bundle follows Bun: `GET` and `HEAD` in development, every method in production.
+
 ## Unknown paths
 
 The framework 404, for a path no route serves or a handler that returns `null`, is JSON (`{"error":"Not Found"}`, `Cache-Control: no-store`) in an API-only application (`FRONTEND_MODE=api`), whatever the client accepts. With views enabled it is JSON for a request that prefers JSON (an `/api/` path, or `Accept: application/json` without `text/html`) and the HTML error page otherwise.
