@@ -16,14 +16,14 @@ describe('starter template CLI', () => {
 			dependencies: Record<string, string>;
 		};
 
-		expect(packageJson.dependencies['@getstrata/cli']).toBe('^9.0.1');
-		expect(packageJson.dependencies['@getstrata/core']).toBe('^9.0.1');
-		expect(packageJson.dependencies['@getstrata/bootstrap']).toBe('^9.0.1');
+		expect(packageJson.dependencies['@getstrata/cli']).toBe('^10.0.0');
+		expect(packageJson.dependencies['@getstrata/core']).toBe('^10.0.0');
+		expect(packageJson.dependencies['@getstrata/bootstrap']).toBe('^10.0.0');
 		expect(packageJson.scripts.dev).toBe('strata dev');
 		expect(packageJson.scripts.start).toBe('strata start');
 		expect(packageJson.scripts['db:migrate']).toBe('strata migrate');
 		expect(packageJson.scripts['db:fresh']).toBe('strata migrate:fresh');
-		expect(packageJson.scripts['queue:work']).toBe('strata queue:work');
+		expect(packageJson.scripts['queue:work']).toBeUndefined();
 	});
 
 	test('create-strata next steps use bun run scripts, not a global strata', async () => {

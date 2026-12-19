@@ -1,9 +1,10 @@
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
-import { type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
+import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
+	BadRequestError,
 	ForbiddenError,
 	InternalServerError,
 	InvalidCredentialsError,
@@ -11,7 +12,10 @@ import {
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
-import { createPublicTenantSelector } from '@getstrata/core/tenant/publicTenantHost';
+import {
+	createPublicTenantSelector,
+	publicTenantHostname,
+} from '@getstrata/core/tenant/publicTenantHost';
 import {
 	runWithTenant,
 	snapshotTenantContext,
@@ -21,6 +25,7 @@ import { DEFAULT_TENANT, resolveTenantForRequest } from '@getstrata/core/tenant/
 
 import { businessPorts } from '#strata-http-route';
 
+import { bindScimCredentialRevocation } from './auth/scimLifecycle';
 import type {
 	BusinessRequestPorts,
 	BusinessRouteHandler,
@@ -28,6 +33,7 @@ import type {
 	HttpPersistenceOptions,
 	IdentityPolicyMode,
 	MetadataPorts,
+	VerifiedTenantResolver,
 } from './persistenceContracts';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
@@ -80,13 +86,24 @@ function workspaceAccess(
 	tenant: TenantContext,
 	memberships: EstablishedRequest['memberships'],
 	grants: NonNullable<MetadataPorts['workspaceAbilities']>,
+	accountOnly: boolean,
 ): EstablishedRequest {
 	const user = auth.user;
 
 	const current = memberships.find((row) => row.organization_id === tenant.id);
 
 	if (!user || !current || !['owner', 'admin', 'member'].includes(current.role)) {
-		throw new ForbiddenError('Active workspace membership required.');
+		if (!accountOnly || !user) {
+			throw new ForbiddenError('Active workspace membership required.');
+		}
+
+		const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze([]) });
+
+		return Object.freeze({
+			auth: Object.freeze({ ...auth, user: principal }),
+			tenant,
+			memberships: Object.freeze([]),
+		});
 	}
 
 	const role = user.mfaEnabled && user.emailVerifiedAt ? current.role : 'member';
@@ -108,6 +125,7 @@ function workspaceAccess(
 		auth: Object.freeze({ ...auth, user: principal }),
 		tenant,
 		memberships: Object.freeze([Object.freeze({ ...current, role })]),
+		workspaceMembershipRole: current.role,
 	});
 }
 
@@ -133,6 +151,18 @@ export function createHttpPersistence(
 		? Object.freeze({ ...options.invalidSessionCookie })
 		: undefined;
 
+	// A custom factory may authenticate by other means, even without HTTP headers.
+	const anonymous: EstablishedRequest | undefined =
+		options.tenancy === 'none' &&
+		Object.hasOwn(options.metadata, 'standardCredentials') &&
+		options.metadata.standardCredentials === true
+			? Object.freeze({
+					auth: Object.freeze({ user: null, credentialSource: null }),
+					tenant: snapshotTenant(DEFAULT_TENANT),
+					memberships: Object.freeze([]),
+				})
+			: undefined;
+
 	const selectPublic = options.publicTenancy
 		? createPublicTenantSelector(options.publicTenancy)
 		: undefined;
@@ -143,130 +173,231 @@ export function createHttpPersistence(
 		identity?: readonly IdentityPolicyMode[],
 		scim = false,
 		admit?: (request: T) => Promise<Response | undefined>,
+		verifiedTenant?: VerifiedTenantResolver<T>,
+		route: { readonly workspaceAccount?: boolean; readonly admitApiTokens?: boolean } = {},
 	): Promise<Response> => {
 		const externalId = currentRequestMeta().requestId;
 
+		const presentation = currentRequestMeta().presentation;
+
+		const transport = currentRequestMeta().transport;
+
+		if (transport) {
+			transport.phase = 'metadata';
+		}
+
 		const metadata = { routeTemplate: currentRequestMeta().routeTemplate ?? '', phase: 'metadata' };
 
-		const established = await invoke(
-			{
-				kind: 'request',
-				externalId,
-				signal: request.signal,
-				metadata,
-				actor: { kind: 'system', policy: 'http.identity-metadata' },
-			},
-			async (ports) => {
-				if (scim) {
-					if (!options.scim) {
-						throw new Error('Explicit SCIM metadata authentication is required.');
+		const readIdentity = () =>
+			invoke(
+				{
+					kind: 'request',
+					externalId,
+					signal: request.signal,
+					metadata,
+					actor: { kind: 'system', policy: 'http.identity-metadata' },
+				},
+				async (ports) => {
+					if (verifiedTenant) {
+						const tenantId = await verifiedTenant(request, ports);
+
+						if (tenantId instanceof Response) {
+							return tenantId;
+						}
+
+						if (!Number.isSafeInteger(tenantId) || tenantId < 1) {
+							throw new Error('Verified tenant route must resolve a positive workspace id.');
+						}
+
+						const tenant =
+							options.tenancy === 'rls'
+								? await options.metadata(ports).tenant(tenantId)
+								: DEFAULT_TENANT;
+
+						if (!tenant || tenant.id !== tenantId) {
+							throw new ForbiddenError('Verified workspace is unavailable.');
+						}
+
+						return Object.freeze({
+							auth: Object.freeze({ user: null, credentialSource: null }),
+							memberships: Object.freeze([]),
+							tenant: snapshotTenant(tenant),
+						});
 					}
 
-					const tenant = await options.scim(request, ports.database);
+					if (scim) {
+						if (!options.scim) {
+							throw new Error('Explicit SCIM metadata authentication is required.');
+						}
 
-					if (tenant instanceof Response) {
-						return tenant;
+						const tenant = await options.scim(request, ports.database);
+
+						if (tenant instanceof Response) {
+							return tenant;
+						}
+
+						return Object.freeze({
+							auth: Object.freeze({ user: null, credentialSource: 'bearer' as const }),
+							memberships: Object.freeze([]),
+							tenant: snapshotTenant(tenant),
+						});
+					}
+
+					const lookup = options.metadata(ports);
+
+					let outcome = validatedAuthOutcome(await lookup.authenticate(request));
+
+					if (
+						outcome.status === 'error' &&
+						outcome.credentialSource === 'basic' &&
+						outcome.error instanceof CredentialAdmissionError
+					) {
+						return outcome.error.response;
+					}
+
+					if (
+						outcome.status === 'invalid' &&
+						outcome.credentialSource === 'session' &&
+						invalidSessionCookie &&
+						request.headers
+							.get('cookie')
+							?.split(';')
+							.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
+					) {
+						if (presentation && currentRequestMeta().errorFormat !== 'json') {
+							presentation.expiredSession = invalidSessionCookie;
+							outcome = absentAuth;
+						} else {
+							const error = new InvalidCredentialsError();
+
+							const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
+
+							response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
+
+							return response;
+						}
+					}
+
+					const auth = snapshotAuth(outcome);
+
+					if (route.admitApiTokens === false && auth.user?.tokenId !== undefined) {
+						throw new ForbiddenError('This route does not accept API tokens.');
+					}
+
+					const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
+
+					const resolveTenant = async (id: number) => {
+						const result = await lookup.tenant(id);
+
+						if (result === null) {
+							return null;
+						}
+
+						const snapshot = snapshotTenant(result);
+
+						if (snapshot.id !== id) {
+							throw new Error('Tenant resolver returned a different tenant identity.');
+						}
+
+						return snapshot;
+					};
+
+					const tenant =
+						options.tenancy === 'none'
+							? snapshotTenant(DEFAULT_TENANT)
+							: await resolveTenantForRequest(
+									request,
+									{
+										// Resolve the approved host before consulting workspace permissions.
+										auth: workspace ? { user: null, credentialSource: null } : auth,
+										config: {
+											enabled: true,
+											production: options.production,
+											allowDevHeaders: options.allowTenantDevHeaders,
+										},
+										resolveTenant,
+										userTenantId: lookup.userTenantId,
+									},
+									resolveTenant,
+									selectPublic,
+								);
+
+					const memberships = auth.user ? await lookup.memberships(auth.user) : [];
+
+					const workspaceHostname =
+						workspace && selectPublic ? publicTenantHostname(request) : undefined;
+
+					if (workspace && auth.user) {
+						const header = request.headers.get('x-tenant-id')?.trim();
+
+						if (header && (!/^[1-9]\d*$/.test(header) || !Number.isSafeInteger(Number(header)))) {
+							throw new BadRequestError(
+								'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+							);
+						}
+
+						if (header && Number(header) !== tenant.id) {
+							throw new ForbiddenError('Tenant header does not match the selected workspace.');
+						}
+
+						const selected = workspaceAccess(
+							auth,
+							tenant,
+							memberships,
+							workspace,
+							route.workspaceAccount === true,
+						);
+
+						// An identity-only token can report its holder's membership without carrying
+						// any membership grants. A scoped token likewise keeps its issuing host boundary.
+						const accountMemberships =
+							route.workspaceAccount &&
+							auth.user.tokenId !== undefined &&
+							!selected.workspaceMembershipRole
+								? await lookup.memberships({ ...auth.user, tokenId: undefined })
+								: [];
+
+						const workspaceMembershipRole =
+							selected.workspaceMembershipRole ??
+							accountMemberships.find((row) => row.organization_id === tenant.id)?.role;
+
+						return Object.freeze({ ...selected, workspaceHostname, workspaceMembershipRole });
 					}
 
 					return Object.freeze({
-						auth: Object.freeze({ user: null, credentialSource: 'bearer' as const }),
-						memberships: Object.freeze([]),
-						tenant: snapshotTenant(tenant),
+						auth,
+						tenant,
+						memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
+						workspaceHostname,
 					});
-				}
+				},
+			);
 
-				const lookup = options.metadata(ports);
-
-				const outcome = validatedAuthOutcome(await lookup.authenticate(request));
-
-				if (
-					outcome.status === 'error' &&
-					outcome.credentialSource === 'basic' &&
-					outcome.error instanceof CredentialAdmissionError
-				) {
-					return outcome.error.response;
-				}
-
-				if (
-					outcome.status === 'invalid' &&
-					outcome.credentialSource === 'session' &&
-					invalidSessionCookie &&
-					request.headers
-						.get('cookie')
-						?.split(';')
-						.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
-				) {
-					const error = new InvalidCredentialsError();
-
-					const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
-
-					response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
-
-					return response;
-				}
-
-				const auth = snapshotAuth(outcome);
-
-				const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
-
-				const resolveTenant = async (id: number) => {
-					const result = await lookup.tenant(id);
-
-					if (result === null) {
-						return null;
-					}
-
-					const snapshot = snapshotTenant(result);
-
-					if (snapshot.id !== id) {
-						throw new Error('Tenant resolver returned a different tenant identity.');
-					}
-
-					return snapshot;
-				};
-
-				const tenant =
-					options.tenancy === 'none'
-						? snapshotTenant(DEFAULT_TENANT)
-						: await resolveTenantForRequest(
-								request,
-								{
-									// Resolve the approved host before consulting workspace permissions.
-									auth: workspace ? { user: null, credentialSource: null } : auth,
-									config: {
-										enabled: true,
-										production: options.production,
-										allowDevHeaders: options.allowTenantDevHeaders,
-									},
-									resolveTenant,
-									userTenantId: lookup.userTenantId,
-								},
-								resolveTenant,
-								selectPublic,
-							);
-
-				const memberships = auth.user ? await lookup.memberships(auth.user) : [];
-
-				if (workspace && auth.user) {
-					const header = request.headers.get('x-tenant-id')?.trim();
-
-					if (header && Number(header) !== tenant.id) {
-						throw new ForbiddenError('Tenant header does not match the selected workspace.');
-					}
-
-					return workspaceAccess(auth, tenant, memberships, workspace);
-				}
-
-				return Object.freeze({
-					auth,
-					tenant,
-					memberships: Object.freeze(memberships.map((row) => Object.freeze({ ...row }))),
-				});
-			},
-		);
+		const established: EstablishedRequest | Response =
+			anonymous &&
+			!verifiedTenant &&
+			!scim &&
+			!request.headers.has('authorization') &&
+			!request.headers.has('cookie') &&
+			!request.headers.has('x-authenticated-user-id')
+				? anonymous
+				: await readIdentity();
 
 		if (established instanceof Response) {
 			return established;
+		}
+
+		if (presentation) {
+			presentation.user = established.auth.user;
+
+			if (options.tenancy === 'rls' && established.auth.user) {
+				presentation.workspace = {
+					id: established.tenant.id,
+					slug: established.tenant.slug,
+					role: established.workspaceMembershipRole ?? null,
+					effectiveRole: established.memberships[0]?.role ?? null,
+				};
+			}
 		}
 
 		const correlation = currentRequestMeta().logCorrelation;
@@ -305,6 +436,10 @@ export function createHttpPersistence(
 			}
 		}
 
+		if (transport) {
+			transport.phase = identity ? 'identity-operation' : 'business';
+		}
+
 		return invoke(
 			{
 				kind: 'request',
@@ -312,17 +447,23 @@ export function createHttpPersistence(
 				signal: request.signal,
 				metadata: {
 					...metadata,
-					phase: identity ? 'identity-operation' : 'business',
+					phase: verifiedTenant
+						? 'verified-integration'
+						: identity
+							? 'identity-operation'
+							: 'business',
 					credentialSource: established.auth.credentialSource,
 				},
-				...(scim
-					? { actor: { kind: 'system' as const, policy: 'http.scim' } }
-					: identity
-						? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
-						: established.auth.user
-							? { actor: { kind: 'principal' as const, claims } }
-							: {}),
-				tenant: { id: established.tenant.id },
+				...(verifiedTenant
+					? { actor: { kind: 'system' as const, policy: 'http.verified-integration' } }
+					: scim
+						? { actor: { kind: 'system' as const, policy: 'http.scim' } }
+						: identity
+							? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
+							: established.auth.user
+								? { actor: { kind: 'principal' as const, claims } }
+								: {}),
+				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),
 			},
 			(ports) => {
 				const policy: import('@getstrata/core/contracts/persistence').ScopedPolicy = Object.freeze<
@@ -336,12 +477,20 @@ export function createHttpPersistence(
 								: identity?.includes(mode.kind) === true;
 
 						if (!allowed) {
-							throw new Error('Database policy is not allowed by this route declaration.');
+							throw new Error(
+								identity
+									? 'Identity routes allow only the declared identifier database policy.'
+									: 'Business routes allow only their established tenant database policy.',
+							);
 						}
 
 						return ports.policy.run(selected, mode, work);
 					},
 				});
+
+				if (scim && options.tenancy === 'rls') {
+					bindScimCredentialRevocation(policy, ports.policy, established.tenant.id);
+				}
 
 				const work = (database: BusinessRequestPorts['database']) =>
 					runWithEstablishedAuth(request, established.auth, () =>

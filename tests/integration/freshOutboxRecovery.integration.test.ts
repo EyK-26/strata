@@ -28,7 +28,7 @@ async function fixture(run: (db: MigrationDatabase) => Promise<void>) {
 const enabled = Boolean(process.env.MIGRATION_DATABASE_URL);
 
 test.skipIf(!enabled)(
-	'each unfinished outbox state protects rollback/legacy reset; explicit fresh discards it',
+	'each unfinished outbox state protects rollback; fresh rebuilds the schema',
 	async () => {
 		await fixture(async (db) => {
 			const outbox = createOutboxMigration('outbox');
@@ -52,14 +52,9 @@ test.skipIf(!enabled)(
 							'Migration outbox failed during down. Cannot drop outbox tables while undelivered events remain.',
 						cause: { message: expect.stringContaining('undelivered') },
 					});
-					await expect(freshDatabase(db, [outbox])).rejects.toMatchObject({
-						message:
-							'Migration outbox failed during down. Cannot drop outbox tables while undelivered events remain.',
-						cause: { message: expect.stringContaining('undelivered') },
-					});
 					expect((await db.unsafe('SELECT id FROM strata_outbox_event')).length).toBe(1);
 					expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
-					await freshDatabase(db, [outbox], { destructive: true });
+					await freshDatabase(db, [outbox]);
 					expect(await db.unsafe('SELECT id FROM strata_outbox_event')).toEqual([]);
 					expect(await db.unsafe('SELECT event_id FROM strata_outbox_delivery')).toEqual([]);
 				} else {
@@ -69,15 +64,15 @@ test.skipIf(!enabled)(
 				}
 			}
 
-			await freshDatabase(db, [outbox], { destructive: true });
-			await freshDatabase(db, [outbox], { destructive: true });
+			await freshDatabase(db, [outbox]);
+			await freshDatabase(db, [outbox]);
 		});
 	},
 	30000,
 );
 
 test.skipIf(!enabled)(
-	'a refused fresh reset undoes none of its downs, so schema and history stay whole',
+	'a refused rollback preserves the schema and successful fresh rebuilds it',
 	async () => {
 		await fixture(async (db) => {
 			let refused = true;
@@ -111,7 +106,7 @@ test.skipIf(!enabled)(
 			];
 
 			await migrateDatabase(db, migrations);
-			await expect(freshDatabase(db, migrations, { destructive: true })).rejects.toMatchObject({
+			await expect(rollbackDatabase(db, migrations)).rejects.toMatchObject({
 				message:
 					'Migration refusal failed during down. None of the 3 migrations in this transaction was rolled back.',
 				cause: { message: 'Injected refusal' },
@@ -125,15 +120,15 @@ test.skipIf(!enabled)(
 			expect(await db.unsafe('SELECT id FROM later_fixture')).toEqual([]);
 			expect(await migrateDatabase(db, migrations)).toBe(0);
 			refused = false;
-			await freshDatabase(db, migrations, { destructive: true });
+			await freshDatabase(db, migrations);
 			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(3);
-			await freshDatabase(db, migrations, { destructive: true });
+			await freshDatabase(db, migrations);
 		});
 	},
 	30000,
 );
 test.skipIf(!enabled)(
-	'missing definitions retain physical schema, data and history before reset or rollback',
+	'missing definitions retain data on rollback and fresh works after a branch change',
 	async () => {
 		await fixture(async (db) => {
 			const definitions: Migration[] = [
@@ -165,19 +160,6 @@ test.skipIf(!enabled)(
 			const history = await db.unsafe('SELECT name,batch FROM framework_migrations ORDER BY name');
 
 			for (const supplied of [[], definitions.slice(0, 1)]) {
-				for (const destructive of [false, true]) {
-					await expect(freshDatabase(db, supplied, { destructive })).rejects.toThrow(
-						'missing applied migration definitions',
-					);
-					expect(
-						await db.unsafe('SELECT name,batch FROM framework_migrations ORDER BY name'),
-					).toEqual(history);
-					expect(await db.unsafe('SELECT id FROM preserved_fixture ORDER BY id')).toEqual([
-						{ id: 7 },
-						{ id: 8 },
-					]);
-				}
-
 				await expect(rollbackDatabase(db, supplied)).rejects.toThrow(
 					'missing applied migration definitions',
 				);
@@ -190,11 +172,11 @@ test.skipIf(!enabled)(
 				]);
 			}
 
-			// Complete definitions restore normal reset behavior and intentional data discard.
-			definitions[0] = { name: 'known', async up() {}, async down() {} };
-			await freshDatabase(db, definitions, { destructive: true });
-			expect(await db.unsafe('SELECT id FROM preserved_fixture ORDER BY id')).toEqual([{ id: 7 }]);
-			expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(2);
+			await freshDatabase(db, definitions.slice(0, 1));
+			expect(await db.unsafe("SELECT to_regclass('public.preserved_fixture') AS relation")).toEqual(
+				[{ relation: null }],
+			);
+			expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([{ name: 'known' }]);
 		});
 	},
 	30000,

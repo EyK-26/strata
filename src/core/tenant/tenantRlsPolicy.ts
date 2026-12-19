@@ -10,7 +10,7 @@ function assertSafeIdentifier(identifier: string): string {
 	return identifier;
 }
 
-function tenantIsolationPolicy(table: string, predicate: string): string {
+function tenantIsolationPolicy(table: string, predicate: string, tenantColumn?: string): string {
 	return `
 ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
@@ -22,13 +22,19 @@ USING (
 WITH CHECK (
   ${predicate}
 );
-`;
+${tenantColumn === undefined ? '' : `COMMENT ON POLICY tenant_isolation ON ${table} IS 'strata:tenant-column=${tenantColumn}';\n`}`;
 }
 
-function enableTenantRlsSql(tableName: string): string {
+function enableTenantRlsSql(tableName: string, tenantColumn = 'tenant_id'): string {
 	const table = assertSafeIdentifier(tableName);
 
-	return tenantIsolationPolicy(table, `tenant_id = app_current_tenant_id()`);
+	const column = assertSafeIdentifier(tenantColumn);
+
+	const relation = /^[a-z][a-z0-9_]*$/.test(table) ? table : `"${table}"`;
+
+	const identifier = column === 'tenant_id' ? column : `"${column}"`;
+
+	return tenantIsolationPolicy(relation, `${identifier} = app_current_tenant_id()`, column);
 }
 
 export { assertSafeIdentifier, enableTenantRlsSql, tenantIsolationPolicy };

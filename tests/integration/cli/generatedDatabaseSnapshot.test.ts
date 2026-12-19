@@ -107,13 +107,14 @@ process.env.MIGRATION_DATABASE_URL=unexpected;
 process.env.APP_ENV="production";
 await migrate(snapshot);
 await seed(snapshot);
+await seed(snapshot);
 assert.ok((await status(snapshot)).every((row) => row.status === "up"));
 const runtime=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:databaseOptions(snapshot)}})});
 try {
  await runtime.start();
- await runtime.run(async scope=>{const rows=await scope.resolve(DATABASE_SESSION_TOKEN).execute({text:countSql,params:[]});assert.equal(rows[0]?.count,2);});
+ await runtime.run(async scope=>{const rows=await scope.resolve(DATABASE_SESSION_TOKEN).execute({text:countSql,params:[]});assert.equal(rows[0]?.count,1);});
 } finally { assert.equal((await runtime.stop()).successful,true); }
-await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,2); }, {environment:snapshot});
+await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,1); }, {environment:snapshot});
 await assert.rejects(() => rollback({...snapshot,APP_ENV:"production"}), /Rollback changes the database schema in the production environment; pass --force to confirm/);
 await assert.rejects(() => rollback(snapshot), /Encryption rotation checkpoints require explicit administrative archival/);
 await fresh(snapshot);

@@ -70,6 +70,13 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 	'openapi:check': {
 		load: async () => (await import('./commands/openapiCheck.ts')).openapiCheckCommand,
 	},
+	'schedule:list': {
+		load: async () => {
+			const { scheduleRunCommand } = await import('./commands/scheduleRun.ts');
+
+			return () => scheduleRunCommand(undefined, true);
+		},
+	},
 	'schedule:run': {
 		load: async () => {
 			const { scheduleRunCommand } = await import('./commands/scheduleRun.ts');

@@ -56,19 +56,26 @@ table. See the object grants and application runtime grants in the provisioning 
 for the exact rules.
 [PostgreSQL provisioning](./POSTGRES-PROVISIONING.md)
 
-The grant step then fails the migration when the runtime role can read or
-write a relation with a `tenant_id` column that RLS does not isolate: a table
-without forced row-level security, a view without `security_invoker`, or a
-materialized view in the `public` schema, through a direct, column-level or
-PUBLIC grant. Revoke the grant, force RLS or recreate the view
-`WITH (security_invoker = true)`. For a deliberately shared relation, list its
-name in `RLS_UNISOLATED_TABLES` (comma-separated) in the migration environment, or
-declare it `shared` in the application's runtime grants.
+Schema grants are validated atomically. Migration checks, runtime boot and
+readiness inspect public tables and relations reachable through runtime role
+privileges. A public relation that runtime can read or write must force RLS,
+be a security-invoker view, or be explicitly shared. Declare managed tables
+that everyone may read in `runtimeGrants` with `shared: true`. For a view or
+relation whose grants you manage in SQL, list its name in
+`RLS_UNISOLATED_TABLES` in the migration and runtime environment. These
+declarations establish shared ownership even when a relation uses a custom
+workspace column. Use `null` to withhold runtime grants from managed tables.
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
 public operations invocation. A tenant-scoped job uses the ordinary connection
 even if a system process scheduled it.
+
+Pass values as parameters whenever you execute hand-written SQL. The runtime
+connection is trusted to set transaction-local tenant context, so callers must
+keep SQL statement text under application control. Generated serial IDs share
+a sequence across tenants. Use a separate public identifier if your application
+needs to conceal aggregate allocation patterns.
 
 ### What row-level security does not cover
 
@@ -82,6 +89,16 @@ Policies filter what a query reads and writes. PostgreSQL does not apply them to
   in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
   The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model -m` in an RLS
   application and from `make:module --rls` have it. Pivot tables need the same key on both sides.
+  The schema check compares the actual PostgreSQL foreign-key column pairs between
+  forced-RLS tables in `public` when both tenant columns are known.
+  `enableTenantRls` records custom tenant columns in the policy comment. For a
+  hand-written policy, the convention is `tenant_id` or a `tenant_isolation`
+  policy comment of the form `strata:tenant-column=workspace_id`.
+  Models whose relationship intentionally crosses ownership domains can declare
+  this decision with `COMMENT ON CONSTRAINT ... ON ... IS 'strata:cross-domain'`.
+  Review the relationship's application policy and cascade behavior before using
+  the exception. The check cannot establish a relationship's intended ownership,
+  inspect function bodies, or infer tenant columns or policies in other schemas.
 - **Views** run with their owner's rights unless they are created
   `WITH (security_invoker = true)`. A migration owner's view over a tenant table shows
   every tenant's rows.
@@ -115,15 +132,22 @@ authentication directory uses an identifier-scoped lookup for the relevant
 session, token or account. It then loads the user by ID. Keep the explicit
 identifier predicates on those queries.
 
-The approved host selects a workspace. The request then needs a live, active
-membership there. A provisioning home or platform administrator flag never
-grants workspace access. For tokens, the issuing workspace must also match.
-Sessions and recovery secrets belong to the shared identity.
+The approved host selects a workspace. Business routes require an active
+membership there, and tokens with workspace abilities only carry those
+abilities on the issuing workspace. Sessions and recovery secrets belong to
+the shared identity. Explicit `workspace: "account"` routes admit a signed-in
+identity for account operations independently of active membership and must
+declare `identity: true` to limit the available database policies.
 
 Each `workspace_memberships` row records one user, one tenant, a role
 (`member`, `admin` or `owner`) and a status (`invited`, `active` or
-`suspended`). A new account starts as an active member of its home workspace.
-The first administrator provisioning command assigns the owner role there.
+`suspended`). Public registration creates an identity and may send email
+verification. Membership comes through a separate invitation and acceptance.
+Applications that intentionally admit public sign-ups to a workspace can pass
+`workspace: "invite"` to `workflows.register`. This creates a pending invitation
+in the same transaction. The new account must still verify its email and
+accept the invitation. The first administrator provisioning command assigns an
+active owner membership through the operations connection.
 Use the current organization role for workspace policies. Elevated roles
 require verified email and MFA. The request keeps the ordinary platform role
 `member`. In `src/config/auth.ts`, add named abilities to `workspaceGrants`
@@ -154,6 +178,38 @@ member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
 account in the invited workspace's transaction. Resolve the invitation
 from an authorized account flow before entering the destination workspace.
 
+The generated API accepts membership changes on `POST /api/v1/workspace/memberships`
+with `workspace:manage`. Send `{ action, userId }` and, for the `role` action,
+`role: "member" | "admin"`. Supported actions include `invite`, `role`,
+`suspend`, `resume` and `remove`. A verified account accepts an invitation
+from the selected host through `POST /api/v1/auth/workspace-invitation`.
+`GET /api/v1/auth/me` shows the platform role, workspace membership role,
+effective workspace role and the current credential's abilities.
+
+To suspend a whole workspace, set `tenant.status` to `suspended` using the
+operations connection. The generated resolver admits only rows with
+`status = 'active'`. Set the status back to `active` to reopen the workspace.
+In-flight work that already established the workspace can finish.
+
+### Dispatching workspace jobs
+
+In an RLS app, dispatch through the normal application queue. Strata signs
+the job name, payload and active workspace ID when you dispatch, including
+from a durable event listener. The worker looks up the current workspace
+on each attempt. A retry preserves the original workspace. Use
+`context.withTenantDatabase` for short transactions, or declare
+`tenantScope = 'database'` for one transaction covering the entire attempt.
+The latter supplies `context.tenantDatabase` and refuses unscoped work.
+A job dispatched without a workspace runs as an application system job.
+
+This automatic handoff conveys workspace ownership only. Authorize the
+operation before dispatch and recheck permissions for user-dependent work.
+Configure the same application prefix and token pepper on producers and
+workers. Strata derives a separate signing key for the queue. Changing the
+prefix or rotating the pepper invalidates outstanding signatures. Drain
+queued and failed jobs before either change. Supplying a custom
+`queueIdentity` replaces automatic signing with your own admission policy.
+
 For a user-authorized job configure `queueIdentity.handoff` at boot using
 `createQueueHandoff` from `@getstrata/core/queue/createAppQueue`. Use
 `createIdentityQueue` to sign the selected tenant and principal from the
@@ -161,6 +217,20 @@ established request. Carry the account `id`, `authVersion`, current `abilities`
 and any `tokenId`. Allow unsigned application jobs only by name in
 `queueIdentity.systemJobs`; the framework's own jobs (`SYSTEM_JOB_NAMES`) are
 always admitted. Keep system actors separate from user actions.
+
+For example, set `queueIdentity` with a dedicated application key and stable audience:
+
+```ts
+import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
+
+const queueIdentity = {
+	handoff: createQueueHandoff({ key: queueSigningKey, audience: 'orders' }),
+	systemJobs: ['orders.expire'],
+};
+```
+
+Pass `queueIdentity` to `defineApp`. Obtain `queueSigningKey` from your deployment
+secrets and use the same bytes and audience in all producers and workers.
 
 Inside an ordinary job handler pass its verified context to the following
 helper. A command supplies its trusted principal and tenant alongside its
@@ -253,8 +323,8 @@ stored under their own `global:` namespace, so a global key that happens to spel
 
 Commands and scheduled tasks are application-wide work: they run outside any tenant, even
 when the execution envelope names one. To do per-tenant work in a command or scheduled task,
-enter the tenant with `runWithTenantDatabase(database, policy, tenant, work)`. That
-establishes the tenant database scope and the tenant context together, so cache reads and
+import `runWithTenantDatabase` from `@getstrata/core/tenant/tenantDatabaseScope` and
+call it with `(database, policy, tenant, work)`. It establishes the tenant database scope and the tenant context together, so cache reads and
 writes inside it use that tenant's partition. Without it, they use the application-wide
 cache.
 
@@ -383,3 +453,17 @@ Session, bearer and Basic identities resolve membership through the account dire
 For tenant-owned resources, set ownership from the request’s tenant context and define a policy for each permitted action. Use [the RLS module generator](BUILDING-APPS.md) to create the table policies and model together.
 
 When registering `GuestGuard` under a named or default guard, preserve its `guest` credential source so that account-free development requests use the right lookup path. See [authentication](AUTH.md) for CSRF behavior.
+
+### Files and identifiers
+
+An RLS application's storage manager scopes each operation to the current
+workspace. Store the logical path returned by `put` or `writeStream`, such
+as `products/image.png`. The driver sees `workspaces/<id>/products/image.png`.
+The same partition applies to reads, deletions and temporary URL generation.
+A workspace must be active even for a background job. Check authorization
+before issuing a temporary URL. Its holder can use it until it expires.
+An independently constructed storage driver has no application context.
+
+PostgreSQL sequences can span workspaces. Numeric IDs can have gaps and
+can indicate overall activity. They do not prove ownership or permission.
+Use a separate opaque public identifier when count disclosure matters.

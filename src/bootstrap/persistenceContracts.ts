@@ -21,6 +21,8 @@ export type AuthResolution = Readonly<{
 export interface EstablishedRequest {
 	readonly auth: AuthResolution;
 	readonly tenant: TenantContext;
+	readonly workspaceMembershipRole?: OrganizationMemberRole;
+	readonly workspaceHostname?: string;
 	readonly memberships: readonly Readonly<{
 		organization_id: number;
 		role: OrganizationMemberRole;
@@ -36,7 +38,11 @@ export interface MetadataPorts {
 	tenant(id: number): Promise<TenantContext | null>;
 }
 
-export type MetadataFactory = (ports: ExecutionPersistence) => MetadataPorts;
+export interface MetadataFactory {
+	(ports: ExecutionPersistence): MetadataPorts;
+	/** Only built-in header and cookie guards can conclude absence before opening persistence. */
+	readonly standardCredentials?: true;
+}
 
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
@@ -49,12 +55,33 @@ export interface BusinessRequestPorts {
 	readonly established: EstablishedRequest;
 }
 
+/** The database selected for a record action, including its workspace scope. */
+export interface RecordPolicyContext {
+	readonly database: BusinessRequestPorts['database'];
+}
+
 export type BusinessRouteHandler<TRequest extends Request = Request> = (
 	request: TRequest,
 	ports: BusinessRequestPorts,
 ) => Response | Promise<Response>;
 
+/** Request metadata available before admission to the authentication and persistence pipeline. */
+export interface BeforeAuthenticationRequest {
+	readonly method: string;
+	readonly url: string;
+	readonly signal: AbortSignal;
+	readonly headers: Readonly<Pick<Headers, 'get' | 'has'>>;
+}
+
+export interface ApplicationHttpExtensions {
+	/** Observe request metadata or throw an HTTP error before authentication. */
+	readonly beforeAuthentication?: (request: BeforeAuthenticationRequest) => void | Promise<void>;
+	/** Customize the JSON body of framework HTTP errors. */
+	readonly renderError?: import('@getstrata/core/http/requestMetaContext').JsonErrorRenderer;
+}
+
 export interface HttpPersistenceOptions {
+	readonly extensions?: ApplicationHttpExtensions;
 	readonly authEvents?: import('@getstrata/core/security/securityEvents').AuthEvents;
 	readonly metadata: MetadataFactory;
 	readonly features?: Readonly<{
@@ -62,6 +89,10 @@ export interface HttpPersistenceOptions {
 		viewsEnabled: boolean;
 		publicReadsEnabled: boolean;
 		etagEnabled?: boolean;
+		sessionEnabled?: boolean;
+		tokenEnabled?: boolean;
+		jwtEnabled?: boolean;
+		basicEnabled?: boolean;
 	}>;
 	readonly intendedUrl?: import('@getstrata/core/auth/intendedUrlCookie').IntendedUrlCookieOptions;
 	readonly flash?: import('@getstrata/core/http/flashSession').FlashSessionOptions;
@@ -92,3 +123,9 @@ export interface HttpPersistenceOptions {
 }
 
 export type IdentityPolicyMode = 'identifier';
+
+/** Verifies an external request and returns its workspace id (or a terminal response). */
+export type VerifiedTenantResolver<T extends Request = Request> = (
+	request: T,
+	ports: ExecutionPersistence,
+) => Promise<number | Response>;

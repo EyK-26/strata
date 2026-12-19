@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 
+import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
+
 import { RedisSchedulerLeaseStore, SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
 
 test('local lease expiry rejects stale completion and release, and preserves a completed high-water mark', async () => {
@@ -88,4 +90,39 @@ test('borrowed Redis clients retain ownership, malformed responses and hung comm
 				commandTimeoutMs: 0,
 			}),
 	).toThrow('timeout');
+});
+
+test('bounded catch-up reuses the missed occurrence and respects completed leases', async () => {
+	const seen: number[] = [];
+
+	const now = new Date('2026-03-01T10:01:00Z');
+
+	const schedule = new Schedule().command(
+		'0 * * * *',
+		'hourly',
+		({ scheduledAt }) => {
+			seen.push(scheduledAt.getTime());
+		},
+		{ catchUpMinutes: 2 },
+	);
+
+	const options = {
+		coordination: 'redis',
+		namespace: 'probe',
+		leaseStore: new SingleRunnerLeaseStore(),
+	} as const;
+
+	await expect(
+		runDueScheduledTasks(schedule, now, { ...options, coordination: 'single-runner' }),
+	).rejects.toThrow('Redis');
+	await expect(
+		runDueScheduledTasks(schedule, now, { ...options, completedRetentionMs: 60000 }),
+	).rejects.toThrow('retention');
+	expect(() => schedule.command('* * * * *', 'huge', () => {}, { catchUpMinutes: 61 })).toThrow(
+		'catchUpMinutes',
+	);
+	expect(await runDueScheduledTasks(schedule, now, { ...options, retryFailed: true })).toBe(0);
+	expect(await runDueScheduledTasks(schedule, now, options)).toBe(1);
+	expect(await runDueScheduledTasks(schedule, now, options)).toBe(0);
+	expect(seen).toEqual([now.getTime() - 60000]);
 });

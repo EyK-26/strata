@@ -1,13 +1,13 @@
 # @getstrata/cli changelog
 
-## 9.0.1
+## 10.0.0
 
-- Upgrade `@getstrata/core`, `@getstrata/bootstrap` and `@getstrata/cli` together. Published runtime dependencies and peers now use compatible caret ranges. Bun 1.5.0 remains the minimum.
-- New applications use a separate namespace for test databases. Before running `migrate --test` or `bun test` in an existing app, point all `TEST_*DATABASE_URL` settings at one dedicated database, separate from every development and deployment database. Use the same host spelling and port for all test connections. Existing databases are not renamed.
-- Environment checks validate the resolved PostgreSQL pool and RLS operations login before startup. Built-in migration startup provisions once. New demo seeds use an already migrated database. Existing seed files keep their original provisioning behavior. PostgreSQL logins are shared across a cluster, so keep credentials consistent or use separate clusters.
-- Lease renewals run one at a time per holder. Scheduler, Redis Streams, cache and outbox workers reject responses at or beyond the last confirmed deadline.
-- Capability installers recognize untouched 9.0.0 templates and roll back failed file and environment changes together. Module scaffolding cleans up partial writes. Generated Docker initialization files remain readable under a restrictive umask while `.env` stays private.
+- Use Bun 1.5.0 or later and PostgreSQL 19 or later. Upgrade the Strata runtime packages and CLI together. Package ranges now allow compatible updates within the same major.
+- Application commands declare arguments, options and help text. Built-in command names stay reserved even when a feature is disabled. Discover scheduled work with `schedule:list` and scaffold a task with `make:task`.
+- Module and model makers generate coordinated migrations and application code. Scaffolding cleans up partial writes. Capability installation requires a matching major and a recorded application inventory.
+- `migrate:fresh` rebuilds the selected schema from current migrations without calling historical rollback handlers. It destroys data. Use a disposable database and configure all test URLs for that database before running `migrate --test`.
 - `env:init` preserves exported, quoted and multiline settings. Resolve duplicate keys before retrying. Rerunning account encryption rotation starts a new pass and skips current rows.
+- Worker diagnostics identify the job and failure stage. Scheduled tasks and workspace commands use the configured operations connection.
 
 ## 9.0.0
 

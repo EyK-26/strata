@@ -1,5 +1,5 @@
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { BadRequestError, ValidationError } from '@getstrata/core/errors/http';
+import { BadRequestError, HttpError, ValidationError } from '@getstrata/core/errors/http';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { positiveIntegerRule } from '@getstrata/core/validation/rules';
 
@@ -110,14 +110,26 @@ function expectObject(value: unknown, label: string = 'request body'): Record<st
 	return value;
 }
 
+const utf8Body = new TextDecoder('utf-8', { fatal: true });
+
 async function parseJsonBody<TValue>(
 	request: Request,
 	validator: (payload: unknown) => TValue,
 ): Promise<TValue> {
+	const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+
+	if (
+		mediaType !== undefined &&
+		mediaType !== 'application/json' &&
+		!/^application\/[a-z0-9!#$&^_.+-]+\+json$/.test(mediaType)
+	) {
+		throw new HttpError(415, 'Content-Type must identify a JSON body.');
+	}
+
 	let payload: unknown;
 
 	try {
-		payload = await request.json();
+		payload = JSON.parse(utf8Body.decode(await request.arrayBuffer()));
 	} catch {
 		throw new BadRequestError('Request body must be valid JSON.');
 	}
@@ -140,6 +152,10 @@ function readRequiredString(
 
 	if (trimmed.includes('\0')) {
 		throw new ValidationError(`"${field}" must not contain a NUL character.`);
+	}
+
+	if (!trimmed.isWellFormed()) {
+		throw new ValidationError(`"${field}" must be well-formed Unicode.`);
 	}
 
 	if (options.minLength !== undefined && trimmed.length < options.minLength) {

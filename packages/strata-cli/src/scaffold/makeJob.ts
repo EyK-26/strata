@@ -1,6 +1,3 @@
-import { access } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
-
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
@@ -13,41 +10,34 @@ async function makeJobCommand(...args: string[]): Promise<void> {
 
 	const [name] = parsed;
 
-	const baseName = toPascalCase(name).replace(/Job$/, '');
+	const parts = name.split('/').map(toPascalCase);
+
+	const baseName = parts.pop()?.replace(/Job$/, '');
 
 	if (!baseName) {
 		throw new Error('make:job requires a specific job name, such as SendInvoiceJob.');
 	}
 
-	const jobSlug = toKebabCase(baseName);
+	const jobSlug = toKebabCase([...parts, baseName].join('-'));
 
 	const jobClass = `${baseName}Job`;
 
 	const payloadType = `${baseName}Payload`;
 
-	const directory = join(process.cwd(), 'src', 'jobs');
-
-	const jobPath = join(directory, `${jobClass}.ts`);
-
-	try {
-		await access(jobPath);
-		throw new Error(`Job already exists: ${jobPath}`);
-	} catch (error) {
-		if (error instanceof Error && error.message.startsWith('Job already exists:')) {
-			throw error;
-		}
-	}
-
-	const content = `import { Job } from "@getstrata/core/queue";
+	const content = `import { Job, type JobContext } from "@getstrata/core/queue";
 
 interface ${payloadType} {
+  readonly id: number;
 }
 
 class ${jobClass} extends Job<${payloadType}> {
   static override readonly jobName = "${jobSlug}";
 
-  override async handle(payload: ${payloadType}): Promise<void> {
-    void payload;
+  override async handle(payload: ${payloadType}, context?: JobContext): Promise<void> {
+    context?.signal.throwIfAborted();
+
+    // Replace this example with retry-safe work for payload.id.
+    console.log("Processing record", payload.id);
   }
 }
 
@@ -55,11 +45,15 @@ export default ${jobClass};
 export type { ${payloadType} };
 `;
 
-	await writeScaffoldFile(relative(process.cwd(), jobPath).split(sep), content, 'Job');
+	const jobPath = await writeScaffoldFile(
+		['src', 'jobs', ...parts, `${jobClass}.ts`],
+		content,
+		'Job',
+	);
 
 	console.log(`Created job in: ${appRelativePath(jobPath)}`);
 	console.log(
-		`Dispatch it via queue.dispatch(new ${jobClass}(), payload) from your controller or listener.`,
+		`Dispatch it via queue.dispatch(new ${jobClass}(), payload) with services.queue from route factories or app.queue from application commands.`,
 	);
 	console.log(`Application startup discovers it from src/jobs/ as "${jobSlug}".`);
 }

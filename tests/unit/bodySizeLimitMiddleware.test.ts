@@ -154,6 +154,215 @@ describe('bodySizeLimitMiddleware', () => {
 		}
 	});
 
+	test('releases the source on early responses and failures, including a locked partial reader', async () => {
+		for (const outcome of ['declared limit', 'unused', 'partial', 'clone', 'failure'] as const) {
+			const failure = new Error('handler failed');
+
+			let cancellations = 0;
+
+			const body = new ReadableStream<Uint8Array>(
+				{
+					pull(controller) {
+						controller.enqueue(new Uint8Array([1]));
+					},
+					cancel() {
+						cancellations++;
+
+						return new Promise<void>(() => {});
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+
+			const request = new Request('http://example.test', {
+				method: 'POST',
+				body,
+				headers: outcome === 'declared limit' ? { 'content-length': '17' } : undefined,
+			});
+
+			const response = composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+				if (outcome === 'declared limit') {
+					throw new Error('handler ran after admission failed');
+				}
+
+				if (outcome === 'partial' || outcome === 'clone') {
+					const branch = outcome === 'clone' ? request.clone() : request;
+
+					expect(await branch.body?.getReader().read()).toEqual({
+						value: new Uint8Array([1]),
+						done: false,
+					});
+				}
+
+				if (outcome === 'failure') {
+					throw failure;
+				}
+
+				return new Response(null, { status: 403 });
+			})(request);
+
+			if (outcome === 'failure') {
+				await expect(response).rejects.toBe(failure);
+			} else {
+				expect((await response).status).toBe(outcome === 'declared limit' ? 413 : 403);
+			}
+
+			expect(cancellations).toBe(1);
+			expect(body.locked).toBe(false);
+		}
+	});
+
+	test('aborting the request releases a pending reader before the handler returns', async () => {
+		const aborter = new AbortController();
+
+		const reason = new DOMException('Client disconnected', 'AbortError');
+
+		const cancellations: unknown[] = [];
+
+		const pulling = Promise.withResolvers<void>();
+
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull() {
+					pulling.resolve();
+				},
+				cancel(reason) {
+					cancellations.push(reason);
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			body,
+			signal: aborter.signal,
+		});
+
+		await composeMiddleware(createBodySizeLimitMiddleware(16))(async (request) => {
+			const reading = request.body?.getReader().read();
+
+			await pulling.promise;
+			aborter.abort(reason);
+			await expect(reading).rejects.toBe(reason);
+			expect(cancellations).toEqual([reason]);
+			expect(body.locked).toBe(false);
+
+			return new Response(null, { status: 204 });
+		})(request);
+	});
+
+	test('releases the reader on a source error and keeps the original failure', async () => {
+		const failure = new Error('fixture source failed');
+
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull() {
+					throw failure;
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+
+		const request = new Request('http://example.test', { method: 'POST', body });
+
+		const response = createBodySizeLimitMiddleware(16)(
+			request,
+			async () => new Response(await request.text()),
+		);
+
+		await expect(response).rejects.toBe(failure);
+		expect(body.locked).toBe(false);
+	});
+
+	test('an already-aborted request releases the source without reading it', async () => {
+		const reason = new DOMException('Client disconnected', 'AbortError');
+
+		const cancellations: unknown[] = [];
+
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull() {
+					throw new Error('aborted body was read');
+				},
+				cancel(reason) {
+					cancellations.push(reason);
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			body,
+			signal: AbortSignal.abort(reason),
+		});
+
+		const response = await createBodySizeLimitMiddleware(16)(request, async () => {
+			const reader = request.body?.getReader();
+
+			expect(reader).toBeDefined();
+			await expect(reader?.read()).rejects.toBe(reason);
+			reader?.releaseLock();
+
+			return new Response(null, { status: 204 });
+		});
+
+		expect(response.status).toBe(204);
+		expect(cancellations).toEqual([reason]);
+		expect(body.locked).toBe(false);
+	});
+
+	test.each([200, 413])(
+		'an oversized body ends in 413 when the handler returns %i',
+		async (status) => {
+			const request = new Request('http://example.test', { method: 'POST', body: '12345' });
+
+			let cancellations = 0;
+
+			const handlerResponse = new Response(
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('custom response'));
+					},
+					cancel() {
+						cancellations++;
+					},
+				}),
+				{ status },
+			);
+
+			const response = await createBodySizeLimitMiddleware(4)(request, async () => {
+				await expect(request.text()).rejects.toBeInstanceOf(PayloadTooLargeError);
+
+				return handlerResponse;
+			});
+
+			expect(response.status).toBe(413);
+
+			if (status === 413) {
+				expect(response).toBe(handlerResponse);
+				expect(cancellations).toBe(0);
+				await response.body?.cancel();
+			} else {
+				expect(cancellations).toBe(1);
+				expect(await response.json()).toEqual({ error: 'Request body exceeds the 4 byte limit.' });
+			}
+		},
+	);
+
+	test('a response returning the request stream keeps its bounded source until it is consumed', async () => {
+		const request = new Request('http://example.test', { method: 'POST', body: 'echo' });
+
+		const handler = composeMiddleware(createBodySizeLimitMiddleware(16))(
+			async (request) => new Response(request.body),
+		);
+
+		const response = await handler(request);
+
+		expect(await response.text()).toBe('echo');
+	});
+
 	test('strictest nested middleware limit wins and consumed clones cannot be cloned again', async () => {
 		const request = new Request('http://example.test', { method: 'POST', body: '12345' });
 

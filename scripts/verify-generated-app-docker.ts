@@ -38,13 +38,15 @@ const random = () =>
 
 const postgresPassword = random();
 
+const ownerPassword = random();
+
 const appPassword = random();
 
 const redisPassword = random();
 
 const operationsPassword = random();
 
-const secrets = [postgresPassword, appPassword, redisPassword, operationsPassword];
+const secrets = [postgresPassword, ownerPassword, appPassword, redisPassword, operationsPassword];
 
 const directory = await mkdtemp(join(tmpdir(), 'strata-generated-docker-'));
 
@@ -254,32 +256,28 @@ try {
 	// the passwords this stack uses. The migration credentials live only in .env.migrate.
 	const local = await readFile(join(app, '.env'), 'utf8');
 
-	const databaseName = new URL(/^DATABASE_URL=(.*)$/m.exec(local)?.[1] ?? '').pathname.slice(1);
+	const databaseName = 'acceptance';
 
-	assert.ok(databaseName);
-	let production = local;
+	// Test databases and the Compose service's own password stay out of app containers.
+	let production = local.replace(/^(?:TEST_\w+|REDIS_PASSWORD|MIGRATION_DATABASE_URL)=.*\n/gm, '');
 
 	production = setting(production, 'APP_URL', `https://${host}`);
 	production = setting(
 		production,
 		'DATABASE_URL',
-		`postgresql://strata_app:${appPassword}@postgres:5432/${databaseName}`,
+		`postgresql://app_runtime:${appPassword}@postgres:5432/${databaseName}`,
 	);
-	const operationsRole = new URL(/^OPERATIONS_DATABASE_URL=(.*)$/m.exec(local)?.[1] ?? '').username;
-
-	assert.match(operationsRole, /^strata_[a-z0-9_]+_operations$/);
 	production = setting(
 		production,
 		'OPERATIONS_DATABASE_URL',
-		`postgresql://${operationsRole}:${operationsPassword}@postgres:5432/${databaseName}`,
+		`postgresql://app_operations:${operationsPassword}@postgres:5432/${databaseName}`,
 	);
 	production = setting(production, 'REDIS_URL', `redis://:${redisPassword}@redis:6379`);
-	production = production.replace(/^MIGRATION_DATABASE_URL=.*\n/m, '');
 	production = `${production.trimEnd()}\nAPP_ENV=production\nMAIL_ALLOW_LOG_IN_PRODUCTION=true\n`;
 	await writeFile(join(app, '.env.production'), production, { mode: 0o600 });
 	await writeFile(
 		join(app, '.env.migrate'),
-		`MIGRATION_DATABASE_URL=postgresql://postgres:${postgresPassword}@postgres:5432/${databaseName}\nSTRATA_APP_PASSWORD=${appPassword}\n`,
+		`MIGRATION_DATABASE_URL=postgresql://app_owner:${ownerPassword}@postgres:5432/${databaseName}\n`,
 		{ mode: 0o600 },
 	);
 
@@ -306,31 +304,70 @@ try {
 
 	try {
 		await compose(['up', '-d', '--wait', '--wait-timeout', '180', 'postgres', 'redis']);
+		// Keep the development init script and logins separate from the deployment.
+		const administer = (target: string, sql: string) =>
+			compose(
+				[
+					'exec',
+					'-T',
+					'postgres',
+					'psql',
+					'-U',
+					'postgres',
+					'-d',
+					target,
+					'-v',
+					'ON_ERROR_STOP=1',
+					'-tA',
+					'-q',
+				],
+				60000,
+				sql,
+			);
+
+		await administer(
+			'postgres',
+			`
+CREATE ROLE app_owner LOGIN PASSWORD '${ownerPassword}';
+CREATE ROLE app_runtime LOGIN NOINHERIT PASSWORD '${appPassword}';
+CREATE ROLE app_operations LOGIN NOINHERIT BYPASSRLS PASSWORD '${operationsPassword}';
+CREATE DATABASE acceptance OWNER app_owner TEMPLATE template0;
+REVOKE ALL ON DATABASE acceptance FROM PUBLIC;
+GRANT CONNECT ON DATABASE acceptance TO app_runtime, app_operations;
+`,
+		);
 		const migrated = await compose(['run', '--rm', 'migrate']);
 
 		assert.match(migrated, /Applied \d+ migration\(s\)\./);
-		// README Production: give the operations login its own password and create the
-		// workspace the APP_URL host maps to, through the administrative connection.
-		const workspace = await compose(
-			[
-				'exec',
-				'-T',
-				'postgres',
-				'psql',
-				'-U',
-				'postgres',
-				'-d',
-				databaseName,
-				'-v',
-				'ON_ERROR_STOP=1',
-				'-tA',
-				'-q',
-			],
-			60000,
-			`ALTER ROLE "${operationsRole}" PASSWORD '${operationsPassword}';\nINSERT INTO tenant (slug) VALUES ('default') RETURNING id;\n`,
+		// Production never seeds a workspace. Apply only the enabled operations grants.
+		const workspace = await administer(
+			databaseName,
+			`
+GRANT USAGE ON SCHEMA public TO app_operations;
+GRANT SELECT (id, slug, status) ON tenant TO app_operations;
+GRANT SELECT, INSERT, DELETE ON failed_job TO app_operations;
+GRANT USAGE ON failed_job_id_seq TO app_operations;
+INSERT INTO tenant (slug) VALUES ('default') RETURNING id;
+`,
 		);
 
 		assert.equal(workspace.trim(), '1');
+
+		// The separate production migration must leave both generated development logins usable.
+		for (const key of ['DATABASE_URL', 'OPERATIONS_DATABASE_URL']) {
+			const url = new URL(new RegExp(`^${key}=(.*)$`, 'm').exec(local)?.[1] ?? '');
+
+			url.host = '127.0.0.1:5432';
+			const connected = await administer(
+				'postgres',
+				`\\connect ${url.href}
+SELECT current_user, current_database();
+`,
+			);
+
+			assert.equal(connected.trim(), `${url.username}|${url.pathname.slice(1)}`);
+		}
+
 		await compose([
 			'run',
 			'--rm',

@@ -152,7 +152,7 @@ async function installWorkspaceApp(app: string): Promise<void> {
 }
 
 describe('starter security flows', () => {
-	test('generated SCIM SQL is tenant-scoped and registration honors the flag', async () => {
+	test('generated security controllers use framework account services and the account schema', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -167,23 +167,7 @@ describe('starter security flows', () => {
 
 		const scim = await readFile(join(app, 'src/http/controllers/ScimController.ts'), 'utf8');
 
-		expect(scim).toContain(
-			'ports.database.model(User).where({ ...services.accounts.emailWhere(email), tenant_id: tenantId(ports) }).first()',
-		);
-		expect(scim).toContain('const scope = { tenant_id: tenantId(ports) };');
-		expect(scim).toContain('ports.database.model(User).where(where).count()');
-		expect(scim).toContain(
-			'ports.database.model(User).where(where).orderBy({ column: "id", direction: "ASC" }).offset(startIndex - 1).limit(count).get()',
-		);
-		expect(scim).toContain(
-			'ports.database.model(User).where({ id, tenant_id: tenantId(ports) }).first()',
-		);
-		expect(scim).toContain('parsePositiveIntParam');
-		expect(scim).toContain('ports.database.model(User).create({');
-		expect(scim).toContain('tenant_id: tenantId(ports)');
-		expect(scim).not.toContain('FROM users');
-		expect(scim).not.toContain('INTO users');
-		expect(scim).not.toMatch(/SELECT id, name, email FROM users"/);
+		expect(scim).toContain('this.dispatch = services.scim;');
 		expect(await readAuthSources(app)).toContain('authServices.config.registrationEnabled');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
 			'createAccountServices(options,',
@@ -197,7 +181,7 @@ describe('starter security flows', () => {
 		expect(await readFile(join(app, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
 	});
 
-	appTest('cookie+token app rejects CSRF skip on garbage Bearer and requires MFA', async () => {
+	appTest('cookie+token app enforces account and SCIM policy', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
@@ -243,7 +227,7 @@ describe('starter security flows', () => {
 		process.env.TOKEN_HASH_PEPPER = 'dev-token-pepper-change-me';
 		process.env.FEATURE_SCIM = 'true';
 		process.env.SCIM_BEARER_TOKEN = 'tenant-one-scim-token';
-		process.env.SCIM_TENANT_TOKENS = '1:tenant-one-scim-token';
+		process.env.SCIM_TENANT_TOKENS = '1:tenant-one-scim-token,2:tenant-two-scim-token';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.FEATURE_REGISTRATION = 'true';
 		process.env.FEATURE_MFA = 'true';
@@ -297,11 +281,12 @@ describe('starter security flows', () => {
 			await invokeFixture(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.user-factory' } },
 				async ({ database }: ExecutionPersistence) => {
+					const users = database.model(User);
+
 					const factory = await createUserFactory(
 						'FactoryPassword!123',
 						1,
-						async (values: Record<string, unknown>) =>
-							(await database.model(User).create(values)).toObject(),
+						async (values: Record<string, unknown>) => (await users.create({}, values)).toObject(),
 					);
 
 					const made = factory.make({ email: 'factory-made@example.test' });
@@ -309,16 +294,16 @@ describe('starter security flows', () => {
 					expect(made.tenant_id).toBe(1);
 					expect(made.password).not.toBe('FactoryPassword!123');
 					expect(await verifyPassword('FactoryPassword!123', made.password)).toBe(true);
-					expect(
-						await database.model(User).query().where({ email: made.email }).first(),
-					).toBeNull();
+					expect(await users.query().where({ email: made.email }).first()).toBeNull();
 					const created = await factory.create({ email: 'factory-created@example.test' });
 
 					expect(created.tenant_id).toBe(1);
 					expect(await verifyPassword('FactoryPassword!123', created.password)).toBe(true);
-					expect(
-						await database.model(User).query().where({ email: created.email }).value('id'),
-					).toBe(created.id);
+					expect(await users.query().where({ email: created.email }).value('id')).toBe(created.id);
+					await database.execute({
+						text: "INSERT INTO tenant(id,slug) VALUES(2,'other')",
+						params: [],
+					});
 				},
 			);
 			const loginPage = await fetch(`${origin}/login`);
@@ -380,6 +365,30 @@ describe('starter security flows', () => {
 			});
 
 			expect(allowed.status).toBe(302);
+			const registrationCsrf = await jsonCsrfHeaders(origin);
+
+			const registration = await fetch(`${origin}/api/v1/auth/register`, {
+				method: 'POST',
+				headers: registrationCsrf.headers,
+				body: JSON.stringify({
+					name: 'Public Account',
+					email: 'public-account@example.test',
+					password: 'PublicAccount!Password',
+				}),
+			});
+
+			expect(registration.status).toBe(201);
+			await invokeFixture(
+				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.registration-membership' } },
+				async ({ database }: ExecutionPersistence) => {
+					const rows = await database.execute({
+						text: 'SELECT m.tenant_id FROM users u LEFT JOIN workspace_memberships m ON m.user_id = u.id WHERE u.email = $1',
+						params: ['public-account@example.test'],
+					});
+
+					expect(rows).toEqual([{ tenant_id: null }]);
+				},
+			);
 
 			process.env.FEATURE_REGISTRATION = 'false';
 			// The admitted app retains its captured config; the alternate app captures the new flag.
@@ -431,6 +440,54 @@ describe('starter security flows', () => {
 					})
 				).status,
 			).toBe(401);
+			const scimUsers = `${origin}/scim/v2/Users`;
+
+			const workspaceOne = { authorization: 'Bearer tenant-one-scim-token' };
+
+			const workspaceTwo = { authorization: 'Bearer tenant-two-scim-token' };
+
+			const provisioned = await fetch(scimUsers, {
+				method: 'POST',
+				headers: { ...workspaceTwo, 'content-type': 'application/scim+json' },
+				body: JSON.stringify({
+					schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+					userName: 'workspace-two-user',
+					emails: [{ value: 'workspace-two-user@example.test', primary: true }],
+				}),
+			});
+
+			expect(provisioned.status).toBe(201);
+			const scimUser = await provisioned.json();
+
+			if (
+				!scimUser ||
+				typeof scimUser !== 'object' ||
+				!('id' in scimUser) ||
+				typeof scimUser.id !== 'string'
+			) {
+				throw new Error('Missing SCIM resource identity');
+			}
+
+			const own = await fetch(`${scimUsers}/${scimUser.id}`, { headers: workspaceTwo });
+
+			expect(own.status).toBe(200);
+			expect(await own.json()).toMatchObject({ id: scimUser.id, userName: 'workspace-two-user' });
+			expect((await fetch(`${scimUsers}/${scimUser.id}`, { headers: workspaceOne })).status).toBe(
+				404,
+			);
+			const ownList = await fetch(`${scimUsers}?startIndex=1&count=1`, { headers: workspaceTwo });
+
+			const otherList = await fetch(`${scimUsers}?startIndex=1&count=1`, {
+				headers: workspaceOne,
+			});
+
+			expect(ownList.status).toBe(200);
+			expect(otherList.status).toBe(200);
+			expect(await ownList.json()).toMatchObject({
+				totalResults: 1,
+				Resources: [{ id: scimUser.id }],
+			});
+			expect(await otherList.json()).toMatchObject({ totalResults: 0, Resources: [] });
 
 			const secret = generateTotpSecret();
 

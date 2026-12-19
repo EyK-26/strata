@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,7 +16,7 @@ import {
 } from '../../../src/cli/register';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
-import { captureConsole } from './helpers';
+import { captureConsole, repoRoot } from './helpers';
 
 test('HTTP test instructions join the generated database credentials for each tenancy choice', () => {
 	for (const tenancy of ['none', 'rls']) {
@@ -53,6 +53,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 		};`,
 		);
 		await writeFile(join(root, 'sentinel.ts'), sentinel);
+		await symlink(join(repoRoot, 'node_modules'), join(root, 'node_modules'), 'dir');
 		await writeFile(join(root, 'src/cli/register.ts'), renderCliRegisterTs());
 
 		for (const registry of [repositoryCommands, undefined]) {
@@ -81,6 +82,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						allowBuiltinOverrides: true,
 						contracts,
 						argv: [command, flag],
 					});
@@ -96,6 +98,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						allowBuiltinOverrides: true,
 						contracts,
 						argv: [command, '--typo'],
 					}),
@@ -114,6 +117,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						allowBuiltinOverrides: true,
 						contracts,
 						argv: [command],
 					}),
@@ -124,6 +128,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 						cwd: root,
 						exitProcess: false,
 						commands: registry,
+						allowBuiltinOverrides: true,
 						contracts,
 						argv: [command, '--force', '--help'],
 					}),
@@ -138,6 +143,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 							cwd: root,
 							exitProcess: false,
 							commands: registry,
+							allowBuiltinOverrides: true,
 							contracts,
 							argv: [command, `--force=${value}`],
 						}),
@@ -157,6 +163,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 							cwd: root,
 							exitProcess: false,
 							commands: registry,
+							allowBuiltinOverrides: true,
 							contracts,
 							argv: [command, ...args],
 						});
@@ -194,6 +201,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 					cwd: root,
 					exitProcess: false,
 					commands: registry,
+					allowBuiltinOverrides: true,
 					contracts,
 					argv: ['queue:failed', 'extra'],
 				}),
@@ -232,6 +240,7 @@ test('--version prints the CLI package version without loading the application',
 					cwd: root,
 					exitProcess: false,
 					commands: registry,
+					allowBuiltinOverrides: true,
 					contracts,
 					argv: ['--version'],
 				}),
@@ -276,7 +285,15 @@ test('recognized options and arguments owned by the command reach its handler', 
 			['auth:provision-admin', '--password-stdin', '--name', '-h'],
 			['custom:command', '--custom-setting=value'],
 		]) {
-			expect(await runCli({ cwd: root, commands, argv, exitProcess: false })).toBe(0);
+			expect(
+				await runCli({
+					cwd: root,
+					commands,
+					allowBuiltinOverrides: true,
+					argv,
+					exitProcess: false,
+				}),
+			).toBe(0);
 		}
 
 		expect(calls).toEqual([
@@ -317,7 +334,14 @@ test('a caller contract can declare short flag groups, a pass-through script and
 	const commands = { 'custom:build': handler, 'custom:exec': handler };
 
 	const invoke = (argv: string[]) =>
-		runCli({ cwd: root, commands, contracts, argv, exitProcess: false });
+		runCli({
+			cwd: root,
+			commands,
+			allowBuiltinOverrides: true,
+			contracts,
+			argv,
+			exitProcess: false,
+		});
 
 	try {
 		expect(await invoke(['custom:build', '-ab', '-b'])).toBe(0);

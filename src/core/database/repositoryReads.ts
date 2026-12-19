@@ -1,4 +1,4 @@
-import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
+import { QueryInputError, withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
 import type { KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 import {
@@ -11,6 +11,7 @@ import { safeAggregateCount } from './aggregateValues';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import { normalizeOrderBy } from './queryClauses.ts';
+import { membership, op } from './queryExpression.ts';
 import {
 	type ErrorFactory,
 	type ExtendedQueryOptions,
@@ -83,7 +84,9 @@ export async function findRowsByIds<
 		return [];
 	}
 
-	return await ports.findWhere(keyWhere<TEntity>({ [ports.table.primaryKey]: uniqueIds }));
+	return await ports.findWhere(
+		keyWhere<TEntity>({ [ports.table.primaryKey]: membership(uniqueIds) }),
+	);
 }
 
 export async function firstRowOrNull<
@@ -436,8 +439,17 @@ export async function cursorPaginateRows<
 	const cursorFilters: WhereNode<TEntity>[] = [{ kind: 'and', group: filters }];
 
 	if (cursor !== undefined) {
+		if (
+			typeof cursor !== 'string' &&
+			typeof cursor !== 'number' &&
+			typeof cursor !== 'bigint' &&
+			!(cursor instanceof Date)
+		) {
+			throw new QueryInputError('Cursor values must be a string, number, bigint or Date.');
+		}
+
 		const cursorWhere = keyWhere<TEntity>({
-			[cursorColumn]: direction === 'asc' ? { gt: cursor } : { lt: cursor },
+			[cursorColumn]: direction === 'asc' ? op({ gt: cursor }) : op({ lt: cursor }),
 		});
 
 		cursorFilters.push({ kind: 'and', where: cursorWhere });

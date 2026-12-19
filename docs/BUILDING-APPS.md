@@ -20,7 +20,7 @@ and review the migration before exposing the routes.
 | Handle requests        | Inject the ports a controller needs and use a form request for input                                   | Share middleware across routes with the same requirements                 |
 | Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and providers            |
 | Authorize an operation | Bind a resource policy in `src/policies/register.ts`                                                   | Separate tenant membership from platform privileges                       |
-| Evolve data            | Pair a migration with factory fixtures                                                                 | Set `readyAfterMigration` to the migration required to serve traffic      |
+| Evolve data            | Pair a migration with factory fixtures                                                                 | Add an application health check for additional readiness criteria         |
 | Run background work    | Use an event for a fact and a job for work. Register durable listeners in `src/outbox/registry.ts`     | Use the transactional outbox when delivery must survive a restart         |
 | Test HTTP              | Give `tests/http.test.ts` a migrated `TEST_DATABASE_URL` and, with RLS, `TEST_OPERATIONS_DATABASE_URL` | Pass a custom start function to `createTestApp` for alternate providers   |
 
@@ -128,6 +128,26 @@ const app = defineApp({
 });
 ```
 
+## Application settings
+
+Declare an application setting in `src/config/settings.ts`:
+
+```ts
+import { defineEnvSchema } from '@getstrata/core/config/envSchema';
+
+export const settings = defineEnvSchema({
+	REPORT_PAGE_SIZE: { integer: true, minimum: 1, default: '50' },
+	REPORT_FROM_ADDRESS: { required: true },
+});
+```
+
+Pass `environmentSchema: settings` to the generated `defineApp`. In an
+application factory that receives the boot's `environment`, read the typed
+settings with `resolveEnv(settings, environment)` from the same package.
+Record the new keys in `.env.example` and run `bun strata env:init` to add missing
+local entries. `bun strata secrets:check` checks the same schema as boot.
+Run it with your deployment environment to apply production validation.
+
 ## Find application code
 
 ```text
@@ -152,7 +172,10 @@ A module (`AppModule`) carries what its domain needs, so adding one edits no cen
 file: `models` registers its models after the application's, `abilities` grants its
 abilities to the `admin` and `member` roles and, in an RLS app with workspaces, to
 workspace roles under `workspace`, `policies` registers its policies, and `providers`,
-`routes` and `webRoutes` add its services and endpoints. Boot refuses a model or ability
+`routes` and `webRoutes` add its services and endpoints. A module also declares its
+`jobs`, `listeners`, `durableListeners`, `commands` and `schedule` in its `index.ts`.
+Import the feature's files there. Setup uses the same module order for every boot and
+the CLI. Boot refuses a model or ability
 that two modules, or a module and the application, both declare. `make:module` generates
 a module that declares its model and abilities this way.
 They are not required for ordinary CRUD features. Add a service for business work
@@ -193,9 +216,9 @@ change them there as appropriate, and define the app's policy. The policy's
 `viewAny(user)` decision authorizes the entire tenant-scoped list, while
 `view(user, record)` governs the detail route. Add an explicit query constraint
 if your app needs per-user filtering within a tenant. The handlers use the
-request's tenant scope and set ownership on creation from that scope. The
-`--rls` option supports new API resources. Use individual generators for web
-views or existing schemas.
+request's tenant scope. The generated database column defaults ownership to the
+workspace selected by the transaction. Add `--with-web` to include a React list
+page when the application has views enabled. API paths follow `API_PREFIX`.
 
 Edit `src/models/Task.ts`:
 
@@ -231,6 +254,11 @@ down(schema) {
 
 Run `bun run db:migrate`. For a tenant-owned feature, add its tenant column,
 constraints and access rules before exposing endpoints; see [tenancy](TENANCY.md).
+
+For an RLS controller, include `tenant_id` in the schema and model but leave it
+out of `$fillable`. Save with `database.model(Task).create(values,
+{ tenant_id: established.tenant.id })`, using `established` from the handler's
+execution ports. The second argument is trusted assignment for guarded fields.
 
 For method signatures, column builders and relationship keys, use the
 [ORM reference](ORM-REFERENCE.md) and [public import catalog](API-REFERENCE.md).
@@ -388,6 +416,27 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 }
 ```
 
+Use `auth: 'required'` for authenticated actions, `'guest'` for sign-in pages,
+and `'public-read'` for reads controlled by `FEATURE_PUBLIC_READS`. An account
+route that handles its own proof declares `identity: true`. `surface: 'web'`
+selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
+`csrf: 'exempt'` for independently authenticated integrations such as signed
+provider callbacks. A module's `order` controls its relative assembly order.
+
+For routes addressed by slug, use `securedBindRouteModelByKey` from
+`@getstrata/core/http/securedRouteModelBinding`. Pass the route parameter name
+and resolve it with the scoped model, for example
+`slug => database.model(Task).where({ slug }).first()`. Use the same policy and
+binding ports as the ID route. With ETags enabled, send the `ETag` from the
+resource's GET response as `If-Match` on update/delete. A stale tag returns 412.
+A JSON route that requires the precondition also returns 412 when the header is
+missing.
+
+Use `parsePaginationQuery(request)` from `@getstrata/core/http/pagination` to
+read `page` (default 1) and `per_page` (default 15, maximum 100). It returns
+`{ page, perPage }` for your model query. Validate any filter and sort parameters
+your controller accepts.
+
 `AppRouteDeclarations` types each value the route compiler accepts: a handler, a
 method map of handlers or static `Response`s, an HTML bundle, a file, a directory
 (`{ dir }`) or `false`. It is what a module's `routes()` and `webRoutes()` return and
@@ -404,7 +453,9 @@ the handler as `(request) => Promise<Response>` and throws if the map has none.
 
 Use your configured API prefix if it differs from `/api/v1`. Configure the
 `tasks:list`, `tasks:view` and `tasks:create` abilities for the intended role/token;
-authentication alone does not grant them. Implement and register `TaskPolicy` (from
+for an RLS app, grant the ability under `workspaceGrants` in `src/config/auth.ts`
+or under the owning module’s workspace abilities. A bearer login also needs to
+request those names in `abilities`. Implement and register `TaskPolicy` (from
 `make:policy`) under the `tasks` resource: until it is registered, every policy check
 denies. See [authentication and policies](AUTH.md).
 
@@ -438,6 +489,21 @@ receives the current user, flash messages and CSRF token. Use JSX expressions fo
 user-supplied values. The renderer discovers pages once when the app loads.
 Restart the server after adding a new page.
 
+Pages render to HTML on the server. Use native links, forms and CSS for browser
+interaction. React event handlers and hooks such as `useState` do not run in the
+browser unless you add your own client entry point and hydration. The starter
+serves CSS and browser scripts under `/assets/`. The default CSP permits external
+same-origin scripts and stylesheets, and a `<script nonce={data.cspNonce}>` or
+`<style nonce={data.cspNonce}>` when `data.cspNonce` is narrowed to a string. JSX
+`style={{ ... }}` attributes need an explicit CSP change. Prefer stylesheet classes.
+
+The framework uses `errors/not-found` for 404, `errors/forbidden` for 403 and
+`errors/error` for other statuses. The corresponding starter pages are under
+`resources/js/Pages/Errors`. Each receives `status`, `title`, `message`, `errors`
+and the shared layout data. A route that established a user's identity can use
+that snapshot in its error layout. If a custom renderer fails, the framework logs
+the rendering failure and supplies a built-in error page.
+
 To supply the app's view provider directly, set `defineApp({ createViewProvider })`.
 The factory receives the frozen environment for each boot and returns a
 `ServiceProvider`, such as the result of `createViewProvider` from
@@ -447,9 +513,30 @@ selects the default provider using the frontend mode and the `renderPage` option
 
 Keep browser endpoints in `web.ts` behind the appropriate web/auth middleware.
 Cookie forms need CSRF protection. JSON boundaries retain JSON error responses;
-production errors must not expose secrets or stacks. Auth pages and credential
-responses use private, non-cacheable responses. See [native HTTP](NATIVE-HTTP.md)
-for server options, body limits, WebSockets and response streaming.
+production errors must not expose secrets or stacks. Authenticated HTML and
+responses that set cookies default to `Cache-Control: private, no-store`.
+Account pages use the same policy for signed-out visitors. Explicit response
+cache headers take precedence, and HTML varies on `Cookie` and `Authorization`.
+See [native HTTP](NATIVE-HTTP.md) for body limits, WebSockets and streaming.
+
+HTML forms support native GET and POST. Use a POST action for a browser write,
+and register PUT, PATCH and DELETE for clients that can send those methods.
+Render the same form with a 422, field errors and safe submitted values when
+validation fails. Use `flashResponse` for a short message across a redirect.
+Cookie authentication uses the session expiration policy, and account forms keep
+passwords out of rendered values. The framework has no default method-override,
+remember-me, named-route, or locale negotiation conventions. Form parsers expose
+bracketed field names literally and preserve repeated values when configured.
+Define the page links, localization and view authorization your application needs
+in its controller. If an offset page is past `meta.last_page`, return 404 or
+redirect to a valid page before rendering pagination controls.
+
+A route path is exact, including its trailing slash. Link to the declared path
+or declare your own redirect. Browser writes using secured model binding can
+accept an ordinary form while API writes retain [conditional requests](NATIVE-HTTP.md#conditional-requests).
+For session-based HTTP tests, call `client.withCsrf()` and post real fixture
+credentials to `/login` with `client.postForm`. The client retains the session
+cookie. `actingAs({ bearer })` accepts a real issued bearer credential.
 
 ## Background work and application lifetime
 
@@ -480,6 +567,29 @@ container read-only as `services`, the same one jobs receive as `context.service
 mail, cache, storage or the application's own tokens from it instead of reading
 `process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
 work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
+
+For a custom event, declare a publisher token in `src/outbox/registry.ts` using
+`createServiceToken<BootstrappedApp['outbox']>('app.outbox')` from
+`@getstrata/core/contracts/token`. Pass it and the listener array to
+`defineApp({ outbox: { token: OUTBOX, listeners }, ... })`. A route factory can
+resolve it from `dependencies.container` and give it to the controller.
+
+```ts
+await outbox.publish(
+	transaction,
+	'tasks.created',
+	{ id: task.id },
+	{
+		tenantId: established.tenant.id,
+	},
+);
+```
+
+Use `tenantId: null` for an application with no tenancy. Register a listener for
+`tasks.created` and pass stable identifiers to the job it dispatches. Use
+`CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens` to resolve the
+application mail sender in a listener or job. See [testing](TESTING.md) to assert
+that the committed event delivered its effects.
 
 ### Retrying failed jobs safely
 

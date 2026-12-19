@@ -31,6 +31,7 @@ test('a bundled application uses explicit discovery without directory imports', 
 			join(root, 'entry.ts'),
 			`
 import {defineApp} from '@getstrata/bootstrap';
+import {createAppSchedule} from '@getstrata/bootstrap/schedule';
 import {createServiceToken} from '@getstrata/core/contracts/token';
 import {Job} from '@getstrata/core/queue';
 let handled=0, booted=0;
@@ -43,8 +44,13 @@ const app=defineApp({
  database: ()=>({url:process.env.DATABASE_URL}),
  models:[],migrate:async()=>{},outbox:{listeners:[]},tenancy:'none',frontend:'api',
  discovery:{
-  modules:[{name:'bundled',providers:[{name:'bundled.provider',boot(){booted++;}}]}],
-  jobs:[BundledJob],listeners:[]
+  modules:[{
+   name:'bundled', jobs:[BundledJob],
+   commands:{'bundle:report':{description:'Show bundled report',run(){}}},
+   schedule(schedule){schedule.task('* * * * *','bundle.task',()=>{});},
+   providers:[{name:'bundled.provider',boot(){booted++;}}]
+  }],
+  jobs:[],listeners:[]
  },
  auth:{
   token:createServiceToken('bundled.auth'),
@@ -63,6 +69,9 @@ const app=defineApp({
   })
  }
 });
+const modules=await app.loadAppModules();
+const commands=Object.keys(modules[0].commands);
+if(booted!==0)throw Error('Module discovery started an application provider.');
 const boot=await app.bootstrapApp({
  mode:'command',
  environment:{
@@ -76,7 +85,9 @@ try {
  const job=boot.registry.create(BundledJob.jobName);
  if(!job)throw Error('Missing bundled job');
  await job.handle({});
- console.log('DISCOVERY_RESULT '+JSON.stringify({handled,booted}));
+ const schedule=createAppSchedule({environment:{},invoke:boot.invoke,auditExport:boot.auditExport,configure:boot.moduleSchedules});
+ const tasks=schedule.tasksList().map(({name})=>name);
+ console.log('DISCOVERY_RESULT '+JSON.stringify({handled,booted,commands,tasks}));
 } finally {
  const stop=await boot.application.stop();
  if(!stop.successful)throw Error('Bundled cleanup failed');
@@ -132,6 +143,8 @@ try {
 		expect(JSON.parse(result.slice('DISCOVERY_RESULT '.length))).toEqual({
 			handled: 1,
 			booted: 1,
+			commands: ['bundle:report'],
+			tasks: ['bundle.task'],
 		});
 	} finally {
 		await rm(root, { recursive: true, force: true });

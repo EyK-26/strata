@@ -35,7 +35,8 @@ const redisProtocolContracts = process.argv.includes('--redis-protocol-contracts
 const fixture = await createGeneratedSecurityApp(
 	auditExportContracts ? 'rls' : 'none',
 	[
-		'--frontend=api',
+		// These installed route consumers exercise session-backed CSRF admission.
+		nativeRouteContracts || routeCollisionContracts ? '--frontend=react' : '--frontend=api',
 		auditExportContracts ? '--tenancy=rls' : '--tenancy=none',
 		'--cache=array',
 		'--queue=sync',
@@ -60,6 +61,9 @@ const env = {
 	APP_URL: 'http://127.0.0.1:3000',
 	AUTH_DEV_HEADERS: 'true',
 	TENANCY_DRIVER: auditExportContracts ? 'rls' : 'none',
+	// The platform probe table has no tenant data. The separate access check below
+	// proves that declaring it shared does not grant the runtime role access.
+	...(auditExportContracts && { RLS_UNISOLATED_TABLES: 'rebinding_items' }),
 	CACHE_DRIVER: 'array',
 	QUEUE_DRIVER: 'sync',
 	MAIL_DRIVER: 'log',

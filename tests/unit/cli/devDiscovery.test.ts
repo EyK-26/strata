@@ -474,3 +474,177 @@ test('unexpected discovery errors reach the owner during the initial scan', asyn
 		),
 	).rejects.toBe(failure);
 });
+
+test('dev resumes after a changed route stops a boot and disposes its resources', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-boot-recovery-'));
+
+	const cli = join(cliSource, '../cli.ts');
+
+	await mkdir(join(root, 'src/routes'), { recursive: true });
+
+	const route = join(root, 'src/routes/api.ts');
+
+	await writeFile(route, 'export const valid = true;');
+	await writeFile(join(root, 'strata.config.ts'), 'export default { server: "./server.ts" };');
+	await writeFile(
+		join(root, 'server.ts'),
+		`
+import {appendFile,open,unlink} from "node:fs/promises";
+import {valid} from "./src/routes/api.ts";
+const lock=await open("active","wx");
+await lock.close();
+try {
+  if (!valid) {
+    await appendFile("events","failed\\n");
+    throw new Error("Route declaration is invalid.");
+  }
+
+  const keepAlive = setInterval(() => {}, 1000);
+  const stopped = new Promise(resolve => {
+    process.on("SIGTERM",resolve);
+    process.on("SIGINT",resolve);
+  });
+  await appendFile("events","started\\n");
+  await stopped;
+  clearInterval(keepAlive);
+} finally {
+  await unlink("active");
+  await appendFile("events","disposed\\n");
+}
+`,
+	);
+
+	const child = Bun.spawn([process.execPath, '--no-env-file', cli, 'dev'], {
+		cwd: root,
+		stdio: ['ignore', 'pipe', 'pipe'],
+		timeout: 12000,
+		killSignal: 'SIGKILL',
+	});
+
+	const output = Promise.all([
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+	]);
+
+	const records = async () =>
+		Bun.file(join(root, 'events'))
+			.exists()
+			.then((exists) => (exists ? Bun.file(join(root, 'events')).text() : ''));
+
+	try {
+		await until(async () => (await records()) === 'started\n');
+		await writeFile(route, 'export const valid = false;');
+		await until(async () => (await records()) === 'started\ndisposed\nfailed\ndisposed\n');
+		expect(child.exitCode).toBeNull();
+		expect(await Bun.file(join(root, 'active')).exists()).toBe(false);
+		await writeFile(route, 'export const valid = true;');
+		await until(async () => (await records()).endsWith('failed\ndisposed\nstarted\n'));
+		child.kill('SIGTERM');
+		expect(await child.exited).toBe(0);
+		expect(await records()).toBe('started\ndisposed\nfailed\ndisposed\nstarted\ndisposed\n');
+		expect((await output)[1]).toContain('Route declaration is invalid.');
+	} catch (error) {
+		child.kill('SIGTERM');
+		await child.exited;
+		throw new Error(
+			`Development recovery failed with events ${JSON.stringify(await records())} and stderr ${JSON.stringify((await output)[1])}`,
+			{ cause: error },
+		);
+	} finally {
+		child.kill('SIGTERM');
+		await child.exited;
+		await output;
+		await rm(root, { recursive: true, force: true });
+	}
+}, 15000);
+
+test('dev exits when the package runner dies while it waits for an edit', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-runner-departed-'));
+
+	let parentPid = 100;
+
+	let parentPoll: (() => void) | undefined;
+
+	let stopped = 0;
+
+	const running = runDevServer(
+		{ root, server: join(root, 'server.ts') },
+		['--eval', 'process.exit(4)'],
+		{
+			supervision: {
+				supervisorPid: 100,
+				parentPid: () => parentPid,
+				every(poll) {
+					parentPoll = poll;
+
+					return () => {
+						parentPoll = undefined;
+						stopped++;
+					};
+				},
+			},
+		},
+	);
+
+	try {
+		await until(async () => parentPoll !== undefined && stopped === 1);
+		parentPid = 1;
+		parentPoll?.();
+		expect(await running).toBe(4);
+		expect(stopped).toBe(2);
+		expect(parentPoll).toBeUndefined();
+	} finally {
+		parentPid = 1;
+		parentPoll?.();
+		await running;
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('revision discovery propagates invalid entry paths and stops on a failed snapshot', async () => {
+	const controller = new AbortController();
+
+	let notifications = 0;
+
+	await expect(
+		watchDevDiscovery(
+			{ root: tmpdir(), server: 'invalid\u0000server.ts' },
+			() => {
+				notifications++;
+			},
+			controller.signal,
+			scanWithoutEntries,
+		),
+	).rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' });
+	expect(notifications).toBe(0);
+});
+
+async function* scanWithoutEntries(): AsyncIterable<string> {
+	yield* [];
+}
+
+test('revision discovery publishes a stable edit of an existing server entry', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-server-edit-'));
+
+	const server = join(root, 'server.ts');
+
+	await writeFile(server, 'export const version = 1;');
+
+	let changes = 0;
+
+	const watcher = await watchDevDiscovery(
+		{ root, server },
+		() => {
+			changes++;
+		},
+		new AbortController().signal,
+	);
+
+	try {
+		await writeFile(server, 'export const version = 2;');
+		await until(async () => changes === 1);
+	} finally {
+		await watcher.close();
+		await rm(root, { force: true, recursive: true });
+	}
+});

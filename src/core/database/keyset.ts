@@ -1,5 +1,6 @@
 import type { KeysetColumn, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
+import { op } from './queryExpression.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryFilterValue } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
@@ -92,7 +93,13 @@ function keysetBoundary<TEntity extends object>(
 		order.slice(0, i).forEach((prefix, j) => {
 			where[prefix.column] = cursor.values[j];
 		});
-		where[item.column] = { [item.direction === 'asc' ? 'gt' : 'lt']: cursor.values[i] };
+		const value = cursor.values[i];
+
+		if (value === undefined) {
+			throw new RangeError('Keyset cursor is missing a boundary value.');
+		}
+
+		where[item.column] = item.direction === 'asc' ? op({ gt: value }) : op({ lt: value });
 
 		return { kind: i === 0 ? 'and' : 'or', where };
 	});

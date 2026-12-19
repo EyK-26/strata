@@ -1,19 +1,40 @@
-import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isProductionEnv } from '../../runtime/appEnv.ts';
+import { assertPostgresApplicationDatabase } from '../../tenant/postgresAppRole.ts';
 import { postgresDialect } from '../sqlDialects.ts';
 
+import { withMigrationLock } from './advisoryLock.ts';
 import { executeMigration, executeMigrationBatch, withMigrationTransaction } from './execution.ts';
 import type { Migration, MigrationDatabase, MigrationStatus } from './types.ts';
 
 type AppliedMigrationRow = {
 	name: string;
 	batch: number | string;
+	checksum?: string | null;
 };
 
 const MIGRATIONS_TABLE = 'framework_migrations';
+
+type MigrationApplyOptions = {
+	onMigration?: (name: string) => void;
+	validate?: (database: MigrationDatabase) => Promise<void>;
+};
+
+function hasChanged(migration: Migration, row: AppliedMigrationRow): boolean {
+	return migration.checksum !== undefined && migration.checksum !== row.checksum;
+}
+
+function verifyUnchangedMigration(migration: Migration, row: AppliedMigrationRow): void {
+	if (hasChanged(migration, row)) {
+		throw new Error(
+			`Applied migration ${migration.name} has changed. Restore the original file and add a new migration.`,
+		);
+	}
+}
 
 /** Validate the complete set before callbacks, locks or database effects. */
 function validateMigrations(
@@ -79,6 +100,7 @@ async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
     CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
       name TEXT PRIMARY KEY,
       batch INTEGER NOT NULL,
+      checksum TEXT,
       run_on ${migrationsRunOnColumn()}
     )
   `);
@@ -86,14 +108,14 @@ async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
 
 async function recordAppliedMigration(
 	db: MigrationDatabase,
-	name: string,
+	migration: Migration,
 	batch: number,
 ): Promise<boolean> {
 	const dialect = postgresDialect;
 
 	const inserted = await db.unsafe<{ name: string }>(
-		`INSERT INTO ${MIGRATIONS_TABLE} (name, batch) VALUES (${dialect.placeholder(1)}, ${dialect.placeholder(2)})${dialect.upsertSuffix(['name'], [])}${dialect.returningClause('name')}`,
-		[name, batch],
+		`INSERT INTO ${MIGRATIONS_TABLE} (name, batch, checksum) VALUES (${dialect.placeholder(1)}, ${dialect.placeholder(2)}, ${dialect.placeholder(3)})${dialect.upsertSuffix(['name'], [])}${dialect.returningClause('name')}`,
+		[migration.name, batch, migration.checksum ?? null],
 	);
 
 	return inserted.length > 0;
@@ -108,7 +130,7 @@ async function getAppliedMigrations(db: MigrationDatabase): Promise<AppliedMigra
 /** Inspection requires existing history; only explicit migration operations initialize it. */
 async function readAppliedMigrations(db: MigrationDatabase): Promise<AppliedMigrationRow[]> {
 	return db.unsafe<AppliedMigrationRow>(`
-    SELECT name, batch
+    SELECT name, batch, checksum
     FROM ${MIGRATIONS_TABLE}
     ORDER BY batch ASC, name ASC
   `);
@@ -128,27 +150,43 @@ async function loadMigrationsFromDirectory(directory: string): Promise<Migration
 		)
 		.sort();
 
-	const loadedMigrations = await Promise.all(
-		migrationFiles.map(async (fileName) => {
-			const moduleUrl = pathToFileURL(join(directory, fileName)).href;
+	const files = migrationFiles.map((file) => join(directory, file));
 
-			// A module namespace is an object; its default export is validated below.
+	const loaded = await Promise.all(
+		files.map(async (file) => {
 			try {
-				const module: { default?: unknown } = await import(moduleUrl);
+				const checksum = createHash('sha256')
+					.update(await readFile(file))
+					.digest('hex');
 
-				return module.default;
+				const moduleUrl = pathToFileURL(file);
+
+				moduleUrl.searchParams.set('checksum', checksum);
+
+				const module: { default?: unknown } = await import(moduleUrl.href);
+
+				return { definition: module.default, checksum };
 			} catch (cause) {
-				throw new Error(`Migration ${fileName} failed to load.`, { cause });
+				throw new Error(`Migration ${basename(file)} failed to load.`, { cause });
 			}
 		}),
 	);
 
-	validateMigrations(
-		loadedMigrations,
-		migrationFiles.map((file) => join(directory, file)),
-	);
+	const definitions = loaded.map(({ definition }) => definition);
 
-	return loadedMigrations;
+	validateMigrations(definitions, files);
+
+	return definitions.map((migration, index) => {
+		const file = files[index] ?? '';
+
+		if (migration.name !== basename(file, extname(file))) {
+			throw new Error(
+				`Migration ${file} must export a name matching its filename (without extension).`,
+			);
+		}
+
+		return Object.freeze({ ...migration, checksum: loaded[index]?.checksum });
+	});
 }
 
 async function getMigrationStatus(
@@ -158,16 +196,20 @@ async function getMigrationStatus(
 	validateMigrations(migrations);
 	const applied = await readAppliedMigrations(db);
 
-	const appliedByName = new Map(applied.map(({ name, batch }) => [name, Number(batch)]));
+	const appliedByName = new Map(applied.map((row) => [row.name, row]));
 
 	const known = new Set(migrations.map(({ name }) => name));
 
 	return [
-		...migrations.map(({ name }): MigrationStatus => ({
-			name,
-			status: appliedByName.has(name) ? 'up' : 'pending',
-			batch: appliedByName.get(name) ?? null,
-		})),
+		...migrations.map((migration): MigrationStatus => {
+			const row = appliedByName.get(migration.name);
+
+			return {
+				name: migration.name,
+				status: row ? (hasChanged(migration, row) ? 'changed' : 'up') : 'pending',
+				batch: row ? Number(row.batch) : null,
+			};
+		}),
 		...applied
 			.filter(({ name }) => !known.has(name))
 			.map(({ name, batch }): MigrationStatus => ({
@@ -181,7 +223,7 @@ async function getMigrationStatus(
 async function runPendingMigrations(
 	db: MigrationDatabase,
 	migrations: Migration[],
-	options: { onMigration?: (name: string) => void } = {},
+	options: MigrationApplyOptions = {},
 ): Promise<number> {
 	validateMigrations(migrations);
 	let batch: number | undefined;
@@ -201,14 +243,18 @@ async function runPendingMigrations(
 			await ensureMigrationsTable(selected);
 			const history = await readAppliedMigrations(selected);
 
-			const appliedNames = new Set(history.map((row) => row.name));
+			const appliedNames = new Map(history.map((row) => [row.name, row]));
 
 			if ([...observedNames].some((previous) => !appliedNames.has(previous))) {
 				throw new Error('Applied migration history changed during migrate. Retry the command.');
 			}
 
 			// The lock precedes this read: another runner may have completed the same migration.
-			if (appliedNames.has(name)) {
+			const alreadyApplied = appliedNames.get(name);
+
+			if (alreadyApplied) {
+				verifyUnchangedMigration(migration, alreadyApplied);
+
 				return false;
 			}
 
@@ -224,8 +270,9 @@ async function runPendingMigrations(
 
 			options.onMigration?.(name);
 			await migration.up(selected);
+			await options.validate?.(selected);
 
-			if (!(await recordAppliedMigration(selected, name, batch))) {
+			if (!(await recordAppliedMigration(selected, migration, batch))) {
 				throw new Error(`Migration ${name} was applied but not recorded.`);
 			}
 
@@ -245,7 +292,7 @@ async function runPendingMigrations(
 async function migrateDatabase(
 	db: MigrationDatabase,
 	migrations: Migration[],
-	options: { advisoryLock?: boolean; onMigration?: (name: string) => void } = {},
+	options: MigrationApplyOptions & { advisoryLock?: boolean } = {},
 ): Promise<number> {
 	// Every migration owns its lock; the former opt-in cannot disable writer exclusion.
 	return runPendingMigrations(db, migrations, options);
@@ -269,7 +316,6 @@ async function rollbackSelected(
 	options: {
 		onMigration?: (name: string) => void;
 		onRolledBack?: (name: string) => void;
-		destructive?: boolean;
 	},
 ): Promise<number> {
 	const expected = new Map(applied.map((row) => [row.name, Number(row.batch)]));
@@ -281,17 +327,16 @@ async function rollbackSelected(
 
 		assertUnchangedHistory(current, expected);
 
-		if (!current.some((row) => row.name === name)) {
+		const row = current.find((row) => row.name === name);
+
+		if (!row) {
 			return false;
 		}
 
+		verifyUnchangedMigration(migration, row);
 		options.onMigration?.(name);
 
-		if (options.destructive) {
-			await migration.down(selected, { operation: 'fresh' });
-		} else {
-			await migration.down(selected);
-		}
+		await migration.down(selected);
 
 		await selected.unsafe(`DELETE FROM ${MIGRATIONS_TABLE} WHERE name = $1`, [name]);
 
@@ -347,9 +392,16 @@ async function rollbackDatabase(
 		onMigration?: (name: string) => void;
 		/** Runs after the down step and its history deletion have completed. */
 		onRolledBack?: (name: string) => void;
+		/** Roll back this many migration definitions, starting with the latest applied. */
+		step?: number;
 	} = {},
 ): Promise<number> {
 	validateMigrations(migrations);
+
+	if (options.step !== undefined && (!Number.isSafeInteger(options.step) || options.step < 1)) {
+		throw new RangeError('Rollback step must be a positive integer.');
+	}
+
 	const applied = await withMigrationTransaction(db, getAppliedMigrations);
 
 	if (applied.length === 0) {
@@ -361,7 +413,10 @@ async function rollbackDatabase(
 		0,
 	);
 
-	const latest = applied.filter(({ batch }) => Number(batch) === lastBatch);
+	const latest =
+		options.step === undefined
+			? applied.filter(({ batch }) => Number(batch) === lastBatch)
+			: applied.slice(-options.step);
 
 	requireMigrationDefinitions(latest, migrations, 'roll back latest batch');
 
@@ -374,34 +429,80 @@ async function rollbackDatabase(
 	);
 }
 
+/** Drop and recreate only the application's schema, under the schema-command lock. */
+async function resetApplicationSchema(db: MigrationDatabase): Promise<void> {
+	const [database] = await db.unsafe<{ name: string }>('SELECT current_database() AS name');
+
+	if (!database?.name) {
+		throw new Error('Could not verify the PostgreSQL database before resetting its schema.');
+	}
+
+	assertPostgresApplicationDatabase(database.name);
+	await db.unsafe('DROP SCHEMA IF EXISTS public CASCADE');
+	await db.unsafe('CREATE SCHEMA public AUTHORIZATION pg_database_owner');
+}
+
 async function freshDatabase(
 	db: MigrationDatabase,
 	migrations: Migration[],
-	options: {
+	options: MigrationApplyOptions & {
 		advisoryLock?: boolean;
-		onMigration?: (name: string) => void;
-		destructive?: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
 	} = {},
 ): Promise<void> {
-	if (options.destructive && isProductionEnv(options.environment ?? process.env)) {
+	if (isProductionEnv(options.environment ?? process.env)) {
 		throw new Error(
 			'Destructive migration reset is only available in development/test environments.',
 		);
 	}
 
 	validateMigrations(migrations);
-	const applied = await withMigrationTransaction(db, getAppliedMigrations);
 
-	requireMigrationDefinitions(applied, migrations, 'reset database');
-	await rollbackSelected(
-		db,
-		migrations,
-		applied,
-		new Set(applied.map(({ name }) => name)),
-		options,
-	);
-	await runPendingMigrations(db, migrations, options);
+	if (migrations.every((migration) => migration.transactional !== false)) {
+		await withMigrationTransaction(db, async (transaction) => {
+			await resetApplicationSchema(transaction);
+			await ensureMigrationsTable(transaction);
+
+			for (const migration of migrations) {
+				options.onMigration?.(migration.name);
+				await migration.up(transaction);
+				await options.validate?.(transaction);
+
+				if (!(await recordAppliedMigration(transaction, migration, 1))) {
+					throw new Error(`Migration ${migration.name} was applied but not recorded.`);
+				}
+			}
+		});
+
+		return;
+	}
+
+	if (!db.reserve) {
+		throw new TypeError('Reset with nontransactional migrations requires reserve().');
+	}
+
+	const selected = await db.reserve({});
+
+	try {
+		await withMigrationLock(selected, async () => {
+			await withMigrationTransaction(selected, resetApplicationSchema);
+			await runPendingMigrations(
+				{
+					begin: selected.begin?.bind(selected),
+					unsafe: selected.unsafe.bind(selected),
+					reserve: async () => ({
+						begin: selected.begin?.bind(selected),
+						unsafe: selected.unsafe.bind(selected),
+						release() {},
+					}),
+				},
+				migrations,
+				options,
+			);
+		});
+	} finally {
+		await selected.release();
+	}
 }
 
 export { withMigrationLock } from './advisoryLock.ts';

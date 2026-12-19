@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -153,20 +153,20 @@ test('chunk supplies a primary-key order and retains explicit orders, bounds and
 
 		const ids: number[] = [];
 
-		const query = repository.query().where({ id: { lt: 9 } });
+		const query = repository.query().where({ id: op({ lt: 9 }) });
 
 		const chunked = query.chunk(2, async (batch) => {
 			ids.push(...batch.map((row) => row.id));
 		});
 
-		query.where({ id: { gt: 99 } });
+		query.where({ id: op({ gt: 99 }) });
 		await chunked;
 		expect(ids).toEqual([1, 2, 4, 5, 6, 7, 8]);
 		const bounded: number[] = [];
 
 		await repository
 			.query()
-			.where({ id: { lt: 9 } })
+			.where({ id: op({ lt: 9 }) })
 			.orderBy({ bucket: 'desc' })
 			.offset(1)
 			.limit(4)
@@ -310,7 +310,7 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 		expect(
 			await repository
 				.query()
-				.where({ id: { lt: 9 } })
+				.where({ id: op({ lt: 9 }) })
 				.groupBy('bucket')
 				.count(),
 		).toBe(4);
@@ -319,17 +319,17 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 				.model(entries)
 				.query()
 				.groupBy('bucket')
-				.having({ bucket: { in: ['a', 'b'] } })
+				.having({ bucket: op({ in: ['a', 'b'] }) })
 				.count(),
 		).toBe(2);
 		const fetchPage = (page: number) =>
 			repository.paginate({
 				page,
 				perPage: 1,
-				where: { id: { lt: 9 } },
+				where: { id: op({ lt: 9 }) },
 				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
 				groupBy: 'bucket',
-				having: { bucket: { in: ['a', 'b'] } },
+				having: { bucket: op({ in: ['a', 'b'] }) },
 				orderBy: { bucket: 'asc' },
 			});
 
@@ -372,7 +372,7 @@ test('default chunk safely deletes every visible row without skipping shifted ba
 			const ids = batch.map((row) => row.id);
 
 			visited.push(...ids);
-			expect(await repository.deleteWhere({ where: { id: ids } })).toBe(ids.length);
+			expect(await repository.deleteWhere({ where: { id: op({ in: ids }) } })).toBe(ids.length);
 		});
 		expect(visited).toEqual([1, 2, 4, 5, 6, 7, 8, 10]);
 		expect(await repository.countVisible()).toBe(0);
@@ -382,7 +382,7 @@ test('empty operators never reach SQL alongside a valid predicate', () =>
 	fixture(async (database, statements) => {
 		const repo = database.repository(rows);
 
-		const where = { bucket: 'a', id: {} };
+		const where = { bucket: 'a', id: op({} as never) };
 
 		await expect(repo.countVisible(where)).rejects.toThrow(TypeError);
 		await expect(repo.updateWhere({ label: 'new' }, { where })).rejects.toThrow(TypeError);
@@ -409,20 +409,20 @@ test('repository transforms cover supplied payloads and reject unsupported expre
 		expect(
 			await repo
 				.query()
-				.where({ id: { gte: 11 } })
+				.where({ id: op({ gte: 11 }) })
 				.orderBy({ id: 'asc' })
 				.pluck('label'),
 		).toEqual(['created:one', 'created:two']);
 		expect(
 			await repo
 				.query()
-				.where({ id: { gte: 11 } })
+				.where({ id: op({ gte: 11 }) })
 				.update({ label: 'both' }),
 		).toBe(2);
 		expect(
 			await repo
 				.query()
-				.where({ id: { gte: 11 } })
+				.where({ id: op({ gte: 11 }) })
 				.pluck('label'),
 		).toEqual(['updated:both', 'updated:both']);
 		expect(

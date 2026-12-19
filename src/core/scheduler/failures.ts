@@ -1,3 +1,29 @@
+type TaskDiagnostic = {
+	taskName: string;
+	coordination: string;
+	stage: string;
+	errorName: string;
+	codes: string[];
+};
+
+const reports = new WeakMap<Error, TaskDiagnostic[]>();
+
+function schedulerFailures(error: unknown): readonly TaskDiagnostic[] | undefined {
+	return Error.isError(error) ? reports.get(error) : undefined;
+}
+
+function failedSchedule(
+	errors: unknown[],
+	names: string[],
+	diagnostics: TaskDiagnostic[],
+): SchedulerRunError {
+	const error = new SchedulerRunError(errors, names);
+
+	reports.set(error, diagnostics);
+
+	return error;
+}
+
 /** One task name per original error, including secondary release failures. */
 class SchedulerRunError extends AggregateError {
 	declare readonly failedTasks: readonly string[];
@@ -20,4 +46,5 @@ function failedTaskNames(error: unknown): readonly string[] | undefined {
 	return names?.every((name) => typeof name === 'string') ? names : undefined;
 }
 
-export { failedTaskNames, SchedulerRunError };
+export type { TaskDiagnostic };
+export { failedTaskNames, SchedulerRunError, schedulerFailures, failedSchedule };

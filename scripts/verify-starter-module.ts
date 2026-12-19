@@ -16,7 +16,7 @@ import {
 	grantModuleAbilitiesToMembers,
 } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
-import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
+import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
@@ -35,7 +35,7 @@ assert.ok(!cachedJson || withWeb, 'Cache context qualification needs both API an
 const apiPrefix =
 	process.argv.find((arg) => arg.startsWith('--api-prefix='))?.slice(13) ?? '/api/v1';
 
-const apiBase = withWeb ? `${apiPrefix}/targets` : '/targets';
+const apiBase = `${apiPrefix}/targets`;
 
 const crud = process.argv.includes('--crud');
 
@@ -45,7 +45,9 @@ const listGrantOnly = process.argv.includes('--list-grant-only');
 
 const configured = (withWeb || crud) && !process.argv.includes('--untouched') && !listGrantOnly;
 
-const cookieCrud = crud && auth === 'cookie';
+const cookieAuth = auth === 'cookie';
+
+const cookieCrud = crud && cookieAuth;
 
 const tokenCrud = crud && !cookieCrud;
 
@@ -318,9 +320,29 @@ try {
 	await command(['openapi:check']);
 	const spec = JSON.parse(await readFile(join(fixture.app, 'docs/openapi.json'), 'utf8'));
 
-	assert.ok(spec.paths[apiBase].post);
-	assert.ok(spec.paths[`${apiBase}/{id}`].patch);
-	assert.ok(spec.paths[`${apiBase}/{id}`].delete);
+	const collection = spec.paths[apiBase];
+
+	const record = spec.paths[`${apiBase}/{id}`];
+
+	assert.equal(
+		collection.get.parameters.find((parameter: { name: string }) => parameter.name === 'per_page')
+			?.schema.maximum,
+		100,
+	);
+	assert.ok(collection.get.responses['200'].content['application/json'].schema.properties.meta);
+	assert.ok(
+		collection.post.requestBody.content['application/json'].schema.required.includes('name'),
+	);
+	assert.ok(collection.post.responses['201'].content['application/json'].schema.properties.id);
+	assert.equal(
+		record.patch.parameters.find((parameter: { name: string }) => parameter.name === 'id')?.schema
+			.type,
+		'integer',
+	);
+	assert.ok(record.patch.responses['404']);
+	assert.ok(record.patch.responses['412']);
+	assert.ok(record.delete.responses['204']);
+	assert.equal(record.head, undefined);
 	assert.equal(spec.paths['/login'], undefined);
 
 	if (withWeb) {
@@ -372,7 +394,15 @@ try {
 			() => 'unavailable',
 		)}):\n${httpOwner.output}\n${httpOwner.error}`,
 	);
-	const csrf = await jsonCsrfHeaders(origin);
+	const jsonHeaders = { 'content-type': 'application/json' };
+
+	const guestCsrf = auth === 'token' ? undefined : await jsonCsrfHeaders(origin);
+
+	if (!guestCsrf) {
+		const response = await request(`${origin}/api/v1/auth/csrf`);
+
+		assert.equal(response.status, 404, await response.text());
+	}
 
 	async function mutate(headers: Record<string, string>, expected: number) {
 		for (const [method, path] of [
@@ -382,7 +412,7 @@ try {
 		]) {
 			const response = await request(origin + path, {
 				method,
-				headers: { ...csrf.headers, ...headers },
+				headers: { ...jsonHeaders, ...headers },
 				body: JSON.stringify({ name: 'Not admitted' }),
 				redirect: 'manual',
 				signal: AbortSignal.timeout(5000),
@@ -396,7 +426,7 @@ try {
 		}
 	}
 
-	await mutate({}, 401);
+	await mutate(guestCsrf?.headers ?? {}, 401);
 
 	if (crud && redisServices) {
 		supervisor.check();
@@ -413,53 +443,63 @@ try {
 
 	let identity: Record<string, string>;
 
+	let writeHeaders: Record<string, string> = jsonHeaders;
+
 	let issuedToken: string | undefined;
 
 	{
-		const cookieAuth = auth === 'cookie';
-
 		const loginPath = cookieAuth
 			? '/login'
 			: auth === 'cookie-token'
 				? '/api/v1/auth/tokens'
 				: '/api/v1/auth/login';
 
+		const credentials = { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' };
+
+		if (cookieAuth) {
+			assert.ok(guestCsrf, 'Cookie login requires the guest CSRF token.');
+		}
+
 		const login = await request(origin + loginPath, {
 			method: 'POST',
 			headers: {
-				...csrf.headers,
+				...guestCsrf?.headers,
 				'content-type': cookieAuth ? 'application/x-www-form-urlencoded' : 'application/json',
 			},
-			body: cookieAuth
-				? new URLSearchParams({
-						_token: csrf.token,
-						email: 'demo@example.com',
-						password: 'StrataDemo!ChangeMe',
-					})
-				: JSON.stringify({
-						email: 'demo@example.com',
-						password: 'StrataDemo!ChangeMe',
-						...(listGrantOnly
-							? { abilities: ['targets:list'] }
-							: crud
-								? {
-										abilities: [
-											'targets:list',
-											'targets:view',
-											'targets:create',
-											'targets:update',
-											'targets:delete',
-										],
-									}
-								: {}),
-					}),
+			body:
+				cookieAuth && guestCsrf
+					? new URLSearchParams({ _token: guestCsrf.token, ...credentials })
+					: JSON.stringify({
+							...credentials,
+							...(listGrantOnly
+								? { abilities: ['targets:list'] }
+								: crud
+									? {
+											abilities: [
+												'targets:list',
+												'targets:view',
+												'targets:create',
+												'targets:update',
+												'targets:delete',
+											],
+										}
+									: {}),
+						}),
 			redirect: 'manual',
 		});
 
 		assert.equal(login.status, cookieAuth ? 302 : 200, await login.clone().text());
 
 		if (cookieAuth) {
-			identity = { cookie: mergeCookies(login, csrf.cookie) };
+			assert.ok(guestCsrf);
+			const cookie = mergeCookies(login, guestCsrf.cookie);
+
+			const token = csrfCookieValue(cookie);
+
+			assert.ok(token, 'The authenticated cookie jar must contain a CSRF token.');
+			assert.notEqual(token, guestCsrf.token, 'Login must rotate the guest CSRF token.');
+			identity = { cookie };
+			writeHeaders = { ...jsonHeaders, origin, 'x-csrf-token': token };
 		} else {
 			const payload = await login.json();
 
@@ -496,17 +536,25 @@ try {
    return;
   }
   const targets=['targets:list','targets:view','targets:create','targets:update','targets:delete'];
-  if(process.env.MODULE_QUALIFICATION_ROLE==='unscoped'){
+  const role=process.env.MODULE_QUALIFICATION_ROLE;
+  assert.ok(role==='unscoped' || role==='admin' || role==='member');
+  if(role==='unscoped'){
    const granted=JSON.parse(String(token.get('abilities')));
    assert.deepEqual([...granted].sort(), [...targets].sort(), 'Login must issue only the requested role grants.');
-   await token.update({abilities:JSON.stringify(['targets:list'])});
-   return;
   }
-  await token.update({abilities:JSON.stringify(targets)});
+  const abilities=role==='unscoped' ? ['targets:list'] : targets;
+  token.set('abilities', JSON.stringify(abilities));
+  await token.save();
+  const stored=await tokens.where({token_hash:hash}).first();assert.ok(stored);
+  assert.deepEqual(JSON.parse(String(stored.get('abilities'))), abilities);
+  if(role==='unscoped') return;
   const user=await database.model(User).where({id:Number(token.get('user_id'))}).first();assert.ok(user);
   assert.equal(user.get('email'),'demo@example.com');
-  const admin=process.env.MODULE_QUALIFICATION_ROLE==='admin';
-await user.update({is_admin:admin,mfa_enabled:admin,email_verified_at:new Date().toISOString()});
+  const admin=role==='admin';
+  user.set('is_admin', admin);
+  user.set('mfa_enabled', admin);
+  user.set('email_verified_at', new Date().toISOString());
+  await user.save();
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant complete'});if(!stopped.successful)throw new Error('Module token grant owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
@@ -522,7 +570,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	}
 
 	if (!cookieCrud) {
-		await mutate(identity, 403);
+		await mutate({ ...writeHeaders, ...identity }, 403);
 	}
 
 	if (!configured) {
@@ -587,11 +635,23 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		const call = (path: string, method = 'GET', body?: object, conditional = false) =>
 			request(origin + path, {
 				method,
-				headers: { ...csrf.headers, ...identity, ...(conditional ? { 'if-match': '*' } : {}) },
+				headers: { ...writeHeaders, ...identity, ...(conditional ? { 'if-match': '*' } : {}) },
 				body: body ? JSON.stringify(body) : undefined,
 				redirect: 'manual',
 				signal: AbortSignal.timeout(5000),
 			});
+
+		if (cookieCrud) {
+			assert.ok(guestCsrf);
+			const stale = await request(origin + apiBase, {
+				method: 'POST',
+				headers: { ...writeHeaders, ...identity, 'x-csrf-token': guestCsrf.token },
+				body: JSON.stringify({ name: 'Rejected with pre-login CSRF token' }),
+			});
+
+			assert.equal(stale.status, 403, await stale.clone().text());
+			assert.deepEqual(await stale.json(), { error: 'Invalid or missing CSRF token.' });
+		}
 
 		const created = await call(apiBase, 'POST', { name: 'Created through scoped API' });
 
@@ -617,6 +677,13 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 				MODULE_QUALIFICATION_TOKEN: issuedToken,
 				MODULE_QUALIFICATION_ROLE: 'admin',
 			});
+			const me = await call('/api/v1/auth/me');
+
+			assert.equal(me.status, 200, await me.clone().text());
+			const account = await me.json();
+
+			assert.ok(account && typeof account === 'object' && 'platformRole' in account);
+			assert.equal(account.platformRole, 'admin');
 			for (const [method, path] of [
 				['POST', apiBase],
 				['PATCH', detail],

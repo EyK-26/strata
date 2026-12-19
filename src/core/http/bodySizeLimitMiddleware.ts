@@ -2,48 +2,127 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { PayloadTooLargeError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
-type BodyGuard = { maxBytes: number; exceeded: boolean };
+type BodyGuard = {
+	maxBytes: number;
+	consumed: number;
+	exceeded: boolean;
+	dispose(reason?: unknown, retainedBody?: ReadableStream | null): void;
+};
 
 const guards = new WeakMap<Request, BodyGuard>();
 
+// A source cancellation can be asynchronous. Its completion must not delay an HTTP response.
+function releaseBody(body: ReadableStream | null, reason?: unknown): void {
+	if (body && !body.locked) {
+		void body.cancel(reason).catch(() => undefined);
+	}
+}
+
 // Keep the native Request identity (requestIP/timeout/upgrade) and route metadata.
-// Only consumption delegates to a bounded stream; nothing buffers the whole body.
-function guardBody(request: Request, maxBytes: number): BodyGuard {
-	const existing = guards.get(request);
+// A zero-sized queue means the wrapper starts reading only when a consumer asks for data.
+function guardBody(
+	request: Request,
+	body: ReadableStream<Uint8Array | string>,
+	maxBytes: number,
+): BodyGuard {
+	const signal = request.signal;
 
-	if (existing && existing.maxBytes <= maxBytes) {
-		return existing;
-	}
+	const branches = new Set<Request>();
 
-	const state = { maxBytes, exceeded: false };
+	const openReader = () => body.getReader();
 
-	const body = request.body;
+	let reader: ReturnType<typeof openReader> | undefined;
 
-	if (!body) {
-		return state;
-	}
+	let stopped = false;
 
-	let consumed = 0;
+	let streamController: ReadableStreamDefaultController<Uint8Array>;
 
-	const stream = body.pipeThrough(
-		new TransformStream<Uint8Array | string, Uint8Array>({
-			transform(chunk, controller) {
-				const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk;
+	const onAbort = () => state.dispose(signal.reason);
 
-				consumed += bytes.byteLength;
+	// The wrapper closes or errors before source cleanup starts.
+	const stopSource = (reason?: unknown, cancel = true) => {
+		stopped = true;
+		signal.removeEventListener('abort', onAbort);
 
-				if (consumed > maxBytes) {
-					state.exceeded = true;
-					throw new PayloadTooLargeError(`Request body exceeds the ${maxBytes} byte limit.`);
+		if (reader) {
+			if (cancel) {
+				void reader.cancel(reason).catch(() => undefined);
+			}
+
+			reader.releaseLock();
+			reader = undefined;
+		} else if (cancel) {
+			releaseBody(body, reason);
+		}
+	};
+
+	const state: BodyGuard = {
+		maxBytes,
+		consumed: 0,
+		exceeded: false,
+		dispose(reason = new DOMException('Request body is closed.', 'AbortError'), retainedBody) {
+			if (!stopped && !retainedBody) {
+				streamController.error(reason);
+				stopSource(reason);
+			}
+
+			for (const branch of branches) {
+				if (branch.body !== retainedBody) {
+					releaseBody(branch.body, reason);
 				}
+			}
 
-				controller.enqueue(bytes);
+			branches.clear();
+		},
+	};
+
+	const stream = new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				streamController = controller;
 			},
-		}),
-		{ signal: request.signal },
+			async pull(controller) {
+				try {
+					reader ??= openReader();
+					const chunk = await reader.read();
+
+					if (stopped) {
+						return;
+					}
+
+					if (chunk.done) {
+						controller.close();
+						stopSource(undefined, false);
+
+						return;
+					}
+
+					const bytes =
+						typeof chunk.value === 'string' ? new TextEncoder().encode(chunk.value) : chunk.value;
+
+					state.consumed += bytes.byteLength;
+
+					if (state.consumed > state.maxBytes) {
+						state.exceeded = true;
+						throw new PayloadTooLargeError(
+							`Request body exceeds the ${state.maxBytes} byte limit.`,
+						);
+					}
+
+					controller.enqueue(bytes);
+				} catch (error) {
+					if (!stopped) {
+						controller.error(error);
+						stopSource(error);
+					}
+				}
+			},
+			cancel: stopSource,
+		},
+		{ highWaterMark: 0 },
 	);
 
-	const bounded = new Request(request, { body: stream, signal: request.signal });
+	const bounded = new Request(request, { body: stream, signal });
 
 	const decorateClone = (clone: Request): Request => {
 		for (const field of ['params', 'cookies'] as const) {
@@ -52,12 +131,13 @@ function guardBody(request: Request, maxBytes: number): BodyGuard {
 			}
 		}
 
-		const nativeClone = (): Request => Reflect.apply(Request.prototype.clone, clone, []) as Request;
+		const nativeClone = clone.clone.bind(clone);
 
 		Object.defineProperty(clone, 'clone', {
 			value: () => decorateClone(nativeClone()),
 		});
 		guards.set(clone, state);
+		branches.add(clone);
 
 		return clone;
 	};
@@ -65,10 +145,7 @@ function guardBody(request: Request, maxBytes: number): BodyGuard {
 	const descriptors: PropertyDescriptorMap = {
 		body: { configurable: true, get: () => bounded.body },
 		bodyUsed: { configurable: true, get: () => bounded.bodyUsed },
-		clone: {
-			configurable: true,
-			value: () => decorateClone(Reflect.apply(Request.prototype.clone, bounded, []) as Request),
-		},
+		clone: { configurable: true, value: () => decorateClone(bounded.clone()) },
 	};
 
 	for (const method of [
@@ -85,6 +162,13 @@ function guardBody(request: Request, maxBytes: number): BodyGuard {
 
 	Object.defineProperties(request, descriptors);
 	guards.set(request, state);
+	branches.add(bounded);
+
+	if (signal.aborted) {
+		onAbort();
+	} else {
+		signal.addEventListener('abort', onAbort, { once: true });
+	}
 
 	return state;
 }
@@ -121,24 +205,54 @@ function createBodySizeLimitMiddleware(
 			return onRejected(request, errorResponse(error));
 		};
 
+		const existing = guards.get(request);
+
+		const body = request.body;
+
 		const length = Number(request.headers.get('content-length'));
 
 		if (Number.isFinite(length) && length > maxBytes) {
+			if (!existing) {
+				releaseBody(body);
+			}
+
 			return tooLarge();
 		}
 
-		const state = guardBody(request, maxBytes);
+		const state = existing ?? (body ? guardBody(request, body, maxBytes) : undefined);
+
+		if (state) {
+			state.maxBytes = Math.min(state.maxBytes, maxBytes);
+			state.exceeded ||= state.consumed > state.maxBytes;
+		}
+
+		let retainedBody: ReadableStream | null | undefined;
 
 		try {
 			const response = await next();
 
-			return state.exceeded && response?.status !== 413 ? tooLarge() : response;
+			if (state?.exceeded && response?.status !== 413) {
+				releaseBody(response?.body ?? null);
+
+				return tooLarge();
+			}
+
+			// A handler may explicitly pass its bounded stream through as the response body.
+			if (response?.body && response.body === request.body) {
+				retainedBody = response.body;
+			}
+
+			return response;
 		} catch (error) {
-			if (state.exceeded || error instanceof PayloadTooLargeError) {
+			if (state?.exceeded || error instanceof PayloadTooLargeError) {
 				return tooLarge();
 			}
 
 			throw error;
+		} finally {
+			if (!existing) {
+				state?.dispose(undefined, retainedBody);
+			}
 		}
 	};
 }

@@ -1,5 +1,14 @@
+import type { AuthUser } from '../auth/authContext';
+import type { OrganizationMemberRole } from '../contracts/membership';
+import type { HttpError } from '../errors/http';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import type { WebErrorView } from '../view/webErrorView';
+
+/** Return the JSON body for a framework error; response status and headers remain owned. */
+type JsonErrorRenderer = (
+	error: Readonly<Pick<HttpError, 'status' | 'message' | 'details'>>,
+	request: Request,
+) => unknown;
 
 type RequestMeta = {
 	/** Client address resolved once at entry from the socket peer and the trusted proxies. */
@@ -12,14 +21,35 @@ type RequestMeta = {
 	request?: Request;
 	/** The web transport is enforcing the selected route's body limit. */
 	transportBodyLimitEnforced?: boolean;
+	/** The transport owns the final access entry when it can answer before application work settles. */
+	transport?: {
+		status?: 499 | 504;
+		phase?: 'handler' | 'metadata' | 'business' | 'identity-operation';
+		log?: (status: number, durationMs: number, phase?: string) => void;
+		observe?: (status: number, durationMs: number) => void;
+	};
 	/** Canonical correlation identity shared by response policies and logging. */
 	requestId?: string;
 	/** Registered route template; never a URL supplied by the client. */
 	routeTemplate?: string;
 	/** Request-local diagnostic receipt; preserved through metadata copies, never authority. */
 	logCorrelation?: { tenantId?: number };
+	/** Display snapshot and deferred browser cookie cleanup. Never an authorization source. */
+	presentation?: {
+		user?: AuthUser | null;
+		workspace?: {
+			id: number;
+			slug: string;
+			role: OrganizationMemberRole | null;
+			effectiveRole: OrganizationMemberRole | null;
+		};
+		expiredSession?: { readonly name: string; readonly expiredHeader: string };
+	};
 	/** API error contracts take precedence over client content negotiation. */
-	errorFormat?: 'json';
+	errorFormat?: 'json' | 'web';
+	jsonErrorRenderer?: JsonErrorRenderer;
+	/** The route declares the SCIM protocol for its error envelope. */
+	scim?: boolean;
 	/** Captured owner policy; carried only within this request. */
 	webErrorView?: WebErrorView;
 	viewsEnabled?: boolean;
@@ -70,5 +100,5 @@ function resolveRequestId(request: Request): string {
 	);
 }
 
-export type { RequestMeta };
+export type { JsonErrorRenderer, RequestMeta };
 export { currentRequestMeta, requestMetaContext, resolveRequestId, runWithRequestMeta };

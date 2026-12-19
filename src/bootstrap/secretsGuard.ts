@@ -15,6 +15,8 @@ import {
 } from '@getstrata/core/tenant/enableTenantRls';
 import { isRlsTenancy } from '@getstrata/core/tenant/tenancyConfig';
 
+import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
+
 /** Published test-token strings that must never ship in production. */
 const PUBLISHED_TEST_ADMIN_API_TOKEN = 'strata-admin-test-token';
 
@@ -57,62 +59,30 @@ const PUBLISHED_TEST_TOKENS = new Set([
 
 const PUBLISHED_TEST_SCIM_TOKENS = new Set([PUBLISHED_TEST_SCIM_BEARER_TOKEN]);
 
-/**
- * Secrets the generator writes into `.env.example`. They are long enough to
- * pass a length check, so production has to reject them by shape. Every
- * generated placeholder carries "change-me"; keep that convention.
- */
-const PLACEHOLDER_SECRET_PATTERN = /change-me/i;
-
-/** Secrets that must not still hold generated placeholders when production checks run. */
-const SECRETS_TO_ROTATE = [
-	'SESSION_SECRET',
-	'SIGNED_URL_SECRET',
-	'TOKEN_HASH_PEPPER',
-	'METRICS_TOKEN',
-	'SCIM_BEARER_TOKEN',
-	'JWT_SECRET',
-	'OAUTH_STATE_SECRET',
-	'STRIPE_WEBHOOK_SECRET',
-	'ADMIN_API_TOKEN',
-	'MEMBER_API_TOKEN',
-	'DATABASE_URL',
-	'APP_DATABASE_URL',
-	'OPERATIONS_DATABASE_URL',
-] as const;
-
 /** PostgreSQL roles that skip FORCE RLS. */
 const RLS_BYPASS_DATABASE_USERS = new Set(['postgres', 'root']);
 
-function assertNoPlaceholderSecrets(env: Record<string, string | undefined>): void {
-	const unrotated = SECRETS_TO_ROTATE.filter((name) => {
-		const value = env[name]?.trim() ?? '';
+function assertRedisUrl(env: Readonly<Record<string, string | undefined>>): void {
+	const value = env.REDIS_URL?.trim();
 
-		if (PLACEHOLDER_SECRET_PATTERN.test(value)) {
-			return true;
-		}
-
-		if (!name.endsWith('DATABASE_URL')) {
-			return false;
-		}
-
-		try {
-			const url = new URL(value);
-
-			return [url.username, url.password].some((credential) =>
-				PLACEHOLDER_SECRET_PATTERN.test(decodeURIComponent(credential)),
-			);
-		} catch {
-			// URL structure is checked separately, without echoing credentials.
-			return false;
-		}
-	});
-
-	if (unrotated.length > 0) {
-		throw new Error(
-			`Production startup blocked: replace the generated placeholder values for ${unrotated.join(', ')}.`,
-		);
+	if (!value) {
+		return;
 	}
+
+	try {
+		const url = new URL(value);
+
+		if ((url.protocol === 'redis:' || url.protocol === 'rediss:') && url.hostname) {
+			decodeURIComponent(url.username);
+			decodeURIComponent(url.password);
+
+			return;
+		}
+	} catch {
+		// Use a diagnostic that cannot echo URL credentials.
+	}
+
+	throw new TypeError('REDIS_URL must be a complete redis:// or rediss:// URL.');
 }
 
 function isTokenAuthEnabled(env: Record<string, string | undefined>): boolean {
@@ -341,9 +311,9 @@ function assertSamlProductionSecrets(env: Record<string, string | undefined>): v
 			);
 		}
 
-		if (env.SAML_WANT_RESPONSE_SIGNED === 'false') {
+		if (env.SAML_WANT_RESPONSE_SIGNED === 'false' && env.SAML_WANT_ASSERTION_SIGNED === 'false') {
 			throw new Error(
-				'Production startup blocked: signed SAML responses are required (do not set SAML_WANT_RESPONSE_SIGNED=false).',
+				'Production startup blocked: require a SAML response signature, an assertion signature, or both.',
 			);
 		}
 	}
@@ -551,16 +521,20 @@ function assertPublicAppUrl(env: Record<string, string | undefined>): void {
 		url = null;
 	}
 
-	if (!url || !/^https?:$/.test(url.protocol) || LOCAL_HOSTS.has(url.hostname)) {
+	if (
+		!url ||
+		!/^https?:$/.test(url.protocol) ||
+		LOCAL_HOSTS.has(url.hostname) ||
+		url.username ||
+		url.password
+	) {
 		throw new Error(
 			'Production startup blocked: set APP_URL to the public origin of this app (for example https://app.example.com). Signed links and redirects are built from it.',
 		);
 	}
 
 	if (url.protocol === 'http:') {
-		console.warn(
-			`[secrets] APP_URL uses http; session cookies are marked Secure in production and will not be sent over ${raw}.`,
-		);
+		console.warn('[secrets] APP_URL uses HTTP. Secure session cookies require HTTPS.');
 	}
 }
 
@@ -581,7 +555,7 @@ function assertNotHeaderOnlyAuth(env: Record<string, string | undefined>): void 
 	}
 }
 
-/** Every boot signs CSRF tokens. API-only apps set CSRF_SECRET; browser apps use SESSION_SECRET. */
+/** Cookie-enabled applications need a CSRF signing key. Browser apps use SESSION_SECRET. */
 function assertCsrfKey(env: Record<string, string | undefined>): void {
 	// Browser apps are told to set SESSION_SECRET by their own check.
 	if (isViewsMode(parseFrontendMode(env.FRONTEND_MODE))) {
@@ -632,7 +606,62 @@ function startupBlocked(failures: readonly unknown[]): unknown {
 	);
 }
 
-function assertProductionSecrets(env: Record<string, string | undefined> = process.env): void {
+type PreflightChecks = Readonly<{
+	csrf?: boolean;
+	signedUrls?: boolean;
+	customMail?: boolean;
+	requireOperations?: boolean;
+}>;
+
+/** Required inputs of independent features are checked together even if no database URL exists. */
+function assertSelectedSettings(
+	env: Record<string, string | undefined>,
+	controls: PreflightChecks,
+): void {
+	const required = [
+		{
+			name: 'OPERATIONS_DATABASE_URL',
+			required: controls.requireOperations === true && isRlsTenancy(env),
+			reason: 'RLS tenancy',
+		},
+		{
+			name: 'REDIS_URL',
+			required: env.QUEUE_DRIVER === 'redis' || env.CACHE_DRIVER === 'redis',
+			reason: 'Redis cache or queues',
+		},
+		{
+			name: 'MAIL_HOST',
+			required: env.MAIL_DRIVER === 'smtp' && !controls.customMail,
+			reason: 'SMTP',
+		},
+		{
+			name: 'MAIL_FROM',
+			required: env.MAIL_DRIVER === 'smtp' && !controls.customMail,
+			reason: 'SMTP',
+		},
+		{
+			name: 'SIGNED_URL_SECRET',
+			required:
+				controls.signedUrls === true &&
+				!env.SESSION_SECRET?.trim() &&
+				!env.OAUTH_STATE_SECRET?.trim(),
+			reason: 'signed routes',
+		},
+	];
+
+	const missing = required.filter(({ name, required }) => required && !env[name]?.trim());
+
+	if (missing.length > 0) {
+		throw new Error(
+			`Production startup blocked: set ${missing.map(({ name, reason }) => `${name} for ${reason}`).join(', ')}.`,
+		);
+	}
+}
+
+function assertProductionSecrets(
+	env: Record<string, string | undefined> = process.env,
+	controls: PreflightChecks = {},
+): void {
 	const production = isProductionEnv(env);
 
 	let encryption: ReturnType<typeof resolveFieldEncryptionKeyring> | undefined;
@@ -651,11 +680,12 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 					(checked) => {
 						if (
 							(envFlagEnabled(checked.FEATURE_FIELD_ENCRYPTION) ||
+								envFlagEnabled(checked.FEATURE_WEBHOOKS) ||
 								envFlagOnUnlessFalse(checked.FEATURE_MFA)) &&
 							!encryption
 						) {
 							throw new Error(
-								'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+								'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
 							);
 						}
 					},
@@ -669,10 +699,13 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 			...(production
 				? [
 						assertDatabaseUrl,
+						(checked: Record<string, string | undefined>) =>
+							assertSelectedSettings(checked, controls),
 						assertNoPlaceholderSecrets,
+						assertRedisUrl,
 						assertSecretLengths,
 						assertTokenPepper,
-						assertCsrfKey,
+						...(controls.csrf === false ? [] : [assertCsrfKey]),
 						assertMailDelivers,
 						assertAuthDevHeadersDisabled,
 						assertPublicAppUrl,

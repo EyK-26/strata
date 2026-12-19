@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { pluralize } from '@getstrata/core/database/inflection';
+
 import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
 import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
 import { renderRlsModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderRlsModule';
@@ -51,32 +53,30 @@ for (const { profile } of baselines) {
 
 			expect(controller).toContain(`database.model(${className})`);
 			expect(controller).not.toContain('this.database');
-			expect(controller).toContain('securedBindRouteModel(');
-			expect(controller).toContain(`new Update${className}Request().validate(bound)`);
+			expect(controller).not.toContain('HttpKernel');
+			expect(controller).toContain(`new Update${className}Request().validate(request)`);
 			expect(controller).toContain(`new Store${className}Request().validate(request)`);
 			expect(controller).toContain('record.delete()');
 			const routes = await readFile(join(modulePath, 'routes.ts'), 'utf8');
 
-			expect(routes).toContain(
-				`const controller = new ${className}Controller(kernel, cachedJson);`,
-			);
+			expect(routes).toContain(`const controller = new ${className}Controller(cachedJson);`);
 			expect(routes).toContain('kernel.route(controller.index, {');
 			// The map is checked against the route compiler's value types and keeps its inferred type.
 			expect(routes).toContain('} satisfies AppRouteDeclarations;');
 			for (const action of ['viewAny', 'create']) {
 				expect(routes).toContain(
-					`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "${action}" }`,
+					`policy: routePolicy(policies, "${pluralize(profile.name.replaceAll(' ', '-'))}", "${action}")`,
 				);
 			}
 
-			expect(routes).not.toContain('ports');
+			expect(routes).toMatch(/kernel\.bindModel\(\s*"id",\s*find,\s*recordPolicy\(/);
 			for (const request of ['Store', 'Update']) {
 				const source = await readFile(
 					join(modulePath, `http/requests/${request}${className}Request.ts`),
 					'utf8',
 				);
 
-				expect(source).toContain(`class ${request}${className}Request extends FormRequest<`);
+				expect(source).toContain(`class ${request}${className}Request extends FormRequest.rules(`);
 			}
 
 			if (profile.withWeb) {
@@ -143,11 +143,11 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 		}
 
 		const rls = renderRlsModuleScaffold(
-			{ moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' },
+			{ moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket', withWeb: true },
 			'0001_create_ticket',
 		);
 
-		for (const [name, source] of rls.files) {
+		for (const [name, source] of [...rls.files, ...rls.webFiles]) {
 			await mkdir(dirname(join(directory, 'rls', name)), { recursive: true });
 			await writeFile(join(directory, 'rls', name), source);
 		}
@@ -161,13 +161,13 @@ if (module.abilities?.admin?.length !== 5 || rlsModule.abilities?.workspace?.adm
 import InvoicePolicy from "./policies/InvoicePolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
-const policy = module.policies?.invoice;
+const policy = module.policies?.invoices;
 if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
- if(await gate.allows("invoice","viewAny",user)) throw new Error("Unexpected default collection grant");
+ if(await gate.allows("invoices","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
-  if(await gate.allows("invoice",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
+  if(await gate.allows("invoices",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
 }
 console.log("typed generated policy registered");
@@ -255,6 +255,8 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		const rls = renderRlsModuleScaffold(options, '0001_fixture');
 
 		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
+		expect(rls.migration).toContain('.defaultRaw("app_current_tenant_id()")');
+		expect(rls.files.get(`http/controllers/${moduleName}Controller.ts`)).not.toContain('tenant_id');
 		expect(rls.files.get('routes.ts')).toContain('} satisfies AppRouteDeclarations;');
 		expect(rls.files.get('index.ts')).toContain(`models: [${moduleName}],`);
 		expect(rls.files.get('index.ts')).toContain(

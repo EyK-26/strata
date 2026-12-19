@@ -3,10 +3,7 @@ import { resolve } from 'node:path';
 
 import type { Application, CommandScope } from '@getstrata/core/contracts/application';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import type { DatabaseSession } from '@getstrata/core/database/session';
-import { defineTable } from '@getstrata/core/database/table';
 import { verifyWebhookSignature } from '@getstrata/core/security/webhookSignature';
 import { RedisClient } from 'bun';
 
@@ -17,37 +14,13 @@ const {
 const { bootstrapApp } = await import(resolve('src/bootstrap/createApp.ts'));
 const { Note } = await import(resolve('src/models/Note.ts'));
 const { default: Dispatch } = await import(resolve('src/jobs/dispatchOutboundWebhookJob.ts'));
-const { dispatchWebhook } = await import(resolve('src/webhooks/dispatchWebhook.ts'));
-type Hook = { id: number; url: string; secret: string; events: string; active: boolean };
 type Delivery = {
-	id: number;
-	webhook_id: number;
+	id: string;
 	event: string;
 	payload: string;
 	response_status: number | null;
-	attempt: number;
-	error: string | null;
+	outcome: string;
 };
-const hooksDefinition = defineRepository({
-	name: 'fixture.webhooks',
-	table: defineTable<Hook, 'id'>({
-		name: 'webhooks',
-		primaryKey: 'id',
-		columns: ['id', 'url', 'secret', 'events', 'active'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
-const deliveriesDefinition = defineRepository({
-	name: 'fixture.deliveries',
-	table: defineTable<Delivery, 'id'>({
-		name: 'webhook_deliveries',
-		primaryKey: 'id',
-		columns: ['id', 'webhook_id', 'event', 'payload', 'response_status', 'attempt', 'error'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
 const redisUrl = process.env.QUEUE_DRIVER === 'redis' ? process.env.REDIS_URL : undefined;
 if (process.env.QUEUE_DRIVER === 'redis')
 	assert.ok(redisUrl, 'Redis consumer requires its configured URL');
@@ -64,7 +37,6 @@ try {
 		},
 		migrate: false,
 		mode: redisUrl ? 'worker' : 'command',
-		persistence: { repositories: [hooksDefinition, deliveriesDefinition] },
 	});
 	const failed: import('@getstrata/core/queue/createAppQueue').QueueServices = app.queueServices;
 	const run = <T>(work: (database: DatabaseSession) => T | Promise<T>): Promise<T> =>
@@ -81,10 +53,10 @@ try {
 	const queue = await app.application.run((scope: CommandScope) =>
 		scope.resolve(STARTER_QUEUE_TOKEN),
 	);
-	const webhookOptions = (await app.application.run((scope: CommandScope) =>
+	const webhooks = await app.application.run((scope: CommandScope) =>
 		scope.resolve(STARTER_WEBHOOK_OPTIONS_TOKEN),
-	)) as Readonly<{ allowPrivate: boolean; signatureHeader: string }>;
-	const secret = 'owned-fixture-secret';
+	);
+	const secrets = new Map<string, string>();
 	const received: Array<{ path: string; event: string; deliveryId: string }> = [];
 	const ownedReceiver = Bun.serve({
 		hostname: '127.0.0.1',
@@ -95,8 +67,8 @@ try {
 			// Every delivery must verify with the subscription secret; the id names the delivery.
 			const { id } = verifyWebhookSignature(
 				raw,
-				request.headers.get(webhookOptions.signatureHeader),
-				secret,
+				request.headers.get(webhooks.signatureHeader),
+				secrets.get(path) ?? 'missing subscription secret',
 			);
 			const { event } = JSON.parse(raw) as { event: string };
 			received.push({ path, event, deliveryId: id });
@@ -117,34 +89,30 @@ try {
 			}
 	}
 	async function subscribe(url: string, events: string, active = true) {
-		return run((database) =>
-			database.repository(hooksDefinition).create({ url, secret, events, active }),
-		);
+		const hook = await run((database) => webhooks.subscribe(database, { url, events }));
+		secrets.set(new URL(url).pathname, hook.signingSecret);
+		if (!active) await run((database) => webhooks.remove(database, hook.id));
+		return hook;
 	}
 	async function dispatch(event: string, url: string) {
-		// Each probe event has its own subscription, kept out of the model and route dispatches.
 		const hook = await subscribe(url, event);
-		await run((database) =>
-			dispatchWebhook({ database, queue, options: webhookOptions }, event, { probe: event }),
-		);
+		await run((database) => webhooks.dispatch(database, queue, event, { probe: event }));
 		await drain();
 		return hook;
 	}
 	const deliveriesFor = (event: string) =>
 		run((database) =>
-			database
-				.repository(deliveriesDefinition)
-				.query()
-				.where({ event })
-				.orderBy({ id: 'ASC' })
-				.get(),
+			database.execute<Delivery>({
+				text: 'SELECT id, event, payload, response_status, outcome FROM webhook_deliveries WHERE event = $1 ORDER BY id',
+				params: [event],
+			}),
 		);
 	await dispatch('transient', `${ownedReceiver.url}transient`);
 	assert.deepEqual(
-		(await deliveriesFor('transient')).map((row) => [row.attempt, row.response_status]),
+		(await deliveriesFor('transient')).map((row) => [row.outcome, row.response_status]),
 		[
-			[1, 503],
-			[2, 200],
+			['http_error', 503],
+			['delivered', 200],
 		],
 	);
 	const transientIds = received
@@ -155,8 +123,8 @@ try {
 	assert.equal((await failed.listRecent()).length, 0);
 	await dispatch('permanent', `${ownedReceiver.url}permanent`);
 	assert.deepEqual(
-		(await deliveriesFor('permanent')).map((row) => row.attempt),
-		[1, 2, 3],
+		(await deliveriesFor('permanent')).map((row) => row.outcome),
+		['http_error', 'http_error', 'http_error'],
 	);
 	assert.equal((await failed.listRecent()).length, 1);
 	const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('unused') });
@@ -179,31 +147,25 @@ try {
 		'Recording faults must retain the original delivery failure',
 	);
 	for (const row of terminalRows) {
-		assert.deepEqual(Object.keys(row.payload).sort(), [
-			'allowPrivate',
-			'body',
-			'deliveryId',
-			'event',
-			'signatureHeader',
-			'webhookId',
-		]);
-		assert.ok(!JSON.stringify(row.payload).includes(secret), 'failed_job must not hold the secret');
+		assert.deepEqual(Object.keys(row.payload).sort(), ['body', 'deliveryId', 'event', 'webhookId']);
+		assert.ok(
+			[...secrets.values()].every((secret) => !JSON.stringify(row.payload).includes(secret)),
+			'failed_job must not hold the secret',
+		);
 	}
 	// A subscription removed before its job runs receives nothing and is not retried.
 	const removed = await subscribe(`${ownedReceiver.url}removed`, 'removed');
-	await run((database) => database.repository(hooksDefinition).deleteById(removed.id));
+	await run((database) => webhooks.remove(database, removed.id));
 	await queue.dispatch(new Dispatch(), {
 		webhookId: removed.id,
 		event: 'removed',
 		body: '{}',
-		deliveryId: crypto.randomUUID(),
-		allowPrivate: webhookOptions.allowPrivate,
-		signatureHeader: webhookOptions.signatureHeader,
+		deliveryId: 'a'.repeat(64),
 	});
 	await drain();
 	assert.deepEqual(
-		(await deliveriesFor('removed')).map((row) => [row.attempt, row.response_status, row.error]),
-		[[1, null, 'Webhook subscription is inactive or was removed.']],
+		(await deliveriesFor('removed')).map((row) => [row.response_status, row.outcome]),
+		[[null, 'removed']],
 	);
 	assert.equal(received.filter((row) => row.path === '/removed').length, 0);
 	assert.equal((await failed.listRecent()).length, 3);
@@ -216,12 +178,10 @@ try {
 		url: `${ownedReceiver.url}unversioned-payload-url`,
 		secret: 'unversioned-payload-secret',
 		body: JSON.stringify({ event: 'unversioned' }),
-		allowPrivate: webhookOptions.allowPrivate,
-		signatureHeader: webhookOptions.signatureHeader,
 	} as never);
 	await drain();
 	assert.equal(received.filter((row) => row.event === 'unversioned').length, 0);
-	assert.deepEqual(await deliveriesFor('unversioned'), []);
+	assert.deepEqual(Array.from(await deliveriesFor('unversioned')), []);
 	const refused = (await failed.listRecent()).filter((row) => row.payload.event === 'unversioned');
 	assert.equal(refused.length, 1);
 	assert.ok(refused[0]?.exception.includes('Invalid webhook.dispatch payload.'));

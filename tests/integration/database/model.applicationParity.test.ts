@@ -8,7 +8,7 @@ import {
 	type ModelDefinition,
 } from '@getstrata/core/database/definitions';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { JsonResource } from '@getstrata/core/http/resources';
 
@@ -300,7 +300,7 @@ describe('Application-shaped Eloquent parity', () => {
 		await withGraph(connection, async ({ ApplicationModel }) => {
 			connection.queue([]);
 			await ApplicationModel.whereHas('position', (query) => {
-				query.where?.({ name: { ilike: '%Engineer%' } });
+				query.where?.({ name: op({ ilike: '%Engineer%' }) });
 			})
 				.where({ user_id: 9 })
 				.get();

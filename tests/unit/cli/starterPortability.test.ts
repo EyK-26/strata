@@ -350,7 +350,7 @@ describe('generated login defaults', () => {
 
 			expect(runInstructions).toContain('bun run db:migrate');
 			expect(runInstructions).not.toContain('bun run db:seed:demo');
-			expect(readme).toContain('Optional development demo accounts');
+			expect(readme).toContain('create the local member `demo@example.com`');
 			expect(readme).toContain('bun run db:seed:demo');
 		}
 	});
@@ -367,7 +367,8 @@ describe('generated API docs', () => {
 
 			const steps = log.mock.calls.flat().join('\n');
 
-			expect(steps).toMatch(/db:migrate.*create workspace 1.*README.md.*bun run dev/s);
+			expect(steps).toMatch(/db:migrate.*Initializes workspace 1.*bun run dev/s);
+			expect(steps).not.toContain('create workspace 1 as shown');
 		} finally {
 			log.mockRestore();
 		}
@@ -390,28 +391,24 @@ describe('generated API docs', () => {
 
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-			const run = readme.split('## Run it')[1]?.split('Open http://localhost:3000')[0] ?? '';
+			const run = readme.split('## Run it')[1]?.split('## Develop')[0] ?? '';
 
 			const http = readme.split('## Test')[1]?.split('## OpenAPI')[0] ?? '';
 
-			const sql = "INSERT INTO tenant (slug) VALUES ('default') RETURNING id;";
+			const bootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 			expect(run.includes('docker compose up')).toBe(docker === '--docker');
-			expect(run).toContain('const url = Bun.env.OPERATIONS_DATABASE_URL;');
-			expect(run).not.toContain('Bun.env.DATABASE_URL');
-			expect(run).toContain('bun run db:migrate');
-			expect(run.indexOf(sql)).toBeGreaterThan(run.indexOf('bun run db:migrate'));
-			expect(run.indexOf('bun run dev')).toBeGreaterThan(run.indexOf(sql));
+			expect(run).toContain('bun install\nbun strata env:init');
+			expect(run).toContain('bun run db:migrate\nbun run dev');
+			expect(run).toContain('creates the default workspace (ID 1)');
+			expect(run).not.toContain('bun -');
 			expect(run).not.toContain('db:seed:demo');
-			expect(run).not.toContain('TEST_DATABASE_URL');
-			expect(readme).toContain('existing approved workspace ID');
-			expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).toContain('create workspace 1');
-
-			// The test database is migrated by one command, then gets its own workspace 1.
-			expect(http).toContain('const url = Bun.env.TEST_OPERATIONS_DATABASE_URL;');
+			expect(readme).toContain('bun strata workspace:create approved-slug');
+			expect(bootstrap).toContain('initializeLocalWorkspace: true');
+			expect(bootstrap).toContain('activeTenantsOnly: true');
 			expect(http).toContain('bun run db:migrate:test');
-			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate:test'));
-			expect(http.indexOf('Then run `bun test`')).toBeGreaterThan(http.indexOf(sql));
+			expect(http).toContain('creates workspace 1');
+			expect(http).not.toContain('INSERT INTO tenant');
 		});
 	}
 
@@ -444,7 +441,9 @@ describe('generated API docs', () => {
 		);
 
 		expect(routes).toMatch(/"\/billing\/webhooks\/stripe":[^}]*csrf: "exempt"/);
-		expect(controller).toContain('verifyStripeWebhookSignature(rawBody,');
+		expect(controller).toMatch(
+			/const body = await request\.clone\(\)\.text\(\);\s+verifyStripeWebhookSignature\(body, request\.headers\.get\("stripe-signature"\), secret\);\s+const event = readStripeEvent\(body\);/,
+		);
 		expect(docs).toMatch(/\/billing\/webhooks\/stripe.*csrf: 'exempt'.*Stripe signature/);
 		expect(docs).not.toContain('CSRF skipped by path');
 	});
@@ -457,10 +456,10 @@ describe('generated API docs', () => {
 		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
 		for (const guide of [docs, await readFile(join(app, 'README.md'), 'utf8')]) {
-			expect(guide).toContain('Origin: http://localhost:3000');
-			expect(guide).toContain('request URL’s origin');
-			expect(guide).toContain('CSRF_TARGET_ORIGIN');
-			expect(guide).toContain('X-CSRF-Token');
+			expect(guide).not.toContain('Origin: http://localhost:3000');
+			expect(guide).toContain('Bearer-only');
+			expect(guide).not.toContain('CSRF_TARGET_ORIGIN');
+			expect(guide).not.toContain('X-CSRF-Token');
 			expect(guide).toContain('`MAIL_DRIVER=log` redacts signed links');
 			expect(guide).toContain('MAIL_DRIVER=smtp');
 			expect(guide).toContain('MAIL_HOST=127.0.0.1');
@@ -468,10 +467,12 @@ describe('generated API docs', () => {
 		}
 
 		expect(docs).toContain('`GET` | `/health`');
-		expect(docs).toContain('Docker HEALTHCHECK uses this path');
+		expect(docs).toContain('Plain text readiness result, `ok` (200) or `degraded` (503)');
 		// /ready is served by createHealthRoutes() in every generated app; document what it checks.
 		expect(docs).toContain('`GET` | `/ready`');
-		expect(docs).toContain('does not check the schema');
+		expect(docs).toContain(
+			'checks dependency access and the complete migration inventory and returns 503',
+		);
 		expect(docs).toContain('/api/v1/auth/login');
 		expect(docs).toContain('/api/v1/auth/me');
 		expect(docs).not.toContain('/api/auth/token');
@@ -552,10 +553,13 @@ describe('generated API docs', () => {
 			}
 
 			expect(source).toContain(
-				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true })',
+				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
 			);
 			expect(source).toContain('await authServices.workflows.enrollMfa(_ports, request, user, {');
-			expect(readme).toContain('opening the URL with GET does not consume a token');
+			expect(readme).toContain(
+				'For JSON verification use signed `POST /api/v1/auth/verify-email`.',
+			);
+			expect(readme.includes('open the signed `/email/verify` link')).toBe(frontend === 'react');
 		});
 	}
 
@@ -709,7 +713,7 @@ describe('generated deploy files', () => {
 		expect(dockerfile).toContain('    && mkdir -p storage && chown bun:bun storage\nUSER bun');
 		expect(dockerfile).not.toContain('chown -R');
 		expect(dockerfile).not.toContain('VOLUME');
-		expect(dockerfile).toContain('HEALTHCHECK');
+		expect(dockerfile).not.toContain('HEALTHCHECK');
 		expect(dockerfile).toContain('CMD ["bun", "./node_modules/.bin/strata", "start"]');
 		expect(dockerfile).not.toContain('AS frontend');
 
@@ -734,6 +738,8 @@ describe('generated deploy files', () => {
 
 		expect(readme).toContain('## Deploy');
 		expect(readme).toContain('docker build -t deploy-lite .');
+		expect(readme).toContain('HTTP readiness on `/ready` and HTTP liveness on `/live`');
+		expect(readme).toContain('Worker containers have no HTTP probe by default');
 		expect(readme).toContain('docker run --rm --stop-timeout 35');
 		expect(readme).toContain('Choose a stop timeout longer than `SHUTDOWN_TIMEOUT_MS`');
 		expect(readme).not.toContain('mount a volume');
@@ -832,7 +838,7 @@ describe('generated deploy files', () => {
 	test('README production list covers APP_URL, proxies, CORS, and the health gate', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['prod-health', '--frontend=api', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['prod-health', '--frontend=api', '--auth=cookie', '--yes']);
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
@@ -842,8 +848,10 @@ describe('generated deploy files', () => {
 		);
 		expect(readme).toContain('set `TRUSTED_PROXIES` to its addresses or CIDR ranges');
 		expect(readme).toContain('Cross-origin browser calls are off in production');
-		expect(readme).toContain('framework_migrations');
-		expect(readme).toContain('starter schema migration is recorded');
+		expect(readme).toContain(
+			'all migrations in the deployed code are recorded with their current checksums',
+		);
+		expect(readme).toContain('GET /ready` and `GET /health` return 503');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).toContain('# TRUSTED_PROXIES=10.0.0.0/8');

@@ -28,12 +28,65 @@ function samlTable(): string {
   )`;
 }
 
+function samlRequests(): string[] {
+	return [
+		`CREATE TABLE IF NOT EXISTS auth_saml_requests (
+    request_key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+  )`,
+		'CREATE INDEX auth_saml_requests_expiry ON auth_saml_requests (expires_at)',
+	];
+}
+
+function enterpriseIdentityStatements(plan: StarterFeaturePlan): string[] {
+	return [
+		`CREATE TABLE IF NOT EXISTS auth_external_identities (
+    binding_key TEXT PRIMARY KEY CHECK (binding_key ~ '^sso:[0-9a-f]{64}$'),
+    provider_key TEXT NOT NULL CHECK (provider_key ~ '^[0-9a-f]{64}$'),
+    workspace_id INTEGER NOT NULL CHECK (workspace_id > 0)${plan.decisions.rls ? ' REFERENCES tenant(id) ON DELETE CASCADE' : ''},
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    UNIQUE (workspace_id, user_id, provider_key)
+  )`,
+		'CREATE INDEX auth_external_identities_user ON auth_external_identities (user_id)',
+		...(plan.decisions.rls
+			? [
+					'ALTER TABLE auth_external_identities ENABLE ROW LEVEL SECURITY',
+					'ALTER TABLE auth_external_identities FORCE ROW LEVEL SECURITY',
+					'CREATE POLICY external_identity_binding ON auth_external_identities USING (binding_key = (SELECT app_bypass_identifier())) WITH CHECK (binding_key = (SELECT app_bypass_identifier()))',
+				]
+			: []),
+	];
+}
+
+function scimProfileStatements(plan: StarterFeaturePlan): string[] {
+	return [
+		`CREATE TABLE IF NOT EXISTS auth_scim_profiles (
+    id UUID PRIMARY KEY,
+    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL UNIQUE,
+    user_name TEXT NOT NULL CHECK (length(user_name) BETWEEN 1 AND 254),
+    user_name_key TEXT NOT NULL,
+    external_id TEXT,
+    name JSONB NOT NULL CHECK (jsonb_typeof(name) = 'object'),
+    display_name TEXT,
+    email_type TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TIMESTAMPTZ,
+    UNIQUE (tenant_id, user_name_key),
+    UNIQUE (tenant_id, external_id),
+    FOREIGN KEY (tenant_id, user_id) REFERENCES users (tenant_id, id) ON DELETE CASCADE
+  )`,
+		...(plan.decisions.rls ? [enableTenantRlsSql('auth_scim_profiles')] : []),
+	];
+}
+
 function tokenTable(plan: StarterFeaturePlan): string {
 	const d = SQL_COLUMNS;
 
 	return `CREATE TABLE IF NOT EXISTS api_tokens (
     id ${d.id},
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,${plan.decisions.rls ? '\n    tenant_id INTEGER REFERENCES tenant(id),' : ''}
     name ${d.text} NOT NULL,
     token_hash ${d.keyText} NOT NULL UNIQUE,
     abilities ${d.defaultText} NOT NULL DEFAULT '[]',
@@ -48,7 +101,8 @@ function tenantTable(): string {
 
 	return `CREATE TABLE IF NOT EXISTS tenant (
     id ${d.id},
-    slug ${d.keyText} NOT NULL UNIQUE
+    slug ${d.keyText} NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended'))
   )`;
 }
 
@@ -56,10 +110,13 @@ function tokenPolicies(): string[] {
 	return [
 		'CREATE INDEX IF NOT EXISTS idx_api_tokens_tenant_id ON api_tokens(tenant_id,user_id)',
 		'CREATE INDEX IF NOT EXISTS idx_api_tokens_identifier ON api_tokens((user_id::text))',
+		"COMMENT ON CONSTRAINT api_tokens_user_id_fkey ON api_tokens IS 'strata:cross-domain'",
 		'DROP POLICY IF EXISTS token_owner ON api_tokens',
 		`CREATE POLICY token_owner ON api_tokens
     USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
     WITH CHECK (user_id::text = app_bypass_identifier())`,
+		`ALTER TABLE api_tokens ADD CONSTRAINT token_identity_has_no_abilities
+    CHECK (tenant_id IS NOT NULL OR abilities::jsonb = '[]'::jsonb)`,
 		'ALTER TABLE api_tokens DROP CONSTRAINT IF EXISTS token_membership',
 		`ALTER TABLE api_tokens ADD CONSTRAINT token_membership FOREIGN KEY (tenant_id, user_id)
     REFERENCES workspace_memberships (tenant_id, user_id) ON DELETE CASCADE`,
@@ -184,7 +241,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	}
 
 	if (plan.decisions.saml) {
-		statements.push(samlTable());
+		statements.push(samlTable(), ...samlRequests());
 	}
 
 	if (plan.decisions.token) {
@@ -229,39 +286,44 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'suspended')),
     PRIMARY KEY (tenant_id, user_id)
   )`,
+			"COMMENT ON CONSTRAINT workspace_memberships_user_id_fkey ON workspace_memberships IS 'strata:cross-domain'",
 			'CREATE INDEX IF NOT EXISTS workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
 			'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
 			'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
 			'DROP POLICY IF EXISTS workspace_tenant ON workspace_memberships',
 			'DROP POLICY IF EXISTS workspace_account ON workspace_memberships',
-			'DROP POLICY IF EXISTS workspace_initial ON workspace_memberships',
+			'DROP POLICY IF EXISTS workspace_registration ON workspace_memberships',
 			`CREATE POLICY workspace_tenant ON workspace_memberships
     USING (tenant_id = app_current_tenant_id())
     WITH CHECK (tenant_id = app_current_tenant_id())`,
 			`CREATE POLICY workspace_account ON workspace_memberships FOR SELECT
     USING (user_id::text = app_bypass_identifier())`,
-			`CREATE POLICY workspace_initial ON workspace_memberships FOR INSERT
-    WITH CHECK (role = 'member' AND status = 'active' AND EXISTS (
+			`CREATE POLICY workspace_registration ON workspace_memberships FOR INSERT
+    WITH CHECK (role = 'member' AND status = 'invited' AND EXISTS (
       SELECT 1 FROM users u WHERE u.id = workspace_memberships.user_id
       AND u.tenant_id = workspace_memberships.tenant_id
       AND u.email_lookup = app_bypass_identifier()
     ))`,
-			`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
-    LANGUAGE plpgsql AS $$
-    BEGIN
-      INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
-      VALUES (NEW.tenant_id, NEW.id, 'member', 'active');
-      RETURN NEW;
-    END;
-    $$`,
-			'DROP TRIGGER IF EXISTS strata_initial_membership ON users',
-			`CREATE TRIGGER strata_initial_membership AFTER INSERT ON users
-    FOR EACH ROW EXECUTE FUNCTION strata_initial_membership()`,
+			`CREATE POLICY workspace_accept_invitation ON workspace_memberships FOR UPDATE
+    USING (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'invited')
+    WITH CHECK (user_id::text = app_bypass_identifier() AND role = 'member' AND status = 'active')`,
 		);
 
 		if (plan.decisions.token) {
 			statements.push(...tokenPolicies());
 		}
+	}
+
+	if (plan.decisions.saml || plan.decisions.oidc) {
+		statements.push(...enterpriseIdentityStatements(plan));
+	}
+
+	if (plan.decisions.scim) {
+		if (!plan.decisions.rls) {
+			statements.push('CREATE UNIQUE INDEX idx_users_tenant_id ON users (tenant_id, id)');
+		}
+
+		statements.push(...scimProfileStatements(plan));
 	}
 
 	return statements;
@@ -309,7 +371,7 @@ ${upCalls}
 
   async down(db) {
 ${downCalls}
-    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
+    await db.unsafe("DROP FUNCTION IF EXISTS strata_touch_updated_at()");${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_credential_home_tenant()");' : ''}
   },
 };
 
@@ -318,7 +380,7 @@ export default migration;
 }
 
 /** The development-only demo seed: `bun run db:seed:demo` or `strata migrate --seed`. */
-function renderSeedTs(plan: StarterFeaturePlan, legacyProvisioning = false): string {
+function renderSeedTs(plan: StarterFeaturePlan): string {
 	const verifyOn = plan.decisions.emailVerification;
 
 	const rlsOn = plan.decisions.rls;
@@ -331,31 +393,42 @@ import { User } from "../models/User.ts";
 
 	const tenant = plan.decisions.schemaTenants
 		? `
-    const [existingTenant] = await selected.execute<{id:number}>({text:"SELECT id FROM tenant ORDER BY id LIMIT 1",params:[]});
-
-    const [homeTenant] = existingTenant ? [existingTenant] : await selected.execute<{id:number}>({
-      text:"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
-      params:[],
+    const [homeTenant] = await selected.execute<{ id: number }>({
+      text: "SELECT id FROM tenant WHERE id = 1",
+      params: [],
     });
 
     if (!homeTenant) {
-      throw new Error("Demo seeding could not find a home workspace.");
-    }`
+      throw new Error("Default workspace is unavailable. Run bun strata migrate first.");
+    }
+`
 		: '';
 
 	const users = `
-
     const users = selected.model(User);
 
-    if ((await users.query().value("id")) === null) {
-      // Demo accounts follow FEATURE_FIELD_ENCRYPTION like every other account write.
-      const { emailColumns } = accounts.bindEmails(createFieldEncryptionCodec(environment));
+    const email = "demo@example.com";
 
-      const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create(values)).toObject(), emailColumns);
+    const { emailColumns, emailWhere } = accounts.bindEmails(createFieldEncryptionCodec(environment));
 
-      await factory.create({name:"Demo User",email:"demo@example.com",is_admin:false${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
-      await factory.create({name:"Admin User",email:"admin@example.test",is_admin:true${verifyOn ? ',email_verified_at:selected.dialect.timestampValue(new Date())' : ''}});
-    }`;
+    if (await users.where(emailWhere(email)).first()) {
+      return false;
+    }
+
+    const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
+
+    ${rlsOn ? 'const demo = ' : ''}await factory.create({ name: "Demo User", email, is_admin: false${verifyOn ? ', email_verified_at: selected.dialect.timestampValue(new Date())' : ''} });${
+			rlsOn
+				? `
+
+    await selected.execute({
+      text: "INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active')",
+      params: [homeTenant.id, demo.id],
+    });`
+				: ''
+		}
+
+    return true;`;
 
 	// Seeders run in the application itself: every registered model, repository and provider
 	// service (model observers included) is available to them.
@@ -385,15 +458,7 @@ import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
     }`
 		: `    const invoke = app.invoke;`;
 
-	const ensureImport = legacyProvisioning
-		? 'import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n'
-		: '';
-
-	const provision = legacyProvisioning
-		? '\n  await ensureAppDatabase({ provision: true, environment });\n\n'
-		: '';
-
-	return `${imports}${ensureImport}${applicationImports}
+	return `${imports}${applicationImports}
 import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { databaseEnvironment } from "../bootstrap/database.ts";
@@ -406,17 +471,19 @@ export async function seed(input: Readonly<Record<string, string | undefined>> =
     throw new Error("Demo seeding is disabled in production and staging.");
   }
 
-${provision}${openApplication}
+${openApplication}
 
   try {
 ${invocation}
 
-    await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database}) => {
+    const created = await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database}) => {
       const writeSeed = async (selected: DatabaseSession | TransactionSession) => {${tenant}${users}
       };
 
       return database.transaction(writeSeed);
     });
+
+    console.log(created ? "Created demo@example.com." : "Skipped demo seed because demo@example.com already exists.");
   } finally {
     await app.application.stop();
   }
@@ -425,7 +492,6 @@ ${invocation}
 if (import.meta.main) {
   try {
     await seed();
-    console.log("Demo database seeded.");
   } catch (error) {
     // One line, like the strata CLI; --verbose prints the error with its causes and stack.
     console.error(
@@ -453,7 +519,15 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 	}
 
 	if (plan.decisions.saml) {
-		ordered.push('auth_saml_assertions');
+		ordered.push('auth_saml_requests', 'auth_saml_assertions');
+	}
+
+	if (plan.decisions.saml || plan.decisions.oidc) {
+		ordered.push('auth_external_identities');
+	}
+
+	if (plan.decisions.scim) {
+		ordered.push('auth_scim_profiles');
 	}
 
 	ordered.push('auth_one_time_tokens');
@@ -543,8 +617,8 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 	}
 
 	if (after.decisions.saml && !before.decisions.saml) {
-		up.push(samlTable());
-		down.push('DROP TABLE auth_saml_assertions');
+		up.push(samlTable(), ...samlRequests());
+		down.push('DROP TABLE auth_saml_requests', 'DROP TABLE auth_saml_assertions');
 	}
 
 	if (after.decisions.schemaTenants && !before.decisions.schemaTenants) {
@@ -555,6 +629,27 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 			'ALTER TABLE users ALTER COLUMN tenant_id SET NOT NULL',
 		);
 		down.push('ALTER TABLE users DROP COLUMN tenant_id', 'DROP TABLE tenant');
+	}
+
+	if (
+		(after.decisions.oidc || after.decisions.saml) &&
+		!before.decisions.oidc &&
+		!before.decisions.saml
+	) {
+		up.push(...enterpriseIdentityStatements(after));
+		down.push('DROP TABLE auth_external_identities');
+	}
+
+	if (after.decisions.scim && !before.decisions.scim) {
+		if (!after.decisions.rls) {
+			up.push('CREATE UNIQUE INDEX idx_users_tenant_id ON users (tenant_id, id)');
+		}
+
+		up.push(...scimProfileStatements(after));
+		down.unshift(
+			'DROP TABLE auth_scim_profiles',
+			...(!after.decisions.rls ? ['DROP INDEX idx_users_tenant_id'] : []),
+		);
 	}
 
 	if (!up.length) {

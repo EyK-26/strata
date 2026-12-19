@@ -20,6 +20,8 @@ const production = Object.freeze({
 	AUTH_DEV_HEADERS: 'false',
 	KMS_ENCRYPTION_KEYRING: encryptionKeyring('d'.repeat(64)),
 	MAIL_DRIVER: 'smtp',
+	MAIL_HOST: 'mail.example.com',
+	MAIL_FROM: 'noreply@example.com',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
 	REDIS_URL: 'redis://cache.example:6379',
@@ -42,11 +44,16 @@ describe('published secrets:check', () => {
 		);
 	});
 
-	test('refuses to check an environment that is not production', async () => {
-		for (const APP_ENV of ['local', 'development', 'test']) {
-			await expect(secretsCheckCommand({ ...production, APP_ENV })).rejects.toThrow(
-				'secrets:check applies the production rules. Run it with the deployment environment, for example APP_ENV=production bun strata secrets:check.',
+	test('reports a successful local check without claiming production validation', async () => {
+		const output = captureConsole();
+
+		try {
+			await secretsCheckCommand({ ...production, APP_ENV: 'local' });
+			expect(output.logs.at(-1)).toContain(
+				'Settings checks passed. Use the deployment environment',
 			);
+		} finally {
+			output.restore();
 		}
 	});
 
@@ -61,6 +68,25 @@ describe('published secrets:check', () => {
 		expect(failure).toBeInstanceOf(Error);
 		expect(String(failure)).toContain('Production startup blocked');
 		expect(String(failure)).not.toContain(placeholder);
+	});
+
+	test('rejects invalid Redis URLs without printing credentials and refuses insecure SMTP', async () => {
+		for (const REDIS_URL of [
+			'http://user:fixture-password@cache.example:6379',
+			'redis://user:fixture-password%ZZ@cache.example:6379',
+		]) {
+			const failure = await secretsCheckCommand({ ...production, REDIS_URL }).catch(
+				(error: unknown) => error,
+			);
+
+			expect(failure).toBeInstanceOf(Error);
+			expect(String(failure)).toContain('REDIS_URL must be a complete redis:// or rediss:// URL.');
+			expect(String(failure)).not.toContain('fixture-password');
+		}
+
+		await expect(
+			secretsCheckCommand({ ...production, MAIL_ALLOW_INSECURE_LOCAL: 'true' }),
+		).rejects.toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
 	});
 
 	test('applies the SCIM bearer token length at its 32-character limit', async () => {
@@ -186,10 +212,13 @@ describe('published secrets:check', () => {
 
 		const previous = process.env.APP_ENV;
 
+		const previousMfa = process.env.FEATURE_MFA;
+
 		try {
 			process.env.APP_ENV = 'local';
-			expect(await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check'] })).toBe(1);
-			expect(output.errors.at(-1)).toContain('secrets:check applies the production rules');
+			process.env.FEATURE_MFA = 'false';
+			expect(await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check'] })).toBe(0);
+			expect(output.logs.at(-1)).toContain('Settings checks passed.');
 			expect(
 				await runCli({ cwd: root, exitProcess: false, argv: ['secrets:check', 'extra'] }),
 			).toBe(1);
@@ -199,6 +228,12 @@ describe('published secrets:check', () => {
 				delete process.env.APP_ENV;
 			} else {
 				process.env.APP_ENV = previous;
+			}
+
+			if (previousMfa === undefined) {
+				delete process.env.FEATURE_MFA;
+			} else {
+				process.env.FEATURE_MFA = previousMfa;
 			}
 
 			output.restore();

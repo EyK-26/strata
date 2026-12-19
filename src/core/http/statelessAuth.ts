@@ -12,14 +12,16 @@ function requestUsesHeaderCredentials(request: Request): boolean {
 	return scheme === 'bearer' || scheme === 'basic';
 }
 
-function readBearerToken(request: Request): string | null {
+function readBearerToken(request: Request, scheme = 'bearer'): string | null {
 	const header = request.headers.get('authorization')?.trim() ?? '';
 
-	if (!header.toLowerCase().startsWith('bearer ')) {
+	const prefix = `${scheme.toLowerCase()} `;
+
+	if (!header.toLowerCase().startsWith(prefix)) {
 		return null;
 	}
 
-	const token = header.slice('Bearer '.length).trim();
+	const token = header.slice(prefix.length).trim();
 
 	return token.length > 0 ? token : null;
 }

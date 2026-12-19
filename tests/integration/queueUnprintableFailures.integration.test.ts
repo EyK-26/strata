@@ -143,7 +143,7 @@ describe('a job that throws a value with no string form', () => {
 						expect(failures).toHaveLength(1);
 						expect(failures[0]).toMatchObject({
 							job_name: 'unprintable.job',
-							exception: exceptionFor(kind),
+							exception: `Job handler failed\n${exceptionFor(kind)}`,
 						});
 					});
 				});

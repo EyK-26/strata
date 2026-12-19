@@ -3,10 +3,13 @@ import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { generateTotp } from '@getstrata/core/security/totp';
+import { SQL } from 'bun';
 import type { Page } from 'playwright';
 
 import { launchChromium } from '../../scripts/playwright-chromium';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
+
+const email = 'demo@example.com';
 
 // Browser-only declarations avoid adding DOM globals to the server test program.
 declare const PublicKeyCredential: {
@@ -22,7 +25,7 @@ declare const navigator: {
 
 for (const api of [false, true]) {
 	test(
-		'passkey ceremonies on ' + (api ? 'API' : 'React and RLS'),
+		api ? 'passkey ceremonies on API' : 'passkey ceremonies on React and RLS',
 		async () => {
 			const fixture = await createGeneratedSecurityApp(api ? 'none' : 'rls', [
 				api ? '--frontend=api' : '--frontend=react',
@@ -43,7 +46,7 @@ for (const api of [false, true]) {
 				const port = String(reserve.port);
 
 				await reserve.stop(true);
-				const origin = 'http://localhost:' + port;
+				const origin = `http://localhost:${port}`;
 
 				const cwd = fixture.app;
 
@@ -86,11 +89,27 @@ for (const api of [false, true]) {
 					await command('run', 'check', '--noUnusedLocals', '--noUnusedParameters').exited,
 				).toBe(0);
 				expect(await command('run', 'db:migrate', '--seed').exited).toBe(0);
+
+				if (api) {
+					// The demo account is verified and has no MFA. Give it the administrator
+					// designation so enrollment must still precede administrator access.
+					const sql = new SQL(fixture.migrationUrl);
+
+					try {
+						const designated =
+							await sql`UPDATE users SET is_admin = TRUE WHERE email = ${email} RETURNING id`;
+
+						expect(designated).toHaveLength(1);
+					} finally {
+						await sql.close();
+					}
+				}
+
 				const server = command(join(cwd, 'node_modules/@getstrata/cli/cli.ts'), 'start');
 
 				try {
 					for (let i = 0; i < 100; i++) {
-						if ((await fetch(origin + '/health').catch(() => null))?.ok) {
+						if ((await fetch(`${origin}/health`).catch(() => null))?.ok) {
 							break;
 						}
 
@@ -140,22 +159,31 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 	const first = await addAuthenticator();
 
 	await page.goto(origin + (api ? '/health' : '/login'));
-	const email = api ? 'admin@example.test' : 'demo@example.com';
 
 	const password = 'StrataDemo!ChangeMe';
 
-	const endpoint = origin + '/api/v1/auth/passkeys';
+	const endpoint = `${origin}/api/v1/auth/passkeys`;
+
+	const loginEndpoint = `${endpoint}/login`;
 
 	let token = '';
 
+	function bearer(value: string) {
+		return { authorization: `Bearer ${value}` };
+	}
+
+	function authenticatedProfile(value: string) {
+		return page.request.get(`${origin}/api/v1/auth/me`, { headers: bearer(value) });
+	}
+
 	async function post(url: string, data: unknown, status = 200) {
-		const csrf = await (await page.request.get(origin + '/api/v1/auth/csrf')).json();
+		const csrf = api ? null : await (await page.request.get(`${origin}/api/v1/auth/csrf`)).json();
 
 		const response = await page.request.post(url, {
 			headers: {
 				origin,
-				'x-csrf-token': csrf.token,
-				...(token ? { authorization: 'Bearer ' + token } : {}),
+				...(csrf ? { 'x-csrf-token': csrf.token } : {}),
+				...(token && url !== loginEndpoint ? bearer(token) : {}),
 			},
 			data,
 		});
@@ -179,27 +207,36 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 		}, options);
 	}
 
-	const signed = await post(origin + '/api/v1/auth/login', { email, password });
+	const signed = await post(`${origin}/api/v1/auth/login`, { email, password });
 
 	token = signed.token ?? '';
 	let codes: string[] = [];
 
 	if (api) {
 		expect(token).toStartWith('strp_');
+		const beforeEnrollment = await authenticatedProfile(token);
+
+		expect(beforeEnrollment.status()).toBe(200);
+		expect((await beforeEnrollment.json()).platformRole).toBe('member');
 		const registration = await register();
 
 		const payload = { action: 'register', password, name: 'Laptop', registration };
 
 		expect((await post(endpoint, payload)).devices[0].name).toBe('Laptop');
 		await post(endpoint, payload, 422);
-		const mfa = origin + '/api/v1/auth/mfa';
+		const mfa = `${origin}/api/v1/auth/mfa`;
 
-		const { secret } = await (
-			await page.request.get(mfa, { headers: { authorization: 'Bearer ' + token } })
-		).json();
+		const setup = await page.request.get(mfa, { headers: bearer(token) });
 
-		codes = (await post(mfa, { secret, code: generateTotp(secret), password })).recoveryCodes;
+		expect(setup.status()).toBe(200);
+		const { secret, proof } = await setup.json();
+
+		const enrolled = await post(mfa, { secret, proof, code: generateTotp(secret), password });
+
+		codes = enrolled.recoveryCodes;
 		expect(codes.length).toBeGreaterThan(4);
+		expect(enrolled.token).toStartWith('strp_');
+		expect((await authenticatedProfile(token)).status()).toBe(401);
 	} else {
 		await page.goto(origin);
 		await page.getByLabel('Device name').fill('Laptop');
@@ -212,10 +249,10 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 	await page.context().clearCookies();
 
 	if (!api) {
-		await page.goto(origin + '/login');
+		await page.goto(`${origin}/login`);
 		await page.getByLabel('Passkey email').fill(email);
 		await page.getByRole('button', { name: 'Sign in with passkey' }).click();
-		await page.waitForURL(origin + '/');
+		await page.waitForURL(`${origin}/`);
 		await page.getByText('Saved passkeys: 1').waitFor();
 		await page.context().clearCookies();
 	}
@@ -223,7 +260,7 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 	const login = { email, mode: 'token' };
 
 	async function sign() {
-		const options = await post(endpoint + '/login', login);
+		const options = await post(loginEndpoint, login);
 
 		return page.evaluate(async (options) => {
 			const key = await navigator.credentials.get({
@@ -235,44 +272,49 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 	}
 
 	if (api) {
-		await post(endpoint + '/login', { ...login, assertion: await sign() }, 422);
+		await post(loginEndpoint, { ...login, assertion: await sign() }, 422);
 	}
 
 	const assertion = await sign();
 
 	if (!api) {
-		await post(endpoint + '/login', { email, mode: 'session', assertion }, 422);
+		await post(loginEndpoint, { email, mode: 'session', assertion }, 422);
 	}
 
-	const issued = await post(endpoint + '/login', {
+	const issued = await post(loginEndpoint, {
 		...login,
 		assertion,
 		mfa_code: codes[0],
 	});
 
 	expect(issued.token).toStartWith('strp_');
-	await post(endpoint + '/login', { ...login, assertion }, 422);
+	await post(loginEndpoint, { ...login, assertion }, 422);
 	token = issued.token;
-	const profile = await (
-		await page.request.get(origin + '/api/v1/auth/me', {
-			headers: { authorization: 'Bearer ' + token },
-		})
-	).json();
+	const profileResponse = await authenticatedProfile(token);
+
+	expect(profileResponse.status()).toBe(200);
+	const profile = await profileResponse.json();
 
 	expect(profile.email).toBe(email);
-	expect(profile.role).toBe(api ? 'admin' : 'member');
+	expect(profile.platformRole).toBe(api ? 'admin' : 'member');
 
 	if (!api) {
-		await post(endpoint, { action: 'options' }, 422);
+		expect(profile.workspace).toEqual({
+			id: 1,
+			slug: 'default',
+			role: 'member',
+			effectiveRole: null,
+		});
+		await post(endpoint, { action: 'options' }, 403);
 		token = '';
-		await post(origin + '/api/v1/auth/login', { email, password });
+		await post(`${origin}/api/v1/auth/login`, { email, password });
 	} else {
-		await post(endpoint + '/login', { ...login, assertion: await sign(), mfa_code: codes[0] }, 422);
+		await post(loginEndpoint, { ...login, assertion: await sign(), mfa_code: codes[0] }, 422);
 	}
 
 	const { devices } = await (
 		await page.request.get(endpoint, {
-			headers: token ? { authorization: 'Bearer ' + token } : {},
+			headers: token ? bearer(token) : {},
 		})
 	).json();
 
@@ -319,7 +361,7 @@ async function exercisePasskeys(page: Page, origin: string, api: boolean) {
 	expect(remaining.devices.map((item: { name: string }) => item.name)).toEqual(['Replacement']);
 	token = '';
 	await page.context().clearCookies();
-	const replacement = await post(endpoint + '/login', {
+	const replacement = await post(loginEndpoint, {
 		...login,
 		assertion: await sign(),
 		mfa_code: codes[4],

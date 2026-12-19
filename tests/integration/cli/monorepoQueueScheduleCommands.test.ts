@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { runCli } from '@getstrata/cli';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
@@ -12,7 +13,7 @@ import {
 	queueRetryCommand,
 } from '../../../src/cli/commands/queueFailed';
 import { queueWorkCommand } from '../../../src/cli/commands/queueWork';
-import { commands } from '../../../src/cli/register';
+import { commands, contracts } from '../../../src/cli/register';
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -242,6 +243,29 @@ describe('monorepo schedule:run command', () => {
 
 		return { db, delivered };
 	}
+
+	test('the registered list command reports the audit export schedule without exporting', async () => {
+		const { db, delivered } = await auditWorkspace('none');
+
+		const output = await captured(async () => {
+			expect(
+				await runCli({
+					argv: ['schedule:list'],
+					commands,
+					contracts,
+					allowBuiltinOverrides: true,
+					exitProcess: false,
+				}),
+			).toBe(0);
+		});
+
+		expect(output.logs).toEqual([expect.stringMatching(/^audit-export .* next \d{4}-/)]);
+		expect(output.errors).toEqual([]);
+		expect(delivered).not.toHaveBeenCalled();
+		expect(await db.all('SELECT id::int AS id FROM audit_log WHERE exported_at IS NULL')).toEqual([
+			{ id: 1 },
+		]);
+	});
 
 	for (const tenancy of ['none', 'rls'] as const) {
 		test(`runs due tasks inside the booted application and exports pending audit logs under ${tenancy} tenancy`, async () => {

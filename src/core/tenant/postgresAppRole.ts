@@ -27,6 +27,12 @@ const POSTGRES_APP_ROLE_PASSWORD = 'dev-strata-app-change-me';
 
 const POSTGRES_SUPERUSER_PASSWORD = 'dev-postgres-change-me';
 
+const POSTGRES_SYSTEM_DATABASES: readonly string[] = Object.freeze([
+	'postgres',
+	'template0',
+	'template1',
+]);
+
 type PostgresSql = {
 	unsafe<T>(query: string, params?: readonly unknown[]): Promise<T[]>;
 	close?: () => Promise<void> | void;
@@ -128,6 +134,15 @@ function postgresDatabaseNameFromUrl(raw: string): string {
 	return assertPostgresIdentifier(name, 'database name');
 }
 
+/** Maintenance databases may be used for administrative connections, but never as app targets. */
+function assertPostgresApplicationDatabase(name: string): string {
+	if (POSTGRES_SYSTEM_DATABASES.includes(name)) {
+		throw new Error('A PostgreSQL system database cannot be used as an application database.');
+	}
+
+	return name;
+}
+
 function withPostgresUrlCredentials(raw: string, username: string, password: string): string {
 	const url = new URL(raw);
 
@@ -155,7 +170,11 @@ function resolvePostgresAdminUrl(runtimeUrl: string, migrationUrl?: string): str
 
 	const database = isPostgresUrl(runtimeUrl) ? postgresDatabaseNameFromUrl(runtimeUrl) : undefined;
 
-	return withPostgresDatabaseName(administrative, database);
+	const resolved = withPostgresDatabaseName(administrative, database);
+
+	assertPostgresApplicationDatabase(postgresDatabaseNameFromUrl(resolved));
+
+	return resolved;
 }
 
 type AdminCandidate = {
@@ -499,7 +518,7 @@ type PostgresAppRoleGrants = {
 	runtimeGrants?: PostgresRuntimeGrants;
 	/**
 	 * RLS only: refuse (rolling the grants back) when the runtime role can reach a relation
-	 * with a `tenant_id` column that does not force row security, except the listed tables.
+	 * without forced row security, except the listed application-owned shared relations.
 	 */
 	unisolatedTables?: { readonly exempt: readonly string[] };
 };
@@ -525,9 +544,12 @@ const POSTGRES_RLS_FRAMEWORK_TABLES: PostgresRuntimeGrants = Object.freeze({
 	api_tokens: { privileges: RUNTIME_PRIVILEGES, forced: true },
 	audit_log: { privileges: ['SELECT', 'INSERT'], forced: true },
 	auth_one_time_tokens: { privileges: RUNTIME_PRIVILEGES, forced: true },
-	auth_saml_assertions: { privileges: ['SELECT', 'INSERT', 'DELETE'] },
+	auth_saml_assertions: { privileges: ['SELECT', 'INSERT', 'DELETE'], shared: true },
+	auth_saml_requests: { privileges: ['SELECT', 'INSERT', 'DELETE'], shared: true },
+	auth_external_identities: { privileges: ['SELECT', 'INSERT'], forced: true },
+	auth_scim_profiles: { privileges: RUNTIME_PRIVILEGES, forced: true },
 	failed_job: null,
-	framework_migrations: { privileges: ['SELECT'] },
+	framework_migrations: { privileges: ['SELECT'], shared: true },
 	sessions: { privileges: RUNTIME_PRIVILEGES, forced: true },
 	strata_encryption_rotation: null,
 	strata_outbox_delivery: { privileges: ['SELECT', 'INSERT'], forced: true },
@@ -584,7 +606,7 @@ function rlsRuntimeTableGrants(
 		// Table names are literals inside the dollar-quoted grant and isolation blocks.
 		if (
 			table.includes(GRANTS_BLOCK_TAG) ||
-			table.includes(UNISOLATED_BLOCK_TAG) ||
+			table.includes(TENANT_SCHEMA_BLOCK_TAG) ||
 			table.includes('$strata_runtime_effective$')
 		) {
 			throw new TypeError(`Refusing runtime grant table name ${JSON.stringify(table)}.`);
@@ -687,61 +709,113 @@ END
 ${GRANTS_BLOCK_TAG};`;
 }
 
+const TENANT_SCHEMA_BLOCK_TAG = '$strata_tenant_schema$';
+
+type TenantSchemaOptions = Pick<PostgresAppRoleGrants, 'runtimeGrants' | 'unisolatedTables'>;
+
 /**
- * Relations the runtime role can read or write that carry a \`tenant_id\` column without
- * forced row security: plain tables a migration granted, views that run with their owner's
- * rights (no \`security_invoker\`) and materialized views. Each one hands every tenant's rows
- * to every tenant. Listed tables (\`RLS_UNISOLATED_TABLES\`) are deliberate exceptions.
+ * Inspect public relations and tenant foreign keys without reading table data. Used both by
+ * the restricted login during live validation and inside the administrative grant transaction.
  */
-function postgresUnisolatedTenantRelationsSql(name: string, exempt: readonly string[]): string {
-	const role = quoteSqlLiteral(name);
+function postgresTenantSchemaProblemsSql(
+	options: TenantSchemaOptions = {},
+	runtimeRole?: string,
+): string {
+	const tables = rlsRuntimeTableGrants(options.runtimeGrants);
 
-	const allowed = exempt.length
-		? ` AND c.relname NOT IN (${exempt.map((table) => quoteSqlLiteral(table)).join(', ')})`
-		: '';
+	const shared = [
+		...[...tables].filter(([, grant]) => grant?.shared).map(([table]) => table),
+		...(options.unisolatedTables?.exempt ?? []),
+	];
 
-	return `SELECT c.relname AS name, c.relkind AS kind
-FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')${allowed}
-  AND EXISTS (
-    SELECT 1 FROM pg_attribute a
-    WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND a.attnum > 0 AND NOT a.attisdropped
-  )
-  AND (
-    (c.relkind IN ('r', 'p') AND NOT (c.relrowsecurity AND c.relforcerowsecurity))
-    OR (c.relkind = 'v' AND NOT COALESCE(
+	for (const table of shared) {
+		assertPostgresIdentifier(table, 'shared relation name');
+
+		if (table.includes(TENANT_SCHEMA_BLOCK_TAG)) {
+			throw new TypeError('Invalid shared relation name.');
+		}
+	}
+
+	const role = runtimeRole === undefined ? 'current_user' : quoteSqlLiteral(runtimeRole);
+
+	const exempt = shared.map(quoteSqlLiteral).join(', ');
+
+	const requiresIsolation = [...tables]
+		.filter(([, grant]) => grant && !grant.forced && !grant.shared)
+		.map(([name]) => quoteSqlLiteral(name))
+		.join(', ');
+
+	const declared = requiresIsolation ? `r.relname IN (${requiresIsolation}) OR ` : '';
+
+	return `WITH RECURSIVE memberships(oid) AS (
+  ${postgresRoleMembershipsSql(`rolname = ${role}`)}
+), relations AS (
+  SELECT c.oid, c.relname, c.relkind,
+    (c.relrowsecurity AND c.relforcerowsecurity) AS forced,
+    COALESCE(
+      (SELECT substr(obj_description(p.oid, 'pg_policy'), length('strata:tenant-column=') + 1)
+        FROM pg_policy p WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'
+          AND starts_with(obj_description(p.oid, 'pg_policy'), 'strata:tenant-column=')),
+      'tenant_id'
+    ) AS tenant_column,
+    COALESCE(
       (SELECT option_value::boolean FROM pg_options_to_table(c.reloptions)
-        WHERE option_name = 'security_invoker'), false))
-    OR c.relkind = 'm'
-  )
-  AND (
-    has_any_column_privilege(${role}, c.oid, 'SELECT')
-    OR has_any_column_privilege(${role}, c.oid, 'INSERT')
-    OR has_any_column_privilege(${role}, c.oid, 'UPDATE')
-    OR has_table_privilege(${role}, c.oid, 'DELETE')
-  )
-ORDER BY c.relname`;
+        WHERE option_name = 'security_invoker'), false
+    ) AS security_invoker
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+), unisolated AS (
+  SELECT format('%I', r.relname) AS name,
+    CASE r.relkind
+      WHEN 'v' THEN 'view without security_invoker'
+      WHEN 'm' THEN 'materialized view requires explicit shared ownership'
+      WHEN 'f' THEN 'foreign table requires explicit shared ownership'
+      ELSE 'table without forced row-level security or explicit shared ownership'
+    END AS reason
+  FROM relations r
+  WHERE NOT r.forced AND NOT r.security_invoker AND r.relname NOT IN (${exempt})
+    AND (${declared}EXISTS (
+      SELECT 1 FROM memberships m
+      WHERE has_any_column_privilege(m.oid, r.oid, 'SELECT, INSERT, UPDATE')
+        OR has_table_privilege(m.oid, r.oid, 'DELETE')
+    ))
+), tenant_foreign_keys AS (
+  SELECT format('%I.%I', child.relname, f.conname) AS name,
+    'foreign key between tenant tables must pair their tenant columns' AS reason
+  FROM pg_constraint f
+  JOIN relations child ON child.oid = f.conrelid AND child.forced
+  JOIN relations parent ON parent.oid = f.confrelid AND parent.forced
+  JOIN pg_attribute source ON source.attrelid = child.oid
+    AND source.attname = child.tenant_column AND source.attnum > 0 AND NOT source.attisdropped
+  JOIN pg_attribute target ON target.attrelid = parent.oid
+    AND target.attname = parent.tenant_column AND target.attnum > 0 AND NOT target.attisdropped
+  WHERE f.contype = 'f'
+    AND obj_description(f.oid, 'pg_constraint') IS DISTINCT FROM 'strata:cross-domain'
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(f.conkey, f.confkey) AS columns(child_column, parent_column)
+      WHERE child_column = source.attnum AND parent_column = target.attnum
+    )
+)
+SELECT name, reason FROM unisolated
+UNION ALL
+SELECT name, reason FROM tenant_foreign_keys
+ORDER BY name, reason`;
 }
 
-const UNISOLATED_BLOCK_TAG = '$strata_unisolated$';
-
-function postgresUnisolatedTenantRelationsCheck(name: string, exempt: readonly string[]): string {
-	return `DO ${UNISOLATED_BLOCK_TAG}
+function postgresTenantSchemaCheck(name: string, options: TenantSchemaOptions): string {
+	return `DO ${TENANT_SCHEMA_BLOCK_TAG}
 DECLARE
   found text;
 BEGIN
-  SELECT string_agg(format('%I (%s)', unisolated.name, CASE unisolated.kind
-      WHEN 'v' THEN 'view without security_invoker'
-      WHEN 'm' THEN 'materialized view'
-      ELSE 'table without forced row-level security' END), ', ')
+  SELECT string_agg(format('%s (%s)', problem.name, problem.reason), ', ' ORDER BY problem.name)
     INTO found
-    FROM (${postgresUnisolatedTenantRelationsSql(name, exempt)}) unisolated;
+    FROM (${postgresTenantSchemaProblemsSql(options, name)}) problem;
   IF found IS NOT NULL THEN
-    RAISE EXCEPTION 'Runtime role % can read or write tenant rows that row-level security does not isolate: %', ${quoteSqlLiteral(name)}, found
-      USING HINT = 'Enable and force row-level security on each table (enableTenantRlsSql), create views WITH (security_invoker = true), or revoke the runtime grant. List a table every tenant may share in RLS_UNISOLATED_TABLES.';
+    RAISE EXCEPTION 'Runtime role % can reach a schema that fails tenant isolation validation: %', ${quoteSqlLiteral(name)}, found
+      USING HINT = 'Force RLS, declare a deliberately shared relation, or use a tenant-scoped foreign key. See the tenancy guide.';
   END IF;
 END
-${UNISOLATED_BLOCK_TAG};`;
+${TENANT_SCHEMA_BLOCK_TAG};`;
 }
 
 /**
@@ -763,7 +837,9 @@ $strata_audit_grants$;`;
 }
 
 function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
-	const databaseName = assertPostgresIdentifier(options.database, 'database name');
+	const databaseName = assertPostgresApplicationDatabase(
+		assertPostgresIdentifier(options.database, 'database name'),
+	);
 
 	const database = quoteSqlIdentifier(databaseName);
 
@@ -774,6 +850,7 @@ function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 	if (
 		role.includes(GRANTS_BLOCK_TAG) ||
 		role.includes(ROLE_BLOCK_TAG) ||
+		role.includes(TENANT_SCHEMA_BLOCK_TAG) ||
 		role.includes('$strata_runtime_effective$')
 	) {
 		throw new Error(`Refusing Postgres role name ${JSON.stringify(roleName)}.`);
@@ -793,13 +870,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ${RUNTIME_DML} ON TABLES TO ${ro
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};
 ${appendOnlyAuditLogSql(role)}`;
 
-	const unisolated =
-		tables && options.unisolatedTables
-			? `\n${postgresUnisolatedTenantRelationsCheck(roleName, [
-					...[...tables].filter(([, grant]) => grant?.shared).map(([table]) => table),
-					...options.unisolatedTables.exempt,
-				])}`
-			: '';
+	const unisolated = tables ? `\n${postgresTenantSchemaCheck(roleName, options)}` : '';
 
 	// TEMPORARY (granted to PUBLIC by default) lets a pooled runtime session create a temporary
 	// table that shadows an unqualified table name for later requests on that connection.
@@ -968,9 +1039,12 @@ async function ensurePostgresDatabaseAndAppRole(
 		preserveExistingRole?: boolean;
 		rls?: boolean;
 		runtimeGrants?: PostgresRuntimeGrants;
+		unisolatedTables?: PostgresAppRoleGrants['unisolatedTables'];
+		/** A migration will grant table access only after applying and validating its schema. */
+		beforeMigration?: boolean;
 	},
 ): Promise<string> {
-	const name = postgresDatabaseNameFromUrl(options.runtimeUrl);
+	const name = assertPostgresApplicationDatabase(postgresDatabaseNameFromUrl(options.runtimeUrl));
 
 	if (options.production && !options.password?.trim()) {
 		throw new Error('Set an explicit runtime role password for production/staging provisioning.');
@@ -978,14 +1052,21 @@ async function ensurePostgresDatabaseAndAppRole(
 
 	// Validate the full role/grant declaration before CREATE DATABASE, which cannot roll back
 	// with the later application-database batch.
-	const provisionSql = postgresAppRoleSql({
+	const grantOptions = {
 		database: name,
 		role: options.role,
 		rls: options.rls,
 		runtimeGrants: options.runtimeGrants,
 		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		preserveExistingRole: options.preserveExistingRole,
-	});
+		unisolatedTables: options.unisolatedTables,
+	};
+
+	const fullProvisionSql = postgresAppRoleSql(grantOptions);
+
+	const provisionSql = options.beforeMigration
+		? `${POSTGRES_PRIVILEGE_LOCK_SQL};\n${postgresAppRoleCreateSql(grantOptions)};`
+		: fullProvisionSql;
 
 	const maintenance = await openPostgresMaintenanceConnection(options);
 
@@ -1107,6 +1188,7 @@ export type {
 	PostgresSql,
 };
 export {
+	assertPostgresApplicationDatabase,
 	assertPostgresIdentifier,
 	assertPostgresRoleCannotBypassRls,
 	dropPostgresTablesAsAdmin,
@@ -1122,12 +1204,13 @@ export {
 	POSTGRES_IDENTIFIER_MAX_BYTES,
 	POSTGRES_RLS_FRAMEWORK_TABLES,
 	POSTGRES_SUPERUSER_PASSWORD,
+	POSTGRES_SYSTEM_DATABASES,
 	postgresAdminUrls,
 	postgresAppRoleCreateSql,
 	postgresAppRoleSql,
 	postgresDatabaseNameFromUrl,
 	postgresRoleWarnings,
-	postgresUnisolatedTenantRelationsSql,
+	postgresTenantSchemaProblemsSql,
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,

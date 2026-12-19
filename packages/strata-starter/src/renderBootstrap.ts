@@ -9,6 +9,7 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	const { layers, decisions } = plan;
 
 	const defaults = {
+		APP_KEY_PREFIX: projectName,
 		DATABASE_URL: defaultDatabaseUrl(projectName),
 		MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(projectName),
 		...(decisions.rls
@@ -28,6 +29,7 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		...(decisions.github || decisions.oidc ? { FEATURE_OAUTH: 'true' } : {}),
 		...(decisions.scim ? { FEATURE_SCIM: 'true' } : {}),
 		...(layers.extras.billing ? { FEATURE_BILLING: 'true' } : {}),
+		...(layers.extras.webhooks ? { FEATURE_WEBHOOKS: 'true' } : {}),
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
@@ -53,7 +55,7 @@ const PUBLIC_TENANCY = `
   },`;
 
 function renderCreateAppTs(plan: StarterFeaturePlan): string {
-	return `import { applicationRoutes, defineApp, readyAfterMigration, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
+	return `import { applicationRoutes, defineApp, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
 import { resolve } from "node:path";
 import config from "../config/app.ts";
 import paths from "../../strata.config.ts";
@@ -74,20 +76,27 @@ const {
   checkEnvironment,
   createApp,
   createAppServer,
+  inspectRoutes,
+  loadAppModules,
   migrations,
 } = defineApp({
   ...config,
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
-  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
+  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true${plan.decisions.cookie ? '' : ', session: false'}${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
   models: modelDefinitions,
   policies,
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),
-  migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
+  migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants, initializeLocalWorkspace: true' : ''} },
   ensureDatabase: ensureAppDatabase,
   outbox: { listeners },
-  health: readyAfterMigration("0001_starter_schema"),${plan.decisions.rls ? PUBLIC_TENANCY : ''}
+${
+	plan.decisions.rls
+		? `
+  activeTenantsOnly: true,${PUBLIC_TENANCY}`
+		: ''
+}
 });
 
 export {
@@ -96,6 +105,8 @@ export {
   checkEnvironment,
   createApp,
   createAppServer,
+  inspectRoutes,
+  loadAppModules,
   migrations,
 };
 export type { BootstrappedApp, BootstrapOptions };
@@ -112,22 +123,30 @@ await serveApplication(() => createAppServer({ migrate: false }), { exitOnFailur
 }
 
 function renderStrataConfigTs(): string {
-	return `export default {
+	return `import config from "./src/config/app.ts";
+
+export default {
   application: "./src/bootstrap/createApp.ts",
   server: "./src/bootstrap/server.ts",
   schedule: "./src/bootstrap/schedule.ts",
   modulesDirectory: "./src/modules",
   commands: "./src/cli/register.ts",
   seed: "./src/db/seed.ts",
+  capabilities: {
+    views: config.frontend.startsWith("react"),
+    redisQueue: (process.env.QUEUE_DRIVER ?? config.defaults.QUEUE_DRIVER).trim() === "redis",
+  },
 };
 `;
 }
 
-function renderOutboxRegistryTs(): string {
-	return `import type { DurableListener } from "@getstrata/core/events/outbox";
+function renderOutboxRegistryTs(plan: StarterFeaturePlan): string {
+	const webhook = plan.layers.extras.webhooks;
 
-/** Add listeners before publishing. An empty registry can run, and publish rejects unknown events. */
-const listeners: readonly DurableListener[] = [];
+	return `import type { DurableListener } from "@getstrata/core/events/outbox";
+${webhook ? 'import { webhookListener } from "../webhooks/dispatchWebhook.ts";\n' : ''}
+/** Register a listener for each event you publish. */
+const listeners: readonly DurableListener[] = [${webhook ? 'webhookListener' : ''}];
 
 export { listeners };
 `;
@@ -140,14 +159,17 @@ function renderScheduleTs(plan: StarterFeaturePlan): string {
 	const pruning = `\n    authCredentialPruning: { invoke: app.${plan.decisions.rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`;
 
 	return `import { createAppSchedule } from "@getstrata/bootstrap/schedule";
-import type { BootstrappedApp } from "./createApp.ts";
+import type { CommandBootstrappedApp } from "@getstrata/bootstrap/application";
 
-export function createSchedule(app: Pick<BootstrappedApp, "invoke" | "auditExport"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
-  return createAppSchedule({
-    invoke: app.invoke,
+export function createSchedule(app: Pick<CommandBootstrappedApp, "invoke" | "auditExport" | "moduleSchedules"${plan.decisions.rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
+  const schedule = createAppSchedule({
+    invoke: app.invoke,${plan.decisions.rls ? '\n    operations: app.operations,' : ''}
     auditExport: app.auditExport,
+    configure: app.moduleSchedules,
     environment,${pruning}
   });
+
+  return schedule;
 }
 `;
 }

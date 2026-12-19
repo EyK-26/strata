@@ -135,6 +135,7 @@ type OperationsRole = Readonly<{
 	administrative: boolean;
 	role_admin: boolean;
 	session_role: boolean;
+	tenant_exists: boolean;
 }>;
 
 type OperationsSql = {
@@ -152,6 +153,10 @@ function connectOperationsDatabase(options: DatabaseConnectionOptions): Operatio
 	});
 }
 
+export function operationsTenantAccessSql(activeOnly: boolean): string {
+	return `SELECT id, slug FROM public.tenant${activeOnly ? " WHERE status = 'active'" : ''} LIMIT 0`;
+}
+
 const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 	SELECT oid FROM pg_roles WHERE rolname = session_user
 	UNION
@@ -163,6 +168,10 @@ const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 )
 SELECT session_user AS login_role, current_database() AS database_name,
 	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
+	EXISTS (
+		SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'public' AND c.relname = 'tenant'
+	) AS tenant_exists,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
 		WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL}
@@ -186,6 +195,7 @@ export async function assertOperationsDatabase(
 	options: DatabaseConnectionOptions,
 	connect: ConnectOperationsDatabase = connectOperationsDatabase,
 	main?: DatabaseConnectionOptions,
+	activeTenantsOnly = false,
 ): Promise<void> {
 	const expected = connectionIdentity(options.url);
 
@@ -205,6 +215,16 @@ export async function assertOperationsDatabase(
 		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL, [runtime?.role ?? null]);
 
 		const problems = operationsRoleProblems(role, expected, runtime?.role);
+
+		if (problems.length === 0 && role?.tenant_exists) {
+			try {
+				await sql.unsafe(operationsTenantAccessSql(activeTenantsOnly));
+			} catch (error) {
+				problems.push(
+					`the login cannot read public.tenant${failureCode(error)}. Check the PostgreSQL provisioning guide for the required operations grants`,
+				);
+			}
+		}
 
 		if (problems.length) {
 			const actual = typeof role?.login_role === 'string' ? role.login_role : undefined;

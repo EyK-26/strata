@@ -94,7 +94,7 @@ paths. Installed TypeScript declarations provide complete type signatures.
 
 ## Packages
 
-Package version: **9.0.1** (this checkout; publication is tracked on npm).
+Package version: **10.0.0** (this checkout; publication is tracked on npm).
 
 | Package                | Purpose                                                          |
 | ---------------------- | ---------------------------------------------------------------- |
@@ -105,7 +105,7 @@ Package version: **9.0.1** (this checkout; publication is tracked on npm).
 | `create-strata`        | Convenient generator entrypoint for `bunx`                       |
 
 The five packages use one coordinated version. See their changelogs for the next
-release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions.
+release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions. See [upgrading](docs/UPGRADING.md) for the application, package and schema version contracts.
 Installing an update does not rewrite an existing application's generated files.
 
 Published libraries use caret ranges for runtime dependencies and peers, starting

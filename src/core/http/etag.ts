@@ -1,3 +1,4 @@
+import { Model } from '@getstrata/core/database/model';
 import { PreconditionFailedError } from '@getstrata/core/errors/http';
 
 import { nonCryptographicDigest } from '../crypto/nonCryptographicHash.ts';
@@ -38,8 +39,29 @@ function etagFromResource(resource: EtagVersioned): string {
 	return versionedEtag(resource.id, resource.updated_at, resource.created_at);
 }
 
-/** ETag for an arbitrary resolved model; missing version fields hash like `etagFromResource`. */
+/** Sort object keys so database driver property order never changes a model's ETag. */
+function modelEtagValue(_key: string, value: unknown): unknown {
+	if (typeof value === 'bigint') {
+		return value.toString();
+	}
+
+	if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+		return Object.fromEntries(
+			Object.entries(value).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
+		);
+	}
+
+	return value;
+}
+
+/** Model ETags represent the loaded row, including its version fields when present. */
 function etagFromModel(model: unknown): string {
+	if (model instanceof Model) {
+		const data = JSON.stringify([model.id, model.toObject()], modelEtagValue);
+
+		return formatWeakEtag(nonCryptographicDigest(data).slice(0, 32));
+	}
+
 	if ((typeof model !== 'object' && typeof model !== 'function') || model === null) {
 		return versionedEtag(undefined, undefined, undefined);
 	}
@@ -110,22 +132,58 @@ function assertIfMatch(request: Request, etag: string, options: { required?: boo
 	}
 }
 
+function isHtmlResponse(headers: Headers): boolean {
+	return headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase() === 'text/html';
+}
+
 function applyEtagHeaders(headers: Headers, etag: string): Headers {
 	const next = new Headers(headers);
 
+	const vary = new Set(
+		next
+			.get('Vary')
+			?.split(',')
+			.map((field) => field.trim().toLowerCase()),
+	);
+
 	next.set('ETag', etag);
-	next.set('Cache-Control', 'private, must-revalidate');
-	next.append('Vary', 'Authorization');
-	next.append('Vary', 'X-Tenant-Id');
+
+	if (!next.has('Cache-Control') && !isHtmlResponse(next)) {
+		next.set('Cache-Control', 'private, must-revalidate');
+	}
+
+	if (!vary.has('*')) {
+		for (const field of ['Authorization', 'X-Tenant-Id']) {
+			if (!vary.has(field.toLowerCase())) {
+				next.append('Vary', field);
+			}
+		}
+	}
 
 	return next;
 }
 
-function notModifiedResponse(etag: string): Response {
-	return new Response(null, {
-		status: 304,
-		headers: applyEtagHeaders(new Headers(), etag),
-	});
+function notModifiedResponse(etag: string, previous = new Headers()): Response {
+	const applied = applyEtagHeaders(previous, etag);
+
+	const headers = new Headers();
+
+	const fields = ['Cache-Control', 'Content-Location', 'Date', 'ETag', 'Expires', 'Vary'];
+
+	if (isHtmlResponse(applied)) {
+		// The outer cache middleware uses this metadata to apply its HTML policy to a 304.
+		fields.push('Content-Type');
+	}
+
+	for (const field of fields) {
+		const value = applied.get(field);
+
+		if (value !== null) {
+			headers.set(field, value);
+		}
+	}
+
+	return new Response(null, { status: 304, headers });
 }
 
 function applyConditionalGet(
@@ -145,7 +203,7 @@ function applyConditionalGet(
 	}
 
 	if (ifNoneMatchSatisfied(request, etag)) {
-		return notModifiedResponse(etag);
+		return notModifiedResponse(etag, response.headers);
 	}
 
 	const headers = applyEtagHeaders(new Headers(response.headers), etag);

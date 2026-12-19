@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 
+import { NotFoundError } from '@getstrata/core/errors/http';
 import { requestPrefersJson } from '@getstrata/core/http/contentNegotiation';
 import {
 	type CorsOptions,
@@ -9,22 +10,23 @@ import {
 import { NO_PROXY_TRUST, type ProxyTrust } from '@getstrata/core/http/proxyTrust';
 import {
 	currentRequestMeta,
+	type JsonErrorRenderer,
 	type RequestMeta,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
+import { errorResponse } from '@getstrata/core/http/response';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
 	ShutdownPhase,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { appLogger, type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
-import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import type { HTMLBundle, Serve, Server } from 'bun';
 
-import { dispatchOwnedRoute } from '#strata-http-route';
+import { dispatchOwnedRoute, scimMiddleware } from '#strata-http-route';
 
 import type { AppNativeRouteValue, AppRouteDeclarations } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
@@ -32,8 +34,14 @@ import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceC
 import { compileRouteMap } from '../routePlan';
 import { isBunFile, isDirectoryRoute, isHtmlBundle, isNativeRouteValue } from '../routeValues';
 
-import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
-import { staticFileResponse } from './staticFileResponse';
+import {
+	createRequestBudgets,
+	edgeErrorResponse,
+	type RequestBudget,
+	runWithRequestBudget,
+} from './requestBudget';
+import { indexRoutes } from './routeIndex';
+import { findPublicAsset, isPublicAsset, staticFileResponse } from './staticFileResponse';
 
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
 	websocket?: Bun.WebSocketHandler<T>;
@@ -72,6 +80,7 @@ export interface WebServerOptions<T = unknown> {
 	publicDir?: string;
 	/** Owned renderer for transport fallbacks, including missing public assets. */
 	errorView?: WebErrorView;
+	renderJsonError?: JsonErrorRenderer;
 	onRequest?: (
 		request: Request,
 		server: Server<T>,
@@ -114,8 +123,12 @@ type NativeRouteCallback<T> = (
 
 /** What every entry path applies before application code: admission and transport metadata. */
 type TransportEntry<T> = {
-	validate(request: Request, server: Server<T> | undefined): Response | undefined;
+	validate(
+		request: Request,
+		server: Server<T> | undefined,
+	): Response | Promise<Response> | undefined;
 	meta(request: Request, server: Server<T> | undefined): Partial<RequestMeta>;
+	logger?: LogWriter;
 };
 
 function socketAddress<T>(server: Server<T> | undefined, request: Request): string | null {
@@ -154,11 +167,7 @@ function directTransport<T>(): TransportEntry<T> {
  */
 async function missingRouteResponse(request: Request): Promise<Response> {
 	if (currentRequestMeta().viewsEnabled === false || requestPrefersJson(request)) {
-		const response = Response.json({ error: 'Not Found' }, { status: 404 });
-
-		response.headers.set('Cache-Control', 'no-store');
-
-		return response;
+		return errorResponse(new NotFoundError(), request);
 	}
 
 	return notFoundHtmlResponse();
@@ -172,14 +181,16 @@ function unhandledErrorResponse(error: unknown, logger: LogWriter = appLogger): 
 	// Bun calls this outside the request's async context, so no request metadata is available.
 	logger.error('Unhandled error escaped the request pipeline', { error });
 
-	return new Response('Internal Server Error', {
-		status: 500,
-		headers: {
-			'cache-control': 'no-store',
-			'content-type': 'text/plain;charset=utf-8',
-			'x-content-type-options': 'nosniff',
+	return Response.json(
+		{ error: 'Internal server error.' },
+		{
+			status: 500,
+			headers: {
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff',
+			},
 		},
-	});
+	);
 }
 
 async function enterTransportRequest<T, Result extends Response | undefined>(
@@ -190,25 +201,78 @@ async function enterTransportRequest<T, Result extends Response | undefined>(
 	budget: RequestBudget,
 	work: () => Promise<Result>,
 	path?: string,
+	scim?: boolean,
 ): Promise<Response | Result> {
+	const receipt: NonNullable<RequestMeta['transport']> = {};
+
+	const started = performance.now();
+
+	const requestId = resolveRequestId(request);
+
 	return await runWithRequestMeta(
 		{
 			...currentRequestMeta(),
 			...transport.meta(request, server),
 			request,
-			requestId: resolveRequestId(request),
+			requestId,
+			transport: receipt,
 			routeTemplate: path,
+			scim,
 			transportBodyLimitEnforced: server !== undefined,
 			userAgent: request.headers.get('user-agent'),
 		},
-		() =>
-			runWithRequestBudget(request, server, budget, () =>
-				track(async () => {
-					const invalid = transport.validate(request, server);
+		async () => {
+			let status = 500;
 
-					return invalid ?? budget.limitBody(request, work);
-				}),
-			),
+			try {
+				const response = await runWithRequestBudget(request, server, budget, () =>
+					track(() =>
+						budget.limitBody<Response | Result>(request, () => {
+							const invalid = transport.validate(request, server);
+
+							if (invalid) {
+								return Promise.resolve(invalid);
+							}
+
+							receipt.phase = 'handler';
+
+							return work();
+						}),
+					),
+				);
+
+				status = response?.status ?? 101;
+
+				if (response && !response.headers.has('X-Request-Id')) {
+					const headers = new Headers(response.headers);
+
+					headers.set('X-Request-Id', requestId);
+
+					return new Response(response.body, { status, statusText: response.statusText, headers });
+				}
+
+				return response;
+			} finally {
+				const elapsedMs = performance.now() - started;
+
+				const durationMs = Math.round(elapsedMs);
+
+				const phase = receipt.status ? (receipt.phase ?? 'admission') : undefined;
+
+				receipt.observe?.(receipt.status ?? status, elapsedMs);
+
+				if (receipt.log) {
+					receipt.log(receipt.status ?? status, durationMs, phase);
+				} else {
+					(transport.logger ?? appLogger).info('HTTP request completed', {
+						method: request.method,
+						status: receipt.status ?? status,
+						durationMs,
+						...(phase ? { phase } : {}),
+					});
+				}
+			}
+		},
 	);
 }
 
@@ -220,6 +284,7 @@ function wrapRouteHandler<T>(
 	track: TrackRequest = (work) => work(),
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
+	scim = scimMiddleware(handler) !== undefined,
 ): BunRouteHandler<T> {
 	return (request, server) =>
 		enterTransportRequest(
@@ -256,6 +321,7 @@ function wrapRouteHandler<T>(
 				return enter ? enter(request, work) : work(request);
 			},
 			path,
+			scim,
 		);
 }
 
@@ -311,12 +377,11 @@ function convertRoutes<T>(
 			transport,
 		);
 
-		const methodNotAllowed = (allow: string) =>
+		const methodNotAllowed = (allow: string, scim = false) =>
 			wrapRouteHandler<T>(
 				(request) =>
-					budgets.present(
-						request,
-						() => new Response(null, { status: 405, headers: { Allow: allow } }),
+					budgets.present(request, () =>
+						edgeErrorResponse(request, 405, 'Method Not Allowed', { Allow: allow }),
 					),
 				path,
 				defaultBudget,
@@ -324,6 +389,7 @@ function convertRoutes<T>(
 				track,
 				undefined,
 				transport,
+				scim,
 			);
 
 		// Bun answers a bare HTML bundle for every method in production and only GET and HEAD in
@@ -423,7 +489,14 @@ function convertRoutes<T>(
 			methods.set('OPTIONS', preflight);
 		}
 
-		const rejected = methodNotAllowed([...methods.keys()].join(', '));
+		const scim =
+			handler &&
+			typeof handler === 'object' &&
+			Object.values(handler).some(
+				(method) => typeof method === 'function' && scimMiddleware(method) !== undefined,
+			);
+
+		const rejected = methodNotAllowed([...methods.keys()].join(', '), Boolean(scim));
 
 		// Let Bun select the path and populate params before checking its allowed methods.
 		bunRoutes[path] = (request, server) =>
@@ -446,18 +519,15 @@ function openWebServer<T>(
 		throw new Error('Cannot start HTTP during shutdown.');
 	}
 
-	const validate = (request: Request, _server: Server<T> | undefined): Response | undefined => {
+	const validate = (request: Request): Promise<Response> | undefined => {
 		if (options.lifecycle?.isShuttingDown) {
-			return new Response('Service Unavailable', { status: 503 });
+			return edgeErrorResponse(request, 503, 'Service Unavailable');
 		}
 
 		// Bun can expose a relative URL for a malformed wire Host. Reject it before
 		// application callbacks or middleware can interpret invalid transport metadata.
 		if (!URL.canParse(request.url)) {
-			return new Response('Bad Request', {
-				status: 400,
-				headers: { 'Cache-Control': 'no-store' },
-			});
+			return edgeErrorResponse(request, 400, 'Bad Request');
 		}
 	};
 
@@ -519,7 +589,19 @@ function openWebServer<T>(
 
 	const transport: TransportEntry<T> = {
 		validate,
-		meta: (request, server) => transportMeta(responsePolicy.proxyTrust, server, request),
+		logger: options.logger,
+		meta: (request, server) => ({
+			...transportMeta(responsePolicy.proxyTrust, server, request),
+			viewsEnabled:
+				options.responsePolicy || options.env?.FRONTEND_MODE
+					? responsePolicy.securityHeaders.frontendMode === 'react'
+					: renderError
+						? true
+						: undefined,
+			webErrorsProduction: responsePolicy.securityHeaders.production,
+			webErrorView: renderError,
+			jsonErrorRenderer: options.renderJsonError,
+		}),
 	};
 
 	const publicDir = resolve(options.publicDir ?? './public');
@@ -530,7 +612,20 @@ function openWebServer<T>(
 		? convertRoutes(options.routes, cors, onRequest, track, options.enter, transport, budgets)
 		: undefined;
 
-	const bunRoutes = converted ? { ...converted.native, ...converted.handlers } : undefined;
+	// Bun 1.5 spends seconds registering thousands of independent callbacks.
+	// Keep native asset precedence and Bun-specific patterns intact. Large
+	// callable maps can select the same wrapped handlers in one indexed lookup.
+	const index =
+		converted &&
+		!Object.keys(converted.native).length &&
+		Object.keys(converted.handlers).length >= 256
+			? indexRoutes(converted.handlers)
+			: undefined;
+
+	const select = typeof index === 'function' ? index : undefined;
+
+	const bunRoutes =
+		converted && !select ? { ...converted.native, ...converted.handlers } : undefined;
 
 	const { websocket, ...native } = options.native ?? {};
 
@@ -544,12 +639,24 @@ function openWebServer<T>(
 		port: options.port,
 		...(bunRoutes ? { routes: bunRoutes } : {}),
 		async fetch(request: Request, server: Server<T>) {
+			const selectedUrl = select ? URL.parse(request.url) : null;
+
+			const matched = select && selectedUrl ? select(request, selectedUrl.pathname) : undefined;
+
+			if (typeof matched === 'function') {
+				return matched(request, server);
+			}
+
 			return enterTransportRequest(request, server, track, transport, fallbackBudget, async () => {
-				const url = new URL(request.url);
+				if (matched) {
+					return respond(request, () => matched);
+				}
+
+				const url = selectedUrl ?? new URL(request.url);
 
 				let assetAdmission = false;
 
-				if (url.pathname.startsWith('/assets/')) {
+				if (isPublicAsset(url.pathname)) {
 					const intercepted = await onRequest?.(request, server);
 
 					if (intercepted instanceof Response) {
@@ -557,16 +664,13 @@ function openWebServer<T>(
 					}
 
 					assetAdmission = true;
-					try {
-						const filePath = assertUrlPathUnderRoot(publicDir, url.pathname);
+					const file =
+						request.method === 'GET' || request.method === 'HEAD'
+							? await findPublicAsset(publicDir, url.pathname)
+							: undefined;
 
-						const file = Bun.file(filePath);
-
-						if (await file.exists()) {
-							return respond(request, () => staticFileResponse(request, file));
-						}
-					} catch {
-						return respond(request, () => missingRouteResponse(request));
+					if (file) {
+						return respond(request, () => staticFileResponse(request, file));
 					}
 				}
 
@@ -807,6 +911,7 @@ export function createInProcessHandler(options: {
 	readonly routes: AppRouteDeclarations;
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly requestDeadlineMs?: number | false;
+	readonly renderJsonError?: JsonErrorRenderer;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
 
@@ -842,105 +947,50 @@ export function createInProcessHandler(options: {
 		undefined,
 		{
 			validate: () => undefined,
-			meta: () => ({ peerAddress: null, ipAddress: null, forwardedHostTrusted: false }),
+			meta: () => ({
+				peerAddress: null,
+				ipAddress: null,
+				forwardedHostTrusted: false,
+				viewsEnabled: policy.securityHeaders.frontendMode === 'react',
+				webErrorsProduction: policy.securityHeaders.production,
+				jsonErrorRenderer: options.renderJsonError,
+			}),
 		},
 		budgets,
 	);
 
-	const patterns = Object.entries(routes)
-		.map(([path, handler]) => {
-			const names: string[] = [];
+	const select = indexRoutes(routes);
 
-			const rank: number[] = [];
-
-			const parts = path
-				.split('/')
-				.slice(1)
-				.map((part, index, all) => {
-					if (part === '*' && index === all.length - 1) {
-						rank.push(0);
-
-						return '.*';
-					}
-
-					if (/^:[A-Za-z_]\w*$/.test(part)) {
-						names.push(part.slice(1));
-						rank.push(1);
-
-						return '([^/]+)';
-					}
-
-					if (/[:*?()[\]{}\\]/.test(part)) {
-						throw new TypeError('Unsupported in-process route pattern: ' + path);
-					}
-
-					rank.push(2);
-
-					return part.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&');
-				});
-
-			return { handler, expression: new RegExp('^/' + parts.join('/') + '$'), names, rank };
-		})
-		.sort((left, right) => {
-			for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
-				const difference = (right.rank[index] ?? -1) - (left.rank[index] ?? -1);
-
-				if (difference) {
-					return difference;
-				}
-			}
-
-			return 0;
-		});
+	if (typeof select === 'string') {
+		throw new TypeError('Unsupported in-process route pattern: ' + select);
+	}
 
 	const handle = async (request: Request): Promise<Response> => {
-		const pathname = new URL(request.url).pathname;
+		const selected = select(request, new URL(request.url).pathname);
 
-		for (const { handler, expression, names } of patterns) {
-			const match = expression.exec(pathname);
-
-			if (!match) {
-				continue;
-			}
-
-			const params: Record<string, string> = Object.create(null);
-
-			try {
-				names.forEach((name, index) => {
-					params[name] = decodeURIComponent(match[index + 1] ?? '');
-				});
-			} catch {
-				return new Response('Bad Request', { status: 400 });
-			}
-			Object.defineProperty(request, 'params', { value: params, configurable: true });
-
-			const response = await handler(request);
-
-			if (request.method !== 'HEAD') {
-				return response;
-			}
-
-			await response.body?.cancel();
-
-			return new Response(null, {
-				status: response.status,
-				statusText: response.statusText,
-				headers: response.headers,
-			});
-		}
-
-		const missing = await missingRouteResponse(request);
+		const response =
+			typeof selected === 'function'
+				? await selected(request)
+				: (selected ??
+					(await runWithRequestMeta(
+						{
+							...currentRequestMeta(),
+							viewsEnabled: policy.securityHeaders.frontendMode === 'react',
+							jsonErrorRenderer: options.renderJsonError,
+						},
+						() => missingRouteResponse(request),
+					)));
 
 		if (request.method !== 'HEAD') {
-			return missing;
+			return response;
 		}
 
-		await missing.body?.cancel();
+		await response.body?.cancel();
 
 		return new Response(null, {
-			status: missing.status,
-			statusText: missing.statusText,
-			headers: missing.headers,
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers,
 		});
 	};
 

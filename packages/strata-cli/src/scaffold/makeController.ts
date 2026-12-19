@@ -1,30 +1,30 @@
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { scaffoldChoices, toPascalCase } from './utils';
+import { toPascalCase } from './utils';
 
-function controllerScaffold(input: string, resource: boolean, views: boolean) {
+function controllerScaffold(input: string, resource: boolean) {
 	const parts = input.split('/').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';
 
 	const className = name.endsWith('Controller') ? name : `${name}Controller`;
 
-	const actions = views
-		? ['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']
-		: ['index', 'store', 'show', 'update', 'destroy'];
+	const actions = ['index', 'store', 'show', 'update', 'destroy'];
 
 	const handlers = resource
 		? actions
 				.map(
-					(action) => `  readonly ${action} = (): Response => {
-    return jsonResponse({ message: "${className}.${action} is not implemented." }, { status: 501 });
+					(action) => `  readonly ${action}: BusinessRouteHandler = (_request, { database }) => {
+    // Use this invocation's database and validate incoming data before writing.
+    void database;
+
+    throw new HttpError(501, "${className}.${action} is not implemented.");
   };`,
 				)
 				.join('\n\n')
-		: `  readonly index = (): Response => {
-    return jsonResponse({ message: "${className}" });
-  };`;
+		: `  readonly index: BusinessRouteHandler = () => jsonResponse({ message: "${className}" });`;
 
-	const content = `import { jsonResponse } from "@getstrata/core/http/response";
+	const content = `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
+${resource ? 'import { HttpError } from "@getstrata/core/errors/http";' : 'import { jsonResponse } from "@getstrata/core/http/response";'}
 
 class ${className} {
 ${handlers}
@@ -55,11 +55,7 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 
 	const resource = args.includes('--resource');
 
-	const { segments, content, label } = controllerScaffold(
-		input,
-		resource,
-		resource && (await scaffoldChoices())?.views === true,
-	);
+	const { segments, content, label } = controllerScaffold(input, resource);
 
 	const path = await writeScaffoldFile(segments, content, label);
 

@@ -10,6 +10,7 @@ import { makeModelCommand } from './makeModel.ts';
 import { makeModuleCommand } from './makeModule.ts';
 import { makePolicyCommand } from './makePolicy.ts';
 import { makeRequestCommand } from './makeRequest.ts';
+import { makeTaskCommand } from './makeTask.ts';
 import { makeViewCommand } from './makeView.ts';
 
 const NAME = { usage: '<Name>', maxPositionals: 1 } as const;
@@ -58,7 +59,15 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 		handler: async () => makeModelCommand,
 	},
 	{
+		name: 'make:task',
+		description: 'Scheduled application task in src/schedule',
+		...NAME,
+		mode: 'scaffold',
+		handler: async () => makeTaskCommand,
+	},
+	{
 		name: 'make:view',
+		capability: 'views',
 		description: 'Create a server-rendered React page',
 		...NAME,
 		usage: '<name|group/name[.tsx]>',
@@ -90,9 +99,12 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	},
 	{
 		name: 'make:listener',
-		description: 'Create a discoverable event listener in src/listeners',
-		usage: '<Name> <event>',
-		maxPositionals: 2,
+		description: 'Create an event listener. Use --durable for outbox delivery.',
+		usage: '<Name> --event <dotted.event> [--durable]',
+		flags: ['--durable'],
+		values: ['--event'],
+		inline: ['--event'],
+		maxPositionals: 1,
 		mode: 'scaffold',
 		handler: async () => makeListenerCommand,
 	},

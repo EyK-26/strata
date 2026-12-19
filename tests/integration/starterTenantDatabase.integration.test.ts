@@ -6,24 +6,18 @@ import { join } from 'node:path';
 import type { SQL } from 'bun';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import {
-	renderBillingMigration,
-	renderWebhooksMigration,
-} from '../../packages/strata-starter/src/renderIntegrations';
+import { generateProject, resolveTemplateRoot } from '../../packages/strata-starter/src/generate';
+import { renderBillingMigration } from '../../packages/strata-starter/src/renderIntegrations';
 import {
 	renderAuthCredentialIndexesMigration,
 	renderStarterSchemaMigration,
 } from '../../packages/strata-starter/src/renderMigrations';
 import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants';
+import { renderWebhooksMigration } from '../../packages/strata-starter/src/renderWebhooks';
 import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
-import { migrateDatabase } from '../../src/core/database/migrations/runner';
 import type { Migration } from '../../src/core/database/migrations/types';
 import { createOutboxMigration } from '../../src/core/events/outbox/migration';
 import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
-import {
-	generatedRuntimeGrants,
-	withGeneratedStarterMigrations,
-} from '../helpers/generatedStarterMigrations';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
@@ -136,10 +130,12 @@ postgresAdminTest(
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
 			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
-			INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
+			INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active');
+            INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
 			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
-			INSERT INTO subscription(id,tenant_id) VALUES(1,1),(2,2);
-			INSERT INTO webhooks(url,secret) VALUES('https://hooks.example.test/','fixture');
+			INSERT INTO subscription(id,tenant_id,stripe_subscription_id,status,stripe_event_time) VALUES(1,1,'sub_first','active',NOW()),(2,2,'sub_second','active',NOW());
+			INSERT INTO stripe_customer_workspace(tenant_id,stripe_customer_id) VALUES(1,'cus_first'),(2,'cus_second');
+			INSERT INTO webhooks(tenant_id,url,events,secret) VALUES(1,'https://hooks.example.test/','*','fixture'),(2,'https://other.example.test/','*','other');
 			INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'created','request');
 			INSERT INTO sessions(id,user_id) VALUES('tenant-two',2);
 			INSERT INTO api_tokens(tenant_id,user_id,name,token_hash) VALUES(2,2,'other','tenant-two-token');
@@ -163,7 +159,6 @@ postgresAdminTest(
 				['stripe_webhook_event', 'event_type'],
 				['initial_admin_provisioning', 'email'],
 				['unprotected_tenant_data', 'payload'],
-				['webhook_deliveries', 'event'],
 			]) {
 				await expect(
 					inTenant((sql) => sql.unsafe(`SELECT ${column} FROM ${table}`)),
@@ -172,6 +167,14 @@ postgresAdminTest(
 					inTenant((sql) => sql.unsafe(`UPDATE ${table} SET ${column} = 'runtime value'`)),
 				).rejects.toMatchObject({ errno: '42501' });
 			}
+
+			await expect(
+				inTenant((sql) =>
+					sql.unsafe(
+						"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, payload, outcome) VALUES(1,2,'other-delivery','updated','{}','delivered')",
+					),
+				),
+			).rejects.toMatchObject({ errno: '23503' });
 
 			await inTenant(async (sql) => {
 				for (const [table, column, value] of [
@@ -184,6 +187,8 @@ postgresAdminTest(
 					['auth_passkey_challenges', 'user_id', 2],
 					['audit_log', 'tenant_id', 2],
 					['subscription', 'tenant_id', 2],
+					['stripe_customer_workspace', 'tenant_id', 2],
+					['webhooks', 'tenant_id', 2],
 					['strata_outbox_event', 'id', 'other'],
 					['strata_outbox_delivery', 'event_id', 'other'],
 				]) {
@@ -212,7 +217,7 @@ postgresAdminTest(
 					{ url: 'https://hooks.example.test/' },
 				]);
 				await sql.unsafe(
-					"INSERT INTO webhook_deliveries(webhook_id,event,payload) VALUES(1,'updated','{}')",
+					"INSERT INTO webhook_deliveries(tenant_id, webhook_id, delivery_id, event, payload, outcome) VALUES(1,1,'fixture','updated','{}','delivered')",
 				);
 				// Stripe idempotency: the runtime records an event id and learns whether it was new,
 				// without reading the table (another tenant recorded 'other').
@@ -223,7 +228,7 @@ postgresAdminTest(
 				] as const) {
 					expect(
 						await sql.unsafe(
-							"INSERT INTO stripe_webhook_event(id,event_type) VALUES($1,'invoice.paid') ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
+							"INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES($1,'invoice.paid',1) ON CONFLICT DO NOTHING RETURNING 1 AS recorded",
 							[id],
 						),
 					).toEqual([...expected]);
@@ -266,13 +271,23 @@ postgresAdminTest(
 				"INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('foreign','created',1,2,'{}',0,'token')",
 				"INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','different','pending',3,0)",
 				"INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'attempt','request')",
-				"UPDATE subscription SET plan='private' WHERE tenant_id=2",
 			]) {
-				await expect(inTenant((sql) => sql.unsafe(query))).rejects.toMatchObject({
+				await expect(
+					inTenant((sql) => sql.unsafe(query)),
+					query,
+				).rejects.toMatchObject({
 					errno: '42501',
 				});
 			}
 
+			expect(
+				await inTenant((sql) =>
+					sql.unsafe("UPDATE subscription SET plan='private' WHERE tenant_id=2 RETURNING id"),
+				),
+			).toEqual([]);
+			expect(await operations.unsafe('SELECT plan FROM subscription WHERE tenant_id=2')).toEqual([
+				{ plan: 'free' },
+			]);
 			await expect(f.runtime.unsafe("SELECT nextval('failed_job_id_seq')")).rejects.toMatchObject({
 				errno: '42501',
 			});
@@ -434,7 +449,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 						"INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'Home','home@example.test','home@example.test','fixture',1)",
 					);
 					await admin.unsafe(
-						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(2,1,'member','active')",
+						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,1,'member','active')",
 					);
 					await expect(admin.unsafe('DELETE FROM tenant WHERE id=1')).rejects.toMatchObject({
 						errno: '23503',
@@ -460,17 +475,19 @@ for (const tenancy of ['rls', 'none'] as const) {
 	);
 }
 
-/** The README's first-workspace step in one section, exactly as the generated README prints it. */
-function firstWorkspaceSnippet(readme: string, heading: string): string {
+/** Run the migration script shown in one section of the generated README. */
+function workspaceMigrationScript(readme: string, heading: string): string {
 	const section = readme.split(`\n## ${heading}\n`)[1]?.split('\n## ')[0] ?? '';
 
-	const blocks = [...section.matchAll(/```sh\n(bun - <<'JS'\n[\s\S]*?\nJS)\n```/g)].map(
-		(match) => match[1] ?? '',
+	const [script, ...extra] = [...section.matchAll(/^bun run (db:migrate(?::test)?)$/gm)].map(
+		(match) => match[1],
 	);
 
-	expect(blocks).toHaveLength(1);
+	if (!script || extra.length) {
+		throw new Error(`Expected one documented migration in ${heading}.`);
+	}
 
-	return blocks[0] ?? '';
+	return script;
 }
 
 postgresAdminTest(
@@ -480,10 +497,42 @@ postgresAdminTest(
 			const operationsRole = f.runtimeRole.replace('_app_', '_ops_');
 
 			f.ownRole(operationsRole);
+
 			const administrator = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
 
-			await withGeneratedStarterMigrations('rls', async (migrations, app) => {
+			const [development, testDatabase] = f.databases;
+
+			const url = (database: string, role = administrator.username) => {
+				const target = new URL(administrator);
+
+				target.pathname = `/${database}`;
+
+				if (role !== administrator.username) {
+					target.username = role;
+					target.password = f.password;
+				}
+
+				return target.href;
+			};
+
+			const root = await mkdtemp(join(tmpdir(), 'strata-workspace-migrations-'));
+
+			try {
+				const app = join(root, 'app');
+
+				generateProject({
+					projectName: 'workspace-migrations',
+					targetDir: app,
+					layers: fixtureLayers(
+						parseFixtureArgs(['workspace-migrations', '--yes', '--frontend=api', '--tenancy=rls']),
+					),
+					templateRoot: resolveTemplateRoot(),
+				});
+
 				const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+				expect(workspaceMigrationScript(readme, 'Run it')).toBe('db:migrate');
+				expect(workspaceMigrationScript(readme, 'Test')).toBe('db:migrate:test');
 
 				await symlink(
 					join(import.meta.dir, '../../node_modules'),
@@ -491,59 +540,25 @@ postgresAdminTest(
 					'dir',
 				);
 
-				// The development step runs after `bun run db:migrate`; the test step after the
-				// documented test migration. Each receives only the URLs its section documents.
-				for (const [database, heading, variable] of [
-					[f.databases[0], 'Run it', 'OPERATIONS_DATABASE_URL'],
-					[f.databases[1], 'Test', 'TEST_OPERATIONS_DATABASE_URL'],
-				] as const) {
-					const owner = f.connection(administrator.username, database);
+				const environment = {
+					PATH: `${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
+					APP_ENV: 'local',
+					NODE_ENV: 'development',
+					DATABASE_URL: url(development, f.runtimeRole),
+					APP_DATABASE_URL: url(development, f.runtimeRole),
+					MIGRATION_DATABASE_URL: url(development),
+					OPERATIONS_DATABASE_URL: url(development, operationsRole),
+					TEST_DATABASE_URL: url(testDatabase, f.runtimeRole),
+					TEST_MIGRATION_DATABASE_URL: url(testDatabase),
+					TEST_OPERATIONS_DATABASE_URL: url(testDatabase, operationsRole),
+					PGDATABASE: 'strata_unrelated_database',
+					PG_DATABASE: 'strata_unrelated_database',
+				};
 
-					await migrateDatabase(
-						{
-							begin: (work) =>
-								owner.begin(async (tx) =>
-									work({ unsafe: (query, params = []) => tx.unsafe(query, [...params]) }),
-								),
-							unsafe: (query, params = []) => owner.unsafe(query, [...params]),
-						},
-						[...migrations],
-					);
-					await grantPostgresAppRolePrivileges(owner, {
-						database,
-						role: f.runtimeRole,
-						rls: true,
-						runtimeGrants: await generatedRuntimeGrants(app),
-					});
-					const url = (role: string) => {
-						const target = new URL(administrator);
-
-						target.pathname = `/${database}`;
-						target.username = role;
-						target.password = f.password;
-
-						return target.href;
-					};
-
-					await ensureLocalPostgresOperationsRole(
-						owner,
-						{ database, role: operationsRole, password: f.password, url: url(operationsRole) },
-						{ APP_ENV: 'local' },
-					);
-					const runtime = url(f.runtimeRole);
-
-					const step = Bun.spawn(['sh', '-c', firstWorkspaceSnippet(readme, heading)], {
+				const run = async (script: string, overrides: Record<string, string> = {}) => {
+					const step = Bun.spawn([process.execPath, 'run', script], {
 						cwd: app,
-						env: {
-							PATH: `${join(process.execPath, '..')}:${process.env.PATH ?? ''}`,
-							DATABASE_URL: runtime,
-							APP_DATABASE_URL: runtime,
-							TEST_DATABASE_URL: runtime,
-							[variable]: url(operationsRole),
-							// Bun's URL-only constructor can silently pick this database instead.
-							PGDATABASE: 'strata_unrelated_database',
-							PG_DATABASE: 'strata_unrelated_database',
-						},
+						env: { ...environment, ...overrides },
 						stdout: 'pipe',
 						stderr: 'pipe',
 					});
@@ -554,17 +569,57 @@ postgresAdminTest(
 						step.exited,
 					]);
 
-					expect({ variable, exit, stdout, stderr }).toEqual({
-						variable,
-						exit: 0,
-						stdout: '1\n',
-						stderr: '',
-					});
+					return { exit, stdout, stderr };
+				};
+
+				for (const [database, heading] of [
+					[development, 'Run it'],
+					[testDatabase, 'Test'],
+				] as const) {
+					const script = workspaceMigrationScript(readme, heading);
+
+					const owner = f.connection(administrator.username, database);
+
+					expect(await owner.unsafe("SELECT to_regclass('public.tenant') AS relation")).toEqual([
+						{ relation: null },
+					]);
+
+					if (database === testDatabase) {
+						const refusal = await run(script, {
+							TEST_OPERATIONS_DATABASE_URL: environment.OPERATIONS_DATABASE_URL,
+						});
+
+						expect(refusal.exit).not.toBe(0);
+						expect(refusal.stderr).toContain('Check TEST_OPERATIONS_DATABASE_URL');
+						expect(await owner.unsafe("SELECT to_regclass('public.tenant') AS relation")).toEqual([
+							{ relation: null },
+						]);
+					}
+
+					expect(await run(script)).toMatchObject({ exit: 0 });
+					expect(await run(script)).toMatchObject({ exit: 0, stdout: 'No pending migrations.\n' });
 					expect(await owner.unsafe('SELECT id, slug FROM tenant')).toEqual([
 						{ id: 1, slug: 'default' },
 					]);
+					expect(await owner.unsafe('SELECT id FROM users')).toEqual([]);
+
+					const runtime = f.connection(f.runtimeRole, database);
+
+					await expect(
+						runtime.unsafe("INSERT INTO tenant (slug) VALUES ('runtime')"),
+					).rejects.toMatchObject({ errno: '42501' });
+
+					const operations = f.connection(operationsRole, database);
+
+					expect(
+						await operations.unsafe(
+							"INSERT INTO tenant (slug) VALUES ('operations') RETURNING id, slug",
+						),
+					).toEqual([{ id: 2, slug: 'operations' }]);
 				}
-			});
+			} finally {
+				await rm(root, { force: true, recursive: true });
+			}
 		});
 	},
 	60_000,

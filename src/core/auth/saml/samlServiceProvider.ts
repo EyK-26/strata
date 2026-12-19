@@ -8,6 +8,12 @@ import {
 	REPLAY_RETENTION_MS,
 	type SamlAssertionReplayStore,
 } from './samlAssertionReplay';
+import {
+	createMemorySamlRequestCache,
+	createSqlSamlRequestCache,
+	SAML_REQUEST_TTL_MS,
+	type SamlRequestCache,
+} from './samlRequestStore';
 
 interface SamlServiceProviderConfig {
 	idpSsoUrl: string;
@@ -18,10 +24,18 @@ interface SamlServiceProviderConfig {
 	wantAssertionsSigned?: boolean;
 	wantAuthnResponseSigned?: boolean;
 	disableRequestedAuthnContext?: boolean;
+	emailAttribute?: string;
+	subjectAttribute?: string;
+	/** Explicit operator-defined generation of the identity namespace. */
+	identityNamespace?: string;
+	spPrivateKey?: string;
+	spCertificate?: string;
 }
 
 interface SamlServiceProviderOptions extends SamlServiceProviderConfig {
 	readonly replayStore: SamlAssertionReplayStore;
+	/** Use a shared cache when authorization and the callback can reach different instances. */
+	readonly requestCache?: SamlRequestCache;
 	/** Per-provider optional dependency loader; never shared with other applications. */
 	readonly loadNodeSaml?: () => Promise<NodeSamlModule>;
 }
@@ -40,11 +54,19 @@ interface VerifiedSamlAssertion {
 	};
 }
 
+const EMAIL_NAME_ID = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
+
+const TRANSIENT_NAME_ID = 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient';
+
 const CLOCK_SKEW_MS = 5000;
 
 interface NodeSamlProfile {
 	ID?: string;
 	nameID?: string;
+	nameIDFormat?: string;
+	nameQualifier?: string;
+	spNameQualifier?: string;
+	attributes?: Record<string, unknown>;
 	email?: string;
 	name?: string;
 	issuer?: string;
@@ -52,6 +74,12 @@ interface NodeSamlProfile {
 	getAssertion?: () => VerifiedSamlAssertion;
 	getSamlResponseXml?: () => string;
 	[key: string]: unknown;
+}
+
+function readProfileAttribute(profile: NodeSamlProfile, name: string): unknown {
+	return profile.attributes && Object.hasOwn(profile.attributes, name)
+		? profile.attributes[name]
+		: undefined;
 }
 
 function readAssertionId(profile: NodeSamlProfile): string {
@@ -185,6 +213,7 @@ type NodeSamlClient = {
 		profile: NodeSamlProfile | null;
 		loggedOut: boolean;
 	}>;
+	generateServiceProviderMetadata?(decryptionCert: null, signingCert: string | null): string;
 };
 
 function requireSamlOption(value: string | undefined, name: string): string {
@@ -195,6 +224,18 @@ function requireSamlOption(value: string | undefined, name: string): string {
 	}
 
 	return trimmed;
+}
+
+function samlBoolean(value: string | undefined, name: string, fallback: boolean): boolean {
+	if (value === undefined || value === '') {
+		return fallback;
+	}
+
+	if (value !== 'false' && value !== 'true') {
+		throw new TypeError(`${name} must be true or false.`);
+	}
+
+	return value === 'true';
 }
 
 function readSamlEnvOptions(
@@ -222,7 +263,21 @@ function readSamlEnvOptions(
 		spEntityId,
 		acsUrl,
 		idpIssuer,
-		wantAuthnResponseSigned: env.SAML_WANT_RESPONSE_SIGNED !== 'false',
+		wantAssertionsSigned: samlBoolean(
+			env.SAML_WANT_ASSERTION_SIGNED,
+			'SAML_WANT_ASSERTION_SIGNED',
+			true,
+		),
+		wantAuthnResponseSigned: samlBoolean(
+			env.SAML_WANT_RESPONSE_SIGNED,
+			'SAML_WANT_RESPONSE_SIGNED',
+			true,
+		),
+		emailAttribute: env.SAML_EMAIL_ATTRIBUTE?.trim() || undefined,
+		subjectAttribute: env.SAML_SUBJECT_ATTRIBUTE?.trim() || undefined,
+		identityNamespace: env.SAML_IDENTITY_NAMESPACE?.trim() || undefined,
+		spPrivateKey: env.SAML_SP_PRIVATE_KEY?.trim() || undefined,
+		spCertificate: env.SAML_SP_CERT?.trim() || undefined,
 		disableRequestedAuthnContext: env.SAML_DISABLE_REQUESTED_AUTHN_CONTEXT === 'true',
 	};
 }
@@ -239,12 +294,30 @@ type NodeSamlOptions = {
 	wantAssertionsSigned: boolean;
 	wantAuthnResponseSigned: boolean;
 	disableRequestedAuthnContext: boolean;
+	identifierFormat: null;
+	requestIdExpirationPeriodMs: number;
+	cacheProvider: ReturnType<SamlRequestCache>;
+	validateInResponseTo: 'always';
+	// The authoritative replay receipt is stored separately with recipient-aware retention.
+	rejectReplayedAssertions: false;
+	privateKey?: string;
+	signatureAlgorithm: 'sha256';
 };
 
-export type NodeSamlModule = { SAML: new (options: NodeSamlOptions) => NodeSamlClient };
+export type NodeSamlModule = {
+	SAML: new (options: NodeSamlOptions) => NodeSamlClient;
+};
 
 async function defaultLoadNodeSaml(): Promise<NodeSamlModule> {
-	return await import('@node-saml/node-saml');
+	const { SAML, ValidateInResponseTo } = await import('@node-saml/node-saml');
+
+	return {
+		SAML: class extends SAML {
+			constructor(options: NodeSamlOptions) {
+				super({ ...options, validateInResponseTo: ValidateInResponseTo.always });
+			}
+		},
+	};
 }
 
 async function loadNodeSaml(loader = defaultLoadNodeSaml): Promise<NodeSamlModule> {
@@ -256,8 +329,10 @@ async function loadNodeSaml(loader = defaultLoadNodeSaml): Promise<NodeSamlModul
 }
 
 class SamlServiceProvider {
-	private client: NodeSamlClient | null = null;
+	private readonly requestCache: SamlRequestCache;
+	private readonly identityScope: string;
 	private readonly loader: () => Promise<NodeSamlModule>;
+	private module: Promise<NodeSamlModule> | undefined;
 
 	private readonly options: Readonly<SamlServiceProviderConfig>;
 	private readonly consumeAssertion: (assertionId: string) => Promise<void>;
@@ -277,6 +352,7 @@ class SamlServiceProvider {
 
 		this.loader = options.loadNodeSaml ?? defaultLoadNodeSaml;
 		this.consumeAssertion = consume.bind(store);
+		this.requestCache = options.requestCache ?? createMemorySamlRequestCache();
 		const config = {
 			idpSsoUrl: options.idpSsoUrl,
 			idpCert: options.idpCert,
@@ -286,6 +362,11 @@ class SamlServiceProvider {
 			wantAssertionsSigned: options.wantAssertionsSigned,
 			wantAuthnResponseSigned: options.wantAuthnResponseSigned,
 			disableRequestedAuthnContext: options.disableRequestedAuthnContext,
+			emailAttribute: options.emailAttribute,
+			subjectAttribute: options.subjectAttribute,
+			identityNamespace: options.identityNamespace,
+			spPrivateKey: options.spPrivateKey,
+			spCertificate: options.spCertificate,
 		};
 
 		requireSamlOption(config.idpSsoUrl, 'idpSsoUrl');
@@ -293,17 +374,29 @@ class SamlServiceProvider {
 		requireSamlOption(config.spEntityId, 'spEntityId');
 		requireSamlOption(config.acsUrl, 'acsUrl');
 		requireSamlOption(config.idpIssuer, 'idpIssuer');
-		this.options = Object.freeze(config);
-	}
 
-	private async getClient(): Promise<NodeSamlClient> {
-		if (this.client) {
-			return this.client;
+		if (config.wantAssertionsSigned === false && config.wantAuthnResponseSigned === false) {
+			throw new TypeError('SAML requires an assertion signature, a response signature, or both.');
 		}
 
-		const { SAML } = await loadNodeSaml(this.loader);
+		if (Boolean(config.spPrivateKey) !== Boolean(config.spCertificate)) {
+			throw new TypeError('Configure both the SAML SP signing key and its public certificate.');
+		}
 
-		this.client = new SAML({
+		this.options = Object.freeze(config);
+		this.identityScope = JSON.stringify([
+			config.idpIssuer,
+			config.spEntityId,
+			config.subjectAttribute ?? '',
+			config.identityNamespace ?? '',
+		]);
+	}
+
+	private async getClient(relayState: string): Promise<NodeSamlClient> {
+		this.module ??= loadNodeSaml(this.loader);
+		const { SAML } = await this.module;
+
+		return new SAML({
 			callbackUrl: this.options.acsUrl,
 			entryPoint: this.options.idpSsoUrl,
 			issuer: this.options.spEntityId,
@@ -314,23 +407,40 @@ class SamlServiceProvider {
 			wantAssertionsSigned: this.options.wantAssertionsSigned ?? true,
 			wantAuthnResponseSigned: this.options.wantAuthnResponseSigned ?? true,
 			disableRequestedAuthnContext: this.options.disableRequestedAuthnContext ?? false,
+			identifierFormat: null,
+			requestIdExpirationPeriodMs: SAML_REQUEST_TTL_MS,
+			cacheProvider: this.requestCache(
+				JSON.stringify([this.identityScope, this.options.acsUrl, relayState]),
+			),
+			validateInResponseTo: 'always',
+			rejectReplayedAssertions: false,
+			...(this.options.spPrivateKey ? { privateKey: this.options.spPrivateKey } : {}),
+			signatureAlgorithm: 'sha256',
 		});
+	}
 
-		return this.client;
+	async metadata(): Promise<string> {
+		const client = await this.getClient('');
+
+		if (!client.generateServiceProviderMetadata) {
+			throw new Error('SAML metadata generation is unavailable.');
+		}
+
+		return client.generateServiceProviderMetadata(null, this.options.spCertificate ?? null);
 	}
 
 	async authorizationUrl(relayState: string): Promise<string> {
-		const client = await this.getClient();
+		const client = await this.getClient(relayState);
 
 		return await client.getAuthorizeUrlAsync(relayState, undefined, {});
 	}
 
-	async consumePost(samlResponse: string, relayState?: string): Promise<OAuthProfile> {
+	async consumePost(samlResponse: string, relayState = ''): Promise<OAuthProfile> {
 		if (!samlResponse.trim()) {
 			throw new Error('SAML response is required.');
 		}
 
-		const client = await this.getClient();
+		const client = await this.getClient(relayState);
 
 		let result: Awaited<ReturnType<NodeSamlClient['validatePostResponseAsync']>>;
 
@@ -370,19 +480,47 @@ class SamlServiceProvider {
 		await assertResponseDestination(profile, this.options.acsUrl);
 		await this.consumeAssertion(assertionId);
 
-		const email =
-			profile.email ||
-			(typeof profile['urn:oid:0.9.2342.19200300.100.1.3'] === 'string'
-				? profile['urn:oid:0.9.2342.19200300.100.1.3']
-				: '') ||
-			'';
+		const email = this.options.emailAttribute
+			? readProfileAttribute(profile, this.options.emailAttribute)
+			: (profile.email ??
+				profile['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'] ??
+				profile['urn:oid:0.9.2342.19200300.100.1.3'] ??
+				(profile.nameIDFormat === EMAIL_NAME_ID ? profile.nameID : undefined));
 
-		if (!email) {
+		if (typeof email !== 'string' || !email.trim()) {
 			throw new Error('SAML assertion did not include an email address.');
 		}
 
+		const subjectAttribute = this.options.subjectAttribute;
+
+		const subject = subjectAttribute
+			? readProfileAttribute(profile, subjectAttribute)
+			: profile.nameID;
+
+		if (
+			typeof subject !== 'string' ||
+			!subject.trim() ||
+			subject.length > 255 ||
+			(!subjectAttribute &&
+				(profile.nameIDFormat === EMAIL_NAME_ID ||
+					profile.nameIDFormat === TRANSIENT_NAME_ID ||
+					subject.includes('@')))
+		) {
+			throw new Error('SAML assertion did not include a stable subject.');
+		}
+
+		if (
+			!subjectAttribute &&
+			((profile.nameQualifier !== undefined && profile.nameQualifier !== this.options.idpIssuer) ||
+				(profile.spNameQualifier !== undefined &&
+					profile.spNameQualifier !== this.options.spEntityId))
+		) {
+			throw new Error('SAML assertion subject qualifier is invalid.');
+		}
+
 		return {
-			providerUserId: profile.nameID || email,
+			providerUserId: subject,
+			providerScope: this.identityScope,
 			email,
 			name: typeof profile.name === 'string' && profile.name.trim() ? profile.name : email,
 		};
@@ -393,12 +531,19 @@ function createSamlServiceProvider(options: SamlServiceProviderOptions): SamlSer
 	return new SamlServiceProvider(options);
 }
 
-export type { SamlAssertionReplayStore, SamlServiceProviderConfig, SamlServiceProviderOptions };
+export type {
+	SamlAssertionReplayStore,
+	SamlRequestCache,
+	SamlServiceProviderConfig,
+	SamlServiceProviderOptions,
+};
 export {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
 	InMemorySamlAssertionReplayStore,
 	REPLAY_RETENTION_MS,
+	createMemorySamlRequestCache,
+	createSqlSamlRequestCache,
 	readSamlEnvOptions,
 	SamlServiceProvider,
 };

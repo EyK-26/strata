@@ -12,6 +12,7 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
+import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
 import { appLogger, type Logger } from '@getstrata/core/logging/logger';
 import {
 	type MailMessage,
@@ -30,12 +31,78 @@ import {
 
 export { recordAuthEventAfterCommit } from './authEvents';
 
+export const PASSWORD_MIN_LENGTH = 8;
+
+export const PASSWORD_MAX_LENGTH = 1024;
+
+const emailField = [required(), stringRule(), maxLength(254), emailRule()] as const;
+
+const loginRules = {
+	email: emailField,
+	password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+	mfa_code: [stringRule(), maxLength(128)],
+} as const;
+
+const tokenRules = {
+	token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
+	abilities: [],
+	expires_in_days: [],
+} as const;
+
+const tokenAbility = /^[\w][\w.:-]{0,99}$/;
+
+const maximumTokenAbilities = 64;
+
+const LoginCredentialsRequest = FormRequest.rules(loginRules);
+
+const RegisterCredentialsRequest = FormRequest.rules({
+	name: [required(), stringRule(), maxLength(200)],
+	email: emailField,
+	password: [
+		required(),
+		stringRule(),
+		minLength(PASSWORD_MIN_LENGTH),
+		maxLength(PASSWORD_MAX_LENGTH),
+	],
+});
+
+const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
+
+const TokenFieldsRequest = FormRequest.rules(tokenRules);
+
+const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
+
+class TokenCredentialsRequest extends TokenRequestBase {
+	static override get schema() {
+		return {
+			allOf: [
+				TokenRequestBase.schema ?? {},
+				{
+					properties: {
+						abilities: {
+							type: 'array',
+							maxItems: maximumTokenAbilities,
+							items: { type: 'string', pattern: tokenAbility.source },
+						},
+						expires_in_days: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+					},
+				},
+			],
+		};
+	}
+}
+
+export const accountRequestContracts: Readonly<
+	Record<'login' | 'register' | 'forgotPassword' | 'token', Pick<FormRequestClass, 'schema'>>
+> = Object.freeze({
+	login: LoginCredentialsRequest,
+	register: RegisterCredentialsRequest,
+	forgotPassword: ForgotPasswordRequest,
+	token: TokenCredentialsRequest,
+});
+
 export function parseLoginCredentials(payload: unknown) {
-	const body = validateObject(payload, {
-		email: [required(), stringRule(), emailRule()],
-		password: [required(), stringRule()],
-		mfa_code: [stringRule()],
-	});
+	const body = new LoginCredentialsRequest().validatePayload(payload);
 
 	return {
 		email: body.email.toLowerCase(),
@@ -48,26 +115,41 @@ export function parseLoginCredentials(payload: unknown) {
 export function parseTokenCredentials(payload: unknown) {
 	const login = parseLoginCredentials(payload);
 
-	const { token_name, abilities = [] } = validateObject(payload, {
-		token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
-		abilities: [],
-	});
+	const {
+		token_name,
+		abilities = [],
+		expires_in_days,
+	} = new TokenFieldsRequest().validatePayload(payload);
 
-	if (!Array.isArray(abilities) || abilities.length > 64) {
+	if (!Array.isArray(abilities) || abilities.length > maximumTokenAbilities) {
 		throw new ValidationError('Expected an array of up to 64 token abilities.');
 	}
 
 	const requested = new Set<string>();
 
 	for (const item of abilities) {
-		if (typeof item !== 'string' || !/^[\w][\w.:-]{0,99}$/.test(item)) {
+		if (typeof item !== 'string' || !tokenAbility.test(item)) {
 			throw new ValidationError('Expected a named token ability.');
 		}
 
 		requested.add(item);
 	}
 
-	return { ...login, tokenName: token_name ?? 'api', abilities: [...requested] };
+	if (
+		expires_in_days !== undefined &&
+		(typeof expires_in_days !== 'number' ||
+			!Number.isSafeInteger(expires_in_days) ||
+			expires_in_days < 1)
+	) {
+		throw new ValidationError('Expected a positive whole number of days for token expiry.');
+	}
+
+	return {
+		...login,
+		tokenName: token_name ?? 'api',
+		abilities: [...requested],
+		...(expires_in_days === undefined ? {} : { expiresInDays: expires_in_days }),
+	};
 }
 
 export function grantTokenAbilities(requested: readonly string[], granted: readonly string[]) {
@@ -78,9 +160,11 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 	return requested;
 }
 
-export function parseCredentialManagement(payload: unknown) {
+export function parseCredentialManagement(payload: unknown, allowConfirmation = false) {
+	const passwordRules = [stringRule(), maxLength(PASSWORD_MAX_LENGTH)] as const;
+
 	const { password, revoke } = validateObject(payload, {
-		password: [required(), stringRule()],
+		password: allowConfirmation ? passwordRules : ([required(), ...passwordRules] as const),
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
 	});
 
@@ -92,11 +176,7 @@ export function parseCredentialManagement(payload: unknown) {
 }
 
 export function parseRegisterCredentials(payload: unknown) {
-	const body = validateObject(payload, {
-		name: [required(), stringRule()],
-		email: [required(), stringRule(), emailRule()],
-		password: [required(), stringRule(), minLength(8)],
-	});
+	const body = new RegisterCredentialsRequest().validatePayload(payload);
 
 	return {
 		name: body.name,
@@ -106,7 +186,7 @@ export function parseRegisterCredentials(payload: unknown) {
 }
 
 export function parseForgotPasswordEmail(payload: unknown) {
-	const body = validateObject(payload, { email: [required(), stringRule(), emailRule()] });
+	const body = new ForgotPasswordRequest().validatePayload(payload);
 
 	return String(body.email).toLowerCase();
 }
@@ -233,7 +313,7 @@ export async function registerAccount<Ports, Result>(
 	}
 }
 
-/** Consume and mutate atomically so failed account changes leave the token usable. */
+/** Return the changed account after an atomic update. A failed update leaves the token usable. */
 export async function completeAccountToken<Ports>(
 	ports: Ports,
 	request: Request,
@@ -243,17 +323,17 @@ export async function completeAccountToken<Ports>(
 		consume: (child: Ports, request: Request, purpose: string) => Promise<number | null>;
 		update: (child: Ports, userId: number) => Promise<void>;
 	},
-): Promise<boolean> {
+): Promise<number | null> {
 	return options.transaction(ports, async (child) => {
 		const userId = await options.consume(child, request, purpose);
 
 		if (!userId) {
-			return false;
+			return null;
 		}
 
 		await options.update(child, userId);
 
-		return true;
+		return userId;
 	});
 }
 

@@ -59,9 +59,8 @@ import {createServiceToken} from '@getstrata/core/contracts/token';
 import {modelEffects,type AfterCommitRepositoryListener} from '@getstrata/core/database/definitions';
 import {APPLICATION_QUEUE,APPLICATION_WEBHOOKS} from '@getstrata/bootstrap/application';
 import {Note,type NoteRecord} from '../models/Note.ts';
-import {dispatchWebhook} from '../webhooks/dispatchWebhook.ts';
 const created=createServiceToken<AfterCommitRepositoryListener<NoteRecord>>('qualification.notes.created');
-export default {services:[service(created,{lifetime:'application',dependencies:[APPLICATION_QUEUE,APPLICATION_WEBHOOKS],create:(queue,options)=>async(data,{database})=>{await dispatchWebhook({database,queue,options},'notes.created',data);}})],repositoryEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
+export default {services:[service(created,{lifetime:'application',dependencies:[APPLICATION_QUEUE,APPLICATION_WEBHOOKS],create:(queue,webhooks)=>async(data,{database})=>{await webhooks.dispatch(database,queue,'notes.created',data);}})],repositoryEffects:[modelEffects(Note,[{action:'created',afterCommit:created}])]} satisfies ListenerDeclarations;
 `,
 		);
 		// A native sink fault: delivery rows for the "recording" event fail after the delivery.
@@ -79,18 +78,18 @@ export default {name:'9000_qualification_webhook_fault',async up(db){await db.un
 		await writeFile(
 			join(app, 'src/modules/qualificationWebhooks/index.ts'),
 			`import type { AppModule } from "@getstrata/bootstrap/contracts";
-import { dispatchWebhook, webhookDispatchPorts } from "../../webhooks/dispatchWebhook.ts";
+import { APPLICATION_WEBHOOKS } from "@getstrata/bootstrap/application";
 
 export default {
   name: "qualification.webhook-route",
   routes(context) {
-    const webhooks = webhookDispatchPorts(context);
+    const webhooks = context.dependencies.container.resolve(APPLICATION_WEBHOOKS);
 
     return {
       "/qualification/orders": {
         POST: context.kernel.route(async (request, ports) => {
           const order = (await request.json()) as { id: number };
-          await dispatchWebhook({ ...webhooks, database: ports.database }, "orders.paid", order);
+          await webhooks.dispatch(ports.database, context.services.queue, "orders.paid", order);
           return Response.json(order, { status: 201 });
         }, { csrf: "exempt" }),
       },

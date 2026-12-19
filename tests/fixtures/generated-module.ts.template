@@ -20,7 +20,7 @@ try {
 	const origin = boot.server.url;
 
 	async function call(method: string, token: string | undefined, expected: number, name?: string, suffix = '') {
-		const response = await fetch(new URL('/articles' + suffix, origin), {
+		const response = await fetch(new URL('/api/v1/articles' + suffix, origin), {
 			method,
 			headers: {
 				accept: 'application/json',
@@ -34,7 +34,7 @@ try {
 
 		const text = await response.text();
 
-		assert.equal(response.status, expected, `${method} /articles${suffix}: ${text}`);
+		assert.equal(response.status, expected, `${method} /api/v1/articles${suffix}: ${text}`);
 
 		return text ? JSON.parse(text) : null;
 	}
@@ -99,8 +99,8 @@ try {
 		assert.equal(api.status, 200, path);
 		assert.deepEqual((await api.json()).data, []);
 		assert.equal((await request('/ambient/badges')).status, 404);
-		assert.equal((await request('/articles')).status, 200);
-		assert.equal((await request(profile.expected + '/articles')).status, 404);
+		assert.equal((await request('/articles')).status, 404);
+		assert.equal((await request(profile.expected + '/articles')).status, 200);
 		const web = await request('/badges');
 
 		assert.equal(web.status, 200);

@@ -1,16 +1,83 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
+import * as nativePostgres from '@getstrata/core/database/bunSql';
 import { SQL } from 'bun';
 
 import {
 	ensureDatabase,
 	resolveDatabaseOptions,
 	withMigrationDatabase,
+	withMigrationStatusDatabase,
 } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { quoteSqlIdentifier } from '../../src/core/tenant/postgresAppRole';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+test('migration status refuses a mismatched live database and releases its connection', () =>
+	withIsolatedPostgres(async (expected) => {
+		await withIsolatedPostgres(async (actual) => {
+			const reached = nativePostgres.createBunSqlPool({ url: actual.url, max: 1 });
+
+			const connect = spyOn(nativePostgres, 'createBunSqlPool').mockReturnValueOnce(reached);
+
+			let operations = 0;
+
+			try {
+				await expect(
+					withMigrationStatusDatabase({ url: expected.url }, {}, async () => {
+						operations++;
+					}),
+				).rejects.toThrow(
+					'PostgreSQL connection reached a different database. Refusing migration status.',
+				);
+				expect(connect).toHaveBeenCalledWith({ url: expected.url, max: 1 });
+				expect(operations).toBe(0);
+				await expect(reached.unsafe('SELECT 1')).rejects.toThrow();
+			} finally {
+				connect.mockRestore();
+				await reached.close();
+			}
+		}, 'status_wrong_db');
+	}, 'status_expected_db'));
+
+test('local pre-migration provisioning preserves a restricted login and rejects a disabled one', () =>
+	withMigrationPostgres(async (database) => {
+		const admin = new SQL(postgresUrlOptions(database.url));
+
+		const runtime = new SQL(postgresUrlOptions(database.runtimeUrl));
+
+		const role = new URL(database.runtimeUrl).username;
+
+		const options = {
+			runtimeUrl: database.runtimeUrl,
+			migrationUrl: database.url,
+			password: 'fixture-provisioning-password',
+			production: false,
+			provision: true,
+			beforeMigration: true,
+		};
+
+		try {
+			await admin.unsafe('CREATE TABLE provisional_records (id int)');
+			await expect(ensureDatabase(options)).resolves.toBe(database.runtimeUrl);
+			expect(await runtime.unsafe('SELECT current_user::text AS login')).toEqual([{ login: role }]);
+			await expect(runtime.unsafe('SELECT * FROM provisional_records')).rejects.toMatchObject({
+				errno: '42501',
+			});
+			await admin.unsafe(`ALTER ROLE ${quoteSqlIdentifier(role)} NOLOGIN`);
+			await expect(ensureDatabase(options)).rejects.toThrow(
+				'The configured runtime role must be a restricted PostgreSQL login.',
+			);
+			expect(
+				await admin.unsafe('SELECT rolcanlogin FROM pg_roles WHERE rolname=$1', [role]),
+			).toEqual([{ rolcanlogin: false }]);
+		} finally {
+			await runtime.close();
+			await admin.close();
+		}
+	}, 'preserved_runtime_role'));
 
 test('database configuration copies explicit URLs and limits network defaults to development', () => {
 	const defaults = {

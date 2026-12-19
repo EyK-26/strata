@@ -11,8 +11,10 @@ import {
 } from '../../packages/strata-starter/src/generate.ts';
 import { candidatePackage } from '../../scripts/candidate-packages';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
+import { generatedRuntimeGrants } from './generatedStarterMigrations';
 import { fixtureLayers, parseFixtureArgs, publishedStarterArgs } from './starterFixture.ts';
 import { generateWorkTrackerProject } from './workTracker/generateWorkTracker.ts';
 
@@ -23,9 +25,9 @@ const repoRoot = join(import.meta.dir, '../..');
  * Every fixture is a PostgreSQL app with its own database. A `--tenancy` entry in
  * `extraFlags` comes later and overrides `tenancy` (for example `--tenancy=none`).
  *
- * `runtimeRole: 'dedicated'` gives the fixture its own login role with a random password and
- * directly granted DML rights in this database, without membership in a shared runtime
- * role. Production profiles need it: they refuse the development placeholder password.
+ * `runtimeRole: 'dedicated'` gives the fixture its own restricted login with a random
+ * password and the application's runtime grants. Production profiles need it because
+ * they refuse the development placeholder password.
  */
 export async function createGeneratedSecurityApp(
 	tenancy: 'rls' | 'none' = 'rls',
@@ -81,7 +83,11 @@ export async function createGeneratedSecurityApp(
 		throw new Error('Invalid generated fixture runtime URL protocol.');
 	}
 
-	const flags = [
+	const flagName = (arg: string) => arg.split('=', 1)[0]?.replace(/^--no-/, '--');
+
+	const explicitFlags = new Set(extraFlags.map(flagName));
+
+	const defaults = [
 		'--frontend=react',
 		`--tenancy=${tenancy}`,
 		'--api-tokens',
@@ -90,9 +96,10 @@ export async function createGeneratedSecurityApp(
 		'--email-verification',
 		'--scim',
 		'--metrics',
-		...extraFlags,
 		'--yes',
 	];
+
+	const flags = [...defaults.filter((arg) => !explicitFlags.has(flagName(arg))), ...extraFlags];
 
 	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags) : flags;
 
@@ -220,19 +227,13 @@ export async function createGeneratedSecurityApp(
 			const target = new SQL({ ...postgresUrlOptions(admin.href), max: 1 });
 
 			try {
-				const migrationRole = `"${decodeURIComponent(admin.username).replaceAll('"', '""')}"`;
+				const rls = layers.tenancy === 'rls';
 
-				await target.begin(async (transaction) => {
-					for (const text of [
-						`GRANT CONNECT ON DATABASE ${databaseName} TO ${role}`,
-						`GRANT USAGE ON SCHEMA public TO ${role}`,
-						`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
-						`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
-						`ALTER DEFAULT PRIVILEGES FOR ROLE ${migrationRole} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`,
-						`ALTER DEFAULT PRIVILEGES FOR ROLE ${migrationRole} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role}`,
-					]) {
-						await transaction.unsafe(text);
-					}
+				await grantPostgresAppRolePrivileges(target, {
+					database: databaseName,
+					role,
+					rls,
+					runtimeGrants: rls ? await generatedRuntimeGrants(app) : undefined,
 				});
 			} finally {
 				await target.close();

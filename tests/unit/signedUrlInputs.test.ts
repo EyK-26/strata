@@ -9,6 +9,15 @@ import {
 const secret = 'signed-url-inputs-secret';
 
 describe('signed URL inputs', () => {
+	test('validates a signed download carried by a native Request', () => {
+		const signed = temporarySignedUrl('/downloads/report', 60, { format: 'pdf' }, secret);
+
+		const request = new Request(new URL(signed, 'https://app.test').href);
+
+		expect(hasValidSignature(request, secret)).toBe(true);
+		expect(hasValidSignature(new Request('https://app.test/downloads/report'), secret)).toBe(false);
+	});
+
 	test('signing without a secret fails loudly', () => {
 		expect(() => temporarySignedUrl('/files/1', 60, {}, undefined as unknown as string)).toThrow(
 			new TypeError('Explicit signed URL secret is required.'),

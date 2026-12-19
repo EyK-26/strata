@@ -36,8 +36,11 @@ Migrations remain explicit: `strata dev --migrate` runs them once before the ini
 
 `make:factory ModelName` generates a typed definition callback and accepts optional persistence from the active invocation. Supply the record's default attributes in that callback, then use factory states/overrides for variations. The scaffold does not guess arbitrary required model attributes or open a global database connection.
 
-`strata.config.ts` selects application, server, schedule, seed, and custom-command entry points. The migration and account commands run what the application module's `defineApp` returns. Custom commands come from `src/cli/register.ts`. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
+`strata.config.ts` selects application, server, schedule, seed, and custom-command entry points. The migration and account commands run what the application module's `defineApp` returns. The starter discovers custom commands in `src/cli/commands` through `src/cli/register.ts`. Use `make:command` to scaffold its name, usage, arguments, options and handler. The CLI boots the app for the handler and disposes it when the command settles. Built-in names are reserved. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
 
 To create a whole application, use `bunx create-strata my-app`.
 
 See the [project README](https://github.com/EyK-26/strata/blob/main/README.md), [starter guide](https://github.com/EyK-26/strata/blob/main/docs/STARTER.md), [queue guide](https://github.com/EyK-26/strata/blob/main/docs/QUEUES.md), [initial-admin provisioning](https://github.com/EyK-26/strata/blob/main/docs/INITIAL-ADMIN.md), and [production guide](https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md).
+
+`strata dev` restarts after edits to application files. A temporary boot failure is printed
+and the development process waits for the next edit to retry.

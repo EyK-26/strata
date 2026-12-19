@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import { enterpriseIdentityBinding } from '@getstrata/bootstrap/auth/accounts';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
@@ -28,7 +29,7 @@ import {
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
-import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
+import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies, repoRoot } from '../unit/cli/helpers';
@@ -335,9 +336,13 @@ for (const tenancy of ['rls'] as const) {
 					},
 				});
 				process.env.FEATURE_OAUTH = 'true';
-				process.env.OIDC_ISSUER = idp.url.origin;
+				const issuer = idp.url.origin;
+
+				process.env.ENTERPRISE_SSO_WORKSPACE_ID = '2';
+				process.env.OIDC_ISSUER = issuer;
 				process.env.OIDC_CLIENT_ID = 'fixture';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
+				process.env.OIDC_IDENTITY_NAMESPACE = 'fixture';
 				const observer = fixtureObserverService({
 					updated(model: { get(key: string): unknown }) {
 						if (reject && model.get('id') === observedUserId) {
@@ -457,7 +462,7 @@ for (const tenancy of ['rls'] as const) {
 						expect(table.relforcerowsecurity).toBe(true);
 					}
 
-					const { target, neighbor } = await run(async (database) => {
+					const neighbor = await run(async (database) => {
 						await database.execute({
 							text: `INSERT INTO tenant (slug) VALUES (${database.dialect.placeholder(1)})`,
 							params: ['one'],
@@ -466,35 +471,89 @@ for (const tenancy of ['rls'] as const) {
 							text: `INSERT INTO tenant (slug) VALUES (${database.dialect.placeholder(1)})`,
 							params: ['two'],
 						});
-						const target = await selectedUsers(database).create({
-							name: 'Original',
-							...emails.emailColumns('target@example.test'),
-							email_verified_at: new Date(),
-							password: await hashPassword(password),
-							is_admin: false,
-							tenant_id: 2,
-							mfa_enabled: true,
-							mfa_recovery_codes: JSON.stringify(
-								recoveryCodes.map((code) =>
-									hashRecoveryCode(code, resolveTokenPepper(process.env)),
-								),
-							),
-							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
+						const neighbor = await selectedUsers(database).create(
+							{ name: 'Neighbor' },
+							{
+								...emails.emailColumns('neighbor@example.test'),
+								email_verified_at: new Date(),
+								password: await hashPassword(password),
+								is_admin: false,
+								tenant_id: 1,
+							},
+						);
+
+						await database.execute({
+							text: "INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,$1,'member','active')",
+							params: [neighbor.get('id')],
 						});
 
-						const neighbor = await selectedUsers(database).create({
-							name: 'Neighbor',
-							...emails.emailColumns('neighbor@example.test'),
-							email_verified_at: new Date(),
-							password: await hashPassword(password),
-							is_admin: false,
-							tenant_id: 1,
-						});
-
-						return { target, neighbor };
+						return neighbor;
 					});
 
-					const id = Number(target.get('id'));
+					async function provision(userName: string, displayName: string, active: boolean) {
+						return fetch(`${origin}/scim/v2/Users`, {
+							method: 'POST',
+							headers: {
+								authorization: 'Bearer fixture-two',
+								'content-type': 'application/scim+json',
+							},
+							body: JSON.stringify({
+								schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+								userName,
+								displayName,
+								active,
+							}),
+						});
+					}
+
+					const provisioned = await provision('target@example.test', 'Original', true);
+
+					expect(provisioned.status).toBe(201);
+					const scimId = (await responseObject(provisioned)).id;
+
+					if (typeof scimId !== 'string') {
+						throw new Error('Missing provisioned SCIM resource identity');
+					}
+
+					const id = await run(async (database) => {
+						const [directoryAccount] = await database.execute<{ user_id: number }>({
+							text: 'SELECT user_id FROM auth_scim_profiles WHERE tenant_id = $1 AND id = $2',
+							params: [2, scimId],
+						});
+
+						if (!directoryAccount) {
+							throw new Error('Missing provisioned account');
+						}
+
+						const target = await selectedUsers(database).findOrFail(directoryAccount.user_id);
+
+						const pepper = resolveTokenPepper(process.env);
+
+						await target
+							.set('email_verified_at', new Date())
+							.set('password', await hashPassword(password))
+							.set('mfa_enabled', true)
+							.set(
+								'mfa_recovery_codes',
+								JSON.stringify(recoveryCodes.map((code) => hashRecoveryCode(code, pepper))),
+							)
+							.set('mfa_secret', protectMfaSecret(secret, createMfaSecretCodec(process.env)))
+							.save();
+
+						return directoryAccount.user_id;
+					});
+
+					const { bindingKey, providerKey } = enterpriseIdentityBinding(
+						2,
+						'oidc',
+						JSON.stringify([issuer, 'fixture', 'fixture']),
+						'fixture-target',
+					);
+
+					await admin.unsafe(
+						'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 2, $3)',
+						[bindingKey, providerKey, id],
+					);
 
 					observedUserId = id;
 					const memberships = await boot.invoke(
@@ -514,6 +573,16 @@ for (const tenancy of ['rls'] as const) {
 					async function post(path: string, body: object | URLSearchParams, cookie = csrf.cookie) {
 						const form = body instanceof URLSearchParams;
 
+						const token = csrfCookieValue(cookie);
+
+						if (!token) {
+							throw new Error('Missing CSRF cookie');
+						}
+
+						if (form) {
+							body.set('_token', token);
+						}
+
 						return fetch(`${origin}${path}`, {
 							method: 'POST',
 							redirect: 'manual',
@@ -521,6 +590,7 @@ for (const tenancy of ['rls'] as const) {
 								...csrf.headers,
 								...workspace,
 								cookie,
+								'x-csrf-token': token,
 								'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json',
 								accept: form ? 'text/html' : 'application/json',
 							},
@@ -577,7 +647,7 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					async function scim(active: boolean, token = 'fixture-two', extra: unknown[] = []) {
-						const response = await fetch(`${origin}/scim/v2/Users/${id}`, {
+						const response = await fetch(`${origin}/scim/v2/Users/${scimId}`, {
 							method: 'PATCH',
 							headers: {
 								authorization: `Bearer ${token}`,
@@ -632,7 +702,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(await authStatus(undefined, undefined, true)).toBe(200);
 					const pendingResponse = await post(
 						'/login',
-						new URLSearchParams({ email: 'target@example.test', password, _token: csrf.token }),
+						new URLSearchParams({ email: 'target@example.test', password }),
 					);
 
 					expect(pendingResponse.status).toBe(302);
@@ -640,9 +710,19 @@ for (const tenancy of ['rls'] as const) {
 					const pending = mergeCookies(pendingResponse, csrf.cookie);
 
 					await pendingResponse.text();
+					for (const cookie of [pending, pendingSso]) {
+						const challenge = await fetch(`${origin}/login/mfa`, {
+							redirect: 'manual',
+							headers: { ...workspace, cookie },
+						});
+
+						expect(challenge.status).toBe(200);
+						expect(await challenge.text()).toContain('name="code"');
+					}
+
 					const confirmation = await post(
 						'/confirm-password',
-						new URLSearchParams({ password, _token: csrf.token }),
+						new URLSearchParams({ password }),
 						initial.cookie,
 					);
 
@@ -654,7 +734,7 @@ for (const tenancy of ['rls'] as const) {
 					expect((await read()).get('auth_version')).toBe(0);
 					// No partial mutation when a later PATCH operation is invalid.
 					expect(
-						(await scim(false, 'fixture-two', [{ op: 'remove', path: 'displayName' }])).status,
+						(await scim(false, 'fixture-two', [{ op: 'remove', path: 'active' }])).status,
 					).toBe(400);
 					expect((await read()).get('auth_version')).toBe(0);
 					expect(await statuses(initial)).toEqual([200, 200]);
@@ -668,7 +748,10 @@ for (const tenancy of ['rls'] as const) {
 					);
 
 					try {
-						expect((await scim(false)).status).toBe(500);
+						expect(await scim(false)).toMatchObject({
+							status: 503,
+							body: { status: '503', detail: 'Provisioning is temporarily unavailable.' },
+						});
 					} finally {
 						await admin.unsafe('DROP TRIGGER reject_account_session_delete ON sessions');
 						await admin.unsafe('DROP FUNCTION reject_account_session_delete()');
@@ -677,7 +760,10 @@ for (const tenancy of ['rls'] as const) {
 					expect(await statuses(initial)).toEqual([200, 200]);
 					reject = true;
 					try {
-						expect((await scim(false)).status).toBe(500);
+						expect(await scim(false)).toMatchObject({
+							status: 503,
+							body: { status: '503', detail: 'Provisioning is temporarily unavailable.' },
+						});
 					} finally {
 						reject = false;
 					}
@@ -718,7 +804,7 @@ for (const tenancy of ['rls'] as const) {
 					for (const oldPending of [pending, pendingSso]) {
 						const staleMfa = await post(
 							'/login/mfa',
-							new URLSearchParams({ code: generateTotp(secret), _token: csrf.token }),
+							new URLSearchParams({ code: generateTotp(secret) }),
 							oldPending,
 						);
 
@@ -735,11 +821,12 @@ for (const tenancy of ['rls'] as const) {
 						.split(';')
 						.filter((value) => value.includes('password_confirmed'));
 
+					expect(oldConfirm).toHaveLength(1);
 					const staleConfirm = `${fresh.cookie};${oldConfirm.join(';')}`;
 
 					const mfaSetup = await post(
 						'/account/mfa',
-						new URLSearchParams({ secret, code: generateTotp(secret), _token: csrf.token }),
+						new URLSearchParams({ secret, code: generateTotp(secret) }),
 						staleConfirm,
 					);
 
@@ -775,34 +862,39 @@ for (const tenancy of ['rls'] as const) {
 
 					concurrent.push(disable);
 
-					const deadline = Date.now() + 5000;
+					async function waitForAccountWriters(expected: number): Promise<number> {
+						const deadline = Date.now() + 5000;
 
-					let waiting = false;
+						let waiting = 0;
 
-					while (Date.now() < deadline) {
-						const [row] = await admin.unsafe(
-							"SELECT COUNT(*) AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR UPDATE%'",
-						);
+						do {
+							const [row] = await admin.unsafe(
+								"SELECT COUNT(*)::int AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%users%FOR UPDATE%'",
+							);
 
-						waiting = Number(row?.waiting) > 0;
+							waiting = Number(row?.waiting);
 
-						if (waiting || completed) {
-							break;
-						}
+							if (waiting >= expected || completed) {
+								break;
+							}
 
-						await new Promise<void>((resolve) => setTimeout(resolve, 10));
+							await Bun.sleep(10);
+						} while (Date.now() < deadline);
+
+						return waiting;
 					}
 
-					expect(waiting).toBe(true);
+					expect(await waitForAccountWriters(1)).toBe(1);
 
 					expect(completed).toBe(false);
 					const racingLogin = post('/api/v1/auth/tokens', {
 						email: 'target@example.test',
 						password,
-						mfa_code: generateTotp(secret),
+						mfa_code: nextProof(),
 					});
 
 					concurrent.push(racingLogin);
+					expect(await waitForAccountWriters(2)).toBe(2);
 					release();
 					await blocked;
 					blocked = undefined;
@@ -830,18 +922,7 @@ for (const tenancy of ['rls'] as const) {
 							'Neighbor',
 						);
 					});
-					const created = await fetch(`${origin}/scim/v2/Users`, {
-						method: 'POST',
-						headers: {
-							authorization: 'Bearer fixture-two',
-							'content-type': 'application/scim+json',
-						},
-						body: JSON.stringify({
-							userName: 'inactive@example.test',
-							displayName: 'Inactive',
-							active: false,
-						}),
-					});
+					const created = await provision('inactive@example.test', 'Inactive', false);
 
 					expect(created.status).toBe(201);
 					expect(
@@ -986,13 +1067,16 @@ for (const tenancy of ['rls'] as const) {
 
 						return Promise.all(
 							[1, 2].map((tenant_id) =>
-								database.model(User).create({
-									name: 'Member',
-									...emails.emailColumns(`workflow${tenant_id}@example.test`),
-									password: hash,
-									tenant_id,
-									is_admin: false,
-								}),
+								database.model(User).create(
+									{},
+									{
+										name: 'Member',
+										...emails.emailColumns(`workflow${tenant_id}@example.test`),
+										password: hash,
+										tenant_id,
+										is_admin: false,
+									},
+								),
 							),
 						);
 					});
@@ -1154,10 +1238,14 @@ for (const tenancy of ['rls'] as const) {
 
 					const reset = (request: Request) =>
 						invoke(async (ports) => {
-							const outcome = await workflows.resetPassword(ports, request, {
-								email: new URL(request.url).searchParams.get('email'),
-								password: 'Replacement!Password123',
-							});
+							const outcome = await workflows.resetPassword(
+								{ ...ports, established: { tenant: { id: 1 } } },
+								request,
+								{
+									email: new URL(request.url).searchParams.get('email'),
+									password: 'Replacement!Password123',
+								},
+							);
 
 							return outcome.status === 'reset';
 						});
@@ -1175,7 +1263,7 @@ for (const tenancy of ['rls'] as const) {
 					const resend = () =>
 						invoke((ports) =>
 							workflows.sendVerification(
-								ports,
+								{ ...ports, established: { tenant: { id: 1 } } },
 								new Request('http://app.test/email/verification-notification'),
 								{ id, authVersion: 0 },
 								{ link: '/email/verify' },
@@ -1183,9 +1271,21 @@ for (const tenancy of ['rls'] as const) {
 						);
 
 					const verifyLink = (link: Request) =>
-						invoke(
-							async (ports) => (await workflows.verifyEmail(ports, link)).status === 'verified',
-						);
+						invoke(async (ports) => {
+							const outcome = await workflows.verifyEmail(
+								{
+									...ports,
+									established: { tenant: { id: 1 }, auth: { user: null, credentialSource: null } },
+								},
+								link,
+							);
+
+							if (outcome.status === 'verified') {
+								expect(outcome.matchesBrowserSession).toBe(false);
+							}
+
+							return outcome.status === 'verified';
+						});
 
 					// The insert must succeed and the deferred trigger must fail at COMMIT.
 					// Sending before the outer commit would leak both invalid links.

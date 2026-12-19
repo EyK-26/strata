@@ -1,0 +1,136 @@
+import { expect, mock, test } from 'bun:test';
+
+import { CORE_CONFIG_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bootstrap/config';
+import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createHttpKernel, type HttpRouteOptions } from '@getstrata/bootstrap/httpKernel';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+
+import { createMockDependencies } from './testHelpers';
+
+const endpoint = 'https://app.example.test/integrations';
+
+test('route declaration checks workspace and verified integration policies before a request runs', () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	const handle = mock(() => new Response('committed'));
+
+	const verify = mock(async () => 1);
+
+	expect(() => kernel.route(handle, { workspace: 'unknown' } as never)).toThrow(
+		'Invalid route workspace policy.',
+	);
+	expect(() => kernel.route(handle, { workspace: 'account' })).toThrow(
+		'Workspace account routes require identity-only database access.',
+	);
+	expect(() => kernel.route(handle, { verifiedTenant: 1 } as never)).toThrow(
+		'Verified tenant routes require a resolver function.',
+	);
+
+	const conflicting: HttpRouteOptions[] = [
+		{ identity: true },
+		{ scim: [] },
+		{ auth: 'required' },
+		{ admin: true },
+		{ ability: 'integration:update' },
+		{ policy: { resource: 'integration', action: 'create' } },
+		{ allowAnonymous: true },
+	];
+
+	for (const options of conflicting) {
+		expect(() =>
+			kernel.route(handle, { csrf: 'exempt', verifiedTenant: verify, ...options }),
+		).toThrow(
+			'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+		);
+	}
+
+	expect(() => kernel.route(handle, { verifiedTenant: verify })).toThrow(
+		'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+	);
+	expect(handle).not.toHaveBeenCalled();
+	expect(verify).not.toHaveBeenCalled();
+});
+
+test('SCIM kernel routes enter protocol scope and apply their own credential throttle', async () => {
+	const resolve = mock(async () => ({ id: 1, slug: 'directory' }));
+
+	const beforeAuthentication = mock(() => undefined);
+
+	const dependencies = createMockDependencies(
+		new ServiceContainer(),
+		undefined,
+		undefined,
+		undefined,
+		{
+			scim: resolve,
+			extensions: { beforeAuthentication },
+		},
+	);
+
+	const kernel = createHttpKernel(dependencies);
+
+	const scim = kernel.scimThrottle({
+		maxAttempts: 1,
+		decaySeconds: 30,
+		resolveTenant: (token) => (token === 'fixture-directory' ? 1 : null),
+	});
+
+	const route = kernel.route(
+		(request, ports) => {
+			expect(currentRequestMeta().scim).toBeTrue();
+			expect(ports.established.tenant.id).toBe(1);
+
+			return Response.json({ url: request.url });
+		},
+		{ csrf: 'exempt', scim: [scim] },
+	);
+
+	const request = () =>
+		new Request(endpoint, { headers: { authorization: 'Bearer fixture-directory' } });
+
+	const first = await route(request());
+
+	expect(first.status).toBe(200);
+	expect(await first.json()).toEqual({ url: endpoint });
+	expect(currentRequestMeta().scim).toBeUndefined();
+	const limited = await route(request());
+
+	expect(limited.status).toBe(429);
+	expect(limited.headers.get('content-type')).toBe('application/scim+json');
+	expect(limited.headers.get('retry-after')).toBe('30');
+	expect(resolve).toHaveBeenCalledTimes(1);
+	expect(beforeAuthentication).not.toHaveBeenCalled();
+});
+
+test('API admission reports throttling unavailability when its application store refuses acquisition', async () => {
+	const container = new ServiceContainer();
+
+	const resolve = mock(() => {
+		throw new Error('test store is closed');
+	});
+
+	const handle = mock(() => new Response('unreachable'));
+
+	container.set(CORE_CONFIG_TOKEN, new ConfigStore());
+	container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve });
+	const kernel = createHttpKernel(createMockDependencies(container));
+
+	const response = await kernel.route(handle)(new Request(endpoint));
+
+	expect(response.status).toBe(503);
+	expect(response.headers.get('retry-after')).toBe('1');
+	expect(await response.json()).toEqual({ error: 'Rate limiting is temporarily unavailable.' });
+	expect(resolve).toHaveBeenCalledTimes(1);
+	expect(handle).not.toHaveBeenCalled();
+});
+
+test('composing a browser surface retains handlers already owned by that kernel', async () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	const page = kernel.route(() => new Response('body'), { surface: 'web' });
+
+	const routes = kernel.routes({ '/page': { GET: page } }, { surface: 'web' });
+
+	expect(routes['/page']).toEqual({ GET: page });
+	expect(await (await page(new Request('https://app.example.test/page'))).text()).toBe('body');
+});

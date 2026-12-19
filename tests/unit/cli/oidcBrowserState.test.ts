@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { privateJsonResponse } from '@getstrata/core/http/response';
+import {
+	enterpriseFailureResponse,
+	recordEnterpriseFailure,
+} from '@getstrata/bootstrap/auth/accounts';
 import * as stateHelpers from '@getstrata/core/security/oauthState';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 import { renderApiAuthRoutes } from '../../../packages/strata-starter/src/auth/renderApiRoutes.ts';
 import { createAuthRenderingContext } from '../../../packages/strata-starter/src/auth/renderingContext.ts';
@@ -69,7 +73,8 @@ function oidcRoutes(succeeds = true) {
 		'readOidcPkceCookie',
 		'verifySignedOAuthStateValue',
 		'clearOidcPkceCookie',
-		'privateJsonResponse',
+		'enterpriseFailureResponse',
+		'recordEnterpriseFailure',
 		'ssoLoginResponse',
 		`${javascript}\nreturn getRoutes();`,
 	)(
@@ -83,6 +88,7 @@ function oidcRoutes(succeeds = true) {
 		{
 			// The application's single provider, built once at boot.
 			oidc: provider,
+			events: new AuthEvents({ info() {}, warn() {} }),
 			workflows: {
 				completeSsoLogin: async () => ({
 					status: 'signed-in',
@@ -91,6 +97,7 @@ function oidcRoutes(succeeds = true) {
 			},
 			config: {
 				oauthEnabled: true,
+				enterpriseLoginAllowed: () => true,
 				oauth,
 				oidc: {
 					issuer: 'https://idp.example.test',
@@ -106,14 +113,17 @@ function oidcRoutes(succeeds = true) {
 		stateHelpers.readOidcPkceCookie,
 		stateHelpers.verifySignedOAuthStateValue,
 		stateHelpers.clearOidcPkceCookie,
-		privateJsonResponse,
+		enterpriseFailureResponse,
+		recordEnterpriseFailure,
 		(outcome: { response: Response }) => outcome.response,
 	);
 
 	expect(declarations).toEqual([{}, { identity: true }]);
 
 	const initiate = () =>
-		routes['/auth/oidc'].GET(new Request('https://app.example.test/auth/oidc'), {});
+		routes['/auth/oidc'].GET(new Request('https://app.example.test/auth/oidc'), {
+			established: { tenant: { id: 1 } },
+		});
 
 	const complete = (state: string, cookie: string) =>
 		routes['/auth/oidc/callback'].GET(
@@ -124,7 +134,7 @@ function oidcRoutes(succeeds = true) {
 				})}`,
 				{ headers: { cookie } },
 			),
-			{},
+			{ established: { tenant: { id: 1 } } },
 		);
 
 	return { initiate, complete, oauth, handshake, exchanges: () => exchanges };

@@ -8,6 +8,18 @@ export function renderBrowserHelpers(): string {
 function redirectTo(path: string, status = 302): Response {
   return new Response(null, { status, headers: { location: path } });
 }
+
+function validateFields<T>(fields: Record<string, string>, parse: (fields: Record<string, string>) => T) {
+  try {
+    return { valid: true as const, data: parse(fields) };
+  } catch (error) {
+    if (!(error instanceof ValidationError)) {
+      throw error;
+    }
+
+    return { valid: false as const, errors: normalizeFieldErrors(error.details) };
+  }
+}
 `;
 }
 
@@ -24,7 +36,7 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: {}, code: "" }, { request });
           }`,
-					)}, { surface: "web", auth: "guest", identity: true }),
+					)}, { surface: "web", auth: "guest", identity: true, workspace: "account" }),
           POST: kernel.route(${renderAction(
 						actions,
 						'completeMfaChallenge',
@@ -39,7 +51,7 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             return outcome.response;
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/confirm-password": {
           GET: kernel.route(${renderAction(
@@ -77,18 +89,18 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             return confirmed;
           }`,
-					)}, { surface: "web", auth: "verified", identity: true }),
+					)}, { surface: "web", auth: "verified", identity: true, workspace: "account" }),
         },
         "/account/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
 						`async (request, _ports) => {
-            const { secret, otpauth } = await authServices.workflows.beginMfaEnrollment(_ports, await _ports.auth.user(request));
+            const proposal = await authServices.workflows.beginMfaEnrollment(_ports, await _ports.auth.user(request));
 
-            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth }, { request });
+            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, ...proposal }, { request });
           }`,
-					)}, { surface: "web", auth: "verified", identity: true }),
+					)}, { surface: "web", auth: "verified", identity: true, workspace: "account" }),
           POST: kernel.route(${renderAction(
 						actions,
 						'enrollMfa',
@@ -103,25 +115,51 @@ function renderMfaRoutes(actions?: ControllerActions): string {
 
             const secret = (fields.secret ?? "").trim();
 
-            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret, code: fields.code ?? "" });
+            const outcome = await authServices.workflows.enrollMfa(_ports, request, user, { secret, code: fields.code ?? "", proof: fields.proof ?? "" });
 
             switch (outcome.status) {
               case "refused":
                 return outcome.response;
               case "unconfirmed":
                 return redirectTo("/confirm-password");
-              case "invalid-code":
-                return views.render("mfa-setup", { layout: { title: "MFA" }, errors: { code: "Could not confirm that code." }, code: "", secret, otpauth: outcome.otpauth }, { request });
-            }
+              case "already-enrolled":
+                return redirectTo("/account/mfa");
+              case "invalid-code": {
+                const proposal = await authServices.workflows.beginMfaEnrollment(_ports, user);
 
-            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth: outcome.otpauth, recoveryCodes: outcome.recoveryCodes }, { request });
+                return views.render("mfa-setup", { layout: { title: "MFA" }, errors: { code: "Could not confirm that code or setup proposal." }, ...proposal }, { request });
+              }
+              case "enrolled": {
+                const render = async () => {
+                  const response = await views.render("mfa-setup", {
+                    layout: { title: "MFA" }, errors: {}, mfaEnabled: true,
+                    recoveryCodes: outcome.recoveryCodes, recoveryCodesRemaining: outcome.recoveryCodes.length,
+                  }, { request });
+
+                  if (outcome.setCookie) {
+                    response.headers.append("set-cookie", outcome.setCookie);
+                  }
+
+                  return response;
+                };
+
+                return outcome.setCookie ? authServices.workflows.rotateBrowserCsrf(render) : render();
+              }
+            }
           }`,
-					)}, { surface: "web", auth: "verified", passwordConfirm: true, identity: true }),
+					)}, { surface: "web", auth: "verified", passwordConfirm: true, identity: true, workspace: "account" }),
         },`;
 }
 
 export function renderBrowserAuthRoutes(
-	{ htmlAuth, mfa, verify }: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify'>,
+	{
+		htmlAuth,
+		mfa,
+		verify,
+		github,
+		oidc,
+		saml,
+	}: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify' | 'github' | 'oidc' | 'saml'>,
 	actions?: ControllerActions,
 ): string {
 	if (!htmlAuth) {
@@ -133,7 +171,15 @@ export function renderBrowserAuthRoutes(
               { level: "success", message: "If that email is available, continue from the sign-in page." }, authServices.flash,
             );`;
 
-	const resetForm = `views.render("reset-password", { layout: { title: "Reset password" }, errors: ERRORS, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request })`;
+	const resetForm = (errors: string, status = 200) =>
+		`views.render("reset-password", { layout: { title: "Reset password" }, errors: ${errors}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request, status: ${status} })`;
+
+	const enterpriseLoginProps = `${github ? ', githubLogin: Boolean(authServices.config.oauthEnabled && authServices.config.github.clientId && authServices.config.github.clientSecret)' : ''}${oidc ? ', oidcLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "oidc")' : ''}${saml ? ', samlLogin: authServices.config.enterpriseLoginAllowed(request, _ports.established.tenant.id, "saml")' : ''}`;
+
+	const loginErrors =
+		saml || oidc
+			? 'new URL(request.url).searchParams.get("sso_error") === "1" ? { form: "Enterprise sign-in did not complete. Try again or contact your administrator." } : {}'
+			: '{}';
 
 	const verifyRoutes = verify
 		? `
@@ -149,6 +195,10 @@ export function renderBrowserAuthRoutes(
 
               const outcome = await authServices.workflows.verifyEmail(_ports, request);
 
+              if (outcome.status === "verified" && outcome.matchesBrowserSession) {
+                return flashResponse(redirectTo("/"), { level: "success", message: "Email verified." }, authServices.flash);
+              }
+
               return flashResponse(
                 redirectTo("/login"),
                 outcome.status === "verified"
@@ -160,7 +210,7 @@ export function renderBrowserAuthRoutes(
 
             return views.render("verify-email", { layout: { title: "Verify email" } }, { request });
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/email/verification-notification": {
           POST: kernel.route(${renderAction(
@@ -177,7 +227,7 @@ export function renderBrowserAuthRoutes(
 
             return flashResponse(redirectTo("/email/verify"), { level: "info", message: "If verification is needed, a link is on its way." }, authServices.flash);
           }`,
-					)}, { surface: "web", auth: "required", identity: true }),
+					)}, { surface: "web", auth: "required", identity: true, workspace: "account" }),
         },`
 		: '';
 
@@ -196,8 +246,8 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
           GET: kernel.route(${renderAction(
 						actions,
 						'showLogin',
-						`async (request) =>
-            views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
+						`async (request${oidc || saml ? ', _ports' : ''}) =>
+            views.render("login", { layout: { title: "Sign in" }, errors: ${loginErrors}, email: "", password: ""${enterpriseLoginProps} }, { request })`,
 					)}, { surface: "web", auth: "guest" }),
           POST: kernel.route(${renderAction(
 						actions,
@@ -205,17 +255,21 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						`async (request, _ports) => {
             const { fields } = await parseFormBody(request);
 
-            const { email, password, mfa_code } = parseLoginCredentials(fields);
+            const input = validateFields(fields, parseLoginCredentials);
 
-            const outcome = await authServices.workflows.signInBrowser(_ports, request, { email, password, mfa_code });
+            if (!input.valid) {
+              return views.render("login", { layout: { title: "Sign in" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? ""${enterpriseLoginProps} }, { request, status: 422 });
+            }
+
+            const outcome = await authServices.workflows.signInBrowser(_ports, request, input.data);
 
             if (outcome.status === "denied") {
-              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
+              return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email: fields.email?.slice(0,254) ?? ""${enterpriseLoginProps} }, { request });
             }
 
             return outcome.response;
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/register": {
           GET: kernel.route(${renderAction(
@@ -239,10 +293,14 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             const { fields } = await parseFormBody(request);
 
-            const { name, email, password } = parseRegisterCredentials(fields);
+            const input = validateFields(fields, parseRegisterCredentials);
+
+            if (!input.valid) {
+              return views.render("register", { layout: { title: "Create account" }, errors: input.errors, name: fields.name?.slice(0, 200) ?? "", email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
+            }
 
             // The response is the same whether or not the email was taken.
-            await authServices.workflows.register(_ports, { name, email, password }${verify ? ', { verificationLink: "/email/verify" }' : ''});
+            await authServices.workflows.register(_ports, input.data${verify ? ', { verificationLink: "/email/verify" }' : ''});
 
             ${registered}
           }`,
@@ -251,7 +309,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						'registrationThrottled',
 						`async (request) =>
               views.render("register", { layout: { title: "Create account" }, errors: { form: "Too many registration attempts. Try again shortly." }, name: "", email: "", password: "" }, { request, status: 429 })`,
-					)}, identity: true }),
+					)}, identity: true, workspace: "account" }),
         },
         "/forgot-password": {
           GET: kernel.route(${renderAction(
@@ -266,9 +324,13 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						`async (request, _ports) => {
             const { fields } = await parseFormBody(request);
 
-            const email = parseForgotPasswordEmail(fields);
+            const input = validateFields(fields, parseForgotPasswordEmail);
 
-            const outcome = await authServices.workflows.requestPasswordReset(_ports, request, email, { link: "/reset-password" });
+            if (!input.valid) {
+              return views.render("forgot-password", { layout: { title: "Forgot password" }, errors: input.errors, email: fields.email?.slice(0, 254) ?? "" }, { request, status: 422 });
+            }
+
+            const outcome = await authServices.workflows.requestPasswordReset(_ports, request, input.data, { link: "/reset-password" });
 
             if (outcome.status === "refused") {
               return outcome.response;
@@ -279,7 +341,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
               message: "If that account exists, a reset link is on its way.",
             }, authServices.flash);
           }`,
-					)}, { surface: "web", identity: true }),
+					)}, { surface: "web", identity: true, workspace: "account" }),
         },
         "/reset-password": {
           GET: kernel.route(${renderAction(
@@ -288,7 +350,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 						`async (request, _ports) => {
             const email = new URL(request.url).searchParams.get("email") ?? "";
 
-            return ${resetForm.replace('ERRORS', '{}')};
+            return ${resetForm('{}')};
           }`,
 					)}, { surface: "web", signed: true }),
           POST: kernel.route(${renderAction(
@@ -306,12 +368,16 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
             }
 
             if (outcome.status === "invalid") {
-              return ${resetForm.replace('ERRORS', '{ password: "Invalid or expired reset link." }')};
+              return ${resetForm('{ form: "Invalid or expired reset link." }', 403)};
+            }
+
+            if (outcome.status === "invalid-password") {
+              return ${resetForm('{ password: "Use a password between 8 and 1024 characters." }', 422)};
             }
 
             return flashResponse(redirectTo("/login"), { level: "success", message: "Password updated. Sign in." }, authServices.flash);
           }`,
-					)}, { surface: "web", signed: true, identity: true }),
+					)}, { surface: "web", signed: true, identity: true, workspace: "account" }),
         },
         "/logout": {
           POST: kernel.route(${renderAction(
@@ -326,7 +392,7 @@ export function authWebRoutes(context: ModuleRouteContext): AppRouteDeclarations
 
             return authServices.workflows.signOutBrowser(_ports, request, "/");
           }`,
-					)}, { surface: "web", auth: "required", identity: true }),
+					)}, { surface: "web", auth: "required", identity: true, workspace: "account" }),
         },${verifyRoutes}${mfa ? renderMfaRoutes(actions) : ''}
   };
 }`;

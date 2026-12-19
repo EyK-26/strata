@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { POSTGRES_SYSTEM_DATABASES } from '@getstrata/core/tenant/enableTenantRls';
+
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 const GENERATED_POSTGRES_APP_ROLE = 'strata_app';
@@ -41,7 +43,7 @@ function appDatabaseName(projectName: string): string {
 		name = `app_${name}`;
 	}
 
-	if (POSTGRES_RESERVED_WORDS.has(name)) {
+	if (POSTGRES_RESERVED_WORDS.has(name) || POSTGRES_SYSTEM_DATABASES.includes(name)) {
 		name = `${name}_app`;
 	}
 

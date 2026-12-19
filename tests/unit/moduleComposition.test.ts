@@ -36,6 +36,18 @@ describe('module declarations at discovery', () => {
 	});
 
 	test.each([
+		['jobs that are not a list', { jobs: {} }, 'Invalid jobs at module manifest[0].'],
+		[
+			'listeners that are not a list',
+			{ listeners: () => [] },
+			'Invalid listeners at module manifest[0].',
+		],
+		[
+			'durable listeners that are not a list',
+			{ durableListeners: null },
+			'Invalid durableListeners at module manifest[0].',
+		],
+		['commands that are not a record', { commands: [] }, 'Invalid commands at module manifest[0].'],
 		['models that are not a list', { models: First }, 'Invalid models at module manifest[0].'],
 		['abilities that are a list', { abilities: ['notes:list'] }, 'Invalid abilities at'],
 		['null abilities', { abilities: null }, 'Invalid abilities at'],

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
@@ -453,19 +453,26 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		}
 	}, 15_000);
 
-	test('a loader that loses its lease returns its value without publishing over another owner', async () => {
+	test('a completed loader returns its uncached value when publication discovers lost ownership', async () => {
 		const f = fixture();
 
+		// Select the publish-before-renewal path. Redis checks real lease ownership
+		// atomically, even when the local heartbeat has not seen the replacement.
+		jest.useFakeTimers({
+			toFake: ['performance', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+		});
 		try {
 			const [owner, next, reader] = f.stores;
 
 			for (const key of ['vacant', 'replaced']) {
-				const result = await owner.getOrSet(key, async () => {
+				const result = await owner.getOrSet(key, async (signal) => {
 					expect(await f.client.del(f.keys.lease(key))).toBe(1);
 
 					if (key === 'replaced') {
 						expect(await next.getOrSet(key, async () => 'fresh')).toBe('fresh');
 					}
+
+					expect(signal?.aborted).toBe(false);
 
 					return 'late';
 				});
@@ -473,6 +480,49 @@ describeRedis('bounded shared Redis cache coordination', () => {
 				expect(result).toBe('late');
 				expect(await reader.get(key)).toBe(key === 'replaced' ? 'fresh' : undefined);
 			}
+		} finally {
+			jest.useRealTimers();
+			await f.close();
+		}
+	});
+
+	test('a renewal that discovers a replacement aborts the loader and returns the successor value', async () => {
+		const f = fixture();
+
+		try {
+			const [owner, next, reader] = f.stores;
+
+			let calls = 0;
+
+			const aborted = Promise.withResolvers<void>();
+
+			let cancellation: unknown;
+
+			const result = await owner.getOrSet('item', async (signal) => {
+				calls++;
+
+				if (!signal) {
+					throw new Error('Expected the cache fill cancellation signal');
+				}
+
+				signal.addEventListener(
+					'abort',
+					() => {
+						cancellation = signal.reason;
+						aborted.resolve();
+					},
+					{ once: true },
+				);
+				await next.set('item', 'fresh');
+				await aborted.promise;
+
+				return 'late';
+			});
+
+			expect(result).toBe('fresh');
+			expect(cancellation).toEqual(new Error('Redis cache fill lease lost.'));
+			expect(calls).toBe(1);
+			expect(await reader.get('item')).toBe('fresh');
 		} finally {
 			await f.close();
 		}

@@ -50,7 +50,7 @@ describe('openapiGenerateCommand', () => {
 
 			expect(contents).toContain('"openapi"');
 			expect(output.logs[0]).toMatch(
-				/^OpenAPI spec written to .*docs\/openapi\.json \(\d+ routes\)\.$/,
+				/^OpenAPI spec written to .*docs\/openapi\.json \(\d+ operations, \d+ paths\)\.$/,
 			);
 		});
 	});

@@ -1,5 +1,10 @@
 import type { ApplicationRuntime } from './applicationCommands.ts';
-import { encryptionRotateCommand, provisionAdminCommand } from './commands/accounts.ts';
+import {
+	createWorkspaceCommand,
+	encryptionRotateCommand,
+	provisionAdminCommand,
+	resetMfaCommand,
+} from './commands/accounts.ts';
 import { devCommand } from './commands/dev.ts';
 import {
 	migrateCommand,
@@ -27,7 +32,10 @@ type CommandEntry = 'application' | 'schedule';
  * One command of the published CLI: its name, help text and argument contract, how it runs and
  * where its handler comes from. Dispatch, argument parsing and help all read these records.
  */
-type CommandDefinition = CommandContract & { readonly name: string } & (
+type CommandDefinition = CommandContract & {
+	readonly name: string;
+	readonly capability?: 'redisQueue' | 'views';
+} & (
 		| {
 				/** Lists this invocation's commands, without the preload; applications cannot replace it. */
 				readonly mode: 'help';
@@ -51,11 +59,12 @@ type CommandDefinition = CommandContract & { readonly name: string } & (
 type ScaffoldDefinition = CommandContract & {
 	readonly name: string;
 	readonly mode: 'scaffold';
+	readonly capability?: 'views';
 	readonly handler: StrataCommandLoader;
 };
 
 const ROLLBACK_USAGE =
-	'[--force]\nOutside local, development and test environments, --force confirms the rollback.';
+	'[--force] [--step <count>]\nOutside local, development and test environments, --force confirms the rollback.';
 
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{ name: 'help', description: 'List available commands', mode: 'help' },
@@ -104,8 +113,8 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		name: 'migrate',
 		description:
 			'Apply pending migrations; --seed also runs the seed entry; --test targets the TEST_* databases',
-		usage: '[--seed] [--test]',
-		flags: ['--seed', '--test'],
+		usage: '[--seed] [--test] [--pretend]',
+		flags: ['--seed', '--test', '--pretend'],
 		mode: 'cli',
 		entry: 'application',
 		handler:
@@ -117,7 +126,9 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'migrate:status',
-		description: 'List applied, pending and missing migration definitions',
+		description: 'List applied, pending, changed and missing migrations',
+		usage: '[--json] [--check]',
+		flags: ['--json', '--check'],
 		mode: 'cli',
 		entry: 'application',
 		handler:
@@ -133,6 +144,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			'Roll back the most recent migration batch; requires --force outside local and test',
 		usage: ROLLBACK_USAGE,
 		flags: ['--force'],
+		values: ['--step'],
 		confirmOutsideLocal: true,
 		mode: 'cli',
 		entry: 'application',
@@ -161,6 +173,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	...SCAFFOLD_DEFINITIONS,
 	{
 		name: 'queue:work',
+		capability: 'redisQueue',
 		description: 'Poll Redis for queued jobs; requires REDIS_URL',
 		mode: 'application',
 		handler: (runtime) => runtime.queueWork,
@@ -222,6 +235,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:quarantined',
+		capability: 'redisQueue',
 		description: 'List quarantined queue messages',
 		usage: '[limit]',
 		maxPositionals: 1,
@@ -230,6 +244,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:forget-quarantined',
+		capability: 'redisQueue',
 		description: 'Delete one quarantined message by id',
 		usage: '<id>',
 		maxPositionals: 1,
@@ -238,6 +253,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:flush-quarantined',
+		capability: 'redisQueue',
 		description: 'Delete quarantined messages; requires --force',
 		usage: '--force',
 		flags: ['--force'],
@@ -247,6 +263,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:recover-quarantined',
+		capability: 'redisQueue',
 		description:
 			'Record messages quarantined during a storage outage as failed jobs; requires --force',
 		usage: '--force',
@@ -266,6 +283,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		description: 'Check the generated OpenAPI contract against the checked-in contract',
 		mode: 'application',
 		handler: (runtime) => runtime.openapiCheck,
+	},
+	{
+		name: 'schedule:list',
+		description: 'List registered tasks and next scheduled runs',
+		mode: 'application',
+		entry: 'schedule',
+		handler: (runtime, path) => runtime.scheduleRun(path, true),
 	},
 	{
 		name: 'schedule:run',
@@ -296,10 +320,24 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			},
 	},
 	{
+		name: 'workspace:create',
+		description: 'Create a workspace explicitly through the operations role',
+		usage: '<slug>',
+		maxPositionals: 1,
+		mode: 'cli',
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await createWorkspaceCommand(app, args);
+			},
+	},
+	{
 		name: 'auth:provision-admin',
 		description: 'Provision an initial administrator through explicit application policy',
-		usage: '--email <address> --name <name> --password-stdin [--tenant <id>]',
-		flags: ['--password-stdin'],
+		usage: '--email <address> --name <name> --password-stdin [--tenant <id>] [--local-mfa]',
+		flags: ['--password-stdin', '--local-mfa'],
 		values: ['--email', '--name', '--tenant'],
 		mode: 'cli',
 		entry: 'application',
@@ -308,6 +346,20 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 			async () =>
 			async (...args) => {
 				await provisionAdminCommand(app, args);
+			},
+	},
+	{
+		name: 'auth:reset-mfa',
+		description: 'Reset a recovered account’s MFA and revoke its credentials',
+		usage: '<account-email>',
+		maxPositionals: 1,
+		mode: 'cli',
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await resetMfaCommand(app, args);
 			},
 	},
 	{
@@ -363,7 +415,10 @@ function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime):
 	const commands: StrataCommandMap = {};
 
 	for (const definition of COMMAND_DEFINITIONS) {
-		if (definition.mode === 'application') {
+		if (
+			definition.mode === 'application' &&
+			(!definition.capability || app.capabilities?.[definition.capability] !== false)
+		) {
 			const path = entryPath(definition.entry, app);
 
 			if (path !== undefined) {
@@ -375,6 +430,14 @@ function applicationHandlers(app: StrataAppConfig, runtime: ApplicationRuntime):
 	return commands;
 }
 
+function scaffoldHandlers(app: StrataAppConfig): StrataCommandMap {
+	return Object.fromEntries(
+		SCAFFOLD_DEFINITIONS.filter(
+			({ capability }) => !capability || app.capabilities?.[capability] !== false,
+		).map(({ name, handler }) => [name, handler]),
+	);
+}
+
 export type { CommandDefinition, ScaffoldDefinition };
 export {
 	applicationHandlers,
@@ -382,4 +445,5 @@ export {
 	COMMAND_DEFINITIONS,
 	commandContract,
 	commandDefinition,
+	scaffoldHandlers,
 };

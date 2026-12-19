@@ -12,6 +12,17 @@ class Product extends Model<ProductRecord, 'id'> {
 	label(): string {
 		return this.get('title');
 	}
+	category() {
+		return this.belongsTo('categories', 'id');
+	}
+
+	reviews() {
+		return this.hasMany('reviews');
+	}
+
+	orders() {
+		return this.hasMany('orders');
+	}
 }
 
 class FeaturedProduct extends Product {

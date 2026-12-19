@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
 
-import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
@@ -8,7 +7,7 @@ import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
-import { staticFileResponse } from './web/staticFileResponse';
+import { findPublicAsset, staticFileResponse } from './web/staticFileResponse';
 
 interface CreateWebRoutesOptions {
 	modules?: readonly AppModule[];
@@ -32,19 +31,9 @@ function createWebRoutes(
 	const assetHandler = async (request: Request) => {
 		const pathname = new URL(request.url).pathname;
 
-		try {
-			const filePath = assertUrlPathUnderRoot(publicDir, pathname);
+		const file = await findPublicAsset(publicDir, pathname);
 
-			const file = Bun.file(filePath);
-
-			if (!(await file.exists())) {
-				return notFoundHtmlResponse(undefined, renderError);
-			}
-
-			return staticFileResponse(request, file);
-		} catch {
-			return notFoundHtmlResponse(undefined, renderError);
-		}
+		return file ? staticFileResponse(request, file) : notFoundHtmlResponse(undefined, renderError);
 	};
 
 	const plan = compileRoutePlan([

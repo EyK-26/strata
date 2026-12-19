@@ -481,6 +481,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					TENANCY_DRIVER: tenancy,
+					TOKEN_HASH_PEPPER: 'fixture'.repeat(8),
 					SIEM_EXPORT_URL: 'https://93.184.216.34/ingest',
 				},
 				createPersistenceInvocation(fixture.application, 'test'),
@@ -529,7 +530,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 	});
 }
 
-test('application view data renders established users, guest state and captured OIDC availability', async () => {
+test('application view data renders established users and leaves provider selection to workspace login', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-user-view-'));
 
 	const env: Record<string, string | undefined> = {
@@ -597,7 +598,8 @@ test('application view data renders established users, guest state and captured 
 			const data = JSON.parse(rendered);
 
 			expect(data.app).toBe('Captured app');
-			expect(data.oidc).toBe(true);
+			// A global OIDC flag would advertise the provider on disallowed workspace hosts.
+			expect(data).not.toHaveProperty('oidc');
 			expect(data.user).toEqual(
 				user
 					? {
@@ -605,6 +607,7 @@ test('application view data renders established users, guest state and captured 
 							name: 'name' in user ? user.name : '',
 							email: 'email' in user ? user.email : '',
 							role: 'role' in user ? user.role : 'member',
+							abilities: [],
 						}
 					: null,
 			);

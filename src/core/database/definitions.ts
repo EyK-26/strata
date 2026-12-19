@@ -14,8 +14,12 @@ import type { DatabaseCapabilities } from './driverPorts';
 import type { Model } from './model';
 import type { ModelCasts } from './modelAttributes';
 import type { AnyModelClass, ClassModelKey, ClassModelRow } from './modelAuthoring';
-import type { ModelQuery, RelationNameInput } from './modelQuery';
-import type { AnyRelationQuery } from './relationQuery';
+import type {
+	ModelQuery,
+	ModelRelationFor,
+	ModelRelationInput,
+	ModelRelationName,
+} from './modelQuery';
 import type { RepositoryQuery } from './repositoryQuery';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
@@ -300,13 +304,19 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 	firstOrCreate(where: ModelWhere<R>, values?: ModelWriteValues<R>): Promise<M>;
 	updateOrCreate(where: ModelWhere<R>, values?: ModelWriteValues<R>): Promise<M>;
 
-	with(...relations: RelationNameInput[]): ModelQuery<M>;
+	with(...relations: ModelRelationInput<M>[]): ModelQuery<M>;
 	withTrashed(): ModelQuery<M>;
 	onlyTrashed(): ModelQuery<M>;
-	whereHas(name: string, constrain?: (query: AnyRelationQuery) => void): ModelQuery<M>;
-	has(name: string): ModelQuery<M>;
-	doesntHave(name: string): ModelQuery<M>;
-	whereDoesntHave(name: string, constrain?: (query: AnyRelationQuery) => void): ModelQuery<M>;
+	whereHas<Name extends ModelRelationName<M>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<M, Name>) => void,
+	): ModelQuery<M>;
+	has(name: ModelRelationName<M>): ModelQuery<M>;
+	doesntHave(name: ModelRelationName<M>): ModelQuery<M>;
+	whereDoesntHave<Name extends ModelRelationName<M>>(
+		name: Name,
+		constrain?: (query: ModelRelationFor<M, Name>) => void,
+	): ModelQuery<M>;
 
 	count(): Promise<number>;
 	pluck(column: string): Promise<unknown[]>;

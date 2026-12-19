@@ -52,6 +52,11 @@ export function transportErrorCodes(error: unknown): string[] {
 				isPostgresAuthenticationSqlState(Object.getOwnPropertyDescriptor(value, 'errno')?.value)
 			) {
 				codes.push(postgresAuthenticationFailed);
+			} else if (
+				code === postgresServerError &&
+				Object.getOwnPropertyDescriptor(value, 'errno')?.value === '42501'
+			) {
+				codes.push('ERR_POSTGRES_INSUFFICIENT_PRIVILEGE');
 			} else if (typeof code === 'string' && safeCodes.has(code)) {
 				codes.push(code);
 			}

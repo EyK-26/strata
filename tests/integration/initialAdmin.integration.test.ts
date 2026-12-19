@@ -18,8 +18,10 @@ import {
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { renderInitialAdminMigration } from '../../packages/strata-starter/src/renderInitialAdmin.ts';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations.ts';
+import { starterRuntimeGrants } from '../../packages/strata-starter/src/renderRuntimeGrants.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
@@ -105,11 +107,12 @@ async function exercise(
 	await schema.up(db);
 	await claim.up(db);
 
-	await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtimeRole}`);
-	await db.unsafe(
-		`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${runtimeRole}`,
-	);
-	await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole}`);
+	await grantPostgresAppRolePrivileges(db, {
+		database: decodeURIComponent(new URL(url).pathname.slice(1)),
+		role: runtimeRole,
+		rls,
+		runtimeGrants: starterRuntimeGrants(compileStarterFeatures(layers)),
+	});
 
 	if (operations) {
 		await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${operations.role}`);
@@ -152,9 +155,9 @@ await runInitialAdminCommand(process.argv.slice(2), {
         message.includes("startup blocked") ? "live-role" :
         message.includes("account already exists") ? "duplicate-account" :
         message.includes("admin already exists") ? "existing-admin" :
-        message.includes("tenant does not exist") ? "missing-tenant" :
+        message.includes("workspace does not exist") ? "missing-tenant" :
         message.includes("fixture failure") ? "injected-sql" :
-        /duplicate key/i.test(message) ? "unique-conflict" : "unexpected";
+        message.includes("one-time initial admin has already been provisioned") ? "completed-claim" : "unexpected";
       console.error("fixture.cause:" + code);
       throw error;
     }
@@ -319,13 +322,15 @@ console.log("fixture.provisioned");`,
 
 	expect(injected.code).not.toBe(0);
 	expect(injected.stderr).toContain('fixture.cause:injected-sql');
+	expect(injected.stderr).toContain('Initial-admin provisioning failed.');
+	expect(injected.stderr).not.toContain('fixture failure');
 	expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
 	// A completed claim rejects admission independently of the admin account's existence.
 	await db.unsafe(`INSERT INTO ${claims} (id,email) VALUES (1,${ph})`, ['prior@example.test']);
 	const completed = await command('blocked@example.test');
 
 	expect(completed.code).not.toBe(0);
-	expect(completed.stderr).toContain('fixture.cause:unique-conflict');
+	expect(completed.stderr).toContain('fixture.cause:completed-claim');
 	await db.unsafe(`DELETE FROM ${claims}`);
 	const results = await Promise.all([
 		command('first@example.test', secret, rls ? '1' : undefined, false),
@@ -336,7 +341,7 @@ console.log("fixture.provisioned");`,
 	// The published command reports success and redacts the loser's failure.
 	expect(results.map((result) => result.stdout).join('')).toContain('Initial admin provisioned.');
 	expect(results.map((result) => result.stderr).join('')).toContain(
-		'Initial-admin provisioning failed.',
+		'The one-time initial admin has already been provisioned.',
 	);
 	const admins = await db.unsafe<{
 		email: string;
@@ -366,7 +371,7 @@ console.log("fixture.provisioned");`,
 	const removedAdmin = await command('third@example.test');
 
 	expect(removedAdmin.code).not.toBe(0);
-	expect(removedAdmin.stderr).toContain('fixture.cause:unique-conflict');
+	expect(removedAdmin.stderr).toContain('fixture.cause:completed-claim');
 	expect(await db.unsafe(`SELECT id FROM ${users} WHERE is_admin=${adminLiteral}`)).toEqual([]);
 }
 

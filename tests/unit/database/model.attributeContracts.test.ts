@@ -1,6 +1,15 @@
 import { expect, test } from 'bun:test';
 
-import { applyCasts, dehydrateValue, hydrateValue } from '@getstrata/core/database/model';
+import {
+	applyCasts,
+	defineModel,
+	dehydrateValue,
+	field,
+	hydrateValue,
+} from '@getstrata/core/database/model';
+
+import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 test('public model casts preserve nullish values, date identity and JSON values', () => {
 	for (const value of [null, undefined]) {
@@ -69,4 +78,70 @@ test('cast maps preserve an uncast input and do not add absent columns', async (
 	expect(applyCasts(input, casts, 'hydrate')).toEqual({ id: 1, count: 2 });
 	expect(await applyCasts(input, casts, 'dehydrate')).toEqual({ id: 1, count: 2 });
 	expect(input).toEqual({ id: 1, count: '2' });
+});
+
+test('nested model serialization applies visibility and rejects cycles', async () => {
+	class Member extends defineModel({
+		table: 'serializable_members',
+		fields: { id: field.number(), name: field.string(), private_note: field.string() },
+	}) {
+		static $timestamps = false;
+		static $hidden = ['private_note'] as const;
+	}
+
+	await withBoundDatabase(
+		{
+			definition: { default: 'main', connections: { main: UNOPENED_POSTGRES }, models: [Member] },
+			connection: {
+				async unsafe() {
+					throw new Error('No SQL expected for hydrated records.');
+				},
+			},
+		},
+		async (database) => {
+			expect(() => Reflect.construct(Member, [])).toThrow('Models require a database session');
+			const Members = database.model(Member);
+
+			const lead = Members.hydrate({ id: 1, name: 'Lead', private_note: 'hidden parent' });
+
+			const staff = Members.hydrate({ id: 2, name: 'Staff', private_note: 'hidden child' });
+
+			const snapshot = lead.data;
+
+			expect(snapshot).toEqual({ id: 1, name: 'Lead', private_note: 'hidden parent' });
+			expect(lead.data).not.toBe(snapshot);
+			lead.append('private_note');
+			lead.setLoaded('primaryContact', staff);
+			lead.setLoaded('group', [staff, null]);
+			expect(lead.toArray()).toEqual({
+				id: 1,
+				name: 'Lead',
+				primaryContact: { id: 2, name: 'Staff' },
+				group: [{ id: 2, name: 'Staff' }, null],
+			});
+			expect(lead.toJSON()).toEqual(lead.toArray());
+
+			const when = new Date();
+
+			const bytes = new Uint8Array([5, 6]);
+
+			lead.setLoaded(
+				'roster',
+				Object.assign(Object.create(null), { entry: { contact: staff, when, bytes } }),
+			);
+			expect(lead.toJSON().roster).toEqual({
+				entry: { contact: { id: 2, name: 'Staff' }, when, bytes },
+			});
+			for (const invalid of [new Map(), Symbol('private'), () => staff]) {
+				lead.setLoaded('roster', { entry: invalid });
+				expect(() => lead.toArray()).toThrow('unsupported');
+			}
+
+			lead.setLoaded('roster', null);
+			staff.setLoaded('lead', lead);
+			expect(() => lead.toArray()).toThrow('cyclic model relationship');
+			staff.setLoaded('lead', null);
+			expect(lead.toJSON().primaryContact).toEqual({ id: 2, name: 'Staff', lead: null });
+		},
+	);
 });

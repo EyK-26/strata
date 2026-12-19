@@ -99,7 +99,7 @@ try{
  result=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database})=>{
   const inspect=async(selected:import('@getstrata/core/contracts/persistence').SelectedSession)=>{
    if(process.argv[2]==='prepare'){
-    const tenant=await selected.repository(tenants).create({slug:'owned-test'});assert.equal(tenant.id,1);return null;
+    const tenant=await selected.repository(tenants).findById(1);assert.equal(tenant?.slug,'default');return null;
    }
    assert.equal(process.argv[2],'counts');
    const users=selected.model(User);const claimRepository=selected.repository(claims);
@@ -118,7 +118,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 console.log(JSON.stringify(result));
 `;
 
-async function prepareTenant() {
+async function verifyLocalWorkspace() {
 	if (tenancy !== 'none') {
 		await successful(['admin-data-probe.ts', 'prepare']);
 	}
@@ -162,7 +162,7 @@ try {
 	await successful([cli, 'migrate'], { admin: true });
 	await rename(held, migration);
 	await successful([cli, 'migrate'], { admin: true });
-	await prepareTenant();
+	await verifyLocalWorkspace();
 	assert.deepEqual(await counts(), { users: 0, claims: 0 });
 	const first = await provision('initial@example.test');
 
@@ -186,7 +186,7 @@ try {
 	await successful([cli, 'migrate:fresh'], { admin: true });
 	assert.deepEqual(await counts(), { users: 0, claims: 0 });
 	await successful([cli, 'migrate'], { admin: true });
-	await prepareTenant();
+	await verifyLocalWorkspace();
 	const observations = await Promise.allSettled([
 		provision('race-a@example.test'),
 		provision('race-b@example.test'),
@@ -214,9 +214,7 @@ try {
 	assert.ok(loser, diagnostic);
 	assert.equal(loser.code, 1, diagnostic);
 	assert.ok(
-		loser.output.includes(
-			'Initial-admin provisioning failed. Check schema, tenant, existing admins/accounts and the one-time claim; no account is promoted or overwritten.',
-		),
+		loser.output.includes('The one-time initial admin has already been provisioned.'),
 		diagnostic,
 	);
 	const winner = race.find((result) => result.code === 0);
@@ -229,7 +227,11 @@ try {
 	);
 	assert.deepEqual(await counts(), { users: 1, claims: 1 });
 	await successful([cli, 'migrate:fresh', '--seed'], { admin: true });
-	assert.deepEqual(await counts(), { users: 2, claims: 0 });
+	assert.deepEqual(await counts(), { users: 1, claims: 0 });
+	const provisioned = await provision('post-seed@example.test');
+
+	assert.equal(provisioned.code, 0, provisioned.output);
+	assert.deepEqual(await counts(), { users: 2, claims: 1 });
 	supervisor.check();
 } catch (error) {
 	failures.push(error);

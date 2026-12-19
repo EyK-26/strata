@@ -758,6 +758,16 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 							expect(
 								(await Parent.query().whereHas('children').get()).map((row) => row.id),
 							).toEqual([id]);
+							expect(
+								await Parent.whereDoesntHave('children', (query) => {
+									query.where({ id: 1 });
+								}).get(),
+							).toEqual([]);
+							const withoutInactive = await Parent.whereDoesntHave('children', (query) => {
+								query.where({ id: 2 });
+							}).get();
+
+							expect(withoutInactive.map((row) => row.id)).toEqual([id]);
 							expect(await Parent.query().whereHas('child').get()).toEqual([]);
 							expect((await settings(selected)).tenant).toBe(String(id));
 						}),

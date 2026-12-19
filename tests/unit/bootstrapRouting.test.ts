@@ -34,7 +34,7 @@ describe('bootstrap web routing', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 
@@ -88,7 +88,7 @@ describe('bootstrap web routing', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 
@@ -117,7 +117,7 @@ describe('bootstrap web routing', () => {
 
 			expect(response.status).toBe(404);
 			expect(html).toContain('<!doctype html>');
-			expect(html).toContain('href="/assets/app.css"');
+			expect(html).not.toContain('href="/assets/app.css"');
 			expect(html).toContain('Not Found');
 			expect(response.headers.get('etag')).toBeNull();
 		} finally {

@@ -7,6 +7,12 @@ type ColumnKind =
 	| 'boolean'
 	| 'integer'
 	| 'bigInteger'
+	| 'decimal'
+	| 'float'
+	| 'date'
+	| 'time'
+	| 'enum'
+	| 'binary'
 	| 'timestamp'
 	| 'json'
 	| 'jsonb'
@@ -16,14 +22,18 @@ interface ForeignKeyOptions {
 	referencesTable: string;
 	referencesColumn: string;
 	onDelete?: 'cascade' | 'set null' | 'restrict';
-	/** Set by constrainedToTenant: the key is (tenantColumn, column) → (tenantColumn, id). */
+	/** Tenant columns on the referencing and referenced tables. */
 	tenantColumn?: string;
+	referencesTenantColumn?: string;
 }
 
 class ColumnDefinition {
 	readonly name: string;
 	kind: ColumnKind;
 	length?: number;
+	precision?: number;
+	scale?: number;
+	allowedValues?: readonly string[];
 	isNullable = false;
 	isPrimary = false;
 	isUnique = false;
@@ -120,17 +130,26 @@ class ForeignIdColumnDefinition extends ColumnDefinition {
 	 * link to, probe for and cascade-delete another tenant's rows. The parent needs
 	 * `UNIQUE (tenant_id, id)` (`table.unique(['tenant_id', 'id'])`).
 	 */
-	constrainedToTenant(table?: string, tenantColumn = 'tenant_id'): this {
+	constrainedToTenant(
+		table?: string,
+		tenantColumn = 'tenant_id',
+		referencesTenantColumn = tenantColumn,
+	): this {
 		if (!tenantColumn || tenantColumn === this.name) {
 			throw new Error(
 				`A tenant-scoped foreign key needs a tenant column distinct from ${this.name}.`,
 			);
 		}
 
+		if (!referencesTenantColumn || referencesTenantColumn === 'id') {
+			throw new Error('The referenced tenant column must be distinct from id.');
+		}
+
 		this.foreignKey = {
 			referencesTable: table ?? inferReferencedTable(this.name),
 			referencesColumn: 'id',
 			tenantColumn,
+			referencesTenantColumn,
 		};
 
 		return this;

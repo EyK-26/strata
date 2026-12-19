@@ -13,15 +13,16 @@ function starterRuntimeGrants(plan: StarterFeaturePlan): PostgresRuntimeGrants {
 		...(plan.decisions.initialAdmin ? { initial_admin_provisioning: null } : {}),
 		...(extras.billing
 			? {
-					// Stripe event ids are global; the runtime only records that an id was applied.
-					stripe_webhook_event: { privileges: ['INSERT'], shared: true },
-					subscription: { privileges: ['SELECT'], forced: true },
+					// Stripe event ids are globally unique, with a forced workspace write policy.
+					stripe_customer_workspace: { privileges: ['SELECT'], forced: true },
+					stripe_webhook_event: { privileges: ['INSERT'], forced: true },
+					subscription: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
 				}
 			: {}),
 		...(extras.webhooks
 			? {
-					webhook_deliveries: { privileges: ['INSERT'] },
-					webhooks: { privileges: ['SELECT'] },
+					webhook_deliveries: { privileges: ['SELECT', 'INSERT'], forced: true },
+					webhooks: { privileges: ['SELECT', 'INSERT', 'UPDATE'], forced: true },
 				}
 			: {}),
 	};
@@ -46,9 +47,9 @@ function renderRuntimeGrantsTs(plan: StarterFeaturePlan): string {
  * The runtime role's privileges on this app's own tables, applied after every migration
  * (TENANCY_DRIVER=rls). List a table here when it needs something other than the default:
  * a table that forces row-level security receives SELECT, INSERT, UPDATE, DELETE, and a
- * plain table keeps the grants its migration writes. \`forced\` grants only while the table
- * forces RLS, \`shared\` exempts a table every tenant may read from the isolation check, and
- * \`null\` withholds every runtime privilege.
+ * plain table keeps any explicit grants its migration writes. Declare every public
+ * table shared across tenants with \`shared: true\`. \`forced\` grants only while the
+ * table forces RLS and \`null\` withholds runtime privileges.
  */
 export const runtimeGrants: PostgresRuntimeGrants = ${entries.length ? `{\n${entries.join('\n')}\n}` : '{}'};
 `;

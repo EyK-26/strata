@@ -1,10 +1,10 @@
 import type { RouteHandler } from '@getstrata/core/http/middleware';
 import type { RouteRequest } from '@getstrata/core/http/route';
-
 import {
+	type RouteModelAuthorization,
 	type RouteModelBindingPorts,
 	securedBindRouteModelByKey,
-} from '../http/securedRouteModelBinding.ts';
+} from '@getstrata/core/http/securedRouteModelBinding';
 
 /** Read Bun native `:param` values from a route handler request. */
 export function routeParams(request: Request): Record<string, string> {
@@ -58,12 +58,11 @@ export function wrapSecuredRouteModelByKey<
 >(
 	param: TParam,
 	resolver: (key: string, request: RouteRequest<TParams>) => Promise<TModel>,
-	authorization: {
-		resource: string;
-		action: 'view' | 'create' | 'update' | 'delete';
-		etag?: boolean;
-	},
-	handler: (request: RouteRequest<TParams>, model: TModel) => Response | Promise<Response>,
+	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
+	handler: (
+		request: RouteRequest<TParams>,
+		model: NonNullable<TModel>,
+	) => Response | Promise<Response>,
 	ports: RouteModelBindingPorts,
 ): RouteHandler {
 	const bound = securedBindRouteModelByKey(param, resolver, authorization, handler, ports);

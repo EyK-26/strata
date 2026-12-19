@@ -6,7 +6,7 @@ Create a Laravel-inspired Bun and TypeScript application with [Strata](https://g
 bunx create-strata my-app
 ```
 
-The wizard derives sign-in from the frontend. Use `--yes` for unattended generation.
+The wizard derives sign-in from the frontend. Use `--yes` for unattended generation. Without a terminal, generation requires explicit consent through `--yes` or `--no-interactive`. Use `--version` to print the generator version.
 
 ```bash
 bunx create-strata my-app --yes --frontend=react --docker

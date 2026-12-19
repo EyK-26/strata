@@ -215,12 +215,14 @@ test('private PostgreSQL commands retain 44 migrations, 3 seeders, command rollb
 		expect(await db.unsafe("SELECT to_regclass('framework_migrations') AS name")).toEqual([
 			{ name: null },
 		]);
+		// Keep failure-injection functions outside the public schema owned by fresh.
+		await db.unsafe('CREATE SCHEMA fixture_controls');
 		// Late DDL failure after organization/project creation must undo history and all prior schema.
 		await db.unsafe(
-			`CREATE FUNCTION fixture_fail_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN IF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE object_identity='public.task' AND command_tag='CREATE TABLE') THEN RAISE EXCEPTION 'owned late schema failure'; END IF; END $$`,
+			`CREATE FUNCTION fixture_controls.fixture_fail_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN IF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE object_identity='public.task' AND command_tag='CREATE TABLE') THEN RAISE EXCEPTION 'owned late schema failure'; END IF; END $$`,
 		);
 		await db.unsafe(
-			'CREATE EVENT TRIGGER fixture_fail ON ddl_command_end EXECUTE FUNCTION fixture_fail_ddl()',
+			'CREATE EVENT TRIGGER fixture_fail ON ddl_command_end EXECUTE FUNCTION fixture_controls.fixture_fail_ddl()',
 		);
 		const failed = await command(url.href, 'await m.migrateDatabase()', false);
 
@@ -287,7 +289,7 @@ test('private PostgreSQL commands retain 44 migrations, 3 seeders, command rollb
 		// Failure during fresh restores old schema, old history, and old application rows.
 		await db.unsafe("UPDATE organization SET name='Retained before fresh' WHERE id=1");
 		await db.unsafe(
-			'CREATE EVENT TRIGGER fixture_fail ON ddl_command_end EXECUTE FUNCTION fixture_fail_ddl()',
+			'CREATE EVENT TRIGGER fixture_fail ON ddl_command_end EXECUTE FUNCTION fixture_controls.fixture_fail_ddl()',
 		);
 		expect((await command(url.href, 'await m.freshDatabase({seed:true})', false)).stderr).toContain(
 			'owned late schema failure',
@@ -300,13 +302,13 @@ test('private PostgreSQL commands retain 44 migrations, 3 seeders, command rollb
 		await db.unsafe('DROP EVENT TRIGGER fixture_fail');
 		// Attach the failure to the NEW notification table during fresh, after all schema work.
 		await db.unsafe(
-			"CREATE OR REPLACE FUNCTION fixture_fail_seed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned late seed failure'; END $$",
+			"CREATE OR REPLACE FUNCTION fixture_controls.fixture_fail_seed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned late seed failure'; END $$",
 		);
 		await db.unsafe(
-			`CREATE FUNCTION fixture_attach_seed_failure() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN IF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE object_identity='public.notification' AND command_tag='CREATE TABLE') THEN EXECUTE 'CREATE TRIGGER fixture_fail_seed BEFORE INSERT ON notification FOR EACH ROW EXECUTE FUNCTION fixture_fail_seed()'; END IF; END $$`,
+			`CREATE FUNCTION fixture_controls.fixture_attach_seed_failure() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN IF EXISTS (SELECT FROM pg_event_trigger_ddl_commands() WHERE object_identity='public.notification' AND command_tag='CREATE TABLE') THEN EXECUTE 'CREATE TRIGGER fixture_fail_seed BEFORE INSERT ON public.notification FOR EACH ROW EXECUTE FUNCTION fixture_controls.fixture_fail_seed()'; END IF; END $$`,
 		);
 		await db.unsafe(
-			'CREATE EVENT TRIGGER fixture_attach ON ddl_command_end EXECUTE FUNCTION fixture_attach_seed_failure()',
+			'CREATE EVENT TRIGGER fixture_attach ON ddl_command_end EXECUTE FUNCTION fixture_controls.fixture_attach_seed_failure()',
 		);
 		expect((await command(url.href, 'await m.freshDatabase({seed:true})', false)).stderr).toContain(
 			'owned late seed failure',
@@ -321,10 +323,7 @@ test('private PostgreSQL commands retain 44 migrations, 3 seeders, command rollb
 		// Standalone seed failure occurs after earlier seeders inserted their rows.
 		await command(url.href, 'await m.freshDatabase()');
 		await db.unsafe(
-			"CREATE OR REPLACE FUNCTION fixture_fail_seed() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'owned late seed failure'; END $$",
-		);
-		await db.unsafe(
-			'CREATE TRIGGER fixture_fail_seed BEFORE INSERT ON notification FOR EACH ROW EXECUTE FUNCTION fixture_fail_seed()',
+			'CREATE TRIGGER fixture_fail_seed BEFORE INSERT ON public.notification FOR EACH ROW EXECUTE FUNCTION fixture_controls.fixture_fail_seed()',
 		);
 		expect((await command(url.href, 'await s.seedDatabase()', false)).stderr).toContain(
 			'owned late seed failure',

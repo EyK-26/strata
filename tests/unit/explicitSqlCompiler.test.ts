@@ -1,6 +1,7 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { op } from '@getstrata/core/database/model';
 import {
 	buildInsertQuery,
 	buildLimitedRelationQuery,
@@ -30,7 +31,7 @@ test('explicit PostgreSQL descriptor determines exact SQL without ambient contex
 			{ kind: 'literalText', value: 'marker', as: 'kind' },
 			{ kind: 'column', table: 'widgets', column: 'id' },
 		],
-		where: { label: { ilike: 'a%' } },
+		where: { label: op({ ilike: 'a%' }) },
 		orderBy: { column: 'label', direction: 'ASC', nulls: 'last' },
 		limit: 2,
 	};
@@ -63,13 +64,13 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 			{ kind: 'literalText', value: 'entry', as: 'kind' },
 			{ kind: 'column', table: 'widgets', column: 'id' },
 		],
-		where: { owner_id: [7, 8] },
+		where: { owner_id: op({ in: [7, 8] }) },
 		whereNodes: [
 			{
 				kind: 'and',
 				group: [
-					{ kind: 'and', where: { label: { ilike: '%needle%' } } },
-					{ kind: 'or', where: { id: { gt: 10 } } },
+					{ kind: 'and', where: { label: op({ ilike: '%needle%' }) } },
+					{ kind: 'or', where: { id: op({ gt: 10 }) } },
 				],
 			},
 		],
@@ -120,8 +121,8 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 					{
 						kind: 'and',
 						group: [
-							{ kind: 'and', where: { owner_id: { gt: 0 } } },
-							{ kind: 'or', where: { id: { gt: 9 } } },
+							{ kind: 'and', where: { owner_id: op({ gt: 0 }) } },
+							{ kind: 'or', where: { id: op({ gt: 9 }) } },
 						],
 					},
 				],

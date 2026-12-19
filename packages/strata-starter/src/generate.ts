@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { SUPPORTED_BUN_VERSION } from './bunRuntime.ts';
 import {
@@ -55,10 +55,6 @@ import {
 	billingMigrationName,
 	renderApplyStripeWebhook,
 	renderBillingMigration,
-	renderDispatchOutboundWebhookJob,
-	renderDispatchWebhook,
-	renderWebhooksMigration,
-	webhookMigrationName,
 } from './renderIntegrations.ts';
 import {
 	renderAccountStateMigration,
@@ -77,6 +73,12 @@ import {
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
 import { renderRuntimeGrantsTs } from './renderRuntimeGrants.ts';
 import { renderHttpTest } from './renderTesting.ts';
+import {
+	renderDispatchOutboundWebhookJob,
+	renderDispatchWebhook,
+	renderWebhooksMigration,
+	webhookMigrationName,
+} from './renderWebhooks.ts';
 import type { GenerateOptions } from './types.ts';
 import { STARTER_VERSION } from './version.ts';
 
@@ -196,7 +198,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		renderEncryptionRotationMigration(plan),
 	);
 
-	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs());
+	writeText(join(src, 'outbox/registry.ts'), renderOutboxRegistryTs(plan));
 	writeText(join(src, 'bootstrap/auth.ts'), renderAuthProvider(plan));
 
 	writeText(join(src, 'models/User.ts'), renderUserModel(plan));
@@ -243,10 +245,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
 	}
 
-	const legacySeed =
-		options.starterVersion === '9.0.0' && options.starterVersion !== STARTER_VERSION;
-
-	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan, legacySeed));
+	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}
@@ -254,7 +253,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'bootstrap/authDirectory.ts'), renderAuthDirectory(plan));
 
 	if (layers.extras.billing) {
-		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook());
+		writeText(join(src, 'billing/applyStripeWebhook.ts'), renderApplyStripeWebhook(plan));
 	} else {
 		removeIfExists(join(src, 'billing/applyStripeWebhook.ts'));
 	}
@@ -328,11 +327,11 @@ function printNextSteps(
 
 	console.log('  bun install');
 
-	console.log('  bun run db:migrate');
-
-	if (plan.decisions.rls) {
-		console.log('  On a fresh database, create workspace 1 as shown in README.md under "Run it".');
-	}
+	console.log(
+		plan.decisions.rls
+			? '  bun run db:migrate # Initializes workspace 1 on an empty local database'
+			: '  bun run db:migrate',
+	);
 
 	console.log('  bun run dev\n');
 	console.log('The strata binary is local to the app, so use the bun run scripts above.');
@@ -492,6 +491,12 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 		return 1;
 	}
 
+	if (flags.version) {
+		console.log(`create-strata ${STARTER_VERSION}`);
+
+		return 0;
+	}
+
 	if (flags.help) {
 		console.log(usage());
 
@@ -499,6 +504,18 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	}
 
 	try {
+		if (
+			flags.projectName &&
+			!flags.projectName.startsWith('./') &&
+			!flags.projectName.startsWith('../') &&
+			!isAbsolute(flags.projectName) &&
+			existsSync(join(cwd, '.strata/generator.json'))
+		) {
+			throw new Error(
+				'This directory is already a Strata project. Use an install:* command or give an explicit path for a new app.',
+			);
+		}
+
 		const plan = await resolveStarterPlan(flags);
 
 		const { projectName, targetDir } = resolveProjectTarget(plan.projectName, cwd);

@@ -52,6 +52,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 		).sort(),
 	).toEqual([
 		'auth:provision-admin',
+		'auth:reset-mfa',
 		'dev',
 		'encryption:rotate',
 		'env:init',
@@ -62,6 +63,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 		'run',
 		'secrets:check',
 		'start',
+		'workspace:create',
 	]);
 });
 
@@ -77,10 +79,10 @@ test('the CLI handlers pass their arguments to the commands they wrap', async ()
 		'migrate:fresh supports only --seed.',
 	);
 	await expect(run(commands, 'migrate:status', 'extra')).rejects.toThrow(
-		'migrate:status takes no arguments.',
+		'migrate:status supports --json and --check.',
 	);
 	await expect(run(commands, 'migrate:rollback', '--seed')).rejects.toThrow(
-		'migrate:rollback takes no arguments other than --force.',
+		'migrate:rollback supports --force and --step <count>.',
 	);
 	await expect(run(commands, 'encryption:rotate', 'extra')).rejects.toThrow(
 		'Usage: bun strata encryption:rotate',

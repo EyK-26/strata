@@ -1,3 +1,5 @@
+import { pluralize } from '@getstrata/core/database/inflection';
+
 import { appRelativePath, scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
@@ -20,7 +22,7 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 		throw new Error('make:policy requires a resource policy name, such as NotePolicy.');
 	}
 
-	const resource = toKebabCase(name.replace(/Policy$/, ''));
+	const resource = pluralize(toKebabCase(name.replace(/Policy$/, '')));
 
 	const content = `import type { AuthUser } from "@getstrata/core/auth/authContext";
 import { Policy } from "@getstrata/core/auth/policy";
@@ -62,7 +64,9 @@ export default ${className};
 	console.log(
 		`Import ${className} in src/policies/register.ts and add to policies: "${resource}": new ${className}().`,
 	);
-	console.log(`Use policyResource(policies, "${resource}") in routes for checked resource names.`);
+	console.log(
+		`Use routePolicy(policies, "${resource}", "viewAny") on collection routes and recordPolicy(policies, "${resource}", "view") on bound record routes.`,
+	);
 }
 
 export { makePolicyCommand };

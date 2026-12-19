@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { staticFileResponse } from '../../../src/bootstrap/web/staticFileResponse';
+import { findPublicAsset, staticFileResponse } from '../../../src/bootstrap/web/staticFileResponse';
 
 const contents = 'Metadata validators: Žluťoučký kůň.\n';
 
@@ -159,3 +159,28 @@ test('other methods retain their existing file response without conditional reva
 		expect(response.headers.has('etag')).toBe(false);
 		expect(await response.text()).toBe(contents);
 	}));
+
+test('asset aliases only serve visible files inside the public root', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'strata-static-aliases-'));
+
+	const root = join(directory, 'public');
+
+	try {
+		await mkdir(join(root, 'assets', '.drafts'), { recursive: true });
+		await writeFile(join(root, 'assets', '.drafts', 'notes.txt'), 'unpublished fixture');
+		await writeFile(join(root, 'assets', 'public.txt'), 'published fixture');
+		await writeFile(join(directory, 'outside.txt'), 'external fixture');
+		await symlink('.drafts/notes.txt', join(root, 'assets', 'hidden-alias.txt'));
+		await symlink('public.txt', join(root, 'assets', 'public-alias.txt'));
+		await symlink(join(directory, 'outside.txt'), join(root, 'assets', 'outside-alias.txt'));
+
+		const asset = await findPublicAsset(root, '/assets/public-alias.txt');
+
+		expect(await asset?.text()).toBe('published fixture');
+		expect(await findPublicAsset(root, '/assets/.drafts/notes.txt')).toBeUndefined();
+		expect(await findPublicAsset(root, '/assets/hidden-alias.txt')).toBeUndefined();
+		expect(await findPublicAsset(root, '/assets/outside-alias.txt')).toBeUndefined();
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});

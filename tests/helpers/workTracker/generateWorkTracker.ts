@@ -81,6 +81,9 @@ function addWorkTrackerReference(targetDir: string, plan: StarterFeaturePlan): v
 		writeFileSync(join(targetDir, path), source);
 	}
 
+	// The workspace capability admits the transport. Organization policies below
+	// independently decide which records and mutations the principal may access.
+	patch(join(src, 'config/auth.ts'), 'member: [],', 'member: ["work:access"],');
 	const createApp = join(src, 'bootstrap/createApp.ts');
 
 	patch(

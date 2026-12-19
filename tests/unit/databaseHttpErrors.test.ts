@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { PersistenceError } from '@getstrata/core/database/errors';
+import { PersistenceError, QueryInputError } from '@getstrata/core/database/errors';
 import {
 	BadRequestError,
 	ConflictError,
@@ -138,7 +138,7 @@ describe('mapDatabaseHttpError', () => {
 		});
 
 		expect(error.status).toBe(500);
-		expect(error.message).toBe('Database operation failed.');
+		expect(error.message).toBe('Internal server error.');
 	});
 
 	test('reads five-digit sql states from numeric errno values', () => {
@@ -158,7 +158,7 @@ describe('mapDatabaseHttpError', () => {
 		});
 
 		expect(error.status).toBe(500);
-		expect(error.message).toBe('Database operation failed.');
+		expect(error.message).toBe('Internal server error.');
 	});
 
 	test('reads SQLSTATE from native errno values', () => {
@@ -193,7 +193,7 @@ describe('mapDatabaseHttpError', () => {
 		expect(failure('23503').message).toBe('Operation conflicts with related records.');
 		expect(failure('23502').message).toContain('Required field');
 		expect(failure('23514').message).toContain('database constraint');
-		expect(failure('99999').message).toBe('Database operation failed.');
+		expect(failure('99999').message).toBe('Internal server error.');
 	});
 });
 
@@ -262,4 +262,79 @@ test('direct terminal constraints retain safe transport status without rewriting
 			new PersistenceError('DATABASE_TRANSACTION_FAILED', { data: 'committed', cause: native }),
 		).status,
 	).toBe(500);
+});
+
+test('safe database input failures preserve their private cause', () => {
+	for (const input of [
+		new QueryInputError('private value'),
+		...['22001', '22003', '22007', '22008', '22025', '22P02', '22P05'].map((errno) => ({
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno,
+			message: 'private value',
+		})),
+	]) {
+		const error = mapDatabaseHttpError(input);
+
+		expect(error.status).toBe(400);
+		expect(error.cause).toBe(input);
+		expect(error.message).not.toContain('private value');
+	}
+
+	const divideByZero = mapDatabaseHttpError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '22012' });
+
+	expect(divideByZero.status).toBe(500);
+	expect(divideByZero.message).toBe('Internal server error.');
+});
+
+test('confirmed commits retain the do-not-retry receipt in the HTTP error', () => {
+	const observer = new Error('private observer failure');
+
+	const committed = new PersistenceError('DATABASE_POST_COMMIT_FAILED', {
+		data: 'committed',
+		cause: observer,
+	});
+
+	const mapped = mapDatabaseHttpError(committed);
+
+	expect(mapped.status).toBe(500);
+	expect(mapped.message).toBe('Database work failed after commit.');
+	expect(mapped.details).toEqual({
+		code: 'DATABASE_POST_COMMIT_FAILED',
+		data: 'committed',
+		retryable: false,
+	});
+	expect(mapped.cause).toBe(committed);
+
+	const unconfirmed = new PersistenceError('DATABASE_POST_COMMIT_FAILED', { cause: observer });
+
+	const unconfirmedHttp = mapDatabaseHttpError(unconfirmed);
+
+	expect(unconfirmedHttp.status).toBe(500);
+	expect(unconfirmedHttp.message).toBe('Database work failed after commit.');
+	expect(unconfirmedHttp.details).toBeUndefined();
+	expect(unconfirmedHttp.cause).toBe(unconfirmed);
+});
+
+test('rollback-only failures map to conflict while retaining the persistence cause', () => {
+	const persisted = new PersistenceError('DATABASE_TRANSACTION_ROLLBACK_ONLY', {
+		data: 'rolled-back',
+		cause: new Error('private record value'),
+	});
+
+	const mapped = mapDatabaseHttpError(persisted);
+
+	expect(mapped.status).toBe(409);
+	expect(mapped.message).toBe('Transaction rolled back after a failed database operation.');
+	expect(mapped.details).toBeUndefined();
+	expect(mapped.cause).toBe(persisted);
+});
+
+test('database unavailability maps a native connection failure to 503', () => {
+	const native = { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '08006', message: 'private host' };
+
+	const result = mapDatabaseHttpError(native);
+
+	expect(result.status).toBe(503);
+	expect(result.message).toBe('Database is temporarily unavailable.');
+	expect(result.cause).toBe(native);
 });

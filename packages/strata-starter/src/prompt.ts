@@ -239,7 +239,14 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 		flags.apiTokens ??
 		(frontend === 'react' && (await prompter.confirm('Add external API tokens?', false)));
 
-	const layers = layersFromFlags({ ...flags, frontend, apiTokens, extras: {} });
+	const layers = layersFromFlags({
+		...flags,
+		frontend,
+		apiTokens,
+		extras: {},
+		docker: undefined,
+		dockerServices: undefined,
+	});
 
 	// A layer given as a flag is decided; asking would only offer an answer the flag overrides.
 	if (flags.tenancy === undefined) {
@@ -367,11 +374,17 @@ async function resolveStarterPlan(
 	flags: ParsedFlags,
 	injected?: Prompter,
 ): Promise<{ projectName: string; layers: StarterLayers }> {
-	if (!isInteractive(flags)) {
+	if (flags.yes || flags.noInteractive) {
 		return {
 			projectName: flags.projectName ?? 'strata-app',
 			layers: layersFromFlags(flags),
 		};
+	}
+
+	if (!injected && !isInteractive(flags)) {
+		throw new Error(
+			'The wizard requires a terminal. Pass --yes to generate an app with the selected flags and defaults.',
+		);
 	}
 
 	const prompter = injected ?? createReadlinePrompter();

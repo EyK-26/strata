@@ -14,9 +14,16 @@ import { STARTER_VERSION } from './version.ts';
 /** The oldest Redis a Strata app boots against (`MINIMUM_REDIS_VERSION` in the bootstrap). */
 const GENERATED_REDIS_MINIMUM = '8.12';
 
-const accountSetup = `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. The \`Origin\` header must match the request URL’s origin (scheme, host and port) as seen by the server. In production it may also match the origin of \`APP_URL\`, so forms keep working when TLS terminates at a proxy. An explicit \`CSRF_TARGET_ORIGIN\` replaces both with that single origin and also requires a matching \`Host\`. Browsers supply the calling page’s origin. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.
+function accountSetup(plan: StarterFeaturePlan): string {
+	const { cookie, emailVerification, mfa } = plan.decisions;
 
-\`MAIL_DRIVER=log\` redacts signed links. To test verification and password reset locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
+	const csrf = cookie
+		? `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. Refresh the token after ${mfa ? 'a successful session sign-in, session logout or browser MFA enrollment' : 'a successful session sign-in or logout'} because the CSRF cookie rotates. Send the calling page’s \`Origin\`. By default it must match the request URL’s origin (scheme, host and port) as seen by the server. Production also accepts the origin of \`APP_URL\` behind a TLS-terminating proxy. An explicit \`CSRF_TARGET_ORIGIN\` requires that single origin and a matching \`Host\`. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.`
+		: 'Bearer-only apps accept anonymous account requests and bearer-authenticated writes without CSRF cookies or an Origin header.';
+
+	return `${csrf}
+
+\`MAIL_DRIVER=log\` redacts signed links. To test ${emailVerification ? 'verification and password reset' : 'password reset'} locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
 
 \`\`\`dotenv
 MAIL_DRIVER=smtp
@@ -28,6 +35,7 @@ MAIL_ALLOW_INSECURE_LOCAL=true
 \`\`\`
 
 Use these plaintext settings only for local loopback delivery.`;
+}
 
 /**
  * Written per layer so it can only list routes this app actually serves.
@@ -41,13 +49,14 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	const rows = ['| Method | Path | Notes |', '| --- | --- | --- |'];
 
 	rows.push(
-		'| `GET` | `/health` | Plain text `ok` (200) when configured database/Redis checks succeed and the starter schema migration is recorded in `framework_migrations`. This infrastructure probe runs outside API auth/tenancy admission, never selects a tenant or bypasses RLS, and returns no rows. `degraded` (503) when a dependency or schema check fails. Docker HEALTHCHECK uses this path. |',
-		'| `GET` | `/ready` | JSON from the framework: `{"status":"ready","checks":{"database":"ok","redis":"skipped"}}` (200) or `not_ready` (503). `redis` is `ok` or `error` when `REDIS_URL` is set and `skipped` otherwise. It does not check the schema, so use `/health` as the deploy gate. |',
+		'| `GET` | `/live` | Plain text `ok` while the HTTP process responds. |',
+		'| `GET` | `/health` | Plain text readiness result, `ok` (200) or `degraded` (503). |',
+		'| `GET` | `/ready` | JSON readiness result. It checks dependency access and the complete migration inventory and returns 503 when unavailable. |',
 	);
 
 	if (plan.decisions.token) {
 		rows.push(
-			`| \`POST\` | \`${tokenPath}\` | \`{ email, password, token_name?, abilities?, mfa_code? }\` returns \`{ token, expires_at }\`. Requires \`GET /api/v1/auth/csrf\` then \`X-CSRF-Token\`. |`,
+			`| \`POST\` | \`${tokenPath}\` | \`{ email, password, token_name?, abilities?, expires_in_days?, mfa_code? }\` returns \`{ token, expires_at }\`.${plan.decisions.cookie ? ' Requires cookie CSRF protection.' : ''} |`,
 			plan.decisions.cookie
 				? '| `GET` | `/api/v1/auth/me` | Current user from the session or bearer token. |'
 				: '| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
@@ -56,17 +65,28 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	rows.push(
 		'| `POST` | `/api/v1/auth/register` | When `FEATURE_REGISTRATION=true`, returns neutral `{ ok: true }` (201). Sign in separately. |',
-		'| `POST` | `/api/v1/auth/forgot-password` | Sends a signed reset link through the mail driver. |',
+		'| `POST` | `/api/v1/auth/forgot-password` | Accepts a reset request and returns neutral `{ ok: true }`. Eligible accounts are mailed a signed link in the background. |',
 		'| `POST` | `/api/v1/auth/reset-password` | Consumes the signed link. |',
 		...(plan.decisions.bearerApi
 			? ['| `GET` | `/api/user` | Current user for the active guard. |']
 			: []),
-		'| `GET` | `/api/v1/auth/csrf` | Issues the CSRF cookie and JSON token for unauthenticated writes. |',
+		...(plan.decisions.cookie
+			? ['| `GET` | `/api/v1/auth/csrf` | Issues the current browser CSRF token. |']
+			: []),
+		`| \`POST\` | \`/api/v1/auth/logout\` | ${plan.decisions.cookie ? 'Ends the browser session and rotates CSRF.' : 'Revokes the submitted opaque token.'}${plan.decisions.cookie && plan.decisions.token ? ' With an opaque token, revokes that token instead.' : ''} |`,
+		'| `PATCH` | `/api/v1/auth/email` | Submit `{ current_password, email }` to change your email and revoke credentials. |',
+		'| `PATCH` | `/api/v1/auth/password` | Submit `{ current_password, password }` to update your password and revoke credentials. |',
+		...(plan.decisions.rls
+			? [
+					'| `POST` | `/api/v1/workspace/memberships` | Apply an invitation, role change, suspension, resumption, or removal with `workspace:manage`. |',
+					'| `POST` | `/api/v1/auth/workspace-invitation` | Accept your invitation to the selected workspace after verifying your email. |',
+				]
+			: []),
 	);
 
 	if (plan.decisions.cookie) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/login` | `{ email, password }` sets the session cookie and returns `{ ok: true }`. Requires CSRF. |',
+			`| \`POST\` | \`/api/v1/auth/login\` | \`{ email, password${plan.decisions.mfa ? ', mfa_code?' : ''} }\` sets the session cookie and returns \`{ ok: true }\`. Requires CSRF and rotates it on success.${plan.decisions.mfa ? ' Supply a current code or one-use recovery code for an enrolled account.' : ''} |`,
 		);
 
 		if (!plan.decisions.token) {
@@ -75,13 +95,11 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	if (plan.decisions.emailVerification) {
-		rows.push(
-			'| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token; requires CSRF. |',
-		);
+		rows.push('| `POST` | `/api/v1/auth/verify-email` | Consumes the signed verification token. |');
 	}
 
 	rows.push(
-		'| `POST` | `/api/v1/auth/credentials` | Confirm with `{ password }` to list credentials. Include a returned handle as `revoke` to revoke it. |',
+		`| \`POST\` | \`/api/v1/auth/credentials\` | ${plan.decisions.cookie ? 'Use the browser session with CSRF and supply `{ password }` or a recent session-bound confirmation.' : 'Use the current opaque token and supply `{ password }`.'} Include a returned handle as \`revoke\` to revoke it. |`,
 	);
 
 	if (
@@ -89,22 +107,21 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		(plan.decisions.token && plan.decisions.emailVerification)
 	) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/verification-notification` | Authenticated owner resend; verification is not required. Requires CSRF. |',
+			'| `POST` | `/api/v1/auth/verification-notification` | Resend a verification message for the authenticated account. |',
 		);
 	}
 
-	if (plan.decisions.pendingMfa) {
+	if (plan.decisions.cookie && plan.decisions.mfa) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/confirm-password` | Confirm the password for the verified session or API credential and keep the returned confirmation cookie. Cookie authentication requires CSRF. |',
-			'| `GET` | `/api/v1/auth/mfa` | For a verified account, returns a fresh proposed `{ secret, otpauth }`. |',
-			'| `POST` | `/api/v1/auth/mfa` | `{ secret, code }` enables MFA and returns `{ recoveryCodes }` once. Send the confirmation cookie with the same credential. Cookie authentication also requires CSRF. Enrollment revokes prior credentials. Login again with `mfa_code`. |',
+			'| `POST` | `/api/v1/auth/confirm-password` | Confirm the password in the verified browser session. Send CSRF and retain the session-bound confirmation cookie. |',
 		);
 	}
 
-	if (plan.decisions.token && !plan.decisions.cookie && plan.decisions.mfa) {
+	if (plan.decisions.mfa) {
 		rows.push(
-			'| `GET` | `/api/v1/auth/mfa` | Request a proposed secret and enrollment URI with a verified bearer account. |',
-			'| `POST` | `/api/v1/auth/mfa` | Submit `{ password, secret, code }`. Save the returned recovery codes and sign in again with `mfa_code`. |',
+			`| \`GET\` | \`/api/v1/auth/mfa\` | Use a verified ${plan.decisions.cookie ? 'browser session' : 'bearer account'}. Returns \`{ secret, otpauth, proof }\` for a new enrollment, or the enrolled status and remaining recovery-code count. |`,
+			`| \`POST\` | \`/api/v1/auth/mfa\` | ${plan.decisions.cookie ? 'Submit `{ secret, proof, code }` with the same confirmed session and CSRF. Keep the replacement session and fetch a fresh CSRF token.' : 'Submit `{ password, secret, proof, code }` with the current token. Keep the replacement identity-only token.'} Save the returned recovery codes. Enrollment revokes prior credentials. |`,
+			`| \`POST\` | \`/api/v1/auth/mfa/management\` | Submit \`{ action, code${plan.decisions.cookie ? '' : ', password'} }\` with \`action\` set to \`regenerate\` or \`disable\`.${plan.decisions.cookie ? ' Use the confirmed session and CSRF.' : ''} Both actions revoke current credentials without issuing a replacement. Regeneration returns new recovery codes once. |`,
 		);
 	}
 
@@ -116,14 +133,27 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (layers.extras.billing) {
 		rows.push(
-			"| `POST` | `/billing/webhooks/stripe` | The route declares `csrf: 'exempt'`, verifies the Stripe signature, rejects bodies that are not event objects (400) and applies each event id once (`stripe_webhook_event`). Plan sync is yours. |",
+			"| `POST` | `/billing/webhooks/stripe` | Declares `csrf: 'exempt'` and verifies the Stripe signature before it resolves the linked workspace and applies subscription events once. Map Stripe prices to plans in `src/billing/applyStripeWebhook.ts`. |",
 			'| `GET` | `/api/v1/billing/subscription` | Current tenant (or first) subscription row. |',
 		);
 	}
 
 	if (layers.extras.webhooks) {
 		rows.push(
-			'| (job) | `webhook.dispatch` | Discovered from `src/jobs/dispatchOutboundWebhookJob.ts`. No HTTP route; call `dispatchWebhook` from your own routes or listeners. |',
+			'| `GET`, `POST` | `/api/v1/webhooks` | List and create subscriptions. Creation returns the signing secret once. |',
+			'| `DELETE` | `/api/v1/webhooks/:id` | Remove a subscription and its signing secret. |',
+			'| `POST` | `/api/v1/webhooks/:id/test` | Queue a test delivery. |',
+			'| `GET` | `/api/v1/webhooks/:id/deliveries` | Read recent delivery outcomes. |',
+		);
+	}
+
+	if (plan.decisions.scim) {
+		rows.push(
+			'| `GET` | `/scim/v2/ServiceProviderConfig` | SCIM provider capabilities. |',
+			'| `GET` | `/scim/v2/Schemas`, `/scim/v2/Schemas/:id` | List or read advertised schemas. |',
+			'| `GET` | `/scim/v2/ResourceTypes`, `/scim/v2/ResourceTypes/:id` | List or read supported resource types. |',
+			'| `GET`, `POST` | `/scim/v2/Users` | List or create accounts in the credential’s workspace. |',
+			'| `GET`, `PUT`, `PATCH`, `DELETE` | `/scim/v2/Users/:id` | Read, update or remove an account. |',
 		);
 	}
 
@@ -142,8 +172,8 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	const authNote = plan.decisions.token
-		? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST ${tokenPath}\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
-		: `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\`; preserve the session and CSRF cookies. The response sets a cookie and returns \`{ ok: true }\`. API mode does not serve HTML login or registration forms.`;
+		? `Sign in with \`POST ${tokenPath}\`${plan.decisions.cookie ? ' after fetching the CSRF token' : ''}. Send \`Authorization: Bearer <token>\` on token requests. Tokens are stored hashed in \`api_tokens\`. The response includes \`expires_at\` and \`expires_in_days\` can request a shorter lifetime than \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`).`
+		: `Fetch \`GET /api/v1/auth/csrf\`, then call \`POST /api/v1/auth/login\` with the CSRF cookie and token. A successful response sets the session cookie, rotates the CSRF cookie and returns \`{ ok: true }\`. Fetch a fresh token before your next JSON write.`;
 
 	return `# ${projectName} API
 
@@ -163,7 +193,7 @@ Add application resources with the CLI commands below. The starter contains only
 
 ${authNote}
 
-${accountSetup}
+${accountSetup(plan)}
 
 
 ## Adding a route
@@ -197,11 +227,9 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 		layers.extras.oidc ? 'OIDC cookie login (`/auth/oidc`, PKCE in `oidc_pkce`)' : null,
 		plan.decisions.saml ? 'SAML cookie login (`/auth/saml`, HTTPS required)' : null,
 		layers.extras.billing
-			? 'Stripe billing stub (`POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`)'
+			? 'Stripe subscription sync (`POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`)'
 			: null,
-		layers.extras.webhooks
-			? 'Outbound webhooks (explicit event dispatcher + `webhook.dispatch` job)'
-			: null,
+		layers.extras.webhooks ? 'Outbound webhook management and durable delivery' : null,
 	].filter((row): row is string => row !== null);
 
 	const lines = [
@@ -217,15 +245,23 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 		lines.push('Enabled in this app:', '', ...enabled.map((row) => `- ${row}`), '');
 	} else {
 		lines.push(
-			'This app did not pass those flags. create-strata never changes an existing directory: to add one later, generate a scratch app with the same create-strata major and the flag, then copy its files and settings into this app.',
+			'Run `bunx create-strata --help` for available install commands. For features without an installer, generate a separate app with the same create-strata major and review its changes before adapting them to this project.',
+			'',
+		);
+	}
+
+	if (layers.extras.billing) {
+		lines.push(
+			'The billing controller verifies the Stripe signature before it resolves the linked workspace. Configure the customer mapping and review `src/billing/applyStripeWebhook.ts` before accepting events. The starter provides subscription synchronization. Your application supplies the admin and storefront pages.',
 			'',
 		);
 	}
 
 	if (layers.extras.webhooks) {
 		lines.push(
-			'Call `dispatchWebhook({ database, queue, options }, event, data)` from `src/webhooks/dispatchWebhook.ts` after your domain transaction commits. Supply an explicit public payload; never send account credentials. In a route factory, `const webhooks = webhookDispatchPorts(context)` resolves the queue and options (`APPLICATION_QUEUE`, `APPLICATION_WEBHOOKS`) once; a handler then calls `dispatchWebhook({ ...webhooks, database: ports.database }, "order.created", { id })`. Listener declarations can depend on the same two tokens. The dispatcher queues one delivery per active subscription matching the event name or `*`; use a commit-aware model listener or outbox handler for transactional changes. The queued job carries only the subscription id: the worker reads the URL and secret when it sends.',
-			'',
+			'Create and test subscriptions with `/api/v1/webhooks`. Workspace management requires `workspace:manage` under RLS, or administrator access in a single-workspace app. Store the signing secret securely when the create response returns it. The sender uses the configured `KMS_ENCRYPTION_KEYRING` for secrets at rest.',
+			'Publish `webhook.publish` with `{ event, data }` inside your business transaction for durable application events. `src/outbox/registry.ts` registers its listener. Use an explicit public payload. Start `bun run outbox:work` to deliver published events.',
+
 			'Each delivery is signed in one header (`WEBHOOK_SIGNATURE_HEADER`, default `x-<APP_KEY_PREFIX>-signature`): `t=<unix seconds>,id=<delivery id>,v1=<signature>`, where `v1` is the hex HMAC-SHA256 of `<t>.<id>.<raw body>` with the subscription secret. The id stays the same across retries. Receivers check it with `verifyWebhookSignature(rawBody, header, secret)` from `@getstrata/core/security/webhookSignature` (five-minute tolerance by default) and drop ids they have already processed.',
 			'',
 		);
@@ -237,38 +273,19 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 function renderOpenApiReadme(): string {
 	return `## OpenAPI
 
-After you add routes, regenerate and commit the spec so CI can catch drift:
+Generate and commit the API contract as part of a route change.
 
 \`\`\`bash
 bun strata openapi:generate
+bun run format:check
 bun strata openapi:check
 \`\`\`
 
-Put \`openapi:check\` in CI. A failure means \`docs/openapi.json\` does not match the live JSON API route map (billing, auth, webhooks, and anything else you added).
+Run \`openapi:check\` in CI with the app's normal feature settings. The commands compile the route declarations without a running PostgreSQL or Redis instance. Keep route factories free of queries and other I/O so they can be inspected with the same configuration. The document uses a relative server URL and includes the API prefix in each applicable path. The CLI reports operation and path counts. Declared HEAD operations are included.
 
-\`openapi:generate\` lists API routes only. HTML admin and storefront paths are not in that file.
-`;
-}
+Add \`openApi: { summary, tags, body: StoreRequest, resource: toResource, status: 201 }\` to the options for \`kernel.route\`. Use the same \`FormRequest\` class in the controller to validate the body. Define the JSON projection with \`defineJsonResource\` from \`@getstrata/core/http/resources\` and use the same callable when building the response. Set \`pagination: true\` when the action uses \`parsePaginationQuery\` and returns \`{ data, meta }\`. The generated CRUD module uses these options. \`kernel.bindModel\` documents the record parameter, missing records and the route's enabled ETag behavior. Use operation metadata for custom parameters and responses. TypeScript types disappear at runtime, so the generator uses the rules and resource declarations it can read.
 
-function firstWorkspace(database: 'development' | 'test'): string {
-	const variable = database === 'test' ? 'TEST_OPERATIONS_DATABASE_URL' : 'OPERATIONS_DATABASE_URL';
-
-	return `Guest routes require the default workspace (tenant ID 1). Run this once on a freshly migrated, empty ${database} database. It creates no users. Verify the returned ID is 1. Skip this step on subsequent runs. It connects with \`${variable}\`: the runtime role cannot write the \`tenant\` table.
-
-\`\`\`sh
-bun - <<'JS'
-import { createBunSqlPool } from "@getstrata/core/database/bunSql";
-const url = Bun.env.${variable};
-if (!url?.trim()) throw new Error("Missing ${variable}");
-const db = createBunSqlPool({ url });
-try {
-  const [workspace] = await db\`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;\`;
-  console.log(workspace.id);
-} finally {
-  await db.close();
-}
-JS
-\`\`\`
+Use the correct credential for each operation. In a session app, fetch \`/api/v1/auth/csrf\` on the application origin and pass the returned token as \`x-csrf-token\` on writes with the browser's cookies. Opaque API tokens use \`Authorization: Bearer …\` on routes that admit their identity or ability. For workspace routes, use the workspace's approved origin or a token scoped to that workspace. HTML routes stay outside the API contract.
 `;
 }
 
@@ -281,19 +298,22 @@ function renderReadme(
 
 	const docker = renderDockerCompose(projectName, plan);
 
-	const next = [`cd ${projectName}`];
+	const next = [`cd ${projectName}`, 'bun install', 'bun strata env:init'];
 
 	if (docker) {
 		next.push(plan.decisions.composeUpCommand);
 	}
 
-	next.push('bun install');
-
 	next.push('bun run db:migrate');
 
-	const extras = Object.entries(layers.extras)
-		.filter(([, on]) => on)
-		.map(([key]) => key);
+	const extras = [
+		...Object.entries(layers.extras)
+			.filter(([, on]) => on)
+			.map(([key]) => key),
+		...(layers.registration ? ['registration'] : []),
+		...(layers.passkeys ? ['passkeys'] : []),
+		...(plan.decisions.cookie && plan.decisions.token ? ['api-tokens'] : []),
+	];
 
 	const dockerServices = plan.services.docker;
 
@@ -315,21 +335,13 @@ Strata app generated by \`create-strata\` ${starterVersion}. AI coding agents: r
 ## Run it
 
 \`\`\`bash
-${next.join('\n')}${
-		plan.decisions.rls
-			? `
-\`\`\`
-
-${firstWorkspace('development')}
-\`\`\`bash`
-			: ''
-	}
+${next.join('\n')}
 bun run dev
 \`\`\`
 
-Open http://localhost:3000. Health check: \`GET /health\`. List the commands with \`bun strata help\`; add \`--verbose\` to a failing command for the full error and its causes.
+${plan.decisions.serverViews ? 'Open http://localhost:3000.' : 'Check the API at http://localhost:3000/ready.'} List commands with \`bun strata help\`. Add \`--verbose\` for a failing command's error and causes.
 
-The CLI wrote a private \`.env\` with fresh application keys; keep it out of version control. In a fresh clone, run \`bun strata env:init\` first: it creates \`.env\` from \`.env.example\` with new keys, and later adds only the settings \`.env\` lacks.
+${plan.decisions.rls ? 'On an empty local database, `db:migrate` creates the default workspace (ID 1). It does not create accounts. For a local administrator, see **Accounts and sign-in**.\n\n' : ''}\`env:init\` creates a private \`.env\` from \`.env.example\` on a fresh clone and adds missing settings when it already exists. Keep \`.env\` out of version control.
 
 ${renderSupportingToolsReadme(projectName, plan)}
 ## Develop
@@ -338,7 +350,7 @@ ${renderSupportingToolsReadme(projectName, plan)}
 - \`src/http/controllers/\` and \`src/http/requests/\`: named HTTP actions and request validation.
 - \`src/models/\`: model classes extending \`defineModel(...)\`; register them in \`src/models/register.ts\`.
 - \`src/db/migrations/\`: explicit schema changes, applied in file-name order.
-- \`src/config/app.ts\`: the stack and features chosen at generation, as defaults every environment reads. A \`FEATURE_*\` variable in the environment overrides its default.
+- \`src/config/app.ts\`: stack and feature defaults. Environment variables override them. For custom settings, declare an \`environmentSchema\` in \`defineApp\` and add keys to \`.env.example\`. Run \`bun strata env:init\` and \`bun strata secrets:check\`. See the [application settings guide](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#application-settings).
 - \`src/bootstrap/createApp.ts\`: application services and the route entry point. Optional \`src/modules/\` packages add feature composition.
 
 Start a feature with \`bun strata make:model Task -m\`, \`bun strata make:controller Task\`, and \`bun strata make:request StoreTask\`. Register the model and route explicitly. Use readonly arrow-field actions and constructor injection for dependencies. Use \`database.model(Task)\` inside an execution. Models declare fields, \`$fillable\`, and \`$timestamps\`; a normal model does not need a separate table, repository, or record declaration.
@@ -350,7 +362,9 @@ Test allowed and denied requests with each supported credential and keep token s
 
 \`dev\` and \`start\` run HTTP only; workers are separate processes. ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`).' : 'The synchronous queue handles jobs inline; no queue worker is needed.'} For durable events, add listeners in \`src/outbox/registry.ts\` and run \`bun run outbox:work\` in another terminal; apps that publish no durable events do not need it. HTTP and workers share the same environment, database, Redis URL and \`APP_KEY_PREFIX\`. Stop them before resetting the development database with \`bun run db:fresh\`.
 
-Migrations: \`bun run db:migrate\`, \`bun strata migrate:status\` and \`bun strata migrate:rollback\` (outside local, development and test it needs \`--force\`). The starter's own migrations keep stable numbers, so gaps such as 0002 or 0007 belong to features this app did not select.
+Register periodic work in \`src/bootstrap/schedule.ts\`. Inspect it with \`bun strata schedule:list\` and invoke \`bun strata schedule:run\` every minute from cron in the app directory, with the same environment as the workers. This includes credential pruning. In development you can run one tick manually. Production uses Redis coordination by default. Missed minutes are skipped unless a task opts into a bounded Redis catch-up window.
+
+Migrations: \`bun run db:migrate\`, \`bun strata migrate:status\` and \`bun strata migrate:rollback\` (outside local, development and test it needs \`--force\`). Use \`migrate --pretend\` to list pending migrations without applying them, and \`migrate:status --json --check\` to check the inventory in automation. Development \`db:fresh\` replaces the application's \`public\` schema and reapplies the files in the current branch. Stop the app and workers first. The starter's own migrations keep stable numbers, so gaps such as 0002 or 0007 belong to features this app did not select.
 
 The starter schema includes \`audit_log\`${plan.decisions.rls ? ', with tenant RLS' : ''}. Write domain events with \`writeAuditEvent\` in the same transaction as the business change; see [audit events and SIEM](https://github.com/EyK-26/strata/blob/main/docs/AUDIT.md).
 ${
@@ -374,9 +388,9 @@ ${renderIntegrationsReadme(plan)}
 bun run db:migrate:test
 \`\`\`
 
-${plan.decisions.rls ? `${firstWorkspace('test')}\n` : ''}Then run \`bun test\`. \`tests/http.test.ts\` skips when \`TEST_DATABASE_URL\` is unset.${plan.layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on a PostgreSQL service for every push to main and every pull request, after `bun run check` and `bun run format:check`; commit `bun.lock`, which it installs from.' : ''}
+${plan.decisions.rls ? 'The migration creates workspace 1 on an empty test database. ' : ''}Then run \`bun test\`. \`tests/http.test.ts\` skips when its required test database URLs are unset.${plan.layers.ci === 'github' ? ' `.github/workflows/ci.yml` runs the same steps on a PostgreSQL service for every push to main and every pull request, after `bun run check` and `bun run format:check`; commit `bun.lock`, which it installs from.' : ''}
 
-The example boots createApp with migrations disabled and makes socket-free requests through @getstrata/bootstrap/testing, with the array cache, the synchronous queue and log mail. Each app.client() has its own cookies and credentials; withCsrf() fetches the real token endpoint and actingAs({ bearer: token }) uses the application's real guard. Always await app.stop() in finally; no test user, migration or listener is created for you.
+The example boots createApp with migrations disabled and makes socket-free requests through @getstrata/bootstrap/testing, with the array cache, synchronous queue and log mail by default.${plan.decisions.redis ? ' Set `TEST_REDIS_URL` to a separate disposable Redis server to exercise the generated Redis drivers. GitHub CI supplies that service when selected.' : ''} Each app.client() has its own cookies and credentials; withCsrf() fetches the real token endpoint and actingAs({ bearer: token }) uses the application's real guard. Always await app.stop() in finally. See the [testing guide](https://github.com/EyK-26/strata/blob/main/docs/TESTING.md) for workspace and account fixtures, database reset, outbox, mail and schedules.
 
 ${renderOpenApiReadme()}
 ## Deploy
@@ -388,22 +402,27 @@ docker build -t ${image} .
 docker build --secret id=proxy_ca,src=/path/to/proxy-ca.pem -t ${image} .   # behind a proxy
 \`\`\`
 
-Migrations are a deploy step, not a boot step. The migrate process needs two settings the running app must never get: \`MIGRATION_DATABASE_URL\` (a role that may create roles and grant) and \`STRATA_APP_PASSWORD\` (an explicit, non-development password for the restricted \`${GENERATED_POSTGRES_APP_ROLE}\` role; \`DATABASE_URL\` then uses it). Keep them in a separate file:
+Keep \`.env.production\` limited to runtime settings. Leave out \`TEST_*\` and put \`MIGRATION_DATABASE_URL\` only in \`.env.migrate\`.${plan.decisions.redis ? ' Set `REDIS_PASSWORD` on the Compose service and use the credential in the application’s `REDIS_URL`.' : ''}
+
+Provision the application database and dedicated roles using the [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md). Supply \`MIGRATION_DATABASE_URL\` and the restricted runtime URL to the migration command. The owner applies schema changes and runtime object grants.${plan.decisions.rls ? ' Grant the dedicated operations role its workspace lookup and enabled feature privileges after migrating and before starting HTTP or workers.' : ''}
 
 \`\`\`bash
 docker run --rm --env-file .env.production --env-file .env.migrate ${image} bun ./node_modules/.bin/strata migrate
 docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${image}
+${plan.decisions.redisQueue ? `docker run --rm --stop-timeout 35 --env-file .env.production ${image} bun ./node_modules/.bin/strata queue:work\n` : ''}docker run --rm --stop-timeout 35 --env-file .env.production ${image} bun ./node_modules/.bin/strata outbox:work
 \`\`\`
+
+Run the outbox worker only when using durable listeners. Configure HTTP readiness on \`/ready\` and HTTP liveness on \`/live\`. Worker containers have no HTTP probe by default. Configure process supervision for them. For the Redis worker, \`QUEUE_METRICS_PORT\` enables a separate metrics listener with \`/live\`; keep it on loopback or a private network.
 
 The image sets \`APP_ENV=production\`; everything in the Production list below comes from \`.env.production\` or your platform. Choose a stop timeout longer than \`SHUTDOWN_TIMEOUT_MS\` (default 30000 ms); with Compose, use \`stop_grace_period\`. Migrations never seed; \`bun run db:seed:demo\` is development only and refuses production and staging.
 ${
 	usesComposePostgres(plan)
 		? `
-To try the image against this project's Compose services, write \`.env.production\` and \`.env.migrate\` with the database host \`postgres\`${plan.decisions.redis ? ' and Redis host `redis`' : ''} instead of \`localhost\` (inside the Compose network, \`localhost\` is the container itself), then:
+To try the image against this project's local Compose services, write \`.env.production\` and \`.env.migrate\` with the database host \`postgres\`${dockerServices.includes('redis') ? ' and Redis host `redis`' : ''}. Start the backing services first and provision a dedicated database and rotated logins using the guide above. Set the Compose service's \`REDIS_PASSWORD\` when Redis is selected, then use the same credential in \`REDIS_URL\`. Run the migration and grant any required operations access before starting the application containers.
 
 \`\`\`bash
 docker compose --profile prod run --rm migrate
-docker compose --profile prod up -d app
+${plan.decisions.rls ? '# Apply operations grants on the migrated database here.\n' : ''}docker compose --profile prod up -d app${plan.decisions.redisQueue ? ' queue' : ''}
 \`\`\`
 `
 		: ''
@@ -412,26 +431,27 @@ Bun >=${SUPPORTED_BUN_VERSION} is required, as is PostgreSQL ${MINIMUM_POSTGRES_
 
 ## Production
 
-\`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot. Run \`APP_ENV=production bun strata secrets:check\` with the deployment environment first: it applies the same rules and this app's defaults without booting.
+\`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot. Run \`APP_ENV=production bun strata secrets:check\` with the deployment environment first: it applies the same deterministic configuration checks and defaults as boot. Live PostgreSQL and Redis qualification happens during startup and readiness.
 
+- Set \`APP_KEY_PREFIX\` to a unique deployment prefix when sharing Redis with other deployments. HTTP and workers for the same deployment use the same value. The generated default is the project name.
 - Give production its own secrets, for example from \`openssl rand -base64 48\` (generate two independent 32-byte keys for \`KMS_ENCRYPTION_KEYRING\`; see the framework encryption rotation guide). The guard rejects the \`change-me\` placeholders in \`.env.example\`, published encryption/lookup keys, and signing secrets shorter than 32 characters.
 - Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` redacts signed links and does not deliver messages. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
-- Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected. Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. Set \`CSRF_TARGET_ORIGIN\` to the same origin only to also refuse requests whose \`Host\` is not this public host; leave it unset when the app serves several hostnames.
+- Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it. ${plan.decisions.sessionSecret ? 'Browser forms are accepted from this origin in production, including behind a TLS-terminating proxy. Set `CSRF_TARGET_ORIGIN` to this origin to require a matching `Host`. Leave it unset when serving several hostnames.' : ''}
 - Keep \`AUTH_DEV_HEADERS=false\` (the default in \`src/config/app.ts\`); production refuses any other value.
 - Routes declared with \`kernel.route(handler, { auth: "public-read" })\` follow \`FEATURE_PUBLIC_READS\`. The generated \`false\` default requires login; \`true\` permits anonymous reads. Keep \`TENANT_DEV_HEADERS=false\` in production. See the framework TENANCY guide for proxy trust and rollout.
 - Add explicitly approved application headers with \`CORS_ADDITIONAL_ALLOWED_HEADERS=Idempotency-Key,X-Correlation-Id\`; this extends the defaults, validates header names and never reflects requested headers. OpenAPI metadata does not grant CORS access.
 - Cross-origin browser calls are off in production until you set \`CORS_ALLOWED_ORIGINS\` to explicit origins. A \`*\` entry is rejected. Non-browser clients are unaffected.
 - Behind a reverse proxy or load balancer, set \`TRUSTED_PROXIES\` to its addresses or CIDR ranges (or \`TRUSTED_PROXY_HOPS\` to the number of proxies) so throttles, logs and session records see the client address instead of the proxy. \`X-Forwarded-For\` is read from the right and stops at the first address that is not a trusted proxy. Use hop mode only when the app is reachable through those proxies alone. \`X-Forwarded-Host\` is believed only with \`TRUST_FORWARDED_HOST=true\`, from a listed proxy that overwrites the header.
-${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : '- Set `CSRF_SECRET` to 32+ characters. API-only apps do not require `SESSION_SECRET` or browser flash secrets.\n'}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
-${plan.decisions.rls ? '- Guest pages (`/`, `/login`, `/register`) run in the workspace their hostname maps to in `createPublicTenancy` in `src/bootstrap/createApp.ts`. As generated, only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403. Add each public hostname there, and create the workspace before the first request.\n' : ''}${plan.decisions.token ? '- API tokens expire after `API_TOKEN_DEFAULT_EXPIRY_DAYS` days, 30 by default in `src/config/app.ts`.\n' : ''}${layers.extras.scim ? '- Set `SCIM_BEARER_TOKEN`.\n' : ''}${layers.extras.metrics ? '- Set `METRICS_TOKEN`.\n' : ''}${layers.extras.oauthGithub ? '- Set `OAUTH_STATE_SECRET` and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.\n' : ''}${layers.extras.oidc ? '- Set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.\n' : ''}${layers.extras.billing ? '- Set `STRIPE_WEBHOOK_SECRET` when `FEATURE_BILLING=true`.\n' : ''}${
+${plan.decisions.dedicatedSigningSecret ? '- Set `SIGNED_URL_SECRET` to 32+ characters.\n' : ''}${plan.decisions.sessionSecret ? '- Set `SESSION_SECRET` to 32+ characters.\n' : ''}- Set \`TOKEN_HASH_PEPPER\` to 32+ characters. It keys password reset and verification tokens, MFA recovery codes and API tokens.
+${plan.decisions.rls ? '- Guest pages (`/`, `/login`, `/register`) run in the workspace their hostname maps to in `createPublicTenancy` in `src/bootstrap/createApp.ts`. As generated, only the `APP_URL` host maps to workspace 1, so a guest request for any other hostname answers 403. Add each public hostname there, and create the workspace before the first request.\n' : ''}${plan.decisions.token ? '- API tokens expire after `API_TOKEN_DEFAULT_EXPIRY_DAYS` days, 30 by default in `src/config/app.ts`.\n' : ''}${layers.extras.scim ? '- Set `SCIM_TENANT_TOKENS` or `SCIM_BEARER_TOKEN` and use `/scim/v2` as the provisioning base URL. Read the [SCIM guide](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md#scim-20-feature_scimtrue).\n' : ''}${layers.extras.metrics ? '- Set `METRICS_TOKEN`.\n' : ''}${layers.extras.oauthGithub ? '- Set `OAUTH_STATE_SECRET` and `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`.\n' : ''}${layers.extras.oidc ? '- Set `OAUTH_STATE_SECRET`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, and `OIDC_CLIENT_SECRET`. Loopback issuers work outside production; set `OIDC_ALLOW_PRIVATE=true` for other private IdPs.\n' : ''}${layers.extras.billing ? '- Set `STRIPE_WEBHOOK_SECRET` when `FEATURE_BILLING=true`.\n' : ''}${
 		plan.decisions.rls
-			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` and an explicit non-development \`STRATA_APP_PASSWORD\` belong only to the migrate/provisioning process. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
+			? `- \`DATABASE_URL\` must be a \`NOBYPASSRLS\` role, not the \`postgres\` superuser. Generated apps create \`${GENERATED_POSTGRES_APP_ROLE}\` via \`db/ensure-postgres-app-role.sql\` (and Compose init on first empty volume). \`MIGRATION_DATABASE_URL\` belongs only to the migration process in production. HTTP/workers connect to the existing role without admin credentials or role/password writes. Production boot rejects username \`postgres\` or \`root\`, then inspects \`pg_roles\` for \`rolsuper\` / \`rolbypassrls\`.
 - Set \`OPERATIONS_DATABASE_URL\` for a different, non-superuser \`BYPASSRLS\` login on the same host, port and database as the selected runtime URL (\`APP_DATABASE_URL\` when supplied, otherwise \`DATABASE_URL\`). HTTP, worker and command boots require it for owned system work; ordinary requests keep the restricted runtime identity. The runtime role must not be able to assume the operations role. Provision roles and table/sequence grants before boot, and keep these credentials private. See the framework [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md).
-- Row-level security does not apply to foreign keys, owner-rights views or \`SECURITY DEFINER\` functions. Reference a tenant-owned table with a tenant-scoped key (\`table.foreignId("task_id").constrainedToTenant("tasks")\`, which needs \`UNIQUE (tenant_id, id)\` on the parent), create views \`WITH (security_invoker = true)\`, and keep \`SECURITY DEFINER\` functions away from tenant tables. \`bun run db:migrate\` fails while the runtime role can reach a \`tenant_id\` table or view that RLS does not isolate; list a deliberately shared one in \`RLS_UNISOLATED_TABLES\`. See [tenancy and row-level security](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md).
+- Row-level security does not apply to foreign keys, owner-rights views or \`SECURITY DEFINER\` functions. Reference a tenant-owned table with a tenant-scoped key (\`table.foreignId("task_id").constrainedToTenant("tasks")\`, which needs \`UNIQUE (tenant_id, id)\` on the parent), create views \`WITH (security_invoker = true)\`, and keep \`SECURITY DEFINER\` functions away from tenant tables. \`bun run db:migrate\` fails when runtime grants would expose an unisolated relation or a foreign key omits the tenant column pair. Declare intentionally shared managed tables with \`shared: true\` in \`src/db/runtimeGrants.ts\`. See [tenancy and row-level security](https://github.com/EyK-26/strata/blob/main/docs/TENANCY.md).
 `
 			: ''
 	}
-Development, test and production boots leave the schema unchanged by default. Run \`bun run db:migrate\` before starting the server or use \`bun strata dev --migrate\` for local development. Run migrations separately during deployment. \`GET /health\` is 200 when the starter schema migration is recorded in \`framework_migrations\` and configured dependencies are available; it returns only \`ok\` or \`degraded\` without authentication or tenant selection, and 503 when a dependency or schema check fails. Use it for readiness, not process liveness. Redis jobs need a worker: \`bun run queue:work\` (requires \`REDIS_URL\`).
+Development, test and production boots leave the schema unchanged by default. Run \`bun run db:migrate\` before starting the server or use \`bun strata dev --migrate\` for local development. Run migrations separately during deployment. \`GET /ready\` and \`GET /health\` return 503 until all migrations in the deployed code are recorded with their current checksums and dependency checks pass. Use \`GET /live\` to check only whether HTTP responds.
 
 ## Reference
 
@@ -456,46 +476,51 @@ The app uses the database named in \`DATABASE_URL\` and creates it on first migr
 			: ''
 	}
 
+### HTTP limits
+
+Requests have 9 seconds to produce response headers. Set \`server.requestDeadlineMs\` in \`defineApp\` to change this or use a route's \`request.deadlineMs\` for one endpoint. A body can be up to 1 MiB by default. Set \`MAX_REQUEST_BODY_BYTES\` to change that ceiling and give upload routes an explicit body limit that includes multipart overhead. The default API throttle is 120 requests per minute for each identity, HTTP method and registered route. Login defaults to 100 attempts per 60 seconds locally and 5 per 15 minutes in production. Registration defaults to 100 per 60 seconds locally and 10 per 60 seconds in production. See \`.env.example\` and the [HTTP guide](https://github.com/EyK-26/strata/blob/main/docs/NATIVE-HTTP.md).
+
 ### Accounts and sign-in
 
 ${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL` (localhost HTTP is supported for development). Password recovery clears saved passkeys. Enrolled MFA still applies. Read the [passkey API and recovery guide](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).\n\n' : ''}See \`src/config/auth.ts\` for installed guards. Public registration is ${layers.registration ? 'on' : 'off'} by default (\`FEATURE_REGISTRATION\` in \`src/config/app.ts\`); the environment can override it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
 
-${accountSetup}
+${accountSetup(plan)}
 
-Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
+${plan.decisions.rls ? 'Public registration creates an account. A workspace administrator can invite that account, and the verified account accepts on the selected workspace host. A public community can explicitly pass `workspace: "invite"` to the registration workflow. Account responses show platform role, selected workspace role and effective abilities. An operations user can suspend a workspace by setting `tenant.status` to `suspended`; set it to `active` to reopen it.\n' : ''}
+
+Use \`POST /api/v1/auth/credentials\` to list credentials. ${plan.decisions.cookie ? 'Use a signed-in browser session with CSRF and provide `{ password }` or a recent confirmation for that session.' : 'Send the current opaque token and `{ password }`.'} Include a listed handle as \`revoke\` to remove it.${plan.decisions.rls ? ' The approved host selects the workspace. This account endpoint can be used before joining it. Workspace business actions require active membership and the relevant permissions.' : ''} A successful password change or a change to a different email address revokes all current sessions and opaque tokens. Sign in again after the change. See the [authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#credential-management).
 
 ${renderInstallers(plan, starterVersion)}
 
-Account emails go through the account services. \`users.email_lookup\` holds what sign-in, email uniqueness${plan.decisions.rls ? ' and the RLS account identifier' : ''} match, so write users with \`services.accounts.emailColumns(email)\` rather than setting \`email\` alone. To encrypt addresses at rest, deploy \`KMS_ENCRYPTION_KEYRING\`, stop the app and its workers, set \`FEATURE_FIELD_ENCRYPTION=true\`, run \`bun strata encryption:rotate\` and start again; the command also re-encrypts data after a key rotation. Read the [field encryption guide](https://github.com/EyK-26/strata/blob/main/docs/ENCRYPTION-ROTATION.md) first.${layers.extras.oidc || layers.extras.oauthGithub || layers.extras.saml ? ' Browser SSO signs in with an address its identity provider verified; when that address belongs to an account whose email was never verified, the SSO user takes the account over and every earlier password, session, token and MFA factor stops working.' : ''}
+Use \`services.accounts.emailColumns(email)\` to write the stored address and its lookup together. Sign-in and email uniqueness use \`users.email_lookup\`. ${plan.decisions.rls ? 'The RLS account identifier uses that column too. ' : ''}To turn on email encryption, deploy \`KMS_ENCRYPTION_KEYRING\` to every process, stop HTTP processes and workers, set \`FEATURE_FIELD_ENCRYPTION=true\` and run \`bun strata encryption:rotate\` before restarting. For future encryption-key rotations, keep the lookup key unchanged and retain keys for records and backups that still need them. Follow the [field encryption guide](https://github.com/EyK-26/strata/blob/main/docs/ENCRYPTION-ROTATION.md).${plan.decisions.oidc || plan.decisions.saml ? ' OIDC and SAML use durable provider subject bindings. Existing accounts require an explicit operator link. Configure the provider and its workspace using the [enterprise integration guide](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration).' : ''}
 
 ${
 	plan.decisions.initialAdmin
 		? `
-${plan.decisions.rls ? "After migrating, provision an approved workspace before creating the first administrator. For example, run `INSERT INTO tenant (slug) VALUES ('approved-slug') RETURNING id;` with your chosen slug through your administrative connection. Replace `--tenant 1` below with the returned ID or an existing approved workspace ID. Configure the production host resolver for that workspace.\n\n" : ''}For the first production admin, apply migrations and run \`bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${plan.decisions.tenantTable ? ' --tenant 1' : ''} < /run/secrets/initial_admin_password\` before admitting traffic. Supply your own private secret-manager-mounted file, not a demo password. Passwords require at least 16 characters and at most 256 UTF-8 bytes. It refuses existing admins/accounts, records a transactional one-time claim, and does not mark email verified or enroll MFA. Additional admins and recovery remain explicit application administration. The command does not migrate or seed automatically.
+${plan.decisions.rls ? 'After migrating, run `bun strata workspace:create approved-slug` using an operations role authorized to create workspaces. Replace `--tenant 1` below with its returned ID or an existing approved workspace ID. Configure the production host resolver for that workspace.\n\n' : ''}For the first production admin, apply migrations and run \`bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${plan.decisions.tenantTable ? ' --tenant 1' : ''} < /run/secrets/initial_admin_password\` before admitting traffic. Supply your own private secret-manager-mounted file, not a demo password. Passwords require at least 16 characters and at most 256 UTF-8 bytes. It refuses an existing admin, a previously claimed installation or an account with the requested email. Other ordinary accounts may already exist. It records a transactional one-time claim and does not mark email verified or enroll MFA. Additional admins and recovery remain explicit application administration. The command does not migrate or seed automatically.
 
-Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. First fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes. ${plan.decisions.cookie ? 'Keep the session cookie. Send a verification message with `POST /api/v1/auth/verification-notification`, open the signed email link and confirm verification. Confirm the password at `POST /api/v1/auth/confirm-password`.' : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address.'} Request a secret with \`GET /api/v1/auth/mfa\`, scan its URI in an authenticator and submit ${plan.decisions.cookie ? '`{ secret, code }`' : '`{ password, secret, code }`'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes securely. Enrollment revokes prior credentials. Sign in again with a fresh \`mfa_code\`.
+On an empty disposable local database, run the same command with \`--local-mfa\`${plan.decisions.rls ? ' and `--tenant 1`' : ''}. Pass your private local password through stdin. Import the printed private URI into your authenticator and sign in with a current code. This option verifies the new account and enrolls MFA in the provisioning transaction.
+
+Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. ${plan.decisions.cookie ? `Fetch a CSRF token before login and refresh it after login. Keep the session cookie and send \`POST /api/v1/auth/verification-notification\`. ${plan.decisions.htmlCookieAccounts ? 'Open the signed browser link while still signed in to that account.' : 'POST to the signed URL from the email with the current CSRF cookie and token.'} Confirm the current password with \`POST /api/v1/auth/confirm-password\`.` : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address.'} Fetch a setup proposal with \`GET /api/v1/auth/mfa\`, add its URI to an authenticator and submit ${plan.decisions.cookie ? '`{ secret, proof, code }` with the confirmation cookie and current CSRF token' : '`{ password, secret, proof, code }` with the current bearer token'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes and keep ${plan.decisions.cookie ? 'the replacement session cookie. Fetch a fresh CSRF token before another JSON write' : 'the replacement identity-only token. To use a token with abilities, sign in again with a fresh MFA proof and request the needed abilities'}.
 `
 		: ''
 }${plan.decisions.initialAdmin && plan.decisions.tenantUsers ? 'The first administrator owns the selected workspace. Define named workspace abilities in `workspaceGrants` in `src/config/auth.ts`. A verified owner or administrator with MFA receives `workspace:manage` there. Platform privileges never replace active membership.\n' : ''}
 
-Optional development demo accounts: run \`bun run db:seed:demo\` explicitly after migrations. This command refuses production and staging. It creates these accounts with password \`StrataDemo!ChangeMe\`:
-
-- \`demo@example.com\` (member)
-- \`admin@example.test\` (admin)
+Run \`bun run db:seed:demo\` after migrating to create the local member \`demo@example.com\` with password \`StrataDemo!ChangeMe\`. It reports whether the account already exists. Use \`auth:provision-admin --local-mfa\` when you need administrator abilities locally.
 ${
 	plan.decisions.htmlCookieAccounts
 		? `
-Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`public/assets/site.css\`.
+Edit the account pages in \`resources/js/Pages/Auth\`, error pages in \`resources/js/Pages/Errors\` and the stylesheet in \`public/assets/site.css\`. React renders these pages on the server. They work with native links and forms. Add an explicit browser script when a page needs client-side interaction.
 
 - Welcome: \`/\`
 - Sign in: \`/login\`
 - Register when enabled: \`/register\`
 - Forgot password: \`/forgot-password\`
 - Reset password: signed \`/reset-password\`
-${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. Uses PKCE (`S256`): signed state and the code verifier live in the AES-256-GCM encrypted HttpOnly `oauth_pkce` cookie, which binds the state to the browser. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. One provider is built at boot (`authServices.oidc`), so discovery and JWKS are cached; discovery must declare the configured issuer and token times allow sixty seconds of clock skew. Callback failures are JSON, not the login page.\n' : ''}
+${layers.extras.emailVerification ? '- Verify email: open the signed `/email/verify` link. When you are signed in to that account, verification returns you to `/`. Otherwise it sends you to `/login` without creating or changing a session.\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. Uses PKCE (`S256`): signed state and the code verifier live in the AES-256-GCM encrypted HttpOnly `oauth_pkce` cookie, which binds the state to the browser. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. One provider is built at boot (`authServices.oidc`), so discovery and JWKS are cached; discovery must declare the configured issuer and token times allow sixty seconds of clock skew. Browser failures return to sign-in.\n' : ''}
 The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
-${plan.decisions.saml ? 'SAML start/ACS bind RelayState to a dedicated HttpOnly `saml_state` cookie with `SameSite=None; Secure`. Configure the selected provider and set `FEATURE_SAML=true`; HTTPS is required even in development.\n' : ''}
+${plan.decisions.saml ? 'SAML starts at `/auth/saml`, uses PostgreSQL request correlation and a dedicated HttpOnly `SameSite=None; Secure` cookie for each flow, and serves service provider metadata at `/auth/saml/metadata`. Set `FEATURE_SAML=true` after configuring the provider. Use HTTPS for browser testing outside loopback.\n' : ''}
 ${plan.decisions.saml || plan.decisions.github || plan.decisions.oidc ? 'Browser state cookies use `__Host-` names in production for issue, verification and clearing. Each provider uses a separate purpose key.\n' : ''}
 ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifier and ten-minute lifetime.\n' : ''}
 `
@@ -503,23 +528,17 @@ ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifi
 }${
 		plan.decisions.jsonCookieAccounts
 			? `
-JSON cookie account flows: fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes (browser clients use credentials). When enabled, register through \`POST /api/v1/auth/register\` (neutral 201), login through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Reset through \`POST /api/v1/auth/forgot-password\` then signed \`POST /api/v1/auth/reset-password\` with \`{ password }\`. Signed account links require POST because opening the URL with GET does not consume a token.
-${layers.extras.emailVerification ? 'Verify through signed `POST /api/v1/auth/verify-email`; authenticated unverified owners resend through `POST /api/v1/auth/verification-notification`.\n' : ''}${layers.extras.mfa ? 'MFA setup: `GET /api/v1/auth/mfa`, confirm the current password through `POST /api/v1/auth/confirm-password`, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Store the returned recovery codes safely; enrollment revokes credentials. Login again with `{ email, password, mfa_code }` using a TOTP or one-use recovery code. Missing code returns JSON 401 `mfa_required`.\n' : ''}
-The JSON endpoints return private, non-cacheable responses. Submit signed JSON reset links to the original path and query with CSRF.
+JSON cookie account flows: when enabled, register through \`POST /api/v1/auth/register\` (neutral 201), sign in through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Request a password reset through \`POST /api/v1/auth/forgot-password\`, then submit \`{ password }\` to signed \`POST /api/v1/auth/reset-password\`. ${layers.extras.emailVerification ? 'For JSON verification use signed `POST /api/v1/auth/verify-email`. To resend, use `POST /api/v1/auth/verification-notification` while signed in. ' : ''}${plan.decisions.htmlCookieAccounts ? 'To use a browser link through JSON, keep the original origin and signed query, use the matching JSON endpoint, and send the current CSRF cookie and token.' : 'Send the original signed query on the link’s origin with the current CSRF cookie and token.'}
+${layers.extras.mfa ? 'MFA setup: fetch `GET /api/v1/auth/mfa`, confirm the current password through `POST /api/v1/auth/confirm-password`, then submit `{ secret, proof, code }` to `POST /api/v1/auth/mfa` with the same session and confirmation cookie. Store the recovery codes, keep the replacement session and refresh CSRF. Future sign-ins use `mfa_code` with a current TOTP or a one-use recovery code. A missing code for an enrolled account returns JSON 401 `mfa_required`.\n' : ''}
+The JSON endpoints return private, non-cacheable responses. See the [authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#json-cookie-account-lifecycle) for credential and MFA management endpoints.
 `
 			: ''
 	}${
 		plan.decisions.token
 			? `
-Opaque token login: \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\` and \`mfa_code\`. Omitted abilities grant identity only. Register when enabled with \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer <token>\` after login. The login is a cookie-protected write like every other JSON write, so a CLI or server client first fetches a CSRF token and sends it with the cookie and an \`Origin\` header:
+Opaque token login uses \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\`, \`expires_in_days\` and \`mfa_code\`. Omitted abilities grant identity only on routes that declare \`token: "identity"\`. Application actions declare an explicit \`ability\` and apply their application policy. Send \`Authorization: Bearer <token>\` after login.${plan.decisions.cookie ? ' Fetch and send a CSRF token before anonymous login on this combined cookie and token app.' : ' Submit the JSON login directly over HTTPS. This bearer-only API does not require an Origin header or cookies.'}
 
-\`\`\`sh
-curl -sc jar http://localhost:3000/api/v1/auth/csrf   # prints {"token":"..."}
-curl -sb jar -H "X-CSRF-Token: <token>" -H "Origin: http://localhost:3000" \\
-  -H "Content-Type: application/json" -d '{"email":"...","password":"..."}' \\
-  http://localhost:3000${plan.decisions.tokenLoginPath}
-\`\`\`
-${plan.decisions.mfa && !plan.decisions.cookie ? ' Request setup with `GET /api/v1/auth/mfa`, then send `{ password, secret, code }` to `POST /api/v1/auth/mfa`. Save the recovery codes and sign in again.' : ''}
+${plan.decisions.mfa && !plan.decisions.cookie ? `Request setup with \`GET /api/v1/auth/mfa\`, then send \`{ password, secret, proof, code }\` to \`POST /api/v1/auth/mfa\`. Save the recovery codes and use the replacement identity-only token from the response. Sign in again with a fresh MFA proof to request a token with abilities. See the ${plan.decisions.apiDocs ? '[generated API guide](docs/API.md)' : '[authentication guide](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md#json-cookie-account-lifecycle)'} for MFA management.` : ''}
 `
 			: ''
 	}${
@@ -527,23 +546,8 @@ ${plan.decisions.mfa && !plan.decisions.cookie ? ' Request setup with `GET /api/
 			? `
 Prometheus scrape: \`GET /metrics\` with \`Authorization: Bearer <METRICS_TOKEN>\`. The token is required in every environment whenever \`METRICS_TOKEN\` is set, and the generated \`.env\` sets one, so local requests without it get 404. Production refuses every scrape when \`METRICS_TOKEN\` is unset.
 
-Metrics default to HTTP-only. In \`src/bootstrap/server.ts\`, pass explicit \`runtimeMetrics\` options to \`bootstrapApp\`:
+For queue and durable delivery observations, see the [runtime metrics guide](https://github.com/EyK-26/strata/blob/main/docs/RUNTIME-METRICS.md).
 
-\`\`\`ts
-const redisUrl = process.env.REDIS_URL;
-if (!redisUrl) throw new Error("REDIS_URL is required for queue observations");
-const { routes, config, context } = await bootstrapApp({
-  runtimeMetrics: {
-    // Match the deployed Redis queue transport; this does not convert queues.
-    queue: { redisUrl, timeoutMs: 1000 },
-    // Enable after explicitly installing the corresponding schema.
-    // outbox: { sampleLimit: 500, timeoutMs: 1000 },
-    // failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
-  },
-});
-\`\`\`
-
-The generated provider drains owned SQL collectors through \`context.drain()\` before database closure, including workers and startup-failure cleanup. Keep the generated HTTP admission/drain and provider lifecycle order. Observation factories never migrate, seed, start a worker, or enable durable delivery. Missing schemas/unsupported SQL dialects produce collector failures on scrape; Dialect-specific collector schema/index and interruption requirements still apply. Tracing and selected-transaction acquisition collectors can be injected as borrowed options; their existing owners retain lifecycle/instrumentation responsibility. Shared queue/outbox/failed-job gauges use a designated target or max across replicas; never sum them. See the framework runtime metrics guide for semantics and operational qualification.
 `
 			: ''
 	}`;

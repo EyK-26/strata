@@ -6,14 +6,27 @@ import {
 	createGuestServices,
 	defineAccountDirectory,
 } from '@getstrata/bootstrap/auth/accounts';
+import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { hashApiToken } from '@getstrata/core/auth/tokenHash';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
+import {
+	createCsrfTokenCookie,
+	resolveCsrfTokenForRequest,
+	verifyCsrfToken,
+} from '@getstrata/core/http/csrfToken';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import type { MailMessage, MailSender } from '@getstrata/core/mail/mailer';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
+import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
+import type {
+	BusinessRequestPorts,
+	MetadataFactory,
+	PersistenceInvocation,
+} from '../../src/bootstrap/persistenceContracts';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
@@ -55,6 +68,105 @@ const config = {
 	serverViews: false,
 	guards: ['api'],
 } as const;
+
+test('a stateless account service refuses browser CSRF rotation', () => {
+	const { accounts } = fixture(false);
+
+	const { workflows } = createAccountServices(options, config, accounts);
+
+	const response = new Response('body');
+
+	expect(() => workflows.rotateBrowserCsrf(response)).toThrow('require CSRF configuration');
+	expect(response.headers.getSetCookie()).toEqual([]);
+});
+
+test('a same-response browser form reads the rotated CSRF token from request metadata', async () => {
+	const { accounts } = fixture(false);
+
+	const services = createAccountServices(
+		options,
+		{ ...config, cookie: true, guards: ['session', 'api'] },
+		accounts,
+	);
+
+	const old = createCsrfTokenCookie(services.csrf);
+
+	const request = new Request('http://localhost/mfa', {
+		headers: { cookie: old.cookie.split(';')[0] ?? '' },
+	});
+
+	const result = await runWithRequestMeta(
+		{
+			request,
+			ipAddress: null,
+			userAgent: null,
+			csrfToken: old.token,
+			resolveCsrfToken: () => old.token,
+			requestId: 'original',
+		},
+		async () => {
+			const response = await services.workflows.rotateBrowserCsrf(async () => {
+				await Promise.resolve();
+				const token = resolveCsrfTokenForRequest(request, services.csrf);
+
+				expect(currentRequestMeta().requestId).toBe('original');
+				expect(currentRequestMeta().csrfToken).toBe(token);
+
+				return new Response(new URLSearchParams({ _token: token }));
+			});
+
+			expect(resolveCsrfTokenForRequest(request, services.csrf)).toBe(old.token);
+
+			return response;
+		},
+	);
+
+	const token = (await result.formData()).get('_token');
+
+	const cookies = result.headers.getSetCookie();
+
+	expect(typeof token).toBe('string');
+	expect(token).not.toBe(old.token);
+	expect(cookies).toHaveLength(1);
+	const submit = new Request(request.url, { headers: { cookie: cookies[0]?.split(';')[0] ?? '' } });
+
+	expect(verifyCsrfToken(submit, String(token), services.csrf)).toBe(true);
+	expect(verifyCsrfToken(submit, old.token, services.csrf)).toBe(false);
+});
+
+test('account service selection wires SCIM discovery with the configured application origin', async () => {
+	const { ports, accounts } = fixture(false);
+
+	const appUrl = 'https://accounts.example.test';
+
+	const services = createAccountServices(
+		{
+			...options,
+			environment: { ...options.environment, APP_URL: appUrl, FEATURE_SCIM: 'true' },
+		},
+		{ ...config, scim: true },
+		accounts,
+	);
+
+	const response = await services.scim(new Request(`${appUrl}/scim/v2/ServiceProviderConfig`), {
+		...ports,
+		auth: establishedAuthReader,
+		established: {
+			auth: { user: null, credentialSource: null },
+			tenant: { id: 1, slug: 'default' },
+			memberships: [],
+		},
+	});
+
+	expect(response.status).toBe(200);
+	expect(await response.json()).toMatchObject({
+		meta: {
+			resourceType: 'ServiceProviderConfig',
+			location: `${appUrl}/scim/v2/ServiceProviderConfig`,
+		},
+		patch: { supported: true },
+	});
+});
 
 function fixture(rls = true, emailLookup = false) {
 	const model = class User {};
@@ -727,4 +839,70 @@ test('module platform admin grants are refused with workspace grants and kept wi
 			{ ...config, users: false, token: false, guards: [] },
 		),
 	).not.toThrow();
+});
+
+test('only built-in credential-free single-workspace requests skip the metadata invocation', async () => {
+	const { ports, accounts } = fixture(false);
+
+	const builtIn = createAccountServices(options, config, accounts);
+
+	const guest = createGuestServices(options, { ...config, users: false, token: false, guards: [] });
+
+	const phases: string[] = [];
+
+	const invoke: PersistenceInvocation = async (envelope, work) => {
+		phases.push(String(envelope.metadata?.phase));
+
+		return work(ports);
+	};
+
+	const make = (metadata: MetadataFactory, tenancy: 'none' | 'rls' = 'none') =>
+		createHttpPersistence(invoke, {
+			tenancy,
+			production: false,
+			allowTenantDevHeaders: false,
+			metadata,
+		});
+
+	const request = (headers?: Record<string, string>) =>
+		new Request('https://app.test/', { headers });
+
+	const handle = async (_request: Request, context: BusinessRequestPorts) => {
+		expect(context.established.auth.user).toBeNull();
+
+		return Response.json({ ok: true });
+	};
+
+	for (const metadata of [builtIn.metadata, guest.metadata]) {
+		phases.length = 0;
+		expect((await make(metadata)(request(), handle)).status).toBe(200);
+		expect(phases).toEqual(['business']);
+		phases.length = 0;
+		const refused = await make(metadata)(
+			request(),
+			handle,
+			undefined,
+			false,
+			undefined,
+			async () => new Response(null, { status: 401 }),
+		);
+
+		expect(refused.status).toBe(401);
+		expect(phases).toEqual(['metadata']);
+		for (const header of ['cookie', 'authorization', 'x-authenticated-user-id']) {
+			phases.length = 0;
+			await make(metadata)(request({ [header]: 'invalid' }), handle).catch(() => {});
+			expect(phases[0]).toBe('metadata');
+		}
+	}
+
+	phases.length = 0;
+	await make((ports) => guest.metadata(ports))(request(), handle);
+	expect(phases).toEqual(['metadata', 'business']);
+	phases.length = 0;
+	await make(guest.metadata, 'rls')(request(), handle).catch(() => {});
+	expect(phases[0]).toBe('metadata');
+	phases.length = 0;
+	await expect(make(guest.metadata)(request(), handle, undefined, true)).rejects.toThrow('SCIM');
+	expect(phases).toEqual(['metadata']);
 });

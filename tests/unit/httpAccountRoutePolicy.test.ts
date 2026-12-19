@@ -1,0 +1,399 @@
+import { expect, test } from 'bun:test';
+
+import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
+import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
+import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
+import { absentAuth, authenticatedAuth, invalidAuth } from '@getstrata/core/auth/authOutcome';
+import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { FormRequest } from '@getstrata/core/http/formRequest';
+import { defineJsonResource } from '@getstrata/core/http/resources';
+import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
+import { integerRange, required } from '@getstrata/core/validation/rules';
+
+import { withPolicyPersistence } from '../helpers/policyPersistence';
+
+import { createMockDependencies } from './testHelpers';
+
+function kernel(options: Partial<HttpPersistenceOptions>) {
+	const invoke: PersistenceInvocation = (envelope, work) =>
+		withPolicyPersistence({ unsafe: async () => [] }, work, { envelope });
+
+	return createHttpKernel(
+		createMockDependencies(new ServiceContainer(), undefined, undefined, invoke, options),
+	);
+}
+
+const identity = {
+	id: 5,
+	isActive: true,
+	authVersion: 0,
+	mfaEnabled: true,
+	tokenId: 8,
+	role: 'admin',
+};
+
+const details = {
+	memberships: async () => [],
+	userTenantId: async () => 1,
+	tenant: async (id: number) => ({ id, slug: 'fixture' }),
+};
+
+test('an opaque token needs a named route ability or explicit identity admission', async () => {
+	const routes = kernel({
+		metadata: () => ({
+			...details,
+			authenticate: async () => authenticatedAuth(identity, 'bearer'),
+		}),
+	});
+
+	let handled = 0;
+
+	const handler = () => {
+		handled++;
+
+		return Response.json({ ok: true });
+	};
+
+	const protectedRoute = routes.route(handler, { auth: 'required' });
+
+	const identityRoute = routes.route(protectedRoute, { token: 'identity' });
+
+	const request = new Request('http://example.test/');
+
+	const denied = await protectedRoute(request);
+
+	expect(denied.status).toBe(403);
+	expect(await denied.json()).toEqual({ error: 'This route does not accept API tokens.' });
+	expect(handled).toBe(0);
+	expect((await identityRoute(request)).status).toBe(200);
+	expect(handled).toBe(1);
+	expect(readHttpRoutePolicy(identityRoute)).toContain('token:identity');
+});
+
+test('route composition rejects unsupported opaque token admission policies from JavaScript', () => {
+	const routes = kernel({});
+
+	expect(readHttpRoutePolicy({ token: 'identity' })).toBeUndefined();
+	expect(() =>
+		Reflect.apply(routes.route, routes, [() => Response.json({}), { token: '*' }]),
+	).toThrow('Invalid opaque token policy.');
+});
+
+test('a stale browser session reaches the guest view and expires only its old cookie', async () => {
+	const name = 'fixture_session';
+
+	const expiredHeader = `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+
+	const routeOrder: string[] = [];
+
+	const routes = kernel({
+		invalidSessionCookie: { name, expiredHeader },
+		metadata: () => ({ ...details, authenticate: async () => invalidAuth('session') }),
+	});
+
+	const browser = routes.route(
+		async (request, { auth, established }) => {
+			routeOrder.push('handler');
+			expect(await auth.resolveWithSource(request)).toEqual({ user: null, credentialSource: null });
+			expect(established.auth).toEqual({ user: null, credentialSource: null });
+
+			return new Response('Signed out', { headers: { 'content-type': 'text/html' } });
+		},
+		{
+			surface: 'web',
+			middleware: [
+				async (_request, next) => {
+					routeOrder.push('middleware');
+
+					const response = await next();
+
+					response.headers.set('x-test-middleware', 'finished');
+
+					return response;
+				},
+			],
+		},
+	);
+
+	const createRequest = () =>
+		new Request('https://example.test/account', {
+			headers: { cookie: `preference=compact; ${name}=synthetic-expired-value` },
+		});
+
+	const response = await browser(createRequest());
+
+	expect(response.status).toBe(200);
+	expect(await response.text()).toBe('Signed out');
+	expect(response.headers.getSetCookie()).toEqual([expiredHeader]);
+	expect(response.headers.get('x-test-middleware')).toBe('finished');
+	expect(response.headers.get('cache-control')).toBe('private, no-store');
+	expect(routeOrder).toEqual(['middleware', 'handler']);
+
+	const replacement = `${name}=new; Path=/; HttpOnly; SameSite=Lax`;
+
+	const reissue = routes.route(
+		() => new Response('Signed back in', { headers: { 'set-cookie': replacement } }),
+		{ surface: 'web' },
+	);
+
+	expect((await reissue(createRequest())).headers.getSetCookie()).toEqual([replacement]);
+});
+
+test('stateless API writes omit CSRF while browser writes continue to require it', async () => {
+	const write = new Request('http://example.test/', { method: 'POST' });
+
+	for (const sessionEnabled of [true, false]) {
+		const routes = kernel({
+			features: {
+				sessionEnabled,
+				viewsEnabled: false,
+				publicReadsEnabled: false,
+				emailVerificationRequired: false,
+			},
+			metadata: () => ({ ...details, authenticate: async () => absentAuth }),
+		});
+
+		const route = routes.route(() => Response.json({ ok: true }));
+
+		expect((await route(write)).status).toBe(sessionEnabled ? 403 : 200);
+	}
+});
+
+test('describes the request, response and actual credentials together at the route', async () => {
+	const Input = FormRequest.rules({ value: [required(), integerRange(1, 10)] });
+
+	const resource = defineJsonResource<{ value: number }>()({
+		value: { schema: { type: 'integer' }, read: ({ value }) => value },
+	});
+
+	for (const sessionEnabled of [true, false]) {
+		const routes = kernel({
+			tenancy: 'rls',
+			features: {
+				sessionEnabled,
+				tokenEnabled: true,
+				viewsEnabled: false,
+				publicReadsEnabled: false,
+				emailVerificationRequired: false,
+			},
+			invalidSessionCookie: { name: '__Host-fixture_session', expiredHeader: '' },
+			csrf: sessionEnabled
+				? { token: { cookieName: '__Host-fixture_csrf', production: true, secret: 'fixture' } }
+				: undefined,
+		});
+
+		const handler = routes.route(
+			async (request) =>
+				Response.json(resource(await new Input().validate(request)), { status: 201 }),
+			{
+				auth: 'required',
+				identity: true,
+				workspace: 'account',
+				token: 'identity',
+				openApi: { summary: 'Set the value', body: Input, resource, status: 201 },
+			},
+		);
+
+		const spec = generateOpenApiSpec(
+			getRouteInventory(compileRouteMap({ '/test/:id': { POST: handler } })),
+		);
+
+		const expectedSecurity = sessionEnabled
+			? [
+					{ bearerAuth: [] },
+					{ sessionCookieDevelopment: [], csrfCookieDevelopment: [], csrfHeader: [] },
+					{ sessionCookieProduction: [], csrfCookieProduction: [], csrfHeader: [] },
+				]
+			: [{ bearerAuth: [] }];
+
+		expect(spec.paths['/test/{id}']?.post).toMatchObject({
+			summary: 'Set the value',
+			security: expectedSecurity,
+			requestBody: {
+				required: true,
+				content: {
+					'application/json': {
+						schema: {
+							type: 'object',
+							properties: { value: { type: 'integer', minimum: 1, maximum: 10 } },
+							required: ['value'],
+						},
+					},
+				},
+			},
+			responses: {
+				'201': { content: { 'application/json': { schema: resource.schema } } },
+				'422': { description: 'Request validation failed' },
+			},
+			'x-strata-workspace': 'account',
+		});
+		expect(Object.hasOwn(spec.components.securitySchemes, 'csrfHeader')).toBe(sessionEnabled);
+	}
+
+	expect(resource({ value: 5 })).toEqual({ value: 5 });
+	expect(() => new Input().validatePayload({ value: 11 })).toThrow('The given data was invalid.');
+});
+
+test('model binding publishes lookup errors and respects its method-specific ETag policy', () => {
+	const routes = kernel({
+		features: {
+			etagEnabled: true,
+			viewsEnabled: false,
+			publicReadsEnabled: false,
+			emailVerificationRequired: false,
+		},
+	});
+
+	const resolve = async (id: number) => ({ id });
+
+	const show = () => Response.json({});
+
+	const compiled = compileRouteMap({
+		'/items/:id': {
+			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view' }, show),
+			PATCH: routes.bindModel('id', resolve, { resource: 'items', action: 'update' }, show),
+			DELETE: routes.bindModel(
+				'id',
+				resolve,
+				{
+					resource: 'items',
+					action: 'delete',
+					requireIfMatch: false,
+					conceal: true,
+				},
+				show,
+			),
+		},
+	});
+
+	const methods = generateOpenApiSpec(getRouteInventory(compiled)).paths['/items/{id}'];
+
+	expect(methods?.get).toMatchObject({
+		parameters: [
+			{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+			{ name: 'If-None-Match', in: 'header', required: false },
+		],
+		responses: {
+			200: { headers: { ETag: { schema: { type: 'string' } } } },
+			304: { headers: { ETag: { schema: { type: 'string' } } } },
+			404: { description: 'Record not found' },
+			422: { description: 'Request validation failed' },
+		},
+	});
+	expect(methods?.patch).toHaveProperty('parameters.1.required', true);
+	expect(methods?.patch).toHaveProperty('responses.412');
+	expect(methods?.delete).toHaveProperty('parameters.1.required', false);
+	expect(methods?.delete).toHaveProperty('responses.412');
+	expect(methods?.head).toBeUndefined();
+});
+
+test('an identity-only account request can report its membership without workspace grants', async () => {
+	const lookups: Array<number | undefined> = [];
+
+	const routes = kernel({
+		tenancy: 'rls',
+		publicTenancy: { resolveTenantId: async () => 1 },
+		metadata: () => ({
+			...details,
+			authenticate: async () => authenticatedAuth(identity, 'bearer'),
+			workspaceAbilities: () => ['workspace:manage'],
+			memberships: async (user) => {
+				lookups.push(user.tokenId);
+
+				return user.tokenId === undefined
+					? [
+							{ organization_id: 2, role: 'admin' },
+							{ organization_id: 1, role: 'owner' },
+						]
+					: [];
+			},
+		}),
+	});
+
+	const show = routes.route((_request, { established }) => Response.json(established), {
+		auth: 'required',
+		identity: true,
+		workspace: 'account',
+		token: 'identity',
+	});
+
+	const business = routes.route(() => Response.json({ ok: true }), { auth: 'required' });
+
+	const request = new Request('http://example.test/');
+
+	const account = await show(request);
+
+	expect(account.status).toBe(200);
+	expect(await account.json()).toMatchObject({
+		auth: { user: { role: 'member', abilities: [] } },
+		memberships: [],
+		workspaceMembershipRole: 'owner',
+		workspaceHostname: 'example.test',
+	});
+	expect(lookups).toEqual([8, undefined]);
+	expect((await business(request)).status).toBe(403);
+});
+
+test('a selected workspace rejects malformed tenant headers before the handler receives scoped claims', async () => {
+	const requests: number[] = [];
+
+	const routes = kernel({
+		tenancy: 'rls',
+		publicTenancy: { resolveTenantId: async () => 1 },
+		metadata: () => ({
+			...details,
+			authenticate: async () =>
+				authenticatedAuth(
+					{
+						...identity,
+						abilities: ['workspace:read', 'platform:manage'],
+						emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+					},
+					'bearer',
+				),
+			workspaceAbilities: (role) =>
+				role === 'owner' ? ['workspace:read', 'workspace:manage'] : [],
+			memberships: async () => [{ organization_id: 1, role: 'owner' }],
+		}),
+	});
+
+	const route = routes.route(
+		(_request, { established }) => {
+			requests.push(established.tenant.id);
+
+			return Response.json(established);
+		},
+		{ auth: 'required', identity: true, workspace: 'account', token: 'identity' },
+	);
+
+	const request = (tenantId: string) =>
+		new Request('https://workspace.example.test/', { headers: { 'x-tenant-id': tenantId } });
+
+	for (const header of ['01', '1e0', '9007199254740992']) {
+		const response = await route(request(header));
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({
+			error: 'Invalid x-tenant-id header. Expected a positive integer tenant ID.',
+		});
+	}
+
+	const wrong = await route(request('2'));
+
+	expect(wrong.status).toBe(403);
+	expect(await wrong.json()).toEqual({
+		error: 'Tenant header does not match the selected workspace.',
+	});
+	expect(requests).toEqual([]);
+
+	const admitted = await route(request('1'));
+
+	expect(admitted.status).toBe(200);
+	expect(await admitted.json()).toMatchObject({
+		auth: { user: { role: 'member', abilities: ['workspace:read'] } },
+		memberships: [{ organization_id: 1, role: 'owner' }],
+		workspaceMembershipRole: 'owner',
+	});
+	expect(requests).toEqual([1]);
+});

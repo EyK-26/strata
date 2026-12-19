@@ -9,6 +9,7 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { throwFailures } from '../tests/helpers/childSupervisor.ts';
 import {
+	runtimeFixtureAdminEmail,
 	verifyGeneratedAuthHttp,
 	verifyGeneratedScimHttp,
 } from '../tests/helpers/generatedAuthHttp.ts';
@@ -80,6 +81,8 @@ try {
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		AUTH_BASIC_ENABLED: 'true',
+		SESSION_COOKIE_NAME: 'contract_session',
+		CSRF_COOKIE_NAME: 'contract_csrf',
 		LOGIN_RATE_LIMIT_PER_WINDOW: String(credentialAttemptLimit),
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
@@ -439,11 +442,60 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 	);
 	await run([admissionProbe]);
 	await run(
-		[cli, 'migrate', '--seed'],
+		[cli, 'migrate', '--seed', '--verbose'],
 		productionRls
 			? { env: { ...env, APP_ENV: 'local', MIGRATION_DATABASE_URL: fixture.migrationUrl } }
 			: {},
 	);
+
+	if (checkHttp) {
+		// The generated demo seed supplies one account. Credential isolation also needs a second.
+		const seed = join(fixture.app, 'acceptance-account.ts');
+
+		await Bun.write(
+			seed,
+			`import assert from 'node:assert/strict';
+import {createFieldEncryptionCodec} from '@getstrata/core/crypto/fieldEncryption';
+import {bootstrapApp} from './src/bootstrap/createApp.ts';
+import {accounts} from './src/bootstrap/authDirectory.ts';
+import {createUserFactory} from './src/db/factories/UserFactory.ts';
+import {User} from './src/models/User.ts';
+
+const app = await bootstrapApp({migrate:false,mode:'command'});
+const failures: unknown[] = [];
+try {
+  assert.ok(app.operations);
+  await app.operations({kind:'command',actor:{kind:'system',policy:'fixture.runtime-account'}}, ({database}) =>
+    database.transaction(async (selected) => {
+      const users = selected.model(User);
+      const {emailColumns} = accounts.bindEmails(createFieldEncryptionCodec(process.env));
+      const factory = await createUserFactory('StrataDemo!ChangeMe', 1,
+        async (values) => (await users.create({}, values)).toObject(), emailColumns);
+      const account = await factory.create({
+        email:${JSON.stringify(runtimeFixtureAdminEmail)},
+        is_admin:true,
+        email_verified_at:selected.dialect.timestampValue(new Date()),
+      });
+      await selected.execute({
+        text:"INSERT INTO workspace_memberships (tenant_id, user_id, role, status) VALUES ($1, $2, 'member', 'active')",
+        params:[1, account.id],
+      });
+    }),
+  );
+} catch (error) {
+  failures.push(error);
+}
+try {
+  const stopped = await app.application.stop({reason:'runtime account seeded'});
+  assert.ok(stopped.successful, 'Account fixture did not stop cleanly');
+} catch (error) {
+  failures.push(error);
+}
+if (failures.length === 1) throw failures[0];
+if (failures.length > 1) throw new AggregateError(failures, 'Runtime account setup and cleanup failed.');`,
+		);
+		await run([seed]);
+	}
 
 	if (productionRls) {
 		// A second database grants the shared fixture login access. Neither this app's
@@ -544,8 +596,8 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 	// A discovered application event listener resolves the event bus registered by the packed
 	// root bundle: every boot below fails with SERVICE_GRAPH_MISSING_DEPENDENCY if the
 	// bootstrap subpath and root carry different `bootstrap.events` tokens.
-	await run([cli, 'make:listener', 'SendReceipt', 'order-placed']);
-	assert.ok(await Bun.file(join(fixture.app, 'src/listeners/send-receipt.ts')).exists());
+	await run([cli, 'make:listener', 'SendReceipt', '--event=order.placed']);
+	assert.ok(await Bun.file(join(fixture.app, 'src/listeners/SendReceipt.ts')).exists());
 
 	const probe = join(fixture.app, 'acceptance-routes.ts');
 
@@ -567,7 +619,9 @@ try{
     }else{
       assert.ok(app.operations,'RLS command boot must expose explicit operations authority');
       const inventory=getRouteInventory(compileRouteMap(app.routes));
-      const routes=[...new Set(inventory.filter(r=>!r.path.includes('*')).map(r=>r.method+' '+r.path.replace(/:([A-Za-z0-9_]+)/g,'{$1}')))].sort();
+      const routes=inventory.filter(r=>!r.path.includes('*')).map(({method,path,implicitHead})=>({
+        method,path:path.replace(/:([A-Za-z0-9_]+)/g,'{$1}'),implicitHead:implicitHead===true,
+      }));
       await Bun.write('acceptance-routes.json',JSON.stringify(routes));
     }
     const stopped=await app.application.stop({reason:'runtime authority complete'});
@@ -624,39 +678,56 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await readFile(join(repoRoot, 'tests/fixtures/generated-runtime-routes.json'), 'utf8'),
 	);
 
-	const routes = JSON.parse(await readFile(join(fixture.app, 'acceptance-routes.json'), 'utf8'));
+	type RuntimeRoute = { method: string; path: string; implicitHead: boolean };
+
+	const inventory: RuntimeRoute[] = JSON.parse(
+		await readFile(join(fixture.app, 'acceptance-routes.json'), 'utf8'),
+	);
+
+	const operation = ({ method, path }: RuntimeRoute) => `${method} ${path}`;
+
+	const routes = [...new Set(inventory.map(operation))].sort();
 
 	assert.deepEqual(routes, baseline, 'Generated runtime lost or changed a preserved route.');
 
 	if (checkOpenApi) {
-		await run([cli, 'openapi:generate']);
-		await run([cli, 'openapi:check']);
 		const specPath = join(fixture.app, 'docs/openapi.json');
 
+		const unavailablePostgres = new URL(fixture.runtimeUrl);
+
+		const unavailableOperations = new URL(operationsUrl);
+
+		unavailablePostgres.port = '1';
+		unavailableOperations.port = '1';
+		const contractEnv = {
+			...env,
+			DATABASE_URL: unavailablePostgres.href,
+			APP_DATABASE_URL: unavailablePostgres.href,
+			OPERATIONS_DATABASE_URL: unavailableOperations.href,
+			REDIS_URL: 'redis://127.0.0.1:1',
+		};
+
+		const missing = await run([cli, 'openapi:check'], { env: contractEnv, success: false });
+
+		assert.equal(missing.code, 1);
+		assert.match(missing.output, /docs\/openapi\.json is missing/);
+
+		await run([cli, 'openapi:generate'], { env: contractEnv });
+		await run(['fmt', '--no-script', '--check', 'docs/openapi.json'], { env: contractEnv });
+		await run([cli, 'openapi:check'], {
+			env: { ...contractEnv, APP_URL: 'https://other.example.test:8443' },
+		});
 		const snapshot = await readFile(join(repoRoot, 'docs/openapi.json'), 'utf8');
 
 		const actual = await readFile(specPath, 'utf8');
 
-		// Production rejects localhost APP_URL. Compare every byte after changing
-		// only the independently asserted server origins in the expected fixture.
-		const expected = JSON.parse(snapshot);
-
-		if (productionRls) {
-			const servers = [
-				{ url: `${env.APP_URL}/api`, description: 'Strata API' },
-				{ url: env.APP_URL, description: 'Root (health, metrics, SCIM)' },
-			];
-
-			assert.deepEqual(JSON.parse(actual).servers, servers);
-			expected.servers = servers;
-		}
-
 		assert.equal(
 			actual,
-			productionRls ? `${JSON.stringify(expected, null, 2)}\n` : snapshot,
+			snapshot,
 			'Generated API-only OpenAPI differs from the committed snapshot.',
 		);
-		await run([cli, 'openapi:check']);
+		await run([cli, 'openapi:generate'], { env: contractEnv });
+		assert.equal(await readFile(specPath, 'utf8'), actual);
 
 		if (productionRls) {
 			const listed = await run([cli, 'queue:failed']);
@@ -676,12 +747,12 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		}
 
 		await Bun.write(specPath, '{"openapi":"3.1.0"}');
-		const drift = await run([cli, 'openapi:check'], { success: false });
+		const drift = await run([cli, 'openapi:check'], { env: contractEnv, success: false });
 
 		assert.equal(drift.code, 1);
 		assert.match(drift.output, /OpenAPI spec drift detected/);
 		await Bun.write(specPath, actual);
-		await run([cli, 'openapi:check']);
+		await run([cli, 'openapi:check'], { env: contractEnv });
 		const spec = JSON.parse(actual);
 
 		const login = spec.paths['/api/v1/auth/login']?.post;
@@ -690,9 +761,27 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		assert.ok(login, 'OpenAPI must retain the JSON login operation.');
 		assert.ok(spec.paths['/api/v1/auth/tokens']?.post, 'Explicit token issuance is missing.');
-		assert.equal(login.security, undefined, 'JSON login is a public operation.');
+		assert.deepEqual(spec.servers, [{ url: '/', description: 'Strata API' }]);
+		assert.ok(
+			login.security.some((requirement: object) => Object.hasOwn(requirement, 'csrfHeader')),
+		);
+		assert.ok(login.requestBody.content['application/json'].schema.properties.email);
+		assert.equal(spec.paths['/api/v1/auth/me']?.head, undefined);
+		assert.ok(
+			spec.paths['/api/v1/auth/me']?.get.responses['200'].content['application/json'].schema
+				.properties.workspace,
+		);
 		assert.deepEqual(scimUsers?.security, [{ scimBearerAuth: [] }]);
 		assert.ok(scimUsers.responses['401'], 'OpenAPI must describe an invalid SCIM credential.');
+		const scimRecord = spec.paths['/scim/v2/Users/{id}'];
+
+		assert.equal(scimRecord?.get.parameters[0]?.schema.format, 'uuid');
+		assert.ok(
+			scimRecord?.patch.requestBody.content['application/scim+json'].schema.properties.Operations,
+		);
+		assert.ok(scimRecord?.patch.responses['412']);
+		assert.ok(scimRecord?.patch.responses['415']);
+		assert.equal(scimRecord?.patch.responses['422'], undefined);
 
 		// Resolve the candidate package installed into this fixture, not a monorepo alias.
 		const require = createRequire(join(fixture.app, 'package.json'));
@@ -705,34 +794,38 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		const sdkSnapshot = await readFile(join(repoRoot, 'sdk/typescript/client.ts'), 'utf8');
 
-		const defaultOrigin = 'private readonly baseUrl = "http://localhost:3000/api"';
-
-		if (productionRls) {
-			assert.equal(sdkSnapshot.split(defaultOrigin).length, 2);
-		}
-
 		assert.equal(
 			renderTypeScriptSdk(spec, '/api', sdkConfig.sdkClassName),
-			productionRls
-				? sdkSnapshot.replace(
-						defaultOrigin,
-						`private readonly baseUrl = ${JSON.stringify(`${env.APP_URL}/api`)}`,
-					)
-				: sdkSnapshot,
+			sdkSnapshot,
 			'Generated API-only SDK differs from the committed snapshot.',
 		);
 
-		for (const path of Object.keys(spec.paths)) {
-			assert.ok(
-				!/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/)/.test(
-					path,
-				),
-				`HTML path leaked into OpenAPI: ${path}`,
-			);
-		}
+		const htmlPath =
+			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/)/;
+
+		const documentedOperations = Object.entries(spec.paths).flatMap(([path, operations]) => {
+			assert.ok(!htmlPath.test(path), `HTML path leaked into OpenAPI: ${path}`);
+			assert.ok(operations && typeof operations === 'object');
+
+			return Object.keys(operations).map((method) => `${method.toUpperCase()} ${path}`);
+		});
+
+		const apiOperations = [
+			...new Set(
+				inventory
+					.filter(({ path, implicitHead }) => !implicitHead && !htmlPath.test(path))
+					.map(operation),
+			),
+		].sort();
+
+		assert.deepEqual(
+			documentedOperations.sort(),
+			apiOperations,
+			'OpenAPI must describe every non-HTML runtime operation except automatic HEAD routes.',
+		);
 
 		console.log(
-			`Generated CLI OpenAPI passed (${Object.values(spec.paths).reduce((n: number, ops) => n + Object.keys(ops as object).length, 0)} API operations, ${routes.length} preserved runtime operations, drift rejection).`,
+			`Generated CLI OpenAPI passed (${documentedOperations.length} API operations, ${routes.length} preserved runtime operations, drift rejection).`,
 		);
 	}
 
@@ -761,10 +854,10 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 				);
 			}
 
-			const match = /Listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(diagnostic);
+			const match = /^Listening on (127\.0\.0\.1:\d+) \(/m.exec(diagnostic);
 
 			if (match) {
-				origin = match[1];
+				origin = `http://${match[1]}`;
 				break;
 			}
 
@@ -772,6 +865,11 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		}
 
 		assert.ok(origin, `Generated CLI did not start: ${diagnostic}`);
+		const liveness = await fetch(`${origin}/live`, { signal: AbortSignal.timeout(5000) });
+
+		assert.equal(liveness.status, 200);
+		assert.equal(await liveness.text(), 'ok');
+		assert.equal(liveness.headers.get('cache-control'), 'no-store');
 		const readiness = await fetch(`${origin}/ready`, { signal: AbortSignal.timeout(5000) });
 
 		assert.equal(readiness.status, 200);
@@ -780,12 +878,14 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		assert.ok(readinessBody && typeof readinessBody === 'object' && 'checks' in readinessBody);
 		assert.deepEqual(
 			readinessBody.checks,
-			{ database: 'ok', redis: 'ok' },
-			'Readiness must actually observe both dependencies, without skipped Redis.',
+			{ database: 'ok', redis: 'ok', schema: 'ok' },
+			'Readiness must observe PostgreSQL, Redis and the migrated schema.',
 		);
 		// Owned loopback transport sends the configured public virtual host. This
 		// exercises production host selection; it does not qualify deployed TLS.
-		const requestHost = productionRls ? new URL(env.APP_URL ?? '').host : undefined;
+		const publicOrigin = productionRls ? new URL(env.APP_URL ?? '').origin : origin;
+
+		const requestHost = productionRls ? new URL(publicOrigin).host : undefined;
 
 		if (productionRls) {
 			const unknownHost = await fetch(`${origin}/api/v1/auth/csrf`);
@@ -834,7 +934,7 @@ await createMetricsMiddleware(registry)(new Request('http://localhost/fixture'),
 assert.equal(registry.getHttpRequestSummary().totalRequests,1);
 `,
 		]);
-		await verifyGeneratedAuthHttp(origin, credentialAttemptLimit, requestHost);
+		await verifyGeneratedAuthHttp(origin, credentialAttemptLimit, publicOrigin);
 
 		if (productionRls) {
 			await verifyGeneratedScimHttp(origin, requestHost);
@@ -846,7 +946,7 @@ assert.equal(registry.getHttpRequestSummary().totalRequests,1);
 
 		if (productionRls) {
 			console.log(
-				'PostgreSQL RLS SCIM cross-tenant CRUD/read isolation passed (DML-only production runtime).',
+				'PostgreSQL RLS SCIM provisioning, list isolation and deletion passed (DML-only production runtime).',
 			);
 		}
 

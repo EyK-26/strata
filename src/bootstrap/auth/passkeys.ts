@@ -46,7 +46,7 @@ export function passkeyAccount(
 	protocol: Protocol,
 	config: Config,
 	database: Pick<SelectedSession, 'execute'>,
-	account: { id: number; email: string; auth_version: number },
+	account: { id: number; email: string; name?: string | null; auth_version: number },
 	workspace: string,
 ) {
 	const { hostname: rpID, origin, protocol: scheme } = new URL(config.appUrl);
@@ -94,6 +94,7 @@ export function passkeyAccount(
 						rpName: config.appName,
 						userID,
 						userName: account.email,
+						userDisplayName: account.name?.trim() || account.email,
 						authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
 						excludeCredentials: (await devices()).map(({ id }) => ({ id })),
 					})

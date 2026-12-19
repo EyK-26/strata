@@ -20,8 +20,6 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	return [
 		`# Runtime DATABASE_URL is ${GENERATED_POSTGRES_APP_ROLE} (NOSUPERUSER NOBYPASSRLS).`,
 		'# MIGRATION_DATABASE_URL belongs to the explicit migration/provisioning process, never HTTP/workers.',
-		'# Production provisioning also requires STRATA_APP_PASSWORD matching the restricted role credential.',
-		'# STRATA_APP_PASSWORD=',
 		'# db/ensure-postgres-app-role.sql is repeatable on an existing volume, not only docker-entrypoint-initdb.d.',
 		plan.decisions.rls
 			? '# RLS is selected in src/config/app.ts; production inspects pg_roles (rolsuper / rolbypassrls).'
@@ -76,6 +74,14 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'APP_ENV=local',
 		'PORT=3000',
 		'APP_URL=http://localhost:3000',
+		'# HTTP request bodies default to 1 MiB; upload routes can set a separate total body limit.',
+		'# MAX_REQUEST_BODY_BYTES=1048576',
+		'# MAX_UPLOAD_BYTES=5242880',
+		'# RATE_LIMIT_PER_MINUTE=120',
+		'# LOGIN_RATE_LIMIT_PER_WINDOW=',
+		'# LOGIN_RATE_LIMIT_WINDOW_SECONDS=',
+		'# REGISTER_RATE_LIMIT_PER_WINDOW=',
+		'# REGISTER_RATE_LIMIT_WINDOW_SECONDS=',
 		'# Production accepts form origins from APP_URL behind TLS offload. Set this to also',
 		'# require the Host to match one public origin (forms on other hosts are then refused).',
 		'# CSRF_TARGET_ORIGIN=',
@@ -121,6 +127,12 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'SAML_SP_ENTITY_ID=',
 			'SAML_ACS_URL=',
 			'SAML_IDP_ISSUER=',
+			'# SAML_WANT_ASSERTION_SIGNED=true',
+			'# SAML_WANT_RESPONSE_SIGNED=true',
+			'# SAML_SUBJECT_ATTRIBUTE=',
+			'# SAML_EMAIL_ATTRIBUTE=',
+			'# SAML_SP_PRIVATE_KEY=',
+			'# SAML_SP_CERT=',
 		);
 	}
 
@@ -139,8 +151,17 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'OIDC_CLIENT_ID=',
 			'OIDC_CLIENT_SECRET=',
 			'OIDC_REDIRECT_URI=http://localhost:3000/auth/oidc/callback',
+			'# OIDC_ID_TOKEN_ALGORITHM=RS256',
+			'# OIDC_TOKEN_AUTH_METHOD=client_secret_post',
+			'# OIDC_EMAIL_CLAIM=email',
+			'# OIDC_EMAIL_VERIFIED_CLAIM=email_verified',
+			'# OIDC_TRUST_PROVIDER_EMAIL=false',
 			'# For a private development IdP: OIDC_ALLOW_PRIVATE=true',
 		);
+	}
+
+	if (decisions.oidc || decisions.saml) {
+		lines.push('ENTERPRISE_SSO_WORKSPACE_ID=1');
 	}
 
 	if (decisions.github || decisions.oidc || decisions.saml) {
@@ -164,15 +185,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 
 	if (decisions.sessionSecret) {
 		lines.push('SESSION_SECRET=dev-session-secret-change-me-please-32ch');
-	} else {
-		lines.push('CSRF_SECRET=dev-csrf-secret-change-me-please-32chars');
 	}
 
 	if (decisions.dedicatedSigningSecret) {
 		lines.push('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 	}
 
-	if (decisions.mfa) {
+	if (decisions.mfa || layers.extras.webhooks) {
 		lines.push(
 			'FEATURE_FIELD_ENCRYPTION=false',
 			'# Keep lookupKey stable when rotating activeKeyId and retain old encryptionKeys for reads.',

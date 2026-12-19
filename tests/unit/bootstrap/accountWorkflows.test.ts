@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import {
+	accountRequestContracts,
 	authenticatePasswordAccount,
 	completeAccountToken,
 	createPasswordResetDispatcher,
@@ -113,6 +114,24 @@ test('a missing login account takes the same lookup and locked read as an existi
 	expect(missing.calls).toEqual(existing.calls);
 });
 
+test('the published token contract documents login fields and constrained token options', () => {
+	expect(accountRequestContracts.token.schema).toMatchObject({
+		allOf: [
+			{ required: ['email', 'password'] },
+			{
+				properties: {
+					abilities: {
+						type: 'array',
+						maxItems: 64,
+						items: { type: 'string', pattern: '^[\\w][\\w.:-]{0,99}$' },
+					},
+					expires_in_days: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+				},
+			},
+		],
+	});
+});
+
 test('credential parsing normalizes email and enforces registration password policy', () => {
 	expect(parseLoginCredentials({ email: 'Member@EXAMPLE.com', password: 'secret' }).email).toBe(
 		'member@example.com',
@@ -131,10 +150,47 @@ test('credential management requires a password and an unambiguous revocation ha
 	expect(parseCredentialManagement({ password, revoke: 'token:12' }).tokenId).toBe(12);
 	expect(parseCredentialManagement({ password, revoke: `device:${device}` }).device).toBe(device);
 	expect(() => parseCredentialManagement({})).toThrow();
+	expect(parseCredentialManagement({}, true).password).toBeUndefined();
+	expect(() => parseCredentialManagement({ password: 12 }, true)).toThrow();
+	expect(() => parseCredentialManagement({ password: 'a'.repeat(1025) }, true)).toThrow();
 
 	for (const revoke of ['token:0', 'token:1.5', 'device:123', 'all', '']) {
 		expect(() => parseCredentialManagement({ password, revoke })).toThrow();
 	}
+});
+
+test('credential management validates malformed passwords and keeps confirmation mode optional', async () => {
+	for (const [payload, description] of [
+		[{}, '"password" is required.'],
+		[{ password: null }, '"password" is required.'],
+		[{ password: '' }, '"password" is required.'],
+		[{ password: ' \t ' }, '"password" is required.'],
+		[{ password: 123 }, '"password" must be a string.'],
+		[{ password: 'malformed\0password' }, '"password" must not contain a NUL character.'],
+		[{ password: '\ud800' }, '"password" must be well-formed Unicode.'],
+	] as const) {
+		await expect(
+			Promise.resolve().then(() => parseCredentialManagement(payload)),
+		).rejects.toMatchObject({
+			status: 422,
+			message: 'The given data was invalid.',
+			details: { password: [description] },
+		});
+	}
+
+	const command = { password: 'current password', tokenId: 7, device: undefined };
+
+	expect(parseCredentialManagement({ password: ' current password ', revoke: 'token:7' })).toEqual(
+		command,
+	);
+	expect(
+		parseCredentialManagement({ password: ' current password ', revoke: 'token:7' }, true),
+	).toEqual(command);
+	const confirmed = parseCredentialManagement({ revoke: 'token:7' }, true);
+
+	expect(confirmed.password).toBeUndefined();
+	expect(confirmed.tokenId).toBe(7);
+	expect(confirmed.device).toBeUndefined();
 });
 
 test('personal tokens default to identity only and cannot exceed current grants', () => {
@@ -165,6 +221,22 @@ test('personal tokens default to identity only and cannot exceed current grants'
 
 	for (const token_name of [' ', 'two\nlines', 'x'.repeat(81)]) {
 		expect(() => parseTokenCredentials({ ...login, token_name })).toThrow();
+	}
+});
+
+test('token credentials accept only positive safe whole numbers for optional expiry', () => {
+	const login = { email: 'member@example.com', password: 'secret' };
+
+	for (const expires_in_days of [null, '1', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		expect(() => parseTokenCredentials({ ...login, expires_in_days })).toThrow(
+			'Expected a positive whole number of days for token expiry.',
+		);
+	}
+
+	for (const expires_in_days of [1, Number.MAX_SAFE_INTEGER]) {
+		expect(parseTokenCredentials({ ...login, expires_in_days }).expiresInDays).toBe(
+			expires_in_days,
+		);
 	}
 });
 
@@ -467,7 +539,7 @@ test('signed token action skips absent tokens and commits successful mutation in
 			},
 		});
 
-		expect(result).toBe(userId !== null);
+		expect(result).toBe(userId);
 		expect(mutations).toBe(userId === null ? 0 : 1);
 	}
 });

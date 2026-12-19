@@ -98,7 +98,14 @@ describe('oauth browser state', () => {
 		expect(verifyOAuthState(request(`oauth_state=${saml.state}`), saml.state, options)).toBe(false);
 		expect(verifySamlState(request(`saml_state=${oauth.state}`), oauth.state, options)).toBe(false);
 		expect(saml.cookie).toContain('SameSite=None; Max-Age=600; Secure');
-		expect(clearSamlStateCookie(options)).toContain('SameSite=None; Max-Age=0; Secure');
+		const second = createSamlStateCookie(options);
+
+		const concurrent = request(`${pair(saml.cookie)}; ${pair(second.cookie)}`);
+
+		expect(verifySamlState(concurrent, saml.state, options)).toBe(true);
+		expect(verifySamlState(concurrent, second.state, options)).toBe(true);
+		expect(verifySamlState(request(pair(second.cookie)), saml.state, options)).toBe(false);
+		expect(clearSamlStateCookie(saml.state, options)).toContain('SameSite=None; Max-Age=0; Secure');
 	});
 
 	test('rejects genuinely signed noncanonical, future and expired state values', () => {
@@ -185,7 +192,7 @@ describe('oauth browser state', () => {
 
 			for (const [cookie, cleared, name] of [
 				[oauth.cookie, clearOAuthStateCookie(settings), 'oauth_state'],
-				[saml.cookie, clearSamlStateCookie(settings), 'saml_state'],
+				[saml.cookie, clearSamlStateCookie(saml.state, settings) ?? '', `saml_state_${saml.state}`],
 				[pkce, clearOidcPkceCookie(settings), 'oidc_pkce'],
 			] as const) {
 				expect(cookie.startsWith(`${prefix}${name}=`)).toBe(true);
@@ -194,7 +201,7 @@ describe('oauth browser state', () => {
 				expect(cookie).not.toContain('Domain=');
 				expect(cleared).toContain('Max-Age=0');
 
-				if (production || name === 'saml_state') {
+				if (production || name.startsWith('saml_state_')) {
 					expect(cookie).toContain('; Secure');
 					expect(cleared).toContain('; Secure');
 				} else {
@@ -217,6 +224,18 @@ describe('oauth browser state', () => {
 		}
 	});
 
+	test('SAML state cleanup requires the exact canonical RelayState before setting a cookie', () => {
+		const { state } = createSamlStateCookie(options);
+
+		for (const value of ['', `${state}0`, 'A'.repeat(48), `${state}; Path=/other`]) {
+			expect(clearSamlStateCookie(value, options)).toBeUndefined();
+		}
+
+		expect(clearSamlStateCookie(state, options)).toBe(
+			`saml_state_${state}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`,
+		);
+	});
+
 	test('optional ambient configuration still issues and clears production names consistently', () => {
 		const appEnv = process.env.APP_ENV;
 
@@ -230,7 +249,9 @@ describe('oauth browser state', () => {
 			expect(oauth.cookie.startsWith('__Host-oauth_state=')).toBe(true);
 			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state)).toBe(true);
 			expect(clearOAuthStateCookie().startsWith('__Host-oauth_state=')).toBe(true);
-			expect(clearSamlStateCookie().startsWith('__Host-saml_state=')).toBe(true);
+			const saml = createSamlStateCookie();
+
+			expect(clearSamlStateCookie(saml.state)).toStartWith(`__Host-saml_state_${saml.state}=;`);
 			expect(sealOidcPkceCookie(handshake).startsWith('__Host-oidc_pkce=')).toBe(true);
 			expect(clearOidcPkceCookie().startsWith('__Host-oidc_pkce=')).toBe(true);
 		} finally {

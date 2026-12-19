@@ -243,8 +243,11 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		DATABASE_URL: 'postgres://app@db.internal/app',
 		CSRF_SECRET: 'c'.repeat(32),
 		MAIL_DRIVER: 'smtp',
+		MAIL_HOST: 'mail.example.test',
+		MAIL_FROM: 'noreply@example.test',
 		CACHE_DRIVER: 'redis',
 		QUEUE_DRIVER: 'redis',
+		REDIS_URL: 'redis://cache.example.test',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify(configuration()),
 	};
 

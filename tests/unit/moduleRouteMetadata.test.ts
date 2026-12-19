@@ -49,9 +49,21 @@ test('route plans preserve plain handlers and normalize executable method maps',
 	expect(getRouteInventory(result)).toEqual([
 		{ method: 'GET', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
 		{ method: 'POST', path: '/methods', middleware, openApi: { summary: 'Write contract' } },
-		{ method: 'HEAD', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
+		{
+			method: 'HEAD',
+			path: '/methods',
+			implicitHead: true,
+			middleware,
+			openApi: { summary: 'Read contract' },
+		},
 		{ method: 'GET', path: '/plain', middleware, openApi: { summary: 'Plain contract' } },
-		{ method: 'HEAD', path: '/plain', middleware, openApi: { summary: 'Plain contract' } },
+		{
+			method: 'HEAD',
+			path: '/plain',
+			implicitHead: true,
+			middleware,
+			openApi: { summary: 'Plain contract' },
+		},
 	]);
 });
 
@@ -68,7 +80,7 @@ test("independent route maps cannot overwrite another application's metadata", (
 	expect(getRouteInventory(first)).toBe(before);
 	expect(getRouteInventory(second)).toEqual([
 		{ method: 'GET', path: '/shared', middleware: ['web'] },
-		{ method: 'HEAD', path: '/shared', middleware: ['web'] },
+		{ method: 'HEAD', path: '/shared', implicitHead: true, middleware: ['web'] },
 	]);
 	expect(() => composeRouteMaps(first, second)).toThrow('Duplicate route');
 	expect(getRouteInventory(first)).toBe(before);

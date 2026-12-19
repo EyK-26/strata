@@ -7,10 +7,14 @@ import { GENERATED_REDIS_MINIMUM } from './renderDocumentation.ts';
 export function renderAgentInstructions(projectName: string, plan: StarterFeaturePlan): string {
 	const { layers, decisions, services } = plan;
 
-	const extras = Object.entries(layers.extras)
-		.filter(([, enabled]) => enabled)
-		.map(([name]) => name)
-		.sort();
+	const extras = [
+		...Object.entries(layers.extras)
+			.filter(([, enabled]) => enabled)
+			.map(([name]) => name),
+		...(layers.registration ? ['registration'] : []),
+		...(layers.passkeys ? ['passkeys'] : []),
+		...(decisions.cookie && decisions.token ? ['api-tokens'] : []),
+	].sort();
 
 	return `# Building ${projectName}
 
@@ -96,10 +100,10 @@ and image capabilities through Strata's APIs instead of adding duplicate framewo
 
 Check src/config/auth.ts for installed guards. Public registration follows FEATURE_REGISTRATION. Keep verification and MFA checks on privileged access.
 Write and find users by email only through the account services (accounts.emailColumns, emailWhere, emailIdentifier): users.email may be ciphertext, and users.email_lookup is what lookups and uniqueness match.
-${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls ? 'Define named workspace grants in src/config/auth.ts. Require an active membership on the selected host. Recheck permissions with runWorkspaceAction for jobs and commands. A home tenant or platform role grants no workspace access.\n' : ''}To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
+${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls ? 'Define named workspace grants in src/config/auth.ts. Require an active membership on the selected host for workspace actions. Keep the identity-only policy on account routes such as invitation acceptance, which can run before membership is active. Recheck workspace permissions with runWorkspaceAction for jobs and commands. A home tenant or platform role grants no workspace access.\n' : ''}See [Accounts and sign-in](README.md#accounts-and-sign-in) for the routes and credential transitions selected here. To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
 
 Keep the generated authentication and account-state checks. Authentication, abilities and resource policies are separate checks; do not bypass them in a new endpoint.
-${decisions.cookie ? 'Preserve the existing cookie/CSRF handshake and server-side session handling. Do not store session credentials in browser storage or mint cookies in controllers.\n' : ''}${decisions.token ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns, tenant-aware models and automatic ownership from the trusted current tenant. Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers. A new table forces RLS with a policy; declare narrower runtime access, or none, in src/db/runtimeGrants.ts.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
+${decisions.cookie ? `Preserve the existing cookie/CSRF handshake and server-side session handling. JSON clients refresh the CSRF token after ${decisions.mfa ? 'session sign-in, session logout or browser MFA enrollment' : 'session sign-in or logout'}. Do not store session credentials in browser storage or mint cookies in controllers.\n` : ''}${decisions.token ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns and tenant-aware models. On create, supply the trusted owner with database.model(Product).create(values, { tenant_id: established.tenant.id }); tenant_id stays outside the fillable fields. Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers. A new table forces RLS with a policy; declare narrower runtime access, or none, in src/db/runtimeGrants.ts.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
 ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail transport before relying on delivered account emails.\n' : 'SMTP is selected; use the configured transport and preserve failure/retry handling without logging credentials.\n'}
 ## Commands and validation
 
@@ -108,17 +112,18 @@ ${services.docker.length ? `selected Docker services (${services.docker.join(', 
 
 \`\`\`sh
 bun install
+bun strata env:init
 bun run check
 bun run format:check
 bun run db:migrate:test   # the TEST_* databases in .env, before bun run test
 bun run test
 bun run db:migrate
-${decisions.rls ? '# On a fresh development database, create workspace 1 first (README.md, "Run it").\n' : ''}bun run dev
+bun run dev
 \`\`\`
 
 Run migrations against the intended development database after reviewing the changes.
 db:fresh is destructive; never use it on shared or production data. Demo seeds are
-development-only. Use disposable test data. Use bun test with a file path for focused checks.
+development-only. Use disposable test data. The [testing guide](https://github.com/EyK-26/strata/blob/main/docs/TESTING.md) covers fixtures, isolation and real sign-in.
 Use bun run format to apply formatting, then inspect the diff. There is no linter by default:
 bun run check typechecks and bun run format:check checks formatting.
 Inspect package.json for additional commands and add application tests where needed.
@@ -127,8 +132,7 @@ Keep changes small and inspect the diff. Avoid reading unrelated files or repeat
 running full suites. Recheck affected behavior after edits; report what ran and what
 remains unverified. Do not replace a failed check with a weaker assertion. Keep new
 dependencies, public APIs and infrastructure proportional to the product requirement.
-Declare a third-party dependency as a >= minimum at the release you tested, with no upper
-bound, and commit bun.lock. Keep the @getstrata packages together on one ^ major.
+Use a caret range beginning at the release you tested and commit bun.lock. Keep the @getstrata packages together on one ^ major.
 
 ## Framework reference
 

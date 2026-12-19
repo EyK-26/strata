@@ -58,6 +58,7 @@ export interface PasswordConfirmReadOptions {
 	readonly fallbackPath?: string;
 	/** When configured, bind a proof to the selected browser or Authorization credential. */
 	readonly sessionCookie?: Readonly<{ cookieName: string; production: boolean }>;
+	readonly apiTokenScheme?: string;
 }
 
 export interface PasswordConfirmWriteOptions extends PasswordConfirmReadOptions {
@@ -100,7 +101,9 @@ function readConfirmingCredential(
 	const source = currentCredentialSource();
 
 	if (source === 'bearer') {
-		const token = readBearerToken(request);
+		const token =
+			readBearerToken(request) ??
+			(options.apiTokenScheme && readBearerToken(request, options.apiTokenScheme));
 
 		return token ? JSON.stringify(['bearer', token]) : undefined;
 	}

@@ -6,70 +6,131 @@
   },
   "servers": [
     {
-      "url": "http://localhost:3000/api",
+      "url": "/",
       "description": "Strata API"
-    },
-    {
-      "url": "http://localhost:3000",
-      "description": "Root (health, metrics, SCIM)"
     }
   ],
   "paths": {
     "/api/user": {
       "get": {
-        "summary": "GET /api/user",
+        "summary": "Read the current account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"],
+                      "format": "email"
+                    },
+                    "platformRole": {
+                      "type": "string"
+                    },
+                    "abilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "workspace": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": ["string", "null"]
+                        },
+                        "effectiveRole": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["id", "slug", "role", "effectiveRole"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "platformRole",
+                    "abilities",
+                    "workspace"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf",
-          "authenticated"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
           },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /api/user",
-        "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
-          "authenticated"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+          "token:identity",
+          "authenticated",
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/confirm-password": {
       "post": {
-        "summary": "POST /api/v1/auth/confirm-password",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
           "verified",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -86,16 +147,29 @@
     },
     "/api/v1/auth/credentials": {
       "post": {
-        "summary": "POST /api/v1/auth/credentials",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -112,22 +186,67 @@
     },
     "/api/v1/auth/csrf": {
       "get": {
-        "summary": "GET /api/v1/auth/csrf",
-        "x-strata-middleware": [
-          "csrf"
-        ],
+        "summary": "Fetch a browser CSRF token",
         "responses": {
-          "default": {
-            "description": "Response from the handler"
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["token"],
+                  "additionalProperties": false
+                }
+              }
+            }
           }
-        }
-      },
-      "head": {
-        "summary": "HEAD /api/v1/auth/csrf",
+        },
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf", "token:denied"]
+      }
+    },
+    "/api/v1/auth/email": {
+      "patch": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
-          "csrf"
+          "csrf",
+          "token:identity",
+          "authenticated",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
           "default": {
             "description": "Response from the handler"
           }
@@ -136,14 +255,71 @@
     },
     "/api/v1/auth/forgot-password": {
       "post": {
-        "summary": "POST /api/v1/auth/forgot-password",
+        "summary": "Request a password reset",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    ]
+                  }
+                },
+                "required": ["email"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
-          "identity"
+          "token:denied",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "403": {
             "description": "Forbidden"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "default": {
             "description": "Response from the handler"
@@ -153,27 +329,126 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "summary": "POST /api/v1/auth/login",
-        "x-strata-middleware": [
-          "csrf",
-          "identity"
-        ],
+        "summary": "Sign in with a browser session",
         "responses": {
+          "200": {
+            "description": "Session and refreshed CSRF cookies issued"
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Additional authentication required"
+          },
           "403": {
             "description": "Forbidden"
           },
-          "default": {
-            "description": "Response from the handler"
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    ]
+                  },
+                  "password": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 1024
+                      }
+                    ]
+                  },
+                  "mfa_code": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 128
+                      }
+                    ]
+                  }
+                },
+                "required": ["email", "password"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/logout": {
       "post": {
-        "summary": "POST /api/v1/auth/logout",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
-          "identity"
+          "token:identity",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "403": {
@@ -187,61 +462,120 @@
     },
     "/api/v1/auth/me": {
       "get": {
-        "summary": "GET /api/v1/auth/me",
+        "summary": "Read the current account",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "name": {
+                      "type": ["string", "null"]
+                    },
+                    "email": {
+                      "type": ["string", "null"],
+                      "format": "email"
+                    },
+                    "platformRole": {
+                      "type": "string"
+                    },
+                    "abilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "workspace": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": ["string", "null"]
+                        },
+                        "effectiveRole": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["id", "slug", "role", "effectiveRole"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "platformRole",
+                    "abilities",
+                    "workspace"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf",
-          "authenticated",
-          "identity"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
           },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /api/v1/auth/me",
-        "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:identity",
           "authenticated",
-          "identity"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/mfa": {
       "get": {
-        "summary": "GET /api/v1/auth/mfa",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": []
+          },
+          {
+            "sessionCookieProduction": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
           "verified",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -256,18 +590,31 @@
         }
       },
       "post": {
-        "summary": "POST /api/v1/auth/mfa",
         "security": [
           {
-            "bearerAuth": []
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "authenticated",
           "verified",
           "password-confirm",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -283,19 +630,76 @@
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /api/v1/auth/mfa",
+      }
+    },
+    "/api/v1/auth/mfa/management": {
+      "post": {
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "authenticated",
+          "verified",
+          "identity",
+          "workspace:account"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password": {
+      "patch": {
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:identity",
           "authenticated",
-          "verified",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -312,41 +716,209 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "summary": "POST /api/v1/auth/register",
-        "x-strata-middleware": [
-          "csrf",
-          "identity",
-          "register"
-        ],
+        "summary": "Register an account",
         "responses": {
+          "201": {
+            "description": "Registration request accepted"
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "403": {
             "description": "Forbidden"
           },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many requests"
-          },
-          "default": {
-            "description": "Response from the handler"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 200
+                      }
+                    ]
+                  },
+                  "email": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 254
+                      },
+                      {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    ]
+                  },
+                  "password": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minLength": 8
+                      },
+                      {
+                        "maxLength": 1024
+                      }
+                    ]
+                  }
+                },
+                "required": ["name", "email", "password"]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "identity",
+          "workspace:account",
+          "register"
+        ]
       }
     },
     "/api/v1/auth/reset-password": {
       "post": {
-        "summary": "POST /api/v1/auth/reset-password",
+        "summary": "Complete a password reset",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "description": "Token from the issued link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "description": "Workspace from the issued link.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "in": "query",
+            "name": "email",
+            "required": true,
+            "description": "Email from the issued link.",
+            "schema": {
+              "type": "string",
+              "format": "email"
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "description": "Unix expiry from the issued signed URL.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 1024
+                  }
+                },
+                "required": ["password"]
+              }
+            }
+          }
+        },
         "security": [
           {
+            "basicAuth": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": [],
             "signedUrlAuth": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "signed",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "403": {
             "description": "Forbidden"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "default": {
             "description": "Response from the handler"
@@ -356,33 +928,186 @@
     },
     "/api/v1/auth/tokens": {
       "post": {
-        "summary": "POST /api/v1/auth/tokens",
-        "x-strata-middleware": [
-          "csrf",
-          "identity"
-        ],
+        "summary": "Issue an API token",
         "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["token", "expires_at"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Additional authentication required"
+          },
           "403": {
             "description": "Forbidden"
           },
-          "default": {
-            "description": "Response from the handler"
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 254
+                          },
+                          {
+                            "type": "string",
+                            "format": "email"
+                          }
+                        ]
+                      },
+                      "password": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 1024
+                          }
+                        ]
+                      },
+                      "mfa_code": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 128
+                          }
+                        ]
+                      },
+                      "token_name": {
+                        "allOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "minLength": 1
+                          },
+                          {
+                            "maxLength": 80
+                          },
+                          {
+                            "pattern": "^[^\\p{Cc}]+$"
+                          }
+                        ]
+                      },
+                      "abilities": {},
+                      "expires_in_days": {}
+                    },
+                    "required": ["email", "password"]
+                  },
+                  {
+                    "properties": {
+                      "abilities": {
+                        "type": "array",
+                        "maxItems": 64,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[\\w][\\w.:-]{0,99}$"
+                        }
+                      },
+                      "expires_in_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "basicAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
+        "x-strata-middleware": [
+          "csrf",
+          "token:denied",
+          "identity",
+          "workspace:account"
+        ]
       }
     },
     "/api/v1/auth/verification-notification": {
       "post": {
-        "summary": "POST /api/v1/auth/verification-notification",
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
           }
         ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:identity",
           "authenticated",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "401": {
@@ -399,16 +1124,63 @@
     },
     "/api/v1/auth/verify-email": {
       "post": {
-        "summary": "POST /api/v1/auth/verify-email",
+        "summary": "Verify the account email",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "description": "Token from the issued link.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "description": "Workspace from the issued link.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "expires",
+            "in": "query",
+            "required": true,
+            "description": "Unix expiry from the issued signed URL.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          }
+        ],
         "security": [
           {
+            "basicAuth": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieDevelopment": [],
+            "csrfHeader": [],
+            "signedUrlAuth": []
+          },
+          {
+            "csrfCookieProduction": [],
+            "csrfHeader": [],
             "signedUrlAuth": []
           }
         ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
           "csrf",
+          "token:denied",
           "signed",
-          "identity"
+          "identity",
+          "workspace:account"
         ],
         "responses": {
           "403": {
@@ -420,23 +1192,97 @@
         }
       }
     },
-    "/auth/saml": {
-      "get": {
-        "summary": "GET /auth/saml",
+    "/api/v1/auth/workspace-invitation": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-strata-token-access": "identity",
+        "x-strata-workspace": "account",
         "x-strata-middleware": [
-          "csrf"
+          "csrf",
+          "token:identity",
+          "authenticated",
+          "verified",
+          "identity",
+          "workspace:account"
         ],
         "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
           "default": {
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /auth/saml",
-        "x-strata-middleware": [
-          "csrf"
+      }
+    },
+    "/api/v1/workspace/memberships": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "basicAuth": []
+          },
+          {
+            "sessionCookieDevelopment": [],
+            "csrfCookieDevelopment": [],
+            "csrfHeader": []
+          },
+          {
+            "sessionCookieProduction": [],
+            "csrfCookieProduction": [],
+            "csrfHeader": []
+          }
         ],
+        "x-strata-token-access": {
+          "ability": "workspace:manage"
+        },
+        "x-strata-workspace": "required",
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "ability:workspace:manage"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/auth/saml": {
+      "get": {
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf", "token:denied"],
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -446,11 +1292,21 @@
     },
     "/auth/saml/acs": {
       "post": {
-        "summary": "POST /auth/saml/acs",
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "identity"
-        ],
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "token:denied", "identity"],
+        "responses": {
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/auth/saml/metadata": {
+      "get": {
+        "x-strata-token-access": "denied",
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf", "token:denied"],
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -460,15 +1316,15 @@
     },
     "/health": {
       "get": {
-        "summary": "GET /health",
         "responses": {
           "default": {
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /health",
+      }
+    },
+    "/live": {
+      "get": {
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -478,15 +1334,6 @@
     },
     "/metrics": {
       "get": {
-        "summary": "GET /metrics",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /metrics",
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -496,15 +1343,6 @@
     },
     "/ready": {
       "get": {
-        "summary": "GET /ready",
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /ready",
         "responses": {
           "default": {
             "description": "Response from the handler"
@@ -512,18 +1350,15 @@
         }
       }
     },
-    "/scim/v2/ServiceProviderConfig": {
+    "/scim/v2": {
       "get": {
-        "summary": "GET /scim/v2/ServiceProviderConfig",
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -532,18 +1367,113 @@
             "description": "Response from the handler"
           }
         }
-      },
-      "head": {
-        "summary": "HEAD /scim/v2/ServiceProviderConfig",
+      }
+    },
+    "/scim/v2/ResourceTypes": {
+      "get": {
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/scim/v2/ResourceTypes/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/scim/v2/Schemas": {
+      "get": {
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/scim/v2/Schemas/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/scim/v2/ServiceProviderConfig": {
+      "get": {
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"],
         "responses": {
           "401": {
             "description": "Unauthorized"
@@ -556,166 +1486,2019 @@
     },
     "/scim/v2/Users": {
       "get": {
-        "summary": "GET /scim/v2/Users",
+        "summary": "List SCIM users",
+        "tags": ["SCIM"],
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "startIndex",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200,
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SCIM user list",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+                      }
+                    },
+                    "startIndex": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "totalResults": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "itemsPerPage": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 200
+                    },
+                    "Resources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254
+                          },
+                          "externalId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254
+                          },
+                          "name": {
+                            "type": "object",
+                            "properties": {
+                              "formatted": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              },
+                              "familyName": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              },
+                              "givenName": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              },
+                              "middleName": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              },
+                              "honorificPrefix": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              },
+                              "honorificSuffix": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 254
+                              }
+                            }
+                          },
+                          "displayName": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "emails": {
+                            "type": "array",
+                            "maxItems": 32,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "value": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 254,
+                                  "format": "email"
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "primary": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": ["value"]
+                            }
+                          },
+                          "schemas": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "contains": {
+                              "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                            }
+                          },
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "readOnly": true
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "resourceType": {
+                                "const": "User"
+                              },
+                              "location": {
+                                "type": "string",
+                                "format": "uri"
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "created": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "lastModified": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "resourceType",
+                              "location",
+                              "version",
+                              "created",
+                              "lastModified"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "schemas",
+                          "id",
+                          "userName",
+                          "active",
+                          "name",
+                          "displayName",
+                          "emails",
+                          "meta"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "startIndex",
+                    "totalResults",
+                    "itemsPerPage",
+                    "Resources"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid SCIM request",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"]
       },
       "post": {
-        "summary": "POST /scim/v2/Users",
+        "summary": "Provision a SCIM user",
+        "tags": ["SCIM"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "name": {
+                    "type": "object",
+                    "properties": {
+                      "formatted": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "familyName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "givenName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "middleName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificPrefix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificSuffix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      }
+                    }
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "emails": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254,
+                          "format": "email"
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "primary": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["value"]
+                    }
+                  },
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "contains": {
+                      "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                    }
+                  }
+                },
+                "required": ["schemas", "userName"]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "name": {
+                    "type": "object",
+                    "properties": {
+                      "formatted": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "familyName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "givenName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "middleName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificPrefix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificSuffix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      }
+                    }
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "emails": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254,
+                          "format": "email"
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "primary": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["value"]
+                    }
+                  },
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "contains": {
+                      "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                    }
+                  }
+                },
+                "required": ["schemas", "userName"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "SCIM user resource",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "externalId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "name": {
+                      "type": "object",
+                      "properties": {
+                        "formatted": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "familyName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "givenName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "middleName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificPrefix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificSuffix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        }
+                      }
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "emails": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254,
+                            "format": "email"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "primary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["value"]
+                      }
+                    },
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "readOnly": true
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "const": "User"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "location",
+                        "version",
+                        "created",
+                        "lastModified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "name",
+                    "displayName",
+                    "emails",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid SCIM request",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "A supplied identifier is unavailable",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported SCIM media type",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /scim/v2/Users",
-        "security": [
-          {
-            "scimBearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"]
       }
     },
     "/scim/v2/Users/{id}": {
       "get": {
-        "summary": "GET /scim/v2/Users/:id",
+        "summary": "Read a SCIM user",
+        "tags": ["SCIM"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SCIM user resource",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "externalId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "name": {
+                      "type": "object",
+                      "properties": {
+                        "formatted": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "familyName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "givenName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "middleName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificPrefix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificSuffix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        }
+                      }
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "emails": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254,
+                            "format": "email"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "primary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["value"]
+                      }
+                    },
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "readOnly": true
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "const": "User"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "location",
+                        "version",
+                        "created",
+                        "lastModified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "name",
+                    "displayName",
+                    "emails",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "SCIM user not found",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"]
       },
       "put": {
-        "summary": "PUT /scim/v2/Users/:id",
+        "summary": "Replace a SCIM user",
+        "tags": ["SCIM"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "name": {
+                    "type": "object",
+                    "properties": {
+                      "formatted": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "familyName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "givenName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "middleName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificPrefix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificSuffix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      }
+                    }
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "emails": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254,
+                          "format": "email"
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "primary": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["value"]
+                    }
+                  },
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "contains": {
+                      "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                    }
+                  }
+                },
+                "required": ["schemas", "userName"]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "userName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "externalId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "name": {
+                    "type": "object",
+                    "properties": {
+                      "formatted": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "familyName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "givenName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "middleName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificPrefix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      },
+                      "honorificSuffix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 254
+                      }
+                    }
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254
+                  },
+                  "active": {
+                    "type": "boolean"
+                  },
+                  "emails": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254,
+                          "format": "email"
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "primary": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["value"]
+                    }
+                  },
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "contains": {
+                      "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                    }
+                  }
+                },
+                "required": ["schemas", "userName"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SCIM user resource",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "externalId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "name": {
+                      "type": "object",
+                      "properties": {
+                        "formatted": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "familyName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "givenName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "middleName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificPrefix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificSuffix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        }
+                      }
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "emails": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254,
+                            "format": "email"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "primary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["value"]
+                      }
+                    },
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "readOnly": true
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "const": "User"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "location",
+                        "version",
+                        "created",
+                        "lastModified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "name",
+                    "displayName",
+                    "emails",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid SCIM request",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "SCIM user not found",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A supplied identifier is unavailable",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match precondition failed",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported SCIM media type",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"]
       },
       "patch": {
-        "summary": "PATCH /scim/v2/Users/:id",
+        "summary": "Update a SCIM user",
+        "tags": ["SCIM"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "contains": {
+                      "const": "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+                    }
+                  },
+                  "Operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": ["add", "replace", "remove"]
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "value": {}
+                      },
+                      "required": ["op"]
+                    }
+                  }
+                },
+                "required": ["schemas", "Operations"]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schemas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "contains": {
+                      "const": "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+                    }
+                  },
+                  "Operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": ["add", "replace", "remove"]
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "value": {}
+                      },
+                      "required": ["op"]
+                    }
+                  }
+                },
+                "required": ["schemas", "Operations"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SCIM user resource",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "externalId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "name": {
+                      "type": "object",
+                      "properties": {
+                        "formatted": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "familyName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "givenName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "middleName": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificPrefix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        },
+                        "honorificSuffix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 254
+                        }
+                      }
+                    },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 254
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "emails": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254,
+                            "format": "email"
+                          },
+                          "type": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "primary": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["value"]
+                      }
+                    },
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:schemas:core:2.0:User"
+                      }
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "readOnly": true
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "resourceType": {
+                          "const": "User"
+                        },
+                        "location": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "created": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastModified": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "required": [
+                        "resourceType",
+                        "location",
+                        "version",
+                        "created",
+                        "lastModified"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "schemas",
+                    "id",
+                    "userName",
+                    "active",
+                    "name",
+                    "displayName",
+                    "emails",
+                    "meta"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid SCIM request",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "SCIM user not found",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A supplied identifier is unavailable",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match precondition failed",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported SCIM media type",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"]
       },
       "delete": {
-        "summary": "DELETE /scim/v2/Users/:id",
+        "summary": "Delete a SCIM user",
+        "tags": ["SCIM"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "SCIM user deleted"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "SCIM user not found",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match precondition failed",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schemas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "contains": {
+                        "const": "urn:ietf:params:scim:api:messages:2.0:Error"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "scimType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["schemas", "status", "detail"]
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "scimBearerAuth": []
           }
         ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
-      },
-      "head": {
-        "summary": "HEAD /scim/v2/Users/:id",
-        "security": [
-          {
-            "scimBearerAuth": []
-          }
-        ],
-        "x-strata-middleware": [
-          "csrf-exempt",
-          "scim"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-workspace": "required",
+        "x-strata-middleware": ["csrf-exempt", "scim"]
       }
     }
   },
@@ -725,14 +3508,48 @@
         "type": "http",
         "scheme": "bearer"
       },
-      "scimBearerAuth": {
+      "basicAuth": {
         "type": "http",
-        "scheme": "bearer"
+        "scheme": "basic"
+      },
+      "sessionCookieDevelopment": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "contract_session",
+        "description": "Development browser session."
+      },
+      "sessionCookieProduction": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-contract_session",
+        "description": "Production browser session."
+      },
+      "csrfCookieDevelopment": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "contract_csrf",
+        "description": "Development browser CSRF cookie."
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-csrf-token",
+        "description": "Submit the application CSRF token with the CSRF cookie and same-origin Origin header."
+      },
+      "csrfCookieProduction": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-contract_csrf",
+        "description": "Production browser CSRF cookie."
       },
       "signedUrlAuth": {
         "type": "apiKey",
         "in": "query",
         "name": "signature"
+      },
+      "scimBearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
       }
     },
     "schemas": {
@@ -747,57 +3564,7 @@
             "additionalProperties": true
           }
         },
-        "required": [
-          "error"
-        ]
-      },
-      "UserResource": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "role": {
-            "type": "string"
-          }
-        }
-      },
-      "OrganizationResource": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "slug": {
-            "type": "string"
-          }
-        }
-      },
-      "PaginatedMeta": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer"
-          },
-          "per_page": {
-            "type": "integer"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "last_page": {
-            "type": "integer"
-          }
-        }
+        "required": ["error"]
       }
     }
   }

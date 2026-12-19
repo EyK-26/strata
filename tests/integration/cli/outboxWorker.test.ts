@@ -340,6 +340,12 @@ describe('outbox worker', () => {
 				'FLUSHED',
 				'CLOSED',
 				'[outbox:work] Polling stopped.',
+				JSON.stringify({
+					level: 'info',
+					message: 'Shutdown completed.',
+					reason: 'SIGTERM',
+					timedOut: false,
+				}),
 			]);
 		} finally {
 			clearTimeout(timer);
@@ -554,9 +560,18 @@ describe('outbox worker', () => {
 			while (!(await reader.read()).done) {}
 
 			expect(await child.exited).toBe(1);
-			expect(await new Response(child.stderr).text()).toContain(
-				'native boot failure after SIGTERM',
-			);
+			const stderr = await new Response(child.stderr).text();
+
+			expect(stderr).not.toContain('native boot failure after SIGTERM');
+			expect(JSON.parse(stderr)).toEqual({
+				level: 'error',
+				message: 'Shutdown operation failed.',
+				reason: 'SIGTERM',
+				phase: 'stop',
+				resource: expect.stringMatching(/^outbox:[a-f0-9-]{36}:boot$/),
+				errorName: 'Error',
+				codes: [],
+			});
 			expect(output).not.toContain('Starting SQL outbox polling');
 		} finally {
 			clearTimeout(timer);

@@ -3,6 +3,7 @@ import { createShutdownSignalPolicy } from '@getstrata/core/lifecycle/gracefulSh
 import {
 	type BunChildSupervisor,
 	createBunChildSupervisor,
+	defaultSupervision,
 	type NativeHost,
 	type ParentSignal,
 	type SignalHost,
@@ -33,6 +34,10 @@ async function runDevServer(
 	let child: BunChildSupervisor | undefined;
 
 	let generation = 0;
+
+	let resume: (() => void) | undefined;
+
+	const wake = () => resume?.();
 
 	let stopping = false;
 
@@ -71,6 +76,7 @@ async function runDevServer(
 		firstSignal = received;
 		stopping = true;
 		controller.abort();
+		wake();
 
 		if (child?.application.state.phase === 'ready') {
 			void child.application.stop({ reason: received });
@@ -89,6 +95,7 @@ async function runDevServer(
 			app,
 			() => {
 				generation++;
+				wake();
 				stopReadyChild();
 			},
 			controller.signal,
@@ -97,6 +104,7 @@ async function runDevServer(
 		void watcher.completion.catch((error: unknown) => {
 			discoveryFailure = { error };
 			stopping = true;
+			wake();
 			stopReadyChild();
 		});
 
@@ -121,8 +129,39 @@ async function runDevServer(
 			code = await running;
 			child = undefined;
 
-			if (generation === observed) {
-				break;
+			if (generation === observed && !stopping) {
+				if (!app.server || code === 0) {
+					break;
+				}
+
+				console.error(
+					'Development server stopped. Waiting for an application file change to restart.',
+				);
+				const {
+					supervisorPid,
+					parentPid,
+					every: monitorParent,
+				} = host.supervision ?? defaultSupervision();
+
+				const edited = new Promise<void>((done) => {
+					resume = done;
+				});
+
+				const stopMonitoring =
+					supervisorPid === undefined
+						? undefined
+						: monitorParent(() => {
+								if (parentPid() !== supervisorPid) {
+									signal('SIGTERM');
+								}
+							});
+
+				try {
+					await edited;
+				} finally {
+					stopMonitoring?.();
+					resume = undefined;
+				}
 			}
 		}
 	} catch (error) {

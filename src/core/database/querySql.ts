@@ -1,3 +1,5 @@
+import { QueryInputError } from '@getstrata/core/database/errors';
+
 import { JsonScalarParameter } from '#strata-orm-internal';
 
 import type { SqlDialect } from './sqlDialects.ts';
@@ -67,13 +69,23 @@ function assertExactParameter(value: unknown, context = 'Query parameter'): void
 		typeof value === 'number' &&
 		(!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
 	) {
-		throw new TypeError(
+		throw new QueryInputError(
 			`${context} is not an exact number (${String(value)}): numbers must be finite and integers must be safe (at most ${Number.MAX_SAFE_INTEGER} in magnitude). Pass a bigint or a string instead.`,
 		);
 	}
 
-	if (typeof value === 'string' && value.includes('\0')) {
-		throw new TypeError(`${context} cannot contain a NUL character (U+0000).`);
+	if (typeof value === 'string') {
+		if (value.includes('\0')) {
+			throw new QueryInputError(`${context} cannot contain a NUL character (U+0000).`);
+		}
+
+		if (!value.isWellFormed()) {
+			throw new QueryInputError(`${context} must be well-formed Unicode.`);
+		}
+	}
+
+	if (value instanceof Date && !Number.isFinite(value.getTime())) {
+		throw new QueryInputError(`${context} must be a valid Date.`);
 	}
 }
 

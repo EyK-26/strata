@@ -36,4 +36,16 @@ describe('discoverListeners manifest validation', () => {
 		);
 		expect(await discoverListeners({ manifest: [valid] })).toHaveLength(1);
 	});
+
+	test('appends module declarations after manifest entries and deduplicates shared declarations', async () => {
+		const first = defineEventListener('fixture.first', () => {});
+
+		const second = defineEventListener('fixture.second', () => {});
+
+		const declarations = await discoverListeners({ manifest: [first] }, [first, second]);
+
+		expect(declarations).toEqual([first, second]);
+		expect(declarations[1]).not.toBe(second);
+		expect(Object.isFrozen(declarations[1]?.services)).toBeTrue();
+	});
 });

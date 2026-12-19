@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { defineModel, field } from '@getstrata/core/database/model';
 import { PreconditionFailedError } from '@getstrata/core/errors/http';
 import {
 	applyConditionalGet,
@@ -11,6 +12,21 @@ import {
 	ifNoneMatchSatisfied,
 	isEtagEnabled,
 } from '@getstrata/core/http/etag';
+
+import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
+class Entry extends defineModel({
+	table: 'etag_entries',
+	fields: {
+		id: field.number(),
+		name: field.string(),
+		updated_at: field.timestamp(),
+		metadata: field.json(),
+	},
+}) {
+	static $timestamps = false;
+}
 
 describe('etagFromResource', () => {
 	test('uses updated_at when present', () => {
@@ -49,6 +65,74 @@ describe('etagFromModel', () => {
 		expect(etagFromModel('model')).toBe(etagFromResource({}));
 		expect(etagFromModel(42)).toBe(etagFromResource({}));
 	});
+
+	test('versioned Model instances reject stale preconditions and keep stable row versions', async () => {
+		await withBoundDatabase(
+			{
+				definition: { default: 'main', connections: { main: UNOPENED_POSTGRES }, models: [Entry] },
+				connection: {
+					async unsafe() {
+						throw new Error('No SQL expected for hydrated records.');
+					},
+				},
+			},
+			async (database) => {
+				const Model = database.model(Entry);
+
+				const first = Model.hydrate({
+					id: 8,
+					name: 'draft',
+					updated_at: '2026-01-01T00:00:00Z',
+					metadata: { b: 9_007_199_254_740_992n, a: 1 },
+				});
+
+				const unchanged = Model.hydrate({
+					id: 8,
+					name: 'draft',
+					updated_at: '2026-01-01T00:00:00Z',
+					metadata: { a: 1, b: 9_007_199_254_740_992n },
+				});
+
+				const second = Model.hydrate({
+					id: 8,
+					name: 'published',
+					updated_at: '2026-01-02T00:00:00Z',
+					metadata: { a: 1, b: 9_007_199_254_740_992n },
+				});
+
+				const oneMore = Model.hydrate({
+					...first.toObject(),
+					metadata: { a: 1, b: 9_007_199_254_740_993n },
+				});
+
+				const old = etagFromModel(first);
+
+				const fresh = etagFromModel(second);
+
+				expect(etagFromModel(unchanged)).toBe(old);
+				expect(etagFromModel(oneMore)).not.toBe(old);
+				expect(fresh).not.toBe(old);
+				expect(() =>
+					assertIfMatch(
+						new Request('https://example.test/entries/8', {
+							headers: { 'if-match': old },
+						}),
+						fresh,
+						{ required: true },
+					),
+				).toThrow(PreconditionFailedError);
+				expect(
+					applyConditionalGet(
+						new Request('https://example.test/entries/8', {
+							headers: { 'if-none-match': old },
+						}),
+						new Response('published'),
+						fresh,
+					).status,
+				).toBe(200);
+			},
+		);
+	});
 });
 
 describe('computeEtagFromJson', () => {
@@ -84,6 +168,18 @@ describe('ifMatchSatisfied', () => {
 		const request = new Request('http://example.test/items/1');
 
 		expect(ifMatchSatisfied(request, 'W/"abc"')).toBe(false);
+	});
+
+	test('accepts a wildcard precondition for an existing representation', () => {
+		const request = new Request('https://example.test/entries/8', {
+			method: 'PUT',
+			headers: { 'if-match': ' * ' },
+		});
+
+		const etag = etagFromResource({ id: 8 });
+
+		expect(ifMatchSatisfied(request, etag)).toBe(true);
+		expect(() => assertIfMatch(request, etag, { required: true })).not.toThrow();
 	});
 
 	test('matches one of several etags', () => {
@@ -122,6 +218,40 @@ describe('assertIfMatch', () => {
 });
 
 describe('applyConditionalGet', () => {
+	test('carries explicit cache restrictions and HTML type through a conditional response', () => {
+		const tag = 'W/"record"';
+
+		const response = () =>
+			new Response('body', {
+				headers: {
+					'Content-Type': 'text/html;charset=UTF-8',
+					'Content-Length': '4',
+					'Cache-Control': 'private, no-store',
+					Vary: 'Accept, Authorization',
+				},
+			});
+
+		const unchanged = applyConditionalGet(
+			new Request('https://example.test', {
+				headers: { 'If-None-Match': tag },
+			}),
+			response(),
+			tag,
+		);
+
+		expect(unchanged.status).toBe(304);
+		expect(unchanged.headers.get('Cache-Control')).toBe('private, no-store');
+		expect(unchanged.headers.get('Content-Type')).toBe('text/html;charset=UTF-8');
+		expect(unchanged.headers.get('Content-Length')).toBeNull();
+		expect(unchanged.headers.get('Vary')).toBe('Accept, Authorization, X-Tenant-Id');
+
+		const changed = applyConditionalGet(new Request('https://example.test'), response(), tag);
+
+		expect(changed.status).toBe(200);
+		expect(changed.headers.get('Cache-Control')).toBe('private, no-store');
+		expect(changed.headers.get('Vary')).toBe('Accept, Authorization, X-Tenant-Id');
+	});
+
 	test('returns 304 when If-None-Match matches', async () => {
 		const etag = etagFromResource({ id: 1, updated_at: '2026-01-01T00:00:00.000Z' });
 

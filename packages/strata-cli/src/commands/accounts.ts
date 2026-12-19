@@ -1,4 +1,6 @@
 import type { AccountCommands } from '@getstrata/bootstrap/application';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { emailRule, required, stringRule, validateObject } from '@getstrata/core/validation/rules';
 
 import { runInitialAdminCommand } from '../initialAdmin.ts';
 import type { StrataAppConfig } from '../types.ts';
@@ -10,7 +12,9 @@ function isAccountCommands(value: unknown): value is AccountCommands {
 		typeof value === 'object' &&
 		value !== null &&
 		typeof Reflect.get(value, 'tenantRequired') === 'boolean' &&
+		['function', 'undefined'].includes(typeof Reflect.get(value, 'createWorkspace')) &&
 		['function', 'undefined'].includes(typeof Reflect.get(value, 'provisionInitialAdmin')) &&
+		['function', 'undefined'].includes(typeof Reflect.get(value, 'resetMfa')) &&
 		typeof Reflect.get(value, 'rotateEncryption') === 'function'
 	);
 }
@@ -46,14 +50,64 @@ async function provisionAdminCommand(
 
 	const environment = Object.freeze({ ...process.env });
 
-	await runInitialAdminCommand(args, {
+	if (args.includes('--local-mfa') && isProductionEnv(environment)) {
+		throw new Error('--local-mfa is available only in a local or test environment.');
+	}
+
+	const result = await runInitialAdminCommand(args, {
 		tenantRequired,
 		input,
 		provision: (admin) => provisionInitialAdmin(admin, environment),
 	});
-	console.log(
-		'Initial admin provisioned. Complete email verification and MFA through the application.',
+
+	if (result) {
+		console.log(
+			'Local initial admin provisioned. Import this private URI into your authenticator:',
+		);
+		console.log(result.otpauth);
+	} else {
+		console.log(
+			'Initial admin provisioned. Complete email verification and MFA through the application.',
+		);
+	}
+}
+
+async function createWorkspaceCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+	const [slug] = args;
+
+	if (args.length !== 1 || !slug) {
+		throw new Error('Usage: bun strata workspace:create <slug>');
+	}
+
+	const { createWorkspace } = await applicationAccounts(app);
+
+	if (!createWorkspace) {
+		throw new Error('This application does not configure workspace accounts.');
+	}
+
+	const workspace = await createWorkspace(slug, Object.freeze({ ...process.env }));
+
+	console.log(`Created workspace ${workspace.slug} (ID ${workspace.id}).`);
+}
+
+async function resetMfaCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+	if (args.length !== 1) {
+		throw new Error('Usage: bun strata auth:reset-mfa <account-email>');
+	}
+
+	const { email } = validateObject(
+		{ email: args[0] },
+		{ email: [required(), stringRule(), emailRule()] },
 	);
+
+	const { resetMfa } = await applicationAccounts(app);
+
+	if (!resetMfa) {
+		throw new Error('This application does not configure MFA recovery.');
+	}
+
+	await resetMfa(email, Object.freeze({ ...process.env }));
+	console.log('MFA reset. The account must sign in and enroll a new factor.');
 }
 
 async function encryptionRotateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
@@ -72,4 +126,4 @@ async function encryptionRotateCommand(app: StrataAppConfig, args: string[]): Pr
 	);
 }
 
-export { encryptionRotateCommand, provisionAdminCommand };
+export { createWorkspaceCommand, encryptionRotateCommand, provisionAdminCommand, resetMfaCommand };

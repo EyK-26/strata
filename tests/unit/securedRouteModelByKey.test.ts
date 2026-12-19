@@ -18,7 +18,7 @@ describe('securedBindRouteModelByKey', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 
@@ -50,7 +50,7 @@ describe('securedBindRouteModelByKey', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 
@@ -78,7 +78,7 @@ describe('securedBindRouteModelByKey', () => {
 
 		const ports = {
 			auth: { resolve: async () => null },
-			authorize: gate.authorize.bind(gate),
+			authorize: gate.authorizeRecord.bind(gate),
 			etagEnabled: true,
 		};
 

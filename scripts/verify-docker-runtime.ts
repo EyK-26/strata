@@ -32,6 +32,8 @@ let edge: ReturnType<typeof Bun.serve> | undefined;
 
 const redisPassword = crypto.randomUUID().replaceAll('-', '');
 
+const ownerPassword = crypto.randomUUID().replaceAll('-', '');
+
 const operationsPassword = crypto.randomUUID().replaceAll('-', '');
 
 const secrets = Array.from({ length: 5 }, () => crypto.randomUUID().replaceAll('-', ''));
@@ -47,7 +49,7 @@ const [adminPassword, appPassword, session, pepper, metrics] = secrets as [
 const encryptionKey =
 	crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
 
-secrets.push(encryptionKey, redisPassword, operationsPassword);
+secrets.push(ownerPassword, encryptionKey, redisPassword, operationsPassword);
 const directory = await mkdtemp(join(tmpdir(), 'strata-docker-'));
 
 async function run(
@@ -56,9 +58,11 @@ async function run(
 	expected = 0,
 	environment: Record<string, string> = {},
 	outputStream: 'stdout' | 'combined' = expected === 0 ? 'stdout' : 'combined',
+	input?: string,
 ) {
 	const child = Bun.spawn(args, {
 		cwd: root,
+		stdin: input === undefined ? 'ignore' : Buffer.from(input),
 		env: { ...process.env, ...environment },
 		stdout: 'pipe',
 		stderr: 'pipe',
@@ -319,7 +323,7 @@ try {
 			APP_ENV: 'production',
 			NODE_ENV: 'production',
 			STRATA_APP_PASSWORD: appPassword,
-			MIGRATION_DATABASE_URL: `postgresql://postgres:${adminPassword}@${database}:5432/postgres`,
+			MIGRATION_DATABASE_URL: `postgresql://app_owner:${ownerPassword}@${database}:5432/docker_acceptance`,
 		}),
 		{ mode: 0o600 },
 	);
@@ -340,7 +344,33 @@ try {
 		'migrate',
 	];
 
+	// Production migration runs as a schema owner without cluster administration rights.
+	const administer = (sql: string) =>
+		run(
+			['docker', 'exec', '-i', database, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1', '-qAt'],
+			60000,
+			0,
+			{},
+			'stdout',
+			sql,
+		);
+
+	await administer(`
+CREATE ROLE app_owner LOGIN PASSWORD '${ownerPassword}';
+CREATE ROLE strata_app LOGIN NOINHERIT PASSWORD '${appPassword}';
+CREATE ROLE strata_operations LOGIN NOINHERIT BYPASSRLS PASSWORD '${operationsPassword}';
+CREATE DATABASE docker_acceptance OWNER app_owner TEMPLATE template0;
+REVOKE ALL ON DATABASE docker_acceptance FROM PUBLIC;
+GRANT CONNECT ON DATABASE docker_acceptance TO strata_app, strata_operations;
+`);
 	await run(productionMigration);
+	assert.equal(
+		await administer(`\\connect docker_acceptance
+SELECT has_table_privilege('strata_app', 'sessions', 'SELECT')
+   AND NOT has_table_privilege('strata_app', 'tenant', 'SELECT');
+`),
+		't',
+	);
 	const refusedSeed = await run([...productionMigration, '--seed'], 60000, 1);
 
 	assert.match(refusedSeed, /Demo seeding is disabled in production and staging/);

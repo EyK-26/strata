@@ -3,10 +3,15 @@ import { tmpdir } from 'node:os';
 
 import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
+import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { defineApp } from '../../../src/bootstrap/application.ts';
-import { createApplicationServices } from '../../../src/bootstrap/application/services.ts';
+import {
+	createApplicationServices,
+	workspaceQueueIdentity,
+} from '../../../src/bootstrap/application/services.ts';
 import { assertRlsLiveDatabaseRole } from '../../../src/bootstrap/secretsGuard.ts';
 import type { PersistenceInvocation } from '../../../src/core/contracts/persistence.ts';
 
@@ -99,7 +104,11 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 						effects.construction++;
 					},
 				}),
-			).rejects.toThrow('require an explicit OPERATIONS_DATABASE_URL');
+			).rejects.toThrow(
+				APP_ENV === 'production' || APP_ENV === 'staging'
+					? 'set OPERATIONS_DATABASE_URL for RLS tenancy'
+					: 'require an explicit OPERATIONS_DATABASE_URL',
+			);
 			expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
 		}
 	});
@@ -174,7 +183,13 @@ test('application services cannot fall back to main or accept privileged authori
 
 	expect(() =>
 		createApplicationServices(
-			{ TENANCY_DRIVER: 'rls', CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
+			{
+				APP_ENV: 'test',
+				TENANCY_DRIVER: 'rls',
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				TOKEN_HASH_PEPPER: 'p'.repeat(48),
+			},
 			invoke,
 			tmpdir(),
 			{ operations },
@@ -224,4 +239,29 @@ test('queue configuration rejects a string in place of a system job allowlist', 
 	expect(() => fixture('rls', {}, { handoff, systemJobs: JSON.parse('"maintenance"') })).toThrow(
 		'allowlist',
 	);
+});
+
+test('workspace queue identity captures the current tenant only for application jobs', async () => {
+	const identity = workspaceQueueIdentity({
+		APP_ENV: 'test',
+		APP_KEY_PREFIX: 'receipts',
+		TOKEN_HASH_PEPPER: 'workspace-queue-pepper-fixture',
+	});
+
+	const tenant = { id: 8, slug: 'directory' };
+
+	const job = { name: 'module.receipts', payload: { count: 3 } };
+
+	const handoff = await runWithTenant(tenant, () => identity.capture(job.name, job.payload));
+
+	expect(identity.handoff.verify({ ...job, handoff })).toEqual({
+		actor: { kind: 'system', policy: 'queue.job' },
+		tenant: { id: tenant.id },
+	});
+	expect(
+		identity.handoff.verify({ ...job, handoff: identity.capture(job.name, job.payload) }),
+	).toEqual({ actor: { kind: 'system', policy: 'queue.job' } });
+	expect(
+		await runWithTenant(tenant, () => identity.capture(ExportAuditLogsJob.jobName, {})),
+	).toBeUndefined();
 });

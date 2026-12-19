@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
+import { op } from '@getstrata/core/database/model';
 import { RepositoryQuery } from '@getstrata/core/database/repositoryQuery';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -106,6 +107,10 @@ describe('Phase 3 BaseRepository chunk and cursorPaginate', () => {
 					{ id: 13, title: 'Thirteen', published_at: new Date() },
 				]);
 
+				await expect(
+					repository.cursorPaginate({ perPage: 2, cursor: {} as never }),
+				).rejects.toThrow('Cursor values must be');
+				expect(connection.calls).toHaveLength(0);
 				const result = await repository.cursorPaginate({ perPage: 2, cursor: 10 });
 
 				expect(result.data).toHaveLength(2);
@@ -153,8 +158,8 @@ describe('Phase 3 RepositoryQuery offset, paginate, and joins', () => {
 
 				await new RepositoryQuery(repository)
 					.join('post.id', 'author.post_id')
-					.where({ title: { ilike: 'join' } })
-					.orWhere({ title: { ilike: 'query' } })
+					.where({ title: op({ ilike: 'join' }) })
+					.orWhere({ title: op({ ilike: 'query' }) })
 					.get();
 
 				expect(connection.calls[0]?.query).toContain('INNER JOIN "author"');
@@ -176,7 +181,7 @@ describe('Phase 3 RepositoryQuery offset, paginate, and joins', () => {
 				await new RepositoryQuery(repository)
 					.leftJoin('post.id', 'author.post_id')
 					.groupBy(['title'])
-					.having({ title: { ilike: 'group' } })
+					.having({ title: op({ ilike: 'group' }) })
 					.get();
 
 				expect(connection.calls[0]?.query).toContain('LEFT JOIN "author"');

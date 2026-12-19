@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createChildSupervisor, throwFailures } from '../tests/helpers/childSupervisor';
@@ -280,9 +280,27 @@ export default migration;
 `,
 		);
 		await run([cli, 'migrate'], 0, true);
+		const stockModule = join(fixture.app, 'src/modules/stock-items');
+
+		await mkdir(stockModule, { recursive: true });
+		await writeFile(
+			join(stockModule, 'index.ts'),
+			`import type { AppModule } from "@getstrata/bootstrap/contracts";
+import { StockItemController } from "../../http/controllers/StockItemController.ts";
+
+const controller = new StockItemController();
+export default {
+  name: "stock-items",
+  routes({ kernel }) {
+    return { "/api/v1/stock-items/:sku": { GET: kernel.route(controller.show) } };
+  },
+} satisfies AppModule;
+`,
+		);
 		await writeFile(
 			join(fixture.app, 'model-contract.ts'),
 			`import assert from 'node:assert/strict';
+import {routeHandler} from '@getstrata/bootstrap/testing';
 import type {Application} from '@getstrata/core/contracts/application';
 import {PersistenceError} from '@getstrata/core/database/errors';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
@@ -292,7 +310,6 @@ import {Counter} from './src/models/Counter.ts';
 import {StockItem} from './src/models/StockItem.ts';
 import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
 import {StockItemSeeder} from './src/db/seeders/StockItemSeeder.ts';
-import {StockItemController} from './src/http/controllers/StockItemController.ts';
 import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
@@ -313,6 +330,8 @@ function nativeDuplicate(error:unknown):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const stockItemRoute=routeHandler(app.routes,'/api/v1/stock-items/:sku');
+ assert.equal((await stockItemRoute(new Request('http://localhost:3000/api/v1/stock-items/blue-001'))).status,501);
  const id=crypto.randomUUID();
  // Both generated Product models are compiled, without requesting unregistered definitions.
  assert.equal(Product.name,'Product');
@@ -332,10 +351,10 @@ try{
  await app.invoke(envelope,async({database})=>{
   await StockItemSeeder(database);
   const items=database.model(StockItem);
-  const stock=createStockItemFactory(()=>({sku:'blue-001'}),async values=>(await items.create(values)).toObject());
-  const item=await stock.create();
+  const stock=createStockItemFactory(async values=>(await items.create(values)).toObject());
+  const item=await stock.state({sku:'blue-001'}).create();
+  assert.equal(item.sku,'blue-001');
   assert.equal((await items.find(item.sku))?.toObject().sku,'blue-001');
-  assert.equal(new StockItemController().edit().status,501);
   const counters=database.model(Counter);const repository=counters.repository();
   assert.strictEqual(counters.repository(),repository);assert.equal(repository.getTable().name,'counters');
   await repository.create({id:17});assert.equal((await counters.find(17))?.toObject().id,17);
@@ -374,7 +393,7 @@ import { StockItem } from "../../models/StockItem.ts";
 
 export async function CatalogSeeder(selected: DatabaseSession | TransactionSession): Promise<void> {
   const items = selected.model(StockItem);
-  if ((await items.find("seeded-001")) === null) await items.create({ sku: "seeded-001" });
+  if ((await items.find("seeded-001")) === null) await items.create({ sku: "seeded-001", name: "Seeded stock item" });
 }
 `,
 		);
@@ -393,7 +412,7 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 				'const writeSeed = async (selected: DatabaseSession | TransactionSession) => {\n await CatalogSeeder(selected);',
 			)}`,
 		);
-		assert.match(await run(['run', 'db:seed:demo']), /Demo database seeded\./);
+		assert.match(await run(['run', 'db:seed:demo']), /Created demo@example\.com\./);
 		await writeFile(
 			join(fixture.app, 'seed-contract.ts'),
 			`import assert from 'node:assert/strict';
@@ -411,16 +430,17 @@ console.log('seeder workflow passed');
 		assert.match(await run(['seed-contract.ts']), /seeder workflow passed/);
 		await writeFile(
 			join(fixture.app, 'src/stock-contract.ts'),
-			`import {createStockItemFactory} from './db/factories/StockItemFactory.ts';
+			`import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+import { createStockItemFactory } from './db/factories/StockItemFactory.ts';
 import { StockItemController } from './http/controllers/StockItemController.ts';
 
-const sku: string = createStockItemFactory(() => ({ sku: 'blue-001' })).make().sku;
+const sku: string = createStockItemFactory().state({ sku: 'blue-001' }).make().sku;
 
 // @ts-expect-error The generated key type must remain a string.
-createStockItemFactory(() => ({ sku: 123 }));
-const edit: () => Response = new StockItemController().edit;
+createStockItemFactory().state({ sku: 123 });
+const show: BusinessRouteHandler = new StockItemController().show;
 
-export { sku, edit };
+export { sku, show };
 `,
 		);
 		await run(['run', 'check']);

@@ -1,14 +1,13 @@
 import { pathToFileURL } from 'node:url';
 
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
+import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
 
 import type { OutboxCommandApplication } from './outboxFailed';
 import type { OutboxWorkerApplication } from './outboxWorker';
 import type { QueueCommandApplication } from './queueFailed';
 
-/** What a command boot gives the failed-job, outbox, OpenAPI and schedule commands. */
+/** What a command boot gives the failed-job, outbox and schedule commands. */
 interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
-	readonly routes: AppRouteDeclarations;
 	readonly context: { dispose(): Promise<void> };
 }
 
@@ -51,7 +50,7 @@ interface ApplicationRuntime {
 	readonly queueRecoverQuarantined: StrataCommandLoader;
 	readonly openapiGenerate: StrataCommandLoader;
 	readonly openapiCheck: StrataCommandLoader;
-	scheduleRun(schedulePath: string): StrataCommandLoader;
+	scheduleRun(schedulePath: string, listOnly?: boolean): StrataCommandLoader;
 }
 
 function applicationRuntime(applicationPath: string): ApplicationRuntime {
@@ -59,6 +58,9 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		(await import(pathToFileURL(applicationPath).href)) as {
 			bootstrapApp: AppFactory;
 			createApp: AppFactory;
+			inspectRoutes: (
+				environment: Readonly<Record<string, string | undefined>>,
+			) => Promise<{ inventory: readonly RegisteredRoute[] }>;
 		};
 
 	const boot = async () => (await load()).bootstrapApp({ migrate: false, mode: 'command' });
@@ -73,18 +75,9 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		(factory: typeof createOpenApiGenerateCommand): StrataCommandLoader =>
 		async () =>
 		async () => {
-			let app: CommandApp | undefined;
+			const environment = Object.freeze({ ...process.env });
 
-			await factory(
-				async () => {
-					app = await (await load()).createApp({ migrate: false, mode: 'command' });
-
-					return app;
-				},
-				async () => {
-					await app?.context.dispose();
-				},
-			)();
+			await factory(async () => (await load()).inspectRoutes(environment))();
 		};
 
 	return {
@@ -113,29 +106,33 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 		queueRecoverQuarantined: async () => quarantine().queueRecoverQuarantinedCommand,
 		openapiGenerate: openapi(createOpenApiGenerateCommand),
 		openapiCheck: openapi(createOpenApiCheckCommand),
-		scheduleRun: (schedulePath) => async () => async () => {
-			const environment = Object.freeze({ ...process.env });
+		scheduleRun:
+			(schedulePath, listOnly = false) =>
+			async () =>
+			async () => {
+				const environment = Object.freeze({ ...process.env });
 
-			let app: CommandApp | undefined;
+				let app: CommandApp | undefined;
 
-			await createScheduleRunCommand(
-				async () => {
-					app = await boot();
-					const { createSchedule } = await import(pathToFileURL(schedulePath).href);
+				await createScheduleRunCommand(
+					async () => {
+						app = await boot();
+						const { createSchedule } = await import(pathToFileURL(schedulePath).href);
 
-					return createSchedule(app, environment);
-				},
-				async () => {
-					await app?.context.dispose();
-				},
-				{
-					scheduler: createScheduleRunOptions(environment),
-					timeoutMs: resolveShutdownTimeoutMs(environment),
-					ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
-					supervisorPid: resolveSupervisorPid(environment, process.ppid),
-				},
-			)();
-		},
+						return createSchedule(app, environment);
+					},
+					async () => {
+						await app?.context.dispose();
+					},
+					{
+						listOnly,
+						scheduler: createScheduleRunOptions(environment),
+						timeoutMs: resolveShutdownTimeoutMs(environment),
+						ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
+						supervisorPid: resolveSupervisorPid(environment, process.ppid),
+					},
+				)();
+			},
 	};
 }
 

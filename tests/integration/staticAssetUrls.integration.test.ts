@@ -132,7 +132,7 @@ for (const surface of ['server fallback', 'web routes'] as const) {
 				expect(Object.is(getRouteInventory(routes), inventory)).toBe(true);
 				expect(inventory).toEqual([
 					{ method: 'GET', path: '/assets/*', middleware: [] },
-					{ method: 'HEAD', path: '/assets/*', middleware: [] },
+					{ method: 'HEAD', path: '/assets/*', middleware: [], implicitHead: true },
 				]);
 			}
 		} finally {

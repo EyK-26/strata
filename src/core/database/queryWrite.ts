@@ -1,8 +1,11 @@
+import { QueryInputError } from '@getstrata/core/database/errors';
+
 import {
 	assertDeclaredColumns,
 	buildReturningColumns,
 	getDefinedColumnEntries,
 } from './queryClauses.ts';
+import { assertIdentifierValue, queryOperands } from './queryExpression.ts';
 import { POSTGRES_MAX_PARAMETERS } from './queryMembership.ts';
 import { pushParam, qualifyColumn, quoteIdentifier, returningSuffix } from './querySql.ts';
 import {
@@ -298,6 +301,8 @@ function buildSoftDeleteByIdQuery<
 
 	const deletedAtPlaceholder = pushParam(dialect, params, deletedAt);
 
+	assertIdentifierValue(id);
+
 	const idPlaceholder = pushParam(dialect, params, id);
 
 	return {
@@ -323,6 +328,8 @@ function buildRestoreByIdQuery<TEntity extends object, PrimaryKey extends keyof 
 
 	const deletedAtPlaceholder = pushParam(dialect, params, null);
 
+	assertIdentifierValue(id);
+
 	const idPlaceholder = pushParam(dialect, params, id);
 
 	return {
@@ -337,6 +344,8 @@ function buildDeleteByIdQuery<TEntity extends object, PrimaryKey extends keyof T
 	id: TEntity[PrimaryKey],
 ): { text: string; params: unknown[] } {
 	const params: unknown[] = [];
+
+	assertIdentifierValue(id);
 
 	const idPlaceholder = pushParam(dialect, params, id);
 
@@ -359,14 +368,8 @@ function assertRestrictedWrite<TEntity extends object>(
 ): void {
 	const check = (filter: QueryWhere<TEntity>) => {
 		for (const value of Object.values(filter)) {
-			if (
-				value &&
-				typeof value === 'object' &&
-				'notIn' in value &&
-				Array.isArray(value.notIn) &&
-				value.notIn.length === 0
-			) {
-				throw new Error('Conditional writes do not support an empty NOT IN filter.');
+			if (queryOperands(value)?.notIn?.length === 0) {
+				throw new QueryInputError('Conditional writes do not support an empty NOT IN filter.');
 			}
 		}
 	};
@@ -385,7 +388,7 @@ function assertRestrictedWrite<TEntity extends object>(
 	visit(nodes);
 
 	if (!buildAdvancedWhereClause(dialect, tableName, where, nodes).clause) {
-		throw new Error('Conditional writes require an explicit predicate.');
+		throw new QueryInputError('Conditional writes require an explicit predicate.');
 	}
 }
 

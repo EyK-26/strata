@@ -7,12 +7,19 @@ import {
 } from '@getstrata/core/http/memoryThrottleMiddleware';
 import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
 import { selectThrottleStore } from '@getstrata/core/http/redisThrottleStore';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import type { RouteRequest } from '@getstrata/core/http/route';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import {
 	createScimThrottleMiddleware,
 	type ScimThrottleOptions,
 } from '@getstrata/core/http/scimThrottleMiddleware';
-import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
+import {
+	prepareModelAuthorization,
+	type RouteModelAuthorization,
+	type RouteModelBindingPorts,
+	securedBindRouteModel,
+} from '@getstrata/core/http/securedRouteModelBinding';
 import {
 	admissionMiddleware,
 	assertThrottlePolicy,
@@ -36,6 +43,7 @@ import {
 	ownedHttpRoute,
 	ownedPublicHttpRoute,
 	scimMiddleware,
+	verifiedTenantResolver,
 } from '#strata-http-route';
 
 import {
@@ -61,9 +69,15 @@ import {
 	type RouteServices,
 } from './httpRoutePolicy';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
-import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistenceContracts';
+import type {
+	BusinessRequestPorts,
+	BusinessRouteHandler,
+	HttpPersistenceOptions,
+	RecordPolicyContext,
+} from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 import { withRouteRequestPolicy } from './requestPolicy';
+import { recordModelRouteContract, recordRouteContract } from './routeContract';
 
 /** Custom throttles may expose a `dispose` method; only a callable one is owned. */
 function isDisposable<T extends Middleware>(throttle: T): throttle is T & { dispose(): void } {
@@ -83,12 +97,32 @@ class HttpKernel {
 	private readonly responsePolicy: NonNullable<HttpPersistenceOptions['responsePolicy']>;
 	private readonly responses: Readonly<Record<'json' | 'web', readonly Middleware[]>>;
 	private readonly persistence: ReturnType<typeof createHttpPersistence> | undefined;
+	private readonly beforeAuthentication: Middleware | undefined;
 	constructor(private readonly dependencies: AppDependencies) {
 		const http = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
 			? dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS)
 			: undefined;
 
 		const settings = resolveHttpResponseSettings(dependencies, http);
+
+		const beforeAuthentication = http?.extensions?.beforeAuthentication;
+
+		if (beforeAuthentication) {
+			this.beforeAuthentication = async ({ headers, method, url, signal }, next) => {
+				await beforeAuthentication({
+					method,
+					url,
+					signal,
+					headers: Object.freeze({
+						get: headers.get.bind(headers),
+						has: headers.has.bind(headers),
+					}),
+				});
+				signal.throwIfAborted();
+
+				return next();
+			};
+		}
 
 		this.etagEnabled = settings.etagEnabled;
 		this.responsePolicy = settings.responsePolicy;
@@ -126,16 +160,63 @@ class HttpKernel {
 		}
 	}
 
-	routeModelBindingPorts(auth: Pick<AuthReader, 'resolve'>): RouteModelBindingPorts {
+	routeModelBindingPorts(
+		auth: Pick<AuthReader, 'resolve'>,
+		context?: RecordPolicyContext,
+	): RouteModelBindingPorts {
 		const gate = this.dependencies.container.resolve(CORE_POLICY_GATE_TOKEN);
 
-		const authorize = gate.authorize;
+		const authorize = gate.authorizeRecord;
 
 		return Object.freeze({
 			auth,
 			authorize: (...args: Parameters<RouteModelBindingPorts['authorize']>) =>
-				authorize.call(gate, ...args),
+				authorize.call(gate, ...args, context),
 			etagEnabled: this.etagEnabled,
+		});
+	}
+
+	/** Declare a record route. Model lookup, policy and the controller receive the same request scope. */
+	bindModel<
+		const Param extends string,
+		Model extends object,
+		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
+	>(
+		param: Param,
+		resolve: (
+			id: number,
+			request: RouteRequest<Record<string, string>>,
+			ports: BusinessRequestPorts,
+		) => Promise<Model | null | undefined>,
+		authorization: RouteModelAuthorization<Model>,
+		handler: (
+			request: RouteRequest<Params>,
+			model: Model,
+			ports: BusinessRequestPorts,
+		) => Response | Promise<Response>,
+		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
+	): ComposedRouteHandler<RouteRequest<Params>> {
+		const policy = prepareModelAuthorization(authorization);
+
+		const route = this.route<RouteRequest<Params>>(
+			(request, ports) =>
+				securedBindRouteModel<Params, Model | null | undefined, Param>(
+					param,
+					(id, request) => resolve(id, request, ports),
+					policy,
+					(request, model) => handler(request, model, ports),
+					this.routeModelBindingPorts(ports.auth, { database: ports.database }),
+				)(request),
+			options,
+		);
+
+		return recordModelRouteContract(route, {
+			parameter: param,
+			action: policy.action,
+			etagEnabled: this.etagEnabled,
+			etag: policy.etag,
+			requireIfMatch: policy.requireIfMatch,
+			conceal: policy.conceal,
 		});
 	}
 
@@ -302,6 +383,18 @@ class HttpKernel {
 
 		const identity = captured.identity ? (['identifier'] as const) : identityModes(handler);
 
+		if (captured.workspace !== undefined && captured.workspace !== 'account') {
+			throw new TypeError('Invalid route workspace policy.');
+		}
+
+		const workspaceAccount =
+			captured.workspace === 'account' ||
+			(this.handlers.has(handler) && readHttpRoutePolicy(handler)?.includes('workspace:account'));
+
+		if (workspaceAccount && !identity) {
+			throw new TypeError('Workspace account routes require identity-only database access.');
+		}
+
 		const scim =
 			captured.scim === undefined ? scimMiddleware(handler) : Object.freeze([...captured.scim]);
 
@@ -309,10 +402,33 @@ class HttpKernel {
 			throw new TypeError('SCIM and identity operation declarations cannot be combined.');
 		}
 
+		if (captured.verifiedTenant !== undefined && typeof captured.verifiedTenant !== 'function') {
+			throw new TypeError('Verified tenant routes require a resolver function.');
+		}
+
+		const verifiedTenant = captured.verifiedTenant ?? verifiedTenantResolver<T>(handler);
+
+		if (
+			verifiedTenant &&
+			(identity ||
+				scim ||
+				captured.auth ||
+				captured.admin ||
+				captured.ability ||
+				captured.policy ||
+				captured.allowAnonymous ||
+				(captured.verifiedTenant && captured.csrf !== 'exempt'))
+		) {
+			throw new TypeError(
+				'Verified tenant routes require exclusive external authentication and explicit CSRF exemption.',
+			);
+		}
+
 		const format = captured.surface === 'web' ? 'web' : 'json';
 
 		const throttled =
-			(format === 'json' && captured.throttle === undefined) || isThrottled(handler);
+			scim === undefined &&
+			((format === 'json' && captured.throttle === undefined) || isThrottled(handler));
 
 		const compiled = compileHttpRoute(
 			this.routeServices,
@@ -323,6 +439,7 @@ class HttpKernel {
 
 		const enter = withMiddleware(
 			...this.responses[format],
+			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
 			...(scim ?? []),
 		)((request: T, work: BusinessRouteHandler<T>) => {
 			return this.requirePersistence()(
@@ -331,18 +448,25 @@ class HttpKernel {
 				identity,
 				scim !== undefined,
 				throttled ? (this.admission() ?? undefined) : undefined,
+				verifiedTenant,
+				{ workspaceAccount, admitApiTokens: !compiled.labels.includes('token:denied') },
 			);
 		});
 
 		const route = ownedHttpRoute(
 			compiled.handler,
-			async (request, work) => enter(request, work),
+			async (request, work) =>
+				scim
+					? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, work))
+					: enter(request, work),
 			identity,
 			scim,
 			throttled,
+			verifiedTenant,
 		);
 
 		recordHttpRoutePolicy<T>(route, compiled.labels);
+		recordRouteContract(route, compiled.labels, this.routeServices.http, captured.openApi, handler);
 		this.handlers.add(route);
 
 		return captured.request ? withRouteRequestPolicy(route, captured.request) : route;

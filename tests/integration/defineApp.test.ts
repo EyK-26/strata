@@ -235,6 +235,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		'DATABASE_URL',
 		'MIGRATION_DATABASE_URL',
 		'OPERATIONS_DATABASE_URL',
+		'RLS_TEST_DATABASE_URL',
 		'FRONTEND_MODE',
 		'TENANCY_DRIVER',
 		'REDIS_URL',
@@ -349,7 +350,13 @@ test('application captures configuration before asynchronous provisioning and ho
 	expect(Object.isFrozen(snapshot)).toBe(true);
 	expect(boot.config.databaseUrl).toBe(database.url);
 	// The native HTTP transport owns /assets independently of application routes.
-	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
+	expect(Object.keys(boot.routes).sort()).toEqual([
+		'/document',
+		'/health',
+		'/live',
+		'/probe',
+		'/ready',
+	]);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
 	// The sync driver has no job IDs, deadlines or cancellation, so that capability is absent.
 	expect(boot.queueCapabilities.dispatcher).toBe(boot.queue);
@@ -993,7 +1000,7 @@ test('production derived from defaults never provisions from a development datab
 	).rejects.toThrow(
 		[
 			'Production startup blocked by 2 problems; fix them all before restarting:',
-			'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+			'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
 			'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 		].join('\n'),
 	);
@@ -1509,7 +1516,7 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 
 	expect(degraded.status).toBe(503);
 	expect(await degraded.text()).toBe('degraded');
-	expect((await fetch(new URL('/ready', url))).status).toBe(200);
+	expect((await fetch(new URL('/ready', url))).status).toBe(503);
 	process.env.METRICS_TOKEN = 'different-after-start';
 	expect((await fetch(new URL('/metrics', url))).status).toBe(200);
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
@@ -1848,6 +1855,8 @@ async function startPublicTenantServer(
 		APP_URL: appUrl,
 		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
 		DATABASE_URL: UNOPENED_POSTGRES.url,
+		POSTGRES_PASSWORD: crypto.randomUUID(),
+		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -2040,6 +2049,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
+				RLS_UNISOLATED_TABLES: 'approved_domains',
 				DATABASE_URL: configured[name].connection.url,
 				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
@@ -2093,7 +2103,7 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 	async (cancelFrom) => {
 		const started = Promise.withResolvers<void>();
 
-		const disconnected = Promise.withResolvers<void>();
+		const disconnected = Promise.withResolvers<{ reason: unknown }>();
 
 		const resume = Promise.withResolvers<void>();
 
@@ -2103,14 +2113,20 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 
 		const caller = new AbortController();
 
+		const callerAbort = new Error('The caller cancelled the host lookup.');
+
 		let queryCompleted = false;
+
+		let lookupError: unknown;
 
 		const { request } = await startPublicTenantServer(undefined, undefined, ({ invoke }) => ({
 			async resolveTenantId() {
 				const signal = currentRequestMeta().request?.signal;
 
 				ok(signal, 'Expected a native request signal');
-				signal.addEventListener('abort', () => disconnected.resolve(), { once: true });
+				signal.addEventListener('abort', () => disconnected.resolve({ reason: signal.reason }), {
+					once: true,
+				});
 
 				try {
 					return await invoke(
@@ -2133,6 +2149,9 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 							return row?.id ?? null;
 						},
 					);
+				} catch (error) {
+					lookupError = error;
+					throw error;
 				} finally {
 					finished.resolve();
 				}
@@ -2143,35 +2162,36 @@ test.each(['request', 'request with caller signal', 'caller'] as const)(
 
 		void response.catch(() => {});
 
-		const deadline = Promise.withResolvers<never>();
-
-		const timeout = setTimeout(() => {
-			deadline.reject(new Error('The server did not observe the expected request event.'));
-		}, 2_000);
-
-		try {
+		async function observeAbort() {
 			await Promise.race([
 				started.promise,
-				deadline.promise,
 				response.then(() => {
 					throw new Error('The request completed before the lookup started.');
 				}),
 			]);
 
 			if (cancelFrom === 'caller') {
-				caller.abort();
-			} else {
-				client.abort();
-				await Promise.race([disconnected.promise, deadline.promise]);
+				caller.abort(callerAbort);
+
+				return { reason: callerAbort };
 			}
-		} finally {
-			clearTimeout(timeout);
-			resume.resolve();
+
+			client.abort();
+
+			return disconnected.promise;
 		}
 
-		await finished.promise;
-		await response.catch(() => {});
+		const { reason } = await bounded(observeAbort(), 'host lookup start and cancellation').finally(
+			() => resume.resolve(),
+		);
+
+		await bounded(finished.promise, 'host lookup completion');
+		await bounded(
+			response.catch(() => {}),
+			'HTTP request completion',
+		);
 		expect(queryCompleted).toBe(false);
+		expect(lookupError).toBe(reason);
 	},
 );
 
@@ -2308,6 +2328,8 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		APP_URL: 'https://app.example.test',
 		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
 		DATABASE_URL: UNOPENED_POSTGRES.url,
+		POSTGRES_PASSWORD: crypto.randomUUID(),
+		STRATA_APP_PASSWORD: crypto.randomUUID(),
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -3659,9 +3681,11 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 	owners.push(boot.application);
 	environment.LOG_LEVEL = 'debug';
 	ok(boot.server);
+	const querySecret = 'fixture-query-redaction-marker';
+
 	expect(
 		(
-			await fetch(new URL('/log-probe?secret=private', boot.server.url), {
+			await fetch(new URL(`/log-probe?secret=${querySecret}`, boot.server.url), {
 				headers: { 'x-request-id': 'boot-log-request' },
 			})
 		).status,
@@ -3683,7 +3707,7 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 		tenantId: 1,
 	});
 	expect(JSON.parse(lines[1] ?? '{}').tenantId).toBe(1);
-	expect(lines.join('')).not.toContain('private');
+	expect(lines.join('')).not.toContain(querySecret);
 	expect(closed).toBe(1);
 });
 
@@ -3759,6 +3783,6 @@ test('account commands provision the first admin and rotate its email through a 
 			{ email: 'second@example.test', name: 'Second', password: 'Provision!Password123' },
 			rotated,
 		),
-	).rejects.toThrow('A record with these values already exists.');
+	).rejects.toThrow('The one-time initial admin has already been provisioned.');
 	expect((await connection.unsafe('SELECT id FROM users')).length).toBe(1);
 });

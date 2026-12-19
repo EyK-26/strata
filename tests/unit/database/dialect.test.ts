@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
+import { op } from '@getstrata/core/database/model';
 import { buildInsertQuery, buildSelectQuery } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
@@ -42,7 +43,7 @@ describe('SQL dialect', () => {
 
 	test('full-text search compiles to a PostgreSQL text-search predicate', () => {
 		const built = buildSelectQuery(currentSqlDialect(), seatTable, {
-			where: { name: { tsMatch: 'backend' } } as never,
+			where: { name: op({ tsMatch: 'backend' }) } as never,
 		});
 
 		expect(built.text).toContain("@@ plainto_tsquery('english', $1)");

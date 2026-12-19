@@ -36,7 +36,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap/discoverModules`
 - `@getstrata/bootstrap/events`
 - `@getstrata/bootstrap/health`
-- `@getstrata/bootstrap/http/securedRouteModelBinding`
 - `@getstrata/bootstrap/httpKernel`
 - `@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite`
 - `@getstrata/bootstrap/membershipService`
@@ -246,7 +245,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/runtime/appEnv`
 - `@getstrata/core/runtime/appKeyPrefix`
 - `@getstrata/core/runtime/application`
-- `@getstrata/core/runtime/asyncContextStore`
 - `@getstrata/core/runtime/frontendMode`
 - `@getstrata/core/scheduler/osCron`
 - `@getstrata/core/scheduler/schedule`
@@ -273,7 +271,6 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/core/tenant/tenantContext`
 - `@getstrata/core/tenant/tenantDatabaseScope`
 - `@getstrata/core/tenant/tenantMiddleware`
-- `@getstrata/core/terminal/runShell`
 - `@getstrata/core/tracing/traceContext`
 - `@getstrata/core/tracing/tracingMiddleware`
 - `@getstrata/core/validation/rules`

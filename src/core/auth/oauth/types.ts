@@ -1,5 +1,7 @@
 interface OAuthProfile {
 	providerUserId: string;
+	/** Validated provider configuration under which this subject is stable. */
+	providerScope?: string;
 	email: string;
 	name: string;
 }

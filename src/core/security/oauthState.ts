@@ -235,13 +235,17 @@ function verifyBrowserState(
 	);
 }
 
-/** Cross-site IdP POSTs require SameSite=None; browsers require Secure and HTTPS. */
+/** Short RelayState and one signed host-only cookie per browser flow. */
 function createSamlStateCookie(options?: OAuthStateOptions): { state: string; cookie: string } {
-	const { state } = createState('saml-state', options);
+	const state = randomBytes(24).toString('hex');
+
+	const name = cookieName(`${SAML_STATE_COOKIE}_${state}`, options);
+
+	const proof = signState(state, Date.now(), 'saml-state', options);
 
 	return {
 		state,
-		cookie: `${cookieName(SAML_STATE_COOKIE, options)}=${state}; Path=/; HttpOnly; SameSite=None; Max-Age=600; Secure`,
+		cookie: `${name}=${proof}; Path=/; HttpOnly; SameSite=None; Max-Age=600; Secure`,
 	};
 }
 
@@ -250,11 +254,26 @@ function verifySamlState(
 	returnedState: string | null,
 	options?: OAuthStateOptions,
 ): boolean {
-	return verifyBrowserState(request, returnedState, SAML_STATE_COOKIE, 'saml-state', options);
+	if (!returnedState || !/^[0-9a-f]{48}$/u.test(returnedState)) {
+		return false;
+	}
+
+	const proof = readStateCookie(
+		request,
+		cookieName(`${SAML_STATE_COOKIE}_${returnedState}`, options),
+	);
+
+	return Boolean(
+		proof?.startsWith(`${returnedState}.`) && verifySignedState(proof, 'saml-state', options),
+	);
 }
 
-function clearSamlStateCookie(options?: OAuthStateOptions): string {
-	return `${cookieName(SAML_STATE_COOKIE, options)}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`;
+function clearSamlStateCookie(state: string, options?: OAuthStateOptions): string | undefined {
+	if (!/^[0-9a-f]{48}$/u.test(state)) {
+		return undefined;
+	}
+
+	return `${cookieName(`${SAML_STATE_COOKIE}_${state}`, options)}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`;
 }
 
 function clearOAuthStateCookie(options?: OAuthStateOptions): string {

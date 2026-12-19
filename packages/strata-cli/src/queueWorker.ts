@@ -62,7 +62,7 @@ function resolveQueueMetricsListener(environment: Environment): QueueMetricsList
 	});
 }
 
-/** Serves the worker's metrics on their own listener; every other path is 404. */
+/** Serves worker liveness and protected metrics on an opt-in listener. */
 function serveQueueMetrics(
 	listener: QueueMetricsListener,
 	application: QueueCommandApplication,
@@ -79,7 +79,15 @@ function serveQueueMetrics(
 		hostname: listener.hostname,
 		port: listener.port,
 		fetch: async (request) => {
-			if (request.method !== 'GET' || new URL(request.url).pathname !== '/metrics') {
+			const path = new URL(request.url).pathname;
+
+			if (path === '/live' && (request.method === 'GET' || request.method === 'HEAD')) {
+				return new Response(request.method === 'HEAD' ? null : 'ok', {
+					headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' },
+				});
+			}
+
+			if (request.method !== 'GET' || path !== '/metrics') {
 				return new Response('Not Found', { status: 404 });
 			}
 
@@ -204,7 +212,14 @@ async function runQueueWorkerCommand(options: {
 			}
 
 			if (metrics) {
-				metricsServer = serveQueueMetrics(metrics, application);
+				const appKeyPrefix = application.config?.appKeyPrefix;
+
+				const queueKeys = appKeyPrefix
+					? resolveQueueRuntimeConfig({ ...options.environment, APP_KEY_PREFIX: appKeyPrefix })
+							.queueKeys
+					: metrics.queueKeys;
+
+				metricsServer = serveQueueMetrics({ ...metrics, queueKeys }, application);
 				console.log(`[queue:work] Serving metrics at ${new URL('/metrics', metricsServer.url)}`);
 			}
 

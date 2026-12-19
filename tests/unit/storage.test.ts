@@ -12,6 +12,7 @@ import {
 	S3StorageDriver,
 	StorageManager,
 } from '@getstrata/core/storage/storage';
+import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -533,4 +534,51 @@ describe('storage', () => {
 			}
 		}
 	});
+});
+
+test('workspace storage isolates logical paths, streams, deletion and signed downloads per operation', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-workspace-files-'));
+
+	const driver = new LocalStorageDriver(root);
+
+	const signing = Object.assign(driver, {
+		temporaryUrl: async (key: string) => 'https://storage.test/' + key,
+	});
+
+	const storage = new StorageManager(signing, { workspaceScoped: true });
+
+	const signer = storage.temporaryUrls();
+
+	const a = { id: 1, slug: 'a' },
+		b = { id: 2, slug: 'b' };
+
+	try {
+		await expect(storage.get('items/one')).rejects.toThrow('Tenant context');
+		await expect(signer?.temporaryUrl('items/one')).rejects.toThrow('Tenant context');
+		await runWithTenant(a, async () => {
+			expect(await storage.put('items/one', 'a')).toBe('items/one');
+			expect(await signer?.temporaryUrl('items/one')).toBe(
+				'https://storage.test/workspaces/1/items/one',
+			);
+			await expect(storage.put('../two', 'x')).rejects.toThrow('dot segments');
+		});
+		await runWithTenant(b, async () => {
+			expect(await storage.get('items/one')).toBeNull();
+			expect(await storage.writeStream('items/one', new Blob(['b']))).toBe('items/one');
+			expect(await signer?.temporaryUrl('items/one')).toBe(
+				'https://storage.test/workspaces/2/items/one',
+			);
+			expect(await new Response(await storage.readStream('items/one')).text()).toBe('b');
+			await storage.delete('items/one');
+			expect(await storage.exists('items/one')).toBe(false);
+		});
+		await runWithTenant(a, async () =>
+			expect(new TextDecoder().decode((await storage.get('items/one')) ?? undefined)).toBe('a'),
+		);
+		await expect(runWithTenant({ id: 0, slug: 'invalid' }, () => storage.get('x'))).rejects.toThrow(
+			'workspace',
+		);
+	} finally {
+		await rm(root, { recursive: true, force: true });
+	}
 });

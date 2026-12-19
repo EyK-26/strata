@@ -8,12 +8,14 @@ export type { CacheReader, CacheWriter } from '../types/services';
 
 export { AuthenticationRequiredError } from '@getstrata/core/auth/authOutcome';
 export type {
+	CheckedRecordPolicy,
 	CheckedRoutePolicy,
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
 	PolicyGateOptions,
 	PolicyRegistry,
+	RecordPolicyAction,
 	RoutePolicy,
 	RoutePolicyAction,
 } from '@getstrata/core/auth/policy';
@@ -23,6 +25,7 @@ export {
 	PolicyDeniedError,
 	PolicyGate,
 	policyResource,
+	recordPolicy,
 	routePolicy,
 } from '@getstrata/core/auth/policy';
 export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
@@ -111,6 +114,7 @@ export type {
 } from '@getstrata/core/database/errors';
 export {
 	mapDatabaseError,
+	QueryInputError,
 	PersistenceError,
 	RecordNotFoundError,
 	withDatabaseErrorHandling,
@@ -298,7 +302,12 @@ export type {
 	MigrationDatabase,
 	MigrationStatus,
 } from '../core/database/migrations/types.ts';
-export type { CastType, ModelAttributes, ModelProjection } from '../core/database/model.ts';
+export type {
+	CastType,
+	ModelAttributes,
+	ModelProjection,
+	ModelQueryResult,
+} from '../core/database/model.ts';
 export {
 	applyCasts,
 	dehydrateValue,
@@ -529,7 +538,9 @@ export { createRequireAbilityMiddleware } from '../core/http/requireAbilityMiddl
 export { createRequireGlobalAdminMiddleware } from '../core/http/requireGlobalAdminMiddleware.ts';
 export { createRequireWebAuthMiddleware } from '../core/http/requireWebAuthMiddleware.ts';
 export {
+	defineJsonResource,
 	JsonResource,
+	paginatedResourceSchema,
 	ResourceCollection,
 	serializeDate,
 	toPaginatedResourceCollection,
@@ -820,13 +831,34 @@ export {
 	createTracingMiddleware,
 	createTracingRuntime,
 } from '../core/tracing/tracingMiddleware.ts';
-export type { ValidationRule, ValidationSchema } from '../core/validation/rules.ts';
+export type {
+	DatabaseRule,
+	DatabaseRules,
+	ValidatedObject,
+	ValidationRule,
+	ValidationSchema,
+} from '../core/validation/rules.ts';
 export {
+	arrayRule,
+	booleanRule,
+	dateRule,
 	emailRule,
+	enumRule,
+	exists,
+	integerRange,
+	integerRule,
 	maxLength,
+	message,
 	minLength,
+	numberRule,
+	objectRule,
+	optional,
+	pattern,
+	positiveIntegerRule,
 	required,
 	stringRule,
+	unique,
+	urlRule,
 	validateObject,
 } from '../core/validation/rules.ts';
 export {
@@ -866,3 +898,10 @@ export type {
 	WebLayoutDataOptions,
 	WebLayoutUserKey,
 } from '../core/view/webLayoutData.ts';
+
+export {
+	escapeLike,
+	op,
+	type QueryExpression,
+	type QueryJsonValue,
+} from '../core/database/model.ts';

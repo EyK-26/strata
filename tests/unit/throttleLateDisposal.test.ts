@@ -119,9 +119,17 @@ describe('throttle disposal racing a successful store reply', () => {
 
 				expect(response.status).toBe(503);
 				expect(response.headers.get('retry-after')).toBe('1');
-				expect(await response.json()).toEqual({
-					error: 'Rate limiting is temporarily unavailable.',
-				});
+				expect(await response.json()).toEqual(
+					name === 'SCIM'
+						? {
+								schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+								status: '503',
+								detail: 'Service Unavailable',
+							}
+						: {
+								error: 'Rate limiting is temporarily unavailable.',
+							},
+				);
 			}
 
 			// The sweep must cross the admission boundary: early disposal refuses, late disposal does not revoke.

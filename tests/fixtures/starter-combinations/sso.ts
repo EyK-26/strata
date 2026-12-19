@@ -232,10 +232,9 @@ try {
 		password,
 	});
 	assert.equal(register.response.status, 201, register.text);
-	// This combination installs no email verification, so its accounts stay unverified and the
-	// first SSO sign-in takes such an account over (the starter identity tests cover that).
-	// Verify the address as an installed verification flow would, so SSO joins the password
-	// account and the password still confirms below.
+	// The provider email alone must never link a password account. Verify the
+	// contact address, then bind the exact issuer, client and provider subject.
+	const { enterpriseIdentityBinding } = await import('@getstrata/bootstrap/auth/accounts');
 	const { accounts } = await import(resolve(appDir, 'src/bootstrap/authDirectory.ts'));
 	const { createFieldEncryptionCodec } = await import('@getstrata/core/crypto/fieldEncryption');
 	const lookup: string = accounts
@@ -246,6 +245,18 @@ try {
 		const verified = await database`UPDATE users SET email_verified_at = now()
 			WHERE email_lookup = ${lookup} AND email_verified_at IS NULL RETURNING id`;
 		assert.equal(verified.length, 1, 'The registered account must be verified exactly once');
+		const denied = await signIn('unlinked-address');
+		assert.equal(denied.response.status, 303);
+		assert.equal(denied.response.headers.get('location'), '/login?sso_error=1');
+		assert.equal((await request('unlinked-profile', '/api/v1/auth/me')).response.status, 401);
+		const binding = enterpriseIdentityBinding(
+			1,
+			'oidc',
+			JSON.stringify([issuer, 'ordinary-fixture-client', '']),
+			'owned-customer',
+		);
+		await database`INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id)
+			VALUES (${binding.bindingKey}, ${binding.providerKey}, 1, ${verified[0].id})`;
 	} finally {
 		await database.close();
 	}
@@ -254,6 +265,9 @@ try {
 	const profile = await request('without-mfa-profile', '/api/v1/auth/me');
 	assert.equal(profile.response.status, 200);
 	assert.equal(profile.json.email, email);
+	const refresh = await request('authenticated-csrf', '/api/v1/auth/csrf');
+	assert.equal(refresh.response.status, 200);
+	csrf = stringField(refresh.json, 'token');
 	const setup = await request('mfa-setup', '/api/v1/auth/mfa');
 	assert.equal(setup.response.status, 200, setup.text);
 	const secret = stringField(setup.json, 'secret');
@@ -262,12 +276,15 @@ try {
 	});
 	assert.equal(confirmed.response.status, 200, confirmed.text);
 	const enrolled = await request('mfa-enroll', '/api/v1/auth/mfa', 'POST', {
-		secret: secret,
+		secret,
+		proof: stringField(setup.json, 'proof'),
 		code: generateTotp(secret),
 	});
 	assert.equal(enrolled.response.status, 200, enrolled.text);
 	assert.ok(Array.isArray(enrolled.json.recoveryCodes) && enrolled.json.recoveryCodes.length > 0);
-	await request('logout', '/api/v1/auth/logout', 'POST', {});
+	csrf = stringField((await request('post-enrollment-csrf', '/api/v1/auth/csrf')).json, 'token');
+	const logout = await request('logout', '/api/v1/auth/logout', 'POST', {});
+	assert.equal(logout.response.status, 200, logout.text);
 	const mfa = await signIn('with-mfa');
 	assert.equal(mfa.response.status, 302, mfa.text);
 	const pendingProfile = await request('pending-profile', '/api/v1/auth/me');
@@ -316,7 +333,7 @@ try {
 		assert.equal(result.json.email, email);
 	}
 	assert.deepEqual(protocolErrors, []);
-	assert.equal(tokenRequests, 2);
+	assert.equal(tokenRequests, 3);
 	assert.ok(jwksRequests >= 1);
 	console.log(
 		'OIDC_JOURNEY ' +

@@ -17,6 +17,8 @@ interface MigrationDownContext {
 
 interface Migration {
 	name: string;
+	/** Set by directory discovery for applied migration integrity checks. */
+	readonly checksum?: string;
 	/** Set false for PostgreSQL operations such as CREATE/DROP INDEX CONCURRENTLY. */
 	readonly transactional?: boolean;
 	up(db: MigrationDatabase): Promise<void>;
@@ -25,7 +27,7 @@ interface Migration {
 
 type MigrationStatus = {
 	name: string;
-	status: 'up' | 'pending' | 'missing';
+	status: 'up' | 'pending' | 'missing' | 'changed';
 	batch: number | null;
 };
 

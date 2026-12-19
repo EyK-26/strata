@@ -73,7 +73,7 @@ class Deliver extends Job<{ businessId: string }> {
 
 ### Application services in jobs
 
-A job reaches the application's services through its container, never through `process.env`. `context.services` is that container, read-only (`has` and `resolve`): the one HTTP route factories resolve from `dependencies.container`. It holds what the application's providers and modules bind there, such as `CORE_CACHE_TOKEN`, `CORE_QUEUE_TOKEN` and the auth services token, and every service-graph token the definition lists in `contextServices` (for example `CORE_MAIL_TOKEN` from `createMailBindings`). The worker also constructs each job with these services: a discovered job class receives them as its constructor argument, and a manifest factory `{ name, create(services) }` receives them as its argument. A producer's `dispatch(new SendWelcome(), payload)` only reads the instance's name and priority, so a constructor that resolves services takes them as an optional parameter.
+A job reaches the application's services through its container, never through `process.env`. `context.services` is that container, read-only (`has` and `resolve`): the one HTTP route factories resolve from `dependencies.container`. It holds what the application's providers and modules bind there, such as `CORE_CACHE_TOKEN`, `CORE_QUEUE_TOKEN` and the auth services token, and every application service-graph token the definition lists in `contextServices`. To send email, resolve the built-in `CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens`. It is available on the container by default. The worker also constructs each job with these services: a discovered job class receives them as its constructor argument, and a manifest factory `{ name, create(services) }` receives them as its argument. A producer's `dispatch(new SendWelcome(), payload)` only reads the instance's name and priority, so a constructor that resolves services takes them as an optional parameter.
 
 ```ts
 import { Job, type JobContext } from '@getstrata/core/queue';
@@ -259,3 +259,9 @@ event is pruned, the same event ID can be published again. Set retention to
 cover the period during which a producer may retry publication.
 
 With tracing enabled, a Streams message or outbox event can carry the publishing trace identity across retries. The outbox migration includes a nullable `traceparent VARCHAR(55)` column on `strata_outbox_event`. Add that column in an application migration before starting these workers against an existing table.
+
+## Diagnosing delivery failures
+
+Run `bun strata queue:failed` to see the recovery row, logical job ID and failure category. Correlate retries by logical job ID. Use the current row ID for `queue:retry`. Recovery rows can change across retries. Use opaque identifiers and keep job names and exception class names free of sensitive information. The worker reports the attempt, retry delay and recognized transport codes. Set `LOG_LEVEL=debug` for successful job durations. Keep raw SQL failure records restricted to trusted operators. They can contain exception text, stack traces and payload data.
+
+Durable listeners log unsuccessful deliveries after settlement with their event ID, listener, attempt, retry delay and safe cause category. The default budget of five attempts waits 1, 2, 4 and 8 seconds between attempts, plus processing and polling time. Set `outbox.maxAttempts` and `outbox.retryDelayMs` in `defineApp` to cover longer outages. Backoff doubles up to five minutes. Persisted deliveries retain their original attempt budget. Use `bun strata outbox:failed` and replay a selected event and listener with `bun strata outbox:replay <event-id> <listener>`. Review idempotency before replaying external effects.

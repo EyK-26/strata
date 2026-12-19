@@ -7,6 +7,25 @@ function createMetricsMiddleware(
 	registry: PrometheusRegistry = new PrometheusRegistry(),
 ): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
+		const meta = currentRequestMeta();
+
+		const observe = (status: number, durationMs: number) => {
+			const labels = {
+				method: request.method,
+				path: meta.routeTemplate ?? '__unmatched__',
+				status: String(status),
+			};
+
+			registry.incrementHttpRequest(labels);
+			registry.observeHttpDuration(labels, durationMs);
+		};
+
+		if (meta.transport) {
+			meta.transport.observe ??= observe;
+
+			return next();
+		}
+
 		const startedAt = performance.now();
 
 		let response: Response | undefined;
@@ -16,14 +35,7 @@ function createMetricsMiddleware(
 
 			return response;
 		} finally {
-			const labels = {
-				method: request.method,
-				path: currentRequestMeta().routeTemplate ?? '__unmatched__',
-				status: String(response?.status ?? 500),
-			};
-
-			registry.incrementHttpRequest(labels);
-			registry.observeHttpDuration(labels, performance.now() - startedAt);
+			observe(response?.status ?? 500, performance.now() - startedAt);
 		}
 	};
 }

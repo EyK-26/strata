@@ -95,40 +95,75 @@ test('a failed history admission rolls back a successful migration body', () =>
 		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([]);
 	}));
 
-for (const operation of ['rollback', 'fresh'] as const) {
-	test(`${operation} rolls back a failed down together with its history deletion`, () =>
-		postgres(async (db) => {
-			const cause = new Error('down refused');
+test('rollback rolls back a failed down together with its history deletion', () =>
+	postgres(async (db) => {
+		const cause = new Error('down refused');
 
-			const migration: Migration = {
-				name: 'protected_down',
-				async up(selected) {
-					await selected.unsafe('CREATE TABLE retained_rows(value INTEGER)');
-					await selected.unsafe('INSERT INTO retained_rows VALUES(7)');
-				},
-				async down(selected) {
-					await selected.unsafe('DROP TABLE retained_rows');
-					throw cause;
-				},
-			};
+		const migration: Migration = {
+			name: 'protected_down',
+			async up(selected) {
+				await selected.unsafe('CREATE TABLE retained_rows(value INTEGER)');
+				await selected.unsafe('INSERT INTO retained_rows VALUES(7)');
+			},
+			async down(selected) {
+				await selected.unsafe('DROP TABLE retained_rows');
+				throw cause;
+			},
+		};
 
-			await migrateDatabase(db, [migration]);
-			const error = await (
-				operation === 'rollback'
-					? rollbackDatabase(db, [migration])
-					: freshDatabase(db, [migration])
-			).catch((failure: unknown) => failure);
+		await migrateDatabase(db, [migration]);
+		await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
+			message: 'Migration protected_down failed during down.',
+			cause,
+		});
+		expect(await db.unsafe('SELECT value FROM retained_rows')).toEqual([{ value: 7 }]);
+		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([
+			{ name: migration.name },
+		]);
+	}));
 
-			expect(error).toMatchObject({
-				message: 'Migration protected_down failed during down.',
-				cause,
-			});
-			expect(await db.unsafe('SELECT value FROM retained_rows')).toEqual([{ value: 7 }]);
-			expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([
-				{ name: migration.name },
-			]);
-		}));
-}
+test('fresh preserves the original schema and history when transactional reapplication fails', () =>
+	postgres(async (db) => {
+		const cause = new Error('up refused during reapplication');
+
+		const migration: Migration = {
+			name: 'fresh_reapplication',
+			async up(selected) {
+				await selected.unsafe('CREATE TABLE retained_rows(value INTEGER)');
+				await selected.unsafe('INSERT INTO retained_rows VALUES(7)');
+			},
+			async down() {
+				throw new Error('Fresh must never invoke down');
+			},
+		};
+
+		await migrateDatabase(db, [migration]);
+		const reapplication: Migration = {
+			...migration,
+			async up(selected) {
+				await selected.unsafe('CREATE TABLE replacement_rows(value INTEGER)');
+				throw cause;
+			},
+		};
+
+		const environment = { APP_ENV: 'test' };
+
+		await expect(freshDatabase(db, [reapplication], { environment })).rejects.toBe(cause);
+		expect(await db.unsafe("SELECT to_regclass('replacement_rows') AS name")).toEqual([
+			{ name: null },
+		]);
+		expect(await db.unsafe('SELECT value FROM retained_rows')).toEqual([{ value: 7 }]);
+		expect(await db.unsafe('SELECT name, batch FROM framework_migrations')).toEqual([
+			{ name: migration.name, batch: 1 },
+		]);
+
+		await db.unsafe('INSERT INTO retained_rows VALUES(8)');
+		await freshDatabase(db, [migration], { environment });
+		expect(await db.unsafe('SELECT value FROM retained_rows')).toEqual([{ value: 7 }]);
+		expect(await db.unsafe('SELECT name, batch FROM framework_migrations')).toEqual([
+			{ name: migration.name, batch: 1 },
+		]);
+	}));
 
 for (const transactional of [true, false]) {
 	for (const direction of ['up', 'down'] as const) {

@@ -22,6 +22,7 @@ import {
 
 interface ParsedFlags {
 	help: boolean;
+	version?: boolean;
 	yes: boolean;
 	noInteractive: boolean;
 	projectName?: string;
@@ -78,6 +79,7 @@ Options:
   --yes, -y, --no-interactive
                       Accept the defaults and the flags given, without the wizard
   -h, --help
+  --version
 
 Examples:
   bunx create-strata my-app
@@ -93,6 +95,14 @@ function takeValue(arg: string, prefix: string): string | undefined {
 	}
 
 	return undefined;
+}
+
+function requireValue(value: string | undefined, flag: string): string {
+	if (!value || value.startsWith('-')) {
+		throw new Error(`Missing value for ${flag}.`);
+	}
+
+	return value;
 }
 
 function parseEnum<T extends string>(value: string, allowed: readonly T[], label: string): T {
@@ -136,10 +146,35 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 
 	const positional: string[] = [];
 
+	const seen = new Map<string, string>();
+
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
 
 		if (!arg) {
+			continue;
+		}
+
+		if (arg.startsWith('-')) {
+			const flag = arg.split('=', 1)[0] ?? arg;
+
+			const key = flag === '--no-interactive' ? flag : flag.replace(/^--no-/, '--');
+
+			const previous = seen.get(key);
+
+			if (previous) {
+				throw new Error(
+					previous === flag
+						? `Specify ${flag} only once.`
+						: `Conflicting options ${previous} and ${flag}.`,
+				);
+			}
+
+			seen.set(key, flag);
+		}
+
+		if (arg === '--version') {
+			flags.version = true;
 			continue;
 		}
 
@@ -173,29 +208,24 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			continue;
 		}
 
-		if (arg === '--docker') {
-			flags.docker = true;
-			flags.dockerServices = undefined;
-			continue;
-		}
-
-		if (arg === '--no-docker') {
-			flags.docker = false;
-			flags.dockerServices = undefined;
+		if (arg === '--docker' || arg === '--no-docker') {
+			flags.docker = arg === '--docker';
 			continue;
 		}
 
 		const dockerServicesInline = takeValue(arg, '--docker-services');
 
 		if (dockerServicesInline !== undefined) {
-			flags.docker = true;
-			flags.dockerServices = parseDockerServiceList(dockerServicesInline);
+			flags.dockerServices = parseDockerServiceList(
+				requireValue(dockerServicesInline, '--docker-services'),
+			);
 			continue;
 		}
 
 		if (arg === '--docker-services') {
-			flags.docker = true;
-			flags.dockerServices = parseDockerServiceList(argv[index + 1] ?? '');
+			flags.dockerServices = parseDockerServiceList(
+				requireValue(argv[index + 1], '--docker-services'),
+			);
 			index += 1;
 			continue;
 		}
@@ -271,13 +301,13 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			const inline = takeValue(arg, name);
 
 			if (inline !== undefined) {
-				apply(inline);
+				apply(requireValue(inline, name));
 				matched = true;
 				break;
 			}
 
 			if (arg === name) {
-				apply(argv[index + 1] ?? '');
+				apply(requireValue(argv[index + 1], name));
 				index += 1;
 				matched = true;
 				break;
@@ -301,6 +331,14 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 		);
 	}
 
+	if (flags.docker === false && flags.dockerServices) {
+		throw new Error('Conflicting options --no-docker and --docker-services.');
+	}
+
+	if (flags.version && argv.length > 1) {
+		throw new Error('Run --version on its own.');
+	}
+
 	if (positional[0]) {
 		flags.projectName = positional[0];
 	}
@@ -319,29 +357,23 @@ function applyDockerFlags(layers: StarterLayers, flags: ParsedFlags): StarterLay
 	}
 
 	if (flags.dockerServices) {
-		const selected = flags.dockerServices.filter((name) => {
-			if (needed.includes(name)) {
-				return true;
-			}
+		const selected = flags.dockerServices;
 
+		if (selected.length === 0) {
+			throw new Error('--docker-services requires at least one service.');
+		}
+
+		for (const name of selected) {
 			if (name === 'adminer') {
-				if (flags.dockerServices?.includes('postgres') === true) {
-					return true;
+				if (!selected.includes('postgres')) {
+					throw new Error('--docker-services adminer requires postgres in the same list.');
 				}
-
-				console.warn(
-					'Ignoring --docker-services adminer: Adminer runs next to the postgres service; add postgres to the list.',
+			} else if (!needed.includes(name)) {
+				throw new Error(
+					`--docker-services ${name} requires a selected feature that uses it (cache=${layers.cache}, queue=${layers.queue}, mail=${layers.mail}).`,
 				);
-
-				return false;
 			}
-
-			console.warn(
-				`Ignoring --docker-services ${name}: no selected option uses it (cache=${layers.cache}, queue=${layers.queue}, mail=${layers.mail}).`,
-			);
-
-			return false;
-		});
+		}
 
 		return {
 			...layers,
@@ -418,6 +450,11 @@ function layersFromFlags(flags: ParsedFlags): StarterLayers {
 	layers.extras.mfa = true;
 	layers.extras.emailVerification = true;
 	layers.frontend = flags.frontend ?? layers.frontend;
+
+	if (layers.frontend === 'api' && flags.apiTokens) {
+		console.warn('Ignoring --api-tokens: API apps already use bearer tokens.');
+	}
+
 	layers.auth = layers.frontend === 'api' ? 'token' : flags.apiTokens ? 'cookie-token' : 'cookie';
 
 	return applyFlagOverrides(layers, flags);

@@ -264,7 +264,7 @@ describe('native registered-route preflights', () => {
 				expect(response.status).toBe(405);
 				expect(response.headers.get('allow')).toBe('GET, PATCH, HEAD, OPTIONS');
 				expect(response.headers.get('x-request-id')).toBeTruthy();
-				expect(await response.text()).toBe('');
+				expect(await response.json()).toEqual({ error: 'Method Not Allowed' });
 			}
 
 			expect(hits).toBe(0);
@@ -386,4 +386,41 @@ describe('native registered-route preflights', () => {
 			server.stop(true);
 		}
 	});
+});
+
+test('wildcard callbacks handle ordinary OPTIONS while transport handles CORS preflights', async () => {
+	const business: string[] = [];
+
+	const server = createWebServer({
+		port: 0,
+		env: { CORS_ALLOWED_ORIGINS: 'https://client.example' },
+		native: { hostname: '127.0.0.1' },
+		routes: {
+			'/collection/*': (request: Request) => {
+				business.push(request.method);
+
+				return new Response('fallback', { status: 202 });
+			},
+		},
+	});
+
+	try {
+		const url = new URL('/collection/unknown', server.url);
+
+		const cors = await fetch(url, preflight());
+
+		expect(cors.status).toBe(204);
+		expect(cors.headers.get('access-control-allow-origin')).toBe('https://client.example');
+		expect(business).toEqual([]);
+		const ordinary = await fetch(url, {
+			method: 'OPTIONS',
+			headers: { origin: 'https://client.example' },
+		});
+
+		expect(ordinary.status).toBe(202);
+		expect(await ordinary.text()).toBe('fallback');
+		expect(business).toEqual(['OPTIONS']);
+	} finally {
+		await server.stop(true);
+	}
 });

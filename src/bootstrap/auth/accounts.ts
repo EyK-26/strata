@@ -11,6 +11,7 @@ import {
 import {
 	createSamlServiceProvider,
 	createSqlSamlAssertionReplayStore,
+	createSqlSamlRequestCache,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
@@ -47,6 +48,7 @@ import { type AccountFlows, createAccountFlows, type PendingMfaProof } from './a
 import type { PasswordResetDispatcher } from './accountWorkflows';
 import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
+import { createScimHandler } from './scim';
 
 export type AccountServicesOptions = Omit<
 	MetadataAuthOptions,
@@ -188,8 +190,8 @@ export function createGuestServices(
 		config,
 		events,
 		roleAbilities: snapshot.roleAbilities,
-		metadata,
-		csrf: csrfTokenOptionsFromEnvironment(env),
+		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
+		csrf: authConfig.serverViews ? csrfTokenOptionsFromEnvironment(env) : undefined,
 		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 	});
@@ -213,6 +215,7 @@ type Capability<V, T> = [Selected<V>] extends [true]
 
 type SessionCapability = {
 	/** The cookie session manager of these ports. */
+	readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
 	readonly session: (ports: AccountPersistence) => CookieSessionAuthManager;
 };
 
@@ -226,7 +229,6 @@ type BaseAccountServices = {
 	readonly events: AuthEvents;
 	readonly roleAbilities: (role: string) => string[];
 	readonly metadata: MetadataFactory;
-	readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
 	readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;
 	readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;
 	readonly credentialAdmission: NonNullable<AccountServicesOptions['credentialAdmission']>;
@@ -248,7 +250,8 @@ export type AccountServices<C extends AccountConfig> = Readonly<
 			{ readonly workspace: ReturnType<typeof createWorkspacePolicy> }
 		> &
 		Capability<C['oidc'], { readonly oidc: OidcProvider | null }> &
-		Capability<C['saml'], SamlCapability>
+		Capability<C['saml'], SamlCapability> &
+		Capability<C['scim'], { readonly scim: ReturnType<typeof createScimHandler> }>
 >;
 
 function createPendingMfaProof(options: AccountServicesOptions, secret: string): PendingMfaProof {
@@ -357,10 +360,7 @@ export function createAccountServices(
 				tokenPepper: config.tokenPepper,
 				credentialAdmission,
 				mfaSecrets,
-				mechanisms:
-					(authConfig.token || authConfig.jwt) && env.AUTH_BASIC_ENABLED === 'true'
-						? [...authConfig.guards, 'basic']
-						: authConfig.guards,
+				mechanisms: config.basicEnabled ? [...authConfig.guards, 'basic'] : authConfig.guards,
 				...(authConfig.cookie ? { sessionGuard: session(ports) } : {}),
 			},
 			(id, write) => withAuthIdentifier(ports, id, write),
@@ -379,6 +379,8 @@ export function createAccountServices(
 
 	const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
+	const csrf = authConfig.cookie ? csrfTokenOptionsFromEnvironment(env) : undefined;
+
 	const workflows = createAccountFlows({
 		config,
 		events,
@@ -390,6 +392,7 @@ export function createAccountServices(
 		definition: accounts,
 		roleAbilities: snapshot.roleAbilities,
 		intendedUrl,
+		csrf,
 		tokenTenant: authConfig.token && authConfig.tenantTable,
 		...(workspace ? { workspace } : {}),
 		...(authConfig.cookie ? { session } : {}),
@@ -399,10 +402,21 @@ export function createAccountServices(
 	});
 
 	const capabilities = {
-		...(authConfig.cookie ? { session } : {}),
+		...(csrf ? { session, csrf } : {}),
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 		...(workspace ? { workspace } : {}),
 		...(authConfig.oidc ? { oidc: oidcProvider(config.oidc) } : {}),
+		...(authConfig.scim
+			? {
+					scim: createScimHandler({
+						enabled: config.scimEnabled,
+						appUrl: config.appUrl,
+						accounts: store,
+						definition: accounts,
+						events,
+					}),
+				}
+			: {}),
 		...(authConfig.saml
 			? {
 					saml: (ports: AccountPersistence) => {
@@ -413,6 +427,7 @@ export function createAccountServices(
 						return createSamlServiceProvider({
 							...config.saml,
 							replayStore: createSqlSamlAssertionReplayStore(ports.database),
+							requestCache: createSqlSamlRequestCache(ports.database),
 						});
 					},
 				}
@@ -423,8 +438,7 @@ export function createAccountServices(
 		config,
 		events,
 		roleAbilities: snapshot.roleAbilities,
-		metadata,
-		csrf: csrfTokenOptionsFromEnvironment(env),
+		metadata: Object.freeze(Object.assign(metadata, { standardCredentials: true as const })),
 		intendedUrl,
 		mfaSecrets,
 		credentialAdmission,
@@ -437,24 +451,17 @@ export function createAccountServices(
 }
 
 /** One provider per application: it owns the discovery and JWKS caches across requests. */
-function oidcProvider({
-	issuer,
-	clientId,
-	clientSecret,
-	redirectUri,
-	networkPolicy,
-}: AccountRuntime['oidc']) {
+function oidcProvider({ issuer, clientId, clientSecret, ...settings }: AccountRuntime['oidc']) {
 	return issuer && clientId && clientSecret
-		? new OidcProvider({
-				name: 'oidc',
-				issuer,
-				clientId,
-				clientSecret,
-				redirectUri,
-				networkPolicy,
-			})
+		? new OidcProvider({ name: 'oidc', issuer, clientId, clientSecret, ...settings })
 		: null;
 }
+
+export {
+	enterpriseFailureResponse,
+	enterpriseIdentityBinding,
+	recordEnterpriseFailure,
+} from './enterpriseIdentity';
 
 export type {
 	AccountFlows,

@@ -1,0 +1,173 @@
+import { expect, test } from 'bun:test';
+
+import {
+	generateOpenApiSpec,
+	renderOpenApiDocument,
+	renderTypeScriptSdk,
+} from '@getstrata/core/openapi/generator';
+import type { RegisteredRoute } from '@getstrata/core/openapi/registeredRoute';
+
+const record = { parameter: 'id', action: 'view', etagEnabled: true };
+
+test('OpenAPI describes enabled credential alternatives and refuses conflicting browser cookie ownership', () => {
+	const account: RegisteredRoute = {
+		method: 'GET',
+		path: '/api/v1/account',
+		middleware: ['authenticated'],
+		credentials: {
+			bearer: true,
+			basic: true,
+			sessionCookies: ['dev_session', 'prod_session'],
+			workspace: 'required',
+		},
+	};
+
+	const optional: RegisteredRoute = {
+		method: 'GET',
+		path: '/api/v1/about',
+		middleware: ['token:identity'],
+		credentials: { bearer: true },
+	};
+
+	const document = generateOpenApiSpec([account, optional]);
+
+	expect(document.paths[account.path]?.get).toMatchObject({
+		security: [
+			{ bearerAuth: [] },
+			{ basicAuth: [] },
+			{ sessionCookieDevelopment: [] },
+			{ sessionCookieProduction: [] },
+		],
+		'x-strata-workspace': 'required',
+	});
+	expect(document.paths[optional.path]?.get).toMatchObject({ security: [{ bearerAuth: [] }, {}] });
+	expect(document.components.securitySchemes).toMatchObject({
+		sessionCookieDevelopment: { type: 'apiKey', in: 'cookie', name: 'dev_session' },
+		sessionCookieProduction: { type: 'apiKey', in: 'cookie', name: 'prod_session' },
+		basicAuth: { type: 'http', scheme: 'basic' },
+	});
+	expect(() =>
+		generateOpenApiSpec([
+			account,
+			{
+				...account,
+				path: '/api/v1/other',
+				credentials: { bearer: false, sessionCookies: ['different_session', 'prod_session'] },
+			},
+		]),
+	).toThrow('OpenAPI routes disagree on security scheme sessionCookieDevelopment.');
+});
+
+test('OpenAPI route model contracts merge named parameters and document both read and write preconditions', () => {
+	const path = '/api/v1/orders/:id';
+
+	const document = generateOpenApiSpec([
+		{
+			method: 'GET',
+			path,
+			middleware: [],
+			model: record,
+			openApi: {
+				parameters: [
+					{ name: 'id', in: 'path', schema: { type: 'string' }, description: 'Order identifier' },
+					{ name: 'if-none-match', in: 'header', schema: { type: 'integer' } },
+				],
+				responses: {
+					206: { description: 'Selected representation' },
+					304: { description: 'Same snapshot' },
+				},
+			},
+		},
+		{ method: 'PUT', path, middleware: [], model: { ...record, action: 'update' } },
+		{
+			method: 'PATCH',
+			path,
+			middleware: ['web'],
+			model: { ...record, action: 'update', conceal: true },
+		},
+		{
+			method: 'GET',
+			path: '/api/v1/optional/:id',
+			middleware: [],
+			model: record,
+			openApi: { responses: { default: { description: 'Negotiated' } } },
+		},
+	]);
+
+	const operations = document.paths['/api/v1/orders/{id}'];
+
+	expect(operations?.get).toMatchObject({
+		parameters: [
+			{
+				name: 'id',
+				in: 'path',
+				schema: { type: 'integer', minimum: 1 },
+				required: true,
+				description: 'Order identifier',
+			},
+			{ name: 'If-None-Match', in: 'header', schema: { type: 'string' }, required: false },
+		],
+		responses: {
+			206: {
+				description: 'Selected representation',
+				headers: { ETag: { schema: { type: 'string' } } },
+			},
+			304: { description: 'Same snapshot', headers: { ETag: { schema: { type: 'string' } } } },
+			403: { description: 'Forbidden' },
+			404: { description: 'Record not found' },
+		},
+	});
+	expect(operations?.put).toMatchObject({
+		parameters: [
+			expect.objectContaining({ name: 'id' }),
+			expect.objectContaining({ name: 'If-Match', required: true }),
+		],
+		responses: {
+			412: { description: 'If-Match precondition failed or required header is missing' },
+		},
+	});
+	expect(operations?.patch).toMatchObject({
+		parameters: [
+			expect.objectContaining({ name: 'id' }),
+			expect.objectContaining({ name: 'If-Match', required: false }),
+		],
+		responses: { 412: { description: 'If-Match precondition failed' } },
+	});
+	expect(operations?.patch).not.toHaveProperty('responses.403');
+	expect(document.paths['/api/v1/optional/{id}']?.get).toMatchObject({
+		responses: {
+			200: {
+				description: 'Successful response',
+				headers: { ETag: { schema: { type: 'string' } } },
+			},
+			304: { description: 'Not modified', headers: { ETag: { schema: { type: 'string' } } } },
+			default: { description: 'Negotiated' },
+		},
+	});
+});
+
+test('the TypeScript SDK preserves valid operation IDs and disambiguates reserved or duplicate names', () => {
+	const document = generateOpenApiSpec([
+		{ method: 'GET', path: '/api/v1/orders', middleware: [], openApi: { operationId: 'orders' } },
+		{ method: 'POST', path: '/api/v1/orders', middleware: [], openApi: { operationId: 'orders' } },
+		{ method: 'GET', path: '/api/v1/reports', middleware: [], openApi: { operationId: 'request' } },
+		{
+			method: 'GET',
+			path: '/api/v1/status',
+			middleware: [],
+			openApi: { operationId: 'not an identifier' },
+		},
+	]);
+
+	const generated = renderTypeScriptSdk(document, '/api/v1', 'Operations');
+
+	const json = renderOpenApiDocument(document);
+
+	expect(generated).toContain('async orders(');
+	expect(generated).toContain('async orders2(');
+	expect(generated).toContain('async request2(');
+	expect(generated).toContain('async getStatus(');
+	expect(generated).not.toContain('async not an identifier(');
+	expect(JSON.parse(json)).toEqual(document);
+	expect(json.endsWith('\n')).toBeTrue();
+});

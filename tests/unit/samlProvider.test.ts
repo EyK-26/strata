@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { SamlProvider } from '@getstrata/core/auth/oauth/samlProvider';
 import {
+	createMemorySamlRequestCache,
 	createSamlServiceProvider,
 	InMemorySamlAssertionReplayStore,
 	type NodeSamlModule,
@@ -11,7 +12,7 @@ import {
 } from '@getstrata/core/auth/saml/samlServiceProvider';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
-import { createSignedSamlResponse } from '../helpers/samlFixture';
+import { createSignedSamlResponse, samlFixtureRequestId } from '../helpers/samlFixture';
 
 const SP_ENTITY = 'https://sp.example.test/metadata';
 
@@ -49,6 +50,21 @@ let loadSaml: (() => Promise<NodeSamlModule>) | undefined;
 
 function samlProvider(options: SamlServiceProviderOptions) {
 	return new SamlServiceProvider({ loadNodeSaml: loadSaml, ...options });
+}
+
+const RELAY = 'fixture-relay-state';
+
+async function solicited(
+	provider: SamlServiceProvider,
+	fixture: Awaited<ReturnType<typeof createSignedSamlResponse>>,
+	overrides: Parameters<typeof createSignedSamlResponse>[0] = {},
+) {
+	return createSignedSamlResponse({
+		cert: fixture.cert,
+		privateKey: fixture.privateKey,
+		requestId: samlFixtureRequestId(await provider.authorizationUrl(RELAY)),
+		...overrides,
+	});
 }
 
 let replayStore: InMemorySamlAssertionReplayStore;
@@ -227,7 +243,12 @@ describe('SamlServiceProvider', () => {
 			acsUrl: ACS,
 		});
 
-		await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow();
+		await expect(
+			provider.consumePost(
+				(await solicited(provider, fixture, { signed: false })).responseB64,
+				RELAY,
+			),
+		).rejects.toThrow();
 	});
 
 	test('consumePost rejects a wrong audience', async () => {
@@ -242,7 +263,13 @@ describe('SamlServiceProvider', () => {
 			acsUrl: ACS,
 		});
 
-		await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow();
+		await expect(
+			provider.consumePost(
+				(await solicited(provider, fixture, { audience: 'https://other.example/metadata' }))
+					.responseB64,
+				RELAY,
+			),
+		).rejects.toThrow('audience');
 	});
 
 	test('consumePost accepts a signed assertion and rejects replay', async () => {
@@ -260,11 +287,15 @@ describe('SamlServiceProvider', () => {
 			acsUrl: ACS,
 		});
 
-		const profile = await provider.consumePost(fixture.responseB64, 'relay');
+		const correlated = await solicited(provider, fixture);
+
+		const profile = await provider.consumePost(correlated.responseB64, RELAY);
 
 		expect(profile.email).toBe(fixture.email);
 		expect(profile.providerUserId).toBeTruthy();
-		await expect(provider.consumePost(fixture.responseB64, 'relay')).rejects.toThrow('replay');
+		await expect(provider.consumePost(correlated.responseB64, RELAY)).rejects.toThrow(
+			'InResponseTo',
+		);
 	});
 
 	test('rejects a validly signed assertion for a different bearer recipient', async () => {
@@ -283,7 +314,12 @@ describe('SamlServiceProvider', () => {
 			acsUrl: ACS,
 		});
 
-		await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow('bearer recipient');
+		await expect(
+			provider.consumePost(
+				(await solicited(provider, fixture, { recipient: `${ACS}/other` })).responseB64,
+				RELAY,
+			),
+		).rejects.toThrow('bearer recipient');
 	});
 
 	test('rejects a signed response destination independently of a correct bearer recipient', async () => {
@@ -302,11 +338,19 @@ describe('SamlServiceProvider', () => {
 			acsUrl: ACS,
 		});
 
-		await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow('response destination');
+		await expect(
+			provider.consumePost(
+				(await solicited(provider, fixture, { destination: `${ACS}/other`, recipient: ACS }))
+					.responseB64,
+				RELAY,
+			),
+		).rejects.toThrow('response destination');
 	});
 
-	test('checks response root, namespace and destination without consuming invalid replay state', async () => {
+	test('checks assertion ID and response destination before consuming replay state', async () => {
 		let xml = '';
+
+		let assertionId = '';
 
 		loadSaml = async () => ({
 			SAML: class {
@@ -317,10 +361,10 @@ describe('SamlServiceProvider', () => {
 					return {
 						loggedOut: false,
 						profile: {
-							ID: 'destination-test',
 							issuer: IDP_ISSUER,
 							email: 'destination@example.test',
-							getAssertion: () => verifiedAssertion('destination-test'),
+							nameID: 'destination-subject',
+							getAssertion: () => verifiedAssertion(assertionId),
 							getSamlResponseXml: () => xml,
 						},
 					};
@@ -335,6 +379,9 @@ describe('SamlServiceProvider', () => {
 			spEntityId: SP_ENTITY,
 			acsUrl: ACS,
 		});
+
+		await expect(provider.consumePost('Zg==')).rejects.toThrow('did not include an ID');
+		assertionId = 'destination-test';
 
 		for (const value of [
 			'',
@@ -370,6 +417,7 @@ describe('SamlServiceProvider', () => {
 							ID: 'bearer-test',
 							issuer: IDP_ISSUER,
 							email: 'bearer@example.test',
+							nameID: 'bearer-subject',
 							getSamlResponseXml: verifiedResponse,
 							getAssertion: () => assertion ?? {},
 						},
@@ -496,7 +544,12 @@ describe('SamlServiceProvider', () => {
 			acsUrl: ACS,
 		});
 
-		await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow('issuer is invalid');
+		await expect(
+			provider.consumePost(
+				(await solicited(provider, fixture, { issuer: 'https://evil.example/idp' })).responseB64,
+				RELAY,
+			),
+		).rejects.toThrow('issuer is invalid');
 	});
 
 	test('consumePost surfaces logged-out and missing-email profiles', async () => {
@@ -622,6 +675,7 @@ describe('SamlServiceProvider', () => {
 
 			expect(profile).toEqual({
 				providerUserId: 'nid',
+				providerScope: JSON.stringify([IDP_ISSUER, SP_ENTITY, '', '']),
 				email: 'oid@example.test',
 				name: 'oid@example.test',
 			});
@@ -669,6 +723,7 @@ describe('SamlServiceProvider', () => {
 					return {
 						profile: {
 							email: 'from-assertion@example.test',
+							nameID: 'from-assertion-subject',
 							issuer: IDP_ISSUER,
 							getSamlResponseXml: verifiedResponse,
 							getAssertion: () => verifiedAssertion('assert-from-xml'),
@@ -840,7 +895,9 @@ test('SAML captures validation config and exact store method; explicit instances
 	original.consume = async () => {
 		throw new Error('replaced consume must not run');
 	};
-	expect((await provider.consumePost(fixture.responseB64)).email).toBeTruthy();
+	const correlated = await solicited(provider, fixture);
+
+	expect((await provider.consumePost(correlated.responseB64, RELAY)).email).toBeTruthy();
 	const unsigned = await createSignedSamlResponse({
 		audience: SP_ENTITY,
 		destination: ACS,
@@ -850,8 +907,13 @@ test('SAML captures validation config and exact store method; explicit instances
 		signed: false,
 	});
 
-	await expect(provider.consumePost(unsigned.responseB64)).rejects.toThrow();
-	await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow('replay');
+	await expect(
+		provider.consumePost(
+			(await solicited(provider, unsigned, { signed: false })).responseB64,
+			RELAY,
+		),
+	).rejects.toThrow();
+	await expect(provider.consumePost(correlated.responseB64, RELAY)).rejects.toThrow('InResponseTo');
 	const separate = samlProvider({
 		idpSsoUrl: SSO,
 		idpCert: fixture.cert,
@@ -861,7 +923,9 @@ test('SAML captures validation config and exact store method; explicit instances
 		replayStore: new InMemorySamlAssertionReplayStore(),
 	});
 
-	expect((await separate.consumePost(fixture.responseB64)).email).toBeTruthy();
+	expect(
+		(await separate.consumePost((await solicited(separate, fixture)).responseB64, RELAY)).email,
+	).toBeTruthy();
 });
 
 test('public SAML exports retain explicit stores and retire ambient replay hooks', async () => {
@@ -903,5 +967,242 @@ test('a supplied replay-store failure escapes the provider without replacement',
 		},
 	});
 
-	await expect(provider.consumePost(fixture.responseB64)).rejects.toBe(failure);
+	await expect(
+		provider.consumePost((await solicited(provider, fixture)).responseB64, RELAY),
+	).rejects.toBe(failure);
+});
+
+test('correlates concurrent browser flows across service instances and supports one selected signature', async () => {
+	const material = await createSignedSamlResponse();
+
+	const requestCache = createMemorySamlRequestCache();
+
+	for (const signed of ['assertion', 'response'] as const) {
+		const config = {
+			idpSsoUrl: SSO,
+			idpCert: material.cert,
+			spEntityId: SP_ENTITY,
+			acsUrl: ACS,
+			idpIssuer: IDP_ISSUER,
+			wantAssertionsSigned: signed === 'assertion',
+			wantAuthnResponseSigned: signed === 'response',
+			requestCache,
+			replayStore,
+		};
+
+		const first = samlProvider(config);
+
+		const second = samlProvider(config);
+
+		const relayA = `${signed}-relay-a`;
+
+		const relayB = `${signed}-relay-b`;
+
+		const a = await first.authorizationUrl(relayA);
+
+		const b = await first.authorizationUrl(relayB);
+
+		const fixtureA = await createSignedSamlResponse({
+			...material,
+			signed,
+			requestId: samlFixtureRequestId(a),
+		});
+
+		const fixtureB = await createSignedSamlResponse({
+			...material,
+			signed,
+			requestId: samlFixtureRequestId(b),
+		});
+
+		await expect(second.consumePost(fixtureA.responseB64, relayB)).rejects.toThrow('InResponseTo');
+		await expect(second.consumePost(fixtureB.responseB64, relayB)).resolves.toMatchObject({
+			providerUserId: 'sample-persistent-subject',
+		});
+		const duplicate = await Promise.allSettled([
+			first.consumePost(fixtureA.responseB64, relayA),
+			second.consumePost(fixtureA.responseB64, relayA),
+		]);
+
+		expect(duplicate.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+	}
+});
+
+test('SAML configuration rejects malformed environment booleans and unsafe provider options', () => {
+	const environment = {
+		SAML_IDP_SSO_URL: SSO,
+		SAML_IDP_CERT: 'certificate',
+		SAML_SP_ENTITY_ID: SP_ENTITY,
+		SAML_ACS_URL: ACS,
+		SAML_IDP_ISSUER: IDP_ISSUER,
+	};
+
+	for (const key of ['SAML_WANT_ASSERTION_SIGNED', 'SAML_WANT_RESPONSE_SIGNED']) {
+		expect(() => readSamlEnvOptions({ ...environment, [key]: 'on' })).toThrow(
+			`${key} must be true or false.`,
+		);
+	}
+
+	const options = { ...readSamlEnvOptions(environment), replayStore };
+
+	expect(() =>
+		Reflect.construct(SamlServiceProvider, [{ ...options, loadNodeSaml: 'invalid' }]),
+	).toThrow('SAML module loader must be a function.');
+	expect(() =>
+		samlProvider({ ...options, wantAssertionsSigned: false, wantAuthnResponseSigned: false }),
+	).toThrow('SAML requires an assertion signature, a response signature, or both.');
+	expect(() => samlProvider({ ...options, spPrivateKey: 'key' })).toThrow(
+		'Configure both the SAML SP signing key and its public certificate.',
+	);
+	expect(() => samlProvider({ ...options, spCertificate: 'certificate' })).toThrow(
+		'Configure both the SAML SP signing key and its public certificate.',
+	);
+});
+
+test('SAML metadata advertises the ACS and configured SP signing certificate', async () => {
+	const material = await createSignedSamlResponse();
+
+	const options = {
+		idpSsoUrl: SSO,
+		idpIssuer: IDP_ISSUER,
+		idpCert: material.cert,
+		spEntityId: SP_ENTITY,
+		acsUrl: ACS,
+		replayStore,
+	};
+
+	const unsigned = await samlProvider(options).metadata();
+
+	expect(unsigned).toContain(`entityID="${SP_ENTITY}"`);
+	expect(unsigned).toContain(`Location="${ACS}"`);
+	expect(unsigned).toContain('AuthnRequestsSigned="false"');
+	expect(unsigned).not.toContain('use="signing"');
+
+	const signed = await samlProvider({
+		...options,
+		spPrivateKey: material.privateKey,
+		spCertificate: material.cert,
+	}).metadata();
+
+	expect(signed).toContain('AuthnRequestsSigned="true"');
+	expect(signed).toContain('use="signing"');
+	const certificate = material.cert.replace(/-----[^\n]*-----|\s/gu, '');
+
+	expect(signed.replace(/\s/gu, '')).toContain(certificate);
+});
+
+test('SAML reports when the optional dependency does not provide metadata generation', async () => {
+	const provider = samlProvider({
+		idpSsoUrl: SSO,
+		idpIssuer: IDP_ISSUER,
+		idpCert: 'certificate',
+		spEntityId: SP_ENTITY,
+		acsUrl: ACS,
+		replayStore,
+		loadNodeSaml: async () => ({
+			SAML: class {
+				async getAuthorizeUrlAsync() {
+					return SSO;
+				}
+				async validatePostResponseAsync() {
+					return { profile: null, loggedOut: false };
+				}
+			},
+		}),
+	});
+
+	await expect(provider.metadata()).rejects.toThrow('SAML metadata generation is unavailable.');
+});
+
+test('SAML binds signed profiles to configured stable attributes and their identity namespace', async () => {
+	const material = await createSignedSamlResponse();
+
+	const options = {
+		idpSsoUrl: SSO,
+		idpIssuer: IDP_ISSUER,
+		idpCert: material.cert,
+		spEntityId: SP_ENTITY,
+		acsUrl: ACS,
+		replayStore,
+		emailAttribute: 'work-email',
+		subjectAttribute: 'employee-id',
+		identityNamespace: 'directory-v2',
+	};
+
+	const provider = samlProvider(options);
+
+	const transient = {
+		nameId: 'transient-login-id',
+		nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient',
+	};
+
+	const missingEmail = await solicited(provider, material, {
+		attributes: { 'employee-id': 'worker-72' },
+	});
+
+	await expect(provider.consumePost(missingEmail.responseB64, RELAY)).rejects.toThrow(
+		'did not include an email address',
+	);
+	const missingSubject = await solicited(provider, material, {
+		attributes: { 'work-email': 'employee@example.test' },
+	});
+
+	await expect(provider.consumePost(missingSubject.responseB64, RELAY)).rejects.toThrow(
+		'did not include a stable subject',
+	);
+	const signed = await solicited(provider, material, {
+		...transient,
+		attributes: { 'employee-id': 'worker-72', 'work-email': 'employee@example.test' },
+	});
+
+	await expect(provider.consumePost(signed.responseB64, RELAY)).resolves.toEqual({
+		providerUserId: 'worker-72',
+		providerScope: JSON.stringify([IDP_ISSUER, SP_ENTITY, 'employee-id', 'directory-v2']),
+		email: 'employee@example.test',
+		name: 'SAML User',
+	});
+});
+
+test('SAML NameID must be durable and qualified for the configured IdP and SP', async () => {
+	const material = await createSignedSamlResponse();
+
+	const provider = samlProvider({
+		idpSsoUrl: SSO,
+		idpIssuer: IDP_ISSUER,
+		idpCert: material.cert,
+		spEntityId: SP_ENTITY,
+		acsUrl: ACS,
+		replayStore,
+	});
+
+	for (const nameId of [
+		{ nameId: 'opaque', nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient' },
+		{ nameId: 'employee@example.test' },
+		{ nameId: 'x'.repeat(256) },
+	]) {
+		const signed = await solicited(provider, material, nameId);
+
+		await expect(provider.consumePost(signed.responseB64, RELAY)).rejects.toThrow(
+			'did not include a stable subject',
+		);
+	}
+
+	for (const qualifiers of [
+		{ nameQualifier: 'https://other.example.test/idp', spNameQualifier: SP_ENTITY },
+		{ nameQualifier: IDP_ISSUER, spNameQualifier: 'https://other.example.test/sp' },
+	]) {
+		const signed = await solicited(provider, material, qualifiers);
+
+		await expect(provider.consumePost(signed.responseB64, RELAY)).rejects.toThrow(
+			'subject qualifier is invalid',
+		);
+	}
+
+	const signed = await solicited(provider, material, {
+		nameQualifier: IDP_ISSUER,
+		spNameQualifier: SP_ENTITY,
+	});
+
+	await expect(provider.consumePost(signed.responseB64, RELAY)).resolves.toMatchObject({
+		providerUserId: 'sample-persistent-subject',
+	});
 });

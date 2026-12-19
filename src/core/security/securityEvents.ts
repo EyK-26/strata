@@ -11,9 +11,12 @@ const authActions = [
 	'password-reset',
 	'email-verification',
 	'mfa-enrollment',
+	'mfa-disabled',
+	'mfa-recovery-regenerated',
 	'privilege-escalation',
 	'account-claim',
 	'account-email-change',
+	'account-password-change',
 	'account-suspension',
 	'account-reactivation',
 	'account-deletion',
@@ -35,6 +38,19 @@ const authMechanisms = [
 	'scim',
 ] as const;
 
+const enterpriseReasons = [
+	'provider-unavailable',
+	'provider-cancelled',
+	'browser-state',
+	'request-correlation',
+	'provider-signature',
+	'provider-claims',
+	'provider-profile',
+	'provider-response',
+] as const;
+
+type EnterpriseAuthReason = (typeof enterpriseReasons)[number];
+
 type AuthEventAction = (typeof authActions)[number];
 
 type AuthEventOutcome = (typeof authOutcomes)[number];
@@ -55,7 +71,12 @@ class AuthEvents {
 
 	constructor(private readonly logger: AuthEventLogger = appLogger) {}
 
-	record(action: AuthEventAction, outcome: AuthEventOutcome, mechanism?: AuthEventMechanism): void {
+	record(
+		action: AuthEventAction,
+		outcome: AuthEventOutcome,
+		mechanism?: AuthEventMechanism,
+		reason?: EnterpriseAuthReason,
+	): void {
 		if (
 			!authActions.includes(action) ||
 			!authOutcomes.includes(outcome) ||
@@ -71,6 +92,7 @@ class AuthEvents {
 			event,
 			outcome,
 			...(mechanism === undefined ? {} : { mechanism }),
+			...(reason && enterpriseReasons.includes(reason) ? { reason } : {}),
 		});
 	}
 

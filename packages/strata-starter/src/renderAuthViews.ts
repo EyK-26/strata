@@ -155,10 +155,33 @@ function renderReactPages(
 	const project = JSON.stringify(projectName);
 
 	const addPage = (name: string, component: string, body: string) => {
-		const path = name === 'home' ? 'Home' : `Auth/${component}`;
+		const path =
+			name === 'home' ? 'Home' : `${name.startsWith('errors/') ? 'Errors' : 'Auth'}/${component}`;
 
 		files[`resources/js/Pages/${path}.tsx`] = body;
 	};
+
+	addPage(
+		'errors/error',
+		'Error',
+		`import { pageRecord, pageText, type PageProps } from "../../Layouts/App";
+
+export default function ErrorPage({ data }: PageProps) {
+  return (
+    <section className="page-header">
+      <h1>{pageText(data.title)}</h1>
+      <p>{pageText(data.message)}</p>
+      {Object.entries(pageRecord(data.errors)).map(([field, messages]) => (
+        <p key={field}>{field}: {pageText(messages)}</p>
+      ))}
+      <p><a href="/">Return home</a></p>
+    </section>
+  );
+}
+`,
+	);
+	addPage('errors/not-found', 'NotFound', 'export { default } from "./Error";\n');
+	addPage('errors/forbidden', 'Forbidden', 'export { default } from "./Error";\n');
 
 	files['resources/js/Layouts/App.tsx'] = `import type { ReactNode } from "react";
 
@@ -249,7 +272,7 @@ export function AuthForm({
   data, title, action, submit, children, links,
 }: PageProps & {
   title: string;
-  action: string;
+  action?: string;
   submit: string;
   children: ReactNode;
   links?: ReactNode;
@@ -326,7 +349,7 @@ ${
       ) : (
         <>
           <p className="lede">You are signed in as <strong>{pageText(currentUser.email)}</strong>.</p>
-${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/modules</code>. This homepage is yours to restyle.</p>
+${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/routes</code>. This homepage is yours to restyle.</p>
         </>
       )}
 `
@@ -348,11 +371,11 @@ ${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${pla
 
 export default function Login({ data }: PageProps) {
   return (
-${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" action="/login" submit="Sign in" links={
+${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" submit="Sign in" links={
       <>
         {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
         <a href="/forgot-password">Forgot password</a>
-${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a>\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}      </>
+${plan.decisions.github ? '        {Boolean(data.githubLogin) && <a href="/auth/github">Sign in with GitHub</a>}\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <a href="/auth/saml">Sign in with SAML</a>}\n' : ''}      </>
     }>
       <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
       <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />
@@ -435,7 +458,7 @@ export default function VerifyEmail({ data }: PageProps) {
 
 export default function MfaChallenge({ data }: PageProps) {
   return (
-    <AuthForm data={data} title="Two-factor code" action="/login/mfa" submit="Continue"
+    <AuthForm data={data} title="Two-factor code" submit="Continue"
       links={<a href="/login">Cancel</a>}>
       <Field data={data} name="code" label="Authenticator or recovery code" autoComplete="one-time-code" />
     </AuthForm>
@@ -461,21 +484,41 @@ export default function ConfirmPassword({ data }: PageProps) {
 			addPage(
 				'auth/mfa-setup',
 				'MfaSetup',
-				`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+				`import { QRCodeSVG } from "qrcode.react";
+import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function MfaSetup({ data }: PageProps) {
+  const otpauth = pageText(data.otpauth);
+
+  const secret = pageText(data.secret);
+
+  // The setup URI is ASCII. Level L can encode up to 2,953 bytes.
+  const canScan = otpauth.length > 0 && otpauth.length <= 2953;
+
   const recoveryCodes = Array.isArray(data.recoveryCodes)
     ? data.recoveryCodes.filter((code): code is string => typeof code === "string")
     : [];
 
   return (
     <>
-      <AuthForm data={data} title="Authenticator app" action="/account/mfa" submit="Enable MFA">
-        <p className="muted">Scan this otpauth URL in your authenticator, then confirm a code. Restyle this page in <code>resources/js/Pages/Auth/MfaSetup.tsx</code>.</p>
-        <p><code>{pageText(data.otpauth)}</code></p>
-        <input type="hidden" name="secret" value={pageText(data.secret)} />
-        <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
-      </AuthForm>
+      {data.mfaEnabled === true ? (
+        <section className="section">
+          <h2>Authenticator enabled</h2>
+          <p>Recovery codes remaining: {pageText(data.recoveryCodesRemaining)}</p>
+        </section>
+      ) : (
+        <AuthForm data={data} title="Authenticator app" action="/account/mfa" submit="Enable MFA">
+          <p className="muted">{canScan ? "Scan this code with your authenticator app, open the setup link, or enter the setup key manually." : "Open the setup link in your authenticator or enter the setup key manually."}</p>
+          {canScan && (
+            <p><QRCodeSVG value={otpauth} title="Authenticator setup QR code" size={224} level="L" marginSize={4} /></p>
+          )}
+          <p><a href={otpauth}>Open authenticator</a></p>
+          <p>Setup key: <code>{secret}</code></p>
+          <input type="hidden" name="secret" value={secret} />
+          <input type="hidden" name="proof" value={pageText(data.proof)} />
+          <Field data={data} name="code" label="Confirmation code" autoComplete="one-time-code" />
+        </AuthForm>
+      )}
       {recoveryCodes.length > 0 && (
         <section className="section">
           <h2>Recovery codes</h2>

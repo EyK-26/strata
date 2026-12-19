@@ -1,4 +1,4 @@
-import { test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { resourceService } from '@getstrata/core/contracts/services';
@@ -7,10 +7,140 @@ import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { CheckoutOptions, RawPool, SqlStatement } from '@getstrata/core/database/driverPorts';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { createApplication } from '@getstrata/core/runtime/application';
-import { POSTGRES_SERVER_VERSION_SQL } from '@getstrata/core/tenant/enableTenantRls';
+import {
+	grantPostgresAppRolePrivileges,
+	POSTGRES_SERVER_VERSION_SQL,
+} from '@getstrata/core/tenant/enableTenantRls';
+import { SQL } from 'bun';
 
-import { createDatabaseReadinessBindings } from '../../src/bootstrap/databaseReadiness';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import {
+	createDatabaseReadinessBindings,
+	createTenantSchemaCheck,
+	migrationInventoryCheck,
+} from '../../src/bootstrap/databaseReadiness';
+import { quoteSqlIdentifier } from '../../src/core/tenant/postgresAppRole';
+import {
+	isolatedConnection,
+	UNOPENED_POSTGRES,
+	withIsolatedPostgres,
+} from '../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../helpers/migrationPostgres';
+import {
+	createNativePersistenceApplication,
+	sessionSql,
+} from '../helpers/nativePersistenceApplication';
+
+test('database readiness verifies every named migration and any pinned checksum', () =>
+	withIsolatedPostgres(async (database) => {
+		const app = await createNativePersistenceApplication({
+			default: 'main',
+			connections: { main: isolatedConnection(database) },
+		});
+
+		const checksum = 'a'.repeat(64);
+
+		const check = migrationInventoryCheck([
+			{ name: '001_accounts', checksum },
+			{ name: '002_members' },
+		]);
+
+		expect(createTenantSchemaCheck({ TENANCY_DRIVER: 'none' })).toBeUndefined();
+
+		try {
+			await app.run(async (db) => {
+				expect(await migrationInventoryCheck([])(db)).toBe(true);
+				const sql = sessionSql(db);
+
+				await sql.unsafe(
+					'CREATE TABLE framework_migrations (name text PRIMARY KEY, checksum text)',
+				);
+				await sql.unsafe(
+					"INSERT INTO framework_migrations VALUES ('001_accounts', $1), ('003_unrelated', NULL)",
+					[checksum],
+				);
+				expect(await check(db)).toBe(false);
+				await sql.unsafe("INSERT INTO framework_migrations VALUES ('002_members', NULL)");
+				expect(await check(db)).toBe(true);
+				await sql.unsafe(
+					"UPDATE framework_migrations SET checksum = 'changed' WHERE name = '001_accounts'",
+				);
+				expect(await check(db)).toBe(false);
+			});
+		} finally {
+			await app.close();
+		}
+	}, 'readiness_migrations'));
+
+test('database readiness refuses a reachable unisolated relation before admitting transport', () =>
+	withMigrationPostgres(async (database) => {
+		const admin = new SQL(database.url);
+
+		const role = new URL(database.runtimeUrl).username;
+
+		const environment = { TENANCY_DRIVER: 'rls', APP_DATABASE_URL: database.runtimeUrl };
+
+		let admissions = 0;
+
+		const startup = () =>
+			createApplication({
+				providers: [],
+				services: [
+					...createDatabaseBindings({
+						default: 'main',
+						connections: { main: { url: database.runtimeUrl } },
+					}),
+					...createDatabaseReadinessBindings(
+						'main',
+						environment,
+						createTenantSchemaCheck(environment),
+					),
+				],
+				transports: [
+					{
+						name: 'observe startup admission',
+						setup: () => {
+							admissions++;
+						},
+					},
+				],
+			});
+
+		try {
+			await grantPostgresAppRolePrivileges(admin, { database: database.name, role, rls: true });
+			await admin.unsafe(`CREATE TABLE public.readiness_private (tenant_id int);
+				GRANT SELECT ON public.readiness_private TO ${quoteSqlIdentifier(role)}`);
+
+			const refused = startup();
+
+			try {
+				await assert.rejects(refused.start());
+				const diagnostics = refused.state.errors.flatMap(({ error }) =>
+					error instanceof Error ? [error.message] : [],
+				);
+
+				expect(diagnostics).toContain(
+					'PostgreSQL tenant schema validation failed: readiness_private (table without forced row-level security or explicit shared ownership). See the tenancy guide.',
+				);
+				expect(admissions).toBe(0);
+			} finally {
+				expect((await refused.stop()).successful).toBe(true);
+			}
+
+			await admin.unsafe(
+				`REVOKE SELECT ON public.readiness_private FROM ${quoteSqlIdentifier(role)}`,
+			);
+			const accepted = startup();
+
+			try {
+				await accepted.start();
+				expect(admissions).toBe(1);
+			} finally {
+				expect((await accepted.stop()).successful).toBe(true);
+			}
+		} finally {
+			await admin.close();
+		}
+	}, 'readiness_schema'));
 
 test('BP7 settled startup readiness failure blocks transport and closes its already-owned pool once', async () => {
 	let queries = 0;

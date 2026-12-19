@@ -121,7 +121,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 
 		await queueFailedCommand(boot);
 		expect(output).toEqual([
-			`#${secondId} large.second failed at ${second.failed_at.toISOString()}`,
+			`#${secondId} large.second failed at ${second.failed_at.toISOString()} [large-second] See worker diagnostics`,
 		]);
 	} finally {
 		log.mockRestore();

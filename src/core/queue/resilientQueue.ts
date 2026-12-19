@@ -36,6 +36,7 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
 		runtime: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
 		private readonly defer?: (work: () => Promise<void>) => boolean,
+		private readonly captureIdentity?: import('./queueHandoff').CaptureQueueIdentity,
 	) {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 		this.queueKeys = snapshotQueueRuntimeConfig(runtime).queueKeys;
@@ -101,12 +102,15 @@ class ResilientQueue implements ApplicationQueue, FailedJobReplayer {
 			throw new Error(`Job ${name} is not registered with the inline worker.`);
 		}
 
+		const handoff =
+			options?.handoff ?? (jobId === undefined ? this.captureIdentity?.(name, payload) : undefined);
+
 		const envelope = snapshotQueueJobEnvelope({
 			name,
 			jobId: jobId ?? createQueueJobId(queueKeyForPriority(job.priority, this.queueKeys)),
 			payload,
 			attempts: 0,
-			...(options?.handoff === undefined ? {} : { handoff: options.handoff }),
+			...(handoff === undefined ? {} : { handoff }),
 		});
 
 		let failed = false;

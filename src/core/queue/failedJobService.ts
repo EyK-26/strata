@@ -20,6 +20,31 @@ function assertFailedJobId(id: unknown): asserts id is FailedJobId {
 	);
 }
 
+const reasons = {
+	tenant: 'Workspace resolution failed',
+	unregistered: 'Job is not registered',
+	factory: 'Job construction failed',
+	handler: 'Job handler failed',
+	execution: 'Execution finalization failed',
+} as const;
+
+type FailureStage = keyof typeof reasons;
+
+/** The rest of the exception is privileged. Only recognize fixed diagnostic labels. */
+function failedJobReason(exception: string): string {
+	for (const reason of Object.values(reasons)) {
+		if (exception.startsWith(reason + '\n')) {
+			return reason;
+		}
+	}
+
+	if (exception === 'Streams job cancelled' || exception === 'Streams job deadline exceeded') {
+		return exception;
+	}
+
+	return 'See worker diagnostics';
+}
+
 class FailedJobService {
 	constructor(private readonly repository: FailedJobRepository) {}
 
@@ -114,5 +139,6 @@ class FailedJobService {
 	}
 }
 
-export { assertFailedJobId, FailedJobService };
+export type { FailureStage };
+export { assertFailedJobId, FailedJobService, failedJobReason, reasons as jobFailureReasons };
 export default FailedJobService;

@@ -37,17 +37,31 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 					logCorrelation,
 				},
 				async () => {
+					const transport = currentRequestMeta().transport;
+
+					const log = (status: number, durationMs: number, phase?: string) =>
+						logger.info('HTTP request completed', {
+							method: methods.has(request.method) ? request.method : '_OTHER',
+							status,
+							durationMs,
+							...(phase ? { phase } : {}),
+						});
+
+					if (transport) {
+						const resume = AsyncLocalStorage.snapshot();
+
+						transport.log ??= (status, durationMs, phase) => resume(log, status, durationMs, phase);
+
+						return next();
+					}
+
 					const startedAt = performance.now();
 
 					const response = await next();
 
 					const durationMs = Math.round(performance.now() - startedAt);
 
-					logger.info('HTTP request completed', {
-						method: methods.has(request.method) ? request.method : '_OTHER',
-						status: response.status,
-						durationMs,
-					});
+					log(response.status, durationMs);
 
 					return response;
 				},
@@ -57,3 +71,4 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 }
 
 export { createRequestLoggingMiddleware };
+import { AsyncLocalStorage } from 'node:async_hooks';

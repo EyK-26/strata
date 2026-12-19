@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { op } from '@getstrata/core/database/model';
 import {
 	buildCountQuery,
 	buildDeleteByIdQuery,
@@ -46,8 +47,8 @@ describe('database query helpers', () => {
 	test('builds where clauses with equality, ranges, and IN filters', () => {
 		const { clause, params } = buildWhereClause<Task>(postgresDialect, 'task', {
 			status: 'todo',
-			priority: { gte: 1, lte: 5 },
-			project_id: [1, 2],
+			priority: op({ gte: 1, lte: 5 }),
+			project_id: op({ in: [1, 2] }),
 		});
 
 		expect(clause).toBe(
@@ -59,7 +60,7 @@ describe('database query helpers', () => {
 	test('builds where clauses with null checks and operator filters', () => {
 		const { clause, params } = buildWhereClause<Task>(postgresDialect, 'task', {
 			status: null,
-			priority: { gt: 0, lt: 10, gte: 1, lte: 5, in: [1, 2] },
+			priority: op({ gt: 0, lt: 10, gte: 1, lte: 5, in: [1, 2] }),
 		});
 
 		expect(clause).toContain('"task"."status" IS NULL');
@@ -71,7 +72,7 @@ describe('database query helpers', () => {
 
 	test('buildInClause returns false guard for empty arrays', () => {
 		const { clause } = buildWhereClause<Task>(postgresDialect, 'task', {
-			project_id: { in: [] },
+			project_id: op({ in: [] }),
 		});
 
 		expect(clause).toContain('1 = 0');
@@ -79,22 +80,22 @@ describe('database query helpers', () => {
 
 	test('builds operator clauses for equality and nullability', () => {
 		const { clause: nullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
-			priority: { isNull: true },
+			priority: op({ isNull: true }),
 		});
 
 		const { clause: notNullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
-			priority: { isNull: false },
+			priority: op({ isNull: false }),
 		});
 
 		const { clause: eqNullClause } = buildWhereClause<Task>(postgresDialect, 'task', {
-			priority: { eq: null },
+			priority: op({ eq: null }),
 		});
 
 		const { clause: eqValueClause, params: eqValueParams } = buildWhereClause<Task>(
 			postgresDialect,
 			'task',
 			{
-				priority: { eq: 3 },
+				priority: op({ eq: 3 }),
 			},
 		);
 
@@ -112,11 +113,15 @@ describe('database query helpers', () => {
 			columns: ['id', 'name'],
 		});
 
-		expect(() => buildSelectQuery(postgresDialect, userTable, { limit: 0 })).toThrow(
-			'Query limit must be a positive integer.',
-		);
+		expect(buildSelectQuery(postgresDialect, userTable, { limit: 0 }).text).toEndWith(' LIMIT 0');
+		for (const limit of [-1, 1.5, 2 ** 53]) {
+			expect(() => buildSelectQuery(postgresDialect, userTable, { limit })).toThrow(
+				'Query limit must be a non-negative safe integer.',
+			);
+		}
+
 		expect(() => buildSelectQuery(postgresDialect, userTable, { offset: -1 })).toThrow(
-			'Query offset must be a non-negative integer.',
+			'Query offset must be a non-negative safe integer.',
 		);
 	});
 
@@ -198,7 +203,7 @@ describe('database query helpers', () => {
 		});
 
 		const { text, params } = buildSelectQuery(postgresDialect, userTable, {
-			where: { id: { gte: 10 } },
+			where: { id: op({ gte: 10 }) },
 			limit: 5,
 		});
 

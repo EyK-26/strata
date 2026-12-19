@@ -10,90 +10,76 @@ import type { Migration, MigrationDatabase } from '@getstrata/core/database/migr
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-const databaseUrl = process.env.DATABASE_URL;
+test('migrate and fresh run each up step while holding the PostgreSQL migration lock', async () => {
+	await withIsolatedPostgres(async (database) => {
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
-test('advisory-locked migrate and fresh run every migration while holding the Postgres migration lock', async () => {
-	expect(databaseUrl).toBeDefined();
+		const db: MigrationDatabase = {
+			begin: (work) =>
+				sql.begin(async (transaction) =>
+					work({
+						unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
+							[...(await transaction.unsafe(query, [...params]))] as T[],
+					}),
+				),
+			unsafe: <T>(query: string, params: readonly unknown[] = []) =>
+				sql.unsafe(query, [...params]) as Promise<T[]>,
+		};
 
-	if (!databaseUrl) {
-		throw new Error('The real Postgres fixture is required.');
-	}
+		const holdsLock = async (target: MigrationDatabase = db) => {
+			const [row] = await target.unsafe<{ held: number }>(
+				"SELECT count(*)::int AS held FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND pid = pg_backend_pid() AND granted",
+				[MIGRATION_LOCK_KEY],
+			);
 
-	const schema = `migration_lock_${crypto.randomUUID().replaceAll('-', '')}`;
+			return row?.held === 1;
+		};
 
-	// One pooled connection keeps this fixture's search_path fixed.
-	const sql = new SQL({ ...postgresUrlOptions(databaseUrl), max: 1 });
+		const observed: boolean[] = [];
 
-	const db: MigrationDatabase = {
-		begin: (work) =>
-			sql.begin(async (transaction) =>
-				work({
-					unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
-						[...(await transaction.unsafe(query, [...params]))] as T[],
-				}),
-			),
-		unsafe: <T>(query: string, params: readonly unknown[] = []) =>
-			sql.unsafe(query, [...params]) as Promise<T[]>,
-	};
-
-	const holdsLock = async (target: MigrationDatabase = db) => {
-		const [row] = await target.unsafe<{ held: number }>(
-			"SELECT count(*)::int AS held FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND pid = pg_backend_pid() AND granted",
-			[MIGRATION_LOCK_KEY],
-		);
-
-		return row?.held === 1;
-	};
-
-	const observed: string[] = [];
-
-	const migrations: Migration[] = [
-		{
-			name: '0001_create_ledger',
-			async up(target) {
-				observed.push(`up:${await holdsLock(target)}`);
-				await target.unsafe('CREATE TABLE ledger (id integer PRIMARY KEY)');
+		const migrations: Migration[] = [
+			{
+				name: '0001_create_ledger',
+				async up(target) {
+					observed.push(await holdsLock(target));
+					await target.unsafe('CREATE TABLE ledger (id integer PRIMARY KEY)');
+				},
+				async down() {
+					throw new Error('Fresh must replace the owned schema without down migrations.');
+				},
 			},
-			async down(target) {
-				observed.push(`down:${await holdsLock(target)}`);
-				await target.unsafe('DROP TABLE ledger');
-			},
-		},
-	];
+		];
 
-	try {
-		await sql.unsafe(`CREATE SCHEMA ${schema}`);
-		await sql.unsafe(`SET search_path TO ${schema}`);
-
-		const ran: string[] = [];
-
-		expect(
-			await migrateDatabase(db, migrations, {
-				advisoryLock: true,
-				onMigration: (name) => ran.push(name),
-			}),
-		).toBe(1);
-		expect(observed).toEqual(['up:true']);
-		expect(await holdsLock()).toBe(false);
-
-		await db.unsafe('INSERT INTO ledger VALUES (1)');
-		await freshDatabase(db, migrations, {
-			advisoryLock: true,
-			onMigration: (name) => ran.push(name),
-		});
-		expect(observed).toEqual(['up:true', 'down:true', 'up:true']);
-		expect(await holdsLock()).toBe(false);
-		expect(ran).toEqual(['0001_create_ledger', '0001_create_ledger', '0001_create_ledger']);
-		expect(await db.unsafe('SELECT id FROM ledger')).toEqual([]);
-		expect((await getAppliedMigrations(db)).map(({ name }) => name)).toEqual([
-			'0001_create_ledger',
-		]);
-	} finally {
 		try {
-			await sql.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+			const ran: string[] = [];
+
+			expect(await migrateDatabase(db, migrations, { onMigration: (name) => ran.push(name) })).toBe(
+				1,
+			);
+			expect(observed).toEqual([true]);
+			expect(await holdsLock()).toBe(false);
+
+			await db.unsafe('INSERT INTO ledger VALUES (1)');
+			await db.unsafe(
+				'CREATE SCHEMA preserved; CREATE TABLE preserved.witness (id integer); INSERT INTO preserved.witness VALUES (9)',
+			);
+			await freshDatabase(db, migrations, {
+				environment: { APP_ENV: 'test' },
+				onMigration: (name) => ran.push(name),
+			});
+
+			expect(observed).toEqual([true, true]);
+			expect(await holdsLock()).toBe(false);
+			expect(ran).toEqual(['0001_create_ledger', '0001_create_ledger']);
+			expect(await db.unsafe('SELECT id FROM ledger')).toEqual([]);
+			expect(await db.unsafe('SELECT id FROM preserved.witness')).toEqual([{ id: 9 }]);
+			expect((await getAppliedMigrations(db)).map(({ name }) => name)).toEqual([
+				'0001_create_ledger',
+			]);
 		} finally {
 			await sql.close();
 		}
-	}
+	}, 'migration_lock');
 });

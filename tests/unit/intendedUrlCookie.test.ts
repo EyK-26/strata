@@ -55,7 +55,7 @@ describe('intendedUrlCookie', () => {
 		);
 
 		expect(cookie).toContain('strata_intended=');
-		expect(cookie).toContain('Max-Age=86400');
+		expect(cookie).toContain('Max-Age=600');
 
 		const request = new Request('http://example.test/verify-email', {
 			headers: { cookie: cookie?.split(';')[0] ?? '' },

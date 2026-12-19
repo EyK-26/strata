@@ -234,10 +234,11 @@ try {
 				services: [valueService(Label, label)],
 				environment: {
 					APP_ENV: 'production',
+					// These two platform relations belong to the isolated application database.
+					RLS_UNISOLATED_TABLES: 'failed_job,installed_bound_notes',
 					APP_URL: 'https://installed.test',
 					DATABASE_URL: runtime,
 					OPERATIONS_DATABASE_URL: operations,
-					REDIS_URL: redisUrl,
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					SCHEDULER_DRIVER: 'disabled',

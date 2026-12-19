@@ -3,9 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { MAX_FAILED_OUTBOX_DELIVERIES } from '@getstrata/core/events/outbox';
+
 import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
 import { createOutboxFailedCommands } from '../../../packages/strata-cli/src/outboxFailed';
 import { createApplication } from '../../../src/core/runtime/application';
+
+import { captureConsole } from './helpers';
 
 test('outbox pruning validates arguments before boot and forwards retention and limit to its owner', async () => {
 	const application = createApplication({ providers: [] });
@@ -105,5 +109,79 @@ export function bootstrapApp({ migrate, mode }) {
 	} finally {
 		log.mockRestore();
 		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('outbox triage forwards bounded limits and exact delivery identities through one owner per call', async () => {
+	const output = captureConsole();
+
+	const deliveries = [
+		{
+			eventId: 'event-17',
+			listenerName: 'inventory.adjust',
+			attempts: 3,
+			maxAttempts: 3,
+			errorCode: null,
+		},
+	];
+
+	const operations = {
+		listFailed: spyOn({ list: async (_limit?: number) => deliveries }, 'list'),
+		replay: spyOn(
+			{
+				replay: async (id: string, listener: string) =>
+					id === '-event-17' && listener === 'inventory.adjust',
+			},
+			'replay',
+		),
+		pruneCompleted: async () => 0,
+	};
+
+	const boots: ReturnType<typeof createApplication>[] = [];
+
+	const boot = async () => {
+		const application = createApplication({ providers: [] });
+
+		boots.push(application);
+		await application.start();
+
+		return { application, outboxOperations: operations };
+	};
+
+	try {
+		const { outboxFailedCommand: list, outboxReplayCommand: replay } =
+			createOutboxFailedCommands(boot);
+
+		for (const args of [
+			['0'],
+			['1e2'],
+			[String(MAX_FAILED_OUTBOX_DELIVERIES + 1)],
+			['1', 'extra'],
+		]) {
+			await expect(list(...args)).rejects.toThrow('Usage: bun strata outbox:failed');
+		}
+
+		await expect(replay('event 17', 'inventory.adjust')).rejects.toThrow(
+			'Usage: bun strata outbox:replay',
+		);
+		expect(boots).toEqual([]);
+
+		await list(String(MAX_FAILED_OUTBOX_DELIVERIES));
+		expect(operations.listFailed).toHaveBeenCalledWith(MAX_FAILED_OUTBOX_DELIVERIES);
+		expect(output.logs).toEqual(['event-17 inventory.adjust (3/3 attempts) unknown']);
+		await expect(replay('missing', 'inventory.adjust')).rejects.toThrow(
+			'Failed outbox delivery not found.',
+		);
+		expect(output.logs).toHaveLength(1);
+		await replay('-event-17', 'inventory.adjust');
+		expect(operations.replay.mock.calls).toEqual([
+			['missing', 'inventory.adjust'],
+			['-event-17', 'inventory.adjust'],
+		]);
+		expect(output.logs.at(-1)).toBe('Requeued -event-17 for inventory.adjust.');
+		expect(boots.map(({ state }) => state.phase)).toEqual(['stopped', 'stopped', 'stopped']);
+	} finally {
+		output.restore();
+		await Promise.all(boots.map((application) => application.stop()));
 	}
 });

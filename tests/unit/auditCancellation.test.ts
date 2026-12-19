@@ -5,6 +5,8 @@ import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { createDeferredServices } from '@getstrata/core/contracts/container';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 
+import { withPolicyPersistence } from '../helpers/policyPersistence';
+
 function exporterBeforeSql(onSql: () => void) {
 	return createAuditExporter({
 		environment: { APP_ENV: 'test', SIEM_EXPORT_URL: 'http://siem.example.test/ingest' },
@@ -59,7 +61,17 @@ test('scheduled audit cancellation reaches the exporter after invocation admissi
 		invoke: async (_envelope, work) => {
 			controller.abort(reason);
 
-			return await work();
+			return await withPolicyPersistence(
+				{
+					unsafe: async () => {
+						throw new Error('Unexpected SQL');
+					},
+					begin: async () => {
+						throw new Error('Unexpected transaction');
+					},
+				},
+				work,
+			);
 		},
 	});
 

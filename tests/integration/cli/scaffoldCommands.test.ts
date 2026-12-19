@@ -161,7 +161,7 @@ export const repositoryDefinitions = [NoteRepository];
 			// The module registers its own model and grants its own abilities: no central edit.
 			const index = await Bun.file(join(workspace, 'src/modules/invoice/index.ts')).text();
 
-			expect(index).toContain('import { Invoice } from "./models/Invoice";');
+			expect(index).toContain('import { Invoice } from "./models/Invoice.ts";');
 			expect(index).toContain('models: [Invoice],');
 			expect(index).toContain(
 				'  abilities: {\n    admin: [\n      "invoices:list",\n      "invoices:view",\n      "invoices:create",\n      "invoices:update",\n      "invoices:delete",\n    ],\n  },\n',
@@ -194,9 +194,14 @@ export const repositoryDefinitions = [NoteRepository];
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
 			await ensureDirectory(join(workspace, 'src/config'));
-			await writeFile(join(workspace, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
+			await writeFile(
+				join(workspace, 'src/config/app.ts'),
+				'export default { tenancy: "rls", frontend: "api" };',
+			);
 			await expect(makeModuleCommand('Ticket')).rejects.toThrow('does not implement rls tenancy');
-			await expect(makeModuleCommand('Ticket', '--rls', '--with-web')).rejects.toThrow('API-only');
+			await expect(makeModuleCommand('Ticket', '--rls', '--with-web')).rejects.toThrow(
+				'requires a configured server view renderer',
+			);
 			const output = captureConsole();
 
 			try {
@@ -227,8 +232,34 @@ export const repositoryDefinitions = [NoteRepository];
 			const files = await Array.fromAsync(new Bun.Glob('*_create_ticket.ts').scan(migrations));
 
 			expect(files).toHaveLength(1);
-			expect(await Bun.file(join(migrations, files[0] ?? '')).text()).toContain(
-				'schema.enableTenantRls("module_ticket");',
+			const migration = await Bun.file(join(migrations, files[0] ?? '')).text();
+
+			expect(migration).toContain('schema.enableTenantRls("module_ticket");');
+			expect(migration).toContain('.defaultRaw("app_current_tenant_id()")');
+		});
+	});
+
+	test('a React RLS app can scaffold the API and workspace list page together', async () => {
+		await withTempWorkspace(async (workspace) => {
+			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+
+			await ensureDirectory(join(workspace, 'src/config'));
+			await writeFile(
+				join(workspace, 'src/config/app.ts'),
+				'export default { tenancy: "rls", frontend: "react" };',
+			);
+			await makeModuleCommand('Ticket', '--rls', '--with-web');
+			const directory = join(workspace, 'src/modules/ticket');
+
+			expect(await Bun.file(join(directory, 'index.ts')).text()).toContain(
+				'createTicketWebRoutes(services.views, kernel)',
+			);
+			const routes = await Bun.file(join(directory, 'webRoutes.ts')).text();
+
+			expect(routes).toContain('ability: "tickets:list"');
+			expect(routes).toContain('policy: routePolicy(policies, "tickets", "viewAny")');
+			expect(await Bun.file(join(workspace, 'resources/js/Pages/Tickets/Index.tsx')).exists()).toBe(
+				true,
 			);
 		});
 	});
@@ -296,9 +327,12 @@ describe('makeMigrationCommand', () => {
 
 			expect(source).toContain('from "@getstrata/core/database/migrations"');
 			expect(source).toContain('defineMigration({');
-			expect(source).toContain('up(schema, db)');
-			expect(source).toMatch(/_add_widgets_table",\n\n {2}up\(schema, db\) \{/);
-			expect(source).toContain('  },\n\n  down(schema, db) {');
+			expect(source).toMatch(/_add_widgets_table",(?:\s*)up\(_schema\) \{/);
+			expect(source).toContain('down(_schema)');
+			expect(source).toContain(
+				'throw new Error("Implement the migration up step before applying it.")',
+			);
+			expect(source).toContain('"Implement the migration down step before rolling it back."');
 			expect(source).not.toContain('SELECT 1');
 			expect(output.logs[0]).toMatch(/^Created migration: /);
 		});
@@ -410,7 +444,12 @@ describe('makePolicyCommand', () => {
 			}
 			expect(output.logs.some((line) => line.includes('src/policies/register.ts'))).toBe(true);
 			expect(
-				output.logs.some((line) => line.includes('policyResource(policies, "inventory")')),
+				output.logs.some((line) =>
+					line.includes('routePolicy(policies, "inventories", "viewAny")'),
+				),
+			).toBe(true);
+			expect(
+				output.logs.some((line) => line.includes('recordPolicy(policies, "inventories", "view")')),
 			).toBe(true);
 			const path = join(workspace, 'src/policies/InventoryPolicy.ts');
 
@@ -487,24 +526,39 @@ describe('makeListenerCommand', () => {
 			const output = captureConsole();
 
 			try {
-				await makeListenerCommand('invoice paid', 'invoice.paid');
+				await makeListenerCommand('invoice paid', '--event', 'invoice.paid');
 			} finally {
 				output.restore();
 			}
 
-			const listenerPath = join(workspace, 'src/listeners/invoice-paid.ts');
+			const listenerPath = join(workspace, 'src/listeners/InvoicePaid.ts');
 
-			expect(await Bun.file(listenerPath).exists()).toBe(true);
-			expect(output.logs.some((line) => line.includes('Listening for event: invoice.paid'))).toBe(
-				true,
+			expect(await Bun.file(listenerPath).text()).toContain(
+				'export default defineEventListener("invoice.paid"',
 			);
+			expect(
+				output.logs.some((line) => line.includes('discovers this listener for "invoice.paid"')),
+			).toBe(true);
 		});
 	});
 
 	test('requires a listener name', async () => {
 		const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
 
-		await expect(makeListenerCommand()).rejects.toThrow('make:listener requires a listener name.');
+		await expect(makeListenerCommand('--event', 'invoice.paid')).rejects.toThrow(
+			'make:listener <Name> --event',
+		);
+	});
+
+	test('rejects an invalid event directory before writing a listener', async () => {
+		await withTempWorkspace(async (workspace) => {
+			const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
+
+			await ensureDirectory(join(workspace, 'src'));
+			await writeFile(join(workspace, 'src/events'), 'this path is a file');
+			await expect(makeListenerCommand('InvoicePaid', '--event', 'invoice.paid')).rejects.toThrow();
+			expect(await Bun.file(join(workspace, 'src/listeners/InvoicePaid.ts')).exists()).toBe(false);
+		});
 	});
 });
 
@@ -586,33 +640,35 @@ test('model listeners reference existing standalone and module model classes', a
 
 		const { makeListenerCommand } = await import('@getstrata/cli/scaffold');
 
-		await expect(makeListenerCommand('missing', 'contacts.created')).rejects.toThrow(
+		await expect(makeListenerCommand('missing', '--event=contacts.created')).rejects.toThrow(
 			'Model Contact was not found',
 		);
-		expect(await Bun.file(join(workspace, 'src/listeners/missing.ts')).exists()).toBe(false);
-		await expect(makeListenerCommand('NotifyCustomer')).rejects.toThrow('requires an event');
+		expect(await Bun.file(join(workspace, 'src/listeners/Missing.ts')).exists()).toBe(false);
+		await expect(makeListenerCommand('NotifyCustomer')).rejects.toThrow(
+			'make:listener <Name> --event',
+		);
 		for (const [model, table] of [
 			['Category', 'categories'],
 			['Status', 'status'],
 			['Child', 'children'],
 		] as const) {
 			await makeModelCommand(model);
-			await makeListenerCommand(table, `${table}.created`);
-			expect(await Bun.file(join(workspace, 'src/listeners', `${table}.ts`)).text()).toContain(
+			await makeListenerCommand(`Watch${model}`, '--event', `${table}.created`);
+			expect(await Bun.file(join(workspace, 'src/listeners', `Watch${model}.ts`)).text()).toContain(
 				`defineModelListener(${model}, "created"`,
 			);
 		}
 
 		await makeModelCommand('Contact');
-		await makeListenerCommand('welcome', 'contacts.created');
-		const source = await Bun.file(join(workspace, 'src/listeners/welcome.ts')).text();
+		await makeListenerCommand('welcome', '--event', 'contacts.created');
+		const source = await Bun.file(join(workspace, 'src/listeners/Welcome.ts')).text();
 
 		expect(source).toContain('import { Contact } from "../models/Contact.ts"');
 		expect(source).toContain('defineModelListener(Contact, "created"');
 		expect(source).not.toContain('Repository');
 		await makeModuleCommand('invoice');
-		await makeListenerCommand('invoice created', 'invoices.created');
-		expect(await Bun.file(join(workspace, 'src/listeners/invoice-created.ts')).text()).toContain(
+		await makeListenerCommand('invoice created', '--event', 'invoices.created');
+		expect(await Bun.file(join(workspace, 'src/listeners/InvoiceCreated.ts')).text()).toContain(
 			'import { Invoice } from "../modules/invoice/models/Invoice.ts"',
 		);
 	});

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { migrateDatabase } from '@getstrata/core/database/migrations';
+import { loadMigrationsFromDirectory, migrateDatabase } from '@getstrata/core/database/migrations';
 import { SQL } from 'bun';
 
 import {
@@ -15,7 +15,9 @@ import {
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
+import { generatedRuntimeGrants } from '../helpers/generatedStarterMigrations';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
@@ -151,7 +153,7 @@ for (const [frontend, auth, tenancy] of [
 					'AUTH_DEV_HEADERS=false',
 					'MAIL_DRIVER=smtp',
 					'TOKEN_HASH_PEPPER',
-					session ? 'SESSION_SECRET' : 'CSRF_SECRET',
+					...(session ? ['SESSION_SECRET'] : []),
 					...(!cookie ? ['SIGNED_URL_SECRET'] : []),
 					...(token ? ['API_TOKEN_DEFAULT_EXPIRY_DAYS'] : []),
 					...(standard ? ['KMS_ENCRYPTION_KEYRING'] : []),
@@ -199,23 +201,20 @@ for (const [frontend, auth, tenancy] of [
 					);
 				}
 
-				const schema = (await import(join(app, 'src/db/migrations/0001_starter_schema.ts')))
-					.default;
+				await installQualificationNotes(app, tenancy);
+				const migrations = await loadMigrationsFromDirectory(join(app, 'src/db/migrations'));
 
-				const qualificationMigration = await installQualificationNotes(app, tenancy);
-
-				const qualification = (await import(qualificationMigration)).default;
-
-				const migrationDatabase = owner;
-
-				await migrateDatabase(migrationDatabase, [schema, qualification]);
+				await migrateDatabase(owner, migrations);
 				await owner.unsafe(
 					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
 					['private tenant one', 'private tenant two'],
 				);
-				await owner.unsafe(
-					`GRANT CONNECT ON DATABASE ${name} TO ${role}; REVOKE TEMPORARY ON DATABASE ${name} FROM PUBLIC; GRANT USAGE ON SCHEMA public TO ${role}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${role}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
-				);
+				await grantPostgresAppRolePrivileges(owner, {
+					database: name,
+					role,
+					rls: tenancy === 'rls',
+					...(tenancy === 'rls' ? { runtimeGrants: await generatedRuntimeGrants(app) } : {}),
+				});
 				// Fault injection: accidental admin provisioning must fail BEFORE it could alter shared roles.
 				const helper = join(app, 'src/bootstrap/ensureDatabase.ts');
 
@@ -239,7 +238,7 @@ assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proo
 if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie")){
  assert.equal(process.env.SESSION_SECRET,undefined,"API-only boot must not require a cookie key");
  assert.equal(process.env.OAUTH_STATE_SECRET,undefined,"API-only boot must not borrow a browser-state key");
- assert.ok(process.env.CSRF_SECRET,"Cookieless unsafe requests retain their explicit CSRF key");
+ assert.equal(process.env.CSRF_SECRET,undefined,"Bearer-only requests need no browser key");
 }else{
  assert.ok(process.env.SESSION_SECRET,"React flash and cookie authentication require a key");
  assert.equal(process.env.CSRF_SECRET,undefined,"CSRF uses a purpose key derived from SESSION_SECRET");
@@ -252,12 +251,12 @@ const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixt
 try {
  const authServices=app.context.container.resolve(STARTER_AUTH_SERVICES);
  assert.equal("flash" in authServices,process.env.FRONTEND_MODE==="react");
- assert.ok(authServices.csrf.secret);
+ if(process.env.PROBE_AUTH.includes("cookie")) assert.ok(authServices.csrf.secret); else assert.equal(authServices.csrf,undefined);
  assert.equal(authServices.config.registrationEnabled,false);
  assert.equal(authServices.config.samlEnabled,false);
  assert.equal(authServices.config.oauthEnabled,false);
  assert.equal(authServices.config.scimEnabled,false);
- const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,200);
+ const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
  const health=await fetch("http://127.0.0.1:"+server.port+"/health",{headers:{host:"untrusted.invalid","x-tenant-id":"9999"}});
  assert.equal(health.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
  assert.equal(await health.text(),process.env.PROBE_SCHEMA_DENIED==="true"?"degraded":"ok");
@@ -280,9 +279,7 @@ try {
 					const env: Record<string, string | undefined> = {
 						PATH: process.env.PATH,
 						PROBE_AUTH: auth,
-						...(session
-							? { SESSION_SECRET: randomBytes(48).toString('base64') }
-							: { CSRF_SECRET: randomBytes(48).toString('base64') }),
+						...(session ? { SESSION_SECRET: randomBytes(48).toString('base64') } : {}),
 						...(!cookie ? { SIGNED_URL_SECRET: randomBytes(48).toString('base64') } : {}),
 						...(token ? { API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
 						TOKEN_HASH_PEPPER: randomBytes(48).toString('base64'),
@@ -380,7 +377,7 @@ try {
 
 						expect(exit).not.toBe(0);
 						expect(stderr).toContain(
-							'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
+							'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 						);
 					}
 

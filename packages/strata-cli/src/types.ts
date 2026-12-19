@@ -1,8 +1,38 @@
+import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
+
 type StrataCommand = (...args: string[]) => Promise<void> | void;
 
 type StrataCommandLoader = () => Promise<StrataCommand>;
 
 type StrataCommandMap = Record<string, StrataCommandLoader>;
+
+type CommandCapabilities = { readonly views?: boolean; readonly redisQueue?: boolean };
+
+interface ApplicationCommand {
+	readonly description: string;
+	readonly usage?: string;
+	readonly arguments?: readonly {
+		readonly name: string;
+		readonly description?: string;
+		readonly optional?: boolean;
+	}[];
+	readonly options?: Readonly<
+		Record<
+			string,
+			{
+				readonly type: 'string' | 'boolean';
+				readonly description?: string;
+			}
+		>
+	>;
+	run(input: {
+		readonly app: Pick<CommandBootstrappedApp, 'config' | 'invoke' | 'outbox' | 'queue'>;
+		readonly args: Readonly<Record<string, string | undefined>>;
+		readonly options: Readonly<Record<string, string | boolean | undefined>>;
+	}): void | Promise<void>;
+}
+
+type ApplicationCommandMap = Readonly<Record<string, ApplicationCommand>>;
 
 type StrataFileConfig = {
 	application?: string;
@@ -11,6 +41,7 @@ type StrataFileConfig = {
 	server?: string;
 	modulesDirectory?: string;
 	commands?: string;
+	capabilities?: CommandCapabilities;
 	/** The development seed: a module that exports seed(environment). */
 	seed?: string;
 };
@@ -23,6 +54,7 @@ type StrataAppConfig = {
 	server?: string;
 	modulesDirectory?: string;
 	commandsModule?: string;
+	capabilities?: CommandCapabilities;
 	seed?: string;
 };
 
@@ -56,13 +88,18 @@ type RunCliOptions = {
 	argv?: string[];
 	cwd?: string;
 	commands?: StrataCommandMap;
-	/** Help text and argument contracts for entries of `commands`; they replace built-in ones. */
+	/** Help text and argument contracts for programmatic handlers. */
 	contracts?: CommandContracts;
+	/** Explicit override for a programmatic CLI embedding. Application registries reserve built-ins. */
+	allowBuiltinOverrides?: boolean;
 	skipBoot?: boolean;
 	exitProcess?: boolean;
 };
 
 export type {
+	ApplicationCommand,
+	ApplicationCommandMap,
+	CommandCapabilities,
 	CommandContract,
 	CommandContracts,
 	RunCliOptions,

@@ -47,7 +47,7 @@ interface IdentityApp {
 	/** Security events logged by every app this fixture booted, in order. */
 	readonly events: SecurityEvent[];
 	/** Signs in through the fake OIDC provider, which asserts `email` as verified. */
-	sso(origin: string, email: string): Promise<Response>;
+	sso(origin: string, identity: { subject: string; email: string }): Promise<Response>;
 }
 
 /** A generated RLS app with SCIM and OIDC, migrated into its own database, and a fake IdP. */
@@ -74,14 +74,13 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 
 	const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-	const challenges = new Map<string, string>();
-
-	let idpEmail = '';
+	const challenges = new Map<string, { verifier: string; subject: string; email: string }>();
 
 	let issuer = '';
 
 	const idp: ReturnType<typeof Bun.serve> = Bun.serve({
 		port: 0,
+		hostname: '127.0.0.1',
 		async fetch(request: Request): Promise<Response> {
 			const url = new URL(request.url);
 
@@ -109,7 +108,9 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 				.update(String(form.get('code_verifier')))
 				.digest('base64url');
 
-			if (url.pathname !== '/token' || challenges.get(code) !== verifier) {
+			const identity = challenges.get(code);
+
+			if (url.pathname !== '/token' || identity?.verifier !== verifier) {
 				return new Response('rejected', { status: 400 });
 			}
 
@@ -124,8 +125,8 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 				JSON.stringify({
 					iss: issuer,
 					aud: 'fixture',
-					sub: `subject-${idpEmail}`,
-					email: idpEmail,
+					sub: identity.subject,
+					email: identity.email,
 					email_verified: true,
 					name: 'Identity Provider User',
 					nonce: code,
@@ -208,6 +209,7 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			OIDC_ISSUER: issuer,
 			OIDC_CLIENT_ID: 'fixture',
 			OIDC_CLIENT_SECRET: 'fixture-secret',
+			ENTERPRISE_SSO_WORKSPACE_ID: '1',
 			// The keyring is deployed but email encryption stays off until a test turns it on.
 			KMS_ENCRYPTION_KEYRING: keyring,
 			FEATURE_FIELD_ENCRYPTION: 'false',
@@ -240,9 +242,8 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 			app,
 			admin,
 			events,
-			async sso(origin, email) {
-				idpEmail = email;
-				const headers = { 'x-tenant-id': '1' };
+			async sso(origin, identity) {
+				const headers = { 'x-tenant-id': '1', accept: 'application/json' };
 
 				const begin = await fetch(`${origin}/auth/oidc`, { redirect: 'manual', headers });
 
@@ -250,7 +251,10 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 
 				const nonce = location.searchParams.get('nonce') ?? '';
 
-				challenges.set(nonce, location.searchParams.get('code_challenge') ?? '');
+				challenges.set(nonce, {
+					...identity,
+					verifier: location.searchParams.get('code_challenge') ?? '',
+				});
 				await begin.text();
 				const state = encodeURIComponent(location.searchParams.get('state') ?? '');
 
@@ -327,10 +331,10 @@ function resources(reply: ScimReply): Array<Record<string, unknown>> {
 	return list as Array<Record<string, unknown>>;
 }
 
-function userId(reply: ScimReply): number {
-	const id = Number(reply.body?.id);
+function userId(reply: ScimReply): string {
+	const id = reply.body?.id;
 
-	if (!Number.isSafeInteger(id)) {
+	if (typeof id !== 'string' || !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu.test(id)) {
 		throw new Error(`Expected a SCIM user, got ${reply.status}: ${JSON.stringify(reply.body)}`);
 	}
 
@@ -340,6 +344,10 @@ function userId(reply: ScimReply): number {
 const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 
 const PATCH_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
+
+function scimUser(attributes: Record<string, unknown>) {
+	return { schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'], ...attributes };
+}
 
 function scimError(status: number, scimType?: string) {
 	return {
@@ -359,11 +367,18 @@ postgresAdminTest(
 			try {
 				const scim = scimClient(origin);
 
+				const initialName = { formatted: 'Alice', givenName: 'Alice', familyName: 'Liddell' };
+
 				const alice = await scim('POST', '/Users', {
-					body: { userName: 'Alice@Example.test', name: { formatted: 'Alice' } },
+					body: scimUser({
+						userName: 'Alice@Example.test',
+						externalId: 'directory-alice',
+						name: initialName,
+					}),
 				});
 
 				expect(alice.status).toBe(201);
+				expect(alice.body?.name).toEqual(initialName);
 				const aliceId = userId(alice);
 
 				const meta = alice.body?.meta as Record<string, string>;
@@ -373,24 +388,33 @@ postgresAdminTest(
 				expect(new URL(location).pathname).toBe(`/scim/v2/Users/${aliceId}`);
 				expect(alice.headers.get('location')).toBe(location);
 				expect(alice.headers.get('etag')).toBe(version);
-				expect(version).toMatch(/^W\/"[\w-]{22}"$/);
+				expect(version).toMatch(/^"[\w-]{43}"$/);
 				expect(Date.parse(created)).not.toBeNaN();
-				expect(lastModified).toBe(created);
-				// Encryption is off: the address and its lookup are the normalized plaintext.
-				expect(
-					await admin.unsafe('SELECT email, email_lookup FROM users WHERE id = $1', [aliceId]),
-				).toEqual([{ email: 'alice@example.test', email_lookup: 'alice@example.test' }]);
+				expect(Date.parse(lastModified ?? '')).toBeGreaterThanOrEqual(Date.parse(created));
+				const storedProfile = await admin.unsafe<
+					{ email: string; email_lookup: string; name_type: string }[]
+				>(
+					`SELECT u.email, u.email_lookup, jsonb_typeof(p.name) AS name_type
+							FROM auth_scim_profiles p JOIN users u ON u.id = p.user_id WHERE p.id = $1`,
+					[aliceId],
+				);
+
+				expect([...storedProfile]).toEqual([
+					{ email: 'alice@example.test', email_lookup: 'alice@example.test', name_type: 'object' },
+				]);
 
 				for (const userName of ['bob@example.test', 'carol@example.test']) {
-					expect((await scim('POST', '/Users', { body: { userName } })).status).toBe(201);
+					expect((await scim('POST', '/Users', { body: scimUser({ userName }) })).status).toBe(201);
 				}
 
 				// One answer whether the address is taken here or in another tenant.
-				const here = await scim('POST', '/Users', { body: { userName: 'alice@example.test' } });
+				const here = await scim('POST', '/Users', {
+					body: scimUser({ userName: 'alice@example.test' }),
+				});
 
 				const elsewhere = await scim('POST', '/Users', {
 					token: 'fixture-two',
-					body: { userName: 'alice@example.test' },
+					body: scimUser({ userName: 'alice@example.test' }),
 				});
 
 				expect(here.status).toBe(409);
@@ -398,22 +422,26 @@ postgresAdminTest(
 				expect(elsewhere).toMatchObject({ status: here.status, body: here.body });
 				const dave = await scim('POST', '/Users', {
 					token: 'fixture-two',
-					body: { userName: 'dave@example.test' },
+					body: scimUser({ userName: 'dave@example.test' }),
 				});
 
-				const takeover = await scim('PUT', `/Users/${userId(dave)}`, {
+				const conflictingUpdate = await scim('PUT', `/Users/${userId(dave)}`, {
 					token: 'fixture-two',
-					body: { userName: 'alice@example.test', name: { formatted: 'Dave' } },
+					body: scimUser({
+						userName: 'alice@example.test',
+						emails: [{ value: 'alice@example.test', primary: true }],
+						name: { formatted: 'Dave' },
+					}),
 				});
 
-				expect(takeover).toMatchObject({ status: here.status, body: here.body });
+				expect(conflictingUpdate).toMatchObject({ status: here.status, body: here.body });
 				expect(
-					(await scim('POST', '/Users', { body: { userName: 'not-an-address' } })).body,
+					(await scim('POST', '/Users', { body: scimUser({ userName: 'not-an-address' }) })).body,
 				).toEqual(scimError(400, 'invalidValue'));
 
 				// Filters: unsupported expressions are errors, never a full listing.
 				for (const filter of [
-					'externalId eq "alice"',
+					'displayName eq "Alice"',
 					'userName eq "alice@example.test" or userName pr',
 					'userName co "alice"',
 					'userName eq alice@example.test',
@@ -428,14 +456,21 @@ postgresAdminTest(
 				}
 
 				const byFilter = async (filter: string, token?: string) =>
-					resources(
-						await scim('GET', `/Users?filter=${encodeURIComponent(filter)}`, { token }),
-					).map((user) => Number(user.id));
+					resources(await scim('GET', `/Users?filter=${encodeURIComponent(filter)}`, { token }));
 
-				expect(await byFilter('emails.value eq "ALICE@example.test"')).toEqual([aliceId]);
-				expect(await byFilter('userName eq "alice@example.test"')).toEqual([aliceId]);
-				expect(await byFilter(`id eq "${aliceId}"`)).toEqual([aliceId]);
-				expect(await byFilter('id eq "not-a-number"')).toEqual([]);
+				for (const filter of [
+					'emails.value eq "ALICE@example.test"',
+					'userName eq "alice@example.test"',
+					'externalId eq "directory-alice"',
+					`id eq "${aliceId}"`,
+				]) {
+					const found = await byFilter(filter);
+
+					expect(found.map((user) => user.id)).toEqual([aliceId]);
+					expect(found[0]?.name).toEqual(initialName);
+				}
+
+				expect(await byFilter('id eq "not-a-resource-id"')).toEqual([]);
 				expect(await byFilter('userName eq "alice@example.test"', 'fixture-two')).toEqual([]);
 
 				// Paging: integers only, totals for count=0, stable id order.
@@ -454,37 +489,48 @@ postgresAdminTest(
 					Resources: [],
 				});
 				expect((await scim('GET', '/Users?count=-5')).body).toMatchObject({ itemsPerPage: 0 });
-				const all = resources(await scim('GET', '/Users')).map((user) => Number(user.id));
+				const all = resources(await scim('GET', '/Users')).map((user) => user.id);
 
-				expect(all).toEqual([...all].sort((a, b) => a - b));
+				expect(all).toHaveLength(3);
+				expect(all).toEqual([...all].sort());
 				expect(
-					resources(await scim('GET', '/Users?startIndex=2&count=1')).map((u) => Number(u.id)),
+					resources(await scim('GET', '/Users?startIndex=2&count=1')).map((user) => user.id),
 				).toEqual(all.slice(1, 2));
 
 				// Versions: a stale If-Match changes nothing.
 				const current = await scim('GET', `/Users/${aliceId}`);
 
+				expect(current.status).toBe(200);
+				expect(current.body?.name).toEqual(initialName);
+
 				const etag = current.headers.get('etag') ?? '';
 
 				const stale = await scim('PUT', `/Users/${aliceId}`, {
-					headers: { 'if-match': 'W/"stale"' },
-					body: { userName: 'alice@example.test', name: { formatted: 'Mallory' } },
+					headers: { 'if-match': '"stale"' },
+					body: scimUser({ userName: 'alice@example.test', name: { formatted: 'Other' } }),
 				});
 
 				expect(stale.status).toBe(412);
+				const replacementName = { ...initialName, formatted: 'Alice Liddell' };
+
 				const renamed = await scim('PUT', `/Users/${aliceId}`, {
 					headers: { 'if-match': etag },
-					body: { userName: 'alice@example.test', name: { formatted: 'Alice Liddell' } },
+					body: scimUser({ userName: 'alice@example.test', name: replacementName }),
 				});
 
 				expect(renamed.status).toBe(200);
+				expect(renamed.body?.name).toEqual(replacementName);
 				expect(renamed.headers.get('etag')).not.toBe(etag);
 
 				// A new address is unproven: verification goes and every credential is fenced.
-				await admin.unsafe('UPDATE users SET email_verified_at = NOW() WHERE id = $1', [aliceId]);
+				await admin.unsafe(
+					'UPDATE users SET email_verified_at = NOW() WHERE id = (SELECT user_id FROM auth_scim_profiles WHERE id = $1)',
+					[aliceId],
+				);
 				const state = async () => [
 					...(await admin.unsafe<{ verified: boolean; auth_version: number }[]>(
-						'SELECT email_verified_at IS NOT NULL AS verified, auth_version FROM users WHERE id = $1',
+						`SELECT u.email_verified_at IS NOT NULL AS verified, u.auth_version
+							FROM auth_scim_profiles p JOIN users u ON u.id = p.user_id WHERE p.id = $1`,
 						[aliceId],
 					)),
 				];
@@ -496,16 +542,20 @@ postgresAdminTest(
 				const patch = (Operations: unknown[]) =>
 					scim('PATCH', `/Users/${aliceId}`, { body: { schemas: [PATCH_SCHEMA], Operations } });
 
-				expect(
-					(await patch([{ op: 'replace', path: 'name.formatted', value: 'Alice L.' }])).status,
-				).toBe(200);
+				const updatedName = await patch([
+					{ op: 'replace', path: 'name.formatted', value: 'Alice L.' },
+				]);
+
+				expect(updatedName.status).toBe(200);
+				expect(updatedName.body?.name).toEqual({ ...replacementName, formatted: 'Alice L.' });
 				expect(await state()).toEqual([{ verified: true, auth_version: epoch }]);
 				const moved = await patch([
-					{ op: 'replace', path: 'userName', value: 'alice.new@example.test' },
+					{ op: 'replace', path: 'emails.value', value: 'alice.new@example.test' },
 				]);
 
 				expect(moved.status).toBe(200);
-				expect(moved.body?.userName).toBe('alice.new@example.test');
+				expect(moved.body?.userName).toBe('alice@example.test');
+				expect(moved.body?.emails).toEqual([{ value: 'alice.new@example.test', primary: true }]);
 				expect(await state()).toEqual([{ verified: false, auth_version: epoch + 1 }]);
 				expect(await patch([{ op: 'replace', path: 'active', value: false }])).toMatchObject({
 					status: 200,
@@ -516,7 +566,7 @@ postgresAdminTest(
 
 				// Deletion: a missing user is 404; a deleted one is gone.
 				expect((await scim('DELETE', '/Users/999999')).body).toEqual(scimError(404));
-				const bob = (await byFilter('userName eq "bob@example.test"'))[0];
+				const bob = (await byFilter('userName eq "bob@example.test"'))[0]?.id;
 
 				expect((await scim('DELETE', `/Users/${bob}`)).status).toBe(204);
 				expect((await scim('GET', `/Users/${bob}`)).status).toBe(404);
@@ -545,12 +595,16 @@ postgresAdminTest(
 );
 
 postgresAdminTest(
-	'generated SSO takes over an unverified account, and emails encrypt in place and keep signing in',
+	'generated OIDC binds accounts by subject and preserves sign-in after email encryption',
 	async () => {
 		await withIdentityApp(async ({ app, admin, boot, events, sso }) => {
 			let { http, origin } = await boot();
 
-			const password = 'Attacker!Password123';
+			const password = 'Fixture!Password123';
+
+			const localEmail = 'local@example.test';
+
+			const provider = { subject: 'directory-employee', email: 'Fresh@Example.test' };
 
 			const tenant = { 'x-tenant-id': '1' };
 
@@ -587,6 +641,18 @@ postgresAdminTest(
 				return response.status;
 			}
 
+			async function expectSsoAccount(response: Response, expected: { id: number; email: string }) {
+				expect(response.status).toBe(302);
+				expect(response.headers.get('location')).toBe('/');
+				await response.text();
+				const session = await fetch(`${origin}/api/v1/auth/me`, {
+					headers: { ...tenant, cookie: mergeCookies(response) },
+				});
+
+				expect(session.status).toBe(200);
+				expect(await session.json()).toMatchObject(expected);
+			}
+
 			type Account = { id: number; verified: boolean; auth_version: number };
 
 			const account = async (email: string): Promise<Account[]> => [
@@ -598,52 +664,83 @@ postgresAdminTest(
 			];
 
 			try {
-				// Someone who does not own the address registers it first and keeps a credential.
 				expect(
 					(
 						await post('/api/v1/auth/register', {
-							name: 'Squatter',
-							email: 'victim@example.test',
+							name: 'Local account',
+							email: localEmail,
 							password,
 						})
 					).status,
 				).toBe(201);
-				const squatted = await token('victim@example.test', password);
+				const localToken = await token(localEmail, password);
 
-				expect(squatted).not.toBeNull();
-				expect(await signedIn({ authorization: `Bearer ${squatted}` })).toBe(200);
-				const [before] = await account('victim@example.test');
+				expect(localToken).not.toBeNull();
+				expect(await signedIn({ authorization: `Bearer ${localToken}` })).toBe(200);
+				const [before] = await account(localEmail);
 
-				expect(before).toMatchObject({ verified: false });
+				if (!before) {
+					throw new Error('Registration did not create an account.');
+				}
 
-				// The address's owner signs in through the IdP, which verified it.
-				const claimed = await sso(origin, 'Victim@Example.test');
+				expect(before.verified).toBe(false);
 
-				expect(claimed.status).toBe(302);
-				expect(claimed.headers.get('location')).toBe('/');
-				expect(await signedIn({ cookie: mergeCookies(claimed) })).toBe(200);
-				expect(await account('victim@example.test')).toEqual([
-					{
-						id: Number(before?.id),
-						verified: true,
-						auth_version: Number(before?.auth_version) + 1,
-					},
-				]);
-				// Nothing the first party held still works.
-				expect(await signedIn({ authorization: `Bearer ${squatted}` })).toBe(401);
-				expect(await token('victim@example.test', password)).toBeNull();
+				const collision = await sso(origin, {
+					subject: 'unlinked-directory-user',
+					email: localEmail,
+				});
 
-				// A verified account signs in without another takeover.
-				expect((await sso(origin, 'victim@example.test')).status).toBe(302);
-				expect((await account('victim@example.test'))[0]?.auth_version).toBe(
-					Number(before?.auth_version) + 1,
+				expect(collision.status).toBe(403);
+				expect(await collision.json()).toEqual({ error: 'OIDC user is not provisioned.' });
+				expect(await signedIn({ cookie: mergeCookies(collision) })).toBe(401);
+				expect(await account(localEmail)).toEqual([before]);
+				expect(await signedIn({ authorization: `Bearer ${localToken}` })).toBe(200);
+				expect(await token(localEmail, password)).not.toBeNull();
+
+				const first = await sso(origin, provider);
+
+				expect(first.status).toBe(302);
+				const freshEmail = 'fresh@example.test';
+
+				const [provisioned] = await account(freshEmail);
+
+				if (!provisioned) {
+					throw new Error('OIDC did not provision an account.');
+				}
+
+				expect(provisioned.verified).toBe(true);
+				const expectedUser = { id: provisioned.id, email: freshEmail };
+
+				await expectSsoAccount(first, expectedUser);
+
+				await expectSsoAccount(await sso(origin, { ...provider, email: localEmail }), expectedUser);
+				expect(await account(localEmail)).toEqual([before]);
+				expect(await account(freshEmail)).toEqual([provisioned]);
+				const otherSubject = await sso(origin, { ...provider, subject: 'other-directory-user' });
+
+				expect(otherSubject.status).toBe(403);
+				expect(await otherSubject.json()).toEqual({ error: 'OIDC user is not provisioned.' });
+				expect(await signedIn({ cookie: mergeCookies(otherSubject) })).toBe(401);
+				const bindings = await admin.unsafe<{ workspace_id: number; user_id: number }[]>(
+					'SELECT workspace_id, user_id FROM auth_external_identities',
 				);
-				// A just-in-time account carries the IdP's verification.
-				expect((await sso(origin, 'fresh@example.test')).status).toBe(302);
-				expect(await account('fresh@example.test')).toMatchObject([{ verified: true }]);
-				expect(events.filter((event) => event.event === 'auth.account-claim')).toEqual([
-					{ event: 'auth.account-claim', outcome: 'success', mechanism: 'oidc' },
+
+				expect([...bindings]).toEqual([{ workspace_id: 1, user_id: provisioned.id }]);
+				expect(events.filter((event) => event.mechanism === 'oidc')).toEqual([
+					{ event: 'auth.login', outcome: 'denied', mechanism: 'oidc' },
+					{ event: 'auth.login', outcome: 'success', mechanism: 'oidc' },
+					{ event: 'auth.login', outcome: 'success', mechanism: 'oidc' },
+					{ event: 'auth.login', outcome: 'denied', mechanism: 'oidc' },
 				]);
+
+				const directoryEmail = 'scim@example.test';
+
+				const directoryAccount = await scimClient(origin)('POST', '/Users', {
+					body: scimUser({ userName: directoryEmail }),
+				});
+
+				expect(directoryAccount.status).toBe(201);
+				const directoryId = userId(directoryAccount);
 
 				// Turn email encryption on: the rotation command encrypts existing rows in place.
 				await http.context.dispose();
@@ -655,7 +752,7 @@ postgresAdminTest(
 					'SELECT email, email_lookup FROM users ORDER BY id',
 				);
 
-				expect(rows).toHaveLength(2);
+				expect(rows).toHaveLength(3);
 				for (const row of rows) {
 					expect(row.email.startsWith('enc:v2:')).toBe(true);
 					expect(row.email_lookup).toMatch(/^[0-9a-f]{64}$/);
@@ -669,22 +766,20 @@ postgresAdminTest(
 					),
 				).toEqual(rows);
 				({ http, origin } = await boot());
-				const returning = await sso(origin, 'victim@example.test');
-
-				expect(returning.status).toBe(302);
-				expect(await signedIn({ cookie: mergeCookies(returning) })).toBe(200);
+				await expectSsoAccount(await sso(origin, provider), expectedUser);
 				const scim = scimClient(origin);
 
 				const found = resources(
 					await scim(
 						'GET',
-						`/Users?filter=${encodeURIComponent('emails.value eq "VICTIM@example.test"')}`,
+						`/Users?filter=${encodeURIComponent('emails.value eq "SCIM@example.test"')}`,
 					),
 				);
 
-				expect(found.map((user) => user.userName)).toEqual(['victim@example.test']);
+				expect(found).toMatchObject([{ id: directoryId, userName: directoryEmail }]);
 				expect(
-					(await scim('POST', '/Users', { body: { userName: 'new@example.test' } })).status,
+					(await scim('POST', '/Users', { body: scimUser({ userName: 'new@example.test' }) }))
+						.status,
 				).toBe(201);
 				expect(
 					(

@@ -4,6 +4,7 @@ import { envFlagEnabled } from '@getstrata/core/runtime/appEnv';
 
 import { createCsrfOriginPolicy } from './csrfOriginPolicy';
 import {
+	csrfCookieName,
 	type CsrfTokenOptions,
 	csrfTokenOptionsFromEnvironment,
 	readSubmittedCsrfTokenFromBody,
@@ -127,7 +128,13 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 			next,
 		);
 
-		return resolved?.cookie ? appendSetCookie(response, resolved.cookie) : response;
+		const replaced =
+			token &&
+			response.headers
+				.getSetCookie()
+				.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
+
+		return resolved?.cookie && !replaced ? appendSetCookie(response, resolved.cookie) : response;
 	};
 }
 

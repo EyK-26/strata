@@ -136,7 +136,7 @@ try {
   >("SELECT current_user,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit FROM pg_roles WHERE rolname=current_user");
   assert.deepEqual(identity, { current_user: "strata_app", rolsuper: false, rolbypassrls: false, rolcreatedb:false,rolcreaterole:false,rolinherit:false });
   for (const tenant of [
-    { id: 1, slug: "owned-one" },
+    { id: 1, slug: "default" },
     { id: 2, slug: "owned-two" },
   ])
     await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
@@ -169,7 +169,7 @@ try {
   assert.equal(await failures.deleteById(failure.id), true);
   });
   // Exercise future-table DML and its generated sequence with the actual limited role.
-  for(const tenant of [{id:1,slug:'owned-one'},{id:2,slug:'owned-two'}])
+  for(const tenant of [{id:1,slug:'default'},{id:2,slug:'owned-two'}])
     await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-future-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
       const future=selected.repository(futureNotes);
       const before=await future.findAll();assert.equal(before.length,1);assert.equal(before[0]?.tenant_id,tenant.id);
@@ -269,8 +269,20 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 `,
 	);
 	await run([cli, 'migrate']);
+	assert.equal(
+		(await admin.unsafe<{ slug: string }[]>('SELECT slug FROM tenant WHERE id=1'))[0]?.slug,
+		'default',
+	);
+	assert.equal(
+		(
+			await admin.unsafe<{ id: number }[]>(
+				"INSERT INTO tenant(slug) VALUES ('owned-two') RETURNING id",
+			)
+		)[0]?.id,
+		2,
+	);
 	await admin.unsafe(
-		"INSERT INTO tenant(id,slug) VALUES(1,'owned-one'),(2,'owned-two'); INSERT INTO notes(body,tenant_id) VALUES('one',1),('two',2); INSERT INTO acl_future_notes(body,tenant_id) VALUES('later-one',1),('later-two',2)",
+		"INSERT INTO notes(body,tenant_id) VALUES('one',1),('two',2); INSERT INTO acl_future_notes(body,tenant_id) VALUES('later-one',1),('later-two',2)",
 	);
 	await writeFile(join(fixture.app, 'grant-contract.ts'), contract);
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);

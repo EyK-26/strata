@@ -8,6 +8,7 @@ import type { StarterFeaturePlan } from './featurePlan.ts';
  */
 const GENERATED_DEPENDENCY_VERSIONS = Object.freeze({
 	typescript: '7.1.2',
+	'qrcode.react': '4.2.0',
 	react: '19.3.1',
 	'react-dom': '19.3.1',
 	'@types/react': '19.3.4',
@@ -50,9 +51,9 @@ function renderPackageJson(
 				'@getstrata/core': 'workspace:*',
 			}
 		: {
-				'@getstrata/bootstrap': '^9.0.1',
-				'@getstrata/cli': '^9.0.1',
-				'@getstrata/core': '^9.0.1',
+				'@getstrata/bootstrap': '^10.0.0',
+				'@getstrata/cli': '^10.0.0',
+				'@getstrata/core': '^10.0.0',
 			};
 
 	if (options.starterVersion && !options.workspaceDependencies) {
@@ -73,6 +74,10 @@ function renderPackageJson(
 		devDependencies['@types/react-dom'] = caret('@types/react-dom');
 	}
 
+	if (options.plan?.decisions.htmlAuth && options.plan.decisions.mfa) {
+		coreDeps['qrcode.react'] = caret('qrcode.react');
+	}
+
 	if (options.plan?.layers.passkeys) {
 		coreDeps['@simplewebauthn/server'] = caret('@simplewebauthn/server');
 	}
@@ -88,7 +93,7 @@ function renderPackageJson(
 		'db:migrate:test': 'strata migrate --test',
 		'db:seed:demo': 'bun run src/db/seed.ts',
 		'db:fresh': 'strata migrate:fresh',
-		'queue:work': 'strata queue:work',
+		...(options.plan?.decisions.redisQueue ? { 'queue:work': 'strata queue:work' } : {}),
 		'outbox:work': 'strata outbox:work',
 		check: 'tsc --noEmit',
 		test: 'bun test',

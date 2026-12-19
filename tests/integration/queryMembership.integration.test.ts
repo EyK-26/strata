@@ -1,5 +1,6 @@
 import { expect } from 'bun:test';
 
+import { op } from '@getstrata/core/database/model';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -67,7 +68,7 @@ postgresAdminTest(
 
 			const read = async (column: string, values: readonly DatabaseScalar[], negated: boolean) => {
 				const { clause, params } = buildWhereClause(dialect, 'sample', {
-					[column]: negated ? { notIn: values } : { in: values },
+					[column]: negated ? op({ notIn: values }) : op({ in: values }),
 				});
 
 				const found: Array<{ id: number }> = await sql.unsafe(
@@ -166,7 +167,7 @@ postgresAdminTest(
 				expect(bridges.map(({ id }) => id).sort((a, b) => a - b)).toEqual([11, 22]);
 				for (const limited of [false, true]) {
 					const options = {
-						where: { position: { gt: 0 } },
+						where: { position: op({ gt: 0 }) },
 						orderBy: { position: 'desc' as const },
 						...(limited ? { limit: 1, offset: 1 } : {}),
 					};
@@ -185,7 +186,7 @@ postgresAdminTest(
 					dialect,
 					table,
 					{
-						where: { parent_id: parentIds, position: { gt: 0 } },
+						where: { parent_id: op({ in: parentIds }), position: op({ gt: 0 }) },
 						orderBy: { position: 'desc' },
 						limit: 1,
 						offset: 1,
@@ -207,7 +208,7 @@ postgresAdminTest('multiple large predicates retain later scalar binds', async (
 		const ids = Array.from({ length: 65536 }, (_, index) => index + 1);
 
 		const { clause, params } = buildWhereClause(dialect, 'items', {
-			id: { in: ids, notIn: inflate([2]), gt: 0 },
+			id: op({ in: ids, notIn: inflate([2]), gt: 0 }),
 		});
 
 		expect(params).toHaveLength(3);

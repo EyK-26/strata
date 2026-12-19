@@ -1050,3 +1050,43 @@ for (const failSpawn of [false, true]) {
 		assert.equal(signals.count, 0);
 	});
 }
+
+test('a standalone dev command waits for edits without polling for a package runner', async () => {
+	const signals = new Signals();
+
+	const child = new Child();
+
+	const waiting = deferred();
+
+	const log = jest.spyOn(console, 'error').mockImplementation(() => waiting.resolve());
+
+	let polls = 0;
+
+	const result = runDevServer({ root: process.cwd(), server: 'server.ts' }, [], {
+		signals,
+		spawn: () => child,
+		watch: async () => ({ completion: Promise.resolve(), close: async () => {} }),
+		supervision: {
+			supervisorPid: undefined,
+			parentPid: () => 1,
+			every() {
+				polls++;
+
+				return () => {};
+			},
+		},
+	});
+
+	try {
+		await bounded(signals.ready.promise);
+		child.exit(4);
+		await bounded(waiting.promise);
+		await pending(result);
+		assert.equal(polls, 0);
+	} finally {
+		signals.emit('SIGTERM');
+		log.mockRestore();
+		assert.equal(await bounded(result), 4);
+		assert.equal(signals.count, 0);
+	}
+});

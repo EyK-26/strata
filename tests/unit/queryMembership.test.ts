@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { op } from '@getstrata/core/database/model';
+
 import { buildInClause, IN_ARRAY_THRESHOLD } from '../../src/core/database/queryMembership';
 import { buildCountQuery } from '../../src/core/database/querySelect';
 import { pushParam } from '../../src/core/database/querySql';
@@ -75,7 +77,7 @@ describe('PostgreSQL membership parameters', () => {
 		const ids = Array.from({ length: 65536 }, (_, index) => index + 1);
 
 		const { clause, params } = buildWhereClause(dialect, 'items', {
-			id: { in: ids, notIn: ids, gt: 0 },
+			id: op({ in: ids, notIn: ids, gt: 0 }),
 		});
 
 		expect(clause).toBe(
@@ -116,7 +118,7 @@ describe('PostgreSQL membership parameters', () => {
 		expect(pivot.params).toHaveLength(1);
 		for (const bounded of [false, true]) {
 			const query = buildHasManyThroughQuery(dialect, table, relation, ids, {
-				where: { position: { gt: 0 } },
+				where: { position: op({ gt: 0 }) },
 				orderBy: { position: 'desc' },
 				...(bounded ? { limit: 1, offset: 1 } : {}),
 			});

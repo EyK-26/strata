@@ -6,15 +6,15 @@ import {
 	scaffoldNameParts,
 	writeScaffoldFile,
 } from './scaffoldFile';
-import { toKebabCase, toPascalCase } from './utils';
+import { scaffoldChoices, toKebabCase, toPascalCase } from './utils';
 
 function template(
 	label: string,
 	directory: string,
-	render: (name: string, key: string) => string,
+	render: (name: string, key: string, depth: number, unit: boolean, rls: boolean) => string,
 	suffix = label,
 ) {
-	return (input: string, unit = false) => {
+	return (input: string, unit = false, rls = false) => {
 		const parts = scaffoldNameParts(input, `make:${label.toLowerCase()}`).map(toPascalCase);
 
 		const leaf = parts.pop() ?? '';
@@ -28,7 +28,7 @@ function template(
 		return {
 			label,
 			segments: [...folder.split('/'), ...parts, filename],
-			content: render(name, toKebabCase([...parts, leaf].join('-'))),
+			content: render(name, toKebabCase([...parts, leaf].join('-')), parts.length, unit, rls),
 		};
 	};
 }
@@ -62,16 +62,21 @@ export const ${name}: MiddlewareHandler = (_request, next) => {
 		'Event',
 		'src/events',
 		(name, key) =>
-			`import type * as events from "@getstrata/core/events";
+			`import type { EventDispatcher } from "@getstrata/core/events";
 
-export class ${name} {
-  static readonly eventName = "${key}";
+export const ${name} = "${key.replaceAll('-', '.')}" as const;
 
-  constructor(readonly id: string | number) {}
+export interface ${name}Payload {
+  readonly id: number;
+}
 
-  dispatch(bus: events.EventDispatcher) {
-    return bus.dispatch(${name}.eventName, { id: this.id });
-  }
+export function is${name}Payload(payload: unknown): payload is ${name}Payload {
+  return typeof payload === "object" && payload !== null &&
+    "id" in payload && typeof payload.id === "number" && Number.isSafeInteger(payload.id);
+}
+
+export function dispatch${name}(bus: EventDispatcher, payload: ${name}Payload): Promise<void> {
+  return bus.dispatch(${name}, payload);
 }
 `,
 		'',
@@ -103,8 +108,13 @@ export class ${name} extends NotificationBase {
 		(name) =>
 			`import { buildMarkdownMailMessage } from "@getstrata/core/mail/markdownMailable";
 
-export function ${name}(to: string, subject: string, markdown: string) {
-  return buildMarkdownMailMessage({ to, subject, markdown });
+export function ${name}(to: string, appName: string) {
+  return buildMarkdownMailMessage({
+    to,
+    subject: "A message from " + appName,
+    markdown: "Thank you for using our application.",
+    layout: { footer: "Sent by " + appName },
+  });
 }
 `,
 	),
@@ -126,12 +136,40 @@ export const ${name}: ProviderDefinition = {
 	'make:command': template(
 		'Command',
 		'src/cli/commands',
-		(name, key) =>
-			`import type { StrataCommand as CommandHandler } from "@getstrata/cli";
+		(_name, key, _depth, _unit, rls) =>
+			`import type { ApplicationCommand } from "@getstrata/cli";
 
-export const ${name}: CommandHandler = (..._args) => {
-  console.log("Running ${key}");
-};
+export default {
+  name: "${key}",
+  description: "Run the ${key.replaceAll('-', ' ')} application task",
+  ${rls ? 'arguments: [{ name: "workspace-id", description: "Workspace for this command" }],\n  ' : ''}options: { quiet: { type: "boolean", description: "Omit the success message" } },
+  async run({ app, ${rls ? 'args, ' : ''}options }) {${
+		rls
+			? `
+    const tenantId = Number(args["workspace-id"]);
+
+    if (!Number.isSafeInteger(tenantId) || tenantId < 1) {
+      throw new Error("workspace-id must be a positive integer.");
+    }
+
+    await app.invoke({ kind: "command", tenant: { id: tenantId } }, ({ database, policy }) =>
+      policy.run(database, { kind: "tenant", tenantId }, async (selected) => {
+        // Replace this query with work using the selected workspace's database.
+        await selected.execute({ text: "SELECT 1", params: [] });
+      }),
+    );`
+			: `
+    await app.invoke({ kind: "command" }, async ({ database }) => {
+      // Replace this query with the application's command logic.
+      await database.execute({ text: "SELECT 1", params: [] });
+    });`
+	}
+
+    if (!options.quiet) {
+      console.log("${key} completed.");
+    }
+  },
+} satisfies ApplicationCommand & { name: string };
 `,
 	),
 	'make:resource': template(
@@ -148,10 +186,37 @@ export function ${name}(record: { id: number | string }) {
 	'make:test': template(
 		'Test',
 		'tests/feature',
-		(name) =>
-			`import { test } from "bun:test";
+		(name, _key, depth, unit, rls) =>
+			unit
+				? `import { expect, test } from "bun:test";
 
-test.todo("${name} describes the expected behavior");
+test("${name}", () => {
+  // Replace this example with an assertion against your application logic.
+  expect("example".toUpperCase()).toBe("EXAMPLE");
+});
+`
+				: `import { expect, test } from "bun:test";
+import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";
+import { createApp } from "${'../'.repeat(depth + 2)}src/bootstrap/createApp.ts";
+
+const environment = testEnvironment(process.env, { rls: ${rls} });
+
+test.skipIf(!environment)("${name}", async () => {
+  if (!environment) {
+    return;
+  }
+
+  const app = await createTestApp({
+    environment,
+    start: environment => createApp({ environment, migrate: false }),
+  });
+
+  try {
+    expect((await app.get("/ready")).status).toBe(200);
+  } finally {
+    await app.stop();
+  }
+});
 `,
 		'',
 	),
@@ -211,11 +276,26 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 				throw new Error('Specify --unit only once.');
 			}
 
-			const { segments, content, label } = scaffold(parsed[0], args.includes('--unit'));
+			const hasTenantScope =
+				command === 'make:command' || (command === 'make:test' && !args.includes('--unit'));
+
+			const rls = hasTenantScope && (await scaffoldChoices())?.tenancy === 'rls';
+
+			const { segments, content, label } = scaffold(parsed[0], args.includes('--unit'), rls);
 
 			const target = await writeScaffoldFile(segments, content, label);
 
 			console.log(`Created ${label} in: ${appRelativePath(target)}`);
+
+			if (command === 'make:command') {
+				console.log(
+					'The starter discovers commands in src/cli/commands. Use bun strata help to find its name.',
+				);
+			} else if (command === 'make:seeder') {
+				console.log(
+					'Import the seeder and call it with the selected database session in src/db/seed.ts.',
+				);
+			}
 		};
 }
 

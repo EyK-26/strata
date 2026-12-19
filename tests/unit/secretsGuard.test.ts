@@ -20,6 +20,9 @@ const PRODUCTION_BASELINE = {
 	CSRF_SECRET: 'c'.repeat(32),
 	TOKEN_HASH_PEPPER: 'p'.repeat(32),
 	MAIL_DRIVER: 'smtp',
+	MAIL_HOST: 'mail.example.test',
+	MAIL_FROM: 'operator@example.test',
+	REDIS_URL: 'rediss://cache.example.test',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
 	STORAGE_DRIVER: 's3',
@@ -151,7 +154,7 @@ describe('assertProductionSecrets', () => {
 		).toThrow(/SAML_IDP_ISSUER/);
 	});
 
-	test('blocks SAML_WANT_RESPONSE_SIGNED=false when SAML is enabled in production', () => {
+	test('requires a configured signature when SAML is enabled in production', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -170,8 +173,9 @@ describe('assertProductionSecrets', () => {
 				SAML_ACS_URL: 'https://app.example/auth/saml/acs',
 				SAML_IDP_ISSUER: 'https://idp.example.test/metadata',
 				SAML_WANT_RESPONSE_SIGNED: 'false',
+				SAML_WANT_ASSERTION_SIGNED: 'false',
 			}),
-		).toThrow(/signed SAML responses are required/);
+		).toThrow(/require a SAML response signature/);
 	});
 
 	test('blocks missing STRIPE_WEBHOOK_SECRET when billing is enabled in production', () => {
@@ -821,7 +825,7 @@ describe('assertProductionSecrets APP_URL', () => {
 			expect(() =>
 				assertProductionSecrets({ ...base, APP_URL: 'http://app.internal:8080/' }),
 			).not.toThrow();
-			expect(String(warn.mock.calls[0]?.[0])).toContain('APP_URL uses http');
+			expect(String(warn.mock.calls[0]?.[0])).toContain('APP_URL uses HTTP');
 		} finally {
 			warn.mockRestore();
 		}
@@ -1046,7 +1050,7 @@ describe('production feature and token checks', () => {
 
 		for (const env of [unset, { ...unset, FEATURE_MFA: '' }, { ...unset, APP_ENV: 'local' }]) {
 			expect(() => assertSecrets(env)).toThrow(
-				'Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
+				'Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled.',
 			);
 		}
 
@@ -1333,7 +1337,7 @@ describe('one production error for every problem', () => {
 		expect(() => assertSecrets({ APP_ENV: 'production' })).toThrow(
 			[
 				'Production startup blocked by 7 problems; fix them all before restarting:',
-				'  - Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
+				'  - Set KMS_ENCRYPTION_KEYRING when field encryption, outbound webhooks, or MFA is enabled. MFA is on unless FEATURE_MFA=false.',
 				'  - set DATABASE_URL (or APP_DATABASE_URL) to the application database.',
 				'  - set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
 				'  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.',
@@ -1408,3 +1412,47 @@ describe('one production error for every problem', () => {
 		);
 	});
 });
+
+test.each(['production', 'staging'])(
+	'%s preflight checks credential placeholders and independent feature requirements',
+	(APP_ENV) => {
+		const env = {
+			...PRODUCTION_BASELINE,
+			APP_ENV,
+			APP_URL: 'https://app.example.test',
+			TENANCY_DRIVER: 'rls',
+			FEATURE_MFA: 'false',
+			AUTH_DEV_HEADERS: 'false',
+			DATABASE_URL: 'postgresql://runtime:private@db.example.test/app',
+			CSRF_SECRET: 'dev-csrf-change-me-private-32-chars',
+			REDIS_URL: 'rediss://:dev-redis-%63hange-me@cache.example.test',
+			REDIS_PASSWORD: 'dev-redis-change-me',
+			MAIL_HOST: undefined,
+			MAIL_FROM: undefined,
+		};
+
+		const options = { signedUrls: true, requireOperations: true };
+
+		expect(() => assertSecrets(env, options)).toThrow(
+			/OPERATIONS_DATABASE_URL.*MAIL_HOST.*MAIL_FROM.*SIGNED_URL_SECRET/,
+		);
+		expect(() =>
+			assertSecrets(
+				{
+					...env,
+					OPERATIONS_DATABASE_URL:
+						'postgresql://operations:dev-ops-%63hange-me@db.example.test/app',
+				},
+				options,
+			),
+		).toThrow(/CSRF_SECRET.*REDIS_URL.*REDIS_PASSWORD.*OPERATIONS_DATABASE_URL/);
+
+		try {
+			assertSecrets(env, options);
+			throw new Error('Production configuration passed unexpectedly.');
+		} catch (error) {
+			expect(String(error)).not.toContain('dev-csrf');
+			expect(String(error)).not.toContain('cache.example.test');
+		}
+	},
+);

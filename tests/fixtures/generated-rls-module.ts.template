@@ -19,7 +19,7 @@ try {
 	const origin = server.url;
 
 	async function call(token: string | undefined, status: number, method = 'GET', suffix = '', body?: object) {
-		const response = await fetch(new URL('/tickets' + suffix, origin), {
+		const response = await fetch(new URL('/api/v1/tickets' + suffix, origin), {
 			method,
 			headers: {
 				accept: 'application/json',
@@ -33,7 +33,7 @@ try {
 
 		const text = await response.text();
 
-		assert.equal(response.status, status, `${method} /tickets${suffix}: ${text}`);
+		assert.equal(response.status, status, `${method} /api/v1/tickets${suffix}: ${text}`);
 		if (status === 200 || status === 201) {
 			assert.equal(response.headers.get('cache-control'), 'private, no-store');
 		}

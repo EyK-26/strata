@@ -86,6 +86,30 @@ describe('parseJsonBody', () => {
 			'Request body must be valid JSON.',
 		);
 	});
+
+	test('rejects invalid UTF-8 before parsing JSON', async () => {
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: new Uint8Array([34, 255, 34]),
+		});
+
+		await expect(parseJsonBody(request, (payload) => payload)).rejects.toThrow(
+			'Request body must be valid JSON.',
+		);
+	});
+
+	test('returns 415 for an explicit unsupported media type', async () => {
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			headers: { 'content-type': 'text/plain' },
+			body: '{}',
+		});
+
+		await expect(parseJsonBody(request, (payload) => payload)).rejects.toMatchObject({
+			status: 415,
+		});
+	});
 });
 
 describe('expectObject', () => {
@@ -127,6 +151,23 @@ describe('readRequiredString', () => {
 		expect(() => readRequiredString({ name: 'a\0b' }, 'name')).toThrow(
 			new ValidationError('"name" must not contain a NUL character.'),
 		);
+	});
+
+	test('rejects an unpaired surrogate after decoding otherwise valid JSON', async () => {
+		const validate = (body: string) =>
+			parseJsonBody(
+				new Request('http://example.test', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body,
+				}),
+				(value) => readRequiredString(expectObject(value), 'name'),
+			);
+
+		await expect(validate('{"name":"\\ud83d"}')).rejects.toThrow(
+			new ValidationError('"name" must be well-formed Unicode.'),
+		);
+		await expect(validate('{"name":"\\ud83d\\ude00"}')).resolves.toBe('😀');
 	});
 
 	test('rejects values outside length bounds', () => {

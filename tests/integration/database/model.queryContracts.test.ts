@@ -230,10 +230,10 @@ describe('public Model query and projection contracts', () => {
 			const Entry = db.model(EntryDefinition);
 
 			for (const compose of [
-				() => Entry.query().with('missing'),
-				() => Entry.query().withCount('missing'),
-				() => Entry.query().has('missing'),
-				() => Entry.query().whereDoesntHave('missing'),
+				() => Entry.query().with('missing' as never),
+				() => Entry.query().withCount('missing' as never),
+				() => Entry.query().has('missing' as never),
+				() => Entry.query().whereDoesntHave('missing' as never),
 			]) {
 				expect(compose).toThrow('Entry has no relation method missing().');
 			}

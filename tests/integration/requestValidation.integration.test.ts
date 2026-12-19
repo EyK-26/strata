@@ -119,7 +119,7 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 		expect(invalid.status).toBe(422);
 		expect(await invalid.json()).toMatchObject({
 			details: {
-				name: ['"name" is required.', '"name" must be at least 2 characters.'],
+				name: ['"name" is required.'],
 				quantity: ['"quantity" must be a positive integer.'],
 				status: ['"status" must be one of: draft, active.'],
 			},

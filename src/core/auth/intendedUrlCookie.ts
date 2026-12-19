@@ -8,7 +8,7 @@ import { browserCookieName } from '../security/purposeKey';
 
 const INTENDED_URL_COOKIE = 'strata_intended';
 
-const DEFAULT_INTENDED_URL_TTL_SECONDS = 60 * 60 * 24;
+const DEFAULT_INTENDED_URL_TTL_SECONDS = 10 * 60;
 
 /** The typed intended-URL variables the framework reads, with the defaults it applies. */
 const intendedUrlEnvSchema = defineEnvSchema({
@@ -23,6 +23,7 @@ const SKIP_EXACT_PATHS = new Set([
 	'/email/verify',
 	'/verify-email',
 	'/login',
+	'/login/mfa',
 	'/register',
 	'/logout',
 	'/forgot-password',

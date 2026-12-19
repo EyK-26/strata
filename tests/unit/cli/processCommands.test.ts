@@ -73,7 +73,7 @@ for (const [name, command] of [
 			await command(app, [], launch);
 			expect(process.exitCode).toBe(previous);
 			await command({ ...app, preload: 'setup.ts' }, ['--migrate'], launch);
-			const args = [...(name === 'dev' ? ['--watch'] : []), app.server];
+			const args = [app.server];
 
 			// No --no-orphans: it would kill the server before its graceful shutdown runs.
 			expect(calls).toEqual([args, ['--preload', 'setup.ts', ...args]]);

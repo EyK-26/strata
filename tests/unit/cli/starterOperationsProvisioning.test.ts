@@ -75,7 +75,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 			// The repeatable role script manages the app's declared tables like the migrations.
 			expect(sql).toContain("WHEN 'initial_admin_provisioning' THEN NULL");
 			expect(await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8')).toContain(
-				'migrations: { directory: "src/db/migrations", runtimeGrants }',
+				'migrations: { directory: "src/db/migrations", runtimeGrants, initializeLocalWorkspace: true }',
 			);
 			expect(sql).toContain(`CREATE ROLE "${operationsRoleName('local-ops')}"`);
 			expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS');

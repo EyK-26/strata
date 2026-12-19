@@ -38,7 +38,7 @@ test('independent API documentation owners retain naming, public auth and SDK pa
 
 	expect(Object.isFrozen(first)).toBe(true);
 	expect(a.info.title).toBe('One API');
-	expect(a.servers[0]?.url).toBe('https://one.test/one');
+	expect(a.servers[0]?.url).toBe('/');
 	expect(operation(a, '/one/auth/login', 'post')?.security).toBeUndefined();
 	expect(operation(b, '/one/auth/login', 'post')?.security).toBeUndefined();
 	expect(renderTypeScriptSdk(a, first.apiPrefix, first.sdkClassName)).toContain(
@@ -82,7 +82,7 @@ describe('generateOpenApiSpec', () => {
 			expect(spec.info.title).toBe('Strata API');
 			expect(spec.paths['/api/v1/audit-logs']?.get).toBeDefined();
 			expect(spec.paths['/api/v1/projects/{id}']?.delete).toBeDefined();
-			expect(spec.components.securitySchemes.bearerAuth).toBeDefined();
+			expect(spec.components.securitySchemes).toEqual({});
 		} finally {
 			restoreEnvVar('APP_NAME', previousName);
 		}
@@ -99,7 +99,7 @@ describe('generateOpenApiSpec', () => {
 
 		const publicProfile = operation(spec, '/auth/me', 'post');
 
-		expect(protectedLogin?.summary).toBe('POST /auth/login');
+		expect(protectedLogin?.summary).toBeUndefined();
 		expect(protectedLogin?.security).toEqual([{ bearerAuth: [] }]);
 		expect(protectedLogin?.responses).toHaveProperty('401');
 		expect(publicProfile?.security).toBeUndefined();
@@ -151,6 +151,33 @@ describe('generateOpenApiSpec', () => {
 		expect(renderTypeScriptSdk(spec)).toContain('"scimBearerAuth":[]');
 	});
 
+	test('records identity-only tokens, required abilities and optional credential revocation', () => {
+		const spec = generateOpenApiSpec([
+			{ method: 'GET', path: '/identity', middleware: ['api', 'authenticated', 'token:identity'] },
+			{ method: 'POST', path: '/logout', middleware: ['api', 'token:identity'] },
+			{
+				method: 'POST',
+				path: '/widgets',
+				middleware: ['api', 'authenticated', 'ability:widget:create'],
+			},
+			{ method: 'GET', path: '/private', middleware: ['api', 'authenticated', 'token:denied'] },
+		]);
+
+		expect(operation(spec, '/identity', 'get')).toMatchObject({
+			security: [{ bearerAuth: [] }],
+			'x-strata-token-access': 'identity',
+		});
+		expect(operation(spec, '/logout', 'post')).toMatchObject({
+			security: [{ bearerAuth: [] }, {}],
+		});
+		expect(operation(spec, '/widgets', 'post')).toMatchObject({
+			'x-strata-token-access': { ability: 'widget:create' },
+		});
+		expect(operation(spec, '/private', 'get')).toMatchObject({
+			'x-strata-token-access': 'denied',
+		});
+	});
+
 	test('preserves declared contracts and distinguishes JSON syntax from validation', () => {
 		const spec = generateOpenApiSpec([
 			{
@@ -198,7 +225,7 @@ describe('generateOpenApiSpec', () => {
 		});
 		expect(operation(spec, '/orders', 'post')?.responses).not.toHaveProperty('204');
 		expect(operation(spec, '/orders', 'get')?.security).toEqual([]);
-		expect(operation(spec, '/orders', 'get')?.responses).toHaveProperty('422');
+		expect(operation(spec, '/orders', 'get')?.responses).not.toHaveProperty('422');
 		expect(operation(spec, '/orders', 'get')?.responses).not.toHaveProperty('400');
 		expect(operation(spec, '/private', 'get')?.security).toEqual([{ bearerAuth: [] }]);
 	});
@@ -220,7 +247,7 @@ describe('generateOpenApiSpec', () => {
 
 			expect(sdk).toContain('export class StrataClient {');
 			expect(sdk).toContain('async getAuditLogs(');
-			expect(sdk).toContain('this.request("/audit-logs"');
+			expect(sdk).toContain('this.request("/api/v1/audit-logs"');
 		} finally {
 			restoreEnvVar('APP_SDK_CLASS', previousClass);
 			restoreEnvVar('APP_NAME', previousName);
@@ -262,5 +289,17 @@ describe('generateOpenApiSpec', () => {
 		expect(spec.paths['/health']).toBeDefined();
 		expect(serialized).not.toContain('/webhooks');
 		expect(serialized).not.toContain('/billing');
+	});
+
+	test('the SDK accepts the credentials and parameters of an issued signed link', () => {
+		const spec = generateOpenApiSpec([
+			{ method: 'POST', path: '/api/v1/action/:id', middleware: ['signed'] },
+		]);
+
+		const sdk = renderTypeScriptSdk(spec, '/api/v1');
+
+		expect(sdk).toContain('operationQuery: { "expires": number; "signature": string }');
+		expect(sdk).toContain('query.set("signature"');
+		expect(sdk).toContain('let path = "/api/v1/action/{id}"');
 	});
 });

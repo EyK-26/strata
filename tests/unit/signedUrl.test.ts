@@ -47,6 +47,33 @@ describe('signed URLs', () => {
 		).toBe(true);
 	});
 
+	test('an account completion route accepts its declared browser link', async () => {
+		const secret = 'fixture-account-signed-secret';
+
+		const validate = createValidateSignatureMiddleware({
+			secret,
+			alternatePaths: ['/reset-password'],
+		});
+
+		const signed = new URL(
+			temporarySignedUrl('/reset-password', 60, { token: 'fixture' }, secret),
+			'http://example.test',
+		);
+
+		const other = new URL(
+			temporarySignedUrl('/email/verify', 60, { token: 'fixture' }, secret),
+			'http://example.test',
+		);
+
+		const request = (url: URL) =>
+			new Request(`http://example.test/api/v1/auth/reset-password${url.search}`);
+
+		const complete = async () => new Response(null, { status: 204 });
+
+		expect((await validate(request(signed), complete)).status).toBe(204);
+		await expect(validate(request(other), complete)).rejects.toThrow(ForbiddenError);
+	});
+
 	test('removing the signed expiry invalidates the URL', () => {
 		const secret = 'test-signed-url-secret';
 

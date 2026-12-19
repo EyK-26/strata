@@ -22,6 +22,13 @@ type Publication = {
 	traceparent: string | null;
 };
 
+type PublishOptions = Readonly<{
+	/** Optional assertion; the immutable transaction supplies the persisted tenant id. */
+	tenantId?: number | null;
+	id?: string;
+	version?: number;
+}>;
+
 /** Writes durable events and their delivery rows inside the publisher's own transaction. */
 class OutboxPublisher {
 	constructor(private readonly context: OutboxContext) {}
@@ -36,18 +43,25 @@ class OutboxPublisher {
 		db: TransactionSession,
 		name: string,
 		payload: unknown,
-		options: { tenantId: number | null; id?: string; version?: number },
+		options: PublishOptions = {},
 	): Promise<string> {
 		try {
 			const origin = assertOwnedSession(this.context.owner, db, true);
 
-			const declaredTenantId = ownField(options, 'tenantId');
+			const tenantId = origin.tenant?.id ?? null;
 
-			const tenantId =
-				declaredTenantId === null ? null : positiveInteger(declaredTenantId, 'tenantId');
+			if (!options || typeof options !== 'object' || Array.isArray(options)) {
+				throw new TypeError('Invalid outbox declaration.');
+			}
 
-			if (tenantId !== (origin.tenant?.id ?? null)) {
-				throw new Error('Outbox publication tenant must match its immutable execution.');
+			if ('tenantId' in options) {
+				const declared = ownField(options, 'tenantId');
+
+				const expected = declared === null ? null : positiveInteger(declared, 'tenantId');
+
+				if (expected !== tenantId) {
+					throw new Error('Outbox publication tenant must match its immutable execution.');
+				}
 			}
 
 			const copied = {
@@ -142,4 +156,4 @@ class OutboxPublisher {
 	}
 }
 
-export { OutboxPublisher };
+export { OutboxPublisher, type PublishOptions };

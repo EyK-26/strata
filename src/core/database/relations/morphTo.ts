@@ -18,13 +18,12 @@ import {
 	type RelatedRecord,
 	relationFilter,
 	type RelationHost,
-	type RelationKind,
 	snapshotHost,
 	thenGet,
 } from './shared.ts';
 
 class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild & string> {
-	readonly kind: RelationKind = 'morphTo';
+	readonly kind: 'morphTo' = 'morphTo';
 	private extraWhere: QueryWhere<Record<string, unknown>>[] = [];
 
 	constructor(

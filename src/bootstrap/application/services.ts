@@ -1,3 +1,4 @@
+import { hkdfSync } from 'node:crypto';
 import { join, resolve } from 'node:path';
 
 import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
@@ -30,6 +31,7 @@ import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import type { ApplicationQueue, JobContext } from '@getstrata/core/queue';
 import {
 	createProductionQueue,
+	createQueueHandoff,
 	createSystemQueueServices,
 	FAILED_JOB_SERVICE_TOKEN,
 	type QueueServices,
@@ -41,7 +43,11 @@ import {
 	resolveQueueRuntimeConfig,
 } from '@getstrata/core/queue/queueConfig';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
+import {
+	apiPrefix,
+	appKeyPrefix,
+	requireConfiguredSecret,
+} from '@getstrata/core/runtime/appKeyPrefix';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import {
 	createStorageDriver,
@@ -52,6 +58,7 @@ import {
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
+import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
@@ -71,6 +78,9 @@ import {
 } from '../config';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 import { createViewProvider } from '../viewProvider';
+import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
+
+export { APPLICATION_WEBHOOKS } from '../webhooks';
 
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
 import { createApplicationLogging, loggingEnvSchema } from './logging';
@@ -91,11 +101,6 @@ export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>('start
 export const APPLICATION_BILLING =
 	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>(
 		'starter.billing.options',
-	);
-
-export const APPLICATION_WEBHOOKS =
-	createServiceToken<Readonly<{ allowPrivate: boolean; signatureHeader: string }>>(
-		'starter.webhook.options',
 	);
 
 /** The settings the application services are built from, resolved once per boot. */
@@ -202,6 +207,37 @@ export function createApplicationQueueServices(
 	});
 }
 
+// Sign application jobs at dispatch, before after-commit callbacks leave the
+// caller's scope. The worker resolves the current workspace from the signed id.
+// No request credential or stale user grant is transferred to a background job.
+export function workspaceQueueIdentity(env: Readonly<Record<string, string | undefined>>) {
+	const key = hkdfSync(
+		'sha256',
+		requireConfiguredSecret(['TOKEN_HASH_PEPPER'], 'queue-handoff', env),
+		'strata.queue.v1',
+		'workspace',
+		32,
+	);
+
+	const handoff = createQueueHandoff({ key: new Uint8Array(key), audience: appKeyPrefix(env) });
+
+	return {
+		handoff,
+		capture(name: string, payload: object) {
+			if (SYSTEM_JOB_NAMES.includes(name)) {
+				return undefined;
+			}
+
+			const tenant = currentTenant();
+
+			return handoff.seal(name, payload, {
+				actor: { kind: 'system', policy: 'queue.job' },
+				...(tenant ? { tenant: { id: tenant.id } } : {}),
+			});
+		},
+	};
+}
+
 export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
@@ -223,6 +259,11 @@ export function createApplicationServices(
 	assertOperationsAuthority(env, invoke, options.operations);
 
 	const operations = options.operations ?? invoke;
+
+	const workspaceJobs =
+		env.TENANCY_DRIVER === 'rls' && !options.queueIdentity
+			? workspaceQueueIdentity(env)
+			: undefined;
 
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
 		options.config ?? resolveApplicationServiceConfig(env, root, options);
@@ -265,7 +306,10 @@ export function createApplicationServices(
 		service(APPLICATION_STORAGE, {
 			lifetime: 'application',
 			dependencies: [] as const,
-			create: () => new StorageManager(options.storage ?? createStorageDriver(storageConfig)),
+			create: () =>
+				new StorageManager(options.storage ?? createStorageDriver(storageConfig), {
+					workspaceScoped: env.TENANCY_DRIVER === 'rls',
+				}),
 		}),
 		valueService(
 			APPLICATION_BILLING,
@@ -285,20 +329,12 @@ export function createApplicationServices(
 			create: (cache, auditExport) =>
 				createApplicationQueueServices(invoke, {
 					operations,
-					queueIdentity: options.queueIdentity,
+					queueIdentity: options.queueIdentity ?? workspaceJobs,
 					resolveTenant: options.resolveTenant,
 					jobContext: { cache, auditExport },
 				}),
 		}),
-		valueService(
-			APPLICATION_WEBHOOKS,
-			Object.freeze({
-				allowPrivate: !isProductionEnv(env) && env.WEBHOOK_ALLOW_PRIVATE === 'true',
-				signatureHeader:
-					env.WEBHOOK_SIGNATURE_HEADER?.trim() ||
-					`x-${env.APP_KEY_PREFIX?.trim() || 'strata'}-signature`,
-			}),
-		),
+		valueService(APPLICATION_WEBHOOKS, new OutboundWebhooks(env)),
 		resourceService(APPLICATION_CACHE, {
 			lifetime: 'application',
 			dependencies: [] as const,
@@ -316,6 +352,7 @@ export function createApplicationServices(
 				open: () => ({
 					ok: true,
 					value: createProductionQueue(driver, {
+						captureIdentity: workspaceJobs?.capture,
 						redisUrl,
 						failedJobs: services,
 						registry,
@@ -331,6 +368,7 @@ export function createApplicationServices(
 
 interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	definition: AppDefinition<A>;
+	moduleJobs?: readonly import('../discoverJobs').JobManifestEntry[];
 	env: Readonly<Record<string, string | undefined>>;
 	auth: A;
 	cache: CacheRepository;
@@ -339,7 +377,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 	queueServices: QueueServices;
 	events: import('@getstrata/core/events').EventBus;
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
-	webhooks: Readonly<{ allowPrivate: boolean; signatureHeader: string }>;
+	webhooks: OutboundWebhooks;
 	storage: StorageManager;
 	registry: JobRegistry;
 	appConfig?: ReturnType<typeof loadApplicationConfig>;
@@ -350,6 +388,7 @@ interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
 
 export function createApplicationProviders<A extends ApplicationAuthServices>({
 	definition,
+	moduleJobs = [],
 	env,
 	auth,
 	cache,
@@ -415,6 +454,10 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 					directory: join(definition.root, 'src/jobs'),
 					manifest: definition.discovery?.jobs,
 				});
+
+				if (moduleJobs.length > 0) {
+					await discoverJobs(registry, { manifest: moduleJobs });
+				}
 			},
 		},
 		{
@@ -442,15 +485,13 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 										name: user.name ?? '',
 										email: user.email ?? '',
 										role: user.role ?? 'member',
+										abilities: user.abilities ?? [],
 									}
 								: null;
 						},
 						extra: {
 							appName: env.APP_NAME?.trim() || 'Strata',
 							registrationEnabled: env.FEATURE_REGISTRATION === 'true',
-							oidcLogin:
-								env.FEATURE_OAUTH === 'true' &&
-								Boolean(env.OIDC_CLIENT_ID?.trim() && env.OIDC_CLIENT_SECRET?.trim()),
 						},
 					},
 				}),

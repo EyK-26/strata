@@ -5,103 +5,28 @@ import {
 	type AccountServicesOptions,
 	createAccountServices,
 	defineAccountDirectory,
+	enterpriseIdentityBinding,
 } from '@getstrata/bootstrap/auth/accounts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
 import { hashPassword } from '@getstrata/core/auth/password';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { defineModel, field } from '@getstrata/core/database/model';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import {
+	ApiToken,
+	AuthOneTimeToken,
+	createAccountFlowSchema,
+	User,
+} from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
-
-class User extends defineModel({
-	table: 'users',
-	fields: {
-		id: field.number(),
-		name: field.string(),
-		email: field.string(),
-		email_lookup: field.string(),
-		password: field.string(),
-		is_admin: field.boolean(),
-		is_active: field.boolean(),
-		auth_version: field.number(),
-		tenant_id: field.number(),
-		mfa_secret: field.nullable(field.string()),
-		mfa_enabled: field.boolean(),
-		mfa_recovery_codes: field.nullable(field.string()),
-		mfa_last_totp_step: field.nullable(field.string()),
-		session_valid_after: field.nullable(field.timestamp()),
-		email_verified_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = [
-		'name',
-		'email',
-		'email_lookup',
-		'password',
-		'is_admin',
-		'is_active',
-		'tenant_id',
-		'mfa_secret',
-		'mfa_enabled',
-		'mfa_recovery_codes',
-		'session_valid_after',
-		'email_verified_at',
-	] as const;
-	static $timestamps = false;
-}
-
-class ApiToken extends defineModel({
-	table: 'api_tokens',
-	fields: {
-		id: field.number(),
-		user_id: field.number(),
-		tenant_id: field.number(),
-		name: field.string(),
-		token_hash: field.string(),
-		abilities: field.string(),
-		expires_at: field.nullable(field.timestamp()),
-		last_used_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = [
-		'user_id',
-		'tenant_id',
-		'name',
-		'token_hash',
-		'abilities',
-		'expires_at',
-		'last_used_at',
-	] as const;
-	static $timestamps = false;
-}
-
-class AuthOneTimeToken extends defineModel({
-	table: 'auth_one_time_tokens',
-	fields: {
-		id: field.number(),
-		purpose: field.string(),
-		user_id: field.number(),
-		token_hash: field.string(),
-		expires_at: field.timestamp(),
-		consumed_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = ['purpose', 'user_id', 'token_hash', 'expires_at', 'consumed_at'] as const;
-	static $timestamps = false;
-}
 
 const secret = 'account-flows-integration-secret-0123456789';
 
@@ -125,8 +50,12 @@ let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 let invoke: ReturnType<typeof createPersistenceInvocation>;
 
-function established(tenant = 1) {
-	return { tenant: { id: tenant, slug: 'one' }, memberships: [] } as never;
+function established(tenant = 1): AccountRequestPorts['established'] {
+	return {
+		auth: { user: null, credentialSource: null },
+		tenant: { id: tenant, slug: 'one' },
+		memberships: [],
+	};
 }
 
 function run<T>(work: (ports: AccountRequestPorts) => Promise<T>, tenant = 1): Promise<T> {
@@ -330,27 +259,7 @@ function lastLink() {
 beforeAll(async () => {
 	isolated = await createIsolatedPostgres('account_flows');
 	admin = new SQL(postgresUrlOptions(isolated.url));
-	const plan = compileStarterFeatures(
-		fixtureLayers(
-			parseFixtureArgs([
-				'--frontend=react',
-				'--auth=cookie-token',
-				'--passkeys',
-				'--tenancy=rls',
-				'--mfa',
-				'--email-verification',
-			]),
-		),
-	);
-
-	const [up = ''] = renderStarterSchemaMigration(plan).split('async down(db)');
-
-	for (const match of up.matchAll(/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g)) {
-		await admin.unsafe(JSON.parse(match[1] ?? '""'));
-	}
-
-	await createAccountStateMigration('0006_account_state', { sessions: true }).up(admin as never);
-	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
+	await createAccountFlowSchema(admin);
 	operations = await createOperationsRole(isolated.url);
 	owner = await createNativePersistenceApplication({
 		default: 'maintenance',
@@ -468,7 +377,7 @@ test('JSON sign-in maps every password outcome and refunds only challenges and s
 	expect(redirect.headers.get('location')).toBe('/bye');
 });
 
-test('token issuance requires workspace membership and grants only held abilities', async () => {
+test('identity tokens omit tenant grants and workspace tokens require membership and held abilities', async () => {
 	const member = await createUser();
 
 	const outsider = await createUser({ membership: null });
@@ -489,9 +398,25 @@ test('token issuance requires workspace membership and grants only held abilitie
 			flows.issueToken(ports, request(), { ...credentials, email: member.email, password: 'no' }),
 		),
 	).toEqual({ status: 'denied', error: 'invalid_credentials' });
+	const identity = await run((ports) =>
+		flows.issueToken(ports, request(), { ...credentials, email: outsider.email }),
+	);
+
+	expect(identity.status).toEqual('issued');
+	expect(
+		(
+			await admin.unsafe('SELECT tenant_id,abilities FROM api_tokens WHERE user_id=$1', [
+				outsider.id,
+			])
+		)[0],
+	).toMatchObject({ tenant_id: null, abilities: '[]' });
 	expect(
 		await run((ports) =>
-			flows.issueToken(ports, request(), { ...credentials, email: outsider.email }),
+			flows.issueToken(ports, request(), {
+				...credentials,
+				email: outsider.email,
+				abilities: ['workspace:manage'],
+			}),
 		),
 	).toEqual({ status: 'membership-required' });
 	await expect(
@@ -519,7 +444,7 @@ test('token issuance requires workspace membership and grants only held abilitie
 		[member.id],
 	);
 
-	expect(token).toMatchObject({ tenant_id: 1, abilities: '[]' });
+	expect(token).toMatchObject({ tenant_id: null, abilities: '[]' });
 
 	// Without workspace grants the role abilities bound the token.
 	const plain = await createUser();
@@ -653,14 +578,14 @@ test('browser sign-in redirects to the intended page or to the MFA challenge', a
 	expect(restarted.status).toBe('restart');
 });
 
-test('SSO login provisions, claims unverified accounts and honours MFA', async () => {
+test('GitHub login provisions, claims unverified accounts and honours MFA', async () => {
 	const profile = (email: string) => ({ email: ` ${email.toUpperCase()} `, name: 'Federated' });
 
 	const fresh = `sso-${++sequence}@example.test`;
 
 	expect(
 		await run((ports) =>
-			sessionServices.workflows.completeSsoLogin(ports, request(), profile(fresh), 'oidc'),
+			sessionServices.workflows.completeSsoLogin(ports, request(), profile(fresh), 'github'),
 		),
 	).toEqual({ status: 'not-provisioned' });
 
@@ -685,7 +610,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 					{ ...ports, established: { tenant: { id: 0 } } as never },
 					request(),
 					profile(`sso-${++sequence}@example.test`),
-					'saml',
+					'github',
 				),
 			1,
 		),
@@ -694,7 +619,9 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 	const inactive = await createUser({ is_active: false });
 
 	expect(
-		await run((ports) => flows.completeSsoLogin(ports, request(), profile(inactive.email), 'oidc')),
+		await run((ports) =>
+			flows.completeSsoLogin(ports, request(), profile(inactive.email), 'github'),
+		),
 	).toEqual({ status: 'denied' });
 
 	const unverified = await createUser({ email_verified_at: null, mfa: generateTotpSecret() });
@@ -706,7 +633,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 	const before = await userRow(unverified.id);
 
 	const claimed = await run((ports) =>
-		flows.completeSsoLogin(ports, request(), profile(unverified.email), 'saml'),
+		flows.completeSsoLogin(ports, request(), profile(unverified.email), 'github'),
 	);
 
 	expect(claimed.status).toBe('signed-in');
@@ -731,7 +658,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 					ports,
 					request(),
 					profile(plainClaim.email),
-					'oidc',
+					'github',
 				),
 			)
 		).status,
@@ -741,7 +668,7 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 	const enrolled = await createUser({ mfa: generateTotpSecret() });
 
 	const challenge = await run((ports) =>
-		flows.completeSsoLogin(ports, request(), profile(enrolled.email), 'oidc'),
+		flows.completeSsoLogin(ports, request(), profile(enrolled.email), 'github'),
 	);
 
 	expect(challenge.status).toBe('challenge');
@@ -768,10 +695,76 @@ test('SSO login provisions, claims unverified accounts and honours MFA', async (
 				ports,
 				request(),
 				profile(`sso-${++sequence}@example.test`),
-				'oidc',
+				'github',
 			),
 		),
 	).toEqual({ status: 'unavailable' });
+});
+
+test('enterprise SSO follows its immutable binding and preserves local account ownership', async () => {
+	const fresh = `enterprise-${++sequence}@example.test`;
+
+	const renamed = `enterprise-${++sequence}@example.test`;
+
+	const providerScope = JSON.stringify(['https://directory.example.test', 'fixture-client', '']);
+
+	const profile = (email: string, providerUserId: string) => ({
+		email,
+		name: 'Directory User',
+		providerScope,
+		providerUserId,
+	});
+
+	const login = (email: string, subject: string, tenant = 1) =>
+		run(
+			(ports) => flows.completeSsoLogin(ports, request(), profile(email, subject), 'oidc'),
+			tenant,
+		);
+
+	expect(
+		await run((ports) =>
+			sessionServices.workflows.completeSsoLogin(
+				ports,
+				request(),
+				profile(fresh, 'new-account'),
+				'oidc',
+			),
+		),
+	).toEqual({ status: 'not-provisioned' });
+	expect((await login(fresh, 'new-account')).status).toBe('signed-in');
+	expect((await login(renamed, 'new-account')).status).toBe('signed-in');
+	expect((await login(renamed, 'new-account', 2)).status).toBe('denied');
+	expect((await login(fresh, 'other-subject')).status).toBe('not-provisioned');
+	const stored = await admin.unsafe<{ password: string }[]>(
+		'SELECT password FROM users WHERE email_lookup = $1',
+		[lookup(fresh)],
+	);
+
+	expect([...stored]).toEqual([{ password: '' }]);
+	expect(
+		await admin.unsafe('SELECT id FROM users WHERE email_lookup = $1', [lookup(renamed)]),
+	).toHaveLength(0);
+
+	const local = await createUser({ email_verified_at: null, mfa: generateTotpSecret() });
+
+	const before = await userRow(local.id);
+
+	expect((await login(local.email, 'verified-operator-link')).status).toBe('not-provisioned');
+	expect(await userRow(local.id)).toEqual(before);
+	const { bindingKey, providerKey } = enterpriseIdentityBinding(
+		1,
+		'oidc',
+		providerScope,
+		'verified-operator-link',
+	);
+
+	await admin.unsafe(
+		'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 1, $3)',
+		[bindingKey, providerKey, local.id],
+	);
+	expect((await login(local.email, 'verified-operator-link')).status).toBe('challenge');
+	await admin.unsafe('UPDATE users SET is_active = FALSE WHERE id = $1', [local.id]);
+	expect((await login(local.email, 'verified-operator-link')).status).toBe('denied');
 });
 
 test('registration stays neutral and sends the verification link after commit', async () => {
@@ -819,7 +812,10 @@ test('registration stays neutral and sends the verification link after commit', 
 
 	const link = request(new URL(lastLink()).pathname + new URL(lastLink()).search);
 
-	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'verified' });
+	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({
+		status: 'verified',
+		matchesBrowserSession: false,
+	});
 	expect(await run((ports) => flows.verifyEmail(ports, link))).toEqual({ status: 'invalid' });
 	expect(await run((ports) => flows.verifyEmail(ports, request('/email/verify')))).toEqual({
 		status: 'invalid',
@@ -916,7 +912,7 @@ test('password reset requests are neutral and a signed link sets one password', 
 		{ email: target.email, password: 42 },
 	]) {
 		expect(await run((ports) => flows.resetPassword(ports, signed, input))).toEqual({
-			status: 'invalid',
+			status: input.email === null ? 'invalid' : 'invalid-password',
 		});
 	}
 
@@ -974,20 +970,52 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 	expect(proposal.otpauth).toContain(encodeURIComponent(unverified.email));
 	expect((await run((ports) => flows.beginMfaEnrollment(ports, null))).otpauth).toContain('user');
 
+	const signed = await run((ports) =>
+		flows.signIn(ports, request(), { email: unverified.email, password }),
+	);
+
+	if (signed.status !== 'signed-in') {
+		throw new Error('Expected browser session');
+	}
+
+	const sessionCookie = cookieOf(signed.setCookie);
+
+	const confirmed = await run((ports) =>
+		flows.confirmPassword(
+			ports,
+			request('/', { headers: { cookie: sessionCookie } }),
+			principal,
+			password,
+		),
+	);
+
+	if (confirmed.status !== 'confirmed') {
+		throw new Error('Expected password confirmation');
+	}
+
+	const enrollmentRequest = () =>
+		request('/', {
+			headers: { cookie: `${sessionCookie}; ${cookieOf(confirmed.setCookie)}` },
+		});
+
 	admission.refuse = true;
 	expect(
 		(
 			await run((ports) =>
-				flows.enrollMfa(ports, request(), principal, { secret: proposal.secret, code: '1' }),
+				flows.enrollMfa(ports, enrollmentRequest(), principal, { ...proposal, code: '1' }),
 			)
 		).status,
 	).toBe('refused');
 	admission.refuse = false;
 	expect(
 		await run((ports) =>
-			flows.enrollMfa(ports, request(), principal, { secret: ' ', code: '123456' }),
+			flows.enrollMfa(ports, enrollmentRequest(), principal, {
+				...proposal,
+				secret: ' ',
+				code: '123456',
+			}),
 		),
-	).toEqual({ status: 'invalid-code', otpauth: expect.any(String) });
+	).toEqual({ status: 'invalid-code', otpauth: '' });
 
 	// Without the session guard, the password and a bearer token prove the request.
 	for (const proof of [
@@ -997,7 +1025,7 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 		expect(
 			await run((ports) =>
 				tokenServices.workflows.enrollMfa(ports, request(), proof.principal, {
-					secret: proposal.secret,
+					...proposal,
 					code: generateTotp(proposal.secret),
 					password: proof.password,
 				}),
@@ -1026,8 +1054,8 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 	try {
 		await expect(
 			run((ports) =>
-				flows.enrollMfa(ports, request(), principal, {
-					secret: proposal.secret,
+				flows.enrollMfa(ports, enrollmentRequest(), principal, {
+					...proposal,
 					code: generateTotp(proposal.secret),
 				}),
 			),
@@ -1043,7 +1071,7 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 			request(),
 			{ ...principal, tokenId: 1 },
 			{
-				secret: proposal.secret,
+				...proposal,
 				code: generateTotp(proposal.secret),
 				password,
 			},
@@ -1054,6 +1082,7 @@ test('verification resend and MFA enrollment act for the signed-in account only'
 		throw new Error('Expected enrollment');
 	}
 
+	expect(bearer.token).toStartWith('strp_');
 	expect(bearer.recoveryCodes).toHaveLength(generateRecoveryCodes().length);
 	const row = await userRow(unverified.id);
 
@@ -1391,7 +1420,7 @@ test('every account path denies a stored account whose state is missing or of an
 			// SSO.
 			expect(
 				await within((ports) =>
-					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'oidc'),
+					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'github'),
 				),
 			).toEqual({ status: 'denied' });
 			// Password reset: the request stays neutral and no link is sent.

@@ -1,3 +1,5 @@
+import { foreignKeyFromTable } from '@getstrata/core/database/inflection';
+
 interface TableMigration {
 	/** The migration's name, also its file name. */
 	readonly name: string;
@@ -7,6 +9,7 @@ interface TableMigration {
 	readonly keyType: 'serial' | 'text';
 	/** Adds the `name VARCHAR(120) NOT NULL` column of a module resource. */
 	readonly nameColumn?: boolean;
+	readonly timestamps?: boolean;
 	/** RLS: the name of the unique (tenant_id, key) constraint that child tables reference. */
 	readonly tenantKey?: string;
 }
@@ -24,12 +27,19 @@ function renderTableMigration(migration: TableMigration): string {
 			: key === 'id'
 				? 'table.id();'
 				: `table.id("${key}");`,
-		...(tenantKey ? ['table.foreignId("tenant_id", "integer").constrained("tenant");'] : []),
+		...(tenantKey
+			? [
+					'table.foreignId("tenant_id", "integer").defaultRaw("app_current_tenant_id()").constrained("tenant");',
+				]
+			: []),
 		...(migration.nameColumn ? ['table.string("name", 120);'] : []),
+		...(migration.timestamps ? ['table.timestamps();'] : []),
 		...(tenantKey
 			? [
 					'// Foreign keys bypass row-level security. A child table references this one within',
-					`// its tenant: table.foreignId("${table}_id", "integer").constrainedToTenant("${table}").`,
+					key === 'id' && migration.keyType === 'serial'
+						? `// its tenant: table.foreignId("${foreignKeyFromTable(table)}", "integer").constrainedToTenant("${table}").`
+						: `// its tenant: declare a foreign key on ["tenant_id", "${foreignKeyFromTable(table)}"] targeting ["tenant_id", "${key}"].`,
 					`table.unique(["tenant_id", "${key}"], "${tenantKey}");`,
 				]
 			: []),

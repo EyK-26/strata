@@ -19,6 +19,8 @@ interface WebErrorResponseOptions {
 	enabled?: boolean;
 	production?: boolean;
 	render?: WebErrorView;
+	/** A known HTTP edge outcome already has its own diagnostic record. */
+	logServerError?: boolean;
 }
 
 type FieldErrors = Record<string, string[]>;
@@ -71,7 +73,7 @@ function publicErrorMessage(status: number, message: string, production: boolean
 }
 
 function logServerError(error: unknown, mappedError: HttpError): void {
-	if (mappedError.status < 500) {
+	if (mappedError.status < 500 || currentRequestMeta().transport?.status !== undefined) {
 		return;
 	}
 
@@ -93,7 +95,7 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		// Observer failures are summarised above by code only: their errors carry observer data.
 		// Any other failure is logged as itself, so the logger keeps its code, SQLSTATE and cause
 		// chain, and adds messages, stacks and constraint names where error details are enabled.
-		error: failures ? new Error(mappedError.message) : error,
+		...(failures ? { code: 'DATABASE_POST_COMMIT_FAILED' } : { error }),
 	});
 }
 
@@ -113,7 +115,9 @@ async function webErrorResponse(
 
 	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
 
-	logServerError(error, mappedError);
+	if (options.logServerError !== false) {
+		logServerError(error, mappedError);
+	}
 
 	if (mappedError.status === 401 && !(mappedError instanceof InvalidCredentialsError)) {
 		return Response.redirect(loginRedirectLocation(request), 302);
@@ -128,11 +132,16 @@ async function webErrorResponse(
 		{
 			status: mappedError.status,
 			title: errorPageTitle(mappedError.status, mappedError.message),
-			message: publicErrorMessage(
-				mappedError.status,
-				mappedError.message,
-				options.production ?? currentRequestMeta().webErrorsProduction ?? true,
-			),
+			message:
+				error instanceof PersistenceError &&
+				error.code === 'DATABASE_POST_COMMIT_FAILED' &&
+				error.data === 'committed'
+					? 'Your changes were saved. A follow-up action failed. Do not submit again.'
+					: publicErrorMessage(
+							mappedError.status,
+							mappedError.message,
+							options.production ?? currentRequestMeta().webErrorsProduction ?? true,
+						),
 			errors,
 			request,
 		},
