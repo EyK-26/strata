@@ -84,6 +84,7 @@ test('test setup never falls back to deployment databases or Redis', () => {
 		MIGRATION_DATABASE_URL: 'postgres://app@localhost/live',
 		REDIS_URL: 'live',
 		AUTH_DEV_HEADERS: 'true',
+		NODE_ENV: 'production',
 	};
 
 	expect(testEnvironment(input, { rls: false })).toBeUndefined();
@@ -98,6 +99,7 @@ test('test setup never falls back to deployment databases or Redis', () => {
 	expect(environment).toMatchObject({
 		APP_DATABASE_URL: 'postgres://app@localhost/test',
 		DATABASE_URL: 'postgres://app@localhost/test',
+		NODE_ENV: 'test',
 		OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
@@ -118,6 +120,16 @@ test('test connections cannot point at a live database under a different role', 
 	};
 
 	expect(() => testEnvironment(input, { rls: false })).toThrow('separate from DATABASE_URL');
+
+	for (const host of ['127.0.0.1', 'localhost.', '[::1]', '[::ffff:127.0.0.1]']) {
+		expect(() =>
+			testEnvironment(
+				{ ...input, TEST_DATABASE_URL: `postgres://test@${host}/shop` },
+				{ rls: false },
+			),
+		).toThrow('separate from DATABASE_URL');
+	}
+
 	expect(() =>
 		testEnvironment(
 			{
@@ -127,4 +139,14 @@ test('test connections cannot point at a live database under a different role', 
 			{ rls: true },
 		),
 	).toThrow('same test database');
+	expect(() =>
+		testEnvironment(
+			{
+				...input,
+				TEST_DATABASE_URL: 'postgres://test@localhost/test',
+				TEST_MIGRATION_DATABASE_URL: input.DATABASE_URL,
+			},
+			{ rls: false },
+		),
+	).toThrow('Check TEST_MIGRATION_DATABASE_URL');
 });

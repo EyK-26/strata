@@ -4,3 +4,4 @@ const createBunSqlPool = createNativePostgresPool;
 
 export type { CreateBunSqlPoolOptions };
 export { createBunSqlPool };
+export { assertBunSqlPoolOptions } from './postgresNative';

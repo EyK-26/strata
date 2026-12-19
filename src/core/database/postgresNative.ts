@@ -134,6 +134,27 @@ function resolveNativePostgresOptions(options: CreateBunSqlPoolOptions) {
 	};
 }
 
+function poolTimeoutMilliseconds(seconds = 10): number {
+	if (
+		typeof seconds !== 'number' ||
+		!Number.isFinite(seconds) ||
+		seconds < 0.001 ||
+		seconds * 1000 > 2_147_483_647
+	) {
+		throw new RangeError('PostgreSQL poolTimeout must be between 0.001 and 2147483.647 seconds.');
+	}
+
+	return Math.ceil(seconds * 1000);
+}
+
+/** Validate the application's database settings without constructing a SQL client. */
+function assertBunSqlPoolOptions(
+	options: CreateBunSqlPoolOptions & { poolTimeout?: number },
+): void {
+	poolTimeoutMilliseconds(options.poolTimeout);
+	resolveNativePostgresOptions(options);
+}
+
 function createNativePostgresPool(options: CreateBunSqlPoolOptions): InstanceType<typeof SQL> {
 	return new SQL(resolveNativePostgresOptions(options));
 }
@@ -155,9 +176,11 @@ function isPostgresConstraintReply(connection: unknown, error: unknown): boolean
 
 export type { CreateBunSqlPoolOptions };
 export {
+	assertBunSqlPoolOptions,
 	createNativePostgresPool,
 	databaseNamedInUrl,
 	isPostgresConstraintReply,
 	postgresUrlOptions,
+	poolTimeoutMilliseconds,
 	resolveNativePostgresOptions,
 };

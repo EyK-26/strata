@@ -11,6 +11,8 @@ import { effectiveAppEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv
 import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
 
 import { withMigrationDatabase } from './databaseCommands';
+import { resolveOperationsDatabase } from './operationsDatabase';
+import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -70,9 +72,9 @@ interface MigrationCommands {
 
 /**
  * The schema commands of one application: each resolves the database the way the application
- * does, owns one migration connection and closes it.
+ * does, owns one migration connection and closes it. Boot can reuse its resolved configuration.
  */
-function createMigrationCommands(options: MigrationCommandOptions): MigrationCommands {
+function composeMigrationCommands(options: MigrationCommandOptions) {
 	const { directory, tenancy, defaults, database, ensureDatabase, runtimeGrants } = options;
 
 	/** Outside production, a missing runtime URL takes the application's development URLs. */
@@ -99,10 +101,11 @@ function createMigrationCommands(options: MigrationCommandOptions): MigrationCom
 		provision: boolean,
 		operation: (db: MigrationDatabase) => Promise<T>,
 		grantRuntimePrivileges = true,
+		connection?: DatabaseConnectionOptions,
 	): Promise<T> {
 		await ensureDatabase?.({ provision, environment });
 
-		return withMigrationDatabase(database(environment), async (db) => operation(db), {
+		return withMigrationDatabase(connection ?? database(environment), operation, {
 			environment,
 			grantRuntimePrivileges,
 			runtimeGrants,
@@ -113,25 +116,44 @@ function createMigrationCommands(options: MigrationCommandOptions): MigrationCom
 
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
-	async function apply(input: Environment, report?: MigrationReport) {
-		const environment = resolveEnvironment(input);
-
+	function apply(
+		environment: Environment,
+		report?: MigrationReport,
+		connection?: DatabaseConnectionOptions,
+	) {
 		const log = print(report);
 
-		return withDatabase(environment, true, async (db) =>
-			migrateDatabase(db, await load(), { onMigration: (name) => log(`Migrating ${name}...`) }),
+		return withDatabase(
+			environment,
+			true,
+			async (db) =>
+				migrateDatabase(db, await load(), { onMigration: (name) => log(`Migrating ${name}...`) }),
+			true,
+			connection,
 		);
 	}
 
 	const custom = options.migrate;
 
-	return Object.freeze({
+	const commands: MigrationCommands = Object.freeze({
 		async migrate(input: Environment, report?: MigrationReport) {
-			if (!custom) {
-				return apply(input, report);
+			const environment = resolveEnvironment(input);
+
+			let connection: DatabaseConnectionOptions | undefined;
+
+			const testUrl = selectedTestDatabase(environment);
+
+			if (testUrl) {
+				connection = database(environment);
+				assertResolvedTestDatabase(testUrl, connection.url, defaults);
+				resolveOperationsDatabase(environment, connection, tenancy);
 			}
 
-			const applied = await custom(resolveEnvironment(input));
+			if (!custom) {
+				return apply(environment, report, connection);
+			}
+
+			const applied = await custom(environment);
 
 			return typeof applied === 'number' ? applied : undefined;
 		},
@@ -179,7 +201,32 @@ function createMigrationCommands(options: MigrationCommandOptions): MigrationCom
 			);
 		},
 	});
+
+	async function migrateFromBoot(
+		environment: Environment,
+		connection: DatabaseConnectionOptions,
+		production: boolean,
+		runMigrate: boolean,
+	): Promise<void> {
+		if (!runMigrate || custom) {
+			await ensureDatabase?.({ provision: !production && runMigrate, environment });
+		}
+
+		if (runMigrate) {
+			if (custom) {
+				await custom(environment);
+			} else {
+				await apply(environment, undefined, connection);
+			}
+		}
+	}
+
+	return { commands, migrateFromBoot };
+}
+
+function createMigrationCommands(options: MigrationCommandOptions): MigrationCommands {
+	return composeMigrationCommands(options).commands;
 }
 
 export type { MigrationCommandOptions, MigrationCommands, MigrationReport };
-export { createMigrationCommands };
+export { composeMigrationCommands, createMigrationCommands };

@@ -2,7 +2,7 @@ import { expect } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
+import { ensureDatabase, withMigrationDatabase } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ensurePostgresDatabaseAndAppRole,
@@ -87,6 +87,71 @@ async function withCluster(work: (cluster: Cluster) => Promise<void>): Promise<v
 		throw failure;
 	}
 }
+
+postgresAdminTest(
+	'provisioning refuses a custom runtime role that can assume an elevated login',
+	() =>
+		withCluster(async (cluster) => {
+			const runtime = `migration_runtime_${cluster.suffix}`;
+
+			const privileged = `migration_privileged_${cluster.suffix}`;
+
+			const database = `migration_role_${cluster.suffix}`;
+
+			const control = cluster.admin();
+
+			cluster.ownDatabase(database);
+			// A membership is removed when its runtime role is dropped.
+			cluster.ownRole(runtime);
+			cluster.ownRole(privileged);
+			await control.unsafe(`CREATE ROLE ${privileged} BYPASSRLS`);
+			await control.unsafe(`CREATE ROLE ${runtime} LOGIN NOSUPERUSER NOBYPASSRLS`);
+			await control.unsafe(`GRANT ${privileged} TO ${runtime}`);
+
+			await expect(
+				ensureDatabase({
+					runtimeUrl: cluster.url(runtime, 'test-password', database),
+					migrationUrl: process.env.MIGRATION_DATABASE_URL,
+					production: false,
+					provision: true,
+				}),
+			).rejects.toThrow('configured runtime role must be a restricted PostgreSQL login');
+
+			expect(
+				await control.unsafe("SELECT pg_has_role($1::name, $2::name, 'MEMBER') AS member", [
+					runtime,
+					privileged,
+				]),
+			).toEqual([{ member: true }]);
+		}),
+);
+
+postgresAdminTest('migration targeting preserves a literal percent escape in a database name', () =>
+	withCluster(async (cluster) => {
+		const name = `migration%5F${cluster.suffix}`;
+
+		const alias = `migration_${cluster.suffix}`;
+
+		for (const database of [name, alias]) {
+			cluster.ownDatabase(database);
+			await cluster.admin().unsafe(`CREATE DATABASE ${quoteSqlIdentifier(database)}`);
+			await cluster.admin(database).unsafe('CREATE TABLE migration_witness (id integer)');
+		}
+
+		const admin = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
+
+		await withMigrationDatabase(
+			{ url: cluster.url('runtime', '', name) },
+			async (database) => database.unsafe('INSERT INTO migration_witness VALUES (1)'),
+			{ environment: { MIGRATION_DATABASE_URL: admin.href }, grantRuntimePrivileges: false },
+		);
+
+		expect(await cluster.admin(name).unsafe('SELECT id FROM migration_witness')).toEqual([
+			{ id: 1 },
+		]);
+		expect(await cluster.admin(alias).unsafe('SELECT id FROM migration_witness')).toEqual([]);
+	}),
+);
 
 postgresAdminTest(
 	'reserved, uppercase, digit-leading and quoted database and role names provision and connect',

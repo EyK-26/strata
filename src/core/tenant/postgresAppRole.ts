@@ -145,7 +145,7 @@ function withPostgresDatabaseName(raw: string, database: string): string | null 
 			return null;
 		}
 
-		url.pathname = `/${database}`;
+		url.pathname = `/${encodeURIComponent(database)}`;
 
 		return url.toString();
 	} catch {
@@ -380,7 +380,13 @@ async function openPostgresMaintenanceConnection(
 
 const ROLE_BLOCK_TAG = '$strata_role$';
 
-function postgresAppRoleCreateSql(options: { role?: string; password?: string } = {}): string {
+function postgresAppRoleCreateSql(
+	options: {
+		role?: string;
+		password?: string;
+		preserveExistingRole?: boolean;
+	} = {},
+): string {
 	const name = assertPostgresIdentifier(options.role ?? POSTGRES_APP_ROLE, 'role name');
 
 	const role = quoteSqlIdentifier(name);
@@ -394,6 +400,24 @@ function postgresAppRoleCreateSql(options: { role?: string; password?: string } 
 		);
 	}
 
+	const existingRole = options.preserveExistingRole
+		? `ELSIF EXISTS (
+    SELECT 1 FROM pg_roles AS runtime WHERE runtime.rolname = ${quoteSqlLiteral(name)} AND (
+      NOT runtime.rolcanlogin OR EXISTS (
+        SELECT 1 FROM pg_roles AS elevated
+        WHERE (elevated.rolsuper OR elevated.rolcreatedb OR elevated.rolcreaterole
+          OR elevated.rolreplication OR elevated.rolbypassrls)
+          AND pg_has_role(runtime.oid, elevated.oid, 'MEMBER')
+      )
+    )
+  ) THEN
+    RAISE EXCEPTION 'The configured runtime role must be a restricted PostgreSQL login.';
+`
+		: `ELSE
+    ALTER ROLE ${role} WITH LOGIN PASSWORD ${password}
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+`;
+
 	return `DO ${ROLE_BLOCK_TAG}
 BEGIN
   -- pg_authid is shared across databases. Database-local advisory locks cannot
@@ -402,10 +426,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${quoteSqlLiteral(name)}) THEN
     CREATE ROLE ${role} LOGIN PASSWORD ${password}
       NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
-  ELSE
-    ALTER ROLE ${role} WITH LOGIN PASSWORD ${password}
-      NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
-  END IF;
+  ${existingRole}  END IF;
 END
 ${ROLE_BLOCK_TAG}`;
 }
@@ -752,7 +773,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO ${role};
 `;
 }
 
-function postgresAppRoleSql(options: PostgresAppRoleGrants & { password?: string }): string {
+function postgresAppRoleSql(
+	options: PostgresAppRoleGrants & {
+		password?: string;
+		preserveExistingRole?: boolean;
+	},
+): string {
 	const privileges = postgresAppRolePrivilegeSql(options);
 
 	return `-- Application login role. FORCE RLS applies because this role is NOSUPERUSER and NOBYPASSRLS.
@@ -778,7 +804,7 @@ async function grantPostgresAppRolePrivileges(
 
 async function ensurePostgresAppRole(
 	sql: PostgresSql,
-	options: PostgresAppRoleGrants & { password?: string },
+	options: PostgresAppRoleGrants & { password?: string; preserveExistingRole?: boolean },
 ): Promise<void> {
 	// One batch keeps the catalog lock through the grants too, including default
 	// ACL updates that would otherwise race on concurrent calls in the same database.
@@ -790,6 +816,8 @@ async function ensurePostgresDatabaseAndAppRole(
 		role?: string;
 		/** The runtime role's password; required in production, the development default otherwise. */
 		password?: string;
+		/** Create a missing app role and keep an existing restricted login's credentials. */
+		preserveExistingRole?: boolean;
 		rls?: boolean;
 		runtimeGrants?: PostgresRuntimeGrants;
 	},
@@ -824,6 +852,7 @@ async function ensurePostgresDatabaseAndAppRole(
 			rls: options.rls,
 			runtimeGrants: options.runtimeGrants,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+			preserveExistingRole: options.preserveExistingRole,
 		});
 	} finally {
 		await closePostgres(admin);

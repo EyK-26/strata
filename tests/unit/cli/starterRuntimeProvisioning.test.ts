@@ -107,11 +107,14 @@ export const postgresOperationsRoleSql=()=>"";`,
 	await Bun.write(join(probeDirectory, 'helper.ts'), helper);
 	await Bun.write(
 		join(probeDirectory, 'fake.ts'),
-		`export const POSTGRES_APP_ROLE_PASSWORD="dev-strata-app-change-me";
+		`export const POSTGRES_APP_ROLE="strata_app";
+export const POSTGRES_APP_ROLE_PASSWORD="dev-strata-app-change-me";
 export const calls: unknown[]=[];
 export async function ensurePostgresDatabaseAndAppRole(options:unknown){calls.push(options);}
+export const postgresUrlUsername=(url:string)=>url ? new URL(url).username || null : null;
+export const quoteSqlIdentifier=(identifier:string)=>JSON.stringify(identifier);
 const unused=()=>{throw new Error("Runtime provisioning must not open a migration connection.");};
-export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl,unused as postgresUrlUsername};`,
+export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl};`,
 	);
 	await Bun.write(
 		join(probeDirectory, 'probe.ts'),
@@ -140,7 +143,9 @@ for (const mode of ["production","staging"]) {
   process.env.STRATA_APP_PASSWORD="dev-strata-app-change-me";
   await assert.rejects(()=>ensureAppDatabase({provision:true}),/STRATA_APP_PASSWORD/);
   process.env.STRATA_APP_PASSWORD="explicit-private-provisioning-password";
-  await ensureAppDatabase({provision:true}); assert.ok(calls.length>0); calls.length=0;
+  await assert.rejects(()=>ensureAppDatabase({provision:true}),/distinct from the migration login/);
+  process.env.MIGRATION_DATABASE_URL=url.replace("runtime:","owner:");
+  await ensureAppDatabase({provision:true}); assert.equal(calls.length,1); calls.length=0;
 }
 const captured=Object.freeze({APP_ENV:"local",DATABASE_URL:url});
 process.env.DATABASE_URL=url.replace("existing","changed_after_capture");

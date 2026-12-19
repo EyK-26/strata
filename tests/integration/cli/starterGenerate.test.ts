@@ -103,10 +103,16 @@ import {
 	promptLayers,
 	resolveStarterPlan,
 } from '../../../packages/strata-starter/src/prompt.ts';
+import { collectSpawnOutput } from '../../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../../scripts/candidate-packages.ts';
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
 import { waitForHealthDegradation } from '../../helpers/healthProbeExpiry';
-import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
+import {
+	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
+	type IsolatedPostgres,
+} from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { LEGACY_APP_NAME } from '../../helpers/legacyNames';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -309,6 +315,168 @@ function generateFromArgs(directory: string, argv: string[]): string {
 	});
 
 	return join(directory, name);
+}
+
+for (const tenancy of ['none', 'rls'] as const) {
+	appTest(
+		`published test migrations and HTTP tests isolate development data with ${tenancy} tenancy`,
+		async () => {
+			const root = await tempDir();
+
+			const app = generateFromArgs(root, [
+				`isolation-${tenancy}`,
+				'--frontend=api',
+				`--tenancy=${tenancy}`,
+				'--yes',
+			]);
+
+			await installPackedGeneratedApp(app);
+
+			const [developmentDatabase, testDatabase] = await createIsolatedPostgresDatabases([
+				'starter_development',
+				'starter_migration',
+			]);
+
+			const { url: developmentUrl } = developmentDatabase;
+
+			const { url: testUrl } = testDatabase;
+
+			const development = new SQL(postgresUrlOptions(developmentUrl));
+
+			const testing = new SQL(postgresUrlOptions(testUrl));
+
+			const runtime = new URL(testUrl);
+
+			const devRuntime = new URL(developmentUrl);
+
+			runtime.username = `isolated_${crypto.randomUUID().replaceAll('-', '')}`;
+			runtime.password = crypto.randomUUID();
+			devRuntime.username = runtime.username;
+			devRuntime.password = runtime.password;
+
+			const operations = new URL(testUrl);
+
+			operations.username = `isolated_ops_${crypto.randomUUID().replaceAll('-', '')}`;
+			operations.password = crypto.randomUUID();
+
+			const trace = join(app, 'provisions.log');
+
+			const helper = join(app, 'src/bootstrap/ensureDatabase.ts');
+
+			await Bun.write(
+				helper,
+				'import { appendFile } from "node:fs/promises";\n' +
+					(await Bun.file(helper).text()).replace(
+						'  const environment = databaseEnvironment(',
+						`  await appendFile(${JSON.stringify(trace)}, String(options.provision) + "\\n");\n  const environment = databaseEnvironment(`,
+					),
+			);
+
+			const environment = {
+				APP_ENV: 'development',
+				NODE_ENV: 'production',
+				PATH: process.env.PATH,
+				DATABASE_URL: developmentUrl,
+				APP_DATABASE_URL: devRuntime.href,
+				MIGRATION_DATABASE_URL: developmentUrl,
+				TEST_DATABASE_URL: runtime.href,
+				TEST_OPERATIONS_DATABASE_URL: tenancy === 'rls' ? operations.href : undefined,
+				TEST_MIGRATION_DATABASE_URL: testUrl,
+				STRATA_APP_PASSWORD: tenancy === 'rls' ? runtime.password : crypto.randomUUID(),
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				MAIL_DRIVER: 'log',
+				SESSION_SECRET: 'isolation-test-session-secret',
+				TOKEN_HASH_PEPPER: 'isolation-test-token-hash-pepper',
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+				// The driver must use the URL's database even with hostile ambient PostgreSQL settings.
+				PGDATABASE: devRuntime.pathname.slice(1),
+				PG_DATABASE: devRuntime.pathname.slice(1),
+			};
+
+			async function run(args: string[], overrides: Record<string, string | undefined> = {}) {
+				return collectSpawnOutput(
+					Bun.spawn([process.execPath, '--no-env-file', ...args], {
+						cwd: app,
+						env: { ...environment, ...overrides },
+						stdout: 'pipe',
+						stderr: 'pipe',
+					}),
+				);
+			}
+
+			async function verifyDevelopment() {
+				expect(await development.unsafe('SELECT witness FROM isolation_sentinel')).toEqual([
+					{ witness: 'keep' },
+				]);
+				expect(
+					await development.unsafe("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"),
+				).toEqual([{ tablename: 'isolation_sentinel' }]);
+			}
+
+			try {
+				if (tenancy === 'none') {
+					await development.unsafe(
+						`CREATE ROLE "${runtime.username}" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${runtime.password}'`,
+					);
+				}
+
+				await development.unsafe('CREATE TABLE isolation_sentinel (witness text NOT NULL)');
+				await development.unsafe("INSERT INTO isolation_sentinel VALUES ('keep')");
+
+				const args = ['node_modules/.bin/strata', 'migrate', '--test'];
+
+				const denied = await run(args, {
+					TEST_DATABASE_URL: devRuntime.href.replace('localhost:', '127.0.0.1:'),
+					TEST_MIGRATION_DATABASE_URL: developmentUrl.replace('localhost:', '127.0.0.1:'),
+					TEST_OPERATIONS_DATABASE_URL: undefined,
+				});
+
+				expect(denied.exitCode).toBe(1);
+				expect(denied.output).toContain('separate from DATABASE_URL');
+				expect(await Bun.file(trace).exists()).toBe(false);
+				await verifyDevelopment();
+
+				const migrated = await run(args);
+
+				expect(migrated.exitCode, migrated.output).toBe(0);
+				expect(await Bun.file(trace).text()).toBe('true\n');
+				expect(await testing.unsafe('SELECT id FROM users')).toEqual([]);
+				await verifyDevelopment();
+
+				const seeded = await run([...args, '--seed']);
+
+				expect(seeded.exitCode, seeded.output).toBe(0);
+				expect(await Bun.file(trace).text()).toBe('true\ntrue\nfalse\n');
+				expect(await testing.unsafe('SELECT name FROM users ORDER BY name')).toEqual([
+					{ name: 'Admin User' },
+					{ name: 'Demo User' },
+				]);
+				await verifyDevelopment();
+
+				const tested = await run(['test']);
+
+				expect(tested.exitCode, tested.output).toBe(0);
+				expect(tested.output).toContain('(pass) application HTTP composition');
+				expect(await Bun.file(trace).text()).toBe('true\ntrue\nfalse\nfalse\n');
+				await verifyDevelopment();
+			} finally {
+				const control = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));
+
+				try {
+					await Promise.all([development.close(), testing.close()]);
+
+					await Promise.all([developmentDatabase.drop(), testDatabase.drop()]);
+
+					await control.unsafe(
+						`DROP ROLE IF EXISTS "${runtime.username}", "${operations.username}"`,
+					);
+				} finally {
+					await control.close();
+				}
+			}
+		},
+	);
 }
 
 function scriptedPrompter(script: {

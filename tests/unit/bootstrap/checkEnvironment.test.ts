@@ -5,6 +5,7 @@ import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstra
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { defineApp } from '../../../src/bootstrap/application.ts';
+import { resolveDatabaseOptions } from '../../../src/bootstrap/databaseCommands.ts';
 
 const runtimeUrl =
 	'postgresql://runtime:check-environment-secret-of-sufficient-length@127.0.0.1:1/check';
@@ -141,4 +142,131 @@ test('RLS preflight checks the operations database before opening connections', 
 	expect(() =>
 		checkEnvironment({ ...PRODUCTION, OPERATIONS_DATABASE_URL: runtimeUrl + '_other' }),
 	).toThrow('same PostgreSQL host');
+});
+
+test('production and staging preflight and boot reject the same deterministic configuration', async () => {
+	const defaults = { MAIL_DRIVER: 'smtp', CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' };
+
+	const operations = runtimeUrl.replace('runtime:', 'operations:');
+
+	for (const APP_ENV of ['production', 'staging']) {
+		for (const [tenancy, supplied, message] of [
+			['rls', { OPERATIONS_DATABASE_URL: ' ' }, 'explicit OPERATIONS_DATABASE_URL'],
+			['rls', { OPERATIONS_DATABASE_URL: operations + '_other' }, 'same PostgreSQL host'],
+			['rls', { OPERATIONS_DATABASE_URL: runtimeUrl }, 'distinct PostgreSQL login role'],
+			['none', { OPERATIONS_DATABASE_URL: operations }, 'only supported by RLS'],
+			['none', { DB_POOL_MAX: '0' }, 'DB_POOL_MAX'],
+			['none', { QUEUE_DRIVER: 'invalid' }, 'QUEUE_DRIVER'],
+			['none', { TENANCY_DRIVER: 'rls' }, 'schema tenancy'],
+		] as const) {
+			const environment = { ...PRODUCTION, APP_ENV, ...supplied };
+
+			const app = defineApp(definition({ defaults, tenancy, database: resolveDatabaseOptions }));
+
+			expect(() => app.checkEnvironment(environment)).toThrow(message);
+			await expect(app.bootstrapApp({ environment })).rejects.toThrow(message);
+		}
+	}
+});
+
+test('preflight passes one frozen snapshot to custom database and driver factories', async () => {
+	const read: Readonly<Record<string, string | undefined>>[] = [];
+
+	const app = defineApp(
+		definition({
+			defaults: {
+				DATABASE_URL: 'postgres://development@localhost/development',
+				MAIL_DRIVER: 'smtp',
+				CACHE_DRIVER: 'redis',
+			},
+			tenancy: 'rls',
+			createPublicTenancy: () => {
+				throw new Error('Public tenancy is composed with live invocation at boot.');
+			},
+			database: (env) => {
+				read.push(env);
+
+				return { url: env.CUSTOM_DATABASE_URL ?? '' };
+			},
+			mail: (env) => {
+				read.push(env);
+
+				return { send: async () => {} };
+			},
+		}),
+	);
+
+	const environment = {
+		...PRODUCTION,
+		CUSTOM_DATABASE_URL: runtimeUrl.replace('/check', '/custom_check'),
+		OPERATIONS_DATABASE_URL: runtimeUrl
+			.replace('runtime:', 'operations:')
+			.replace('/check', '/custom_check'),
+		CACHE_DRIVER: ' ',
+	};
+
+	app.checkEnvironment(environment);
+	expect(read).toHaveLength(2);
+	expect(read[0]).toBe(read[1]);
+	expect(Object.isFrozen(read[0])).toBe(true);
+	expect(read[0]).toMatchObject({
+		CACHE_DRIVER: 'redis',
+		CUSTOM_DATABASE_URL: environment.CUSTOM_DATABASE_URL,
+		TENANCY_DRIVER: 'rls',
+	});
+	expect(read[0]?.DATABASE_URL).toBeUndefined();
+	await expect(
+		app.bootstrapApp({
+			environment: { ...environment, CUSTOM_DATABASE_URL: 'mysql://hidden:secret@localhost/app' },
+		}),
+	).rejects.toThrow('Expected a postgres://');
+});
+
+test('a test boot rejects a development default or a custom resolver that ignores the test role', async () => {
+	const selected = 'postgresql://test@localhost:5432/selected';
+
+	const environment = {
+		APP_ENV: 'test',
+		NODE_ENV: 'test',
+		APP_DATABASE_URL: selected,
+		TEST_DATABASE_URL: selected,
+	};
+
+	const ignoredRole = defineApp(
+		definition({
+			database: () => ({ url: 'postgres://development@localhost/selected' }),
+		}),
+	);
+
+	await expect(ignoredRole.bootstrapApp({ environment })).rejects.toThrow(
+		'database resolver must use TEST_DATABASE_URL',
+	);
+
+	const collision = defineApp(
+		definition({
+			defaults: { DATABASE_URL: 'postgres://development@127.0.0.1/s%65lected' },
+		}),
+	);
+
+	await expect(collision.bootstrapApp({ environment })).rejects.toThrow(
+		'separate from the application default DATABASE_URL',
+	);
+});
+
+test('preflight validates pool options returned by custom database resolvers', async () => {
+	for (const [options, message] of [
+		[{ max: 0 }, 'pool max'],
+		[{ poolTimeout: 0 }, 'poolTimeout'],
+		[{ url: 'postgres://runtime:private@localhost:invalid/check' }, 'incomplete postgres: URL'],
+	] as const) {
+		const app = defineApp(
+			definition({
+				defaults: { MAIL_DRIVER: 'smtp' },
+				database: () => ({ url: runtimeUrl, ...options }),
+			}),
+		);
+
+		expect(() => app.checkEnvironment(PRODUCTION)).toThrow(message);
+		await expect(app.bootstrapApp({ environment: PRODUCTION })).rejects.toThrow(message);
+	}
 });

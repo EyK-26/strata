@@ -2,6 +2,8 @@ import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '@getstrata/core/tenant/enableTenantRls';
 
+import { connectionIdentity } from './operationsDatabase';
+
 type Sql = { unsafe<T>(text: string, params?: readonly unknown[]): Promise<T[]> };
 
 interface LocalOperationsRole {
@@ -59,18 +61,19 @@ function resolveLocalOperationsRole(options: {
 
 	const local = (url: URL) =>
 		['postgres:', 'postgresql:'].includes(url.protocol) &&
-		['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+		['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase()) &&
 		url.search === '' &&
 		url.hash === '';
 
 	const sameServer = (url: URL) =>
-		url.hostname === runtime.hostname && (url.port || '5432') === (runtime.port || '5432');
+		url.hostname.toLowerCase() === runtime.hostname.toLowerCase() &&
+		Number(url.port || '5432') === Number(runtime.port || '5432');
 
 	if (
 		!local(runtime) ||
 		!local(operations) ||
-		!sameServer(operations) ||
-		operations.pathname !== runtime.pathname ||
+		connectionIdentity(operations.href, 'OPERATIONS_DATABASE_URL').target !==
+			connectionIdentity(runtime.href, 'DATABASE_URL').target ||
 		(migration !== undefined && (!local(migration) || !sameServer(migration)))
 	) {
 		throw new TypeError(

@@ -84,6 +84,23 @@ test('provisioning validates administrative credentials and identifiers before c
 			password: 'dev-strata-app-change-me',
 		}),
 	).rejects.toThrow('STRATA_APP_PASSWORD');
+
+	await expect(
+		ensureDatabase({
+			...options,
+			runtimeUrl: 'postgresql://localhost/app',
+			migrationUrl: 'postgresql://admin@localhost/app',
+			password: 'explicit-production-secret',
+		}),
+	).rejects.toThrow('requires an explicit runtime login');
+
+	await expect(
+		ensureDatabase({
+			...options,
+			migrationUrl: 'postgresql://runtime@localhost/app',
+			password: 'explicit-production-secret',
+		}),
+	).rejects.toThrow('distinct from the migration login');
 });
 
 test('PostgreSQL migration execution selects the dialect and closes its own connection on success and failure', () =>

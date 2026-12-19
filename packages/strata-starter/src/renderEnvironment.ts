@@ -33,11 +33,16 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 function testDatabaseUrl(url: string): string {
 	const target = new URL(url);
 
-	const name = target.pathname.slice(1);
+	const name = decodeURIComponent(target.pathname.slice(1));
+
+	const prefix = name
+		.toLowerCase()
+		.replace(/[^a-z0-9_]/g, '_')
+		.slice(0, 37);
 
 	const suffix = createHash('sha256').update(name).digest('hex').slice(0, 12);
 
-	target.pathname = `/_strata_${name.slice(0, 37)}_${suffix}_test`;
+	target.pathname = `/_strata_${prefix}_${suffix}_test`;
 
 	return target.href;
 }

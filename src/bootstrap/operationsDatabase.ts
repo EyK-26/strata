@@ -5,13 +5,20 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 type ConnectionIdentity = Readonly<{
 	target: string;
+	host: string;
+	port: number;
 	role: string;
 	database: string;
 }>;
 
-export function connectionIdentity(raw: string): ConnectionIdentity {
+export function connectionIdentity(
+	raw: string,
+	setting = 'Operations database configuration',
+): ConnectionIdentity {
 	try {
-		const url = new URL(raw);
+		const input = raw.trim();
+
+		const url = new URL(input);
 
 		const role = decodeURIComponent(url.username);
 
@@ -20,10 +27,15 @@ export function connectionIdentity(raw: string): ConnectionIdentity {
 		const port = url.port || '5432';
 
 		if (
-			!['postgres:', 'postgresql:'].includes(url.protocol) ||
+			!/^postgres(?:ql)?:\/\//i.test(input) ||
 			!url.hostname ||
 			!database ||
 			!role.trim() ||
+			database.includes('\0') ||
+			role.includes('\0') ||
+			Buffer.byteLength(database) > 63 ||
+			Buffer.byteLength(role) > 63 ||
+			decodeURIComponent(url.password).includes('\0') ||
 			!/^\d+$/.test(port) ||
 			Number(port) < 1 ||
 			Number(port) > 65_535 ||
@@ -45,14 +57,18 @@ export function connectionIdentity(raw: string): ConnectionIdentity {
 			throw new TypeError('Invalid connection identity.');
 		}
 
+		const host = url.hostname.toLowerCase();
+
 		return {
-			target: JSON.stringify([url.hostname.toLowerCase(), Number(port), database]),
+			target: JSON.stringify([host, Number(port), database]),
+			host,
+			port: Number(port),
 			role,
 			database,
 		};
 	} catch {
 		throw new TypeError(
-			'Operations database configuration requires explicit PostgreSQL URLs with a host, database and login role, without connection identity overrides.',
+			`${setting} requires explicit PostgreSQL URLs with a host, database and login role, without connection identity overrides.`,
 		);
 	}
 }

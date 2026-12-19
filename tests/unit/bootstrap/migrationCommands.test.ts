@@ -124,6 +124,26 @@ describe('migrate:fresh confirmation', () => {
 });
 
 describe('provisioning', () => {
+	test('test migrations reject an ignored selection before provisioning or applying custom steps', async () => {
+		const selected = 'postgres://runtime@db/test';
+
+		const { calls, migrations } = commands({
+			migrate: async () => {
+				throw new Error('Rejected test configurations cannot apply migrations.');
+			},
+		});
+
+		await expect(
+			migrations.migrate({
+				APP_ENV: 'test',
+				APP_DATABASE_URL: selected,
+				TEST_DATABASE_URL: selected,
+				DATABASE_URL: 'postgres://runtime@db/live',
+			}),
+		).rejects.toThrow('database resolver must use TEST_DATABASE_URL');
+		expect(calls).toEqual([]);
+	});
+
 	test('migrate provisions; status and withDatabase only use the existing database', async () => {
 		const { calls, migrations } = commands();
 
