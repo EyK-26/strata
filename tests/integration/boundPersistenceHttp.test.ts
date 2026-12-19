@@ -21,6 +21,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
+import { createMetadataAuthManager } from '../../src/bootstrap/auth/metadataAuthManager';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import {
 	createHttpPersistence,
@@ -32,7 +33,6 @@ import type {
 	HttpPersistenceOptions,
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
-import { createMetadataAuthManager } from '../../src/bootstrap/providers/auth';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
 	createIsolatedPostgres,

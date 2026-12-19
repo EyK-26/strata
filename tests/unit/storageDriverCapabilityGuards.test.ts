@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	createStorageBindings,
-	createStorageProvider,
-} from '@getstrata/bootstrap/providers/storage';
+import { createStorageBindings } from '@getstrata/bootstrap/bindings/storage';
 import {
 	assertStorageDriver,
 	type StorageDriver,
@@ -39,7 +36,6 @@ describe('custom storage driver capability guards', () => {
 				() => assertStorageDriver(storage),
 				() => new StorageManager(storage as never),
 				() => createStorageBindings({ driver: 'custom', storage: storage as never }),
-				() => createStorageProvider(storage as never),
 			]) {
 				expect(accept, label).toThrow(new TypeError(message));
 			}
@@ -50,6 +46,5 @@ describe('custom storage driver capability guards', () => {
 		expect(() => assertStorageDriver(complete)).not.toThrow();
 		expect(new StorageManager(complete).temporaryUrls()).toBeNull();
 		expect(createStorageBindings({ driver: 'custom', storage: complete })).toHaveLength(1);
-		expect(createStorageProvider(complete).name).toBe('core.storage');
 	});
 });

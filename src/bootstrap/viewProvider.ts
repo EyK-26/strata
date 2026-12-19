@@ -20,7 +20,7 @@ import {
 	CORE_WEB_ERROR_VIEW_TOKEN,
 } from '@getstrata/core/view/tokens';
 
-import type { ServiceProvider } from '../contracts';
+import type { ServiceProvider } from './contracts';
 
 interface ViewProviderOptions {
 	env?: Readonly<Record<string, string | undefined>>;

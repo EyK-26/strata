@@ -15,7 +15,8 @@ import {
 	csrfTokenOptionsFromEnvironment,
 } from '@getstrata/core/http/csrfToken';
 
-import { createConfigProvider } from '../../src/bootstrap/providers/config';
+import { loadApplicationConfig } from '../../src/bootstrap/application/config';
+import { createApplicationConfigProvider } from '../../src/bootstrap/application/services';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -309,7 +310,7 @@ test('HttpKernel refuses an invalid explicit policy during construction', () => 
 	expect(() => createHttpKernel(createMockDependencies(container))).toThrow(TypeError);
 });
 
-test('the root config provider binds only an explicitly supplied CSRF target', async () => {
+test('the application config provider binds only an explicitly supplied CSRF target', async () => {
 	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 	const container = new ServiceContainer();
 
@@ -326,10 +327,15 @@ test('the root config provider binds only an explicitly supplied CSRF target', a
 		onCleanup: () => {},
 	};
 
-	await createConfigProvider(process.env).register?.(context);
+	const register = () =>
+		createApplicationConfigProvider(loadApplicationConfig(process.env), process.env).register?.(
+			context,
+		);
+
+	await register();
 	expect(config.get('http.csrf.targetOrigin')).toBeUndefined();
 	process.env.CSRF_TARGET_ORIGIN = targetOrigin;
-	await createConfigProvider(process.env).register?.(context);
+	await register();
 	expect(config.get('http.csrf.targetOrigin')).toBe(targetOrigin);
 });
 

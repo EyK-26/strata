@@ -11,18 +11,16 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
 	type AppContext,
-	type AppModule,
 	assertAppDependenciesComplete,
 	ConfigStore,
 	type MutableAppDependencies,
 	type ProviderContext,
 	ServiceContainer,
 	type ServiceProvider,
-} from './contracts';
-import { HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
-import type { HttpPersistenceOptions, PersistenceInvocation } from './persistenceContracts';
-import { createPersistenceInvocation } from './persistenceInvocation';
-import { createCoreProviders } from './providers';
+} from '../contracts';
+import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
+import type { HttpPersistenceOptions, PersistenceInvocation } from '../persistenceContracts';
+import { createPersistenceInvocation } from '../persistenceInvocation';
 
 /** Every HTTP kernel of one application counts against the same store; closed with the app. */
 function sharedThrottleStore(onCleanup: (callback: () => void) => void): SharedThrottleStore {
@@ -56,12 +54,17 @@ export type InitializedAppContext = AppContext & {
 	dispose(): Promise<void>;
 };
 
-export interface AppContextOptions {
+export interface ApplicationContextOptions {
 	readonly definition: ApplicationDefinition;
 	readonly logger?: LogWriter;
 	readonly connection: string;
 	readonly http?: HttpPersistenceOptions;
-	readonly providersFromScope?: (
+	/**
+	 * The `ServiceProvider`s of this boot (the application's own and its modules'), selected once
+	 * the canonical provider scope exists. All their `register` hooks run during setup, then all
+	 * their `boot` hooks during boot.
+	 */
+	readonly providersFromScope: (
 		scope: import('@getstrata/core/contracts/application').ProviderScope,
 	) => readonly ServiceProvider[];
 	readonly onConstructed?: (
@@ -69,22 +72,7 @@ export interface AppContextOptions {
 	) => undefined;
 }
 
-/** The core providers built from `environment`, followed by each module's providers. */
-export function collectProviders(
-	modules: readonly AppModule[],
-	environment: Readonly<Record<string, string | undefined>>,
-): ServiceProvider[] {
-	if (!Array.isArray(modules) || typeof environment !== 'object' || environment === null) {
-		throw new TypeError('collectProviders needs the modules and an explicit environment.');
-	}
-
-	return [
-		...createCoreProviders(environment),
-		...modules.flatMap((module) => module.providers ?? []),
-	];
-}
-
-export async function runProviderPhase(
+async function runProviderPhase(
 	providers: readonly ServiceProvider[],
 	phase: 'register' | 'boot',
 	context: ProviderContext,
@@ -101,15 +89,16 @@ export interface ApplicationContextHandle {
 	start(): Promise<InitializedAppContext>;
 }
 
+/**
+ * Runs `defineApp`'s `ServiceProvider`s (module providers, context providers and the framework's
+ * own) inside one provider of the canonical application, which owns their cleanup phases.
+ */
 export function createApplicationContext(
-	providers: readonly ServiceProvider[],
-	options: AppContextOptions,
+	options: ApplicationContextOptions,
 ): ApplicationContextHandle {
 	if (!options) {
 		throw new TypeError('Explicit application definition and connection are required.');
 	}
-
-	const configured = [...providers];
 
 	const container = new ServiceContainer();
 
@@ -227,7 +216,7 @@ export function createApplicationContext(
 						flush: () => phase('flush'),
 						close: () => phase('close'),
 					});
-					selectedProviders = [...configured, ...(options.providersFromScope?.(scope) ?? [])];
+					selectedProviders = [...options.providersFromScope(scope)];
 					await withLogger(() => runProviderPhase(selectedProviders, 'register', context));
 				},
 				boot: async () => {
@@ -266,16 +255,4 @@ export function createApplicationContext(
 				});
 			})()),
 	});
-}
-
-/** Starts an application context that runs exactly the given providers. */
-export async function createAppContext(
-	providers: readonly ServiceProvider[],
-	options: AppContextOptions,
-): Promise<InitializedAppContext> {
-	if (!Array.isArray(providers)) {
-		throw new TypeError('createAppContext needs an explicit provider list.');
-	}
-
-	return createApplicationContext(providers, options).start();
 }

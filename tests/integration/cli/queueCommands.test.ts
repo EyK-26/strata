@@ -98,12 +98,12 @@ describe('queueWorkCommand', () => {
 		// The reference CLI boots through the same composition as a generated application.
 		expect(assembly).toContain('defineApp');
 		expect(assembly).not.toContain('createAppContext');
-		const provider = await Bun.file(
-			join(import.meta.dir, '../../../src/bootstrap/providers/queue.ts'),
+		const services = await Bun.file(
+			join(import.meta.dir, '../../../src/bootstrap/application/services.ts'),
 		).text();
 
-		expect(provider).toContain('registerDefaultJobs');
-		expect(provider).toContain('discoverJobs');
+		expect(services).toContain('registerDefaultJobs');
+		expect(services).toContain('discoverJobs');
 	});
 	test('published queue worker helper delegates boot and never asserts production secrets', async () => {
 		const source = await Bun.file(

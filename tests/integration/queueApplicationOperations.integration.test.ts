@@ -5,18 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CORE_CACHE_TOKEN } from '@getstrata/bootstrap/config';
-import {
-	ConfigStore,
-	type ProviderContext,
-	ServiceContainer,
-} from '@getstrata/bootstrap/contracts';
-import { createQueueProvider } from '@getstrata/bootstrap/providers/queue';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
-import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { createApplicationQueueServices } from '../../src/bootstrap/application/services';
 import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 import { scheduleRunCommand } from '../../src/cli/commands/scheduleRun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -40,8 +34,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 		const previousCwd = process.cwd();
 
 		let app: Awaited<ReturnType<typeof bootQueueApplication>> | undefined;
-
-		const cleanups: Array<() => void | Promise<void>> = [];
 
 		try {
 			const urls = new Map<string, string>();
@@ -166,20 +158,14 @@ test('the queue application and scheduler keep operations and tenant job authori
 				audience: 'queue-operations',
 			});
 
-			const container = new ServiceContainer();
-
-			container.set(CORE_CACHE_TOKEN, app.context.container.resolve(CORE_CACHE_TOKEN));
-			const context: ProviderContext = {
-				container,
-				config: new ConfigStore(),
-				dependencies: { container, invoke: app.context.invoke },
-				invoke: app.context.invoke,
-				onCleanup: (close) => cleanups.push(close),
-			};
-
-			await createQueueProvider(environment, {
+			// The application's queue composition, given a signed handoff and its tenant lookup.
+			const services = createApplicationQueueServices(app.context.invoke, {
 				queueIdentity: { handoff },
 				operations,
+				jobContext: {
+					cache: app.context.container.resolve(CORE_CACHE_TOKEN),
+					auditExport: app.auditExport,
+				},
 				resolveTenant: async (selected, id) => {
 					const [row] = await selected.execute<{ id: number; slug: string; role: string }>({
 						text: 'SELECT id,slug,current_user AS role FROM tenant WHERE id=$1',
@@ -190,8 +176,7 @@ test('the queue application and scheduler keep operations and tenant job authori
 
 					return row ? { id: row.id, slug: row.slug } : null;
 				},
-			}).register?.(context);
-			const services = container.resolve(FAILED_JOB_SERVICE_TOKEN);
+			});
 
 			for (const actor of [
 				{ kind: 'principal', claims: { id: 1 } } as const,
@@ -233,10 +218,6 @@ test('the queue application and scheduler keep operations and tenant job authori
 				'APPLICATION_NOT_READY',
 			);
 		} finally {
-			for (const close of cleanups.reverse()) {
-				await close();
-			}
-
 			await app?.application.stop();
 			process.chdir(previousCwd);
 			try {

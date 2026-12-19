@@ -1,6 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
 
-import { createApplicationContext } from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -9,6 +8,8 @@ import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/execut
 import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { LogContext, LogWriter } from '@getstrata/core/logging/logger';
 import { defineProvider } from '@getstrata/core/runtime/application';
+
+import { providerContext } from '../helpers/providerContext';
 
 function dependencies(): ServiceProvider {
 	return {
@@ -36,7 +37,7 @@ test('canonical and legacy providers finish their phases before route assembly a
 
 	let ready = false;
 
-	const owner = createApplicationContext([dependencies()], {
+	const owner = providerContext([dependencies()], {
 		connection: 'main',
 		definition: {
 			providers: [
@@ -93,7 +94,7 @@ test('a canonical boot failure closes registered legacy and canonical resources 
 
 	const failure = new Error('canonical boot failed');
 
-	const owner = createApplicationContext(
+	const owner = providerContext(
 		[
 			dependencies(),
 			{
@@ -159,7 +160,7 @@ test('legacy resources stay retained when cleanup fails after a canonical boot f
 
 	let transportStarts = 0;
 
-	const owner = createApplicationContext(
+	const owner = providerContext(
 		[
 			dependencies(),
 			{
@@ -241,7 +242,7 @@ for (const source of ['context option', 'logger service'] as const) {
 		// A warning that bypasses the logger also ends the observer, so the assertions report it.
 		const consoleWarnings = spyOn(console, 'warn').mockImplementation(() => resolve());
 
-		const owner = createApplicationContext(
+		const owner = providerContext(
 			[
 				dependencies(),
 				...(source === 'logger service'

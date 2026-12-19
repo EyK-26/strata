@@ -8,7 +8,7 @@ import {
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { CORE_VIEW_RENDERER_TOKEN, ViewRenderer } from '@getstrata/core/view';
 
-import { CORE_VIEW_TOKEN, createViewProvider } from '../../src/bootstrap/providers/view';
+import { CORE_VIEW_TOKEN, createViewProvider } from '../../src/bootstrap/viewProvider';
 
 function engine() {
 	return {

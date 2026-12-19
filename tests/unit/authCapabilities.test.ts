@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	createMetadataAuthManager,
 	type MetadataAuthOptions,
-} from '@getstrata/bootstrap/providers/auth';
+} from '@getstrata/bootstrap/auth/metadataAuthManager';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { DatabaseTokenGuard } from '@getstrata/core/auth/guard';
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';

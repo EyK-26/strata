@@ -318,7 +318,7 @@ export function applicationServiceContracts(scope: CommandScope): void {
 	});
 }
 
-import * as PublicViewProvider from '@getstrata/bootstrap/providers/view';
+import * as PublicViewProvider from '@getstrata/bootstrap/viewProvider';
 // View ownership is explicit on every supported public surface.
 import * as PublicViews from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';

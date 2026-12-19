@@ -6,14 +6,10 @@ import {
 	CACHE_TTL_MS_CONFIG_KEY,
 	CORE_CACHE_TOKEN,
 } from '@getstrata/bootstrap/config';
-import { collectProviders } from '@getstrata/bootstrap/context';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createAppContext } from '@getstrata/bootstrap/dependencies';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
-import { restoreEnvVar } from '../helpers/restoreEnv';
+import { defineTestApplication } from '../helpers/definedApplication';
 
 describe('service container', () => {
 	test('memoizes singleton services and creates transient bindings', () => {
@@ -51,63 +47,35 @@ describe('config store', () => {
 	});
 });
 
-describe('app providers', () => {
-	test('does not run product-app production secret gates', async () => {
-		const previous = process.env.APP_ENV;
-
-		process.env.APP_ENV = 'production';
+describe('defineApp context', () => {
+	test('publishes the boot settings, the queue driver and one cache to the provider context', async () => {
+		const { app, environment, cleanup } = await defineTestApplication({}, 'app_context_settings');
 
 		try {
-			const context = await createAppContext(collectProviders([], process.env), {
-				connection: 'main',
-				definition: {
-					providers: [],
-					services: createDatabaseBindings({
-						default: 'main',
-						connections: { main: UNOPENED_POSTGRES },
-					}),
+			const booted = await app.bootstrapApp({
+				environment: {
+					...environment,
+					PORT: '4100',
+					CACHE_TTL_MS: '2500',
+					CACHE_MAX_ENTRIES: '25',
+					QUEUE_DRIVER: undefined,
 				},
 			});
 
-			expect(context).toBeDefined();
-			await context.dispose();
+			try {
+				const { context } = booted;
+
+				expect(context.config.getRequired<number>(APP_PORT_CONFIG_KEY)).toBe(4100);
+				expect(context.config.getRequired<number>(CACHE_TTL_MS_CONFIG_KEY)).toBe(2500);
+				expect(context.config.getRequired<number>(CACHE_MAX_ENTRIES_CONFIG_KEY)).toBe(25);
+				expect(context.dependencies.cache).toBe(context.container.resolve(CORE_CACHE_TOKEN));
+				// An unset QUEUE_DRIVER selects, and publishes, the sync driver.
+				expect(context.config.get<string>('queue.driver')).toBe('sync');
+			} finally {
+				expect((await booted.application.stop()).successful).toBe(true);
+			}
 		} finally {
-			restoreEnvVar('APP_ENV', previous);
-		}
-	});
-
-	test('build the app context from config and core providers', async () => {
-		const previousPort = process.env.PORT;
-
-		const previousTtl = process.env.CACHE_TTL_MS;
-
-		const previousMaxEntries = process.env.CACHE_MAX_ENTRIES;
-
-		process.env.PORT = '4100';
-		process.env.CACHE_TTL_MS = '2500';
-		process.env.CACHE_MAX_ENTRIES = '25';
-
-		try {
-			const context = await createAppContext(collectProviders([], process.env), {
-				connection: 'main',
-				definition: {
-					providers: [],
-					services: createDatabaseBindings({
-						default: 'main',
-						connections: { main: UNOPENED_POSTGRES },
-					}),
-				},
-			});
-
-			expect(context.config.getRequired<number>(APP_PORT_CONFIG_KEY)).toBe(4100);
-			expect(context.config.getRequired<number>(CACHE_TTL_MS_CONFIG_KEY)).toBe(2500);
-			expect(context.config.getRequired<number>(CACHE_MAX_ENTRIES_CONFIG_KEY)).toBe(25);
-			expect(context.dependencies.cache).toBe(context.container.resolve(CORE_CACHE_TOKEN));
-			await context.dispose();
-		} finally {
-			restoreEnvVar('PORT', previousPort);
-			restoreEnvVar('CACHE_TTL_MS', previousTtl);
-			restoreEnvVar('CACHE_MAX_ENTRIES', previousMaxEntries);
+			await cleanup();
 		}
 	});
 });

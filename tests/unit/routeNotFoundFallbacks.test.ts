@@ -18,7 +18,6 @@ import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTok
 import { createWebErrorView, type WebErrorViewInput } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
-import { createRoutes } from '../../src/bootstrap/createRoutes';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { inlineQueue } from '../helpers/inlineQueue';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -56,33 +55,6 @@ const customNotFound = (input: WebErrorViewInput) =>
 
 afterEach(() => {
 	restoreEnvVar('FRONTEND_MODE', previousFrontendMode);
-});
-
-describe('createRoutes not-found fallback', () => {
-	test("views mode renders unknown pages through the application's registered error view", async () => {
-		process.env.FRONTEND_MODE = 'react';
-
-		const routes = createRoutes(createTestDependencies(customNotFound));
-
-		const response = await routeHandler(routes, '/*')(new Request('http://localhost/no-such-page'));
-
-		expect(response.status).toBe(404);
-		expect(response.headers.get('content-type')).toContain('text/html');
-		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(await response.text()).toBe('<!doctype html><h1>custom 404: Not Found</h1>');
-	});
-
-	test('API mode answers unknown pages with a JSON 404', async () => {
-		process.env.FRONTEND_MODE = 'api';
-
-		const routes = createRoutes(createTestDependencies());
-
-		const response = await routeHandler(routes, '/*')(new Request('http://localhost/no-such-page'));
-
-		expect(response.status).toBe(404);
-		expect(response.headers.get('content-type')).toContain('application/json');
-		expect(await response.json()).toEqual({ error: 'Not Found' });
-	});
 });
 
 describe('createWebRoutes missing assets', () => {

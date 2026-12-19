@@ -1,9 +1,9 @@
 /** Real HTTP consumer using only public installed bootstrap/core APIs. */
 import assert from 'node:assert/strict';
 
+import type { InitializedAppContext } from '@getstrata/bootstrap';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { buildWebModuleRoutes } from '@getstrata/bootstrap/buildWebModuleRoutes';
-import type { InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { routeParams, toRouteRequest } from '@getstrata/bootstrap/web/routing';
 import { createWebServer } from '@getstrata/bootstrap/web/server';

@@ -2,7 +2,7 @@ import { describe, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
-import { createCacheBindings } from '@getstrata/bootstrap/providers/cache';
+import { createCacheBindings } from '@getstrata/bootstrap/bindings/cache';
 import { createServiceToken, resourceService, service } from '@getstrata/core';
 import type { CacheRepository } from '@getstrata/core/cache/repository';
 import { CORE_CACHE_BACKEND_TOKEN, CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';

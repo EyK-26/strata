@@ -4,7 +4,7 @@ import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { definePolicies, Policy, PolicyGate, policyResource } from '@getstrata/core/auth/policy';
 import { CORE_POLICY_GATE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
-import policyProvider, { createPolicyProvider } from '../../src/bootstrap/providers/policy';
+import { createPolicyProvider } from '../../src/bootstrap/application/policy';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -75,7 +75,7 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 
 		const dependencies = createMockDependencies(container);
 
-		await policyProvider.register?.({
+		await createPolicyProvider({}).register?.({
 			container,
 			config: new ConfigStore(),
 			dependencies,

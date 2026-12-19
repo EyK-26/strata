@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { createAppContext } from '@getstrata/bootstrap/context';
-import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
+import {
+	type ApplicationAuthServices,
+	type BootstrappedApp,
+	defineApp,
+} from '@getstrata/bootstrap/application';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import * as Core from '@getstrata/core';
-import { CacheRepository } from '@getstrata/core/cache/repository';
-import { SimpleCache } from '@getstrata/core/cache/simpleCache';
-import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	defineModel,
 	defineRepository,
@@ -40,7 +42,6 @@ import {
 	streamDeadLetterKey,
 	streamQueueKey,
 } from '@getstrata/core/queue/redisQueue';
-import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 import { RedisClient, SQL } from 'bun';
 
 type Row = { id: number; title: string };
@@ -120,64 +121,92 @@ for (const specifier of [
 		'Package-private native artifacts must remain unreachable to external consumers',
 	);
 }
-const provider: ServiceProvider = {
-	name: 'installed.fixtures',
-	register(context) {
-		context.dependencies.cache = new CacheRepository(
-			new SimpleCacheStore(new SimpleCache(60_000, 20)),
-		);
-		context.dependencies.storage = new StorageManager(
-			createStorageDriver({ driver: 'local', rootDirectory: 'storage' }),
-		);
-	},
-};
-// Each context owns one database: the same table names exist once per context. The consumer
-// creates and drops them itself because it is copied out of the repository.
+// Each application owns one database: the same table names exist once per application. The
+// consumer creates the databases, roles and tables itself because it is copied out of the
+// repository; each application boots through defineApp with row-level security.
 const adminUrl = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
 assert.ok(adminUrl, 'The installed fixture requires a PostgreSQL administrator URL.');
+const redisUrl = process.env.REDIS_URL;
+assert.ok(redisUrl, 'Packed queue proof requires the configured local Redis fixture');
 const control = new SQL({ url: adminUrl, database: new URL(adminUrl).pathname.slice(1), max: 1 });
+const suffix = `${process.pid}_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+const roles = {
+	runtime: { name: `strata_b2_run_${suffix}`, password: crypto.randomUUID().replaceAll('-', '') },
+	operations: {
+		name: `strata_b2_ops_${suffix}`,
+		password: crypto.randomUUID().replaceAll('-', ''),
+	},
+};
 const databases = ['one', 'two'].map((label) => {
 	const random = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
-	const url = new URL(adminUrl);
 	const name = `strata_b2_boundpersist_${process.pid}_${random}_test`;
+	const as = (role: { name: string; password: string } | undefined) => {
+		const url = new URL(adminUrl);
 
-	url.pathname = `/${name}`;
+		url.pathname = `/${name}`;
 
-	return { label, name, url: url.href };
+		if (role) {
+			url.username = role.name;
+			url.password = role.password;
+		}
+
+		return url.href;
+	};
+
+	return {
+		label,
+		name,
+		admin: as(undefined),
+		runtime: as(roles.runtime),
+		operations: as(roles.operations),
+	};
 });
+/** Each application signs its URLs with its own secret; production requires 32 characters. */
+const signingSecret = (label: string) => `installed-${label}-signed-url-secret-0123456789`;
+const root = await mkdtemp(join(tmpdir(), 'strata-bound-application-'));
+const booted: BootstrappedApp[] = [];
 try {
+	await control.unsafe(
+		`CREATE ROLE ${roles.runtime.name} LOGIN PASSWORD '${roles.runtime.password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`,
+	);
+	await control.unsafe(
+		`CREATE ROLE ${roles.operations.name} LOGIN PASSWORD '${roles.operations.password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS`,
+	);
 	for (const database of databases) {
 		await control.unsafe(`CREATE DATABASE ${database.name} TEMPLATE template0`);
+		await control.unsafe(`REVOKE TEMPORARY ON DATABASE ${database.name} FROM PUBLIC`);
+		const owner = new SQL({ url: database.admin, max: 1 });
+		try {
+			await owner.unsafe(
+				'CREATE TABLE failed_job (id SERIAL PRIMARY KEY,job_name TEXT,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload TEXT,exception TEXT,failed_at TIMESTAMPTZ)',
+			);
+			await owner.unsafe('CREATE TABLE installed_bound_notes (id SERIAL PRIMARY KEY, title TEXT)');
+			for (const role of [roles.runtime.name, roles.operations.name]) {
+				await owner.unsafe(`GRANT CONNECT ON DATABASE ${database.name} TO ${role}`);
+				await owner.unsafe(`GRANT USAGE ON SCHEMA public TO ${role}`);
+				await owner.unsafe(
+					`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
+				);
+				await owner.unsafe(`GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
+			}
+		} finally {
+			await owner.close();
+		}
 	}
-	const contexts = await Promise.all(
-		databases.map(({ label, url }) =>
-			createAppContext([provider], {
-				connection: 'main',
-				definition: {
-					providers: [],
-					services: [
-						valueService(Label, label),
-						...createDatabaseBindings({
-							default: 'main',
-							repositories: [notes, failedJobRepository],
-							models: [note],
-							connections: { main: { url, max: 2 } },
-						}),
-					],
-				},
-				http: {
-					tenancy: 'rls',
-					signatureSecret: `installed-${label}-signing-secret`,
-					csrf: {
-						token: {
-							secret: `installed-${label}-csrf-secret-32-characters`,
-							cookieName: `installed_${label}_csrf`,
-							production: true,
-						},
-						allowDevelopmentHeaders: false,
-					},
-					production: true,
-					allowTenantDevHeaders: false,
+	for (const { label, runtime, operations } of databases) {
+		const app = defineApp({
+			root,
+			database: () => ({ url: runtime, max: 2 }),
+			models: [note],
+			repositories: [notes],
+			migrate: async () => {},
+			outbox: { listeners: [] },
+			tenancy: 'rls',
+			frontend: 'api',
+			discovery: { modules: [], jobs: [], listeners: [] },
+			auth: {
+				token: createServiceToken<ApplicationAuthServices>(`installed.bound.auth.${label}`),
+				create: () => ({
 					metadata: () => ({
 						authenticate: async () => ({
 							status: 'authenticated',
@@ -188,31 +217,56 @@ try {
 						userTenantId: async () => (label === 'one' ? 1 : 2),
 						tenant: async (id) => ({ id, slug: label }),
 					}),
+					config: {
+						signatureSecret: signingSecret(label),
+						sessionCookie: { cookieName: `installed_${label}_session`, production: true },
+						passwordConfirmation: {
+							secret: `installed-${label}-confirmation-secret`,
+							cookieName: `installed_${label}_confirm`,
+							ttlSeconds: 60,
+						},
+					},
+				}),
+			},
+		});
+		booted.push(
+			await app.createApp({
+				services: [valueService(Label, label)],
+				environment: {
+					APP_ENV: 'production',
+					APP_URL: 'https://installed.test',
+					DATABASE_URL: runtime,
+					OPERATIONS_DATABASE_URL: operations,
+					REDIS_URL: redisUrl,
+					CACHE_DRIVER: 'array',
+					QUEUE_DRIVER: 'sync',
+					SCHEDULER_DRIVER: 'disabled',
+					SESSION_SECRET: `installed-${label}-session-secret-${'s'.repeat(32)}`,
+					SIGNED_URL_SECRET: signingSecret(label),
+					AUTH_DEV_HEADERS: 'false',
+					TOKEN_HASH_PEPPER: 'p'.repeat(32),
+					CSRF_COOKIE_NAME: `installed_${label}_csrf`,
+					MAIL_DRIVER: 'smtp',
+					MAIL_HOST: 'smtp.installed.test',
+					MAIL_FROM: 'noreply@installed.test',
+					FEATURE_MFA: 'false',
 				},
 			}),
-		),
-	);
-	const kernels = contexts.map((context) => createHttpKernel(context.dependencies));
+		);
+	}
+	const kernels = booted.map((app) => createHttpKernel(app.context.dependencies));
 	try {
 		const sources = await Promise.all(
-			contexts.map((context) =>
+			booted.map((context) =>
 				context.invoke({ kind: 'command' }, async ({ database }) => {
 					assert.equal(database.connection('main'), database);
 					assert.equal(database.repository(notes), database.repository(notes));
 					assert.ok(database.repository(failedJobRepository) instanceof BaseRepository);
-					await database.execute({
-						text: 'CREATE TABLE failed_job (id SERIAL PRIMARY KEY,job_name TEXT,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload TEXT,exception TEXT,failed_at TIMESTAMPTZ)',
-						params: [],
-					});
 					assert.deepEqual(
 						await createFailedJobService(database).listRecent(),
 						[],
 						'Installed queue service must use the same original failed-job definition registered by its public artifact',
 					);
-					await database.execute({
-						text: 'CREATE TABLE installed_bound_notes (id SERIAL PRIMARY KEY, title TEXT)',
-						params: [],
-					});
 					const entity = await database
 						.model(note)
 						.create({ title: `${database.repository(notes).label()}:command` });
@@ -223,7 +277,7 @@ try {
 				}),
 			),
 		);
-		for (const [index, context] of contexts.entries()) {
+		for (const [index, context] of booted.entries()) {
 			const source = sources[index];
 			assert.ok(source);
 			await context.invoke({ kind: 'command' }, ({ database }) =>
@@ -284,7 +338,7 @@ try {
 					60,
 					{},
 					'https://installed.test',
-					`installed-${label}-signing-secret`,
+					signingSecret(label),
 				);
 				return kernel.route(
 					async (_request, ports) => {
@@ -320,7 +374,7 @@ try {
 				60,
 				{},
 				'https://installed.test',
-				`installed-${index === 0 ? 'two' : 'one'}-signing-secret`,
+				signingSecret(index === 0 ? 'two' : 'one'),
 			);
 			const denied = await kernel.route(
 				async () => {
@@ -332,10 +386,8 @@ try {
 		}
 		// Root workers must catch the same canonical admission error thrown by granular services.
 		assert.equal((Core as Record<string, unknown>).QueueHandoffError, QueueHandoffError);
-		const queueContext = contexts[0];
-		assert.ok(queueContext);
-		const redisUrl = process.env.REDIS_URL;
-		assert.ok(redisUrl, 'Packed queue proof requires the configured local Redis fixture');
+		const queueApp = booted[0];
+		assert.ok(queueApp);
 		const redis = new RedisClient(redisUrl);
 		try {
 			for (const [Producer, Worker] of [
@@ -349,7 +401,7 @@ try {
 					key: new Uint8Array(32).fill(19),
 					audience: 'packed-queue',
 				});
-				const services = createSystemQueueServices(queueContext.invoke, {
+				const services = createSystemQueueServices(queueApp.invoke, {
 					handoff,
 					resolveTenant: async (id) => ({ id, slug: 'packed' }),
 				});
@@ -394,7 +446,7 @@ try {
 						tenant: { id: 1 },
 					};
 					let producer: ReturnType<typeof createIdentityQueue> | undefined;
-					await queueContext.application.run({ kind: 'request', ...identity }, () => {
+					await queueApp.application.run({ kind: 'request', ...identity }, () => {
 						producer = createIdentityQueue(queue, registry, handoff, identity);
 					});
 					assert.ok(producer);
@@ -462,7 +514,7 @@ try {
 					import.meta.resolve('@getstrata/core/database/model'),
 					import.meta.resolve('@getstrata/core/database/baseRepository'),
 					import.meta.resolve('@getstrata/core/database/definitions'),
-					import.meta.resolve('@getstrata/bootstrap/context'),
+					import.meta.resolve('@getstrata/bootstrap/application'),
 					import.meta.resolve('@getstrata/bootstrap/httpKernel'),
 				],
 			}),
@@ -471,11 +523,17 @@ try {
 		kernels.forEach((kernel) => {
 			kernel.dispose();
 		});
-		await Promise.all(contexts.map((context) => context.dispose()));
 	}
 } finally {
+	for (const app of booted) {
+		assert.equal((await app.application.stop()).successful, true);
+	}
 	for (const database of databases) {
 		await control.unsafe(`DROP DATABASE IF EXISTS ${database.name} WITH (FORCE)`);
 	}
+	for (const role of [roles.runtime.name, roles.operations.name]) {
+		await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
+	}
 	await control.close();
+	await rm(root, { recursive: true, force: true });
 }

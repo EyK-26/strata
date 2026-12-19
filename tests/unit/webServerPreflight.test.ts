@@ -14,7 +14,7 @@ import {
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 
 import { createMockDependencies } from './testHelpers';

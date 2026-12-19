@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-import type { InitializedAppContext } from '@getstrata/bootstrap/context';
+import type { InitializedAppContext } from '@getstrata/bootstrap';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import type { Application, TransportDefinition } from '@getstrata/core/contracts/application';

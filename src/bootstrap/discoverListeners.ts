@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/events';
+import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { resourceService, service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';

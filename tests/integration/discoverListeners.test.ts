@@ -70,7 +70,7 @@ test('event helper subscribes only during application lifetime and releases on s
 
 	const { EventBus } = await import('@getstrata/core/events');
 
-	const { APPLICATION_EVENT_BUS_TOKEN } = await import('../../src/bootstrap/providers/events');
+	const { APPLICATION_EVENT_BUS_TOKEN } = await import('../../src/bootstrap/events');
 
 	const { valueService } = await import('@getstrata/core/contracts/services');
 

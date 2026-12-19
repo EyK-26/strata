@@ -1,10 +1,7 @@
 /** Compiled in source and installed consumers; never executed. */
 
+import { type CacheBindingOptions, createCacheBindings } from '@getstrata/bootstrap';
 import { createCachedJson } from '@getstrata/bootstrap/cachedJson';
-import {
-	type CacheBindingOptions,
-	createCacheBindings,
-} from '@getstrata/bootstrap/providers/cache';
 import {
 	CORE_EXECUTION_OPERATIONS_TOKEN as RootOperations,
 	type ExecutionOperations as RootCapability,

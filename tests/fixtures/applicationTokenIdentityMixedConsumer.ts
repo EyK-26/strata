@@ -15,7 +15,7 @@ const core = await import(
 	pathToFileURL(join(repository, 'packages/strata-core/dist/index.js')).href
 );
 const bootstrap = await import(
-	pathToFileURL(join(repository, 'packages/strata-bootstrap/dist/entries/providers/view.js')).href
+	pathToFileURL(join(repository, 'packages/strata-bootstrap/dist/entries/viewProvider.js')).href
 );
 if (process.argv[2] === 'execution') {
 	const runtime = await import(

@@ -19,9 +19,9 @@ import {
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
+import { createTracingProvider } from '../../src/bootstrap/application/tracing';
 import { ConfigStore, type ProviderContext, ServiceContainer } from '../../src/bootstrap/contracts';
 import { createHttpKernel } from '../../src/bootstrap/httpKernel';
-import { createTracingProvider } from '../../src/bootstrap/providers/tracing';
 
 import { createMockDependencies } from './testHelpers';
 

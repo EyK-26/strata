@@ -94,11 +94,6 @@
 			"import": "./dist/entries/config.js",
 			"default": "./dist/entries/config.js"
 		},
-		"./context": {
-			"types": "./dist/bootstrap/context.d.ts",
-			"import": "./dist/entries/context.js",
-			"default": "./dist/entries/context.js"
-		},
 		"./contracts": {
 			"types": "./dist/bootstrap/contracts.d.ts",
 			"import": "./dist/entries/contracts.js",
@@ -108,11 +103,6 @@
 			"types": "./dist/bootstrap/createWebRoutes.d.ts",
 			"import": "./dist/entries/createWebRoutes.js",
 			"default": "./dist/entries/createWebRoutes.js"
-		},
-		"./dependencies": {
-			"types": "./dist/bootstrap/dependencies.d.ts",
-			"import": "./dist/entries/dependencies.js",
-			"default": "./dist/entries/dependencies.js"
 		},
 		"./discoverModules": {
 			"types": "./dist/bootstrap/discoverModules.d.ts",
@@ -133,6 +123,11 @@
 			"types": "./dist/bootstrap/discoverJobs.d.ts",
 			"import": "./dist/entries/discoverJobs.js",
 			"default": "./dist/entries/discoverJobs.js"
+		},
+		"./events": {
+			"types": "./dist/bootstrap/events.d.ts",
+			"import": "./dist/entries/events.js",
+			"default": "./dist/entries/events.js"
 		},
 		"./health": {
 			"types": "./dist/bootstrap/health.d.ts",
@@ -184,31 +179,6 @@
 			"import": "./dist/entries/queue/defaultJobs.js",
 			"default": "./dist/entries/queue/defaultJobs.js"
 		},
-		"./providers": {
-			"types": "./dist/bootstrap/providers/index.d.ts",
-			"import": "./dist/entries/providers.js",
-			"default": "./dist/entries/providers.js"
-		},
-		"./providers/view": {
-			"types": "./dist/bootstrap/providers/view.d.ts",
-			"import": "./dist/entries/providers/view.js",
-			"default": "./dist/entries/providers/view.js"
-		},
-		"./providers/cache": {
-			"types": "./dist/bootstrap/providers/cache.d.ts",
-			"import": "./dist/entries/providers/cache.js",
-			"default": "./dist/entries/providers/cache.js"
-		},
-		"./providers/events": {
-			"types": "./dist/bootstrap/providers/events.d.ts",
-			"import": "./dist/entries/providers/events.js",
-			"default": "./dist/entries/providers/events.js"
-		},
-		"./providers/auth": {
-			"types": "./dist/bootstrap/providers/auth.d.ts",
-			"import": "./dist/entries/providers/auth.js",
-			"default": "./dist/entries/providers/auth.js"
-		},
 		"./routePlan": {
 			"types": "./dist/bootstrap/routePlan.d.ts",
 			"import": "./dist/entries/routePlan.js",
@@ -223,6 +193,11 @@
 			"types": "./dist/bootstrap/secretsGuard.d.ts",
 			"import": "./dist/entries/secretsGuard.js",
 			"default": "./dist/entries/secretsGuard.js"
+		},
+		"./viewProvider": {
+			"types": "./dist/bootstrap/viewProvider.d.ts",
+			"import": "./dist/entries/viewProvider.js",
+			"default": "./dist/entries/viewProvider.js"
 		},
 		"./web/forms": {
 			"types": "./dist/bootstrap/web/forms.d.ts",

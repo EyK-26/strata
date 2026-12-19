@@ -235,15 +235,13 @@ const BOOTSTRAP_SUBPATHS = [
 	'cache/modelCacheTags',
 	'cachedJson',
 	'config',
-	'context',
 	'contracts',
 	'createWebRoutes',
-	// createRoutes is in-repo fixture HTTP (imports the repo-root index.html); never publish it.
-	'dependencies',
 	'discoverModules',
 	'discoverListeners',
 	'discoverModels',
 	'discoverJobs',
+	'events',
 	'health',
 	'http/securedRouteModelBinding',
 	'httpKernel',
@@ -254,14 +252,10 @@ const BOOTSTRAP_SUBPATHS = [
 	'membershipService',
 	'metricsRoutes',
 	'queue/defaultJobs',
-	'providers',
-	'providers/view',
-	'providers/cache',
-	'providers/events',
-	'providers/auth',
 	'routePlan',
 	'schedule',
 	'secretsGuard',
+	'viewProvider',
 	'web/forms',
 	'web/routing',
 	'web/server',
@@ -310,10 +304,6 @@ function resolveCoreTypesPath(subpath: string): string {
 }
 
 function resolveBootstrapTypesPath(subpath: string): string {
-	if (subpath === 'providers') {
-		return './dist/bootstrap/providers/index.d.ts';
-	}
-
 	return `./dist/bootstrap/${subpath}.d.ts`;
 }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 
 const corsOptions = () => resolveHttpResponsePolicy(process.env).cors;
 

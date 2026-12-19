@@ -3,7 +3,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { createHttpAssembly } from '../../src/bootstrap/application/http';
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { createWebServer } from '../../src/bootstrap/web/server';
 
 const stops: (() => Promise<void> | void)[] = [];

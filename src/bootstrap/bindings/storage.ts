@@ -9,8 +9,6 @@ import {
 	StorageManager,
 } from '@getstrata/core/storage/storage';
 
-import type { ServiceProvider } from '../contracts';
-
 type StorageBindingOptions =
 	StorageConfig | { readonly driver: 'custom'; readonly storage: StorageDriver };
 
@@ -41,16 +39,5 @@ function createStorageBindings(
 	]);
 }
 
-function createStorageProvider(driver: StorageDriver): ServiceProvider {
-	assertStorageDriver(driver);
-
-	return Object.freeze({
-		name: 'core.storage',
-		register({ dependencies }: Parameters<NonNullable<ServiceProvider['register']>>[0]) {
-			dependencies.storage = new StorageManager(driver);
-		},
-	});
-}
-
 export type { StorageBindingOptions };
-export { CORE_STORAGE_TOKEN, createStorageBindings, createStorageProvider };
+export { CORE_STORAGE_TOKEN, createStorageBindings };

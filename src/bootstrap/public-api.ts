@@ -66,8 +66,14 @@ export {
 	REDIS_URL_CONFIG_KEY,
 } from './config.ts';
 export { FRAMEWORK_FLAGS, frameworkEnvSchema } from './env.ts';
-export type { InitializedAppContext } from './context.ts';
-export { collectProviders, createAppContext, runProviderPhase } from './context.ts';
+export type { InitializedAppContext } from './application/context.ts';
+export { type CacheBindingOptions, createCacheBindings } from './bindings/cache.ts';
+export { CORE_MAIL_TOKEN, createMailBindings, type MailBindingOptions } from './bindings/mail.ts';
+export {
+	CORE_STORAGE_TOKEN,
+	createStorageBindings,
+	type StorageBindingOptions,
+} from './bindings/storage.ts';
 export type {
 	AppContext,
 	AppDependencies,
@@ -99,7 +105,6 @@ export {
 } from './contracts.ts';
 export type { CreateWebRoutesOptions } from './createWebRoutes.ts';
 export { createWebRoutes, mergeWebRoutes } from './createWebRoutes.ts';
-export { createAppDependencies } from './dependencies.ts';
 export type { DiscoveredJobClass, DiscoverJobsOptions, JobManifestEntry } from './discoverJobs.ts';
 export { discoverJobs } from './discoverJobs.ts';
 export type { DiscoverModelsOptions } from './discoverModels.ts';
@@ -127,17 +132,8 @@ export type {
 	MetricsRuntimeOptions,
 } from './metricsRoutes.ts';
 export { createMetricsRoutes, createMetricsRuntime } from './metricsRoutes.ts';
+export { resolveHttpResponsePolicy } from './httpResponsePolicy.ts';
 export { prefixRouteMap } from './prefixRouteMap.ts';
-export { type CacheBindingOptions, createCacheBindings } from './providers/cache.ts';
-export { createCoreProviders } from './providers/index.ts';
-export { CORE_MAIL_TOKEN, createMailBindings, type MailBindingOptions } from './providers/mail.ts';
-export {
-	CORE_STORAGE_TOKEN,
-	createStorageBindings,
-	createStorageProvider,
-	type StorageBindingOptions,
-} from './providers/storage.ts';
-export { createTracingProvider } from './providers/tracing.ts';
 export { registerDefaultJobs } from './queue/defaultJobs.ts';
 export { compileRouteMap, composeRouteMaps, getRouteInventory } from './routePlan.ts';
 export { assertProductionSecrets } from './secretsGuard.ts';

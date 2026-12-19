@@ -27,8 +27,8 @@ import type { Serve, Server } from 'bun';
 import { dispatchOwnedRoute } from '#strata-http-route';
 
 import type { AppRouteDeclarations } from '../contracts.ts';
+import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
-import { resolveHttpResponsePolicy } from '../providers/config';
 import { compileRouteMap } from '../routePlan';
 import { isNativeRouteValue } from '../routeValues';
 

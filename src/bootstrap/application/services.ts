@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 
 import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
 import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
-import { createEventBindings, createEventsProvider } from '@getstrata/bootstrap/providers/events';
+import { createEventBindings, createEventsProvider } from '@getstrata/bootstrap/events';
 import { registerDefaultJobs, SYSTEM_JOB_NAMES } from '@getstrata/bootstrap/queue/defaultJobs';
 import { type AuditExporter, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
@@ -15,6 +15,7 @@ import type { PersistenceInvocation } from '@getstrata/core/contracts/persistenc
 import {
 	CORE_FAILED_JOB_REPLAYER_TOKEN,
 	CORE_HTTP_METRICS_TOKEN,
+	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_LOGGER_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import {
@@ -34,8 +35,13 @@ import {
 	type QueueServices,
 } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import {
+	type QueueConfig,
+	resolveQueueConfig,
+	resolveQueueRuntimeConfig,
+} from '@getstrata/core/queue/queueConfig';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import {
 	createStorageDriver,
@@ -50,19 +56,26 @@ import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
+	APP_API_PREFIX_CONFIG_KEY,
+	APP_PORT_CONFIG_KEY,
+	CACHE_DRIVER_CONFIG_KEY,
+	CACHE_MAX_ENTRIES_CONFIG_KEY,
+	CACHE_TTL_MS_CONFIG_KEY,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_CONFIG_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
+	CSRF_TARGET_ORIGIN_CONFIG_KEY,
+	DATABASE_URL_CONFIG_KEY,
+	REDIS_URL_CONFIG_KEY,
 } from '../config';
-import { applicationConfigValues } from '../providers/config';
-import { createPolicyProvider } from '../providers/policy';
-import { createTracingProvider } from '../providers/tracing';
-import { createViewProvider } from '../providers/view';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
+import { createViewProvider } from '../viewProvider';
 
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
 import { createApplicationLogging, loggingEnvSchema } from './logging';
+import { createPolicyProvider } from './policy';
+import { createTracingProvider } from './tracing';
 
 export const APPLICATION_STORAGE = createServiceToken<StorageManager>('starter.storage');
 
@@ -132,10 +145,10 @@ export interface ApplicationQueueIdentity {
 }
 
 /**
- * The one check of operations authority, for every composition path: RLS needs a separate
- * operations invocation, and only RLS may have one.
+ * The one check of operations authority: RLS needs a separate operations invocation, and only
+ * RLS may have one.
  */
-export function assertOperationsAuthority(
+function assertOperationsAuthority(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: PersistenceInvocation,
 	operations: PersistenceInvocation | undefined,
@@ -150,7 +163,7 @@ export function assertOperationsAuthority(
 }
 
 /** Audit export reads through the operations authority and honours the caller's cancellation. */
-export function createApplicationAuditExporter(
+function createApplicationAuditExporter(
 	env: Readonly<Record<string, string | undefined>>,
 	operations: PersistenceInvocation,
 ): AuditExporter {
@@ -446,6 +459,36 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 	]);
 }
 
+/** The application publishes the settings it built its resources from. */
+function applicationConfigValues({
+	source,
+	app,
+	cache,
+	queue,
+}: {
+	source: Readonly<Record<string, string | undefined>>;
+	app: ReturnType<typeof loadApplicationConfig>;
+	cache: ReturnType<typeof cacheStoreOptionsFromEnvironment>;
+	queue: Pick<QueueConfig, 'driver'>;
+}) {
+	return Object.freeze({
+		[DATABASE_URL_CONFIG_KEY]: app.databaseUrl,
+		[APP_PORT_CONFIG_KEY]: app.port,
+		[CACHE_TTL_MS_CONFIG_KEY]: cache.ttlMs,
+		[CACHE_MAX_ENTRIES_CONFIG_KEY]: cache.maxEntries,
+		[CACHE_DRIVER_CONFIG_KEY]: cache.driver,
+		[REDIS_URL_CONFIG_KEY]: source.REDIS_URL ?? '',
+		'logging.level': app.logLevel,
+		'app.debug': source.APP_DEBUG === 'true',
+		'app.url': app.appUrl,
+		[APP_API_PREFIX_CONFIG_KEY]: apiPrefix(source),
+		'queue.driver': queue.driver,
+		...(source.CSRF_TARGET_ORIGIN !== undefined
+			? { [CSRF_TARGET_ORIGIN_CONFIG_KEY]: source.CSRF_TARGET_ORIGIN }
+			: {}),
+	});
+}
+
 export function createApplicationConfigProvider(
 	appConfig: ReturnType<typeof loadApplicationConfig>,
 	env: Readonly<Record<string, string | undefined>>,
@@ -463,10 +506,14 @@ export function createApplicationConfigProvider(
 
 	const values = applicationConfigValues({ source: env, app: appConfig, cache, queue });
 
+	// Module `cachedJson` reads this; FEATURE_ETAG=false turns its ETags off.
+	const jsonResponsePolicy = Object.freeze({ etagEnabled: env.FEATURE_ETAG !== 'false' });
+
 	return {
 		name: 'application.config',
 		register({ container, config }) {
 			container.set(CORE_CONFIG_TOKEN, config);
+			container.set(CORE_JSON_RESPONSE_POLICY_TOKEN, jsonResponsePolicy);
 
 			const tenantHosts =
 				publicTenancy ?? resolveApplicationPublicTenancy(appConfig.appUrl, isProductionEnv(env));

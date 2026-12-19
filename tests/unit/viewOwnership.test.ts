@@ -1,21 +1,18 @@
 import { afterAll, expect, test } from 'bun:test';
 
-import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
-import { createCacheProvider } from '@getstrata/bootstrap/providers/cacheProvider';
-import { createStorageProvider } from '@getstrata/bootstrap/providers/storage';
 import { ValidationError } from '@getstrata/core/errors/http';
 import { createWebErrorMiddleware } from '@getstrata/core/http/response';
 import { tooManyRequestsResponse } from '@getstrata/core/http/throttleResponse';
 import * as view from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
-import * as providers from '../../src/bootstrap/providers/view';
-import { memoryStorageDriver } from '../fixtures/memoryStorageDriver';
+import * as providers from '../../src/bootstrap/viewProvider';
+import { inMemoryDependencies, startProviderContext } from '../helpers/providerContext';
 
 /** A JavaScript route handler that resolves null, which the route map type rejects. */
 const resolvesNull = (async () => null) as never;
 
-const applications: InitializedAppContext[] = [];
+const applications: Awaited<ReturnType<typeof startProviderContext>>[] = [];
 
 afterAll(async () => {
 	await Promise.all(applications.map((app) => app.dispose()));
@@ -38,14 +35,10 @@ async function owner(name: string) {
 	options.renderPage = () => 'retargeted';
 	options.enabled = false;
 	data.extra.app = 'mutated';
-	const app = await createApplicationContext(
-		[
-			createCacheProvider({ CACHE_DRIVER: 'array' }),
-			createStorageProvider(memoryStorageDriver()),
-			provider,
-		],
-		{ connection: 'main', definition: { services: [], providers: [] } },
-	).start();
+	const app = await startProviderContext([inMemoryDependencies(), provider], {
+		connection: 'main',
+		definition: { services: [], providers: [] },
+	});
 
 	applications.push(app);
 

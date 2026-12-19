@@ -224,6 +224,12 @@ export default migration;
 	const phaseConsumer = join(fixture.app, 'src/qualification/providerPhases.ts');
 
 	if (phaseAdmission) {
+		// The generated app discovers this module, so its provider runs in every boot below.
+		await mkdir(join(fixture.app, 'src/modules/phase-probe'), { recursive: true });
+		await copyFile(
+			join(import.meta.dir, '../tests/fixtures/providerPhaseModule.ts'),
+			join(fixture.app, 'src/modules/phase-probe/index.ts'),
+		);
 		await copyFile(
 			join(import.meta.dir, '../tests/fixtures/providerPhaseConsumer.ts'),
 			phaseConsumer,

@@ -1,5 +1,4 @@
 /** Compiled against source and packed public exports; never executed. */
-import { createTracingProvider, type ServiceProvider } from '@getstrata/bootstrap';
 import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 import {
 	createTracingRuntime,
@@ -20,8 +19,6 @@ export async function tracingContracts(): Promise<void> {
 	const runtime: TracingRuntime = createTracingRuntime(options);
 
 	createMetricsRoutes({ tracing: runtime });
-	const provider: ServiceProvider = createTracingProvider();
-
 	// @ts-expect-error Middleware requires an application-owned runtime.
 	createTracingMiddleware();
 	const response: Response = await createTracingMiddleware(runtime)(
@@ -45,5 +42,5 @@ export async function tracingContracts(): Promise<void> {
 	createTracingRuntime({ sampleRatio: '0.1' });
 	// @ts-expect-error Exporter implementations must satisfy the SDK ownership contract.
 	createTracingRuntime({ exporter: {} });
-	void [provider, response, identity];
+	void [response, identity];
 }

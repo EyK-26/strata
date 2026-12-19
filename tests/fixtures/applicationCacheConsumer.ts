@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { realpath } from 'node:fs/promises';
 
 import * as Bootstrap from '@getstrata/bootstrap';
+import { createCacheBindings } from '@getstrata/bootstrap';
 import { createCachedJson } from '@getstrata/bootstrap/cachedJson';
-import { createCacheBindings } from '@getstrata/bootstrap/providers/cache';
 import * as Core from '@getstrata/core';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -25,7 +25,6 @@ for (const entry of [
 	'@getstrata/core/runtime/application',
 	'@getstrata/core/cache/tokens',
 	'@getstrata/bootstrap',
-	'@getstrata/bootstrap/providers/cache',
 	'@getstrata/bootstrap/cachedJson',
 ]) {
 	const path = await realpath(new URL(import.meta.resolve(entry)));

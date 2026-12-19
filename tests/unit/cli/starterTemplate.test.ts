@@ -57,7 +57,7 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	expect(docs).toContain('CORS_ALLOWED_ORIGINS');
 	expect(docs).toContain('production rejects `*`');
 	expect(docs).toContain('CORS_ADDITIONAL_ALLOWED_HEADERS');
-	const { resolveHttpResponsePolicy } = await import('../../../src/bootstrap/providers/config');
+	const { resolveHttpResponsePolicy } = await import('../../../src/bootstrap/httpResponsePolicy');
 
 	const { createCorsMiddleware, resolveCorsConfig } =
 		await import('@getstrata/core/http/corsMiddleware');

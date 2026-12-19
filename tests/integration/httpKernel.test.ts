@@ -10,6 +10,7 @@ import {
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel, readHttpRoutePolicy } from '@getstrata/bootstrap/httpKernel';
+import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
@@ -976,39 +977,67 @@ describe('HttpKernel', () => {
 	});
 });
 
-test('web error boundaries default to production redaction without HTTP persistence options', async () => {
-	const config = new ConfigStore();
+for (const views of ['without HTTP persistence options', 'with explicit views features'] as const) {
+	test(`web error boundaries redact production errors ${views}`, async () => {
+		const config = new ConfigStore();
 
-	config.set('http.features', { viewsEnabled: true });
-	const dependencies = createKernelDependencies(config);
+		const dependencies = createKernelDependencies(config);
 
-	dependencies.container = new ServiceContainer();
-	dependencies.container.set(CORE_CONFIG_TOKEN, config);
-	const { CORE_WEB_ERROR_VIEW_TOKEN } = await import('@getstrata/core/view/tokens');
+		if (views === 'with explicit views features') {
+			// Views and production come only from the HTTP options the caller passes.
+			const http = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
-	dependencies.container.set(
-		CORE_WEB_ERROR_VIEW_TOKEN,
-		async (input) => `<html>fixture error view: ${input.message}</html>`,
-	);
-	const kernel = createHttpKernel(dependencies);
+			dependencies.container.set(
+				HTTP_PERSISTENCE_OPTIONS,
+				Object.freeze({
+					...http,
+					production: true,
+					features: {
+						emailVerificationRequired: false,
+						publicReadsEnabled: false,
+						etagEnabled: true,
+						...http.features,
+						viewsEnabled: true,
+					},
+				}),
+			);
+		} else {
+			// Without HTTP options the kernel assumes production and has no views.
+			dependencies.container = new ServiceContainer();
+			dependencies.container.set(CORE_CONFIG_TOKEN, config);
+		}
 
-	const { withMiddleware } = await import('@getstrata/core/http/routeMiddleware');
+		const { CORE_WEB_ERROR_VIEW_TOKEN } = await import('@getstrata/core/view/tokens');
 
-	const handler = withMiddleware(...kernel.globalMiddleware('web'))(async () => {
-		throw new Error('private backend credential');
-	});
-
-	try {
-		const response = await handler(
-			new Request('https://fixture.example/', { headers: { accept: 'text/html' } }),
+		dependencies.container.set(
+			CORE_WEB_ERROR_VIEW_TOKEN,
+			async (input) => `<html>fixture error view: ${input.message}</html>`,
 		);
+		const kernel = createHttpKernel(dependencies);
 
-		expect(response.status).toBe(500);
-		const body = await response.text();
+		const { withMiddleware } = await import('@getstrata/core/http/routeMiddleware');
 
-		expect(body).toContain('fixture error view');
-		expect(body).not.toContain('private backend credential');
-	} finally {
-		kernel.dispose();
-	}
-});
+		const handler = withMiddleware(...kernel.globalMiddleware('web'))(async () => {
+			throw new Error('private backend credential');
+		});
+
+		try {
+			const response = await handler(
+				new Request('https://fixture.example/', { headers: { accept: 'text/html' } }),
+			);
+
+			expect(response.status).toBe(500);
+			const body = await response.text();
+
+			if (views === 'with explicit views features') {
+				expect(body).toContain('fixture error view');
+			} else {
+				expect(JSON.parse(body)).toEqual({ error: 'Internal server error.' });
+			}
+
+			expect(body).not.toContain('private backend credential');
+		} finally {
+			kernel.dispose();
+		}
+	});
+}

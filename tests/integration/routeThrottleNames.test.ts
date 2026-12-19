@@ -25,7 +25,7 @@ import {
 	type ThrottleStore,
 } from '@getstrata/core/http/throttleMiddleware';
 
-import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { resolveHttpResponsePolicy } from '../../src/bootstrap/httpResponsePolicy';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { createMockDependencies } from '../unit/testHelpers';
 
