@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 
 import { jsonCsrfHeaders, mergeCookies } from './jsonCsrf.ts';
 
+export const runtimeFixtureAdminEmail = 'admin@example.test';
+
+const memberAbilities = [
+	'profile:read',
+	'auth:tokens:read',
+	'auth:tokens:write',
+	'auth:tokens:delete',
+];
+
 function assertObject(value: unknown): asserts value is Record<string, unknown> {
 	assert.ok(value !== null && typeof value === 'object' && !Array.isArray(value));
 }
@@ -10,9 +19,11 @@ function assertObject(value: unknown): asserts value is Record<string, unknown> 
 export async function verifyGeneratedAuthHttp(
 	origin: string,
 	credentialAttemptLimit: number,
-	requestHost?: string,
+	publicOrigin = origin,
 ) {
 	const credentials = { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' };
+
+	const requestHost = publicOrigin === origin ? undefined : new URL(publicOrigin).host;
 
 	const request = (path: string, init: RequestInit = {}) =>
 		fetch(`${origin}${path}`, {
@@ -26,7 +37,7 @@ export async function verifyGeneratedAuthHttp(
 		method: 'POST',
 		headers: {
 			'content-type': 'application/json',
-			origin: requestHost ? `${new URL(origin).protocol}//${requestHost}` : origin,
+			origin: publicOrigin,
 		},
 		body: JSON.stringify(credentials),
 	});
@@ -43,7 +54,7 @@ export async function verifyGeneratedAuthHttp(
 	assert.equal(csrfResponse.status, 200);
 	assert.equal(csrfResponse.headers.get('cache-control'), 'private, no-store');
 	await csrfResponse.text();
-	const csrf = await jsonCsrfHeaders(origin, '', requestHost);
+	const csrf = await jsonCsrfHeaders(origin, '', publicOrigin);
 
 	const wrong = await request('/api/v1/auth/login', {
 		method: 'POST',
@@ -105,8 +116,24 @@ export async function verifyGeneratedAuthHttp(
 
 		if (status === 200) {
 			assert.equal(data.email, email);
-			assert.equal(data.role, role);
-			assert.deepEqual(Object.keys(data).sort(), ['email', 'id', 'name', 'role']);
+			assert.equal(data.platformRole, 'member');
+			const identityOnly = headers.authorization?.startsWith('Bearer ') === true;
+
+			assert.deepEqual(data.abilities, identityOnly ? [] : memberAbilities);
+			assert.deepEqual(data.workspace, {
+				id: 1,
+				slug: 'default',
+				role,
+				effectiveRole: identityOnly ? null : role,
+			});
+			assert.deepEqual(Object.keys(data).sort(), [
+				'abilities',
+				'email',
+				'id',
+				'name',
+				'platformRole',
+				'workspace',
+			]);
 		}
 
 		return data;
@@ -147,7 +174,7 @@ export async function verifyGeneratedAuthHttp(
 	const sibling = await issue(credentials.email);
 
 	// The seed's platform flag alone grants no workspace role, even on a fresh login.
-	const other = await issue('admin@example.test');
+	const other = await issue(runtimeFixtureAdminEmail);
 
 	// No successful authentication above may spend a slot in this failure budget.
 	const credentialForms = ['/api/v1/auth/login', '/api/v1/auth/tokens'] as const;
@@ -175,30 +202,34 @@ export async function verifyGeneratedAuthHttp(
 	assert.equal(limited.status, 429, 'Credential forms must share the account and address budget.');
 	assert.ok(limited.headers.has('retry-after'));
 	await limited.text();
-	await browserSession('admin@example.test');
+	await browserSession(runtimeFixtureAdminEmail);
 
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	const otherUser = await me(
 		{ authorization: `Bearer ${other.token}` },
 		200,
-		'admin@example.test',
+		runtimeFixtureAdminEmail,
 		'member',
 	);
 
 	for (const incidentalCookie of ['', other.cookie]) {
+		const browserCsrf = await jsonCsrfHeaders(origin, incidentalCookie, publicOrigin);
+
 		const browserLogout = await request('/logout', {
 			method: 'POST',
 			headers: {
+				...browserCsrf.headers,
 				accept: 'application/json',
 				authorization: `Bearer ${body.token}`,
-				...(incidentalCookie ? { cookie: incidentalCookie } : {}),
 			},
 		});
 
-		assert.equal(browserLogout.status, 401, 'Browser logout requires the selected session proof.');
-		await browserLogout.text();
+		assert.equal(browserLogout.status, 403, 'Browser logout must deny API token credentials.');
+		assert.deepEqual(await browserLogout.json(), {
+			error: 'This route does not accept API tokens.',
+		});
 		await me({ authorization: `Bearer ${body.token}` }, 200);
-		await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
+		await me({ cookie: other.cookie }, 200, runtimeFixtureAdminEmail, 'member');
 	}
 
 	const mismatchedTenant = await request('/api/v1/auth/logout', {
@@ -234,13 +265,15 @@ export async function verifyGeneratedAuthHttp(
 	);
 	await me({ authorization: `Bearer ${body.token}` }, 401);
 	await me({ cookie }, 200);
-	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
+	await me({ cookie: other.cookie }, 200, runtimeFixtureAdminEmail, 'member');
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
-	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'member');
+	await me({ authorization: `Bearer ${other.token}` }, 200, runtimeFixtureAdminEmail, 'member');
+
+	const sessionCsrf = await jsonCsrfHeaders(origin, cookie, publicOrigin);
 
 	const replay = await request('/api/v1/auth/logout', {
 		method: 'POST',
-		headers: { ...csrf.headers, cookie, authorization: `Bearer ${body.token}` },
+		headers: { ...sessionCsrf.headers, authorization: `Bearer ${body.token}` },
 		body: '{}',
 	});
 
@@ -253,23 +286,25 @@ export async function verifyGeneratedAuthHttp(
 	await me({ cookie }, 200);
 	const logout = await request('/api/v1/auth/logout', {
 		method: 'POST',
-		headers: { ...csrf.headers, cookie },
+		headers: sessionCsrf.headers,
 		body: '{}',
 	});
 
 	assert.equal(logout.status, 200);
 	assert.equal(logout.headers.get('cache-control'), 'private, no-store');
 	assert.deepEqual(await logout.json(), { ok: true });
-	await me({ cookie: mergeCookies(logout, cookie) }, 401);
+	await me({ cookie: mergeCookies(logout, sessionCsrf.cookie) }, 401);
 	await me({ cookie }, 401);
 	// Session logout is not account suspension: separately issued credentials retain their contract.
 	await me({ authorization: `Bearer ${body.token}` }, 401);
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	await me({ cookie: sibling.cookie }, 200);
-	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'member');
+	await me({ authorization: `Bearer ${other.token}` }, 200, runtimeFixtureAdminEmail, 'member');
+	const siblingCsrf = await jsonCsrfHeaders(origin, sibling.cookie, publicOrigin);
+
 	const browserLogout = await request('/logout', {
 		method: 'POST',
-		headers: { ...csrf.headers, cookie: sibling.cookie },
+		headers: siblingCsrf.headers,
 		body: '{}',
 	});
 
@@ -278,8 +313,8 @@ export async function verifyGeneratedAuthHttp(
 	await browserLogout.text();
 	await me({ cookie: sibling.cookie }, 401);
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
-	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
-	for (const path of ['/auth/github', '/auth/oidc', '/auth/saml']) {
+	await me({ cookie: other.cookie }, 200, runtimeFixtureAdminEmail, 'member');
+	for (const path of ['/auth/github', '/auth/oidc', '/auth/saml', '/auth/saml/metadata']) {
 		const response = await request(path);
 
 		assert.equal(response.status, 404, `Disabled provider route admitted ${path}`);
@@ -304,23 +339,42 @@ export async function verifyGeneratedScimHttp(origin: string, requestHost?: stri
 			},
 		});
 
-	const create = await request(2, '/Users', {
-		method: 'POST',
-		body: JSON.stringify({
-			userName: 'other-tenant@example.test',
-			displayName: 'Other tenant',
-			active: true,
-		}),
-	});
+	async function provision(tenant: number, name: string) {
+		const userName = `${name}@example.test`;
 
-	assert.equal(create.status, 201);
-	const created = await create.json();
+		const response = await request(tenant, '/Users', {
+			method: 'POST',
+			body: JSON.stringify({
+				schemas: ['urn:ietf:params:scim:schemas:core:2.0:User'],
+				userName,
+				displayName: name,
+				active: true,
+			}),
+		});
 
-	assertObject(created);
-	assert.ok(typeof created.id === 'string');
-	assert.equal(created.userName, 'other-tenant@example.test');
+		const created = await response.json();
+
+		assert.equal(response.status, 201, `SCIM provisioning returned ${JSON.stringify(created)}`);
+		assertObject(created);
+		assert.ok(typeof created.id === 'string');
+		assert.equal(created.userName, userName);
+
+		return created.id;
+	}
+
+	// SCIM directories list provisioned profiles. Ordinary starter accounts have no SCIM profile.
+	const firstDirectory = [
+		await provision(1, 'first-directory-user'),
+		await provision(1, 'second-directory-user'),
+	];
+
+	const otherUser = await provision(2, 'other-tenant');
+
 	for (let iteration = 0; iteration < 3; iteration++) {
-		for (const tenant of [1, 2]) {
+		for (const [tenant, expected] of [
+			[1, firstDirectory],
+			[2, [otherUser]],
+		] as const) {
 			const response = await request(tenant, '/Users');
 
 			assert.equal(response.status, 200);
@@ -328,20 +382,24 @@ export async function verifyGeneratedScimHttp(origin: string, requestHost?: stri
 
 			assertObject(list);
 			assert.ok(Array.isArray(list.Resources));
-			assert.equal(
-				list.Resources.some((row: { id: string }) => row.id === created.id),
-				tenant === 2,
+			assert.deepEqual(
+				list.Resources.map((row: { id: string }) => row.id).sort(),
+				[...expected].sort(),
 			);
-			assert.equal(list.totalResults, tenant === 1 ? 2 : 1);
+			assert.equal(list.totalResults, expected.length);
 		}
 	}
 
-	const foreign = await request(1, `/Users/${created.id}`);
+	const foreign = await request(1, `/Users/${otherUser}`);
 
 	assert.equal(foreign.status, 404);
 	await foreign.text();
-	const remove = await request(2, `/Users/${created.id}`, { method: 'DELETE' });
+	const remove = await request(2, `/Users/${otherUser}`, { method: 'DELETE' });
 
 	assert.equal(remove.status, 204);
 	await remove.text();
+	const deleted = await request(2, `/Users/${otherUser}`);
+
+	assert.equal(deleted.status, 404);
+	await deleted.text();
 }

@@ -63,10 +63,10 @@ function csrfCookieValue(cookieHeader: string): string | undefined {
 async function jsonCsrfHeaders(
 	origin: string,
 	previousCookie = '',
-	requestHost?: string,
+	publicOrigin = origin,
 ): Promise<{ token: string; cookie: string; headers: Record<string, string> }> {
 	const response = await fetch(`${origin}/api/v1/auth/csrf`, {
-		headers: requestHost ? { host: requestHost } : undefined,
+		headers: publicOrigin === origin ? undefined : { host: new URL(publicOrigin).host },
 	});
 
 	const raw = await response.text();
@@ -98,7 +98,7 @@ async function jsonCsrfHeaders(
 			'content-type': 'application/json',
 			'x-csrf-token': body.token,
 			cookie,
-			origin: requestHost ? `${new URL(origin).protocol}//${requestHost}` : origin,
+			origin: publicOrigin,
 		},
 	};
 }
