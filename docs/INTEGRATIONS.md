@@ -88,7 +88,7 @@ Set `FEATURE_SAML=true`, `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_SP_ENTITY_ID
 
 Use a stable opaque NameID, or configure `SAML_SUBJECT_ATTRIBUTE` with a signed, immutable, single-valued attribute. For example, Entra can map `http://schemas.microsoft.com/identity/claims/objectidentifier`. Use `SAML_EMAIL_ATTRIBUTE` to select an email attribute explicitly. The defaults accept the ordinary `email` attribute, the LDAP mail OID, the Entra email-address claim and an email-format NameID as an address. An email-format or transient NameID requires a separate stable subject attribute.
 
-The service starts login at `/auth/saml` and correlates the signed ACS response with the request ID stored in PostgreSQL for that ten-minute browser flow. The dedicated HttpOnly cookie uses `SameSite=None; Secure`. Use HTTPS for browser testing, including development outside loopback. Each browser tab has a separate flow. An atomic request receipt and a separate assertion receipt prevent reuse across workers. The starter supports SP-initiated login. Launch a tile at the application's sign-in URL to begin a correlated flow.
+The service starts login at `/auth/saml` and correlates the signed ACS response with the request ID stored in PostgreSQL for that ten-minute browser flow. The dedicated HttpOnly cookie uses `SameSite=None; Secure`. Use HTTPS for browser SAML login in every environment, including development. Each browser tab has a separate flow. An atomic request receipt and a separate assertion receipt prevent reuse across workers. The starter supports SP-initiated login. Launch a tile at the application's sign-in URL to begin a correlated flow.
 
 ### Enterprise account ownership and workspace configuration
 
