@@ -278,10 +278,25 @@ const outbox: HeartbeatUser = {
 
 		const control = renewals(plan, leaseMs);
 
+		const intervalMs = Math.floor(leaseMs / 3);
+
+		let elapsed = 0;
+
+		const advance = () => {
+			elapsed += intervalMs;
+			jest.advanceTimersByTime(intervalMs);
+		};
+
 		const listener: DurableListener = {
 			name: 'receipt',
 			event: 'orders.created',
-			handle: (_event, { signal }) => control.work(signal),
+			handle: (_event, { signal }) => {
+				if (plan === 'healthy') {
+					advance();
+				}
+
+				return control.work(signal);
+			},
 		};
 
 		return await withOutboxes(
@@ -294,6 +309,60 @@ const outbox: HeartbeatUser = {
 				}
 
 				await fixture.publish(delivering);
+
+				// A healthy store answers before each deadline. Step both clocks on
+				// successful SQL replies so host scheduling cannot turn it into expiry.
+				if (plan === 'healthy') {
+					const [published] = await fixture.db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
+
+					const start = Number(defined(published).available_at);
+
+					let confirmed = 0;
+
+					jest.useFakeTimers();
+					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
+
+					try {
+						fixture.faults.beforeInvoke = async (envelope) => {
+							if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.renew') {
+								await control.renew();
+							}
+						};
+						fixture.faults.afterExecute = (policy, { text }, rows) => {
+							if (text.includes('AS now_ms')) {
+								return [{ now_ms: start + elapsed }];
+							}
+
+							if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {
+								expect(rows).toHaveLength(1);
+								confirmed++;
+
+								if (confirmed < 3) {
+									advance();
+								}
+							}
+
+							return rows;
+						};
+						await delivering.processNext();
+						expect(confirmed).toBe(3);
+						const finished = control.finish();
+
+						jest.advanceTimersByTime(intervalMs * 5);
+						const outcome = await finished;
+
+						const [delivery] = await fixture.delivery();
+
+						expect(confirmed).toBe(3);
+
+						return { ...outcome, completed: delivery?.status === 'completed' };
+					} finally {
+						clock.mockRestore();
+						jest.useRealTimers();
+					}
+				}
 
 				if (typeof plan === 'object') {
 					fixture.faults.afterExecute = async (policy, { text }, rows) => {

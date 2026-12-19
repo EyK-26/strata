@@ -133,12 +133,17 @@ class DeliveryLease {
 
 		this.heartbeat = runLeaseHeartbeat({
 			leaseMs,
-			renew,
-			onLost: (loss) => {
-				if (loss.reason === 'failed') {
-					this.renewalFailure = { error: loss.error };
+			// Cancellation joins the actual renewal. Its rejection is still a cause
+			// even if expiry was already the heartbeat's first loss.
+			renew: async () => {
+				try {
+					return await renew();
+				} catch (error) {
+					this.renewalFailure = { error };
+					throw error;
 				}
-
+			},
+			onLost: (loss) => {
 				const failure = deliveryFailure(
 					loss.reason === 'lost'
 						? 'lease_lost'

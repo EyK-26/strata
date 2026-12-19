@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, jest, spyOn, test } from 'bun:test';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import type { ApplicationConfig } from '@getstrata/core/contracts/application';
@@ -663,12 +663,13 @@ describe('durable SQL outbox', () => {
 		});
 	});
 
-	for (const { renewalFails, expires } of [
+	for (const { renewalFails, expires, late = false } of [
 		{ renewalFails: false, expires: false },
 		{ renewalFails: true, expires: false },
 		{ renewalFails: true, expires: true },
+		{ renewalFails: true, expires: false, late: true },
 	]) {
-		test(`caller cancellation joins handler and renewal, retaining renewal failure=${renewalFails}, expires=${expires}`, async () => {
+		test(`caller cancellation joins handler and renewal, retaining renewal failure=${renewalFails}, expires=${expires}, late=${late}`, async () => {
 			const leaseMs = 300;
 
 			const controller = new AbortController();
@@ -726,53 +727,71 @@ describe('durable SQL outbox', () => {
 
 					let now = start;
 
-					// Control only the database clock. The real heartbeat, locks and cancellation
-					// still run, even if a busy worker takes longer than one lease to drain.
+					// Keep the database deadline independent of the heartbeat clock. A late
+					// renewal failure must remain observable even after local expiry.
 					fixture.faults.afterExecute = (_policy, { text }, rows) =>
 						text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
-					const processing = outbox.processNext({ signal: controller.signal });
+					jest.useFakeTimers();
+					let elapsed = 0;
 
-					const rejected = renewalFails
-						? processing.then(
-								() => {
-									throw new Error('Expected cancellation and renewal rejection');
-								},
-								(error) => {
-									const failures = occurrences(error);
-
-									expect(failures).toContain(controller.signal.reason);
-									expect(failures).toContain(renewalError);
-								},
-							)
-						: expectCancellation(processing, controller.signal);
+					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
 
 					try {
-						await bounded(entered.promise);
-						await bounded(renewing.promise);
-						controller.abort(new Error('caller stopped delivery'));
-						await pending(processing);
-						releaseHandler.resolve();
-						await pending(processing);
-						expect((await fixture.delivery())[0]?.status).toBe('processing');
-						now = start + (expires ? leaseMs : leaseMs / 2);
-						releaseRenewal.resolve();
-						await bounded(rejected);
-						expect(effects).toBe(0);
+						const processing = outbox.processNext({ signal: controller.signal });
 
-						if (expires) {
+						const rejected = renewalFails
+							? processing.then(
+									() => {
+										throw new Error('Expected cancellation and renewal rejection');
+									},
+									(error) => {
+										const failures = occurrences(error);
+
+										expect(failures).toContain(controller.signal.reason);
+										expect(failures).toContain(renewalError);
+									},
+								)
+							: expectCancellation(processing, controller.signal);
+
+						try {
+							await bounded(entered.promise);
+							elapsed = leaseMs / 3;
+							jest.advanceTimersByTime(elapsed);
+							await bounded(renewing.promise);
+							controller.abort(new Error('caller stopped delivery'));
+							await pending(processing);
+							releaseHandler.resolve();
+							await pending(processing);
 							expect((await fixture.delivery())[0]?.status).toBe('processing');
-							expect(await outbox.processNext()).toBe(true);
-							expect((await fixture.delivery())[0]?.error_code).toBe('attempts_exhausted');
-						} else {
-							expect((await fixture.delivery())[0]?.error_code).toBe('delivery_cancelled');
-						}
+							now = start + (expires ? leaseMs : leaseMs / 2);
 
-						expect((await fixture.delivery())[0]?.status).toBe('failed');
+							if (late) {
+								elapsed = leaseMs;
+								jest.advanceTimersByTime(leaseMs - leaseMs / 3);
+							}
+
+							releaseRenewal.resolve();
+							await bounded(rejected);
+							expect(effects).toBe(0);
+
+							if (expires) {
+								expect((await fixture.delivery())[0]?.status).toBe('processing');
+								expect(await outbox.processNext()).toBe(true);
+								expect((await fixture.delivery())[0]?.error_code).toBe('attempts_exhausted');
+							} else {
+								expect((await fixture.delivery())[0]?.error_code).toBe('delivery_cancelled');
+							}
+
+							expect((await fixture.delivery())[0]?.status).toBe('failed');
+						} finally {
+							controller.abort();
+							releaseHandler.resolve();
+							releaseRenewal.resolve();
+							await rejected;
+						}
 					} finally {
-						controller.abort();
-						releaseHandler.resolve();
-						releaseRenewal.resolve();
-						await rejected;
+						clock.mockRestore();
+						jest.useRealTimers();
 					}
 				},
 			);
