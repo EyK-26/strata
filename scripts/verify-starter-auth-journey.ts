@@ -22,7 +22,7 @@ import {
 	throwFailures,
 } from '../tests/helpers/childSupervisor';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
-import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
+import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
 import {
 	guardRegressionProfiles,
@@ -466,13 +466,37 @@ try {
 			),
 		);
 
-	const csrf = await jsonCsrfHeaders(origin);
-
-	let cookie = csrf.cookie;
-
 	const cookieAuth = profile.auth.includes('cookie');
 
 	const browser = cookieAuth && profile.frontend === 'react';
+
+	const guestCredentials = () =>
+		cookieAuth ? jsonCsrfHeaders(origin) : Promise.resolve({ token: '', cookie: '', headers: {} });
+
+	const csrf = await guestCredentials();
+
+	let cookie = csrf.cookie;
+
+	function requestProof(cookieHeader: string): { token: string; headers: Record<string, string> } {
+		const token = csrfCookieValue(cookieHeader);
+
+		if (cookieAuth) {
+			assert.ok(token, 'Cookie-capable requests require the current CSRF token.');
+
+			return { token, headers: { cookie: cookieHeader, origin, 'x-csrf-token': token } };
+		}
+
+		assert.equal(cookieHeader, '');
+
+		return { token: '', headers: {} };
+	}
+
+	if (!cookieAuth) {
+		const absent = await journeyFetch(`${origin}/api/v1/auth/csrf`, { redirect: 'manual' });
+
+		assert.equal(absent.status, 404, 'Stateless auth exposes no CSRF issuance route.');
+		assert.deepEqual(absent.headers.getSetCookie(), []);
+	}
 
 	const email = `journey-${crypto.randomUUID()}@example.test`;
 
@@ -486,18 +510,20 @@ try {
 		explicitCookie = cookie,
 		bearer?: string,
 	) {
+		const proof = requestProof(explicitCookie);
+
+		const currentClient = explicitCookie === cookie;
+
 		const response = await journeyFetch(`${origin}${path}`, {
 			method: body ? 'POST' : 'GET',
 			redirect: 'manual',
 			signal: AbortSignal.timeout(10000),
 			headers: {
-				cookie: explicitCookie,
+				...proof.headers,
 				...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
-				origin,
 				accept: browserRequest ? 'text/html' : 'application/json',
 				...(body
 					? {
-							'x-csrf-token': csrf.token,
 							'content-type': browserRequest
 								? 'application/x-www-form-urlencoded'
 								: 'application/json',
@@ -506,12 +532,14 @@ try {
 			},
 			body: body
 				? browserRequest
-					? new URLSearchParams({ ...body, _token: csrf.token })
+					? new URLSearchParams({ ...body, _token: proof.token })
 					: JSON.stringify(body)
 				: undefined,
 		});
 
-		cookie = mergeCookies(response, cookie);
+		if (currentClient) {
+			cookie = mergeCookies(response, cookie);
+		}
 
 		return response;
 	}
@@ -600,9 +628,9 @@ try {
 			await status(await request(loginPath, operator, false), 200, 'initial administrator login'),
 		);
 
-		const bearer = browser ? undefined : session.token;
+		const bearer = cookieAuth ? undefined : session.token;
 
-		if (!browser) {
+		if (!cookieAuth) {
 			assert.ok(bearer);
 		}
 
@@ -636,12 +664,16 @@ try {
 		);
 
 		assert.ok(setup.secret);
+		assert.ok(setup.proof);
+		const beforeEnroll = cookie;
+
 		const enrolled = JSON.parse(
 			await status(
 				await authenticated('mfa', {
 					secret: setup.secret,
+					proof: setup.proof,
 					code: generateTotp(setup.secret),
-					...(browser ? {} : { password: operator.password }),
+					...(cookieAuth ? {} : { password: operator.password }),
 				}),
 				200,
 				'administrator enrollment',
@@ -649,7 +681,21 @@ try {
 		);
 
 		assert.ok(enrolled.recoveryCodes[0]);
-		await status(await authenticated('mfa'), 401, 'original credential revoked');
+		await status(
+			await request('/api/v1/auth/mfa', undefined, false, beforeEnroll, bearer),
+			401,
+			'original credential revoked',
+		);
+
+		if (!cookieAuth) {
+			assert.ok(enrolled.token);
+		}
+
+		await status(
+			await request('/api/v1/auth/mfa', undefined, false, cookie, enrolled.token),
+			200,
+			'replacement credential authenticates',
+		);
 		cookie = csrf.cookie;
 		await status(
 			await request(loginPath, { ...operator, mfa_code: enrolled.recoveryCodes[0] }, false),
@@ -663,15 +709,25 @@ try {
 
 	const payload = { name: 'New Starter User', email, password };
 
-	const denied = await journeyFetch(`${origin}${register}`, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', origin },
-		body: JSON.stringify(payload),
-		redirect: 'manual',
-	});
+	if (cookieAuth) {
+		const denied = await journeyFetch(`${origin}${register}`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', origin },
+			body: JSON.stringify(payload),
+			redirect: 'manual',
+		});
 
-	await status(denied, 403, 'missing CSRF signup rejected');
-	await status(await request(register, payload), browser ? 302 : 201, 'fresh registration');
+		await status(denied, 403, 'missing CSRF signup rejected');
+	}
+
+	const registration = await request(register, payload);
+
+	await status(registration, browser ? 302 : 201, 'fresh registration');
+
+	if (!cookieAuth) {
+		assert.deepEqual(registration.headers.getSetCookie(), []);
+	}
+
 	// Duplicate signup remains neutral and never replaces the original password.
 	await status(
 		await request(register, { ...payload, password: 'Other!Password789' }),
@@ -779,9 +835,7 @@ try {
 				redirect: 'manual',
 				signal: AbortSignal.timeout(10000),
 				headers: {
-					cookie,
-					origin,
-					'x-csrf-token': csrf.token,
+					...requestProof(cookie).headers,
 					accept: 'application/json',
 					'content-type': 'application/json',
 				},
@@ -790,11 +844,15 @@ try {
 			400,
 			'malformed reset JSON is a client error without consuming proof',
 		);
-		await status(
+		const invalidPassword = await status(
 			await request(reset, { password: 'short' }),
-			403,
+			422,
 			'invalid reset password does not consume proof',
 		);
+
+		assert.deepEqual(JSON.parse(invalidPassword), {
+			error: 'Use a password between 8 and 1024 characters.',
+		});
 	}
 
 	await status(
@@ -803,10 +861,9 @@ try {
 		'password reset',
 	);
 	await protectedStatus(401);
-	await status(
-		await request(reset, { password, email }),
-		browser ? 200 : 403,
-		'reset replay denied',
+	assert.match(
+		await status(await request(reset, { password, email }), 403, 'reset replay denied'),
+		/Invalid or expired reset link/,
 	);
 	const freshLogin = await request(loginPath, { email, password: replacement });
 
@@ -819,7 +876,10 @@ try {
 
 		const secret = setup.match(/name="secret" value="([^"]+)"/)?.[1];
 
+		const proof = setup.match(/name="proof" value="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+
 		assert.ok(secret);
+		assert.ok(proof);
 		await status(
 			await request('/confirm-password', { password: replacement }),
 			302,
@@ -828,7 +888,7 @@ try {
 		const beforeEnroll = cookie;
 
 		const enrolled = await status(
-			await request('/account/mfa', { secret, code: generateTotp(secret) }),
+			await request('/account/mfa', { secret, proof, code: generateTotp(secret) }),
 			200,
 			'MFA enrollment',
 		);
@@ -842,6 +902,11 @@ try {
 		});
 
 		await status(fenced, 401, 'MFA enrollment revokes previous session');
+		await status(
+			await request(protectedPath, undefined, false),
+			200,
+			'MFA enrollment supplies a replacement session',
+		);
 		cookie = csrf.cookie;
 		const pending = await request('/login', { email, password: replacement });
 
@@ -893,9 +958,7 @@ try {
 				redirect: 'manual',
 				signal: AbortSignal.timeout(10000),
 				headers: {
-					cookie,
-					origin,
-					'x-csrf-token': csrf.token,
+					...requestProof(cookie).headers,
 					accept: 'text/html',
 					'content-type': 'application/json',
 				},
@@ -916,22 +979,27 @@ try {
 		);
 		const setup = JSON.parse(
 			await status(await request('/api/v1/auth/mfa'), 200, 'JSON MFA setup'),
-		) as { secret: string; otpauth: string };
+		) as { secret: string; otpauth: string; proof: string };
 
 		assert.ok(setup.secret);
 		assert.ok(setup.otpauth.startsWith('otpauth://totp/'));
+		assert.ok(setup.proof);
 		await status(
 			await request('/api/v1/auth/confirm-password', { password: replacement }),
 			200,
 			'JSON password confirmation',
 		);
 		await status(
-			await request('/api/v1/auth/mfa', { secret: setup.secret, code: 'invalid' }),
+			await request('/api/v1/auth/mfa', {
+				secret: setup.secret,
+				proof: setup.proof,
+				code: 'invalid',
+			}),
 			422,
 			'invalid TOTP rejected',
 		);
 		await status(
-			await request('/api/v1/auth/mfa', { secret: '!!!!', code: '123456' }),
+			await request('/api/v1/auth/mfa', { secret: '!!!!', proof: setup.proof, code: '123456' }),
 			422,
 			'malformed MFA secret rejected',
 		);
@@ -941,6 +1009,7 @@ try {
 			await status(
 				await request('/api/v1/auth/mfa', {
 					secret: setup.secret,
+					proof: setup.proof,
 					code: generateTotp(setup.secret),
 				}),
 				200,
@@ -957,6 +1026,7 @@ try {
 			401,
 			'JSON MFA revokes session',
 		);
+		await status(await request(protectedPath), 200, 'JSON MFA supplies a replacement session');
 		cookie = csrf.cookie;
 		const challenge = JSON.parse(
 			await status(
@@ -978,7 +1048,11 @@ try {
 		);
 		await status(await request(protectedPath), 200, 'JSON MFA authenticated');
 		await status(
-			await request('/api/v1/auth/mfa', { secret: setup.secret, code: generateTotp(setup.secret) }),
+			await request('/api/v1/auth/mfa', {
+				secret: setup.secret,
+				proof: setup.proof,
+				code: generateTotp(setup.secret),
+			}),
 			423,
 			'prior epoch confirmation cannot authorize re-enrollment',
 		);
@@ -1101,7 +1175,7 @@ try {
 		assert.equal(await pendingResetProofs(), 1, 'A rejected write must leave its proof usable.');
 		await closeApplication();
 		await bootApplication();
-		const guests = await all([jsonCsrfHeaders(origin), jsonCsrfHeaders(origin)]);
+		const guests = await all([guestCredentials(), guestCredentials()]);
 
 		const passwords = ['Competing!PasswordLeft123', 'Competing!PasswordRight456'];
 
@@ -1129,7 +1203,7 @@ try {
 
 		const successStatus = browser ? 302 : 200;
 
-		const rejectedStatus = browser ? 200 : 403;
+		const rejectedStatus = 403;
 
 		assert.deepEqual(
 			responses.map((response) => response.status).sort(),
