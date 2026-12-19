@@ -1271,15 +1271,21 @@ for (const tenancy of ['rls'] as const) {
 						);
 
 					const verifyLink = (link: Request) =>
-						invoke(
-							async (ports) =>
-								(
-									await workflows.verifyEmail(
-										{ ...ports, established: { tenant: { id: 1 } } },
-										link,
-									)
-								).status === 'verified',
-						);
+						invoke(async (ports) => {
+							const outcome = await workflows.verifyEmail(
+								{
+									...ports,
+									established: { tenant: { id: 1 }, auth: { user: null, credentialSource: null } },
+								},
+								link,
+							);
+
+							if (outcome.status === 'verified') {
+								expect(outcome.matchesBrowserSession).toBe(false);
+							}
+
+							return outcome.status === 'verified';
+						});
 
 					// The insert must succeed and the deferred trigger must fail at COMMIT.
 					// Sending before the outer commit would leak both invalid links.
