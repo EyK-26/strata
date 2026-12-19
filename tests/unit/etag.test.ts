@@ -83,21 +83,26 @@ describe('etagFromModel', () => {
 					id: 8,
 					name: 'draft',
 					updated_at: '2026-01-01T00:00:00Z',
-					metadata: { b: 2, a: 1 },
+					metadata: { b: 9_007_199_254_740_992n, a: 1 },
 				});
 
 				const unchanged = Model.hydrate({
 					id: 8,
 					name: 'draft',
 					updated_at: '2026-01-01T00:00:00Z',
-					metadata: { a: 1, b: 2 },
+					metadata: { a: 1, b: 9_007_199_254_740_992n },
 				});
 
 				const second = Model.hydrate({
 					id: 8,
 					name: 'published',
 					updated_at: '2026-01-02T00:00:00Z',
-					metadata: { a: 1, b: 2 },
+					metadata: { a: 1, b: 9_007_199_254_740_992n },
+				});
+
+				const oneMore = Model.hydrate({
+					...first.toObject(),
+					metadata: { a: 1, b: 9_007_199_254_740_993n },
 				});
 
 				const old = etagFromModel(first);
@@ -105,6 +110,7 @@ describe('etagFromModel', () => {
 				const fresh = etagFromModel(second);
 
 				expect(etagFromModel(unchanged)).toBe(old);
+				expect(etagFromModel(oneMore)).not.toBe(old);
 				expect(fresh).not.toBe(old);
 				expect(() =>
 					assertIfMatch(
@@ -162,6 +168,18 @@ describe('ifMatchSatisfied', () => {
 		const request = new Request('http://example.test/items/1');
 
 		expect(ifMatchSatisfied(request, 'W/"abc"')).toBe(false);
+	});
+
+	test('accepts a wildcard precondition for an existing representation', () => {
+		const request = new Request('https://example.test/entries/8', {
+			method: 'PUT',
+			headers: { 'if-match': ' * ' },
+		});
+
+		const etag = etagFromResource({ id: 8 });
+
+		expect(ifMatchSatisfied(request, etag)).toBe(true);
+		expect(() => assertIfMatch(request, etag, { required: true })).not.toThrow();
 	});
 
 	test('matches one of several etags', () => {

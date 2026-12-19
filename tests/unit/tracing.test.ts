@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 
 import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { type RequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { currentTraceId } from '@getstrata/core/tracing/traceContext';
 import {
@@ -248,6 +248,46 @@ test('concurrent async handlers retain context, bounded names and exception reda
 	).not.toContain('secret');
 	expect(currentTraceId()).toBeNull();
 });
+
+test.each([499, 504] as const)(
+	'draining status %i closes one span and leaves terminal responses intact',
+	async (status) => {
+		const { exporter, middleware, runtime } = memory();
+
+		const transport: NonNullable<RequestMeta['transport']> = {};
+
+		const request = new Request('http://shop/orders');
+
+		const terminal = new Response(null, { status });
+
+		const failure = new Error('private handler failure');
+
+		await expect(
+			runWithRequestMeta(
+				{ ipAddress: null, userAgent: null, routeTemplate: '/orders', transport },
+				() =>
+					middleware(request, async () => {
+						expect(currentTraceId()).toMatch(/^[a-f0-9]{32}$/);
+						transport.status = status;
+						expect(await middleware(request, async () => terminal)).toBe(terminal);
+						expect(terminal.headers.has('traceparent')).toBe(false);
+						throw failure;
+					}),
+			),
+		).rejects.toBe(failure);
+
+		await runtime.forceFlush();
+		const spans = exporter.getFinishedSpans();
+
+		expect(spans).toHaveLength(1);
+		expect(spans[0]).toMatchObject({
+			name: 'GET /orders',
+			attributes: { 'http.response.status_code': status },
+			status: { code: status === 499 ? SpanStatusCode.UNSET : SpanStatusCode.ERROR },
+			events: [],
+		});
+	},
+);
 
 test('bounded SDK queue drops excess work and flush times out during exporter outage', async () => {
 	let exported = 0;

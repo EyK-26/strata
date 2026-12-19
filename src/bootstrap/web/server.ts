@@ -639,7 +639,9 @@ function openWebServer<T>(
 		port: options.port,
 		...(bunRoutes ? { routes: bunRoutes } : {}),
 		async fetch(request: Request, server: Server<T>) {
-			const matched = select?.(request);
+			const selectedUrl = select ? URL.parse(request.url) : null;
+
+			const matched = select && selectedUrl ? select(request, selectedUrl.pathname) : undefined;
 
 			if (typeof matched === 'function') {
 				return matched(request, server);
@@ -650,7 +652,7 @@ function openWebServer<T>(
 					return respond(request, () => matched);
 				}
 
-				const url = new URL(request.url);
+				const url = selectedUrl ?? new URL(request.url);
 
 				let assetAdmission = false;
 
@@ -964,7 +966,7 @@ export function createInProcessHandler(options: {
 	}
 
 	const handle = async (request: Request): Promise<Response> => {
-		const selected = select(request);
+		const selected = select(request, new URL(request.url).pathname);
 
 		const response =
 			typeof selected === 'function'

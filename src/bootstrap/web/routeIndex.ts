@@ -79,8 +79,8 @@ export function indexRoutes<H>(handlers: Record<string, H>) {
 		);
 	}
 
-	return (request: Request): H | Response | undefined => {
-		const parts = new URL(request.url).pathname.split('/').slice(1);
+	return (request: Request, pathname: string): H | Response | undefined => {
+		const parts = pathname.split('/').slice(1);
 
 		const entry = match(root, parts, 0);
 

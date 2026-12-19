@@ -153,6 +153,23 @@ describe('readRequiredString', () => {
 		);
 	});
 
+	test('rejects an unpaired surrogate after decoding otherwise valid JSON', async () => {
+		const validate = (body: string) =>
+			parseJsonBody(
+				new Request('http://example.test', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body,
+				}),
+				(value) => readRequiredString(expectObject(value), 'name'),
+			);
+
+		await expect(validate('{"name":"\\ud83d"}')).rejects.toThrow(
+			new ValidationError('"name" must be well-formed Unicode.'),
+		);
+		await expect(validate('{"name":"\\ud83d\\ude00"}')).resolves.toBe('😀');
+	});
+
 	test('rejects values outside length bounds', () => {
 		expect(() => readRequiredString({ name: 'a' }, 'name', { minLength: 2 })).toThrow(
 			'"name" must be at least 2 characters.',

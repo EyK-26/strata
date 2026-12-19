@@ -268,3 +268,45 @@ test('the fallback uses the default deadline and an event stream can opt out', a
 		await Promise.allSettled([events]);
 	}
 });
+
+test('SCIM transport errors preserve the protocol, request identity and allowed methods', async () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	let handlers = 0;
+
+	const handler = kernel.route(
+		async () => {
+			handlers++;
+
+			return new Response(null, { status: 204 });
+		},
+		{ scim: [] },
+	);
+
+	const server = createWebServer({
+		port: 0,
+		native: { hostname: '127.0.0.1' },
+		routes: { '/scim/Users': { GET: handler } },
+	});
+
+	try {
+		const response = await fetch(new URL('/scim/Users', server.url), {
+			method: 'POST',
+			headers: { accept: 'text/html', 'x-request-id': 'scim-method-refusal' },
+		});
+
+		expect(response.status).toBe(405);
+		expect(response.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(response.headers.get('content-type')).toBe('application/scim+json');
+		expect(response.headers.get('x-request-id')).toBe('scim-method-refusal');
+		expect(await response.json()).toEqual({
+			schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+			detail: 'Method Not Allowed',
+			status: '405',
+		});
+		expect(handlers).toBe(0);
+	} finally {
+		await server.stop(true);
+	}
+});

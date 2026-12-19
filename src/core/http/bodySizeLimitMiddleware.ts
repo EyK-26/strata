@@ -39,11 +39,8 @@ function guardBody(
 
 	const onAbort = () => state.dispose(signal.reason);
 
+	// The wrapper closes or errors before source cleanup starts.
 	const stopSource = (reason?: unknown, cancel = true) => {
-		if (stopped) {
-			return;
-		}
-
 		stopped = true;
 		signal.removeEventListener('abort', onAbort);
 
