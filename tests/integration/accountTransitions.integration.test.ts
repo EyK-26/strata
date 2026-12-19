@@ -309,6 +309,49 @@ async function withAccounts(work: (fixture: Fixture) => Promise<void>) {
 	}, 'account_transitions');
 }
 
+test('email verification continues only the matching browser session', async () => {
+	await withAccounts(async ({ run, register, browser, mailLink, account }) => {
+		const other = await register('other@example.test');
+
+		const flows = browser.workflows;
+
+		for (const [label, credentialSource, matches] of [
+			['same', 'session', true],
+			['other-account', 'session', false],
+			['token', 'bearer', false],
+		] as const) {
+			const target = await register(`${label}@example.test`);
+
+			const user = label === 'other-account' ? other : target;
+
+			await run((ports) =>
+				flows.sendVerification(ports, request, target, { link: '/verify-email' }),
+			);
+			const link = mailLink();
+
+			const result = await run((ports) =>
+				flows.verifyEmail(
+					{
+						...ports,
+						established: {
+							...ports.established,
+							auth: { credentialSource, user: { ...user, isActive: true } },
+						},
+					},
+					new Request(link.href),
+				),
+			);
+
+			expect(result).toEqual({ status: 'verified', matchesBrowserSession: matches });
+			expect((await account(target.id)).email_verified_at).not.toBeNull();
+			expect((await account(other.id)).email_verified_at).toBeNull();
+			expect(await run((ports) => flows.verifyEmail(ports, new Request(link.href)))).toEqual({
+				status: 'invalid',
+			});
+		}
+	});
+});
+
 test('detailed registration atomically issues an identity credential and a verified workspace invitation', async () => {
 	await withAccounts(async ({ admin, run, account, mailLink, mails, tokens, single }) => {
 		const flows = tokens.workflows;
