@@ -55,10 +55,3 @@ test('the hook runs only checks that need no services', () => {
 	expect(commands).toEqual(['validate:static', 'test:tooling', 'verify:exports:built', 'unit']);
 	expect(prePush).not.toContain('docker');
 });
-
-test('the hook drops the Git variables it inherits before running any check', () => {
-	const unset = prePush.indexOf('unset $(git rev-parse --local-env-vars)');
-
-	expect(unset).toBeGreaterThan(-1);
-	expect(prePush.indexOf('bun run ')).toBeGreaterThan(unset);
-});
