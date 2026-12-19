@@ -1,6 +1,12 @@
 #!/usr/bin/env sh
 set -eu
 
+# Git exports GIT_DIR, GIT_INDEX_FILE and similar to hooks, and they override the working
+# directory. Every check below finds the repository from where it runs, and tests that create
+# scratch repositories must not reach this checkout, so drop them (see scripts/git-environment.ts).
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 # CI uses the version in .bun-version; a different local Bun is allowed (see engines.bun)
 # but can explain results that differ from CI, so mention it without blocking.
 pinned=$(tr -d ' \n' < .bun-version)

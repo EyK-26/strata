@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { gitEnvironment } from './git-environment';
 import { checkPackagePeerCompatibility, type PackageVersion } from './release-readiness';
 
 const ROOT = join(import.meta.dir, '..');
@@ -256,7 +257,7 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 	// shim or a committed build output that nothing reads.
 	const tracked = Bun.spawnSync(
 		['git', 'ls-files', '-z', '--', ...SOURCE_BUILT_PACKAGES.map((directory) => `${directory}/`)],
-		{ cwd: root, stdout: 'pipe', stderr: 'pipe' },
+		{ cwd: root, env: gitEnvironment(process.env), stdout: 'pipe', stderr: 'pipe' },
 	);
 
 	if (tracked.exitCode !== 0) {
