@@ -134,7 +134,8 @@ postgresAdminTest(
 			await operations.unsafe(`
 			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
 			INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'First','first@example.test','first@example.test','fixture',1),(2,'Second','second@example.test','second@example.test','fixture',2);
-			INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
+			INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active');
+            INSERT INTO failed_job(job_name,job_id,payload,exception) VALUES('private','private-1','{"tenantId":2}','private failure');
 			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
 			INSERT INTO subscription(id,tenant_id,stripe_subscription_id,status,stripe_event_time) VALUES(1,1,'sub_first','active',NOW()),(2,2,'sub_second','active',NOW());
 			INSERT INTO stripe_customer_workspace(tenant_id,stripe_customer_id) VALUES(1,'cus_first'),(2,'cus_second');
@@ -442,7 +443,7 @@ for (const tenancy of ['rls', 'none'] as const) {
 						"INSERT INTO users(id,name,email,email_lookup,password,tenant_id) VALUES(1,'Home','home@example.test','home@example.test','fixture',1)",
 					);
 					await admin.unsafe(
-						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(2,1,'member','active')",
+						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,1,'member','active')",
 					);
 					await expect(admin.unsafe('DELETE FROM tenant WHERE id=1')).rejects.toMatchObject({
 						errno: '23503',

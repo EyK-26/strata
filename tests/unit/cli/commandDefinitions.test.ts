@@ -52,6 +52,7 @@ test('strata.config.ts entries register the commands that need them', () => {
 		).sort(),
 	).toEqual([
 		'auth:provision-admin',
+		'auth:reset-mfa',
 		'dev',
 		'encryption:rotate',
 		'env:init',

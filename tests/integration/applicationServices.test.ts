@@ -481,6 +481,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					TENANCY_DRIVER: tenancy,
+					TOKEN_HASH_PEPPER: 'fixture'.repeat(8),
 					SIEM_EXPORT_URL: 'https://93.184.216.34/ingest',
 				},
 				createPersistenceInvocation(fixture.application, 'test'),
@@ -605,6 +606,7 @@ test('application view data renders established users, guest state and captured 
 							name: 'name' in user ? user.name : '',
 							email: 'email' in user ? user.email : '',
 							role: 'role' in user ? user.role : 'member',
+							abilities: [],
 						}
 					: null,
 			);

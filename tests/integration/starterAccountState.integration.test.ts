@@ -466,29 +466,40 @@ for (const tenancy of ['rls'] as const) {
 							text: `INSERT INTO tenant (slug) VALUES (${database.dialect.placeholder(1)})`,
 							params: ['two'],
 						});
-						const target = await selectedUsers(database).create({
-							name: 'Original',
-							...emails.emailColumns('target@example.test'),
-							email_verified_at: new Date(),
-							password: await hashPassword(password),
-							is_admin: false,
-							tenant_id: 2,
-							mfa_enabled: true,
-							mfa_recovery_codes: JSON.stringify(
-								recoveryCodes.map((code) =>
-									hashRecoveryCode(code, resolveTokenPepper(process.env)),
+						const target = await selectedUsers(database).create(
+							{},
+							{
+								name: 'Original',
+								...emails.emailColumns('target@example.test'),
+								email_verified_at: new Date(),
+								password: await hashPassword(password),
+								is_admin: false,
+								tenant_id: 2,
+								mfa_enabled: true,
+								mfa_recovery_codes: JSON.stringify(
+									recoveryCodes.map((code) =>
+										hashRecoveryCode(code, resolveTokenPepper(process.env)),
+									),
 								),
-							),
-							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
-						});
+								mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
+							},
+						);
 
-						const neighbor = await selectedUsers(database).create({
-							name: 'Neighbor',
-							...emails.emailColumns('neighbor@example.test'),
-							email_verified_at: new Date(),
-							password: await hashPassword(password),
-							is_admin: false,
-							tenant_id: 1,
+						const neighbor = await selectedUsers(database).create(
+							{},
+							{
+								name: 'Neighbor',
+								...emails.emailColumns('neighbor@example.test'),
+								email_verified_at: new Date(),
+								password: await hashPassword(password),
+								is_admin: false,
+								tenant_id: 1,
+							},
+						);
+
+						await database.execute({
+							text: "INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(2,$1,'member','active'),(1,$2,'member','active')",
+							params: [target.get('id'), neighbor.get('id')],
 						});
 
 						return { target, neighbor };
@@ -986,13 +997,16 @@ for (const tenancy of ['rls'] as const) {
 
 						return Promise.all(
 							[1, 2].map((tenant_id) =>
-								database.model(User).create({
-									name: 'Member',
-									...emails.emailColumns(`workflow${tenant_id}@example.test`),
-									password: hash,
-									tenant_id,
-									is_admin: false,
-								}),
+								database.model(User).create(
+									{},
+									{
+										name: 'Member',
+										...emails.emailColumns(`workflow${tenant_id}@example.test`),
+										password: hash,
+										tenant_id,
+										is_admin: false,
+									},
+								),
 							),
 						);
 					});

@@ -154,7 +154,7 @@ describe('generated src/cli/register.ts', () => {
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(createApp).toContain(
-			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, initialAdmin: true }',
+			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true, initialAdmin: true }',
 		);
 		expect(createApp).toContain('accountCommands,');
 		expect(
@@ -169,7 +169,7 @@ describe('generated src/cli/register.ts', () => {
 
 		expect(plan.decisions.initialAdmin).toBe(false);
 		expect(renderCreateAppTs(plan)).toContain(
-			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts },',
+			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, signedUrls: true, session: false },',
 		);
 	});
 

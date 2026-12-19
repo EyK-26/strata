@@ -107,6 +107,9 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			"INSERT INTO users (id,name,email,email_lookup,password,tenant_id) VALUES (1,'One','one@test','one@test','fixture',1),(2,'Two','two@test','two@test','fixture',2)",
 		);
 		await admin.unsafe(
+			"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(1,1,'member','active'),(2,2,'member','active')",
+		);
+		await admin.unsafe(
 			"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) VALUES ('reset',1,'expired',$1),('verify',2,'active',NOW()+interval '1 day')",
 			[expired],
 		);

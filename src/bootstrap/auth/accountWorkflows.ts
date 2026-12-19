@@ -103,11 +103,13 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 
 export function parseCredentialManagement(payload: unknown, allowConfirmation = false) {
 	const { password, revoke } = validateObject(payload, {
-		password: allowConfirmation
-			? [stringRule(), maxLength(PASSWORD_MAX_LENGTH)]
-			: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+		password: [stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
 	});
+
+	if (!allowConfirmation && !password) {
+		throw new ValidationError('A current password is required.');
+	}
 
 	return {
 		password,

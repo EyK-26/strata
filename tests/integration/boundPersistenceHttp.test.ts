@@ -1057,7 +1057,8 @@ test('owned HTTP business admission carries detached principal claims and never 
 			assert.deepEqual(ports.established.tenant, DEFAULT_TENANT);
 			assert.notEqual(ports.established.tenant, DEFAULT_TENANT);
 			assert.equal(currentTenant(), ports.established.tenant);
-			assert.deepEqual(present(envelopes.at(-1)).tenant, { id: DEFAULT_TENANT.id });
+			// A single-tenant execution must not stamp its display default onto durable events.
+			assert.equal(present(envelopes.at(-1)).tenant, undefined);
 
 			if (user) {
 				assert.deepEqual(actor, {

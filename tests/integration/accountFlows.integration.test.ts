@@ -470,7 +470,7 @@ test('JSON sign-in maps every password outcome and refunds only challenges and s
 	expect(redirect.headers.get('location')).toBe('/bye');
 });
 
-test('token issuance requires workspace membership and grants only held abilities', async () => {
+test('identity tokens omit tenant grants and workspace tokens require membership and held abilities', async () => {
 	const member = await createUser();
 
 	const outsider = await createUser({ membership: null });
@@ -491,9 +491,25 @@ test('token issuance requires workspace membership and grants only held abilitie
 			flows.issueToken(ports, request(), { ...credentials, email: member.email, password: 'no' }),
 		),
 	).toEqual({ status: 'denied', error: 'invalid_credentials' });
+	const identity = await run((ports) =>
+		flows.issueToken(ports, request(), { ...credentials, email: outsider.email }),
+	);
+
+	expect(identity.status).toEqual('issued');
+	expect(
+		(
+			await admin.unsafe('SELECT tenant_id,abilities FROM api_tokens WHERE user_id=$1', [
+				outsider.id,
+			])
+		)[0],
+	).toMatchObject({ tenant_id: null, abilities: '[]' });
 	expect(
 		await run((ports) =>
-			flows.issueToken(ports, request(), { ...credentials, email: outsider.email }),
+			flows.issueToken(ports, request(), {
+				...credentials,
+				email: outsider.email,
+				abilities: ['workspace:manage'],
+			}),
 		),
 	).toEqual({ status: 'membership-required' });
 	await expect(
@@ -521,7 +537,7 @@ test('token issuance requires workspace membership and grants only held abilitie
 		[member.id],
 	);
 
-	expect(token).toMatchObject({ tenant_id: 1, abilities: '[]' });
+	expect(token).toMatchObject({ tenant_id: null, abilities: '[]' });
 
 	// Without workspace grants the role abilities bound the token.
 	const plain = await createUser();
@@ -780,14 +796,18 @@ test('GitHub login provisions, claims unverified accounts and honours MFA', asyn
 
 test('enterprise SSO follows its immutable binding and preserves local account ownership', async () => {
 	const fresh = `enterprise-${++sequence}@example.test`;
+
 	const renamed = `enterprise-${++sequence}@example.test`;
+
 	const providerScope = JSON.stringify(['https://directory.example.test', 'fixture-client', '']);
+
 	const profile = (email: string, providerUserId: string) => ({
 		email,
 		name: 'Directory User',
 		providerScope,
 		providerUserId,
 	});
+
 	const login = (email: string, subject: string, tenant = 1) =>
 		run(
 			(ports) => flows.completeSsoLogin(ports, request(), profile(email, subject), 'oidc'),
@@ -812,13 +832,16 @@ test('enterprise SSO follows its immutable binding and preserves local account o
 		'SELECT password FROM users WHERE email_lookup = $1',
 		[lookup(fresh)],
 	);
+
 	expect([...stored]).toEqual([{ password: '' }]);
 	expect(
 		await admin.unsafe('SELECT id FROM users WHERE email_lookup = $1', [lookup(renamed)]),
 	).toHaveLength(0);
 
 	const local = await createUser({ email_verified_at: null, mfa: generateTotpSecret() });
+
 	const before = await userRow(local.id);
+
 	expect((await login(local.email, 'verified-operator-link')).status).toBe('not-provisioned');
 	expect(await userRow(local.id)).toEqual(before);
 	const { bindingKey, providerKey } = enterpriseIdentityBinding(
@@ -827,6 +850,7 @@ test('enterprise SSO follows its immutable binding and preserves local account o
 		providerScope,
 		'verified-operator-link',
 	);
+
 	await admin.unsafe(
 		'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 1, $3)',
 		[bindingKey, providerKey, local.id],
@@ -978,7 +1002,7 @@ test('password reset requests are neutral and a signed link sets one password', 
 		{ email: target.email, password: 42 },
 	]) {
 		expect(await run((ports) => flows.resetPassword(ports, signed, input))).toEqual({
-			status: 'invalid',
+			status: input.email === null ? 'invalid' : 'invalid-password',
 		});
 	}
 

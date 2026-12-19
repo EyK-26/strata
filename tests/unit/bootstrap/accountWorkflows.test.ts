@@ -131,6 +131,9 @@ test('credential management requires a password and an unambiguous revocation ha
 	expect(parseCredentialManagement({ password, revoke: 'token:12' }).tokenId).toBe(12);
 	expect(parseCredentialManagement({ password, revoke: `device:${device}` }).device).toBe(device);
 	expect(() => parseCredentialManagement({})).toThrow();
+	expect(parseCredentialManagement({}, true).password).toBeUndefined();
+	expect(() => parseCredentialManagement({ password: 12 }, true)).toThrow();
+	expect(() => parseCredentialManagement({ password: 'a'.repeat(1025) }, true)).toThrow();
 
 	for (const revoke of ['token:0', 'token:1.5', 'device:123', 'all', '']) {
 		expect(() => parseCredentialManagement({ password, revoke })).toThrow();
