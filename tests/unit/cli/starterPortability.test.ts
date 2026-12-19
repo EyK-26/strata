@@ -367,7 +367,8 @@ describe('generated API docs', () => {
 
 			const steps = log.mock.calls.flat().join('\n');
 
-			expect(steps).toMatch(/db:migrate.*create workspace 1.*README.md.*bun run dev/s);
+			expect(steps).toMatch(/db:migrate.*Initializes workspace 1.*bun run dev/s);
+			expect(steps).not.toContain('create workspace 1 as shown');
 		} finally {
 			log.mockRestore();
 		}

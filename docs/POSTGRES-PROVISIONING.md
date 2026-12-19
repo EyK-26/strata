@@ -62,7 +62,7 @@ Keep the operations login outside the runtime role's membership graph.
 
    ```sql
    GRANT USAGE ON SCHEMA public TO app_operations;
-   GRANT SELECT (id, slug) ON public.tenant TO app_operations;
+   GRANT SELECT (id, slug, status) ON public.tenant TO app_operations;
    ```
 
    Add the following grants for each enabled operation. Substitute the corresponding
