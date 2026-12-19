@@ -48,18 +48,7 @@ test('postgres runtime resolution never provisions production/staging', async ()
 
 	expect(createApp).toContain('ensureDatabase: ensureAppDatabase');
 	expect(createApp).toContain('defineApp({');
-	for (const file of ['migrate', 'fresh']) {
-		expect(await readFile(join(dir, `src/db/${file}.ts`), 'utf8')).toContain(
-			'ensureAppDatabase({ provision: true, environment })',
-		);
-	}
-
-	for (const file of ['status', 'rollback']) {
-		expect(await readFile(join(dir, `src/db/${file}.ts`), 'utf8')).toContain(
-			'ensureAppDatabase({ provision: false, environment })',
-		);
-	}
-
+	// Which schema commands provision roles: tests/unit/bootstrap/migrationCommands.test.ts.
 	const probeDirectory = join(dir, 'src/bootstrap');
 
 	const appEnv = join(import.meta.dir, '../../../src/core/runtime/appEnv.ts');

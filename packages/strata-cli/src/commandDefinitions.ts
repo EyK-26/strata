@@ -1,8 +1,12 @@
-import { pathToFileURL } from 'node:url';
-
 import type { ApplicationRuntime } from './applicationCommands.ts';
+import { encryptionRotateCommand, provisionAdminCommand } from './commands/accounts.ts';
 import { devCommand } from './commands/dev.ts';
-import { migrateCommand, migrateFreshCommand } from './commands/migrate.ts';
+import {
+	migrateCommand,
+	migrateFreshCommand,
+	migrateRollbackCommand,
+	migrateStatusCommand,
+} from './commands/migrate.ts';
 import { runCommand } from './commands/run.ts';
 import { secretsCheckCommand } from './commands/secretsCheck.ts';
 import { startCommand } from './commands/start.ts';
@@ -17,7 +21,7 @@ import type {
 } from './types.ts';
 
 /** A strata.config.ts entry whose presence registers a command; the handler receives its path. */
-type CommandEntry = 'migrate' | 'fresh' | 'migrateStatus' | 'rollback' | 'schedule';
+type CommandEntry = 'application' | 'schedule';
 
 /**
  * One command of the published CLI: its name, help text and argument contract, how it runs and
@@ -41,10 +45,6 @@ type CommandDefinition = CommandContract & { readonly name: string } & (
 				readonly entry?: 'schedule';
 				readonly handler: (runtime: ApplicationRuntime, entry: string) => StrataCommandLoader;
 		  }
-		| {
-				/** The generated application registers it; the CLI documents and validates it. */
-				readonly mode: 'generated';
-		  }
 	);
 
 /** Writes application files from a template; registered in every application. */
@@ -56,39 +56,6 @@ type ScaffoldDefinition = CommandContract & {
 
 const ROLLBACK_USAGE =
 	'[--force]\nOutside local, development and test environments, --force confirms the rollback.';
-
-/** Runs the migration-status or rollback entry and closes it. */
-function migrationEntry(name: 'migrate:status' | 'migrate:rollback', path: string) {
-	const exported = name === 'migrate:rollback' ? 'rollback' : 'status';
-
-	return async () =>
-		async (...args: string[]) => {
-			if (args.some((arg) => name !== 'migrate:rollback' || arg !== '--force')) {
-				throw new Error(
-					`${name} takes no arguments${name === 'migrate:rollback' ? ' other than --force' : ''}.`,
-				);
-			}
-
-			const entry = await import(pathToFileURL(path).href);
-
-			if (typeof entry[exported] !== 'function') {
-				throw new Error(`${path} must export ${exported}().`);
-			}
-
-			// The arguments were validated against this environment: --force is confirmed.
-			const environment = Object.freeze({ ...process.env });
-
-			try {
-				await (exported === 'rollback'
-					? entry.rollback(environment, { force: args.includes('--force') })
-					: entry[exported](environment));
-			} finally {
-				if (typeof entry.close === 'function') {
-					await entry.close();
-				}
-			}
-		};
-}
 
 const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{ name: 'help', description: 'List available commands', mode: 'help' },
@@ -140,7 +107,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		usage: '[--seed] [--test]',
 		flags: ['--seed', '--test'],
 		mode: 'cli',
-		entry: 'migrate',
+		entry: 'application',
 		handler:
 			(app) =>
 			async () =>
@@ -152,8 +119,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		name: 'migrate:status',
 		description: 'List applied, pending and missing migration definitions',
 		mode: 'cli',
-		entry: 'migrateStatus',
-		handler: (_app, path) => migrationEntry('migrate:status', path),
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await migrateStatusCommand(app, args);
+			},
 	},
 	{
 		name: 'migrate:rollback',
@@ -163,8 +135,13 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		flags: ['--force'],
 		confirmOutsideLocal: true,
 		mode: 'cli',
-		entry: 'rollback',
-		handler: (_app, path) => migrationEntry('migrate:rollback', path),
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await migrateRollbackCommand(app, args);
+			},
 	},
 	{
 		name: 'migrate:fresh',
@@ -173,7 +150,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		flags: ['--seed'],
 		optionHint: 'migrate:fresh supports only --seed.',
 		mode: 'cli',
-		entry: 'fresh',
+		entry: 'application',
 		handler:
 			(app) =>
 			async () =>
@@ -324,13 +301,27 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 		usage: '--email <address> --name <name> --password-stdin [--tenant <id>]',
 		flags: ['--password-stdin'],
 		values: ['--email', '--name', '--tenant'],
-		mode: 'generated',
+		mode: 'cli',
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await provisionAdminCommand(app, args);
+			},
 	},
 	{
 		name: 'encryption:rotate',
 		description:
 			'Re-encrypt stored account fields under the active KMS key, resuming from the last checkpoint',
-		mode: 'generated',
+		mode: 'cli',
+		entry: 'application',
+		handler:
+			(app) =>
+			async () =>
+			async (...args) => {
+				await encryptionRotateCommand(app, args);
+			},
 	},
 ];
 

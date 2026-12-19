@@ -51,15 +51,22 @@ export async function withIsolatedBoundDatabase<T>(
 	const configured: {
 		databaseOptions(env: Readonly<Record<string, string | undefined>>): DatabaseConnectionOptions;
 	} = await import(new URL('./src/bootstrap/database.ts', import.meta.url).href);
-	const migration: {
-		withMigrationDatabase<T>(
-			work: (connection: {
-				unsafe<Row>(text: string, params?: readonly unknown[]): Promise<Row[]>;
-			}) => Promise<T>,
-		): Promise<T>;
-	} = await import(new URL('./src/db/migrationRuntime.ts', import.meta.url).href);
+	const {
+		migrations,
+	}: {
+		migrations: {
+			withDatabase<T>(
+				environment: Readonly<Record<string, string | undefined>>,
+				work: (connection: {
+					unsafe<Row>(text: string, params?: readonly unknown[]): Promise<Row[]>;
+				}) => Promise<T>,
+			): Promise<T>;
+		};
+	} = await import(new URL('./src/bootstrap/createApp.ts', import.meta.url).href);
 	const runSchema = (schema: Parameters<typeof Schema.run>[1]) =>
-		migration.withMigrationDatabase((connection) => Schema.run(connection, schema));
+		migrations.withDatabase(Object.freeze({ ...process.env }), (connection) =>
+			Schema.run(connection, schema),
+		);
 	const declarations = createDatabaseBindings({
 		...fixture.definition,
 		connections: {
@@ -104,8 +111,9 @@ export async function withIsolatedBoundDatabase<T>(
 										// The unchanged consumer owns its Schema.run call. Only DDL uses
 										// the generated migration connection; ORM traffic stays restricted.
 										if (/^\s*(?:CREATE|ALTER|DROP)\b/i.test(statement.text)) {
-											return migration.withMigrationDatabase((connection) =>
-												connection.unsafe<R>(statement.text, statement.params),
+											return migrations.withDatabase(
+												Object.freeze({ ...process.env }),
+												(connection) => connection.unsafe<R>(statement.text, statement.params),
 											);
 										}
 										return native.execute<R>(statement);

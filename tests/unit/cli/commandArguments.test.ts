@@ -49,17 +49,11 @@ test('all shipped commands show help and reject unknown options before boot or d
 			join(root, 'strata.config.ts'),
 			`export default {
 			application: './sentinel.ts', schedule: './sentinel.ts', preload: './sentinel.ts',
-			migrate: './sentinel.ts', fresh: './sentinel.ts', migrateStatus: './sentinel.ts', rollback: './sentinel.ts',
+			seed: './sentinel.ts',
 		};`,
 		);
 		await writeFile(join(root, 'sentinel.ts'), sentinel);
-		await writeFile(join(root, 'src/cli/initialAdmin.ts'), sentinel);
-		await writeFile(
-			join(root, 'src/cli/register.ts'),
-			renderCliRegisterTs(
-				compileStarterFeatures(fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes']))),
-			),
-		);
+		await writeFile(join(root, 'src/cli/register.ts'), renderCliRegisterTs());
 
 		for (const registry of [repositoryCommands, undefined]) {
 			const contracts = registry ? repositoryContracts : undefined;

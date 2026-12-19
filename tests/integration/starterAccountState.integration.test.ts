@@ -176,9 +176,9 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 		}
 
 		admin = new SQL(postgresUrlOptions(a.href));
-		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
+		const { migrations } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
-		await migrate();
+		await migrations.migrate({ ...process.env });
 		await verify(app, admin);
 	} finally {
 		process.chdir(repoRoot);

@@ -28,6 +28,7 @@ import {
 	valueService,
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createFieldEncryptionRotationMigration } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { BadRequestError } from '@getstrata/core/errors/http';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
@@ -3675,4 +3676,80 @@ test('boot owns filtered HTTP and command logs through flush and explicit sink c
 	expect(JSON.parse(lines[1] ?? '{}').tenantId).toBe(1);
 	expect(lines.join('')).not.toContain('private');
 	expect(closed).toBe(1);
+});
+
+test('an application without an account directory has no account commands', async () => {
+	const { app } = await fixture();
+
+	expect(app.accountCommands).toBeUndefined();
+});
+
+test('account commands provision the first admin and rotate its email through a command boot', async () => {
+	const { definition, database } = await fixture();
+
+	const connection = connect(database);
+
+	await connection.unsafe(`CREATE TABLE users (
+		id SERIAL PRIMARY KEY,
+		name TEXT NOT NULL,
+		email TEXT NOT NULL,
+		email_lookup TEXT UNIQUE,
+		password TEXT NOT NULL,
+		is_admin BOOLEAN NOT NULL DEFAULT FALSE
+	)`);
+	await connection.unsafe(
+		'CREATE TABLE initial_admin_provisioning (id INTEGER PRIMARY KEY, email TEXT)',
+	);
+	await createFieldEncryptionRotationMigration('rotation').up(connection as never);
+	const keys = { old: '11'.repeat(32), new: '22'.repeat(32) };
+
+	const keyring = (activeKeyId: 'old' | 'new') =>
+		JSON.stringify({ version: 2, activeKeyId, encryptionKeys: keys, lookupKey: 'f1'.repeat(32) });
+
+	const accounts = defineAccountDirectory({
+		model: class User {} as never,
+		oneTimeTokenModel: class AuthOneTimeToken {} as never,
+		rls: false,
+		emailLookup: true,
+	});
+
+	// Without the claim table the application can rotate but never provisions an admin.
+	const rotationOnly = defineApp({ ...definition, auth: { ...definition.auth, accounts } });
+
+	expect(rotationOnly.accountCommands?.provisionInitialAdmin).toBeUndefined();
+	expect(rotationOnly.accountCommands?.rotateEncryption).toBeFunction();
+	const { accountCommands } = defineApp({
+		...definition,
+		auth: { ...definition.auth, accounts, initialAdmin: true },
+	});
+
+	ok(accountCommands?.provisionInitialAdmin);
+	expect(accountCommands.tenantRequired).toBe(false);
+	await accountCommands.provisionInitialAdmin(
+		{ email: 'Owner@Example.TEST', name: 'Owner', password: 'Provision!Password123' },
+		{ ...process.env, KMS_ENCRYPTION_KEYRING: keyring('old') },
+	);
+	const [stored] = await connection.unsafe<{ email: string; is_admin: boolean }[]>(
+		'SELECT email, is_admin FROM users',
+	);
+
+	expect(stored?.is_admin).toBe(true);
+	expect(stored?.email).not.toContain('owner@example.test');
+
+	const rotated = { ...process.env, KMS_ENCRYPTION_KEYRING: keyring('new') };
+
+	expect(await accountCommands.rotateEncryption(rotated)).toBe(1);
+	const [current] = await connection.unsafe<{ email: string }[]>('SELECT email FROM users');
+
+	expect(current?.email).not.toBe(stored?.email);
+	// A rerun finds every row current and rewrites nothing.
+	expect(await accountCommands.rotateEncryption(rotated)).toBe(0);
+	// The one-time claim row refuses a second provisioning before it reads any account.
+	await expect(
+		accountCommands.provisionInitialAdmin(
+			{ email: 'second@example.test', name: 'Second', password: 'Provision!Password123' },
+			rotated,
+		),
+	).rejects.toThrow('A record with these values already exists.');
+	expect((await connection.unsafe('SELECT id FROM users')).length).toBe(1);
 });

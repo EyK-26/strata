@@ -10,6 +10,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { renderCreateAppTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
 import { createGeneratedSourceApps } from '../../helpers/generatedSourceApps.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -138,20 +139,37 @@ describe('generated src/cli/register.ts', () => {
 		expect(readme).not.toContain('The synchronous queue handles jobs inline');
 	});
 
-	test('user-auth generation registers admin provisioning and adds its independent file migration', async () => {
+	test('user-auth generation exports the account commands and adds the admin claim migration', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['admin-register', '--yes']);
 
 		const commands = await loadAppCommands(await resolveApp(app));
 
-		expect(typeof commands['auth:provision-admin']).toBe('function');
-		expect(await readFile(join(app, 'src/cli/initialAdmin.ts'), 'utf8')).toContain(
-			'runInitialAdminCommand',
+		// The published CLI owns auth:provision-admin; the application only names its accounts.
+		expect(commands).toEqual({});
+		await expect(access(join(app, 'src/cli/initialAdmin.ts'))).rejects.toThrow();
+		await expect(access(join(app, 'src/cli/encryptionRotation.ts'))).rejects.toThrow();
+		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
+
+		expect(createApp).toContain(
+			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts, initialAdmin: true }',
 		);
+		expect(createApp).toContain('accountCommands,');
 		expect(
 			await readFile(join(app, 'src/db/migrations/0004_initial_admin_provisioning.ts'), 'utf8'),
 		).toContain('Cannot discard a completed');
+	});
+
+	test('without MFA the application keeps rotation but cannot provision an initial admin', () => {
+		const plan = compileStarterFeatures(
+			fixtureLayers(parseFixtureArgs(['--frontend=api', '--auth=token', '--email-verification'])),
+		);
+
+		expect(plan.decisions.initialAdmin).toBe(false);
+		expect(renderCreateAppTs(plan)).toContain(
+			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts },',
+		);
 	});
 
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
@@ -164,8 +182,8 @@ describe('generated src/cli/register.ts', () => {
 		const commands = await loadAppCommands(resolved);
 
 		expect(resolved.commandsModule).toBe(join(app, 'src/cli/register.ts'));
-		// Every starter has user accounts, so the only app commands are its own auth and rotation tools.
-		expect(Object.keys(commands)).toEqual(['auth:provision-admin', 'encryption:rotate']);
+		// The published CLI provides every starter command; the registry is the app's own.
+		expect(Object.keys(commands)).toEqual([]);
 		expect(resolved.application).toBe(join(app, 'src/bootstrap/createApp.ts'));
 
 		const output = captureConsole();
@@ -278,9 +296,7 @@ console.log("missing-redis-before-application");
 
 		try {
 			for (const app of [fixtures.rls, fixtures.hobby, fixtures.team]) {
-				const { layers } = JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8'));
-
-				const expectedRegister = renderCliRegisterTs(compileStarterFeatures(layers));
+				const expectedRegister = renderCliRegisterTs();
 
 				const actualRegister = await readFile(join(app, 'src/cli/register.ts'), 'utf8');
 

@@ -98,6 +98,7 @@ import {
 	parseFrontendMode,
 } from '@getstrata/core/runtime/frontendMode';
 import { type AuthEventLogger, AuthEvents } from '@getstrata/core/security/securityEvents';
+import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
@@ -105,6 +106,8 @@ import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddlewar
 import type { PageRenderer } from '@getstrata/core/view';
 import type { Server } from 'bun';
 
+import { provisionInitialAdmin, rotateAccountEncryption } from './accountCommands';
+import type { InitialAdminInput } from './accountCommands';
 import {
 	loadApplicationConfig,
 	resolveApplicationPublicTenancy,
@@ -132,6 +135,7 @@ import {
 	createApplicationServices,
 	resolveApplicationServiceConfig,
 } from './application/services';
+import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import type { MetadataAuthOptions } from './auth/metadataAuthManager';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
@@ -139,6 +143,7 @@ import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import { resolveHttpResponsePolicy } from './httpResponsePolicy';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
+import { createMigrationCommands, type MigrationCommands } from './migrationCommands';
 import {
 	composeModuleAbilities,
 	composeModuleModels,
@@ -312,6 +317,17 @@ export interface AppDefinition<
 		readonly create: (options: ApplicationAuthOptions) => NoInfer<A>;
 		readonly token: ServiceToken<A>;
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
+		/**
+		 * The account directory of the users table. With it, `defineApp` returns the
+		 * `accountCommands` behind `strata auth:provision-admin` and `strata encryption:rotate`.
+		 */
+		readonly accounts?: AccountDirectoryDefinition;
+		/**
+		 * The `initial_admin_provisioning` claim table exists, so `accountCommands` can provision
+		 * the first administrator. Leave it off when the application lacks email verification or
+		 * MFA: an administrator must complete both.
+		 */
+		readonly initialAdmin?: boolean;
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** Application policies share the authorization gate with module policies. */
@@ -325,7 +341,20 @@ export interface AppDefinition<
 	 */
 	readonly tenantScopedCache?: boolean;
 	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
-	readonly migrate: (
+	/**
+	 * Where the migrations live and, under RLS, the runtime role's privileges on the
+	 * application's own tables. `directory` is relative to `root`; it defaults to
+	 * `src/db/migrations`.
+	 */
+	readonly migrations?: {
+		readonly directory?: string;
+		readonly runtimeGrants?: PostgresRuntimeGrants;
+	};
+	/**
+	 * Replaces the step that applies pending migrations, at boot and in `strata migrate`.
+	 * Omitted, the migrations in `migrations.directory` are applied.
+	 */
+	readonly migrate?: (
 		environment?: Readonly<Record<string, string | undefined>>,
 	) => Promise<void> | Promise<number>;
 	readonly ensureDatabase?: (options: {
@@ -618,7 +647,17 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const durableListeners = definition.outbox.listeners;
 
-	const migrate = definition.migrate;
+	const migrations = createMigrationCommands({
+		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
+		tenancy: definition.tenancy,
+		defaults: definition.defaults,
+		database: definition.database,
+		ensureDatabase: definition.ensureDatabase,
+		runtimeGrants: definition.migrations?.runtimeGrants,
+		migrate: definition.migrate,
+	});
+
+	const migrate = definition.migrate ?? migrations.migrate;
 
 	const buildRoutes = definition.routes ?? buildApplicationRoutes;
 
@@ -1181,8 +1220,68 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		resolveBootConfiguration(definition, {}, environment);
 	}
 
-	return Object.freeze({ bootstrapApp, checkEnvironment, createApp, createAppServer });
+	const accounts = definition.auth.accounts;
+
+	/** The account commands run against a command boot of this application. */
+	function accountCommandOptions(
+		accountDirectory: AccountDirectoryDefinition,
+		environment: Readonly<Record<string, string | undefined>>,
+	) {
+		return {
+			accounts: accountDirectory,
+			environment: resolveBootConfiguration(definition, {}, environment).env,
+			boot: (repositories: NonNullable<DatabaseDefinition['repositories']>) =>
+				bootstrapApp({
+					migrate: false,
+					mode: 'command',
+					environment,
+					persistence: { repositories },
+				}),
+		};
+	}
+
+	const accountCommands: AccountCommands | undefined =
+		accounts &&
+		Object.freeze({
+			tenantRequired: accounts.rls,
+			...(definition.auth.initialAdmin === true
+				? {
+						provisionInitialAdmin: (
+							input: InitialAdminInput,
+							environment: Readonly<Record<string, string | undefined>>,
+						) => provisionInitialAdmin(accountCommandOptions(accounts, environment), input),
+					}
+				: {}),
+			rotateEncryption: (environment: Readonly<Record<string, string | undefined>>) =>
+				rotateAccountEncryption(accountCommandOptions(accounts, environment)),
+		});
+
+	return Object.freeze({
+		bootstrapApp,
+		checkEnvironment,
+		createApp,
+		createAppServer,
+		migrations,
+		accountCommands,
+	});
 }
+
+/** What `strata auth:provision-admin` and `strata encryption:rotate` run. */
+export interface AccountCommands {
+	/** Tenancy applications provision the first admin into an existing tenant. */
+	readonly tenantRequired: boolean;
+	/** Present only when the definition sets `auth.initialAdmin`. */
+	readonly provisionInitialAdmin?: (
+		input: InitialAdminInput,
+		environment: Readonly<Record<string, string | undefined>>,
+	) => Promise<void>;
+	/** Returns how many accounts were rewritten, or undefined when nothing is encrypted. */
+	rotateEncryption(
+		environment: Readonly<Record<string, string | undefined>>,
+	): Promise<number | undefined>;
+}
+
+export type { MigrationCommands };
 
 /**
  * The capabilities of the queue bound to CORE_QUEUE_TOKEN. Job control stays on the framework

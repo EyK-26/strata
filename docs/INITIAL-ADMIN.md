@@ -1,6 +1,6 @@
 # Initial-admin provisioning
 
-All public starters generate `auth:provision-admin`. The operator must verify their email and enroll in MFA before receiving administrator privileges. An application generated without either capability omits the command and its claim migration. The command, its registration and its migration are generated application files; package updates do not add them to an application that lacks them.
+All public starters can run `bun strata auth:provision-admin`. The operator must verify their email and enroll in MFA before receiving administrator privileges. An application generated without either capability has no claim migration and leaves `auth.initialAdmin` unset, so the command refuses before reading a password. The claim migration is a generated application file; package updates do not add it to an application that lacks it.
 
 ## Operator procedure
 
@@ -25,7 +25,7 @@ Email is trimmed/lowercased; names are trimmed. The command does not set `email_
 
 ## Atomic one-time claim
 
-The application-generated command inserts singleton claim ID 1 into `initial_admin_provisioning` inside the same framework transaction as the user insert. Its primary key serializes competing provisioning commands across all tenants/processes. The command then checks for any existing admin, any case-insensitive matching account and, where applicable, the selected tenant. It inserts a new admin only when all checks pass. Existing accounts are never promoted or overwritten.
+The command inserts singleton claim ID 1 into `initial_admin_provisioning` inside the same framework transaction as the user insert. Its primary key serializes competing provisioning commands across all tenants/processes. The command then checks for any existing admin, any case-insensitive matching account and, where applicable, the selected tenant. It inserts a new admin only when all checks pass. Existing accounts are never promoted or overwritten.
 
 Any refusal or SQL failure rolls back both claim and account. After a successful commit, the claim records the normalized email and database timestamp and blocks subsequent provisioning, even if the account is later deleted. This is an application-global bootstrap operation, not a per-tenant admin management command. Run it before admission: the claim serializes these commands, not arbitrary custom admin writes or registration paths.
 
@@ -35,6 +35,6 @@ A connection can fail after commit before the operator receives success. Inspect
 
 ## Adoption and supported customization
 
-Keep the CLI's `runInitialAdminCommand` from `@getstrata/cli/initialAdmin` for bounded input validation and credential-safe failures. The generated application callback owns user columns, admin policy and the transactional claim. Adapt that callback for custom identity schemas or administrator policies; do not copy framework hashing, transaction or RLS mechanisms. If an application's deployment is invitation-only or uses external identity, supply its appropriate administrative flow instead of creating a password account.
+`bun strata auth:provision-admin` runs `runInitialAdminCommand` from `@getstrata/cli/initialAdmin` for bounded input validation and credential-safe failures, then the `accountCommands.provisionInitialAdmin` that `defineApp` returns when `auth.accounts` names the account directory. It writes the account directory's user columns and the transactional claim. For a custom identity schema or administrator policy, register your own `auth:provision-admin` in `src/cli/register.ts` (an application command replaces the built-in one) and keep `runInitialAdminCommand` around it; do not copy framework hashing, transaction or RLS mechanisms. If an application's deployment is invitation-only or uses external identity, supply its appropriate administrative flow instead of creating a password account.
 
 Demo seeds stay development-only. This command does not audit, disable or rotate accounts already present in the database. Additional administrators, lost-admin recovery, tenant lifecycle and session/token revocation remain explicit application administration with its own authorization/audit requirements. Provisioning does not substitute for deployment security review or provider qualification.

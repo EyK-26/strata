@@ -59,30 +59,45 @@ import config from "../config/app.ts";
 import paths from "../../strata.config.ts";
 import { databaseOptions } from "./database.ts";
 import { createStarterAuthServices, STARTER_AUTH_SERVICES } from "./auth.ts";
+import { accounts } from "./authDirectory.ts";
 import { modelDefinitions${plan.decisions.workTracker ? ', repositoryDefinitions' : ''} } from "../models/register.ts";
 import { apiRoutes } from "../routes/api.ts";
 import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
-import { migrate } from "../db/migrate.ts";
-import { listeners } from "../outbox/registry.ts";
+${plan.decisions.rls ? 'import { runtimeGrants } from "../db/runtimeGrants.ts";\n' : ''}import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
 ${plan.decisions.rls ? 'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";\n' : ''}${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
-const { bootstrapApp, checkEnvironment, createApp, createAppServer } = defineApp({
+// \`strata migrate\`, \`auth:provision-admin\` and \`encryption:rotate\` run what this returns.
+const {
+  accountCommands,
+  bootstrapApp,
+  checkEnvironment,
+  createApp,
+  createAppServer,
+  migrations,
+} = defineApp({
   ...config,
   root: resolve(import.meta.dir, "../.."),
   modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
-  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES },
+  auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts${plan.decisions.initialAdmin ? ', initialAdmin: true' : ''} },
   models: modelDefinitions,
   policies,
   routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),${plan.decisions.workTracker ? '\n  repositories: repositoryDefinitions,' : ''}
-  migrate,
+  migrations: { directory: "src/db/migrations"${plan.decisions.rls ? ', runtimeGrants' : ''} },
   ensureDatabase: ensureAppDatabase,
   outbox: { listeners${plan.decisions.workTracker ? ', token: WORK_TRACKER_OUTBOX' : ''} },
   health: readyAfterMigration("0001_starter_schema"),${plan.decisions.rls ? PUBLIC_TENANCY : ''}
 });
 
-export { bootstrapApp, checkEnvironment, createApp, createAppServer };
+export {
+  accountCommands,
+  bootstrapApp,
+  checkEnvironment,
+  createApp,
+  createAppServer,
+  migrations,
+};
 export type { BootstrappedApp, BootstrapOptions };
 `;
 }
@@ -103,8 +118,7 @@ function renderStrataConfigTs(): string {
   schedule: "./src/bootstrap/schedule.ts",
   modulesDirectory: "./src/modules",
   commands: "./src/cli/register.ts",
-  migrate: "./src/db/migrate.ts",
-  fresh: "./src/db/fresh.ts",
+  seed: "./src/db/seed.ts",
 };
 `;
 }

@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { bootstrapApp } from "./src/bootstrap/createApp.ts";
+import { bootstrapApp, migrations } from "./src/bootstrap/createApp.ts";
 import { hashPassword } from "@getstrata/core/auth/password";
 import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";
 import { accounts } from "./src/bootstrap/authDirectory.ts";
-import { withMigrationDatabase } from "./src/db/migrationRuntime.ts";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
 assert.equal(process.env.WORK_TRACKER_TENANCY,"rls","supported work tracker profiles use RLS");
@@ -147,12 +146,12 @@ try {
   assert.equal((await(await owner.tasks(organization.id)).json() as {status:string}[])[0]!.status,"done");
   const before={tasks:await count("work_tasks"),audit:await count("work_audit"),events:await count("strata_outbox_event"),deliveries:await count("strata_outbox_delivery")};
   // A real SQL failure after the task and audit insert must roll back all three writes.
-  await withMigrationDatabase(async db=>{
+  await migrations.withDatabase({...process.env},async db=>{
     await db.unsafe("CREATE FUNCTION reject_reference_outbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'reference outbox failure' USING ERRCODE='23514'; END; $$");
     await db.unsafe("CREATE TRIGGER reject_reference_outbox BEFORE INSERT ON strata_outbox_event FOR EACH ROW EXECUTE FUNCTION reject_reference_outbox()");
   });
   await member.request({action:"task",organization:organization.id,project:project.id,title:"Must roll back"},400);
-  await withMigrationDatabase(async db=>{
+  await migrations.withDatabase({...process.env},async db=>{
     await db.unsafe("DROP TRIGGER reject_reference_outbox ON strata_outbox_event");
     await db.unsafe("DROP FUNCTION reject_reference_outbox()");
   });

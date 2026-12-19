@@ -789,13 +789,12 @@ describe('create-strata generate', () => {
 		expect(existsSync(join(app, 'src/models/register.ts'))).toBe(true);
 		expect(existsSync(join(app, 'src/models/User.ts'))).toBe(true);
 		expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(true);
-		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
+		// The published CLI runs the migrations defineApp finds; the app carries no runner.
+		for (const runner of ['migrate', 'fresh', 'status', 'rollback', 'migrationRuntime']) {
+			expect(existsSync(join(app, `src/db/${runner}.ts`))).toBe(false);
+		}
 
-		expect(migrate).not.toContain('INSERT INTO notes');
-		expect(migrate).toContain('migrateDatabase');
-		expect(migrate).toContain('loadStarterMigrations');
-		expect(migrate).toContain('from "@getstrata/core/database/migrations"');
-		expect(migrate).not.toContain('@getstrata/core/database/migrations/runner');
+		expect(await readFile(join(app, 'src/db/seed.ts'), 'utf8')).not.toContain('INSERT INTO notes');
 		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
 
 		expect(schema).not.toContain('CREATE TABLE IF NOT EXISTS notes');
@@ -1013,7 +1012,7 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('tenant_id');
 		expect(schema).not.toContain('plan TEXT');
 		expect(schema).not.toContain('region TEXT');
-		const seed = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
+		const seed = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
 
 		expect(seed).not.toContain('slug, plan, region');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
@@ -1052,9 +1051,9 @@ describe('create-strata generate', () => {
 			'CREATE INDEX idx_auth_one_time_tokens_owner_tenant ON auth_one_time_tokens(owner_tenant_id)',
 		);
 		expect(schema).toContain('auth_saml_assertions');
-		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
+		const seedSource = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
 
-		const seedFn = migrate.slice(migrate.indexOf('export async function seed'));
+		const seedFn = seedSource.slice(seedSource.indexOf('export async function seed'));
 
 		expect(seedFn).toContain('bootstrapApp({ migrate: false, mode: "command", environment })');
 		expect(seedFn).toContain('const invoke = app.operations');
@@ -1147,19 +1146,10 @@ describe('create-strata generate', () => {
 		).toEqual(['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_OPERATIONS_DATABASE_URL']);
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		expect(existsSync(join(app, 'docker/postgres-init/01-strata-app-role.sql'))).toBe(false);
-		const fresh = await readFile(join(app, 'src/db/fresh.ts'), 'utf8');
-
-		expect(fresh).toContain('freshDatabase');
-		expect(fresh).toContain('{ destructive: true, environment }');
-		expect(fresh).toContain('if (isProductionEnv(environment))');
-		expect(fresh).toContain('withMigrationDatabase');
-		expect(fresh).toContain('from "@getstrata/core/database/migrations"');
-		expect(fresh).not.toContain('@getstrata/core/database/migrations/runner');
-		expect(fresh).not.toContain('getSql()');
-		const rollback = await readFile(join(app, 'src/db/rollback.ts'), 'utf8');
-
-		expect(rollback).toContain('rollbackDatabase');
-		expect(rollback).toContain('withMigrationDatabase');
+		// RLS migrations grant the runtime role what src/db/runtimeGrants.ts declares.
+		expect(createApp).toContain('migrations: { directory: "src/db/migrations", runtimeGrants }');
+		expect(existsSync(join(app, 'src/db/fresh.ts'))).toBe(false);
+		expect(existsSync(join(app, 'src/db/rollback.ts'))).toBe(false);
 	});
 
 	test('postgres rls with docker still ships repeatable SQL and a NOBYPASSRLS URL', async () => {
@@ -1326,7 +1316,7 @@ describe('create-strata generate', () => {
 		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(composition).toContain(
-			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES }',
+			'auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES, accounts }',
 		);
 
 		const directory = await readFile(join(app, 'src/bootstrap/authDirectory.ts'), 'utf8');
@@ -1339,13 +1329,13 @@ describe('create-strata generate', () => {
 		expect(directory).not.toContain('lockForUpdate');
 		expect(directory).not.toContain('user.get(');
 		expect(directory).not.toMatch(/JOIN|FROM users|FROM api_tokens/);
-		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
+		const seed = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
 
-		expect(migrate).toContain('await factory.create({');
-		expect(migrate).toContain('createUserFactory');
-		expect(migrate).toContain('users.query().value("id")');
-		expect(migrate).not.toContain('INSERT INTO users');
-		expect(migrate).not.toContain('INSERT INTO notes');
+		expect(seed).toContain('await factory.create({');
+		expect(seed).toContain('createUserFactory');
+		expect(seed).toContain('users.query().value("id")');
+		expect(seed).not.toContain('INSERT INTO users');
+		expect(seed).not.toContain('INSERT INTO notes');
 
 		const userModel = await readFile(join(app, 'src/models/User.ts'), 'utf8');
 
@@ -2153,7 +2143,7 @@ export default probeModule;
 				server: { native: { hostname: '127.0.0.1' } },
 			});
 
-			await (await import(join(app, 'src/db/migrate.ts'))).seed();
+			await (await import(join(app, 'src/db/seed.ts'))).seed();
 			const server = requiredServer(boot.server);
 
 			try {
@@ -2162,7 +2152,9 @@ export default probeModule;
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe('ok');
 				// Every starter has encryption rotation checkpoints, so ordinary rollback is refused.
-				await expect((await import(join(app, 'src/db/rollback.ts'))).rollback()).rejects.toThrow(
+				const { migrations } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+				await expect(migrations.rollback({ ...process.env })).rejects.toThrow(
 					'Encryption rotation checkpoints require explicit administrative archival.',
 				);
 				expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
@@ -3726,7 +3718,7 @@ export default probeModule;
 
 			const run = fixtureRun(boot);
 
-			const { seed } = await import(join(app, 'src/db/migrate.ts'));
+			const { seed } = await import(join(app, 'src/db/seed.ts'));
 
 			expect(await executeFixture(run, 'SELECT COUNT(*)::int AS count FROM users')).toEqual([
 				{ count: 0 },
@@ -3750,7 +3742,7 @@ export default probeModule;
 			expect(await executeFixture(run, 'SELECT COUNT(*)::int AS count FROM users')).toEqual([
 				{ count: 0 },
 			]);
-			await (await import(join(app, 'src/db/migrate.ts'))).seed();
+			await (await import(join(app, 'src/db/seed.ts'))).seed();
 			const server = requiredServer(boot.server);
 
 			const origin = `http://127.0.0.1:${server.port}`;
@@ -3984,7 +3976,7 @@ export default probeModule;
 
 			const run = fixtureRun(boot);
 
-			await (await import(join(app, 'src/db/migrate.ts'))).seed();
+			await (await import(join(app, 'src/db/seed.ts'))).seed();
 			const server = requiredServer(boot.server);
 
 			const origin = `http://127.0.0.1:${server.port}`;

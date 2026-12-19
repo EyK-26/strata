@@ -149,7 +149,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '@getstrata/core/database/schema';import {withMigrationDatabase} from './src/db/migrationRuntime.ts';await withMigrationDatabase(db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import {Schema} from '@getstrata/core/database/schema';import {migrations} from './src/bootstrap/createApp.ts';await migrations.withDatabase({...process.env},db=>Schema.run(db,schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);
@@ -160,7 +160,7 @@ try {
 	await successful([cli, 'migrate'], { admin: true });
 	await controls();
 	await successful(['billing-data-probe.ts', 'present']);
-	const rolledBack = await successful(['run', 'src/db/rollback.ts'], { admin: true });
+	const rolledBack = await successful([cli, 'migrate:rollback'], { admin: true });
 
 	assert.ok(rolledBack.includes(file.replace(/\.ts$/, '')));
 	await controls();
@@ -169,7 +169,7 @@ try {
 	await controls();
 	await successful(['billing-data-probe.ts', 'present']);
 	await successful([cli, 'migrate'], { admin: true });
-	const rolledBackAgain = await successful(['run', 'src/db/rollback.ts'], { admin: true });
+	const rolledBackAgain = await successful([cli, 'migrate:rollback'], { admin: true });
 
 	assert.ok(rolledBackAgain.includes(file.replace(/\.ts$/, '')));
 	await controls();

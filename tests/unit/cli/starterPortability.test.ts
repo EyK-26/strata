@@ -106,25 +106,6 @@ describe('database portability', () => {
 		expect(ensure).toContain('from "@getstrata/bootstrap/databaseCommands"');
 		expect(ensure).not.toContain('CREATE DATABASE');
 	});
-
-	test('migrate and fresh use a finally-owned migration connection', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['myclose', '--yes']);
-
-		const runtime = await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8');
-
-		expect(runtime).toContain('export function withMigrationDatabase<T>');
-		expect(runtime).toContain('runMigrationDatabase(databaseOptions(environment), operation');
-		for (const file of ['migrate', 'fresh']) {
-			const source = await readFile(join(app, `src/db/${file}.ts`), 'utf8');
-
-			expect(source).toContain(
-				`${file === 'fresh' ? 'await' : 'return'} withMigrationDatabase(async (db)`,
-			);
-			expect(source).not.toContain('closeDatabase');
-		}
-	});
 });
 
 describe('database name resolution', () => {
@@ -614,8 +595,8 @@ describe('production defaults', () => {
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(createApp).toContain('defineApp({');
-		expect(createApp).toContain('  migrate,');
-		expect(createApp).not.toContain('await migrate()');
+		expect(createApp).toContain('migrations: { directory: "src/db/migrations" }');
+		expect(createApp).not.toContain('migrate: true');
 	});
 
 	test('HTML apps explain the FEATURE_PUBLIC_READS default they ship', async () => {
@@ -783,10 +764,13 @@ describe('generated deploy files', () => {
 	test('a refused demo seed prints one line, and the stack only with --verbose', async () => {
 		const app = generateFromArgs(await tempDir(), ['seed-refusal', '--yes']);
 
-		// The real seed() refuses production before touching the database; keep only that.
+		// The real seed() refuses production before touching the database; keep only that,
+		// with the generated entrypoint that reports it.
+		const generated = await readFile(join(app, 'src/db/seed.ts'), 'utf8');
+
 		await writeFile(
-			join(app, 'src/db/migrate.ts'),
-			'export async function seed() {\n  throw new Error("Demo seeding is disabled in production and staging.");\n}\n',
+			join(app, 'src/db/seed.ts'),
+			`export async function seed() {\n  throw new Error("Demo seeding is disabled in production and staging.");\n}\n\n${generated.slice(generated.indexOf('if (import.meta.main)'))}`,
 		);
 		const quiet = Bun.spawnSync([process.execPath, 'src/db/seed.ts'], { cwd: app });
 

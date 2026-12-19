@@ -32,7 +32,7 @@ async function exercise(
 	url: string,
 	directory: string,
 	runtimeRole: string,
-	operations?: { role: string; url: string },
+	operations?: { role: string; url: string; bypassUrl: string },
 ) {
 	const rls = tenancy === 'rls';
 
@@ -127,82 +127,56 @@ async function exercise(
 
 	const claims = 'initial_admin_provisioning';
 
-	// Only negative cases observe failures before the real CLI redacts their payloads.
-	const commandSource = await Bun.file(join(app, 'src/cli/initialAdmin.ts')).text();
-
-	if (provenance) {
-		await Bun.write(join(provenance, 'initialAdmin.original.ts'), commandSource);
-	}
-
-	const observedSource = commandSource
-		.replace('from "@getstrata/cli/initialAdmin"', 'from "../../observeInitialAdmin.ts"')
-		.replace(
-			`await db.execute({text:"INSERT INTO ${claims}`,
-			`console.error("fixture.stage:claim");\n          await db.execute({text:"INSERT INTO ${claims}`,
-		)
-		.replace(
-			`await db.execute({text:"INSERT INTO ${users} (`,
-			`console.error("fixture.stage:user-insert");\n          await db.execute({text:"INSERT INTO ${users} (`,
-		);
-
-	expect(observedSource).not.toBe(commandSource);
-
-	if (provenance) {
-		await Bun.write(join(provenance, 'initialAdmin.observed.ts'), observedSource);
-	}
-
-	await Bun.write(join(app, 'src/cli/observedInitialAdmin.ts'), observedSource);
+	// Negative cases observe the cause behind the published command's redacted failure; the
+	// other runs go through the published CLI itself.
 	await Bun.write(
-		join(app, 'observeInitialAdmin.ts'),
-		`
-import { runInitialAdminCommand as realCommand, type InitialAdminOptions } from "@getstrata/cli/initialAdmin";
-export async function runInitialAdminCommand(args:string[],options:InitialAdminOptions) {
-  return realCommand(args,{...options,provision:async input=>{
-    try { await options.provision(input); }
-    catch(error) {
-      const messages:string[]=[];
-      let current:unknown=error;
-      for(let depth=0;depth<8 && current instanceof Error;depth++) {
+		join(app, 'observe.ts'),
+		`import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
+import { accountCommands } from "./src/bootstrap/createApp.ts";
+const environment = Object.freeze({ ...process.env });
+await runInitialAdminCommand(process.argv.slice(2), {
+  tenantRequired: accountCommands.tenantRequired,
+  provision: async (input) => {
+    try { await accountCommands.provisionInitialAdmin(input, environment); }
+    catch (error) {
+      const messages: string[] = [];
+      const pending: unknown[] = [error];
+      for (let seen = 0; pending.length && seen < 16; seen++) {
+        const current = pending.shift();
+        if (!(current instanceof Error)) continue;
         messages.push(current.message);
-        current=current.cause;
+        pending.push(current.cause, ...(current instanceof AggregateError ? current.errors : []));
       }
-      const message=messages.join("\\n");
-      const code=message.includes("OPERATIONS_DATABASE_URL")?"operations-configuration":
-        message.includes("account already exists")?"duplicate-account":
-        message.includes("admin already exists")?"existing-admin":
-        message.includes("tenant does not exist")?"missing-tenant":
-        message.includes("fixture failure")||message.includes("constraint 'fail'")||message.includes("_fail")?"injected-sql":
-        /UNIQUE constraint failed|duplicate key|Duplicate entry/i.test(message)?"unique-conflict":
-        message.includes("Production startup blocked")?"startup-secrets":"unexpected";
-      console.error("fixture.cause:"+code);
+      const message = messages.join("\\n");
+      const code = message.includes("OPERATIONS_DATABASE_URL") ? "operations-configuration" :
+        message.includes("startup blocked") ? "live-role" :
+        message.includes("account already exists") ? "duplicate-account" :
+        message.includes("admin already exists") ? "existing-admin" :
+        message.includes("tenant does not exist") ? "missing-tenant" :
+        message.includes("fixture failure") ? "injected-sql" :
+        /duplicate key/i.test(message) ? "unique-conflict" : "unexpected";
+      console.error("fixture.cause:" + code);
       throw error;
     }
-  }});
-}`,
+  },
+});
+console.log("fixture.provisioned");`,
 	);
 
-	if (provenance) {
-		await Bun.write(
-			join(provenance, 'observeInitialAdmin.ts'),
-			await Bun.file(join(app, 'observeInitialAdmin.ts')).text(),
-		);
-	}
-
-	await Bun.write(
-		join(app, 'run.ts'),
-		'const { initialAdminCommand } = await import(process.env.FIXTURE_OBSERVE_FAILURE === "true" ? "./src/cli/observedInitialAdmin.ts" : "./src/cli/initialAdmin.ts"); await initialAdminCommand(...process.argv.slice(2));',
-	);
 	async function command(
 		email: string,
 		password = secret,
 		tenant = rls ? '1' : undefined,
 		observe = true,
 		operationsUrl: string | null | undefined = operations?.url,
+		runtimeUrl = url,
 	) {
 		const process = Bun.spawn(
 			[
 				'bun',
-				'run.ts',
+				...(observe
+					? ['observe.ts']
+					: ['node_modules/@getstrata/cli/cli.ts', 'auth:provision-admin']),
 				'--email',
 				email,
 				'--name',
@@ -214,7 +188,6 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 				cwd: app,
 				env: {
 					PATH: globalThis.process.env.PATH,
-					FIXTURE_OBSERVE_FAILURE: String(observe),
 					SESSION_SECRET: `fixture-initial-admin-session-secret-${'x'.repeat(32)}`,
 					AUTH_DEV_HEADERS: 'false',
 					TENANT_DEV_HEADERS: 'false',
@@ -229,8 +202,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 					// as the generated .env.example chooses; a keyring alone would encrypt them.
 					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 					FEATURE_FIELD_ENCRYPTION: 'false',
-					DATABASE_URL: url,
-					APP_DATABASE_URL: url,
+					DATABASE_URL: runtimeUrl,
+					APP_DATABASE_URL: runtimeUrl,
 					...(operationsUrl ? { OPERATIONS_DATABASE_URL: operationsUrl } : {}),
 					TENANCY_DRIVER: tenancy,
 					APP_ENV: 'production',
@@ -271,7 +244,20 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 
 		expect(missingOperations.code).not.toBe(0);
 		expect(missingOperations.stderr).toContain('fixture.cause:operations-configuration');
-		expect(missingOperations.stderr).not.toContain('fixture.stage:claim');
+		expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
+
+		// The command's boot refuses a runtime role that can bypass row-level security.
+		const bypassing = await command(
+			'bypass@example.test',
+			secret,
+			'1',
+			true,
+			operations?.url,
+			operations?.bypassUrl,
+		);
+
+		expect(bypassing.code).not.toBe(0);
+		expect(bypassing.stderr).toContain('fixture.cause:live-role');
 		expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
 	}
 
@@ -332,7 +318,6 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	const injected = await command('fail@example.test');
 
 	expect(injected.code).not.toBe(0);
-	expect(injected.stderr).toContain('fixture.stage:user-insert');
 	expect(injected.stderr).toContain('fixture.cause:injected-sql');
 	expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
 	// A completed claim rejects admission independently of the admin account's existence.
@@ -340,7 +325,6 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	const completed = await command('blocked@example.test');
 
 	expect(completed.code).not.toBe(0);
-	expect(completed.stderr).toContain('fixture.stage:claim');
 	expect(completed.stderr).toContain('fixture.cause:unique-conflict');
 	await db.unsafe(`DELETE FROM ${claims}`);
 	const results = await Promise.all([
@@ -349,6 +333,11 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	]);
 
 	expect(results.map((result) => result.code === 0).filter(Boolean)).toHaveLength(1);
+	// The published command reports success and redacts the loser's failure.
+	expect(results.map((result) => result.stdout).join('')).toContain('Initial admin provisioned.');
+	expect(results.map((result) => result.stderr).join('')).toContain(
+		'Initial-admin provisioning failed.',
+	);
 	const admins = await db.unsafe<{
 		email: string;
 		password: string;
@@ -377,7 +366,6 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	const removedAdmin = await command('third@example.test');
 
 	expect(removedAdmin.code).not.toBe(0);
-	expect(removedAdmin.stderr).toContain('fixture.stage:claim');
 	expect(removedAdmin.stderr).toContain('fixture.cause:unique-conflict');
 	expect(await db.unsafe(`SELECT id FROM ${users} WHERE is_admin=${adminLiteral}`)).toEqual([]);
 }
@@ -389,7 +377,7 @@ async function withRestrictedPostgres(
 		runtimeUrl: string,
 		role: string,
 		directory: string,
-		operations: { role: string; url: string },
+		operations: { role: string; url: string; bypassUrl: string },
 	) => Promise<void>,
 ) {
 	const control = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));
@@ -404,6 +392,9 @@ async function withRestrictedPostgres(
 
 	const operationsRole = `admin_operations_${crypto.randomUUID().replaceAll('-', '')}`;
 
+	// A runtime login that bypasses row-level security, which every RLS boot must refuse.
+	const bypassRole = `admin_bypass_${crypto.randomUUID().replaceAll('-', '')}`;
+
 	const roles: string[] = [];
 
 	let database: SQL | undefined;
@@ -417,12 +408,16 @@ async function withRestrictedPostgres(
 			`CREATE ROLE ${operationsRole} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS LOGIN PASSWORD '${password}'`,
 		);
 		roles.push(operationsRole);
+		await control.unsafe(
+			`CREATE ROLE ${bypassRole} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS LOGIN PASSWORD '${password}'`,
+		);
+		roles.push(bypassRole);
 		database = new SQL(postgresUrlOptions(isolated.url));
 		const runtimeUrl = new URL(isolated.url);
 
 		runtimeUrl.username = role;
 		runtimeUrl.password = password;
-		await database.unsafe(`GRANT CONNECT ON DATABASE ${isolated.name} TO ${role}`);
+		await database.unsafe(`GRANT CONNECT ON DATABASE ${isolated.name} TO ${role}, ${bypassRole}`);
 		const runtime = new SQL(postgresUrlOptions(runtimeUrl.href));
 
 		try {
@@ -437,9 +432,13 @@ async function withRestrictedPostgres(
 		const operationsUrl = new URL(runtimeUrl);
 
 		operationsUrl.username = operationsRole;
+		const bypassUrl = new URL(runtimeUrl);
+
+		bypassUrl.username = bypassRole;
 		await work(database, runtimeUrl.href, role, directory, {
 			role: operationsRole,
 			url: operationsUrl.href,
+			bypassUrl: bypassUrl.href,
 		});
 	} finally {
 		await database?.close();
@@ -455,7 +454,7 @@ async function withRestrictedPostgres(
 }
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-	'generated initial-admin command enforces atomic one-time provisioning on Postgres without tenancy',
+	'auth:provision-admin enforces atomic one-time provisioning on Postgres without tenancy',
 	() =>
 		withRestrictedPostgres((database, url, role, directory) =>
 			exercise('none', database, url, directory, role),
@@ -464,7 +463,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 );
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-	'generated initial-admin command keeps main restricted and provisions with a validated operations role',
+	'auth:provision-admin keeps main restricted and provisions with a validated operations role',
 	() =>
 		withRestrictedPostgres((database, url, role, directory, operations) =>
 			exercise('rls', database, url, directory, role, operations),

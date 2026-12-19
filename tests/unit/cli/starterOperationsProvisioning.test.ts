@@ -72,8 +72,8 @@ for (const tenancy of ['rls', 'none'] as const) {
 			expect(helper).toContain('import { runtimeGrants } from "../db/runtimeGrants.ts";');
 			// The repeatable role script manages the app's declared tables like the migrations.
 			expect(sql).toContain("WHEN 'initial_admin_provisioning' THEN NULL");
-			expect(await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8')).toContain(
-				'{ ...controls, environment, runtimeGrants }',
+			expect(await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8')).toContain(
+				'migrations: { directory: "src/db/migrations", runtimeGrants }',
 			);
 			expect(sql).toContain(`CREATE ROLE "${operationsRoleName('local-ops')}"`);
 			expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS');

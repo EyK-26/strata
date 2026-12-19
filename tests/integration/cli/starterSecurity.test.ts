@@ -279,7 +279,7 @@ describe('starter security flows', () => {
 
 		try {
 			expect(boot.operations).toBeUndefined();
-			await (await import(join(app, 'src/db/migrate.ts'))).seed();
+			await (await import(join(app, 'src/db/seed.ts'))).seed();
 			command = await bootstrapApp({ mode: 'command', migrate: false });
 
 			if (!command.operations) {

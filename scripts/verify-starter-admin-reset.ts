@@ -168,7 +168,7 @@ try {
 
 	assert.equal(first.code, 0, first.output);
 	assert.deepEqual(await counts(), { users: 1, claims: 1 });
-	const rollback = await run(['run', 'src/db/rollback.ts'], { admin: true });
+	const rollback = await run([cli, 'migrate:rollback'], { admin: true });
 
 	assert.notEqual(rollback.code, 0);
 	assert.ok(

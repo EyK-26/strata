@@ -7,7 +7,7 @@ const definition = (environment: Readonly<Record<string, string | undefined>> = 
 	referenceQueueDefinition(environment, '/reference-root', []);
 
 test('the reference queue application never migrates at boot', async () => {
-	await expect(definition().migrate()).resolves.toBeUndefined();
+	await expect(definition().migrate?.()).resolves.toBeUndefined();
 });
 
 test('the reference queue application refuses HTTP authentication', () => {

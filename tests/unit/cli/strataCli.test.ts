@@ -17,6 +17,15 @@ afterEach(async () => {
 	}
 });
 
+/** What defineApp returns, reduced to the schema commands the CLI calls. */
+const APPLICATION = `export const migrations = {
+  async migrate() { console.log("migrated"); },
+  async rollback() { return 0; },
+  async status() { return []; },
+  async fresh() { console.log("fresh"); },
+};
+`;
+
 async function createTempApp(): Promise<string> {
 	const workspace = await mkdtemp(join(tmpdir(), 'strata-cli-app-'));
 
@@ -31,14 +40,13 @@ async function createTempApp(): Promise<string> {
 	);
 	await writeFile(join(workspace, 'src/bootstrap/server.ts'), `console.log("server-ok");\n`);
 	await writeFile(
-		join(workspace, 'src/db/migrate.ts'),
-		`export async function migrate() { console.log("migrated"); }
-export async function seed() { console.log("seeded"); }
-`,
+		join(workspace, 'strata.config.ts'),
+		`export default { application: "./src/bootstrap/createApp.ts" };\n`,
 	);
+	await writeFile(join(workspace, 'src/bootstrap/createApp.ts'), APPLICATION);
 	await writeFile(
-		join(workspace, 'src/db/fresh.ts'),
-		`export async function fresh() { console.log("fresh"); }
+		join(workspace, 'src/db/seed.ts'),
+		`export async function seed() { console.log("seeded"); }
 `,
 	);
 	await writeFile(
@@ -70,8 +78,8 @@ describe('published strata CLI', () => {
 		expect(app.root).toBe(workspace);
 		expect(app.preload).toBe(join(workspace, 'src/bootstrap/preload.ts'));
 		expect(app.server).toBe(join(workspace, 'src/bootstrap/server.ts'));
-		expect(app.migrate).toBe(join(workspace, 'src/db/migrate.ts'));
-		expect(app.fresh).toBe(join(workspace, 'src/db/fresh.ts'));
+		expect(app.application).toBe(join(workspace, 'src/bootstrap/createApp.ts'));
+		expect(app.seed).toBe(join(workspace, 'src/db/seed.ts'));
 	});
 
 	test('resolveApp honors strata.config.ts', async () => {
@@ -81,12 +89,13 @@ describe('published strata CLI', () => {
 		await writeFile(join(workspace, 'app/server.ts'), `console.log("custom-server");\n`);
 		await writeFile(
 			join(workspace, 'strata.config.ts'),
-			`export default { server: "./app/server.ts" };\n`,
+			`export default { server: "./app/server.ts", seed: "./app/seed.ts" };\n`,
 		);
 
 		const app = await resolveApp(workspace);
 
 		expect(app.server).toBe(join(workspace, 'app/server.ts'));
+		expect(app.seed).toBe(join(workspace, 'app/seed.ts'));
 	});
 
 	test('help lists framework commands without a product app', async () => {
@@ -119,7 +128,7 @@ describe('published strata CLI', () => {
 		expect(logs.join('\n')).not.toContain('openapi:validate');
 	});
 
-	test('migrate runs the app migrate entry', async () => {
+	test('migrate runs the migrations the application definition returns', async () => {
 		const workspace = await createTempApp();
 
 		const logs: string[] = [];
@@ -206,8 +215,8 @@ describe('published strata CLI', () => {
 			const workspace = await createTempApp();
 
 			await writeFile(
-				join(workspace, 'src/db/fresh.ts'),
-				'console.log("must-not-import"); export async function fresh() {}',
+				join(workspace, 'src/bootstrap/createApp.ts'),
+				`console.log("must-not-import"); ${APPLICATION}`,
 			);
 			const proc = Bun.spawn(
 				['bun', join(import.meta.dir, '../../../packages/strata-cli/cli.ts'), 'migrate:fresh'],
@@ -239,8 +248,8 @@ describe('published strata CLI', () => {
 		const workspace = await createTempApp();
 
 		await writeFile(
-			join(workspace, 'src/db/fresh.ts'),
-			'console.log("must-not-import"); export async function fresh() {}',
+			join(workspace, 'src/bootstrap/createApp.ts'),
+			`console.log("must-not-import"); ${APPLICATION}`,
 		);
 		const proc = Bun.spawn(
 			[
@@ -284,10 +293,7 @@ describe('published strata CLI', () => {
 	test('--seed with no seed export fails before applying migrations', async () => {
 		const workspace = await createTempApp();
 
-		await writeFile(
-			join(workspace, 'src/db/migrate.ts'),
-			'export async function migrate() { console.log("must-not-migrate"); }',
-		);
+		await writeFile(join(workspace, 'src/db/seed.ts'), 'export const unrelated = 1;');
 		const proc = Bun.spawn(
 			['bun', join(import.meta.dir, '../../../packages/strata-cli/cli.ts'), 'migrate', '--seed'],
 			{ cwd: workspace, stdout: 'pipe', stderr: 'pipe' },
@@ -300,8 +306,8 @@ describe('published strata CLI', () => {
 		]);
 
 		expect(exitCode).not.toBe(0);
-		expect(stdout).not.toContain('must-not-migrate');
-		expect(stderr).toContain('--seed requires a seed() export');
+		expect(stdout).not.toContain('migrated');
+		expect(stderr).toContain('--seed needs a seed entry that exports seed()');
 	});
 
 	test.each([['--help'], ['-h'], ['help']])('%s prints the command list', async (flag) => {

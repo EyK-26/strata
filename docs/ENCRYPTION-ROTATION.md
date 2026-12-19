@@ -65,7 +65,7 @@ Generate a new encryption key under a new ID, retain all keys needed for existin
 
 ## Explicit maintenance tooling
 
-The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })`, `fieldEncryptionRotationRepository` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already contain all of it: migration `0014_encryption_rotation` and the `encryption:rotate` command in `src/cli/encryptionRotation.ts`. For another table, follow the same steps.
+The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFieldEncryptionRotationMigration(name, { rls? })`, `fieldEncryptionRotationRepository` and `runFieldEncryptionRotationBatch(options)`. Auth boot does not create tables or rewrite records. This is maintenance-only tooling, not online re-encryption. Generated apps with accounts already use it: migration `0014_encryption_rotation` creates the checkpoint table, and `bun strata encryption:rotate` rotates the account fields through the `accountCommands` that `defineApp` returns when `auth.accounts` names the account directory. For another table, follow the same steps.
 
 1. Add the checkpoint table in a migration:
 
@@ -165,8 +165,7 @@ The `@getstrata/core/crypto/fieldEncryptionRotation` subpath exports `createFiel
    }
    ```
 
-   Register the function as a command, as the generated `src/cli/register.ts` does for
-   `encryption:rotate`.
+   Register the function as a command in `src/cli/register.ts`.
 
 A field encrypts plaintext values only with `plaintext: 'encrypt'`, and only in `rotate` mode;
 its lookup column may then hold nothing yet, the normalized value or the target lookup.

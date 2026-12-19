@@ -372,7 +372,7 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 }
 `,
 		);
-		const migratePath = join(fixture.app, 'src/db/migrate.ts');
+		const migratePath = join(fixture.app, 'src/db/seed.ts');
 
 		const migrateSource = await readFile(migratePath, 'utf8');
 

@@ -11,10 +11,8 @@ type StrataFileConfig = {
 	server?: string;
 	modulesDirectory?: string;
 	commands?: string;
-	migrateStatus?: string;
-	rollback?: string;
-	migrate?: string;
-	fresh?: string;
+	/** The development seed: a module that exports seed(environment). */
+	seed?: string;
 };
 
 type StrataAppConfig = {
@@ -25,10 +23,7 @@ type StrataAppConfig = {
 	server?: string;
 	modulesDirectory?: string;
 	commandsModule?: string;
-	migrateStatus?: string;
-	rollback?: string;
-	migrate?: string;
-	fresh?: string;
+	seed?: string;
 };
 
 /** How the CLI documents and validates one command's arguments. */

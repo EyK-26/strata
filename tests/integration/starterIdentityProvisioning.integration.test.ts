@@ -215,11 +215,10 @@ async function withIdentityApp(work: (fixture: IdentityApp) => Promise<void>) {
 		delete process.env.KMS_ENCRYPTION_KEY;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 		admin = new SQL(postgresUrlOptions(adminUrl.href));
-		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
+		const { bootstrapApp, migrations } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
-		await migrate();
+		await migrations.migrate({ ...process.env });
 		await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one'), ('two')");
-		const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 		const events: SecurityEvent[] = [];
 
@@ -649,11 +648,9 @@ postgresAdminTest(
 				// Turn email encryption on: the rotation command encrypts existing rows in place.
 				await http.context.dispose();
 				process.env.FEATURE_FIELD_ENCRYPTION = 'true';
-				const { encryptionRotationCommand } = await import(
-					join(app, 'src/cli/encryptionRotation.ts')
-				);
+				const { accountCommands } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
-				await encryptionRotationCommand();
+				expect(await accountCommands.rotateEncryption({ ...process.env })).toBeGreaterThan(0);
 				const rows = await admin.unsafe<{ email: string; email_lookup: string }[]>(
 					'SELECT email, email_lookup FROM users ORDER BY id',
 				);
@@ -665,7 +662,7 @@ postgresAdminTest(
 				}
 
 				// A second run finds nothing left to rewrite.
-				await encryptionRotationCommand();
+				expect(await accountCommands.rotateEncryption({ ...process.env })).toBe(0);
 				expect(
 					await admin.unsafe<{ email: string; email_lookup: string }[]>(
 						'SELECT email, email_lookup FROM users ORDER BY id',

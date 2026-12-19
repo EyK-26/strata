@@ -38,7 +38,6 @@ import {
 } from './renderDocker.ts';
 import {
 	encryptionRotationMigrationName,
-	renderEncryptionRotationCommand,
 	renderEncryptionRotationMigration,
 } from './renderEncryptionRotation.ts';
 import {
@@ -51,7 +50,7 @@ import {
 	renderReadme,
 } from './renderEnv.ts';
 import { renderHttpFiles } from './renderHttp.ts';
-import { renderInitialAdminCommand, renderInitialAdminMigration } from './renderInitialAdmin.ts';
+import { renderInitialAdminMigration } from './renderInitialAdmin.ts';
 import {
 	billingMigrationName,
 	renderApplyStripeWebhook,
@@ -64,14 +63,9 @@ import {
 import {
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,
-	renderFreshTs,
-	renderMigrateTs,
-	renderMigrationRuntimeTs,
 	renderOutboxMigration,
-	renderRollbackTs,
 	renderSeedTs,
 	renderStarterSchemaMigration,
-	renderStatusTs,
 } from './renderMigrations.ts';
 import {
 	renderApiTokenModel,
@@ -194,20 +188,15 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
 	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs(plan));
-	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs(plan));
-	const initialAdminCommand = renderInitialAdminCommand(plan);
-
+	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs());
 	const initialAdminMigration = renderInitialAdminMigration(plan);
 
-	if (initialAdminCommand && initialAdminMigration) {
-		writeText(join(src, 'cli/initialAdmin.ts'), initialAdminCommand);
+	if (initialAdminMigration) {
 		writeText(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'), initialAdminMigration);
 	} else {
-		removeIfExists(join(src, 'cli/initialAdmin.ts'));
 		removeIfExists(join(src, 'db/migrations/0004_initial_admin_provisioning.ts'));
 	}
 
-	writeText(join(src, 'cli/encryptionRotation.ts'), renderEncryptionRotationCommand(plan));
 	writeText(
 		join(src, `db/migrations/${encryptionRotationMigrationName}.ts`),
 		renderEncryptionRotationMigration(plan),
@@ -228,8 +217,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	writeText(join(src, 'policies/register.ts'), renderPoliciesRegisterTs());
 	writeText(join(src, 'models/register.ts'), renderModelsRegister(plan));
-	writeText(join(src, 'db/migrate.ts'), renderMigrateTs(plan));
-	writeText(join(src, 'db/migrationRuntime.ts'), renderMigrationRuntimeTs(plan));
 
 	if (decisions.rls) {
 		writeText(join(src, 'db/runtimeGrants.ts'), renderRuntimeGrantsTs(plan));
@@ -262,10 +249,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
 	}
 
-	writeText(join(src, 'db/fresh.ts'), renderFreshTs());
-	writeText(join(src, 'db/seed.ts'), renderSeedTs());
-	writeText(join(src, 'db/status.ts'), renderStatusTs());
-	writeText(join(src, 'db/rollback.ts'), renderRollbackTs());
+	writeText(join(src, 'db/seed.ts'), renderSeedTs(plan));
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}
