@@ -3,14 +3,9 @@
 import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
-const args = process.argv.slice(2);
-
-assert.ok(args.length <= 1 && args.every((arg) => arg.startsWith('--package-dir=')));
-const packageDirectory = resolve(
-	args[0]?.slice('--package-dir='.length) || join(import.meta.dir, '../packages/strata-core'),
-);
+const packageDirectory = join(import.meta.dir, '../packages/strata-core');
 
 const manifest = await readFile(join(packageDirectory, 'package.json'), 'utf8');
 

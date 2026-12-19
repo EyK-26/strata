@@ -237,31 +237,8 @@ async function main(): Promise<void> {
 
 		const tarballs: Record<string, string> = {};
 
-		// --tarballs=<dir> checks already packed archives (for example a release candidate).
-		const archiveDirectory = process.argv
-			.find((argument) => argument.startsWith('--tarballs='))
-			?.slice('--tarballs='.length);
-
 		for (const directory of PACKAGES) {
-			const archive = archiveDirectory
-				? join(archiveDirectory, `${directory.replace('strata-', 'getstrata-')}-`)
-				: undefined;
-
-			const file = archive
-				? (
-						await Array.fromAsync(
-							new Bun.Glob(`${directory.replace('strata-', 'getstrata-')}-*.tgz`).scan(
-								archiveDirectory ?? '',
-							),
-						)
-					)
-						.map((name) => join(archiveDirectory ?? '', name))
-						.at(0)
-				: await pack(join(ROOT, 'packages', directory), workspace);
-
-			if (!file) {
-				throw new Error(`No ${archive}*.tgz archive found.`);
-			}
+			const file = await pack(join(ROOT, 'packages', directory), workspace);
 
 			const extracted = await run(['tar', '-xOzf', file, 'package/package.json'], workspace);
 

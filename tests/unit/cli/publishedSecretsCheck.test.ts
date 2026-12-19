@@ -63,6 +63,36 @@ describe('published secrets:check', () => {
 		expect(String(failure)).not.toContain(placeholder);
 	});
 
+	test('applies the SCIM bearer token length at its 32-character limit', async () => {
+		const scim = { ...production, FEATURE_SCIM: 'true' };
+
+		await expect(
+			secretsCheckCommand({ ...scim, SCIM_BEARER_TOKEN: 's'.repeat(31) }),
+		).rejects.toThrow(
+			/Production startup blocked: SCIM_BEARER_TOKEN must be at least 32 characters/,
+		);
+
+		const output = captureConsole();
+
+		try {
+			await secretsCheckCommand({ ...scim, SCIM_BEARER_TOKEN: 's'.repeat(32) });
+		} finally {
+			output.restore();
+		}
+	});
+
+	test('refuses the published test API tokens', async () => {
+		await expect(
+			secretsCheckCommand({
+				...production,
+				ADMIN_API_TOKEN: 'strata-admin-test-token',
+				MEMBER_API_TOKEN: 'rotated-member-token',
+			}),
+		).rejects.toThrow(
+			/Production startup blocked: rotate ADMIN_API_TOKEN and MEMBER_API_TOKEN away from published test defaults/,
+		);
+	});
+
 	test('validates framework settings before the secret rules', async () => {
 		await expect(secretsCheckCommand({ ...production, PORT: 'eighty' })).rejects.toBeInstanceOf(
 			EnvValidationError,

@@ -136,9 +136,6 @@ const definitions: Readonly<Record<string, RepositoryCommand>> = {
 		load: async () => (await import('./commands/shell.ts')).shellCommand,
 		contract: { description: 'Interactive application console' },
 	},
-	'secrets:check': {
-		load: async () => (await import('./commands/secretsCheck.ts')).secretsCheckCommand,
-	},
 	tinker: {
 		load: async () => (await import('./commands/tinker.ts')).tinkerCommand,
 		contract: { description: 'Interactive application console' },
