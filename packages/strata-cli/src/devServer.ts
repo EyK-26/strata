@@ -3,6 +3,7 @@ import { createShutdownSignalPolicy } from '@getstrata/core/lifecycle/gracefulSh
 import {
 	type BunChildSupervisor,
 	createBunChildSupervisor,
+	defaultSupervision,
 	type NativeHost,
 	type ParentSignal,
 	type SignalHost,
@@ -136,10 +137,31 @@ async function runDevServer(
 				console.error(
 					'Development server stopped. Waiting for an application file change to restart.',
 				);
-				await new Promise<void>((done) => {
+				const {
+					supervisorPid,
+					parentPid,
+					every: monitorParent,
+				} = host.supervision ?? defaultSupervision();
+
+				const edited = new Promise<void>((done) => {
 					resume = done;
 				});
-				resume = undefined;
+
+				const stopMonitoring =
+					supervisorPid === undefined
+						? undefined
+						: monitorParent(() => {
+								if (parentPid() !== supervisorPid) {
+									signal('SIGTERM');
+								}
+							});
+
+				try {
+					await edited;
+				} finally {
+					stopMonitoring?.();
+					resume = undefined;
+				}
 			}
 		}
 	} catch (error) {

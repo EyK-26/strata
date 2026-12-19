@@ -557,3 +557,46 @@ try {
 		await rm(root, { recursive: true, force: true });
 	}
 }, 15000);
+
+test('dev exits when the package runner dies while it waits for an edit', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-runner-departed-'));
+
+	let parentPid = 100;
+
+	let parentPoll: (() => void) | undefined;
+
+	let stopped = 0;
+
+	const running = runDevServer(
+		{ root, server: join(root, 'server.ts') },
+		['--eval', 'process.exit(4)'],
+		{
+			supervision: {
+				supervisorPid: 100,
+				parentPid: () => parentPid,
+				every(poll) {
+					parentPoll = poll;
+
+					return () => {
+						parentPoll = undefined;
+						stopped++;
+					};
+				},
+			},
+		},
+	);
+
+	try {
+		await until(async () => parentPoll !== undefined && stopped === 1);
+		parentPid = 1;
+		parentPoll?.();
+		expect(await running).toBe(4);
+		expect(stopped).toBe(2);
+		expect(parentPoll).toBeUndefined();
+	} finally {
+		parentPid = 1;
+		parentPoll?.();
+		await running;
+		await rm(root, { recursive: true, force: true });
+	}
+});

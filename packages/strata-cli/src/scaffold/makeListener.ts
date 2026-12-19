@@ -16,12 +16,21 @@ function relativeImport(from: string, to: string): string {
 function generatedEvent(name: string): { file: string; type: string } | undefined {
 	const directory = join(process.cwd(), 'src', 'events');
 
-	for (const file of new Bun.Glob('**/*.ts').scanSync({ cwd: directory, onlyFiles: true })) {
-		const parts = file.slice(0, -3).split(sep);
+	const files = Array.from(new Bun.Glob('**/*.ts').scanSync({ cwd: directory, onlyFiles: true }))
+		.filter((file) => !/\.(?:d|test|spec)\.ts$/.test(file))
+		.filter(
+			(file) => toKebabCase(file.slice(0, -3).split(sep).join('-')).replaceAll('-', '.') === name,
+		)
+		.sort();
 
-		if (toKebabCase(parts.join('-')).replaceAll('-', '.') === name) {
-			return { file: join(directory, file), type: parts.at(-1) ?? '' };
-		}
+	if (files.length > 1) {
+		throw new Error(`The event "${name}" matches multiple source files: ${files.join(', ')}.`);
+	}
+
+	const [file] = files;
+
+	if (file) {
+		return { file: join(directory, file), type: file.slice(0, -3).split(sep).at(-1) ?? '' };
 	}
 }
 

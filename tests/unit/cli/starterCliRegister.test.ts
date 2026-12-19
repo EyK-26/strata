@@ -268,8 +268,8 @@ import { resolveApp } from "@getstrata/cli";
 const queueWorkCommand = await applicationCommands(await resolveApp())["queue:work"]!();
 import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 let constructed = 0;
-await assert.rejects(queueWorkCommand(),  {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
-await assert.rejects(bootstrapApp({migrate:false,mode:"worker",onConstructed:()=>{constructed++;return undefined;}}),  {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
+await assert.rejects(queueWorkCommand(), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
+await assert.rejects(bootstrapApp({migrate:false,mode:"worker",onConstructed:()=>{constructed++;return undefined;}}), {message:'QUEUE_DRIVER="redis" requires REDIS_URL to be set.'});
 assert.equal(constructed,0,"Missing Redis must reject before the Application is constructed or started");
 console.log("missing-redis-before-application");
 `,

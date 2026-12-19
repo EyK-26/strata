@@ -186,7 +186,7 @@ export function ${name}(record: { id: number | string }) {
 	'make:test': template(
 		'Test',
 		'tests/feature',
-		(name, _key, depth, unit) =>
+		(name, _key, depth, unit, rls) =>
 			unit
 				? `import { expect, test } from "bun:test";
 
@@ -198,9 +198,8 @@ test("${name}", () => {
 				: `import { expect, test } from "bun:test";
 import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";
 import { createApp } from "${'../'.repeat(depth + 2)}src/bootstrap/createApp.ts";
-import config from "${'../'.repeat(depth + 2)}src/config/app.ts";
 
-const environment = testEnvironment(process.env, { rls: config.tenancy === "rls" });
+const environment = testEnvironment(process.env, { rls: ${rls} });
 
 test.skipIf(!environment)("${name}", async () => {
   if (!environment) {
@@ -277,7 +276,10 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 				throw new Error('Specify --unit only once.');
 			}
 
-			const rls = command === 'make:command' && (await scaffoldChoices())?.tenancy === 'rls';
+			const hasTenantScope =
+				command === 'make:command' || (command === 'make:test' && !args.includes('--unit'));
+
+			const rls = hasTenantScope && (await scaffoldChoices())?.tenancy === 'rls';
 
 			const { segments, content, label } = scaffold(parsed[0], args.includes('--unit'), rls);
 

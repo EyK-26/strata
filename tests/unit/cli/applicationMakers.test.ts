@@ -157,3 +157,34 @@ test('generated observer has one explicit token and provider and command exports
 		expect(RefreshCatalogCommand.run).toBeFunction();
 	});
 });
+
+test('the task scaffold runs with an invocation-scoped scheduler session in an RLS app', () =>
+	inApp(async (root) => {
+		await Bun.write(join(root, 'src/config/app.ts'), 'export default { tenancy: "rls" };');
+		await make('task', 'Reports/DailyReport');
+
+		const { registerDailyReport } = await import(join(root, 'src/schedule/Reports/DailyReport.ts'));
+
+		const executions: unknown[] = [];
+
+		const registration = {
+			forEachTenant(expression: string, name: string, perform: (context: object) => Promise<void>) {
+				executions.push([expression, name]);
+
+				return perform({
+					signal: new AbortController().signal,
+					database: {
+						async execute(query: unknown) {
+							executions.push(query);
+						},
+					},
+				});
+			},
+		};
+
+		await registerDailyReport(registration);
+		expect(executions).toEqual([
+			['@daily', 'reports-daily-report'],
+			{ text: 'SELECT 1', params: [] },
+		]);
+	}));

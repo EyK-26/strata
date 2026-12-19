@@ -168,3 +168,30 @@ export function createApp() { throw new Error("Unexpected application boot"); }
 			output.restore();
 		}
 	}));
+
+test('module command help loads declarations without booting the application', () =>
+	withinApp(async (root) => {
+		await mkdir(join(root, 'src/modules'));
+		await writeFile(
+			join(root, 'app.ts'),
+			`
+export async function loadAppModules() {
+  return [
+    { name: "reports", commands: { "report:daily": { description: "Report on module data", run() {} } } },
+  ];
+}
+export function createApp() { throw new Error("Unexpected application boot"); }
+`,
+		);
+
+		const output = captureConsole();
+
+		try {
+			expect(await invoke(root, 'help')).toBe(0);
+			expect(output.logs.at(-1)).toContain('report:daily — Report on module data');
+			expect(await invoke(root, 'report:daily', '--help')).toBe(0);
+			expect(output.logs.at(-1)).toContain('Usage: bun strata report:daily');
+		} finally {
+			output.restore();
+		}
+	}));

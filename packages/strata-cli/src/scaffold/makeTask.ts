@@ -23,7 +23,8 @@ async function makeTaskCommand(...args: string[]): Promise<void> {
 export function register${name}(schedule: ApplicationSchedule): void {
   schedule.${rls ? 'forEachTenant' : 'task'}("@daily", "${task}", async ({ database, signal }) => {
     signal.throwIfAborted();
-    ${rls ? '// The database session is scoped to tenant.id.\n    void tenant;\n    ' : ''}// Replace this query with the scheduled work.
+
+    // Replace this query with ${rls ? 'work for the selected workspace' : 'the scheduled work'}.
     await database.execute({ text: "SELECT 1", params: [] });
   });
 }

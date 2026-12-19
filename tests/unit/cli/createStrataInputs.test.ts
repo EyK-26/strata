@@ -24,6 +24,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { resolveStarterPlan } from '../../../packages/strata-starter/src/prompt.ts';
 import { dockerImageName } from '../../../packages/strata-starter/src/renderDocker.ts';
 import { GENERATED_REDIS_MINIMUM } from '../../../packages/strata-starter/src/renderDocumentation.ts';
 import { GENERATED_DEPENDENCY_VERSIONS } from '../../../packages/strata-starter/src/renderProjectMetadata.ts';
@@ -587,4 +588,41 @@ test('unattended generation requires consent and validates conflicting options b
 	expect(nested.exitCode).toBe(1);
 	expect(nested.stderr.toString()).toContain('already a Strata project');
 	expect(existsSync(join(root, 'app/misspelling'))).toBe(false);
+});
+
+test('the wizard applies an explicit Docker subset after choosing its queue and cache', async () => {
+	const layers = await resolveStarterPlan(
+		parseCreateStrataArgs(['interactive', '--frontend=api', '--docker-services=postgres,redis']),
+		{
+			async select(message, _options, defaultValue) {
+				if (message === 'Queue') {
+					const redis = _options.find(({ value }) => value === 'redis');
+
+					if (redis) {
+						return redis.value;
+					}
+				}
+
+				return defaultValue;
+			},
+			async question(_message, defaultValue) {
+				return defaultValue ?? '';
+			},
+			async confirm(_message, defaultValue) {
+				return defaultValue ?? false;
+			},
+			async multiSelect() {
+				return [];
+			},
+			close() {},
+		},
+	);
+
+	expect(layers.projectName).toBe('interactive');
+	expect(layers.layers.queue).toBe('redis');
+	expect(layers.layers.docker.services).toMatchObject({
+		postgres: true,
+		redis: true,
+		mailpit: false,
+	});
 });
