@@ -7,6 +7,7 @@ import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
 import { withCommandCleanup } from './commandCleanup.ts';
 import { commandDefinition } from './commandDefinitions.ts';
 import { VERBOSE_HELP } from './commands/help.ts';
+import { isApplicationCommand } from './resolveApp.ts';
 import type { ApplicationCommand, ApplicationCommandMap, StrataAppConfig } from './types.ts';
 
 const COMMAND_NAME = /^[a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)*$/;
@@ -78,12 +79,24 @@ async function discoverCommands(directory: string): Promise<ApplicationCommandMa
 			continue;
 		}
 
-		const { default: command } = (await import(pathToFileURL(join(directory, file)).href)) as {
-			default?: ApplicationCommand & { name: string };
-		};
+		const path = join(directory, file);
 
-		if (!command?.name) {
-			throw new Error(`Expected a default command export with a name in ${join(directory, file)}.`);
+		const loaded: unknown = await import(pathToFileURL(path).href);
+
+		const command =
+			typeof loaded === 'object' && loaded !== null && 'default' in loaded
+				? loaded.default
+				: undefined;
+
+		if (
+			!isApplicationCommand(command) ||
+			!('name' in command) ||
+			typeof command.name !== 'string' ||
+			!command.name
+		) {
+			throw new Error(
+				`Expected a default command export with a name, description and handler in ${path}.`,
+			);
 		}
 
 		if (commandDefinition(command.name)) {
