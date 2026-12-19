@@ -159,3 +159,65 @@ test('stopping waits for the renewal in flight and still reports its failure', a
 	await stopping;
 	expect(control.losses).toEqual([{ reason: 'failed', error: failure }]);
 });
+
+test('simultaneous confirmations serialize and shutdown drains the active one', async () => {
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 60_000 });
+
+	const first = heartbeat.confirm();
+
+	const second = heartbeat.confirm();
+
+	await Bun.sleep(1);
+	expect(control.calls).toHaveLength(1);
+	(await control.started(1)).resolve(true);
+	expect(await first).toBe(true);
+	const pending = await control.started(2);
+
+	const stopping = heartbeat.stop();
+
+	pending.resolve(false);
+	expect(await second).toBe(false);
+	await stopping;
+	expect(control.losses).toEqual([{ reason: 'lost' }]);
+	expect(control.calls).toHaveLength(2);
+});
+
+test('a late successful fence expires synchronously even before timers run', async () => {
+	let now = 0;
+
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 60_000, now: () => now });
+
+	const confirmed = heartbeat.confirm();
+
+	const pending = await control.started(1);
+
+	now = 60_001;
+	pending.resolve(true);
+	expect(await confirmed).toBe(false);
+	await heartbeat.stop();
+	expect(control.losses).toEqual([{ reason: 'expired' }]);
+});
+
+test('shutdown cancels queued confirmations without another renewal', async () => {
+	const control = controlledRenewals();
+
+	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 60_000 });
+
+	const first = heartbeat.confirm();
+
+	const pending = await control.started(1);
+
+	const queued = heartbeat.confirm();
+
+	const stopping = heartbeat.stop();
+
+	pending.resolve(true);
+	await stopping;
+	expect(await first).toBe(true);
+	expect(await queued).toBe(false);
+	expect(control.calls).toHaveLength(1);
+});

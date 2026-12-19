@@ -13,6 +13,7 @@ type LeaseRenewalPurpose = 'heartbeat' | 'fence';
 interface LeaseHeartbeatOptions {
 	/** How long one renewal keeps the lease. */
 	readonly leaseMs: number;
+	readonly now?: () => number;
 	/** Between renewals; at most a third of the lease, which is the default. */
 	readonly intervalMs?: number;
 	/** Renews the lease: true while this holder owns it, false once another does. */
@@ -43,7 +44,7 @@ const MAX_TIMER_MS = 2_147_483_647;
  * confirming renewal was sent, never from when its reply arrived.
  */
 function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
-	const { leaseMs } = options;
+	const { leaseMs, now = () => performance.now() } = options;
 
 	if (!Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > MAX_TIMER_MS) {
 		throw new RangeError('Invalid lease duration.');
@@ -88,7 +89,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 	};
 
 	const renewOnce = (purpose: LeaseRenewalPurpose): Promise<void> => {
-		const sentAt = performance.now();
+		const sentAt = now();
 
 		due = false;
 
@@ -98,8 +99,15 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 				if (!held) {
 					lose({ reason: 'lost' });
-				} else if (!lost && !stopped) {
-					watchExpiry(sentAt + leaseMs - performance.now());
+				} else if (!lost) {
+					const remaining = sentAt + leaseMs - now();
+
+					// A paused event loop can deliver the reply before the overdue expiry timer.
+					if (remaining <= 0) {
+						lose({ reason: 'expired' });
+					} else if (!stopped) {
+						watchExpiry(remaining);
+					}
 				}
 			} catch (error) {
 				lose({ reason: 'failed', error });
@@ -154,14 +162,19 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 			confirming++;
 
 			try {
-				await settled();
+				// Recheck and claim the slot in the same turn, even with multiple waiters.
+				while (inFlight) {
+					await inFlight;
+				}
 			} finally {
 				confirming--;
 			}
 
-			if (!lost) {
-				await renewOnce('fence');
+			if (lost || stopped) {
+				return false;
 			}
+
+			await renewOnce('fence');
 
 			return !lost;
 		},
