@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
 
+export const SCIM_ROOT = '/scim/v2';
+export const SCIM_MEDIA = 'application/scim+json';
+export const SCIM_ERROR = 'urn:ietf:params:scim:api:messages:2.0:Error';
+
 export const SCIM_USER = 'urn:ietf:params:scim:schemas:core:2.0:User';
 
 export const SCIM_ENTERPRISE = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
@@ -9,11 +13,17 @@ export const SCIM_LIST = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
 export const SCIM_PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 
 export const SCIM_LIMIT = 200;
+export const SCIM_TEXT_LIMIT = 254;
+export const SCIM_EMAIL_LIMIT = 32;
+export const SCIM_EMAIL_TYPE_LIMIT = 64;
+export const SCIM_PATCH_LIMIT = 100;
+export const SCIM_PATCH_PATH_LIMIT = 512;
+export const SCIM_PATCH_OPERATIONS = ['add', 'replace', 'remove'] as const;
 
 const EMAIL =
 	/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/u;
 
-const NAME_FIELDS = [
+export const SCIM_NAME_FIELDS = [
 	'formatted',
 	'familyName',
 	'givenName',
@@ -42,7 +52,7 @@ const OPTIONAL_FIELDS = new Set(
 	].map((name) => name.toLowerCase()),
 );
 
-type NameField = (typeof NAME_FIELDS)[number];
+type NameField = (typeof SCIM_NAME_FIELDS)[number];
 
 export type ScimName = Partial<Record<NameField, string>>;
 
@@ -69,7 +79,7 @@ export class ScimProblem extends Error {
 export function scimJson(body: unknown, status = 200, headers?: Record<string, string>): Response {
 	const responseHeaders = new Headers(headers);
 
-	responseHeaders.set('content-type', 'application/scim+json');
+	responseHeaders.set('content-type', SCIM_MEDIA);
 	responseHeaders.set('cache-control', 'no-store');
 
 	return Response.json(body, { status, headers: responseHeaders });
@@ -83,7 +93,7 @@ export function scimError(
 ): Response {
 	return scimJson(
 		{
-			schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+			schemas: [SCIM_ERROR],
 			status: String(status),
 			detail,
 			...(scimType ? { scimType } : {}),
@@ -101,7 +111,7 @@ function invalidValue(detail: string): never {
 	throw new ScimProblem(400, detail, 'invalidValue');
 }
 
-function text(value: unknown, label: string, limit = 254): string {
+function text(value: unknown, label: string, limit = SCIM_TEXT_LIMIT): string {
 	if (typeof value !== 'string' || value.length > limit || !value.trim() || /\p{Cc}/u.test(value)) {
 		invalidValue(`${label} must be a non-empty string of at most ${limit} characters.`);
 	}
@@ -137,8 +147,8 @@ export function scimActive(value: unknown): boolean {
 }
 
 function emails(value: unknown): { email: string; emailType: string | null } | undefined {
-	if (!Array.isArray(value) || value.length > 32) {
-		invalidValue('emails must be an array of at most 32 entries.');
+	if (!Array.isArray(value) || value.length > SCIM_EMAIL_LIMIT) {
+		invalidValue(`emails must be an array of at most ${SCIM_EMAIL_LIMIT} entries.`);
 	}
 
 	const entries = value.map((entry) => {
@@ -148,7 +158,10 @@ function emails(value: unknown): { email: string; emailType: string | null } | u
 
 		return {
 			email: address(entry.value),
-			emailType: entry.type === undefined ? null : text(entry.type, 'Email type', 64).toLowerCase(),
+			emailType:
+				entry.type === undefined
+					? null
+					: text(entry.type, 'Email type', SCIM_EMAIL_TYPE_LIMIT).toLowerCase(),
 			primary: entry.primary === true,
 		};
 	});
@@ -169,7 +182,7 @@ function readName(value: unknown): ScimName {
 
 	const name: ScimName = {};
 
-	for (const field of NAME_FIELDS) {
+	for (const field of SCIM_NAME_FIELDS) {
 		if (value[field] !== undefined) {
 			name[field] = text(value[field], `name.${field}`);
 		}
@@ -193,7 +206,7 @@ export async function readScimBody(
 ): Promise<Record<string, unknown>> {
 	const mediaType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
 
-	if (mediaType !== 'application/scim+json' && mediaType !== 'application/json') {
+	if (mediaType !== SCIM_MEDIA && mediaType !== 'application/json') {
 		throw new ScimProblem(415, 'Use application/scim+json or application/json.');
 	}
 
@@ -292,7 +305,7 @@ function applyPatchPath(
 		return;
 	}
 
-	const namePart = NAME_FIELDS.find((part) => path === `name.${part.toLowerCase()}`);
+	const namePart = SCIM_NAME_FIELDS.find((part) => path === `name.${part.toLowerCase()}`);
 
 	if (namePart !== undefined) {
 		if (remove) {
@@ -366,9 +379,13 @@ export function patchScimProfile(
 	if (
 		!Array.isArray(body.Operations) ||
 		body.Operations.length === 0 ||
-		body.Operations.length > 100
+		body.Operations.length > SCIM_PATCH_LIMIT
 	) {
-		throw new ScimProblem(400, 'Supply between one and 100 patch operations.', 'invalidSyntax');
+		throw new ScimProblem(
+			400,
+			`Supply between one and ${SCIM_PATCH_LIMIT} patch operations.`,
+			'invalidSyntax',
+		);
 	}
 
 	const profile: ScimProfile = { ...current, name: { ...current.name } };
@@ -380,7 +397,7 @@ export function patchScimProfile(
 
 		const op = input.op.toLowerCase();
 
-		if (op !== 'add' && op !== 'replace' && op !== 'remove') {
+		if (!SCIM_PATCH_OPERATIONS.some((candidate) => candidate === op)) {
 			throw new ScimProblem(
 				400,
 				'Use the add, replace, or remove patch operation.',
@@ -397,7 +414,13 @@ export function patchScimProfile(
 				applyPatchPath(profile, id, path, value, op);
 			}
 		} else {
-			applyPatchPath(profile, id, text(input.path, 'Patch path', 512), input.value, op);
+			applyPatchPath(
+				profile,
+				id,
+				text(input.path, 'Patch path', SCIM_PATCH_PATH_LIMIT),
+				input.value,
+				op,
+			);
 		}
 	}
 

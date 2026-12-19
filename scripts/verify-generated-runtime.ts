@@ -713,7 +713,14 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		);
 		assert.deepEqual(scimUsers?.security, [{ scimBearerAuth: [] }]);
 		assert.ok(scimUsers.responses['401'], 'OpenAPI must describe an invalid SCIM credential.');
-		assert.equal(spec.paths['/scim/v2/Users/{id}']?.get.parameters[0]?.name, 'id');
+		const scimRecord = spec.paths['/scim/v2/Users/{id}'];
+		assert.equal(scimRecord?.get.parameters[0]?.schema.format, 'uuid');
+		assert.ok(
+			scimRecord?.patch.requestBody.content['application/scim+json'].schema.properties.Operations,
+		);
+		assert.ok(scimRecord?.patch.responses['412']);
+		assert.ok(scimRecord?.patch.responses['415']);
+		assert.equal(scimRecord?.patch.responses['422'], undefined);
 
 		// Resolve the candidate package installed into this fixture, not a monorepo alias.
 		const require = createRequire(join(fixture.app, 'package.json'));

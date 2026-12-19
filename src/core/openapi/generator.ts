@@ -350,7 +350,10 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 		responses['429'] = { description: 'Too many requests' };
 	}
 
-	if (route.model || requestMedia.some(([, media]) => media.schema !== undefined)) {
+	if (
+		route.model ||
+		(!middleware.includes('scim') && requestMedia.some(([, media]) => media.schema !== undefined))
+	) {
 		responses['422'] = {
 			description: 'Request validation failed',
 			content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },

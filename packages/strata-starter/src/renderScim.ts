@@ -29,7 +29,7 @@ const routes = `export function scimApiRoutes(context: ModuleRouteContext): AppR
 
   const dispatch = kernel.route(controller.dispatch, { scim, csrf: "exempt" });
 
-  return {
+  return compileRouteMap({
     "/scim/v2/ServiceProviderConfig": { GET: dispatch },
     "/scim/v2/Schemas": { GET: dispatch },
     "/scim/v2/Schemas/:id": { GET: dispatch },
@@ -39,7 +39,7 @@ const routes = `export function scimApiRoutes(context: ModuleRouteContext): AppR
     "/scim/v2/Users/:id": { GET: dispatch, PUT: dispatch, PATCH: dispatch, DELETE: dispatch },
     "/scim/v2/*": dispatch,
     "/scim/v2": dispatch,
-  };
+  }, { metadata: services.scim.openApi });
 }
 `;
 

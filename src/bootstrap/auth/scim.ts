@@ -1,12 +1,14 @@
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { isUniqueConstraintError } from '@getstrata/core/database/errors';
+import type { OpenApiRouteMap } from '@getstrata/core/openapi/registeredRoute';
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 
 import type { AccountDirectoryDefinition, AccountStore } from './accountDirectory';
 import { recordAuthEventAfterCommit } from './accountWorkflows';
+import { scimOpenApi } from './scimContracts';
 import { revokeScimCredentials } from './scimLifecycle';
 import {
 	patchScimProfile,
@@ -15,6 +17,7 @@ import {
 	SCIM_LIMIT,
 	SCIM_LIST,
 	SCIM_PATCH,
+	SCIM_ROOT as ROOT,
 	SCIM_USER,
 	scimDisplayName,
 	scimError,
@@ -27,8 +30,6 @@ import {
 	scimTag,
 	scimTagMatches,
 } from './scimProtocol';
-
-const ROOT = '/scim/v2';
 
 const UUID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/iu;
 
@@ -149,7 +150,7 @@ export function createScimHandler(options: {
 	readonly accounts: AccountStore;
 	readonly definition: AccountDirectoryDefinition;
 	readonly events: AuthEvents;
-}): BusinessRouteHandler {
+}): BusinessRouteHandler & { readonly openApi: OpenApiRouteMap } {
 	const { accounts, definition, enabled, appUrl, events } = options;
 
 	const { user: User } = definition.models;
@@ -461,7 +462,7 @@ export function createScimHandler(options: {
 		});
 	}
 
-	return async (request, ports) => {
+	const dispatch: BusinessRouteHandler = async (request, ports) => {
 		try {
 			if (!enabled) {
 				throw NOT_FOUND;
@@ -526,4 +527,6 @@ export function createScimHandler(options: {
 			return scimError(503, 'Provisioning is temporarily unavailable.');
 		}
 	};
+
+	return Object.assign(dispatch, { openApi: scimOpenApi });
 }
