@@ -120,10 +120,6 @@ function shouldApplyViewEtag(
 	model: unknown,
 	authorization: ModelResponsePolicy,
 ): boolean {
-	if (authorization.etag === false) {
-		return false;
-	}
-
 	if (authorization.etag === true) {
 		return true;
 	}

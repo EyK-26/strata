@@ -1,10 +1,15 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { Policy, PolicyDeniedError, PolicyGate } from '@getstrata/core/auth/policy';
-import { NotFoundError, PreconditionFailedError } from '@getstrata/core/errors/http';
+import {
+	NotFoundError,
+	PreconditionFailedError,
+	ValidationError,
+} from '@getstrata/core/errors/http';
 import { etagFromResource } from '@getstrata/core/http/etag';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
@@ -217,4 +222,81 @@ describe('securedBindRouteModel', () => {
 			} as Request & { params: WidgetParams }),
 		).rejects.toThrow(PreconditionFailedError);
 	});
+});
+
+test('rejects invalid model ports and unchecked actions before resolving data', () => {
+	const resolve = async (id: number) => ({ id });
+
+	const handle = async () => new Response('unreachable');
+
+	expect(() =>
+		securedBindRouteModel(
+			'id',
+			resolve,
+			{ resource: 'widget', action: 'view' },
+			handle,
+			{} as RouteModelBindingPorts,
+		),
+	).toThrow('Secured model binding requires explicit auth, authorization and ETag policy.');
+	expect(() =>
+		securedBindRouteModel(
+			'id',
+			resolve,
+			{ resource: 'widget', action: 'publish' } as never,
+			handle,
+			bootstrapPolicyGate(),
+		),
+	).toThrow('Custom model authorization actions must come from recordPolicy().');
+});
+
+test('model bindings conceal malformed numeric IDs on browser routes and report validation on API routes', async () => {
+	const resolve = mock(async (id: number) => ({ id }));
+
+	const handle = mock(async () => new Response('unreachable'));
+
+	const bound = securedBindRouteModel(
+		'id',
+		resolve,
+		{ resource: 'widget', action: 'view' },
+		handle,
+		bootstrapPolicyGate(),
+	);
+
+	const request = Object.assign(new Request('https://example.test/widgets/invalid'), {
+		params: { id: 'invalid' },
+	});
+
+	await expect(
+		runWithRequestMeta({ ipAddress: null, userAgent: null, errorFormat: 'web' }, () =>
+			bound(request),
+		),
+	).rejects.toBeInstanceOf(NotFoundError);
+	await expect(bound(request)).rejects.toBeInstanceOf(ValidationError);
+	expect(resolve).not.toHaveBeenCalled();
+	expect(handle).not.toHaveBeenCalled();
+});
+
+test('an explicit ETag opt-out serves matching conditional requests without a validator', async () => {
+	const model = { id: 1, name: 'Widget', updated_at: '2026-02-01T00:00:00.000Z' };
+
+	const bound = securedBindRouteModel(
+		'id',
+		async () => model,
+		{ resource: 'widget', action: 'view', etag: false },
+		(_request, item) => Response.json(item),
+		bootstrapPolicyGate(),
+	);
+
+	const request = Object.assign(
+		new Request('https://example.test/widgets/1', {
+			headers: { 'if-none-match': etagFromResource(model) },
+		}),
+		{ params: { id: '1' } },
+	);
+
+	const response = await bound(request);
+
+	expect(response.status).toBe(200);
+	expect(response.headers.has('etag')).toBeFalse();
+	expect(await response.json()).toEqual(model);
 });

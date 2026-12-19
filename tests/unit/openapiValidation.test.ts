@@ -47,3 +47,30 @@ test('requires parameters and registered credentials for referenced operations',
 		'Unknown security scheme session on GET /orders/{id}.',
 	]);
 });
+
+test('reports duplicate operation IDs across paths and parameter identities within an operation', () => {
+	const read = { operationId: 'readOrder', responses: { '200': { description: 'OK' } } };
+
+	const document = spec({
+		paths: {
+			'/orders/{id}': {
+				get: {
+					...read,
+					parameters: [
+						{ name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+						{ name: 'If-Match', in: 'header', schema: { type: 'string' } },
+						{ name: 'if-match', in: 'header', schema: { type: 'string' } },
+						{ name: 'unused', in: 'path', required: true, schema: { type: 'string' } },
+					],
+				},
+			},
+			'/orders/by-name': { get: read },
+		},
+	});
+
+	expect(validateOpenApiSpec(document)).toEqual([
+		'Duplicate parameter if-match on GET /orders/{id}.',
+		'Path parameter unused must be required and match /orders/{id}.',
+		'Duplicate operationId readOrder on GET /orders/by-name.',
+	]);
+});

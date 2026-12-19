@@ -13,6 +13,7 @@ import {
 	isCheckedRoutePolicy,
 	Policy,
 	PolicyGate,
+	recordPolicy,
 	routePolicy,
 } from '@getstrata/core/auth/policy';
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -188,5 +189,21 @@ describe('route policies decide without a record', () => {
 		expect(() =>
 			Reflect.apply(routePolicy, undefined, [policies, 'notes', Symbol('viewAny')]),
 		).toThrow('Unknown policy action "Symbol(viewAny)" for "notes".');
+	});
+
+	test('checked policies reject native actions declared for the wrong subject', () => {
+		const policies = definePolicies({ notes: new RecordGrantingPolicy() });
+
+		for (const action of ['view', 'update', 'delete']) {
+			expect(() => Reflect.apply(routePolicy, undefined, [policies, 'notes', action])).toThrow(
+				`Policy action "${action}" requires a record.`,
+			);
+		}
+
+		for (const action of ['viewAny', 'create']) {
+			expect(() => Reflect.apply(recordPolicy, undefined, [policies, 'notes', action])).toThrow(
+				`Policy action "${action}" applies to a collection.`,
+			);
+		}
 	});
 });
