@@ -315,10 +315,11 @@ function scriptedPrompter(script: {
 	select?: string[];
 	confirm?: boolean[];
 	registration?: boolean;
+	passkeys?: boolean;
 	question?: string[];
 	multiSelect?: string[][];
 	onMultiSelect?: (message: string, values: string[]) => void;
-	onConfirm?: (message: string) => void;
+	onConfirm?: (message: string, defaultValue: boolean | undefined) => void;
 }): Prompter {
 	const select = [...(script.select ?? [])];
 
@@ -336,11 +337,15 @@ function scriptedPrompter(script: {
 
 			return question.shift() ?? defaultValue ?? '';
 		},
-		async confirm(message) {
-			script.onConfirm?.(message);
+		async confirm(message, defaultValue) {
+			script.onConfirm?.(message, defaultValue);
 
 			if (message === 'Allow public registration?') {
 				return script.registration ?? false;
+			}
+
+			if (message === 'Offer passkeys (WebAuthn) alongside passwords?') {
+				return script.passkeys ?? false;
 			}
 
 			if (confirm.length === 0) {
@@ -433,6 +438,79 @@ describe('create-strata args', () => {
 		);
 
 		expect(layers.registration).toBe(true);
+	});
+
+	test('the wizard does not ask for a layer given as a flag', async () => {
+		const asked: string[] = [];
+
+		const prompter = scriptedPrompter({
+			// Tenancy and Cache come from flags; a Tenancy prompt would receive 'sync' and fail.
+			select: ['react', 'sync', 'log', 'local'],
+			multiSelect: [[]],
+			confirm: [false],
+		});
+
+		const select = prompter.select.bind(prompter);
+
+		prompter.select = (message, choices, defaultValue) => {
+			asked.push(message);
+
+			return select(message, choices, defaultValue);
+		};
+		const layers = await promptLayers(
+			parseCreateStrataArgs(['demo', '--tenancy', 'rls', '--cache=redis']),
+			prompter,
+		);
+
+		expect(asked).toEqual([
+			'Frontend',
+			'Queue',
+			'Mail',
+			expect.stringContaining('supporting tools'),
+		]);
+		expect(layers.tenancy).toBe('rls');
+		expect(layers.cache).toBe('redis');
+	});
+
+	test('the wizard offers passkeys, off by default, unless --passkeys decided it', async () => {
+		const defaults = new Map<string, boolean | undefined>();
+
+		const layers = await promptLayers(
+			parseCreateStrataArgs(['demo']),
+			scriptedPrompter({
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
+				multiSelect: [[]],
+				passkeys: true,
+				onConfirm: (message, defaultValue) => defaults.set(message, defaultValue),
+			}),
+		);
+
+		expect(layers.passkeys).toBe(true);
+		expect(defaults.get('Offer passkeys (WebAuthn) alongside passwords?')).toBe(false);
+		const declined = await promptLayers(
+			parseCreateStrataArgs(['demo']),
+			scriptedPrompter({
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
+				multiSelect: [[]],
+			}),
+		);
+
+		expect(declined.passkeys).toBeUndefined();
+		const asked: string[] = [];
+
+		await promptLayers(
+			parseCreateStrataArgs(['demo', '--passkeys']),
+			scriptedPrompter({
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
+				multiSelect: [[]],
+				onConfirm: (message) => asked.push(message),
+			}),
+		);
+		expect(asked.some((message) => message.includes('passkeys'))).toBe(false);
+	});
+
+	test.each(['--extras', '--corporate'])('refuses the retired no-op %s option', (flag) => {
+		expect(() => parseCreateStrataArgs(['demo', flag])).toThrow(`Unknown option ${flag}.`);
 	});
 
 	test('API apps use tokens and React apps can add external clients', () => {
@@ -1559,17 +1637,26 @@ describe('create-strata CLI', () => {
 			test(`Adminer is offered once for postgres/${mode}, accepted=${adminer}`, async () => {
 				const confirmations: string[] = [];
 
+				const adminerDefaults: Array<boolean | undefined> = [];
+
 				const layers = await promptLayers(
 					parseCreateStrataArgs(['adminer-choice']),
 					scriptedPrompter({
 						select: ['react', 'none', 'array', 'sync', 'smtp', mode],
 						multiSelect: [[]],
 						confirm: mode === 'docker' ? [false, adminer] : [false, true, false, adminer],
-						onConfirm: (message) => confirmations.push(message),
+						onConfirm: (message, defaultValue) => {
+							confirmations.push(message);
+
+							if (message.includes('Adminer')) {
+								adminerDefaults.push(defaultValue);
+							}
+						},
 					}),
 				);
 
 				expect(confirmations.filter((message) => message.includes('Adminer'))).toHaveLength(1);
+				expect(adminerDefaults).toEqual([false]);
 				expect(layers.docker.services.postgres).toBe(true);
 				expect(layers.docker.services.mailpit).toBe(mode === 'docker');
 				expect(layers.docker.services.adminer).toBe(adminer);

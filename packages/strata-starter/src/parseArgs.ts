@@ -24,7 +24,6 @@ interface ParsedFlags {
 	help: boolean;
 	yes: boolean;
 	noInteractive: boolean;
-	extrasPrompt: boolean;
 	projectName?: string;
 	frontend?: FrontendMode;
 	apiTokens?: boolean;
@@ -61,7 +60,8 @@ Options:
   --queue             sync | redis
   --mail              log | smtp
   --passkeys          Offer WebAuthn alongside password login
-  --registration      Allow public signup (off by default)
+  --registration / --no-registration
+                      Allow public signup (off by default)
   Email verification and MFA enrollment are always available. Admins require both.
   --scim / --no-scim
   --metrics / --no-metrics
@@ -70,11 +70,11 @@ Options:
   --saml / --no-saml
   --billing / --no-billing
   --webhooks / --no-webhooks
-  --extras            Interactive extras list (SCIM, metrics, GitHub OAuth, OIDC, SAML, billing, webhooks)
   --docker            Write Docker Compose for every selected tool that needs a service
   --no-docker         Skip docker-compose.yml; use installs already on this machine
   --docker-services   Subset: postgres, redis, mailpit, adminer (comma-separated)
-  --yes, --no-interactive
+  --yes, -y, --no-interactive
+                      Accept the defaults and the flags given, without the wizard
   -h, --help
 
 Examples:
@@ -129,7 +129,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 		help: false,
 		yes: false,
 		noInteractive: false,
-		extrasPrompt: false,
 		extras: {},
 	};
 
@@ -169,11 +168,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 
 		if (arg === '--no-interactive') {
 			flags.noInteractive = true;
-			continue;
-		}
-
-		if (arg === '--extras' || arg === '--corporate') {
-			flags.extrasPrompt = true;
 			continue;
 		}
 

@@ -1,7 +1,8 @@
 # Starter
 
 `bunx create-strata my-app` creates an application with the selected layers. Use
-arrow keys and Enter in the wizard; Space toggles compatible extras. For automated
+arrow keys and Enter in the wizard; Space toggles compatible extras. The wizard asks only
+about what the flags leave open: `--tenancy rls` skips the tenancy question. For automated
 or repeatable generation, pass `--yes` and explicit options.
 
 If Bun reuses an older cached generator, try `bunx create-strata@latest my-app` from outside an existing project. The explicit tag is optional for normal use.
@@ -102,7 +103,7 @@ A listed service that no selected option uses (for example `mailpit` with `--mai
 or `adminer` without `postgres`) is left out with a warning.
 
 `--yes` does not imply Docker. Add `adminer` explicitly to `--docker-services` for
-a PostgreSQL UI; the interactive wizard also offers it. Start the debug
+a PostgreSQL UI; the interactive wizard also offers it, unselected by default. Start the debug
 profile with `docker compose --profile debug up -d --wait`. Adminer binds to
 `127.0.0.1:8080`. The generated README contains the selected service names and
 local credentials. They are for development, not production.
