@@ -9,6 +9,8 @@ import {
 	type TransactionalRepositoryListener,
 } from '@getstrata/core/database/definitions';
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
+import { QueryInputError } from '@getstrata/core/database/errors';
+import { op } from '@getstrata/core/database/model';
 import { buildConditionalWriteQuery } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
@@ -55,6 +57,14 @@ test('empty predicates and unsupported selection options are rejected before mut
 	await withRepositories(connection, [definition] as const, async ([repo]) => {
 		await expect(repo.query().update({ stock: 2 })).rejects.toThrow('predicate');
 		await expect(repo.query().where({}).delete()).rejects.toThrow('predicate');
+		await expect(
+			repo
+				.query()
+				.where({ id: op({ notIn: [] }) })
+				.delete(),
+		).rejects.toThrow('empty NOT IN');
+		await expect(repo.findById([1] as never)).rejects.toThrow(QueryInputError);
+		await expect(repo.findById(op({ eq: 1 }) as never)).rejects.toThrow(QueryInputError);
 		for (const options of [
 			{ limit: 1 },
 			{ orderBy: { column: 'id' as const } },

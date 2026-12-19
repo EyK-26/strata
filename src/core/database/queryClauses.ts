@@ -1,3 +1,5 @@
+import { QueryInputError } from '@getstrata/core/database/errors';
+
 import {
 	normalizeDirection,
 	qualifyColumn,
@@ -111,8 +113,8 @@ function buildLimitClause(limit?: number): string {
 		return '';
 	}
 
-	if (!Number.isInteger(limit) || limit <= 0) {
-		throw new Error('Query limit must be a positive integer.');
+	if (!Number.isSafeInteger(limit) || limit < 0) {
+		throw new QueryInputError('Query limit must be a non-negative safe integer.');
 	}
 
 	return ` LIMIT ${limit}`;
@@ -123,8 +125,8 @@ function buildOffsetClause(offset?: number): string {
 		return '';
 	}
 
-	if (!Number.isInteger(offset) || offset < 0) {
-		throw new Error('Query offset must be a non-negative integer.');
+	if (!Number.isSafeInteger(offset) || offset < 0) {
+		throw new QueryInputError('Query offset must be a non-negative safe integer.');
 	}
 
 	return ` OFFSET ${offset}`;

@@ -1,4 +1,5 @@
 import type { FullTextColumn, FullTextOptions, TextSearchQuery } from './fullText.ts';
+import type { QueryExpression } from './queryExpression.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 /** Exact decimal/large-integer text or an already representable native number. */
@@ -9,6 +10,14 @@ type ScalarAggregateValue = NumericAggregateValue | Date;
 type DatabaseComparable = string | number | bigint | Date;
 
 type DatabaseScalar = DatabaseComparable | boolean | null;
+
+type QueryJsonValue =
+	| null
+	| boolean
+	| number
+	| string
+	| readonly QueryJsonValue[]
+	| { readonly [key: string]: QueryJsonValue };
 
 type QueryOperator = {
 	eq?: DatabaseScalar;
@@ -22,9 +31,11 @@ type QueryOperator = {
 	isNull?: boolean;
 	ilike?: string;
 	tsMatch?: TextSearchQuery;
+	json?: QueryJsonValue;
+	array?: readonly DatabaseScalar[];
 };
 
-type QueryFilterValue = DatabaseScalar | readonly DatabaseScalar[] | QueryOperator;
+type QueryFilterValue = DatabaseScalar | QueryExpression;
 
 type QueryWhere<TEntity> = Partial<Record<keyof TEntity & string, QueryFilterValue>> &
 	Partial<Record<string, QueryFilterValue>>;
@@ -32,25 +43,29 @@ type QueryWhere<TEntity> = Partial<Record<keyof TEntity & string, QueryFilterVal
 /** Ordinary model filters constrain keys and operators to their declared scalar values. */
 type ModelFilterScalar<T> = unknown extends T ? DatabaseScalar : Extract<T, DatabaseScalar>;
 
-type ModelFilterOperator<T> = {
-	eq?: ModelFilterScalar<T>;
-	ne?: ModelFilterScalar<T>;
-	in?: readonly ModelFilterScalar<T>[];
-	notIn?: readonly ModelFilterScalar<T>[];
-	gt?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
-	gte?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
-	lt?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
-	lte?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
-	isNull?: boolean;
-} & (Extract<T, string> extends never ? unknown : { ilike?: string; tsMatch?: TextSearchQuery });
+type ModelFilterOperator<T> = unknown extends T
+	? QueryOperator
+	: {
+			eq?: ModelFilterScalar<T>;
+			ne?: ModelFilterScalar<T>;
+			in?: readonly ModelFilterScalar<T>[];
+			notIn?: readonly ModelFilterScalar<T>[];
+			gt?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
+			gte?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
+			lt?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
+			lte?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
+			isNull?: boolean;
+			json?: Extract<T, QueryJsonValue>;
+			array?: Extract<T, readonly DatabaseScalar[]>;
+		} & (Extract<T, string> extends never
+			? { ilike?: never; tsMatch?: never }
+			: { ilike?: string; tsMatch?: TextSearchQuery });
 
 type ModelWhere<TEntity> = string extends keyof TEntity
 	? QueryWhere<TEntity>
 	: {
 			[K in keyof TEntity & string]?:
-				| ModelFilterScalar<TEntity[K]>
-				| readonly ModelFilterScalar<TEntity[K]>[]
-				| ModelFilterOperator<TEntity[K]>;
+				ModelFilterScalar<TEntity[K]> | QueryExpression<ModelFilterOperator<TEntity[K]>>;
 		};
 
 /** Omission stays legal: DB defaults, generated columns and fillable/timestamp policy are runtime concerns. */
@@ -127,6 +142,7 @@ export type {
 	NumericAggregateValue,
 	ScalarAggregateValue,
 	QueryFilterValue,
+	QueryJsonValue,
 	QueryJoin,
 	QueryJoinOn,
 	QueryLock,

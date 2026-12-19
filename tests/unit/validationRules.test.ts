@@ -2,18 +2,25 @@ import { describe, expect, test } from 'bun:test';
 
 import { ValidationError } from '@getstrata/core/errors/http';
 import {
+	arrayRule,
+	booleanRule,
 	confirmed,
+	dateRule,
 	emailRule,
 	enumRule,
 	integerRange,
 	integerRule,
 	maxLength,
+	message,
 	minLength,
+	numberRule,
+	objectRule,
 	optional,
 	pattern,
 	positiveIntegerRule,
 	required,
 	stringRule,
+	urlRule,
 	validateObject,
 } from '@getstrata/core/validation/rules';
 
@@ -46,7 +53,7 @@ describe('validateObject', () => {
 		} catch (error) {
 			expect(error).toBeInstanceOf(ValidationError);
 			expect((error as ValidationError).details).toEqual({
-				name: ['"name" is required.', '"name" must be at least 1 characters.'],
+				name: ['"name" is required.'],
 				slug: ['"slug" has an invalid format.'],
 			});
 		}
@@ -306,4 +313,53 @@ describe('typed normalization', () => {
 			).toBe(true);
 		}
 	});
+});
+
+test('validation infers and normalizes nested form values, defaults and labels', () => {
+	const schema = {
+		published: { label: 'Published', rules: [booleanRule(), optional().default(false)] },
+		content: [
+			required(),
+			objectRule({ url: [required(), urlRule()], date: [required(), dateRule()] }),
+		],
+		prices: [required(), arrayRule(numberRule())],
+	};
+
+	expect(
+		validateObject(
+			{
+				content: { url: 'https://example.test/post', date: '2024-02-29', extra: 'ignored' },
+				prices: ['1.25', 2],
+			},
+			schema,
+		),
+	).toEqual({
+		published: false,
+		content: { url: 'https://example.test/post', date: '2024-02-29' },
+		prices: [1.25, 2],
+	});
+
+	try {
+		validateObject(
+			{
+				published: 'sure',
+				content: { url: 'ftp://example.test', date: '2025-02-29' },
+				prices: ['oops'],
+			},
+			schema,
+		);
+		throw new Error('Expected invalid input to fail');
+	} catch (error) {
+		expect(error).toBeInstanceOf(ValidationError);
+		expect(error).toHaveProperty('details', {
+			published: ['"Published" must be a boolean.'],
+			content: ['"content" must be an object with valid fields.'],
+			prices: ['"prices" must be an array of valid values.'],
+		});
+	}
+
+	expect(message(minLength(1), 'Please enter a title.')('title', '', {})).toBe(
+		'Please enter a title.',
+	);
+	expect(stringRule()('title', '\ud800', {})).toBe('"title" must be well-formed Unicode.');
 });

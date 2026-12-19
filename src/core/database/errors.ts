@@ -6,6 +6,14 @@ class RecordNotFoundError extends Error {
 	}
 }
 
+/** An application value cannot be represented by the ORM's query contract. */
+class QueryInputError extends TypeError {
+	constructor(message: string, options?: ErrorOptions) {
+		super(message, options);
+		this.name = 'QueryInputError';
+	}
+}
+
 /** A migration author's explicit instructions for a blocked rollback. */
 export class MigrationRollbackError extends Error {}
 
@@ -32,7 +40,9 @@ const PERSISTENCE_MESSAGES = {
 	DATABASE_RELATED_RECORD_CONSTRAINT: 'Operation conflicts with related records.',
 	DATABASE_NOT_NULL_CONSTRAINT: 'Required field is missing.',
 	DATABASE_CHECK_CONSTRAINT: 'Value violates a database constraint.',
+	DATABASE_INVALID_DATA: 'A value cannot be stored or compared in the requested database format.',
 	DATABASE_INVALID_CHARACTER: 'Value contains a character the database cannot store.',
+	DATABASE_UNAVAILABLE: 'Database is temporarily unavailable.',
 	DATABASE_OPERATION_FAILED: 'Database operation failed.',
 } as const;
 
@@ -126,6 +136,7 @@ type PostgresFailureKind =
 	| 'check'
 	/** SQLSTATE 22021: a value holds a character the encoding cannot store, such as U+0000. */
 	| 'invalid-character'
+	| 'invalid-data'
 	| 'serialization'
 	| 'deadlock'
 	| 'lock-not-available'
@@ -212,6 +223,15 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 		case '22021':
 			kind = 'invalid-character';
 			break;
+		case '22001': // String data right truncation.
+		case '22003': // Numeric value out of range.
+		case '22007': // Invalid datetime format.
+		case '22008': // Datetime field overflow.
+		case '22025': // Invalid escape sequence.
+		case '22P02': // Invalid text representation.
+		case '22P05': // Untranslatable character.
+			kind = 'invalid-data';
+			break;
 		case '40001':
 			kind = 'serialization';
 			break;
@@ -257,6 +277,10 @@ function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
 			return 'DATABASE_NOT_NULL_CONSTRAINT';
 		case 'check':
 			return 'DATABASE_CHECK_CONSTRAINT';
+		case 'connection':
+			return 'DATABASE_UNAVAILABLE';
+		case 'invalid-data':
+			return 'DATABASE_INVALID_DATA';
 		case 'invalid-character':
 			return 'DATABASE_INVALID_CHARACTER';
 		default:
@@ -430,6 +454,7 @@ export {
 	isUniqueConstraintError,
 	mapDatabaseError,
 	PersistenceError,
+	QueryInputError,
 	RecordNotFoundError,
 	retryTransient,
 	UnsupportedSchemaFeatureError,

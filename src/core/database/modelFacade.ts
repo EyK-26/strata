@@ -38,9 +38,14 @@ import {
 	repositoryPlan,
 	snapshotModelQuery,
 } from './modelQuery.ts';
-import type { RelatedRef } from './modelRelationTypes';
+import type {
+	ModelRelationFor,
+	ModelRelationInput,
+	ModelRelationName,
+	RelatedRef,
+} from './modelRelationTypes';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import type { AnyRelationQuery, RelatedModelClass } from './relationQuery.ts';
+import type { RelatedModelClass } from './relationQuery.ts';
 import type { RepositoryQuery } from './repositoryQuery.ts';
 import type { ModelWhere, ModelWriteValues, QueryOptions, QueryWhere } from './types.ts';
 
@@ -341,7 +346,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 	with<TModel extends object>(
 		this: { prototype: TModel },
-		...relations: RelationNameInput[]
+		...relations: ModelRelationInput<TModel>[]
 	): ModelQuery<TModel>;
 	with(this: object, ...relations: RelationNameInput[]): ModelQuery {
 		return modelStatics(this)
@@ -420,36 +425,45 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		);
 	}
 
-	whereHas<TModel extends object>(
+	whereHas<TModel extends object, Name extends ModelRelationName<TModel>>(
 		this: { prototype: TModel },
-		name: string,
-		constrain?: (query: AnyRelationQuery) => void,
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
 	): ModelQuery<TModel>;
-	whereHas(this: object, name: string, constrain?: (query: AnyRelationQuery) => void): ModelQuery {
-		return modelStatics(this).query().whereHas(name, constrain);
+	whereHas(this: object, name: string, constrain?: (query: never) => void): ModelQuery {
+		return modelStatics(this)
+			.query()
+			.whereHas(name, constrain && ((query) => Reflect.apply(constrain, undefined, [query])));
 	}
 
-	has<TModel extends object>(this: { prototype: TModel }, name: string): ModelQuery<TModel>;
+	has<TModel extends object>(
+		this: { prototype: TModel },
+		name: ModelRelationName<TModel>,
+	): ModelQuery<TModel>;
 	has(this: object, name: string): ModelQuery {
 		return modelStatics(this).query().has(name);
 	}
 
-	doesntHave<TModel extends object>(this: { prototype: TModel }, name: string): ModelQuery<TModel>;
+	doesntHave<TModel extends object>(
+		this: { prototype: TModel },
+		name: ModelRelationName<TModel>,
+	): ModelQuery<TModel>;
 	doesntHave(this: object, name: string): ModelQuery {
 		return modelStatics(this).query().doesntHave(name);
 	}
 
-	whereDoesntHave<TModel extends object>(
+	whereDoesntHave<TModel extends object, Name extends ModelRelationName<TModel>>(
 		this: { prototype: TModel },
-		name: string,
-		constrain?: (query: AnyRelationQuery) => void,
+		name: Name,
+		constrain?: (query: ModelRelationFor<TModel, Name>) => void,
 	): ModelQuery<TModel>;
-	whereDoesntHave(
-		this: object,
-		name: string,
-		constrain?: (query: AnyRelationQuery) => void,
-	): ModelQuery {
-		return modelStatics(this).query().whereDoesntHave(name, constrain);
+	whereDoesntHave(this: object, name: string, constrain?: (query: never) => void): ModelQuery {
+		return modelStatics(this)
+			.query()
+			.whereDoesntHave(
+				name,
+				constrain && ((query) => Reflect.apply(constrain, undefined, [query])),
+			);
 	}
 
 	find<TModel extends object>(

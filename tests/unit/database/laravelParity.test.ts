@@ -1,7 +1,12 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
-import { applyCasts, dehydrateValue, filterMassAssignable } from '@getstrata/core/database/model';
+import {
+	applyCasts,
+	dehydrateValue,
+	filterMassAssignable,
+	op,
+} from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -21,27 +26,29 @@ function whereSql(where: unknown): string {
 
 describe('not-equal and not-in operators', () => {
 	test('ne compiles to <> with a bound parameter', () => {
-		expect(whereSql({ status: { ne: 'draft' } })).toBe('"notes"."status" <> $1');
+		expect(whereSql({ status: op({ ne: 'draft' }) })).toBe('"notes"."status" <> $1');
 	});
 
 	test('ne null compiles to IS NOT NULL, mirroring eq null', () => {
-		expect(whereSql({ status: { ne: null } })).toBe('"notes"."status" IS NOT NULL');
+		expect(whereSql({ status: op({ ne: null }) })).toBe('"notes"."status" IS NOT NULL');
 	});
 
 	test('notIn compiles to NOT IN with one placeholder per value', () => {
-		expect(whereSql({ status: { notIn: ['a', 'b'] } })).toBe('"notes"."status" NOT IN ($1, $2)');
+		expect(whereSql({ status: op({ notIn: ['a', 'b'] }) })).toBe(
+			'"notes"."status" NOT IN ($1, $2)',
+		);
 	});
 
 	test('notIn with no values excludes nothing', () => {
-		expect(whereSql({ status: { notIn: [] } })).toBe('1 = 1');
+		expect(whereSql({ status: op({ notIn: [] }) })).toBe('1 = 1');
 	});
 
 	test('in with no values still matches nothing', () => {
-		expect(whereSql({ status: { in: [] } })).toBe('1 = 0');
+		expect(whereSql({ status: op({ in: [] }) })).toBe('1 = 0');
 	});
 
 	test('ne and notIn combine with other operators on the same column', () => {
-		expect(whereSql({ status: { ne: 'draft', notIn: ['x'] } })).toBe(
+		expect(whereSql({ status: op({ ne: 'draft', notIn: ['x'] }) })).toBe(
 			'"notes"."status" <> $1 AND "notes"."status" NOT IN ($2)',
 		);
 	});
@@ -49,12 +56,14 @@ describe('not-equal and not-in operators', () => {
 
 describe('unknown query operators', () => {
 	test('an unsupported operator throws instead of dropping the filter', () => {
-		expect(() => whereSql({ status: { nope: 'x' } })).toThrow(/Unsupported query operator/);
+		expect(() => whereSql({ status: op({ nope: 'x' } as never) })).toThrow(
+			/Unsupported query operator/,
+		);
 	});
 
 	test('the error names the offending key and the supported set', () => {
-		expect(() => whereSql({ status: { notEqual: 'x' } })).toThrow(/notEqual/);
-		expect(() => whereSql({ status: { notEqual: 'x' } })).toThrow(/notIn/);
+		expect(() => whereSql({ status: op({ notEqual: 'x' } as never) })).toThrow(/notEqual/);
+		expect(() => whereSql({ status: op({ notEqual: 'x' } as never) })).toThrow(/notIn/);
 	});
 });
 

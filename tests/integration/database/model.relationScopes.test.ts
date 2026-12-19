@@ -6,7 +6,7 @@ import {
 	defineRepository,
 	type ModelDefinition,
 } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import { reselectRelated } from '@getstrata/core/database/relations/shared';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -434,13 +434,15 @@ describe('related target model scopes', () => {
 
 			trace.calls = 0;
 			for (const name of ['save', 'delete', 'constructor', 'toString']) {
-				expect(() => Parent.query().with(name)).toThrow('reserved');
-				expect(() => Parent.query().whereHas(name)).toThrow('reserved');
-				await expect(parent.load(name)).rejects.toThrow('reserved');
+				expect(() => Parent.query().with(name as never)).toThrow('reserved');
+				expect(() => Parent.query().whereHas(name as never)).toThrow('reserved');
+				await expect(parent.load(name as never)).rejects.toThrow('reserved');
 			}
 
-			expect(() => Parent.query().with('computedLabel')).toThrow('has no relation method');
-			expect(() => Parent.query().with('unrelated')).toThrow('did not return a relation query');
+			expect(() => Parent.query().with('computedLabel' as never)).toThrow('has no relation method');
+			expect(() => Parent.query().with('unrelated' as never)).toThrow(
+				'did not return a relation query',
+			);
 			expect(trace.calls).toBe(0);
 		});
 	});
@@ -494,7 +496,7 @@ describe('related target model scopes', () => {
 				(
 					await parent
 						.far()
-						.where({ id: { gte: 1 } })
+						.where({ id: op({ gte: 1 }) })
 						.get()
 				).map((r) => r.id),
 			).toEqual([1]);
@@ -505,7 +507,7 @@ describe('related target model scopes', () => {
 		await withModels(async ({ Parent, trace }) => {
 			trace.calls = 0;
 			const rows = await Parent.query()
-				.where({ id: [1, 2] })
+				.where({ id: op({ in: [1, 2] }) })
 				.with('children', 'tags', 'far', 'images')
 				.get();
 
@@ -529,7 +531,7 @@ describe('related target model scopes', () => {
 	test('eager singulars are per parent and related filters are not discarded', async () => {
 		await withModels(async ({ Parent }) => {
 			const rows = await Parent.query()
-				.where({ id: [1, 2, 3, 4] })
+				.where({ id: op({ in: [1, 2, 3, 4] }) })
 				.with('firstChild', 'child', 'image', 'filtered', 'rejected')
 				.get();
 
@@ -559,7 +561,15 @@ describe('related target model scopes', () => {
 	});
 	test('existence, absence and projected counts use the same scoped rows', async () => {
 		await withModels(async ({ Parent }) => {
-			for (const name of ['children', 'firstChild', 'child', 'tags', 'far', 'images', 'image']) {
+			for (const name of [
+				'children',
+				'firstChild',
+				'child',
+				'tags',
+				'far',
+				'images',
+				'image',
+			] as const) {
 				expect((await Parent.query().whereHas(name).get()).map((r) => r.id)).toEqual([1, 2]);
 				expect((await Parent.query().doesntHave(name).get()).map((r) => r.id)).toEqual([3, 4]);
 				const rows = await Parent.query().withCount(name, 'visible').get();
@@ -630,7 +640,7 @@ describe('related target model scopes', () => {
 			expect(
 				(
 					await Parent.query()
-						.where({ id: [1, 2] })
+						.where({ id: op({ in: [1, 2] }) })
 						.with('far')
 						.get()
 				).map((row) => row.loaded<Array<{ id: unknown }>>('far')?.map((item) => item.id)),
@@ -639,14 +649,14 @@ describe('related target model scopes', () => {
 				(
 					await Parent.query()
 						.where({ id: 1 })
-						.whereHas('far', (query) => query.where?.({ id: { gte: 1 } }))
+						.whereHas('far', (query) => query.where?.({ id: op({ gte: 1 }) }))
 						.get()
 				).map((row) => row.id),
 			).toEqual([1]);
 			expect(
 				(
 					await Image.query()
-						.where({ id: { gt: 0 } })
+						.where({ id: op({ gt: 0 }) })
 						.withCount('imageable', 'visible')
 						.whereHas('imageable')
 						.get()
@@ -667,7 +677,7 @@ describe('related target model scopes', () => {
 			expect((await first.children().get()).map((row) => row.id)).toEqual([1]);
 			expect(await first.children().where({ parent_id: 2 }).get()).toEqual([]);
 			const eager = await Holder.query()
-				.where({ id: [1, 2] })
+				.where({ id: op({ in: [1, 2] }) })
 				.with('children')
 				.get();
 
@@ -695,7 +705,7 @@ describe('related target model scopes', () => {
 				(await (await JoinedHolder.findOrFail(1)).children().get()).map((row) => row.id),
 			).toEqual([1]);
 			const eager = await JoinedHolder.query()
-				.where({ id: [1, 2] })
+				.where({ id: op({ in: [1, 2] }) })
 				.with('children')
 				.get();
 
@@ -785,9 +795,9 @@ describe('relation query terminals', () => {
 			trace.calls = 0;
 			for (const operator of ['in', 'notIn']) {
 				for (const operand of [new Set([1]), null, '1', 1]) {
-					expect(() => parent.children().where({ id: { [operator]: operand } })).toThrow(
-						`WHERE ${operator} operand for id must be an array`,
-					);
+					expect(() =>
+						parent.children().where({ id: op({ [operator]: operand } as never) }),
+					).toThrow(`WHERE ${operator} operand for id must be an array`);
 				}
 			}
 
@@ -806,19 +816,19 @@ describe('relation query terminals', () => {
 
 			// One case per rejected input class; each reached SQL before (R2-06).
 			const cases: Array<[unknown, string]> = [
-				[{ eq: {} }, `WHERE eq operand for id ${scalar}`],
-				[{ eq: new Map() }, `WHERE eq operand for id ${scalar}`],
-				[{ ne: [1] }, `WHERE ne operand for id ${scalar}`],
-				[{ eq: () => 1 }, `WHERE eq operand for id ${scalar}`],
-				[{ eq: Symbol('id') }, `WHERE eq operand for id ${scalar}`],
-				[{ in: [{}] }, `WHERE in values for id ${scalar}`],
-				[{ notIn: [[1]] }, `WHERE notIn values for id ${scalar}`],
-				[{ gt: {} }, `WHERE gt operand for id ${comparable}`],
-				[{ gte: true }, `WHERE gte operand for id ${comparable}`],
-				[{ lt: null }, `WHERE lt operand for id ${comparable}`],
-				[{ lte: [1] }, `WHERE lte operand for id ${comparable}`],
-				[{ ilike: 1 }, 'WHERE ilike operand for id must be a string.'],
-				[[{}], `WHERE values for id ${scalar}`],
+				[op({ eq: {} } as never), `WHERE eq operand for id ${scalar}`],
+				[op({ eq: new Map() } as never), `WHERE eq operand for id ${scalar}`],
+				[op({ ne: [1] } as never), `WHERE ne operand for id ${scalar}`],
+				[op({ eq: () => 1 } as never), `WHERE eq operand for id ${scalar}`],
+				[op({ eq: Symbol('id') } as never), `WHERE eq operand for id ${scalar}`],
+				[op({ in: [{}] } as never), `WHERE in values for id ${scalar}`],
+				[op({ notIn: [[1]] } as never), `WHERE notIn values for id ${scalar}`],
+				[op({ gt: {} } as never), `WHERE gt operand for id ${comparable}`],
+				[op({ gte: true } as never), `WHERE gte operand for id ${comparable}`],
+				[op({ lt: null } as never), `WHERE lt operand for id ${comparable}`],
+				[op({ lte: [1] } as never), `WHERE lte operand for id ${comparable}`],
+				[op({ ilike: 1 } as never), 'WHERE ilike operand for id must be a string.'],
+				[[{}], `WHERE value for id ${scalar}`],
 				[() => 1, `WHERE value for id ${scalar}`],
 				[Symbol('id'), `WHERE value for id ${scalar}`],
 			];
@@ -853,7 +863,7 @@ describe('relation query terminals', () => {
 
 					expect({ path, thrown: String(thrown) }).toEqual({
 						path,
-						thrown: `TypeError: ${message}`,
+						thrown: `QueryInputError: ${message}`,
 					});
 				}
 			}
@@ -875,7 +885,7 @@ describe('relation query terminals', () => {
 
 			const ids = [1];
 
-			const relation = parent.children().where({ id: { in: ids } });
+			const relation = parent.children().where({ id: op({ in: ids }) });
 
 			ids[0] = 42;
 			expect((await relation.get()).map((row) => row.id)).toEqual([1]);
@@ -883,7 +893,7 @@ describe('relation query terminals', () => {
 
 			const none = parent
 				.children()
-				.where(Object.assign(Object.create(null), { id: { in: empty } }));
+				.where(Object.assign(Object.create(null), { id: op({ in: empty }) }));
 
 			empty.push(1);
 			expect(await none.count()).toBe(0);
@@ -1047,7 +1057,7 @@ test('rolled-back associations restore existing or absent foreign keys and loade
 			}
 
 			expect(Object.hasOwn(parent.toObject(), 'child_id')).toBe(!projected);
-			expect(parent.loaded('children')).toBe(children);
+			expect(parent.loaded<unknown>('children')).toBe(children);
 			expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
 			const beforeSave = trace.sqlLog.filter((sql) => sql.startsWith('UPDATE')).length;
 
@@ -1073,7 +1083,7 @@ test('association rollback preserves a later unsaved foreign-key edit for a rebo
 		});
 
 		expect(parent.get('child_id')).toBe(4);
-		expect(parent.loaded('children')).toBe(children);
+		expect(parent.loaded<unknown>('children')).toBe(children);
 		expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
 		await Parent.bind(parent).save();
 		expect((await Parent.findOrFail(1)).get('child_id')).toBe(4);

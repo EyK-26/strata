@@ -12,6 +12,7 @@ interface SerializationState {
 	readonly visible: readonly string[] | undefined;
 	readonly appended: readonly string[];
 	readonly relations: Readonly<Record<string, unknown>>;
+	serializeRelatedModel(value: object): Record<string, unknown> | undefined;
 }
 
 function accessorName(key: string): string {
@@ -20,8 +21,66 @@ function accessorName(key: string): string {
 	return `get${pascal.charAt(0).toUpperCase()}${pascal.slice(1)}Attribute`;
 }
 
+const serializing = new WeakSet<object>();
+
+function duringSerialization<T>(value: object, read: () => T): T {
+	if (serializing.has(value)) {
+		throw new TypeError('Cannot serialize a cyclic model relationship.');
+	}
+
+	serializing.add(value);
+	try {
+		return read();
+	} finally {
+		serializing.delete(value);
+	}
+}
+
+function serializeRelation(
+	value: unknown,
+	serializeRelatedModel: SerializationState['serializeRelatedModel'],
+): unknown {
+	if (Array.isArray(value)) {
+		return duringSerialization(value, () =>
+			value.map((child) => serializeRelation(child, serializeRelatedModel)),
+		);
+	}
+
+	if (value !== null && typeof value === 'object') {
+		const model = serializeRelatedModel(value);
+		if (model !== undefined) {
+			return model;
+		}
+
+		const prototype = Object.getPrototypeOf(value);
+
+		if (prototype === Object.prototype || prototype === null) {
+			return duringSerialization(value, () =>
+				Object.fromEntries(
+					Object.entries(value).map(([key, child]) => [
+						key,
+						serializeRelation(child, serializeRelatedModel),
+					]),
+				),
+			);
+		}
+
+		if (!(value instanceof Date) && !(value instanceof Uint8Array)) {
+			throw new TypeError(
+				'Cannot serialize a model relationship containing an unsupported object.',
+			);
+		}
+	}
+
+	if (typeof value === 'function' || typeof value === 'symbol') {
+		throw new TypeError('Cannot serialize a model relationship containing an unsupported value.');
+	}
+
+	return value;
+}
+
 /** Apply hidden/visible/appends rules and loaded relations to a model's attributes. */
-function serializeModel(
+function serializeModelAttributes(
 	model: object,
 	ModelClass: SerializationDefaults,
 	state: SerializationState,
@@ -45,6 +104,10 @@ function serializeModel(
 	}
 
 	for (const key of [...(ModelClass.$appends ?? []), ...state.appended]) {
+		if (hidden.has(key)) {
+			continue;
+		}
+
 		const accessor: unknown = Reflect.get(model, accessorName(key));
 
 		if (typeof accessor === 'function') {
@@ -57,11 +120,24 @@ function serializeModel(
 			!hidden.has(name) &&
 			(!visible || visible.includes(name) || state.appended.includes(name))
 		) {
-			data[name] = value;
+			Object.defineProperty(data, name, {
+				value: serializeRelation(value, state.serializeRelatedModel),
+				enumerable: true,
+				configurable: true,
+				writable: true,
+			});
 		}
 	}
 
 	return data;
+}
+
+function serializeModel(
+	model: object,
+	ModelClass: SerializationDefaults,
+	state: SerializationState,
+): Record<string, unknown> {
+	return duringSerialization(model, () => serializeModelAttributes(model, ModelClass, state));
 }
 
 export { serializeModel };

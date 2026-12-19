@@ -120,7 +120,7 @@ try {
 			(error) => error === missing,
 		);
 		assert.throws(
-			() => QueryEntry.query().with('missing'),
+			() => QueryEntry.query().with('missing' as never),
 			/QueryEntry has no relation method missing\(\)\./,
 		);
 		console.log(

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { op } from '@getstrata/core/database/model';
 import {
 	buildAdvancedWhereClause,
 	buildCountQuery,
@@ -58,7 +59,9 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 		const builder = new WhereBuilder<Article>();
 
 		builder.where({ status: 'published' }).whereGroup((group) => {
-			group.where({ title: { ilike: '%query%' } }).orWhere({ title: { ilike: '%builder%' } });
+			group
+				.where({ title: op({ ilike: '%query%' }) })
+				.orWhere({ title: op({ ilike: '%builder%' }) });
 		});
 
 		const { clause, params } = buildAdvancedWhereClause(
@@ -76,7 +79,7 @@ describe('Phase 3 query builder: orWhere and nested groups', () => {
 
 	test('supports full-text match operators', () => {
 		const { clause, params } = buildAdvancedWhereClause<Article>(postgresDialect, 'article', {
-			search_vector: { tsMatch: 'roadmap' },
+			search_vector: op({ tsMatch: 'roadmap' }),
 		} as never);
 
 		expect(clause).toContain("@@ plainto_tsquery('english', $1)");
@@ -130,7 +133,7 @@ describe('Phase 3 query builder: joins, groupBy, and having', () => {
 			],
 			where: { 'category.slug': 'news' },
 			groupBy: ['category_id'],
-			having: { view_count: { gte: 10 } },
+			having: { view_count: op({ gte: 10 }) },
 			orderBy: { view_count: 'desc' },
 			limit: 5,
 		});
@@ -183,7 +186,7 @@ describe('Phase 3 query builder: joins, groupBy, and having', () => {
 					as: 'rank',
 				},
 			],
-			where: { search_vector: { tsMatch: 'framework' } } as never,
+			where: { search_vector: op({ tsMatch: 'framework' }) } as never,
 			limit: 10,
 		});
 

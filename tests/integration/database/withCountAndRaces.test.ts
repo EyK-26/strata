@@ -203,7 +203,7 @@ describe('withCount', () => {
 		const connection = new FakeConnection();
 
 		await withGraph(connection, async ({ SquadModel }) => {
-			expect(() => SquadModel.query().withCount('nope')).toThrow(/no relation method/);
+			expect(() => SquadModel.query().withCount('nope' as never)).toThrow(/no relation method/);
 		});
 	});
 });

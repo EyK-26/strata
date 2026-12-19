@@ -9,7 +9,7 @@ import {
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import type { SqlStatement } from '@getstrata/core/database/driverPorts';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -212,7 +212,7 @@ test('model query writes require caller predicates and preserve model scope and 
 
 		await expect(Items.query().update({ amount: 2 })).rejects.toThrow('explicit predicate');
 		await expect(Items.query().delete()).rejects.toThrow('explicit predicate');
-		await expect(Items.where({ id: { notIn: [] } }).delete()).rejects.toThrow('empty NOT IN');
+		await expect(Items.where({ id: op({ notIn: [] }) }).delete()).rejects.toThrow('empty NOT IN');
 
 		expect(
 			await Items.where({ id: 1 }).orWhere({ id: 2 }).orWhere({ id: 3 }).update({
@@ -271,7 +271,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 		expect(await first.refresh()).toBe(first);
 		expect(first.get('label')).toBe('same row');
 		expect(first.get('amount')).toBe(15);
-		expect(first.loaded('oldRelation')).toBeUndefined();
+		expect(first.loaded<unknown>('oldRelation')).toBeUndefined();
 
 		const foreign = Items.newFromTrustedRecord({ id: 2, amount: 4 });
 
@@ -329,9 +329,9 @@ test('rolling back refresh restores the previous relation snapshot', () =>
 				reloaded = await tx.model(items).findOrFail(1);
 				reloaded.setLoaded('original', true);
 				await reloaded.refresh();
-				expect(reloaded.loaded('original')).toBeUndefined();
+				expect(reloaded.loaded<boolean>('original')).toBeUndefined();
 				throw new Error('undo refresh');
 			}),
 		).rejects.toThrow('undo refresh');
-		expect(reloaded?.loaded('original')).toBe(true);
+		expect(reloaded?.loaded<boolean>('original')).toBe(true);
 	}));

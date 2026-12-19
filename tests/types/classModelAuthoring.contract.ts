@@ -1,5 +1,11 @@
 /** Compiled against source and packed declarations; never executed. */
-import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
+import {
+	defineModel,
+	field,
+	type ModelAttributes,
+	type ModelQueryResult,
+	op,
+} from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
 class Category extends defineModel({
@@ -101,5 +107,30 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 	await notes.create({ missing: 'field' });
 	// @ts-expect-error Unknown read fields remain rejected.
 	note.get('missing');
+	const loadedCategory: Category | null | undefined = note.loaded('category');
+	const inferredNotes: Note[] = await notes
+		.whereHas('category', (query) => query.where({ name: 'catalog' }))
+		.get();
+	const partialNote: ModelQueryResult<Note, 'category_count'> | null = await notes
+		.query()
+		.withCount('category')
+		.first();
+	const count: number | undefined = partialNote?.data.category_count;
+	const directBody: string = note.data.body;
+	await notes.where({ id: op({ in: [1, 2] }) });
+	// @ts-expect-error Only the class's declared relationships can be loaded.
+	notes.with('categry');
+	// @ts-expect-error A loaded relation name is checked even before the relation is fetched.
+	note.loaded('categry');
+	// @ts-expect-error Ordinary object values do not construct query comparisons.
+	notes.where({ id: { gt: 1 } });
+	// @ts-expect-error Ordinary arrays do not construct membership filters.
+	notes.where({ id: [1, 2] });
+	// @ts-expect-error An explicit comparison must name a valid operator.
+	op({ arbitrary: 1 });
+	// @ts-expect-error Membership comparisons are incompatible with scalar identifiers.
+	notes.find(op({ in: [1] }));
+	void [loadedCategory, inferredNotes, count, directBody];
+
 	void [upper, related, ordered, awaited, ownerLabel, body, wrong, numericFlag, pinned];
 }

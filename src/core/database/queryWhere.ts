@@ -1,5 +1,8 @@
+import { QueryInputError } from '@getstrata/core/database/errors';
+
 import { fullTextVector, textSearchQuery } from './fullText.ts';
-import { buildInClause } from './queryMembership.ts';
+import { isDatabaseScalar, queryOperands } from './queryExpression.ts';
+import { buildInClause, postgresArrayText } from './queryMembership.ts';
 import {
 	assertExactParameter,
 	pushParam,
@@ -8,14 +11,8 @@ import {
 } from './querySql.ts';
 import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
-import type { QueryFilterValue, QueryOperator, QueryOptions, QueryWhere } from './types.ts';
+import type { QueryOperator, QueryOptions, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
-
-function isQueryOperator(value: QueryFilterValue): value is QueryOperator {
-	return (
-		value !== null && !Array.isArray(value) && !(value instanceof Date) && typeof value === 'object'
-	);
-}
 
 const SUPPORTED_OPERATORS: ReadonlySet<string> = new Set([
 	'eq',
@@ -29,12 +26,14 @@ const SUPPORTED_OPERATORS: ReadonlySet<string> = new Set([
 	'isNull',
 	'ilike',
 	'tsMatch',
+	'json',
+	'array',
 ]);
 
 function assertDefinedValues(values: readonly unknown[]): void {
 	for (const value of values) {
 		if (value === undefined) {
-			throw new TypeError(
+			throw new QueryInputError(
 				'WHERE values must not be undefined; omit the filter or use null explicitly.',
 			);
 		}
@@ -52,21 +51,17 @@ function isComparableOperand(value: unknown): boolean {
 	);
 }
 
-function isScalarOperand(value: unknown): boolean {
-	return value === null || typeof value === 'boolean' || isComparableOperand(value);
-}
-
 /** Bound parameters must be scalars; objects, arrays, functions and symbols never reach SQL. */
 function assertScalarOperands(
 	column: string,
 	label: string,
 	values: readonly unknown[],
-	accepts: (value: unknown) => boolean = isScalarOperand,
+	accepts: (value: unknown) => boolean = isDatabaseScalar,
 	expected = SCALAR_OPERANDS,
 ): void {
 	for (const value of values) {
 		if (!accepts(value)) {
-			throw new TypeError(`WHERE ${label} for ${column} must be ${expected}.`);
+			throw new QueryInputError(`WHERE ${label} for ${column} must be ${expected}.`);
 		}
 
 		assertExactParameter(value, `WHERE ${label} for ${column}`);
@@ -101,78 +96,141 @@ function buildMembershipFilter(
 	return `(${membership} ${negated ? 'AND' : 'OR'} ${nullTest})`;
 }
 
+function assertJsonValue(value: unknown, ancestors = new Set<object>()): void {
+	if (value === null || typeof value === 'boolean') {
+		return;
+	}
+
+	if (typeof value === 'string' || typeof value === 'number') {
+		assertExactParameter(value, 'JSONB value');
+		return;
+	}
+
+	if (
+		typeof value !== 'object' ||
+		ancestors.has(value) ||
+		ancestors.size >= 100 ||
+		(!Array.isArray(value) &&
+			Object.getPrototypeOf(value) !== Object.prototype &&
+			Object.getPrototypeOf(value) !== null)
+	) {
+		throw new QueryInputError('JSONB equality requires finite, acyclic JSON data.');
+	}
+
+	ancestors.add(value);
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			assertJsonValue(item, ancestors);
+		}
+	} else {
+		for (const [key, item] of Object.entries(value)) {
+			assertExactParameter(key, 'JSONB property name');
+			assertJsonValue(item, ancestors);
+		}
+	}
+	ancestors.delete(value);
+}
+
 function assertDefinedFilter(
 	column: string,
-	value: QueryFilterValue | undefined,
-): asserts value is QueryFilterValue {
+	value: unknown,
+	operator = queryOperands(value),
+): void {
 	if (value === undefined) {
-		throw new TypeError(
+		throw new QueryInputError(
 			`WHERE value for ${column} must not be undefined; omit the filter or use null explicitly.`,
 		);
 	}
 
-	if (Array.isArray(value)) {
-		assertDefinedValues(value);
-		assertScalarOperands(column, 'values', value);
-	} else if (isQueryOperator(value)) {
-		const operands = Object.values(value);
+	if (!operator) {
+		assertScalarOperands(column, 'value', [value]);
+		return;
+	}
 
-		if (!operands.length || (Object.hasOwn(value, 'isNull') && typeof value.isNull !== 'boolean')) {
-			throw new TypeError(
-				`WHERE operator for ${column} must produce a condition. Use isNull with a boolean.`,
-			);
-		}
+	const operands = Object.entries(operator);
+	const unsupported = operands.filter(([key]) => !SUPPORTED_OPERATORS.has(key));
 
-		for (const key of ['in', 'notIn'] as const) {
-			if (Object.hasOwn(value, key) && value[key] !== undefined && !Array.isArray(value[key])) {
-				throw new TypeError(`WHERE ${key} operand for ${column} must be an array.`);
+	if (unsupported.length > 0) {
+		throw new QueryInputError(
+			`Unsupported query operator(s) for ${column}: ${unsupported.map(([key]) => key).join(', ')}. Supported: ${[...SUPPORTED_OPERATORS].join(', ')}.`,
+		);
+	}
+
+	if (
+		!operands.length ||
+		(Object.hasOwn(operator, 'isNull') && typeof operator.isNull !== 'boolean')
+	) {
+		throw new QueryInputError(
+			`WHERE operator for ${column} must produce a condition. Use isNull with a boolean.`,
+		);
+	}
+
+	for (const [key, operand] of operands) {
+		if (key === 'in' || key === 'notIn' || key === 'array') {
+			if (!Array.isArray(operand)) {
+				throw new QueryInputError(`WHERE ${key} operand for ${column} must be an array.`);
 			}
+
+			assertDefinedValues(operand);
+			assertScalarOperands(column, `${key} values`, operand);
+			continue;
 		}
 
-		for (const operand of operands) {
-			assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
-		}
+		assertDefinedValues([operand]);
 
-		for (const key of ['eq', 'ne'] as const) {
-			if (Object.hasOwn(value, key)) {
-				assertScalarOperands(column, `${key} operand`, [value[key]]);
-			}
-		}
-
-		for (const key of ['in', 'notIn'] as const) {
-			if (Object.hasOwn(value, key)) {
-				assertScalarOperands(column, `${key} values`, value[key] ?? []);
-			}
-		}
-
-		for (const key of ['gt', 'gte', 'lt', 'lte'] as const) {
-			if (Object.hasOwn(value, key)) {
+		switch (key) {
+			case 'eq':
+			case 'ne':
+				assertScalarOperands(column, `${key} operand`, [operand]);
+				break;
+			case 'lt':
+			case 'lte':
+			case 'gt':
+			case 'gte':
 				assertScalarOperands(
 					column,
 					`${key} operand`,
-					[value[key]],
+					[operand],
 					isComparableOperand,
 					'a string, number, bigint or Date',
 				);
-			}
+				break;
+			case 'ilike':
+				assertScalarOperands(
+					column,
+					'ilike operand',
+					[operand],
+					(candidate) => typeof candidate === 'string',
+					'a string',
+				);
+				break;
+			case 'json':
+				assertJsonValue(operand);
+				break;
 		}
-
-		if (Object.hasOwn(value, 'ilike')) {
-			assertScalarOperands(
-				column,
-				'ilike operand',
-				[value.ilike],
-				(operand) => typeof operand === 'string',
-				'a string',
-			);
-		}
-	} else {
-		assertScalarOperands(column, 'value', [value]);
 	}
 }
 
+function assertWhereObject(where: unknown): asserts where is object {
+	if (where === null || typeof where !== 'object' || Array.isArray(where)) {
+		throw new QueryInputError('WHERE filters require an object with column names.');
+	}
+
+	const prototype = Object.getPrototypeOf(where);
+
+	if (prototype !== Object.prototype && prototype !== null) {
+		throw new QueryInputError('WHERE filters require a plain object.');
+	}
+}
+
+function filterEntries(where: unknown): [string, unknown][] {
+	assertWhereObject(where);
+
+	return Object.entries(where);
+}
+
 function assertDefinedWhere<TEntity extends object>(where: QueryWhere<TEntity>): void {
-	for (const [column, value] of Object.entries(where)) {
+	for (const [column, value] of filterEntries(where)) {
 		assertDefinedFilter(column, value);
 	}
 }
@@ -184,14 +242,6 @@ function buildOperatorClauses(
 	params: unknown[],
 ): string[] {
 	const clauses: string[] = [];
-
-	const unsupported = Object.keys(operator).filter((key) => !SUPPORTED_OPERATORS.has(key));
-
-	if (unsupported.length > 0) {
-		throw new Error(
-			`Unsupported query operator(s) for ${column}: ${unsupported.join(', ')}. Supported: ${[...SUPPORTED_OPERATORS].join(', ')}.`,
-		);
-	}
 
 	if (operator.isNull === true) {
 		clauses.push(`${column} IS NULL`);
@@ -253,8 +303,13 @@ function buildOperatorClauses(
 		clauses.push(`${column} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`);
 	}
 
-	if (!clauses.length) {
-		throw new TypeError(`WHERE operator for ${column} must produce a condition.`);
+	if (operator.json !== undefined) {
+		const placeholder = pushParam(dialect, params, JSON.stringify(operator.json));
+		clauses.push(`${column} = ${placeholder}::text::jsonb`);
+	}
+
+	if (operator.array !== undefined) {
+		clauses.push(`${column} = ${pushParam(dialect, params, postgresArrayText(operator.array))}`);
 	}
 
 	return clauses;
@@ -268,21 +323,14 @@ function appendWhereParts<TEntity extends object>(
 ): string {
 	const clauses: string[] = [];
 
-	// Qualified and declared column filters alike are read through QueryWhere's string-keyed half.
-	const filters: Partial<Record<string, QueryFilterValue>> = where;
-
-	for (const [columnName, filterValue] of Object.entries(filters)) {
-		assertDefinedFilter(columnName, filterValue);
+	for (const [columnName, filterValue] of filterEntries(where)) {
+		const operator = queryOperands(filterValue);
+		assertDefinedFilter(columnName, filterValue, operator);
 
 		const column = resolveQualifiedColumn(dialect, tableName, columnName);
 
-		if (Array.isArray(filterValue)) {
-			clauses.push(buildMembershipFilter(dialect, column, filterValue, params));
-			continue;
-		}
-
-		if (isQueryOperator(filterValue)) {
-			clauses.push(...buildOperatorClauses(dialect, column, filterValue, params));
+		if (operator) {
+			clauses.push(...buildOperatorClauses(dialect, column, operator, params));
 			continue;
 		}
 
@@ -539,6 +587,7 @@ function buildAdvancedWhereClause<TEntity extends object>(
 ): { clause: string; params: unknown[] } {
 	const nodes: WhereNode<TEntity>[] = [];
 
+	assertWhereObject(where);
 	if (Object.keys(where).length > 0) {
 		nodes.push({ kind: 'and', where });
 	}
@@ -600,7 +649,7 @@ function buildQueryWhereClause<TEntity extends object>(
 	const { clause, params: whereParams } = buildAdvancedWhereClause(
 		dialect,
 		table.name,
-		options.where ?? {},
+		options.where,
 		whereNodes,
 		params,
 	);
@@ -625,6 +674,7 @@ function buildQueryWhereClause<TEntity extends object>(
 
 export {
 	assertDefinedWhere,
+	assertWhereObject,
 	appendSoftDeleteScope,
 	appendWhereParts,
 	buildAdvancedWhereClause,

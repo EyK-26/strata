@@ -86,6 +86,30 @@ describe('parseJsonBody', () => {
 			'Request body must be valid JSON.',
 		);
 	});
+
+	test('rejects invalid UTF-8 before parsing JSON', async () => {
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: new Uint8Array([34, 255, 34]),
+		});
+
+		await expect(parseJsonBody(request, (payload) => payload)).rejects.toThrow(
+			'Request body must be valid JSON.',
+		);
+	});
+
+	test('returns 415 for an explicit unsupported media type', async () => {
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			headers: { 'content-type': 'text/plain' },
+			body: '{}',
+		});
+
+		await expect(parseJsonBody(request, (payload) => payload)).rejects.toMatchObject({
+			status: 415,
+		});
+	});
 });
 
 describe('expectObject', () => {

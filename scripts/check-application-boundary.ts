@@ -38,6 +38,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	transactionSession: ['database/transactionSession'],
 	persistenceTypesPort: ['database/session', 'database/driverPorts'],
 	sqlTypes: ['database/table', 'database/types', 'database/keyset'],
+	queryExpressions: ['database/queryExpression'],
 	sqlCompiler: [
 		'database/fullText',
 		'database/query',
@@ -281,8 +282,12 @@ const layerDependencies: Readonly<
 			'token',
 		],
 	},
-	sqlTypes: { values: [], types: ['sqlTypes', 'sqlCompiler', 'pagination'] },
-	sqlCompiler: { values: ['sqlCompiler', 'ormIdentity'], types: ['dialect', 'sqlTypes'] },
+	sqlTypes: { values: ['queryExpressions'], types: ['sqlTypes', 'sqlCompiler', 'pagination'] },
+	queryExpressions: { values: ['querySnapshot', 'persistenceErrors'], types: ['sqlTypes'] },
+	sqlCompiler: {
+		values: ['sqlCompiler', 'ormIdentity', 'queryExpressions', 'persistenceErrors'],
+		types: ['dialect', 'sqlTypes'],
+	},
 	postgresPool: {
 		values: ['metricsIdentity', 'nativeTransactions', 'nativeDriver', 'dialect'],
 		types: ['applicationTypes', 'persistenceTypesPort'],
@@ -383,6 +388,7 @@ const layerDependencies: Readonly<
 	},
 	modelOperations: {
 		values: [
+			'queryExpressions',
 			'persistenceErrors',
 			'ormIdentity',
 			'modelClass',
@@ -402,6 +408,7 @@ const layerDependencies: Readonly<
 	},
 	repositoryOperations: {
 		values: [
+			'queryExpressions',
 			'persistenceErrors',
 			'sqlCompiler',
 			'ormIdentity',
@@ -435,6 +442,7 @@ const layerDependencies: Readonly<
 	databaseToken: { values: ['token'], types: ['poolManager', 'persistenceTypesPort'] },
 	modelClass: {
 		values: [
+			'queryExpressions',
 			'ormDefinitions',
 			'ormIdentity',
 			'modelTypes',

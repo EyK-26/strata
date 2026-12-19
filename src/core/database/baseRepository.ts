@@ -16,6 +16,7 @@ import type {
 } from '../pagination/index.ts';
 
 import { assertDeclaredColumns } from './queryClauses.ts';
+import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
 import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
 import type {
@@ -355,6 +356,8 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 	findById(id: TEntity[PrimaryKey]): Promise<TEntity | null> {
 		return this.runTerminal([id], async (id) => {
+			assertIdentifierValue(id);
+
 			return await delegateOrmTerminal(
 				this,
 				this.firstOrNull,

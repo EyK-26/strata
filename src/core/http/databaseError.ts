@@ -2,11 +2,12 @@ import {
 	isPostgresError,
 	mapDatabaseError,
 	PersistenceError,
+	QueryInputError,
 } from '@getstrata/core/database/errors';
 import {
 	BadRequestError,
 	ConflictError,
-	type HttpError,
+	HttpError,
 	InternalServerError,
 	toHttpError,
 	UnprocessableEntityError,
@@ -24,6 +25,10 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 
 	if (existing) {
 		return existing;
+	}
+
+	if (error instanceof QueryInputError) {
+		return preserveCause(new BadRequestError('Query input is invalid.'), error);
 	}
 
 	if (!(error instanceof PersistenceError) && !isPostgresError(error)) {
@@ -56,6 +61,7 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 					'DATABASE_NOT_NULL_CONSTRAINT',
 					'DATABASE_CHECK_CONSTRAINT',
 					'DATABASE_INVALID_CHARACTER',
+					'DATABASE_INVALID_DATA',
 				].includes(direct.code)
 			) {
 				failure = direct;
@@ -85,9 +91,12 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 		case 'DATABASE_NOT_NULL_CONSTRAINT':
 		case 'DATABASE_CHECK_CONSTRAINT':
 		case 'DATABASE_INVALID_CHARACTER':
+		case 'DATABASE_INVALID_DATA':
 			return preserveCause(new BadRequestError(failure.message), error);
+		case 'DATABASE_UNAVAILABLE':
+			return preserveCause(new HttpError(503, failure.message), error);
 		default:
-			return preserveCause(new InternalServerError(failure.message), error);
+			return preserveCause(new InternalServerError(), error);
 	}
 }
 

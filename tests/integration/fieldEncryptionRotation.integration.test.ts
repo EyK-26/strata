@@ -18,6 +18,7 @@ import {
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
+import { op } from '@getstrata/core/database/model';
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
@@ -518,7 +519,7 @@ test('Schema string primary keys reject null and generated integer keys keep aut
 		).rejects.toThrow();
 		await options.session
 			.repository(nonSoftRotationRepository)
-			.query({ id: { gt: 0 } })
+			.query({ id: op({ gt: 0 }) })
 			.delete();
 		expect(await runFieldEncryptionRotationBatch(options)).toEqual({
 			processed: 0,

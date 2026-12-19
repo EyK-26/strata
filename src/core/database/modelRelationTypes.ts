@@ -3,8 +3,40 @@ import type { ModelDefinition } from '@getstrata/core/database/definitions';
 import type { Model } from './model';
 import type { AuthoredModelClass } from './modelAuthoring';
 import type { ModelAttributes } from './modelQuery';
-import type { RelatedRecord } from './relationQuery';
+import type { AnyRelationQuery, RelatedRecord } from './relationQuery';
 import type { ModelWhere } from './types';
+
+type DeclaredRelationMethod<TModel> = {
+	[K in Exclude<keyof TModel, keyof Model<object, never>> & string]: TModel[K] extends () => {
+		kind: AnyRelationQuery['kind'];
+		get(): Promise<unknown>;
+	}
+		? K
+		: never;
+}[Exclude<keyof TModel, keyof Model<object, never>> & string];
+
+/** An erased model can still resolve relation names at runtime. */
+type ModelRelationName<TModel> = string extends keyof ModelAttributes<TModel>
+	? string
+	: DeclaredRelationMethod<TModel>;
+
+type ModelRelationPath<TModel> =
+	ModelRelationName<TModel> | `${ModelRelationName<TModel>}.${string}`;
+
+type ModelRelationInput<TModel> = ModelRelationPath<TModel> | readonly ModelRelationPath<TModel>[];
+
+type ModelRelationFor<TModel, Name extends string> = Name extends keyof TModel
+	? TModel[Name] extends () => infer TQuery
+		? TQuery
+		: AnyRelationQuery
+	: AnyRelationQuery;
+
+type LoadedModelRelation<TModel, Name extends string> =
+	ModelRelationFor<TModel, Name> extends { get(): Promise<infer TLoaded> }
+		? ModelRelationFor<TModel, Name> extends { kind: 'morphTo' }
+			? TLoaded | Record<string, unknown>
+			: TLoaded
+		: unknown;
 
 type RelationValue<V, M> = V extends RelatedRecord[] ? M[] : V extends RelatedRecord ? M : V;
 
@@ -45,4 +77,11 @@ type RelatedRef<
 	| string
 	| (() => ModelDefinition<TRelated, RelatedKey, M> | AuthoredModelClass<TRelated, RelatedKey, M>);
 
-export type { ModelRelation, RelatedRef };
+export type {
+	LoadedModelRelation,
+	ModelRelation,
+	ModelRelationFor,
+	ModelRelationInput,
+	ModelRelationName,
+	RelatedRef,
+};

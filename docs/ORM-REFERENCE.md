@@ -34,8 +34,9 @@ column. `json` delegates native parameter encoding to Bun SQL; `json-text` seria
 JSON into a string on writes. `hashed` hashes new plaintext with Bun's
 password API and recognizes supported complete encoded hashes.
 
-`toObject()` exposes attributes for internal code. `toArray()` and `toJSON()`
-apply visibility/accessors/loaded relations. Instance observers run during the
+`model.data` and `toObject()` expose typed attribute snapshots for internal code.
+`toArray()` and `toJSON()` apply visibility and accessors to the model and its loaded
+relations recursively. A cyclic relationship graph raises a `TypeError`. Instance observers run during the
 operation, before commit; use model listeners or `afterCommit` for commit-aware
 effects. See [observer ordering](DATABASE.md#select-models-from-the-current-session).
 
@@ -60,19 +61,35 @@ plans. Each terminal captures its inputs when called.
 | `lockForUpdate({ wait: 'skipLocked', of: ['notes'] })`         | Row lock in an owned transaction. `sharedLock` uses a share lock.                                   |
 | `whereDynamic(...)`, `whereExists(sql, params)`                | Explicit advanced escape hatches; validate names and bind values.                                   |
 
-Filter operators are `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`,
-`lte`, `isNull`, PostgreSQL `ilike` and `tsMatch` (English
-`plainto_tsquery`). A scalar `null` or `{ eq: null }` means IS NULL;
-`{ ne: null }` means IS NOT NULL. A scalar array is an IN filter. A `null`
-member follows the same rule: `{ in: [1, null] }` matches 1 or IS NULL, and
-`{ notIn: [1, null] }` excludes 1 and NULL (on lists of any length). Without a
-`null` member, `notIn` keeps SQL's rule that a NULL row is never "not in" a
-list, so `{ notIn: [1] }` also excludes NULL rows.
-Values, `eq`/`ne` operands and `in`/`notIn` members must be strings, numbers,
-bigints, booleans, Dates or `null`; `gt`, `gte`, `lt` and `lte` take a string,
-number, bigint or Date, and `ilike` a string. Any other operand (an object, a
-nested array, a function or a symbol) throws `TypeError` before SQL execution,
-on repositories, model queries and relation filters alike.
+Pass ordinary scalar values to `where({ column: value })` for equality. Build
+other comparisons with `op` from `@getstrata/core/database/model`.
+
+```ts
+import { escapeLike, op } from '@getstrata/core/database/model';
+
+const rows = await database
+	.model(Note)
+	.query()
+	.where({ id: op({ in: selectedIds }), priority: op({ gte: 1, lte: 5 }) })
+	.where({ body: op({ ilike: `%${escapeLike(searchText)}%` }) })
+	.get();
+```
+
+`op` accepts `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`, `lte`, `isNull`,
+`ilike`, and `tsMatch`. Its operators combine with AND. `ilike` accepts a SQL
+pattern with `%` and `_` wildcards. `escapeLike` escapes both wildcards and the
+escape character for literal user text.
+
+A scalar `null` or `op({ eq: null })` means IS NULL. `op({ ne: null })` means
+IS NOT NULL. `op({ in: [1, null] })` matches 1 or NULL. `op({ notIn: [1, null] })`
+excludes both. An empty IN list matches zero rows. Conditional writes reject
+empty NOT IN lists and require an explicit predicate.
+
+Use `op({ json: value })` for JSONB equality and `op({ array: values })` for
+PostgreSQL array equality. For a JSONB column, `op({ json: null })` matches a
+stored JSON null. A PostgreSQL array operand takes scalar members in order,
+including null elements. Direct object and array values in a filter throw
+`QueryInputError`. `find` and `findOrFail` require scalar primary keys.
 
 **Numbers must be exact.** A JavaScript number is sent as a 64-bit integer when it
 is a safe integer and as a double otherwise. An integer beyond
@@ -80,7 +97,7 @@ is a safe integer and as a double otherwise. An integer beyond
 double it equals every neighbouring `BIGINT`, so `where({ big: 2 ** 60 })` could
 match, update or delete rows it does not name. Filters, row comparisons,
 `whereExists` parameters, written values, increments and pivot keys therefore
-reject such integers, `NaN` and `Infinity` with a `TypeError` before SQL
+reject such integers, `NaN` and `Infinity` with a `QueryInputError` before SQL
 execution. Pass a bigint (`2n ** 60n`) or a decimal string (`'1152921504606846976'`)
 instead; PostgreSQL's native driver returns `BIGINT` and `NUMERIC` values as
 text, so read values round-trip as strings. A fractional number is sent as a
@@ -88,11 +105,12 @@ double, and PostgreSQL keeps 15 significant digits when it stores a double in a
 `NUMERIC` column, so write exact decimals (money, for one) as strings.
 
 **Text cannot contain U+0000.** PostgreSQL text rejects the NUL character, so a
-bound string that holds one throws `TypeError` before SQL execution, and the
-`stringRule()` and `readRequiredString` validators answer 422. Raw SQL that
-reaches the server with one fails with `PersistenceError`
-(`code: 'DATABASE_INVALID_CHARACTER'`, SQLSTATE 22021), which HTTP routes
-answer with 400.
+bound string that holds one throws `QueryInputError` before SQL execution. The
+same checks reject ill-formed Unicode. HTTP maps query input errors to 400 and
+reports field errors from `stringRule()` and `readRequiredString` as 422.
+Supported PostgreSQL value errors, such as a VARCHAR length violation or an
+invalid date, retain their driver cause and map to a neutral 400 response.
+`limit` and `offset` accept non-negative safe integers. `limit(0)` selects zero rows.
 
 **Ordering directions are `asc` or `desc`**, in any letter case. Any other value,
 including surrounding whitespace, throws `TypeError` instead of ordering
@@ -114,14 +132,14 @@ and PostgreSQL rejects the bound value. The call then fails with
 `PersistenceError` (`code: 'DATABASE_OPERATION_FAILED'`, message
 `Database operation failed.`). Its `cause` is the driver error, for example
 `PostgresError: invalid input syntax for type integer: "2026-12-17T17:24:04.371Z"`
-for `{ id: new Date() }` or `{ id: { gt: new Date() } }` on an integer column.
+for `{ id: new Date() }` or `{ id: op({ gt: new Date() }) }` on an integer column.
 No rows change. Model `casts` convert written and loaded values, not filter
 operands, so convert a Date to the column's representation (for example
 `date.getTime()` for epoch milliseconds) before filtering a non-temporal column.
 
 **Undefined is an error, never an omitted predicate.** This includes object values,
 operator operands, array members, sparse arrays and row-comparison values.
-`where({ owner_id: undefined })` throws `TypeError` before SQL execution.
+`where({ owner_id: undefined })` throws `QueryInputError` before SQL execution.
 Build optional filters explicitly:
 
 ```ts
@@ -290,6 +308,11 @@ opt-out applies to both directions. Keep names/applied files stable.
 | `uuid(name)`                          | Native UUID; supply its value in application code.                              |
 | `string(name, length?)`, `text(name)` | VARCHAR(length), or TEXT when length is omitted; positive length when supplied. |
 | `boolean(name)`                       | Native BOOLEAN.                                                                 |
+| `decimal(name, precision?, scale?)`   | PostgreSQL NUMERIC with optional precision and scale.                           |
+| `float(name, precision?)`             | DOUBLE PRECISION by default, FLOAT(precision) when supplied.                    |
+| `date(name)`, `time(name)`            | Native DATE and TIME.                                                           |
+| `enum(name, values)`                  | TEXT with a column-local CHECK for permitted values.                            |
+| `binary(name)`                        | BYTEA.                                                                          |
 | `timestamp(name)`                     | TIMESTAMPTZ.                                                                    |
 | `json(name)`, `jsonb(name)`           | Both compile to native JSONB.                                                   |
 | `foreignId(name, type = 'bigint')`    | Foreign-key BIGINT, or INTEGER when passed `'integer'`.                         |
@@ -304,14 +327,16 @@ Use `foreignId('category_id').constrained('categories').cascadeOnDelete()`, or
 pluralization. `nullOnDelete()` also needs a nullable column.
 
 PostgreSQL checks and cascades foreign keys without row-level security. Between
-tenant-owned tables, use `foreignId('task_id').constrainedToTenant('tasks', tenantColumn = 'tenant_id')`:
-it compiles to `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`, so a
+tenant-owned tables, use `foreignId('task_id').constrainedToTenant('tasks')`.
+It compiles to `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`, so a
 row can only reference a parent of its own tenant, a foreign id fails like a missing one,
 and a delete cascades only within the tenant. `nullOnDelete()` clears only the reference
 column (`ON DELETE SET NULL (task_id)`). The parent needs `unique(['tenant_id', 'id'])`;
-tables from `make:model -m` in an RLS application and from `make:module --rls` have that key.
+`schema.createTenantTable(name, callback, tenantColumn?)` creates the tenant key, adds the
+tenant-qualified uniqueness constraint and enables forced RLS. Pass independently named
+tenant columns as the second and third arguments to `constrainedToTenant` when needed.
 
-Table methods include `unique(columns, name?)`,
+Table methods include `primary(columns)` for composite keys, `unique(columns, name?)`,
 `index(columns, { name?, order?, concurrently? })`,
 `partialIndex(columns, where, nameOrOptions?)` (options: name/unique),
 `ginIndex(column, name?)`,

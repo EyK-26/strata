@@ -7,7 +7,7 @@ import {
 	type ModelDefinition,
 } from '@getstrata/core/database/definitions';
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
@@ -152,8 +152,8 @@ for (const missing of [undefined, null]) {
 					child.parent(),
 					child.imageable(),
 				]) {
-					expect(() => relation.where({ id: {} })).toThrow(TypeError);
-					expect(() => relation.where({ id: { eq: undefined } })).toThrow(TypeError);
+					expect(() => relation.where({ id: op({} as never) })).toThrow(TypeError);
+					expect(() => relation.where({ id: op({ eq: undefined } as never) })).toThrow(TypeError);
 				}
 
 				for (const relation of [parent.children(), parent.images(), parent.through()]) {
@@ -262,7 +262,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 			child.setLoaded('parent', cached);
 			await expect(child.parent().associate({ id: 3 })).rejects.toThrow(RecordNotFoundError);
 			expect(child.get('parent_id')).toBe(2);
-			expect(child.loaded('parent')).toBe(cached);
+			expect(child.loaded<typeof cached>('parent')).toBe(cached);
 
 			await child.parent().dissociate();
 			expect(child.get('parent_id')).toBeNull();
@@ -271,7 +271,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 			child.setLoaded('parent', cached);
 			await expect(child.parent().dissociate()).rejects.toThrow(RecordNotFoundError);
 			expect(child.get('parent_id')).toBeNull();
-			expect(child.loaded('parent')).toBe(cached);
+			expect(child.loaded<typeof cached>('parent')).toBe(cached);
 			const calls = statements.length;
 
 			expect(await child.parent().get()).toBeNull();

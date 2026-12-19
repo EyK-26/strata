@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { op } from '@getstrata/core/database/model';
 import {
 	buildAdvancedWhereClause,
 	buildSelectQuery,
@@ -21,23 +22,24 @@ const dialect = postgresDialect;
 
 for (const value of [
 	{},
-	{ isNull: null },
+	op({} as never),
+	op({ isNull: null } as never),
 	undefined,
-	[undefined],
-	[1, undefined],
-	new Array(1),
-	{ eq: undefined },
-	{ ne: undefined },
-	{ in: undefined },
-	{ in: [undefined] },
-	{ notIn: [1, undefined] },
-	{ gt: undefined },
-	{ gte: undefined },
-	{ lt: undefined },
-	{ lte: undefined },
-	{ isNull: undefined },
-	{ ilike: undefined },
-	{ tsMatch: undefined },
+	op({ in: [undefined] } as never),
+	op({ in: [1, undefined] } as never),
+	op({ in: new Array(1) }),
+	op({ eq: undefined } as never),
+	op({ ne: undefined } as never),
+	op({ in: undefined } as never),
+	op({ in: [undefined] } as never),
+	op({ notIn: [1, undefined] } as never),
+	op({ gt: undefined } as never),
+	op({ gte: undefined } as never),
+	op({ lt: undefined } as never),
+	op({ lte: undefined } as never),
+	op({ isNull: undefined } as never),
+	op({ ilike: undefined } as never),
+	op({ tsMatch: undefined } as never),
 ]) {
 	test(`invalid predicate values are rejected: ${JSON.stringify(value)}`, () => {
 		const where = { name: 'restricted', id: value as never };
@@ -64,24 +66,24 @@ test('row comparisons reject undefined and sparse values', () => {
 	}
 });
 
-test('omission, null comparisons and ordinary arrays keep their existing meanings', () => {
+test('omission, null comparisons and explicit membership retain their meaning', () => {
 	expect(buildWhereClause(dialect, table.name)).toEqual({ clause: '', params: [] });
-	for (const value of [null, { eq: null }, { isNull: true }]) {
+	for (const value of [null, op({ eq: null }), op({ isNull: true })]) {
 		expect(buildWhereClause(dialect, table.name, { name: value })).toEqual({
 			clause: ' WHERE "where_safety_rows"."name" IS NULL',
 			params: [],
 		});
 	}
 
-	for (const value of [{ ne: null }, { isNull: false }]) {
+	for (const value of [op({ ne: null }), op({ isNull: false })]) {
 		expect(buildWhereClause(dialect, table.name, { name: value })).toEqual({
 			clause: ' WHERE "where_safety_rows"."name" IS NOT NULL',
 			params: [],
 		});
 	}
 
-	expect(buildWhereClause(dialect, table.name, { id: [0, 1] }).params).toEqual([0, 1]);
-	expect(buildWhereClause(dialect, table.name, { id: [] }).clause).toBe(' WHERE 1 = 0');
+	expect(buildWhereClause(dialect, table.name, { id: op({ in: [0, 1] }) }).params).toEqual([0, 1]);
+	expect(buildWhereClause(dialect, table.name, { id: op({ in: [] }) }).clause).toBe(' WHERE 1 = 0');
 });
 
 test('operators that lose their operand during compilation cannot silently disappear', () => {
@@ -95,5 +97,5 @@ test('operators that lose their operand during compilation cannot silently disap
 			return 1;
 		},
 	});
-	expect(() => buildWhereClause(dialect, table.name, { id: operator })).toThrow(TypeError);
+	expect(() => buildWhereClause(dialect, table.name, { id: op(operator) })).toThrow(TypeError);
 });

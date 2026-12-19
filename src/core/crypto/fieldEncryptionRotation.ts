@@ -7,6 +7,7 @@ import { BaseRepository } from '#strata-orm-runtime';
 import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
 import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
+import { op } from '../database/queryExpression.ts';
 import { Schema } from '../database/schema';
 import type { DatabaseSession, TransactionSession } from '../database/session';
 import { defineTable } from '../database/table';
@@ -268,7 +269,7 @@ async function runFieldEncryptionRotationBatch<
 			const where: QueryWhere<TEntity> = {};
 
 			if (savedCursor !== null) {
-				Object.assign(where, { [table.primaryKey]: { gt: savedCursor } });
+				Object.assign(where, { [table.primaryKey]: op({ gt: savedCursor }) });
 			}
 
 			const columns = Array.from(new Set([table.primaryKey, ...writable]));

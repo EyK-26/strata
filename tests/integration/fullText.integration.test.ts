@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
@@ -210,7 +210,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 							as: 'rank',
 						},
 					],
-					where: { vector: { tsMatch: { query: 'the', config: 'simple' } } },
+					where: { vector: op({ tsMatch: { query: 'the', config: 'simple' } }) },
 				});
 
 				const [ranked] = await selected.execute<{ rank: number }>(query);
@@ -219,7 +219,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 				expect(
 					await selected.execute(
 						buildSelectQuery(postgresDialect, stored, {
-							where: { vector: { tsMatch: 'the' } },
+							where: { vector: op({ tsMatch: 'the' }) },
 						}),
 					),
 				).toEqual([]);

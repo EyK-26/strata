@@ -6,7 +6,7 @@ import {
 	defineModel,
 	defineRepository,
 } from '@getstrata/core/database/definitions';
-import { Model } from '@getstrata/core/database/model';
+import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -154,7 +154,7 @@ test('typed nested filters and explicit dynamic qualified filters preserve scope
 		const rows = await Product.query()
 			.where((builder) =>
 				builder
-					.where({ price: { gte: 10 } })
+					.where({ price: op({ gte: 10 }) })
 					.orWhereGroup((nested) => nested.where({ title: 'other' })),
 			)
 			.select('title')

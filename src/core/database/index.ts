@@ -24,6 +24,7 @@ export {
 } from '@getstrata/core/database/definitions';
 export {
 	mapDatabaseError,
+	QueryInputError,
 	RecordNotFoundError,
 	withDatabaseErrorHandling,
 } from '@getstrata/core/database/errors';
@@ -74,7 +75,7 @@ export type { DatabaseConnection } from './connectionContracts.ts';
 export type { SqlDialect } from './dialect.ts';
 export { currentSqlDialect } from './dialect.ts';
 export { foreignKeyFromTable, pivotTableName, pluralize, singularize } from './inflection.ts';
-export type { CastType } from './model.ts';
+export type { CastType, ModelQueryResult } from './model.ts';
 export {
 	applyCasts,
 	dehydrateValue,
@@ -159,6 +160,7 @@ export type {
 	DatabaseScalar,
 	MutationValues,
 	QueryFilterValue,
+	QueryJsonValue,
 	QueryJoin,
 	QueryJoinOn,
 	QueryOperator,
@@ -170,3 +172,6 @@ export type {
 } from './types.ts';
 export type { WhereNode } from './whereBuilder.ts';
 export { WhereBuilder } from './whereBuilder.ts';
+
+export { escapeLike, op } from './queryExpression.ts';
+export type { QueryExpression } from './queryExpression.ts';

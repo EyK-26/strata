@@ -30,6 +30,20 @@ function compileColumnType(column: ColumnDefinition): string {
 		case 'bigInteger':
 		case 'foreignId':
 			return 'BIGINT';
+		case 'decimal':
+			return column.precision === undefined
+				? 'NUMERIC'
+				: `NUMERIC(${column.precision}, ${column.scale ?? 0})`;
+		case 'float':
+			return column.precision === undefined ? 'DOUBLE PRECISION' : `FLOAT(${column.precision})`;
+		case 'date':
+			return 'DATE';
+		case 'time':
+			return 'TIME';
+		case 'enum':
+			return 'TEXT';
+		case 'binary':
+			return 'BYTEA';
 		case 'timestamp':
 			return 'TIMESTAMPTZ';
 		case 'json':

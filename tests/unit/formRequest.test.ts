@@ -2,6 +2,13 @@ import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
 import { FormRequest, QueryFormRequest } from '@getstrata/core/http/formRequest';
+import {
+	exists,
+	integerRule,
+	required,
+	stringRule,
+	unique,
+} from '@getstrata/core/validation/rules';
 
 class CreateWidgetRequest extends FormRequest<{ name: string }> {
 	constructor(private readonly allowed: boolean = true) {
@@ -75,4 +82,53 @@ describe('QueryFormRequest', () => {
 
 		expect(new WidgetListQueryRequest().validate(request)).toEqual({ page: 2 });
 	});
+});
+
+test('schema-based form requests check only validated values against request-scoped lookups', async () => {
+	const calls: unknown[] = [];
+	class CreatePost extends FormRequest.rules({
+		category: [required(), integerRule()],
+		slug: [required(), stringRule()],
+	}) {
+		protected override databaseRules() {
+			return {
+				category: exists((id: number) => ({
+					async first() {
+						calls.push(id);
+						return id === 10 ? { id } : null;
+					},
+				})),
+				slug: unique((slug: string) => ({
+					async first() {
+						calls.push(slug);
+						return slug === 'draft' ? { slug } : null;
+					},
+				})),
+			};
+		}
+	}
+
+	const request = (body: string) =>
+		new Request('https://example.test/posts', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body,
+		});
+
+	await expect(
+		new CreatePost().validate(request('{"category":"bad","slug":"draft"}')),
+	).rejects.toMatchObject({ status: 422 });
+	expect(calls).toEqual([]);
+	await expect(
+		new CreatePost().validate(request('{"category":"11","slug":"draft"}')),
+	).rejects.toMatchObject({
+		details: {
+			category: ['The selected value does not exist.'],
+			slug: ['The value is already in use.'],
+		},
+	});
+	expect(calls).toEqual([11, 'draft']);
+	await expect(
+		new CreatePost().validate(request('{"category":"10","slug":"posted"}')),
+	).resolves.toEqual({ category: 10, slug: 'posted' });
 });
