@@ -66,3 +66,47 @@ then a trailing wildcard. Parameter decoding happens after matching.
 Malformed parameter escapes on indexed paths return 400. Applications with
 native assets or Bun-specific route syntax keep Bun's native dispatch for
 the entire map so that asset precedence is preserved.
+
+## Minimal HTTP request CPU budget
+
+Use a disposable generated API app with no tenancy, array cache and a sync
+queue. Add this route to the map returned by its `apiRoutes` function, alongside
+the app's other route declarations. Run the migrations and start HTTP as usual.
+Set `RATE_LIMIT_PER_MINUTE=10000000` and `LOG_LEVEL=error` for the benchmark so the
+load stays below the rate limit and console output stays off the request path.
+
+```ts
+"/api/bench/minimal": {
+  GET: context.kernel.route(() => Response.json({ ok: true }), {
+    csrf: "exempt",
+    middleware: [async (_request, next) => {
+      const response = await next();
+      response.headers.set("x-bench", "passed");
+      return response;
+    }],
+  }),
+},
+```
+
+On Linux, use the listening Bun process ID and a loopback URL.
+
+```sh
+bun scripts/bench-http.ts http://127.0.0.1:3000/api/bench/minimal "$SERVER_PID"
+```
+
+The client opens up to 32 simultaneous requests, consumes and validates every
+response, and warms up for two seconds before three timed trials of three seconds
+each. Each trial reports the number of completed requests, throughput, p50, p95
+and p99 latency and server CPU per request. The script exits with an error if
+the median trial exceeds 650 µs of server CPU per request. Pass another budget
+in microseconds as the third argument when qualifying a deployment against its
+own requirements. Use the same architecture and Bun version, and repeat on
+an idle host before acting on a change.
+
+For a transport reference, repeat with a separate bare `Bun.serve` process whose
+handler returns `Response.json({ ok: true })`. Keep the client and app on
+different CPU cores when available and alternate their run order between
+revisions. The application adds request lifecycle, middleware, rate limiting,
+and response handling. PostgreSQL CPU and client CPU are outside the server
+CPU budget. Collect database statement counts separately when measuring routes
+that use authentication or persistence.
