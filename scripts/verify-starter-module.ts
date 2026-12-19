@@ -319,6 +319,7 @@ try {
 	const spec = JSON.parse(await readFile(join(fixture.app, 'docs/openapi.json'), 'utf8'));
 
 	const collection = spec.paths[apiBase];
+
 	const record = spec.paths[`${apiBase}/{id}`];
 
 	assert.equal(

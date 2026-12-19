@@ -286,28 +286,6 @@ Use the correct credential for each operation. In a session app, fetch \`/api/v1
 `;
 }
 
-function firstWorkspace(database: 'development' | 'test'): string {
-	const variable = database === 'test' ? 'TEST_OPERATIONS_DATABASE_URL' : 'OPERATIONS_DATABASE_URL';
-
-	return `Guest routes require the default workspace (tenant ID 1). Run this once on a freshly migrated, empty ${database} database. It creates no users. Verify the returned ID is 1. Skip this step on subsequent runs. It connects with \`${variable}\`: the runtime role cannot write the \`tenant\` table.
-
-\`\`\`sh
-bun - <<'JS'
-import { createBunSqlPool } from "@getstrata/core/database/bunSql";
-const url = Bun.env.${variable};
-if (!url?.trim()) throw new Error("Missing ${variable}");
-const db = createBunSqlPool({ url });
-try {
-  const [workspace] = await db\`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;\`;
-  console.log(workspace.id);
-} finally {
-  await db.close();
-}
-JS
-\`\`\`
-`;
-}
-
 function renderReadme(
 	projectName: string,
 	plan: StarterFeaturePlan,

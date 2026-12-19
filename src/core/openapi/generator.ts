@@ -127,6 +127,7 @@ function cookieRequirements(
 	schemes: Record<string, unknown>,
 ): SecurityRequirements {
 	const sessions = authenticated ? route.credentials?.sessionCookies : undefined;
+
 	const tokens = csrf ? route.credentials?.csrfCookies : undefined;
 
 	if (!sessions && !tokens) {
@@ -135,7 +136,9 @@ function cookieRequirements(
 
 	return (['Development', 'Production'] as const).map((environment, index) => {
 		const required: SecurityRequirements[number] = {};
+
 		const session = sessions?.[index];
+
 		const token = tokens?.[index];
 
 		if (session) {
@@ -162,7 +165,9 @@ function operationSecurity(
 	schemes: Record<string, unknown>,
 ): SecurityRequirements | undefined {
 	const declared = route.openApi?.security;
+
 	const authenticated = needsAuthentication(route.middleware);
+
 	const signed = route.middleware.includes('signed');
 
 	if (route.middleware.includes('scim')) {
@@ -170,8 +175,11 @@ function operationSecurity(
 	}
 
 	const csrf = csrfProtected(route);
+
 	const optionalToken = route.middleware.includes('token:identity');
+
 	const credentials = route.credentials;
+
 	let alternatives: SecurityRequirements = [];
 
 	if (credentials && (authenticated || csrf || optionalToken)) {
@@ -210,8 +218,11 @@ function operationSecurity(
 
 function operationParameters(route: RegisteredRoute, path: string): OpenApiParameter[] {
 	const parameters = [...(route.openApi?.parameters ?? [])];
+
 	const model = route.model;
+
 	const method = route.method.toUpperCase();
+
 	const addContract = (parameter: OpenApiParameter) => {
 		const index = parameters.findIndex(
 			(entry) =>
@@ -347,6 +358,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 	}
 
 	const model = route.model;
+
 	const method = route.method.toUpperCase();
 
 	if (model) {
@@ -395,7 +407,9 @@ function generateOpenApiSpec(
 	config: OpenApiConfig = defaultOpenApiConfig,
 ): OpenApiSpec {
 	const paths: Record<string, Record<string, unknown>> = {};
+
 	const availableSchemes = { ...SECURITY_SCHEMES };
+
 	const securitySchemes: Record<string, unknown> = {};
 
 	// Bun direct/native handlers accept every method. OpenAPI describes only its standard
@@ -420,6 +434,7 @@ function generateOpenApiSpec(
 		const openApiPath = toOpenApiPath(route.path);
 
 		const security = operationSecurity(route, availableSchemes);
+
 		const parameters = operationParameters(route, openApiPath);
 
 		for (const requirement of security ?? []) {
@@ -508,6 +523,7 @@ function toMethodName(method: string, path: string, apiPrefix: string): string {
 
 function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
 	const parameters = metadata.parameters?.filter((parameter) => parameter.in === 'query') ?? [];
+
 	const requirements = metadata.security ?? [];
 
 	for (const [key, scheme] of Object.entries(spec.components.securitySchemes)) {
@@ -588,10 +604,12 @@ function renderTypeScriptSdk(
 			const headers = metadata.parameters?.filter((parameter) => parameter.in === 'header') ?? [];
 
 			const generatedName = toMethodName(method, path, prefix);
+
 			const preferredName =
 				typeof metadata.operationId === 'string' && /^[A-Za-z_$][\w$]*$/.test(metadata.operationId)
 					? metadata.operationId
 					: generatedName;
+
 			let functionName = preferredName;
 
 			for (let suffix = 2; methodNames.has(functionName); suffix++) {

@@ -59,7 +59,9 @@ type RecordPolicyModel<T> =
 
 // Module-owned: this canonical subpath is the one copy, as it is for the Policy class.
 const ROUTE_POLICY: unique symbol = Symbol('strata.routePolicy');
+
 const RECORD_POLICY: unique symbol = Symbol('strata.recordPolicy');
+
 declare const RECORD_MODEL: unique symbol;
 
 /** A route policy check built by `routePolicy`, against the application's own policy map. */

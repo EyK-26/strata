@@ -8,6 +8,7 @@ import { readRequestCookie } from './cookies.ts';
 import { currentRequestMeta } from './requestMetaContext';
 
 const CSRF_COOKIE = 'strata_csrf';
+
 const CSRF_HEADER = 'x-csrf-token';
 
 const CSRF_TTL_MS = 60 * 60 * 1000;

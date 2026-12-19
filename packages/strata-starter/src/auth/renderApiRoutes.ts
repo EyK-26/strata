@@ -171,6 +171,7 @@ export function renderApiAuthRoutes(
 		: '';
 
 	const verificationLink = htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email';
+
 	const accountLinkParameters = `[
     { in: "query" as const, name: "token", required: true, description: "Token from the issued link.", schema: { type: "string" } },${
 			plan.decisions.rls

@@ -104,6 +104,7 @@ class HttpKernel {
 			: undefined;
 
 		const settings = resolveHttpResponseSettings(dependencies, http);
+
 		const beforeAuthentication = http?.extensions?.beforeAuthentication;
 
 		if (beforeAuthentication) {

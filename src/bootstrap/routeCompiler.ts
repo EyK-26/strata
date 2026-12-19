@@ -347,6 +347,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			} else {
 				for (const method of methods) {
 					const openApi = operations.get(method);
+
 					const policy = operationPolicy(operationHandler(handler, method), middleware);
 
 					inventory.push({
@@ -371,7 +372,9 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 
 			if (methods.includes('GET') && !methods.includes('HEAD')) {
 				const inheritedGet = inherited?.find((entry) => entry.method === 'GET');
+
 				const get = inheritedGet ?? operationPolicy(operationHandler(handler, 'GET'), middleware);
+
 				const inheritedHead = inherited?.find((entry) => entry.method === 'HEAD');
 
 				const openApi =

@@ -82,6 +82,7 @@ test('stateless API writes omit CSRF while browser writes continue to require it
 
 test('describes the request, response and actual credentials together at the route', async () => {
 	const Input = FormRequest.rules({ value: [required(), integerRange(1, 10)] });
+
 	const resource = defineJsonResource<{ value: number }>()({
 		value: { schema: { type: 'integer' }, read: ({ value }) => value },
 	});
@@ -101,6 +102,7 @@ test('describes the request, response and actual credentials together at the rou
 				? { token: { cookieName: '__Host-fixture_csrf', production: true, secret: 'fixture' } }
 				: undefined,
 		});
+
 		const handler = routes.route(
 			async (request) =>
 				Response.json(resource(await new Input().validate(request)), { status: 201 }),
@@ -112,9 +114,11 @@ test('describes the request, response and actual credentials together at the rou
 				openApi: { summary: 'Set the value', body: Input, resource, status: 201 },
 			},
 		);
+
 		const spec = generateOpenApiSpec(
 			getRouteInventory(compileRouteMap({ '/test/:id': { POST: handler } })),
 		);
+
 		const expectedSecurity = sessionEnabled
 			? [
 					{ bearerAuth: [] },
@@ -160,8 +164,11 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 			emailVerificationRequired: false,
 		},
 	});
+
 	const resolve = async (id: number) => ({ id });
+
 	const show = () => Response.json({});
+
 	const compiled = compileRouteMap({
 		'/items/:id': {
 			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view' }, show),
@@ -179,6 +186,7 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 			),
 		},
 	});
+
 	const methods = generateOpenApiSpec(getRouteInventory(compiled)).paths['/items/{id}'];
 
 	expect(methods?.get).toMatchObject({

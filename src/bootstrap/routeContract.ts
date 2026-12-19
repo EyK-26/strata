@@ -23,6 +23,7 @@ interface HttpRouteContract extends OpenApiOperation {
 }
 
 const contractKey = Symbol.for('@getstrata/route-contract');
+
 const modelContractKey = Symbol.for('@getstrata/route-model-contract');
 
 /**
@@ -83,6 +84,7 @@ function readRouteContract(
 		handler,
 		contractKey,
 	)?.value;
+
 	const model: RouteModelContract | undefined = Object.getOwnPropertyDescriptor(
 		handler,
 		modelContractKey,
@@ -103,7 +105,9 @@ function recordRouteContract(
 	inherited: unknown,
 ): void {
 	const previous = readRouteContract(inherited);
+
 	const { body, pagination, resource, status, ...metadata } = declared ?? {};
+
 	const openApi: OpenApiOperation = { ...previous?.openApi, ...metadata };
 
 	if (body) {
@@ -140,6 +144,7 @@ function recordRouteContract(
 
 	if (resource) {
 		const success = status ?? 200;
+
 		const schema = pagination ? paginatedResourceSchema(resource.schema) : resource.schema;
 
 		if (
@@ -169,7 +174,9 @@ function recordRouteContract(
 	}
 
 	const cookie = http?.invalidSessionCookie?.name;
+
 	const csrf = http?.csrf?.token?.cookieName;
+
 	const credentials: RouteCredentials = {
 		bearer:
 			http?.features?.jwtEnabled === true ||
@@ -200,6 +207,7 @@ function recordRouteContract(
 
 function cookieNames(browserName: string): NonNullable<RouteCredentials['sessionCookies']> {
 	const base = browserName.replace(/^__Host-/, '');
+
 	return [base, sessionBrowserCookieName(base, true)];
 }
 

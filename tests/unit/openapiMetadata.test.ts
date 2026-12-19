@@ -247,10 +247,12 @@ test('SDK retains response-only contracts and encodes declared path/query parame
 
 test('publishes executable route templates once with an origin-relative server', () => {
 	const handler = () => Response.json({ id: 1 });
+
 	const routes = compileRouteMap({
 		'/api/v1/items/:id': { GET: handler },
 		'/directory/:name': { GET: handler, HEAD: handler },
 	});
+
 	const spec = generateOpenApiSpec(getRouteInventory(routes));
 
 	expect(spec.servers).toEqual([{ url: '/', description: 'Strata API' }]);

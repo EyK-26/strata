@@ -50,9 +50,11 @@ const tokenRules = {
 } as const;
 
 const tokenAbility = /^[\w][\w.:-]{0,99}$/;
+
 const maximumTokenAbilities = 64;
 
 export const LoginCredentialsRequest = FormRequest.rules(loginRules);
+
 export const RegisterCredentialsRequest = FormRequest.rules({
 	name: [required(), stringRule(), maxLength(200)],
 	email: emailField,
@@ -63,7 +65,9 @@ export const RegisterCredentialsRequest = FormRequest.rules({
 		maxLength(PASSWORD_MAX_LENGTH),
 	],
 });
+
 export const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
+
 const TokenFieldsRequest = FormRequest.rules(tokenRules);
 
 const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
@@ -101,6 +105,7 @@ export function parseLoginCredentials(payload: unknown) {
 /** Omitted abilities issue an identity-only credential. Never infer a wildcard. */
 export function parseTokenCredentials(payload: unknown) {
 	const login = parseLoginCredentials(payload);
+
 	const {
 		token_name,
 		abilities = [],
@@ -148,6 +153,7 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 
 export function parseCredentialManagement(payload: unknown, allowConfirmation = false) {
 	const passwordRules = [stringRule(), maxLength(PASSWORD_MAX_LENGTH)] as const;
+
 	const { password, revoke } = validateObject(payload, {
 		password: allowConfirmation ? passwordRules : ([required(), ...passwordRules] as const),
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],

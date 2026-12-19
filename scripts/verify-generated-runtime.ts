@@ -632,8 +632,11 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 	if (checkOpenApi) {
 		const specPath = join(fixture.app, 'docs/openapi.json');
+
 		const unavailablePostgres = new URL(fixture.runtimeUrl);
+
 		const unavailableOperations = new URL(operationsUrl);
+
 		unavailablePostgres.port = '1';
 		unavailableOperations.port = '1';
 		const contractEnv = {
@@ -643,6 +646,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			OPERATIONS_DATABASE_URL: unavailableOperations.href,
 			REDIS_URL: 'redis://127.0.0.1:1',
 		};
+
 		const missing = await run([cli, 'openapi:check'], { env: contractEnv, success: false });
 
 		assert.equal(missing.code, 1);
@@ -654,6 +658,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			env: { ...contractEnv, APP_URL: 'https://other.example.test:8443' },
 		});
 		const snapshot = await readFile(join(repoRoot, 'docs/openapi.json'), 'utf8');
+
 		const actual = await readFile(specPath, 'utf8');
 
 		assert.equal(

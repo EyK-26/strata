@@ -10,6 +10,7 @@ import { renderWebhookHttp } from './renderWebhooks.ts';
 /** Render controller implementations and the two explicit application route entry points. */
 export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<string, string>> {
 	const auth = renderAuthHttp(plan);
+
 	const features = [
 		...(plan.decisions.serverViews ? [renderHomeHttp()] : []),
 		auth,

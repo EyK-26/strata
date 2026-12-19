@@ -83,9 +83,11 @@ describe('openapiCheckCommand', () => {
 
 	test('explains how to create a missing contract', async () => {
 		const directory = await mkdtemp(join(tmpdir(), 'strata-openapi-missing-'));
+
 		tempDirectories.push(directory);
 		process.chdir(directory);
 		const output = captureConsole();
+
 		const exit = mockProcessExit();
 
 		try {

@@ -683,6 +683,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	}
 
 	const identity = input.queueIdentity;
+
 	const httpExtensions = Object.freeze({ ...input.http });
 
 	for (const hook of ['beforeAuthentication', 'renderError'] as const) {
@@ -1176,6 +1177,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						name: 'app.outbox',
 						register({ container }) {
 							container.set(APPLICATION_OUTBOX, publisher);
+
 							if (publisherToken) {
 								container.set(publisherToken, publisher);
 							}
@@ -1401,6 +1403,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	/** Compile the application route inventory without acquiring a transport or probing live data. */
 	async function inspectRoutes(environment: NonNullable<BootstrapOptions['environment']>) {
 		const snapshot = Object.freeze({ ...environment });
+
 		const app = await bootApplication({ mode: 'command', environment: snapshot }, true);
 
 		try {

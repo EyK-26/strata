@@ -295,6 +295,7 @@ describe('generateOpenApiSpec', () => {
 		const spec = generateOpenApiSpec([
 			{ method: 'POST', path: '/api/v1/action/:id', middleware: ['signed'] },
 		]);
+
 		const sdk = renderTypeScriptSdk(spec, '/api/v1');
 
 		expect(sdk).toContain('operationQuery: { "expires": number; "signature": string }');

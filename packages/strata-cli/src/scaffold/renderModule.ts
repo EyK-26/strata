@@ -21,6 +21,7 @@ function renderModuleFormRequest(
 	defaultExport: boolean,
 ): string {
 	const name = `${action}${moduleName}`;
+
 	const store = action === 'Store';
 
 	return `import { FormRequest } from "@getstrata/core/http/formRequest";

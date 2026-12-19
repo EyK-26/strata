@@ -13,12 +13,14 @@ function defineJsonResource<T>() {
 			read,
 			schema: structuredClone(schema),
 		}));
+
 		const schema: OpenApiSchema = {
 			type: 'object',
 			properties: Object.fromEntries(entries.map(({ name, schema }) => [name, schema])),
 			required: entries.map(({ name }) => name),
 			additionalProperties: false,
 		};
+
 		// The snapshot has exactly one entry for each declared field and preserves its reader.
 		const serialize = (source: T) =>
 			Object.fromEntries(entries.map(({ name, read }) => [name, read(source)])) as {
@@ -26,7 +28,9 @@ function defineJsonResource<T>() {
 			};
 
 		const resource = Object.assign(serialize, { schema });
+
 		Object.freeze(resource);
+
 		return resource;
 	};
 }

@@ -29,6 +29,7 @@ async function registerAppOpenApiRoutes(
 	bootstrap: AppBootstrap,
 ): Promise<readonly RegisteredRoute[]> {
 	const app = await bootstrap();
+
 	const registered =
 		'inventory' in app ? app.inventory : getRouteInventory(compileRouteMap(app.routes));
 
@@ -51,7 +52,9 @@ function createOpenApiCommand(
 	return async (): Promise<void> => {
 		const exitCode = await withCommandCleanup(async () => {
 			const routes = await registerAppOpenApiRoutes(bootstrap);
+
 			const spec = generateOpenApiSpec(routes, selected);
+
 			const errors = validateOpenApiSpec(spec);
 
 			if (errors.length) {
@@ -64,6 +67,7 @@ function createOpenApiCommand(
 			}
 
 			const paths = Object.values(spec.paths);
+
 			const operationCount = paths.reduce(
 				(total, methods) => total + Object.keys(methods).length,
 				0,
@@ -83,6 +87,7 @@ async function formatOpenApiDocument(spec: OpenApiSpec): Promise<string> {
 		[process.execPath, 'fmt', '--no-script', '--stdin-filepath=docs/openapi.json'],
 		{ stdin: new Blob([renderOpenApiDocument(spec)]), stdout: 'pipe', stderr: 'pipe' },
 	);
+
 	const [status, output, error] = await Promise.all([
 		formatter.exited,
 		new Response(formatter.stdout).text(),
@@ -106,6 +111,7 @@ function createOpenApiGenerateCommand(
 		config,
 		async (spec, count) => {
 			const jsonPath = join(process.cwd(), 'docs/openapi.json');
+
 			const contents = await formatOpenApiDocument(spec);
 
 			await mkdir(dirname(jsonPath), { recursive: true });
@@ -129,7 +135,9 @@ function createOpenApiCheckCommand(
 		config,
 		async (spec, count) => {
 			const jsonPath = join(process.cwd(), 'docs/openapi.json');
+
 			const generated: unknown = JSON.parse(renderOpenApiDocument(spec));
+
 			let committed: unknown;
 
 			try {

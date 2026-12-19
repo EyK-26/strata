@@ -23,8 +23,11 @@ function validateOpenApiSpec(spec: OpenApiSpec): string[] {
 
 		for (const [method, operation] of Object.entries(methods)) {
 			const details = operation as OpenApiOperation;
+
 			const label = `${method.toUpperCase()} ${path}`;
+
 			const seen = new Set<string>();
+
 			const missing = new Set(pathParameters);
 
 			for (const parameter of details.parameters ?? []) {
@@ -38,6 +41,7 @@ function validateOpenApiSpec(spec: OpenApiSpec): string[] {
 
 				if (parameter.in === 'path') {
 					missing.delete(parameter.name);
+
 					if (!parameter.required || !pathParameters.has(parameter.name)) {
 						errors.push(`Path parameter ${parameter.name} must be required and match ${path}.`);
 					}

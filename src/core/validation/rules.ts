@@ -172,6 +172,7 @@ function enumRule<const TValue extends string>(
 	values: readonly TValue[],
 ): ValueValidationRule<TValue, 'enum'> {
 	const allowedValues = [...values];
+
 	const normalize = (value: unknown) =>
 		typeof value === 'string'
 			? allowedValues.find((allowed) => allowed === value.trim())
@@ -625,10 +626,12 @@ function validateObject<const TSchema extends ValidationSchema>(
  */
 function validationObjectSchema(schema: ValidationSchema): RuleSchema {
 	const properties: Array<[string, OpenApiJson]> = [];
+
 	const requiredFields: string[] = [];
 
 	for (const [field, definition] of Object.entries(schema)) {
 		const rules = 'rules' in definition ? definition.rules : definition;
+
 		const constraints = rules.flatMap((rule) => (rule.schema ? [rule.schema] : []));
 
 		if (
