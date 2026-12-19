@@ -111,7 +111,7 @@ describe('webErrorResponse', () => {
 
 		expect(response?.status).toBe(422);
 		expect(html).toContain('<!doctype html>');
-		expect(html).toContain('href="/assets/app.css"');
+		expect(html).not.toContain('href="/assets/app.css"');
 		expect(html).toContain('Validation failed');
 		expect(html).toContain('name: is required');
 		expect(html).toContain('slug: already taken');
@@ -147,7 +147,7 @@ describe('webErrorResponse', () => {
 
 		expect(response?.status).toBe(400);
 		expect(html).toContain('<!doctype html>');
-		expect(html).toContain('href="/assets/app.css"');
+		expect(html).not.toContain('href="/assets/app.css"');
 		expect(html).toContain('Invalid widget');
 	});
 

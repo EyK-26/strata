@@ -30,11 +30,15 @@ import {
 
 export { recordAuthEventAfterCommit } from './authEvents';
 
+export const PASSWORD_MIN_LENGTH = 8;
+
+export const PASSWORD_MAX_LENGTH = 1024;
+
 export function parseLoginCredentials(payload: unknown) {
 	const body = validateObject(payload, {
-		email: [required(), stringRule(), emailRule()],
-		password: [required(), stringRule()],
-		mfa_code: [stringRule()],
+		email: [required(), stringRule(), maxLength(254), emailRule()],
+		password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+		mfa_code: [stringRule(), maxLength(128)],
 	});
 
 	return {
@@ -80,7 +84,7 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 
 export function parseCredentialManagement(payload: unknown) {
 	const { password, revoke } = validateObject(payload, {
-		password: [required(), stringRule()],
+		password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
 		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
 	});
 
@@ -93,9 +97,14 @@ export function parseCredentialManagement(payload: unknown) {
 
 export function parseRegisterCredentials(payload: unknown) {
 	const body = validateObject(payload, {
-		name: [required(), stringRule()],
-		email: [required(), stringRule(), emailRule()],
-		password: [required(), stringRule(), minLength(8)],
+		name: [required(), stringRule(), maxLength(200)],
+		email: [required(), stringRule(), maxLength(254), emailRule()],
+		password: [
+			required(),
+			stringRule(),
+			minLength(PASSWORD_MIN_LENGTH),
+			maxLength(PASSWORD_MAX_LENGTH),
+		],
 	});
 
 	return {
@@ -106,7 +115,9 @@ export function parseRegisterCredentials(payload: unknown) {
 }
 
 export function parseForgotPasswordEmail(payload: unknown) {
-	const body = validateObject(payload, { email: [required(), stringRule(), emailRule()] });
+	const body = validateObject(payload, {
+		email: [required(), stringRule(), maxLength(254), emailRule()],
+	});
 
 	return String(body.email).toLowerCase();
 }

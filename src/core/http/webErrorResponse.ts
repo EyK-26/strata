@@ -19,6 +19,8 @@ interface WebErrorResponseOptions {
 	enabled?: boolean;
 	production?: boolean;
 	render?: WebErrorView;
+	/** A known HTTP edge outcome already has its own diagnostic record. */
+	logServerError?: boolean;
 }
 
 type FieldErrors = Record<string, string[]>;
@@ -71,7 +73,7 @@ function publicErrorMessage(status: number, message: string, production: boolean
 }
 
 function logServerError(error: unknown, mappedError: HttpError): void {
-	if (mappedError.status < 500) {
+	if (mappedError.status < 500 || currentRequestMeta().transport?.status !== undefined) {
 		return;
 	}
 
@@ -113,7 +115,9 @@ async function webErrorResponse(
 
 	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
 
-	logServerError(error, mappedError);
+	if (options.logServerError !== false) {
+		logServerError(error, mappedError);
+	}
 
 	if (mappedError.status === 401 && !(mappedError instanceof InvalidCredentialsError)) {
 		return Response.redirect(loginRedirectLocation(request), 302);

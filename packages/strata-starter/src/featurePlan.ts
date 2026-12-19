@@ -307,6 +307,9 @@ export function compileStarterFeatures(input: StarterLayers): StarterFeaturePlan
 		artifacts.push(
 			'src/http/controllers/HomeController.ts',
 			'resources/js/Pages/Home.tsx',
+			'resources/js/Pages/Errors/Error.tsx',
+			'resources/js/Pages/Errors/Forbidden.tsx',
+			'resources/js/Pages/Errors/NotFound.tsx',
 			'resources/js/Layouts/App.tsx',
 			'resources/js/render.tsx',
 			'public/assets/site.css',

@@ -93,7 +93,10 @@ async function resolveWebLayoutData(
 function createWebLayoutDataResolver(
 	container: ServiceContainerLike,
 	options: WebLayoutDataOptions = {},
-): (request?: Request) => Promise<Record<string, unknown>> {
+): (
+	request?: Request,
+	displayUser?: Record<string, unknown> | null,
+) => Promise<Record<string, unknown>> {
 	const scoped = {
 		...options,
 		csrf: options.csrf ? { ...options.csrf } : undefined,
@@ -101,13 +104,14 @@ function createWebLayoutDataResolver(
 		extra: typeof options.extra === 'function' ? options.extra : { ...options.extra },
 	};
 
-	return (request) => loadWebLayoutData(container, request, scoped);
+	return (request, displayUser) => loadWebLayoutData(container, request, scoped, displayUser);
 }
 
 async function loadWebLayoutData(
 	container: ServiceContainerLike,
 	request: Request | undefined,
 	resolved: WebLayoutDataOptions,
+	displayUser?: Record<string, unknown> | null,
 ): Promise<Record<string, unknown>> {
 	const meta = currentRequestMeta();
 
@@ -133,13 +137,14 @@ async function loadWebLayoutData(
 
 	const loadUser = resolved.loadUser ?? defaultLoadLayoutUser;
 
-	const user = await loadUser(container, request);
+	const user = displayUser === undefined ? await loadUser(container, request) : displayUser;
 
 	const extra =
 		typeof resolved.extra === 'function' ? await resolved.extra(user) : (resolved.extra ?? {});
 
 	return {
 		[userKey]: user,
+		workspace: established ? (meta.presentation?.workspace ?? null) : null,
 		csrfToken,
 		flash,
 		cspNonce: established ? (meta.cspNonce ?? '') : '',

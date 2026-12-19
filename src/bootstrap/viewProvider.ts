@@ -92,16 +92,33 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 				createWebErrorView({
 					render:
 						customErrorRender ??
-						((input) =>
-							engine.render(
-								errorTemplateName(input.status),
-								{
-									title: input.title,
-									message: input.message,
-									errors: input.errors,
-								},
-								{ request: input.request },
-							)),
+						(async (input) => {
+							const meta = currentRequestMeta();
+
+							const user = input.request === meta.request ? meta.presentation?.user : undefined;
+
+							const layout = await shared(
+								input.request,
+								user
+									? {
+											id: Number(user.id),
+											name: user.name ?? '',
+											email: user.email ?? '',
+											role: user.role ?? 'member',
+											abilities: user.abilities ?? [],
+										}
+									: null,
+							);
+
+							return renderPage(errorTemplateName(input.status), {
+								...layout,
+								layout: { title: input.title },
+								status: input.status,
+								title: input.title,
+								message: input.message,
+								errors: input.errors ?? {},
+							});
+						}),
 				}),
 			);
 		},

@@ -8,6 +8,7 @@ import { withRouteRequestPolicy } from '@getstrata/bootstrap/routePlan';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { Logger } from '@getstrata/core/logging/logger';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 
@@ -143,9 +144,20 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 
 	const cancelled = deferred<unknown>();
 
+	const logs: string[] = [];
+
+	const logger = new Logger('tests', {
+		sink: {
+			write: (line) => {
+				logs.push(line);
+			},
+		},
+	});
+
 	const server = createWebServer({
 		port: 0,
 		lifecycle,
+		logger,
 		requestDeadlineMs: false,
 		native: { hostname: '127.0.0.1' },
 		respond: async (_request, work) => {
@@ -175,7 +187,7 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 
 		expect(response.status).toBe(504);
 		expect(response.headers.get('x-policy')).toBe('public');
-		expect(await response.text()).toBe('Gateway Timeout');
+		expect(await response.json()).toEqual({ error: 'Request deadline exceeded.' });
 		const reason = await bounded(aborted.promise, 'handler abort');
 
 		expect(reason).toBeInstanceOf(DOMException);
@@ -187,6 +199,13 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 		release.resolve();
 		expect(await bounded(cancelled.promise, 'unclaimed stream cancellation')).toBe(reason);
 		expect((await bounded(shutdown, 'deadline shutdown')).successful).toBe(true);
+		const entries = logs
+			.map((line) => JSON.parse(line))
+			.filter((entry) => entry.requestId === response.headers.get('x-request-id'));
+
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({ status: 504, phase: 'handler', route: '/slow' });
+		expect(entries[0].durationMs).toBeGreaterThanOrEqual(20);
 	} finally {
 		release.resolve();
 		await server.stop(true);

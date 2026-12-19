@@ -155,10 +155,33 @@ function renderReactPages(
 	const project = JSON.stringify(projectName);
 
 	const addPage = (name: string, component: string, body: string) => {
-		const path = name === 'home' ? 'Home' : `Auth/${component}`;
+		const path =
+			name === 'home' ? 'Home' : `${name.startsWith('errors/') ? 'Errors' : 'Auth'}/${component}`;
 
 		files[`resources/js/Pages/${path}.tsx`] = body;
 	};
+
+	addPage(
+		'errors/error',
+		'Error',
+		`import { pageRecord, pageText, type PageProps } from "../../Layouts/App";
+
+export default function ErrorPage({ data }: PageProps) {
+  return (
+    <section className="page-header">
+      <h1>{pageText(data.title)}</h1>
+      <p>{pageText(data.message)}</p>
+      {Object.entries(pageRecord(data.errors)).map(([field, messages]) => (
+        <p key={field}>{field}: {pageText(messages)}</p>
+      ))}
+      <p><a href="/">Return home</a></p>
+    </section>
+  );
+}
+`,
+	);
+	addPage('errors/not-found', 'NotFound', 'export { default } from "./Error";\n');
+	addPage('errors/forbidden', 'Forbidden', 'export { default } from "./Error";\n');
 
 	files['resources/js/Layouts/App.tsx'] = `import type { ReactNode } from "react";
 
@@ -249,7 +272,7 @@ export function AuthForm({
   data, title, action, submit, children, links,
 }: PageProps & {
   title: string;
-  action: string;
+  action?: string;
   submit: string;
   children: ReactNode;
   links?: ReactNode;
@@ -348,7 +371,7 @@ ${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${pla
 
 export default function Login({ data }: PageProps) {
   return (
-${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" action="/login" submit="Sign in" links={
+${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" submit="Sign in" links={
       <>
         {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
         <a href="/forgot-password">Forgot password</a>
@@ -435,7 +458,7 @@ export default function VerifyEmail({ data }: PageProps) {
 
 export default function MfaChallenge({ data }: PageProps) {
   return (
-    <AuthForm data={data} title="Two-factor code" action="/login/mfa" submit="Continue"
+    <AuthForm data={data} title="Two-factor code" submit="Continue"
       links={<a href="/login">Cancel</a>}>
       <Field data={data} name="code" label="Authenticator or recovery code" autoComplete="one-time-code" />
     </AuthForm>

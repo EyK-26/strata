@@ -14,9 +14,10 @@ const AUTH_IMPORT_CATALOGUE: readonly (readonly [module: string, names: readonly
 	['../../bootstrap/auth.ts', ['type StarterAuthServices']],
 	['@getstrata/bootstrap/web/forms', ['parseFormBody']],
 	['@getstrata/core/auth/oauth/providers', ['GitHubOAuthProvider']],
-	['@getstrata/core/errors/http', ['ConflictError', 'UnauthorizedError']],
+	['@getstrata/core/errors/http', ['ConflictError', 'UnauthorizedError', 'ValidationError']],
 	['@getstrata/core/validation/rules', ['required', 'stringRule', 'validateObject']],
 	['@getstrata/core/http/validation', ['parseJsonBody']],
+	['@getstrata/core/http/webErrorResponse', ['normalizeFieldErrors']],
 	['@getstrata/core/http/flashSession', ['flashResponse']],
 	['@getstrata/core/http/safeInternalPath', ['sanitizeInternalPath']],
 	[

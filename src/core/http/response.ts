@@ -5,6 +5,8 @@ import {
 	type WebErrorResponseOptions,
 } from '@getstrata/core/http/webErrorResponse';
 
+import { jsonScimError } from '../auth/scimAuthMiddleware';
+
 import { mapDatabaseHttpError } from './databaseError';
 import type { Middleware } from './middleware';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
@@ -37,6 +39,10 @@ function errorResponse(error: unknown): Response {
 	const mappedError = toHttpError(error) ?? mapDatabaseHttpError(error);
 
 	logServerError(error, mappedError);
+
+	if (currentRequestMeta().scim) {
+		return jsonScimError(mappedError.message, mappedError.status);
+	}
 
 	return Response.json(
 		{
@@ -114,6 +120,7 @@ function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middle
 		await runWithRequestMeta(
 			{
 				...currentRequestMeta(),
+				errorFormat: 'web',
 				webErrorView: captured.render,
 				viewsEnabled: captured.enabled ?? false,
 				webErrorsProduction: captured.production ?? true,

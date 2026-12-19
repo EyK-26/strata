@@ -20,6 +20,12 @@ const path = await upload.store(storage, 'documents');
 // Save path + upload.fileName + upload.mimeType with the authorized application record.
 ```
 
+Declare `request: { maxBodyBytes: 20 * 1024 * 1024 + 64 * 1024 }` on this
+route. The regular route limit is 1 MiB. The parser's separate 5 MiB default
+limits file bytes, while the route limit includes the multipart envelope. A
+route can also use `request: { maxBodyBytes: 'upload' }` and configure the
+total in `MAX_UPLOAD_BYTES`.
+
 `UploadedFile` provides `fileName`, `mimeType`, `stream()`, `bytes()`, `store()` and
 `discard()`. A file can be consumed only once. `stream()` transfers ownership to
 the caller, who must consume or cancel it. `bytes()` deliberately buffers the
@@ -67,6 +73,35 @@ upload size plus framing. This helper does not loosen that outer limit.
 `{ fileName, mimeType, size, contents }`. It now consumes the same bounded parser.
 `validateUploadFile()` validates an existing native `File`, including byte-content
 classification, and intentionally buffers it.
+
+For a small form whose file and text inputs belong to the same action, use the
+bounded form reader and validate both kinds of input before storing the file.
+
+```ts
+import { BadRequestError } from '@getstrata/core/errors/http';
+import { parseFormBody } from '@getstrata/core/http/parseFormBody';
+import { validateUploadFile } from '@getstrata/core/http/parseMultipartUpload';
+
+const form = await parseFormBody(request, { preserveRepeated: true });
+const title = form.title?.[0];
+const document = form.document?.[0];
+if (
+	form.title?.length !== 1 ||
+	typeof title !== 'string' ||
+	!title.trim() ||
+	form.document?.length !== 1 ||
+	!(document instanceof File)
+) {
+	throw new BadRequestError('A title and document are required.');
+}
+const upload = await validateUploadFile(document, 'document', {
+	maxBytes: 512 * 1024,
+	allowUnknownMime: false,
+});
+const key = await storage.put(`documents/${crypto.randomUUID()}`, upload.contents, {
+	signal: request.signal,
+});
+```
 
 ## Content validation
 

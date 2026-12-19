@@ -4,6 +4,7 @@ import type { AuthUser } from '@getstrata/core/auth/authContext';
 import {
 	clearIntendedUrlCookie,
 	type IntendedUrlCookieOptions,
+	isStashableIntendedPath,
 	readIntendedUrl,
 } from '@getstrata/core/auth/intendedUrlCookie';
 import {
@@ -25,6 +26,7 @@ import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { isUniqueConstraintError } from '@getstrata/core/database/errors';
 import { ConflictError } from '@getstrata/core/errors/http';
+import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
 import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
 import type { MailSender } from '@getstrata/core/mail/mailer';
@@ -47,6 +49,8 @@ import {
 	completeAccountToken,
 	deliverPasswordResetMail,
 	grantTokenAbilities,
+	PASSWORD_MAX_LENGTH,
+	PASSWORD_MIN_LENGTH,
 	type PasswordResetDispatcher,
 	prepareAccountMail,
 	registerAccount,
@@ -353,12 +357,25 @@ export function createAccountFlows(context: AccountFlowContext) {
 		return setCookie;
 	}
 
+	function requestedLoginDestination(request: Request): string | null {
+		const url = new URL(request.url);
+
+		if (url.pathname !== '/login' && url.pathname !== '/login/mfa') {
+			return null;
+		}
+
+		const path = sanitizeInternalPath(url.searchParams.get('redirect') ?? '', '');
+
+		return path && isStashableIntendedPath(path) ? path : null;
+	}
+
 	async function signInBrowserSession(
 		request: Request,
 		ports: AccountRequestPorts,
 		record: AccountRecord,
 	) {
-		const location = readIntendedUrl(request, context.intendedUrl) ?? '/';
+		const location =
+			requestedLoginDestination(request) ?? readIntendedUrl(request, context.intendedUrl) ?? '/';
 
 		const signed = await session(ports).signInRedirect(sessionUser(record), location, 302, {
 			request,
@@ -661,7 +678,11 @@ export function createAccountFlows(context: AccountFlowContext) {
 				},
 				async (denial, record, child, refund) => {
 					if (context.pendingMfa && record && denial.error === 'mfa_required') {
-						const response = redirectTo('/login/mfa');
+						const destination = requestedLoginDestination(request);
+
+						const response = redirectTo(
+							destination ? `/login/mfa?redirect=${encodeURIComponent(destination)}` : '/login/mfa',
+						);
 
 						response.headers.append(
 							'set-cookie',
@@ -969,7 +990,7 @@ export function createAccountFlows(context: AccountFlowContext) {
 			ports: AccountRequestPorts,
 			request: Request,
 			input: { readonly email: string | null; readonly password: unknown },
-		): Promise<Refused | { readonly status: 'invalid' } | { readonly status: 'reset' }> {
+		): Promise<Refused | { readonly status: 'invalid' | 'invalid-password' | 'reset' }> {
 			const refused = await context.credentialAdmission(
 				request,
 				input.email,
@@ -983,7 +1004,17 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 			const { password } = input;
 
-			if (!input.email || typeof password !== 'string' || password.length < 8) {
+			if (
+				typeof password !== 'string' ||
+				password.length < PASSWORD_MIN_LENGTH ||
+				password.length > PASSWORD_MAX_LENGTH
+			) {
+				events.record('password-reset', 'denied', 'signed-link');
+
+				return { status: 'invalid-password' };
+			}
+
+			if (!input.email) {
 				events.record('password-reset', 'denied', 'signed-link');
 
 				return { status: 'invalid' };

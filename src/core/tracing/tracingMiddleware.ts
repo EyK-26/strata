@@ -31,11 +31,18 @@ function createTracingMiddleware(
 		requireTelemetry('@opentelemetry/api');
 
 	return async (request, next) => {
+		const meta = currentRequestMeta();
+
+		// A terminal response can re-enter response middleware while the original span is draining.
+		if (meta.transport?.status !== undefined) {
+			return next();
+		}
+
 		const telemetry = runtime;
 
 		const method = methods.has(request.method) ? request.method : '_OTHER';
 
-		const route = currentRequestMeta().routeTemplate ?? '__unmatched__';
+		const route = meta.routeTemplate ?? '__unmatched__';
 
 		const parent = telemetry.propagator.extract(ROOT_CONTEXT, request.headers, headerGetter);
 
@@ -63,9 +70,11 @@ function createTracingMiddleware(
 				try {
 					const response = await next();
 
-					span.setAttribute('http.response.status_code', response.status);
+					const status = meta.transport?.status ?? response.status;
 
-					if (response.status >= 500) {
+					span.setAttribute('http.response.status_code', status);
+
+					if (status >= 500) {
 						span.setStatus({ code: SpanStatusCode.ERROR });
 					}
 
@@ -90,7 +99,16 @@ function createTracingMiddleware(
 					});
 				} catch (error) {
 					// Exception text, URL, cookies and headers may contain secrets: do not record them.
-					span.setStatus({ code: SpanStatusCode.ERROR });
+					const status = meta.transport?.status;
+
+					if (status !== undefined) {
+						span.setAttribute('http.response.status_code', status);
+					}
+
+					if (status !== 499) {
+						span.setStatus({ code: SpanStatusCode.ERROR });
+					}
+
 					throw error;
 				} finally {
 					span.end();

@@ -43,7 +43,7 @@ describe('createScimThrottleMiddleware', () => {
 		const next = async () => Response.json({ ok: true });
 
 		const request = new Request('http://example.test/scim/v2/Users', {
-			headers: { authorization: 'Bearer scim-memory-throttle-token' },
+			headers: { authorization: 'bEaReR scim-memory-throttle-token' },
 		});
 
 		expect((await middleware(request, next)).status).toBe(200);
@@ -52,7 +52,12 @@ describe('createScimThrottleMiddleware', () => {
 		const blocked = await middleware(request, next);
 
 		expect(blocked.status).toBe(429);
-		expect(await blocked.json()).toEqual({ error: 'Too many SCIM requests.' });
+		expect(blocked.headers.get('content-type')).toBe('application/scim+json');
+		expect(await blocked.json()).toEqual({
+			schemas: ['urn:ietf:params:scim:api:messages:2.0:Error'],
+			detail: 'Too many SCIM requests.',
+			status: '429',
+		});
 		expect(blocked.headers.get('retry-after')).toBe('60');
 	});
 

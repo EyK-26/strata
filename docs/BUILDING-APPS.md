@@ -438,6 +438,21 @@ receives the current user, flash messages and CSRF token. Use JSX expressions fo
 user-supplied values. The renderer discovers pages once when the app loads.
 Restart the server after adding a new page.
 
+Pages render to HTML on the server. Use native links, forms and CSS for browser
+interaction. React event handlers and hooks such as `useState` do not run in the
+browser unless you add your own client entry point and hydration. The starter
+serves CSS and browser scripts under `/assets/`. The default CSP permits external
+same-origin scripts and stylesheets, and a `<script nonce={data.cspNonce}>` or
+`<style nonce={data.cspNonce}>` when `data.cspNonce` is narrowed to a string. JSX
+`style={{ ... }}` attributes need an explicit CSP change. Prefer stylesheet classes.
+
+The framework uses `errors/not-found` for 404, `errors/forbidden` for 403 and
+`errors/error` for other statuses. The corresponding starter pages are under
+`resources/js/Pages/Errors`. Each receives `status`, `title`, `message`, `errors`
+and the shared layout data. A route that established a user's identity can use
+that snapshot in its error layout. If a custom renderer fails, the framework logs
+the rendering failure and supplies a built-in error page.
+
 To supply the app's view provider directly, set `defineApp({ createViewProvider })`.
 The factory receives the frozen environment for each boot and returns a
 `ServiceProvider`, such as the result of `createViewProvider` from
@@ -447,9 +462,30 @@ selects the default provider using the frontend mode and the `renderPage` option
 
 Keep browser endpoints in `web.ts` behind the appropriate web/auth middleware.
 Cookie forms need CSRF protection. JSON boundaries retain JSON error responses;
-production errors must not expose secrets or stacks. Auth pages and credential
-responses use private, non-cacheable responses. See [native HTTP](NATIVE-HTTP.md)
-for server options, body limits, WebSockets and response streaming.
+production errors must not expose secrets or stacks. Authenticated HTML and
+responses that set cookies default to `Cache-Control: private, no-store`.
+Account pages use the same policy for signed-out visitors. Explicit response
+cache headers take precedence, and HTML varies on `Cookie` and `Authorization`.
+See [native HTTP](NATIVE-HTTP.md) for body limits, WebSockets and streaming.
+
+HTML forms support native GET and POST. Use a POST action for a browser write,
+and register PUT, PATCH and DELETE for clients that can send those methods.
+Render the same form with a 422, field errors and safe submitted values when
+validation fails. Use `flashResponse` for a short message across a redirect.
+Cookie authentication uses the session expiration policy, and account forms keep
+passwords out of rendered values. The framework has no default method-override,
+remember-me, named-route, or locale negotiation conventions. Form parsers expose
+bracketed field names literally and preserve repeated values when configured.
+Define the page links, localization and view authorization your application needs
+in its controller. If an offset page is past `meta.last_page`, return 404 or
+redirect to a valid page before rendering pagination controls.
+
+A route path is exact, including its trailing slash. Link to the declared path
+or declare your own redirect. Browser writes using secured model binding can
+accept an ordinary form while API writes retain [conditional requests](NATIVE-HTTP.md#conditional-requests).
+For session-based HTTP tests, call `client.withCsrf()` and post real fixture
+credentials to `/login` with `client.postForm`. The client retains the session
+cookie. `actingAs({ bearer })` accepts a real issued bearer credential.
 
 ## Background work and application lifetime
 

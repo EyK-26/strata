@@ -1,6 +1,6 @@
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
-import { type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
+import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
@@ -146,6 +146,14 @@ export function createHttpPersistence(
 	): Promise<Response> => {
 		const externalId = currentRequestMeta().requestId;
 
+		const presentation = currentRequestMeta().presentation;
+
+		const transport = currentRequestMeta().transport;
+
+		if (transport) {
+			transport.phase = 'metadata';
+		}
+
 		const metadata = { routeTemplate: currentRequestMeta().routeTemplate ?? '', phase: 'metadata' };
 
 		const established = await invoke(
@@ -177,7 +185,7 @@ export function createHttpPersistence(
 
 				const lookup = options.metadata(ports);
 
-				const outcome = validatedAuthOutcome(await lookup.authenticate(request));
+				let outcome = validatedAuthOutcome(await lookup.authenticate(request));
 
 				if (
 					outcome.status === 'error' &&
@@ -196,13 +204,18 @@ export function createHttpPersistence(
 						?.split(';')
 						.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
 				) {
-					const error = new InvalidCredentialsError();
+					if (presentation && currentRequestMeta().errorFormat !== 'json') {
+						presentation.expiredSession = invalidSessionCookie;
+						outcome = absentAuth;
+					} else {
+						const error = new InvalidCredentialsError();
 
-					const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
+						const response = (await webErrorResponse(error, request)) ?? errorResponse(error);
 
-					response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
+						response.headers.append('Set-Cookie', invalidSessionCookie.expiredHeader);
 
-					return response;
+						return response;
+					}
 				}
 
 				const auth = snapshotAuth(outcome);
@@ -269,6 +282,10 @@ export function createHttpPersistence(
 			return established;
 		}
 
+		if (presentation) {
+			presentation.user = established.auth.user;
+		}
+
 		const correlation = currentRequestMeta().logCorrelation;
 
 		if (correlation) {
@@ -303,6 +320,10 @@ export function createHttpPersistence(
 					}
 				}
 			}
+		}
+
+		if (transport) {
+			transport.phase = identity ? 'identity-operation' : 'business';
 		}
 
 		return invoke(

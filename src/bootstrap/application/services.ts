@@ -442,6 +442,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>({
 										name: user.name ?? '',
 										email: user.email ?? '',
 										role: user.role ?? 'member',
+										abilities: user.abilities ?? [],
 									}
 								: null;
 						},
