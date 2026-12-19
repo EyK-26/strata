@@ -8,101 +8,25 @@ import {
 	enterpriseIdentityBinding,
 } from '@getstrata/bootstrap/auth/accounts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
 import { hashPassword } from '@getstrata/core/auth/password';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
-import { defineModel, field } from '@getstrata/core/database/model';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
-import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
-import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import {
+	ApiToken,
+	AuthOneTimeToken,
+	createAccountFlowSchema,
+	User,
+} from '../helpers/accountFlowFixture';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
-import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
-
-class User extends defineModel({
-	table: 'users',
-	fields: {
-		id: field.number(),
-		name: field.string(),
-		email: field.string(),
-		email_lookup: field.string(),
-		password: field.string(),
-		is_admin: field.boolean(),
-		is_active: field.boolean(),
-		auth_version: field.number(),
-		tenant_id: field.number(),
-		mfa_secret: field.nullable(field.string()),
-		mfa_enabled: field.boolean(),
-		mfa_recovery_codes: field.nullable(field.string()),
-		mfa_last_totp_step: field.nullable(field.string()),
-		session_valid_after: field.nullable(field.timestamp()),
-		email_verified_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = [
-		'name',
-		'email',
-		'email_lookup',
-		'password',
-		'is_admin',
-		'is_active',
-		'tenant_id',
-		'mfa_secret',
-		'mfa_enabled',
-		'mfa_recovery_codes',
-		'session_valid_after',
-		'email_verified_at',
-	] as const;
-	static $timestamps = false;
-}
-
-class ApiToken extends defineModel({
-	table: 'api_tokens',
-	fields: {
-		id: field.number(),
-		user_id: field.number(),
-		tenant_id: field.number(),
-		name: field.string(),
-		token_hash: field.string(),
-		abilities: field.string(),
-		expires_at: field.nullable(field.timestamp()),
-		last_used_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = [
-		'user_id',
-		'tenant_id',
-		'name',
-		'token_hash',
-		'abilities',
-		'expires_at',
-		'last_used_at',
-	] as const;
-	static $timestamps = false;
-}
-
-class AuthOneTimeToken extends defineModel({
-	table: 'auth_one_time_tokens',
-	fields: {
-		id: field.number(),
-		purpose: field.string(),
-		user_id: field.number(),
-		token_hash: field.string(),
-		expires_at: field.timestamp(),
-		consumed_at: field.nullable(field.timestamp()),
-	},
-}) {
-	static $fillable = ['purpose', 'user_id', 'token_hash', 'expires_at', 'consumed_at'] as const;
-	static $timestamps = false;
-}
 
 const secret = 'account-flows-integration-secret-0123456789';
 
@@ -331,28 +255,7 @@ function lastLink() {
 beforeAll(async () => {
 	isolated = await createIsolatedPostgres('account_flows');
 	admin = new SQL(postgresUrlOptions(isolated.url));
-	const plan = compileStarterFeatures(
-		fixtureLayers(
-			parseFixtureArgs([
-				'--frontend=react',
-				'--auth=cookie-token',
-				'--passkeys',
-				'--oidc',
-				'--tenancy=rls',
-				'--mfa',
-				'--email-verification',
-			]),
-		),
-	);
-
-	const [up = ''] = renderStarterSchemaMigration(plan).split('async down(db)');
-
-	for (const match of up.matchAll(/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g)) {
-		await admin.unsafe(JSON.parse(match[1] ?? '""'));
-	}
-
-	await createAccountStateMigration('0006_account_state', { sessions: true }).up(admin as never);
-	await admin.unsafe("INSERT INTO tenant (id, slug) VALUES (1, 'one'), (2, 'two')");
+	await createAccountFlowSchema(admin);
 	operations = await createOperationsRole(isolated.url);
 	owner = await createNativePersistenceApplication({
 		default: 'maintenance',

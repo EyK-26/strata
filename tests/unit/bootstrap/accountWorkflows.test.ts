@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import {
+	accountRequestContracts,
 	authenticatePasswordAccount,
 	completeAccountToken,
 	createPasswordResetDispatcher,
@@ -111,6 +112,24 @@ test('a missing login account takes the same lookup and locked read as an existi
 	expect(missing.result).toBeNull();
 	expect(missing.calls).toEqual(['lookup', 'lock', 'operation']);
 	expect(missing.calls).toEqual(existing.calls);
+});
+
+test('the published token contract documents login fields and constrained token options', () => {
+	expect(accountRequestContracts.token.schema).toMatchObject({
+		allOf: [
+			{ required: ['email', 'password'] },
+			{
+				properties: {
+					abilities: {
+						type: 'array',
+						maxItems: 64,
+						items: { type: 'string', pattern: '^[\\w][\\w.:-]{0,99}$' },
+					},
+					expires_in_days: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+				},
+			},
+		],
+	});
 });
 
 test('credential parsing normalizes email and enforces registration password policy', () => {
