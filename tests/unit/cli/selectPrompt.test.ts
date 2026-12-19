@@ -202,3 +202,45 @@ describe('createReadlinePrompter', () => {
 		expect(text).not.toContain('↑/↓ and Enter');
 	});
 });
+
+test('line prompts retain defaults and honor explicit choices without a raw terminal', async () => {
+	const input = new PassThrough();
+
+	const output = new PassThrough();
+
+	output.resume();
+	const prompt = createReadlinePrompter({ input, output });
+
+	const answer = async <T>(pending: Promise<T>, ...answers: string[]) => {
+		for (const text of answers) {
+			await new Promise<void>((ready) => setImmediate(ready));
+			input.write(text + '\n');
+		}
+
+		return pending;
+	};
+
+	try {
+		expect(await answer(prompt.question('Directory', 'shop'), '')).toBe('shop');
+		expect(await answer(prompt.question('Directory'), '  store  ')).toBe('store');
+		expect(await answer(prompt.confirm('Add tokens?', true), '')).toBe(true);
+		expect(await answer(prompt.select('Frontend', [...frontend], 'api'), '')).toBe('api');
+		expect(await answer(prompt.select('Frontend', [...frontend], 'api'), 'react')).toBe('react');
+		expect(
+			await answer(
+				prompt.multiSelect('Extras', [
+					{ label: 'Metrics', value: 'metrics', enabled: true },
+					{ label: 'Webhooks', value: 'webhooks', enabled: false },
+					{ label: 'Billing', value: 'billing', enabled: true },
+				]),
+				'no',
+				'yes',
+				'',
+			),
+		).toEqual(['billing', 'webhooks']);
+	} finally {
+		prompt.close();
+		input.destroy();
+		output.destroy();
+	}
+});

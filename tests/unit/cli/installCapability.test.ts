@@ -30,8 +30,15 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
-import { renderSeedTs } from '../../../packages/strata-starter/src/renderMigrations.ts';
-import { majorOf, STARTER_VERSION } from '../../../packages/strata-starter/src/version.ts';
+import {
+	renderCapabilityMigration,
+	renderSeedTs,
+} from '../../../packages/strata-starter/src/renderMigrations.ts';
+import {
+	majorOf,
+	releaseOf,
+	STARTER_VERSION,
+} from '../../../packages/strata-starter/src/version.ts';
 import { git } from '../../helpers/git.ts';
 
 const major = majorOf(STARTER_VERSION);
@@ -1078,3 +1085,12 @@ test.each(['cross-device', 'non-exclusive', 'denied'])(
 		}
 	},
 );
+
+test('unchanged feature plans produce no migration and malformed release metadata cannot match', () => {
+	const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['shop', '--yes'])));
+
+	expect(renderCapabilityMigration(plan, plan)).toBeUndefined();
+	expect(releaseOf({ version: STARTER_VERSION })).toBeUndefined();
+	expect(releaseOf(undefined)).toBeUndefined();
+	expect(releaseOf('~' + STARTER_VERSION)).toBe(STARTER_VERSION);
+});
