@@ -1,17 +1,8 @@
 {
+	"extends": "../../tsconfig.types.base.json",
 	"compilerOptions": {
-		"lib": ["ESNext"],
-		"target": "ESNext",
-		"module": "ESNext",
-		"moduleResolution": "bundler",
-		"declaration": true,
-		"emitDeclarationOnly": true,
 		"outDir": "dist",
 		"rootDir": "../../src",
-		"strict": true,
-		"skipLibCheck": true,
-		"allowImportingTsExtensions": true,
-		"types": ["bun"],
 		"paths": {
 			"@getstrata/bootstrap": ["../../src/bootstrap/public-api.ts"],
 			"@getstrata/bootstrap/*": ["../../src/bootstrap/*"],
