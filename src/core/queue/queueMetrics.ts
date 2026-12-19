@@ -29,6 +29,13 @@ interface QueueMetricsSnapshot {
 	failedCount: number;
 }
 
+/**
+ * Reconnection attempts for a client that serves one command's reads. Bun 1.5 otherwise keeps
+ * retrying a silent, busy or refusing server for almost four minutes; three retries give up
+ * within about half a second.
+ */
+const ONE_SHOT_REDIS_RETRIES = 3;
+
 async function readRedisQueueDepth(
 	redisUrl: string,
 	queueKeys: QueueRuntimeConfig['queueKeys'] = defaultQueueKeys(),
@@ -38,7 +45,7 @@ async function readRedisQueueDepth(
 		visibilityMs: DEFAULT_QUEUE_VISIBILITY_MS,
 	}).queueKeys;
 
-	const client = new RedisClient(redisUrl);
+	const client = new RedisClient(redisUrl, { maxRetries: ONE_SHOT_REDIS_RETRIES });
 
 	let high: number;
 

@@ -151,7 +151,9 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 		{ priority: 'low', key: streamDeadLetterKey(keys[2]), queueKey: keys[2] },
 	];
 
-	const client = new RedisClient(redisUrl);
+	// Bun 1.5 otherwise keeps retrying a silent, busy or refusing server for almost four minutes;
+	// three retries let an operator command fail within about half a second.
+	const client = new RedisClient(redisUrl, { maxRetries: 3 });
 
 	const locate = (id: string) => {
 		const separator = id.indexOf(':');
