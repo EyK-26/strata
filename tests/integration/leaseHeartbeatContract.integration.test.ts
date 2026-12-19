@@ -133,6 +133,7 @@ function renewals(plan: Plan, leaseMs: number, intervalMs = Math.floor(leaseMs /
 		async finish(): Promise<Pick<Outcome, 'aborted' | 'renewalsAfterFinish'>> {
 			finished = true;
 			abortSeen.resolve();
+
 			if (typeof plan === 'string') {
 				await Bun.sleep(intervalMs * 5);
 			}
@@ -152,7 +153,9 @@ const scheduler: HeartbeatUser = {
 	name: 'scheduler',
 	async run(plan) {
 		const leaseMs = 150;
+
 		const renewalMs = 10;
+
 		const control = renewals(plan, leaseMs, renewalMs);
 
 		let completed = false;
@@ -195,6 +198,7 @@ const cache: HeartbeatUser = {
 	name: 'Redis cache fill',
 	async run(plan) {
 		const leaseMs = 60;
+
 		const control = renewals(plan, leaseMs);
 
 		let completed = false;
@@ -271,6 +275,7 @@ const outbox: HeartbeatUser = {
 	async run(plan) {
 		// In the controlled case only local time expires. PostgreSQL must accept the renewal.
 		const leaseMs = typeof plan === 'object' ? 60_000 : 90;
+
 		const control = renewals(plan, leaseMs);
 
 		const listener: DurableListener = {
@@ -289,6 +294,7 @@ const outbox: HeartbeatUser = {
 				}
 
 				await fixture.publish(delivering);
+
 				if (typeof plan === 'object') {
 					fixture.faults.afterExecute = async (policy, { text }, rows) => {
 						if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {
@@ -315,6 +321,7 @@ const outbox: HeartbeatUser = {
 
 				await delivering.processNext();
 				const outcome = await control.finish();
+
 				const [delivery] = await fixture.delivery();
 
 				return {
@@ -342,6 +349,7 @@ const worker: HeartbeatUser = {
 	...(process.env.REDIS_URL ? {} : { skip: 'needs Redis' }),
 	async run(plan) {
 		const leaseMs = 150;
+
 		const control = renewals(plan, leaseMs);
 
 		const redisUrl = defined(process.env.REDIS_URL);
@@ -447,7 +455,9 @@ for (const user of [scheduler, cache, outbox, worker]) {
 		test('a successful reply after expiry cannot authorize completion', async () => {
 			jest.useFakeTimers();
 			const time = performance.now.bind(performance);
+
 			let elapsed = 0;
+
 			const clock = spyOn(performance, 'now').mockImplementation(() => time() + elapsed);
 
 			try {

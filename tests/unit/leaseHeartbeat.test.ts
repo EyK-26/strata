@@ -136,6 +136,7 @@ test('a lease another owner holds is reported once, and later confirmations rene
 	const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100 });
 
 	const active = heartbeat.confirm();
+
 	const pending = heartbeat.confirm();
 
 	control.reply(0).resolve(false);
@@ -162,6 +163,7 @@ test.each(['success', 'rejection'] as const)(
 
 		jest.advanceTimersByTime(100);
 		expect(control.losses).toEqual([{ reason: 'expired' }]);
+
 		if (result === 'success') {
 			control.reply(0).resolve(true);
 		} else {
@@ -278,6 +280,7 @@ test.each(['lost reply', 'rejection'] as const)(
 		const pending = heartbeat.confirm();
 
 		now = 101;
+
 		if (result === 'lost reply') {
 			control.reply(0).resolve(false);
 		} else {
@@ -301,6 +304,7 @@ test.each(['confirmation', 'periodic renewal', 'shutdown'] as const)(
 		const heartbeat = runLeaseHeartbeat({ ...control, leaseMs: 100, now: () => now });
 
 		now = 101;
+
 		if (operation === 'confirmation') {
 			expect(await heartbeat.confirm()).toBe(false);
 		} else if (operation === 'periodic renewal') {
@@ -330,10 +334,12 @@ test('scheduler assertions serialize and a late assertion cannot authorize the n
 		renew: () => control.renew('fence'),
 		complete: async () => {
 			outcomes.push('completed');
+
 			return true;
 		},
 		fail: async () => {
 			outcomes.push('failed');
+
 			return true;
 		},
 		release: async () => {},
@@ -342,6 +348,7 @@ test('scheduler assertions serialize and a late assertion cannot authorize the n
 	const schedule = new Schedule().command('* * * * *', 'fenced', async (context) => {
 		now = 10;
 		const first = context.assertOwnership();
+
 		const second = context.assertOwnership().then(() => outcomes.push('late effect'));
 
 		await settleReply();

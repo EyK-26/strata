@@ -915,8 +915,11 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			tracked(job);
 			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
 			const stale = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
+
 			const peer = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
+
 			const connection = Object.getOwnPropertyDescriptor(stale, 'client')?.value;
 
 			if (!(connection instanceof RedisClient)) {
@@ -926,8 +929,11 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			await queue.enqueue(job, {});
 			jest.useFakeTimers();
 			let now = 0;
+
 			const clock = spyOn(performance, 'now').mockImplementation(() => now);
+
 			const send = connection.send.bind(connection);
+
 			const replies: unknown[] = [];
 
 			const delay = spyOn(connection, 'send').mockImplementation((command, args) => {
@@ -940,6 +946,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				return response.then((value) => {
 					replies.push(value);
 					now = FIXTURE_VISIBILITY_MS;
+
 					return value;
 				});
 			});
