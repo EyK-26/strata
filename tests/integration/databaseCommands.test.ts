@@ -9,6 +9,7 @@ import {
 } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('database configuration copies explicit URLs and limits network defaults to development', () => {
@@ -84,6 +85,23 @@ test('provisioning validates administrative credentials and identifiers before c
 			password: 'dev-strata-app-change-me',
 		}),
 	).rejects.toThrow('STRATA_APP_PASSWORD');
+
+	await expect(
+		ensureDatabase({
+			...options,
+			runtimeUrl: 'postgresql://localhost/app',
+			migrationUrl: 'postgresql://admin@localhost/app',
+			password: 'explicit-production-secret',
+		}),
+	).rejects.toThrow('requires an explicit runtime login');
+
+	await expect(
+		ensureDatabase({
+			...options,
+			migrationUrl: 'postgresql://runtime@localhost/app',
+			password: 'explicit-production-secret',
+		}),
+	).rejects.toThrow('distinct from the migration login');
 });
 
 test('PostgreSQL migration execution selects the dialect and closes its own connection on success and failure', () =>
@@ -145,7 +163,7 @@ test('PostgreSQL migration execution selects the dialect and closes its own conn
 	}, 'b3_commands'));
 
 test('migration execution without controls reads the process environment', () =>
-	withIsolatedPostgres(async (database) => {
+	withMigrationPostgres(async (database) => {
 		const previous = {
 			MIGRATION_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
 			APP_ENV: process.env.APP_ENV,
@@ -158,7 +176,7 @@ test('migration execution without controls reads the process environment', () =>
 
 		try {
 			expect(
-				await withMigrationDatabase({ url: database.url }, async (db) => {
+				await withMigrationDatabase({ url: database.runtimeUrl }, async (db) => {
 					const [row] = await db.unsafe<{ name: string }>('SELECT current_database() AS name');
 
 					return row?.name;

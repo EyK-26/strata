@@ -313,7 +313,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	{
 		name: 'encryption:rotate',
 		description:
-			'Re-encrypt stored account fields under the active KMS key, resuming from the last checkpoint',
+			'Re-encrypt stored account fields under the active KMS key. Reruns skip current rows',
 		mode: 'cli',
 		entry: 'application',
 		handler:

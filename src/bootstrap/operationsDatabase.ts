@@ -1,17 +1,25 @@
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
 type ConnectionIdentity = Readonly<{
 	target: string;
+	host: string;
+	port: number;
 	role: string;
 	database: string;
 }>;
 
-function connectionIdentity(raw: string): ConnectionIdentity {
+export function connectionIdentity(
+	raw: string,
+	setting = 'Operations database configuration',
+): ConnectionIdentity {
 	try {
-		const url = new URL(raw);
+		const input = raw.trim();
+
+		const url = new URL(input);
 
 		const role = decodeURIComponent(url.username);
 
@@ -20,10 +28,15 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 		const port = url.port || '5432';
 
 		if (
-			!['postgres:', 'postgresql:'].includes(url.protocol) ||
+			!/^postgres(?:ql)?:\/\//i.test(input) ||
 			!url.hostname ||
 			!database ||
 			!role.trim() ||
+			database.includes('\0') ||
+			role.includes('\0') ||
+			Buffer.byteLength(database) > 63 ||
+			Buffer.byteLength(role) > 63 ||
+			decodeURIComponent(url.password).includes('\0') ||
 			!/^\d+$/.test(port) ||
 			Number(port) < 1 ||
 			Number(port) > 65_535 ||
@@ -45,14 +58,18 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 			throw new TypeError('Invalid connection identity.');
 		}
 
+		const host = url.hostname.toLowerCase();
+
 		return {
-			target: JSON.stringify([url.hostname.toLowerCase(), Number(port), database]),
+			target: JSON.stringify([host, Number(port), database]),
+			host,
+			port: Number(port),
 			role,
 			database,
 		};
 	} catch {
 		throw new TypeError(
-			'Operations database configuration requires explicit PostgreSQL URLs with a host, database and login role, without connection identity overrides.',
+			`${setting} requires explicit PostgreSQL URLs with a host, database and login role, without connection identity overrides.`,
 		);
 	}
 }
@@ -148,13 +165,7 @@ SELECT session_user AS login_role, current_database() AS database_name,
 	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
-		WHERE p.rolsuper OR p.rolcreatedb OR p.rolcreaterole OR p.rolreplication
-			OR p.rolname IN ('pg_execute_server_program', 'pg_read_server_files',
-				'pg_write_server_files', 'pg_signal_backend', 'pg_checkpoint',
-				'pg_create_subscription', 'pg_use_reserved_connections', 'pg_maintain')
-			OR p.oid = (SELECT datdba FROM pg_database WHERE datname = current_database())
-			OR EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspowner = p.oid)
-			OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner = p.oid)
+		WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL}
 	) AS administrative,
 	EXISTS (
 		SELECT 1 FROM pg_auth_members m JOIN memberships r ON r.oid = m.member

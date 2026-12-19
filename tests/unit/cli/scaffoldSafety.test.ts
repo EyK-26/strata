@@ -17,6 +17,8 @@ import {
 } from '../../../packages/strata-cli/src/scaffold';
 import { writeScaffoldFile } from '../../../packages/strata-cli/src/scaffold/scaffoldFile';
 
+import { captureConsole } from './helpers';
+
 const original = process.cwd();
 
 let workspace: string;
@@ -81,6 +83,95 @@ test('module uses configured directory and ordinary model without pass-through s
 		'policies: { product: new ProductPolicy() }',
 	);
 });
+
+test('a migration write failure rolls back the module and web views and allows retry', async () => {
+	await setup();
+	const db = join(workspace, 'src/db');
+
+	const migrations = join(db, 'migrations');
+
+	await mkdir(db, { recursive: true });
+	await writeFile(migrations, 'Application-owned file\n');
+	const output = captureConsole();
+
+	try {
+		await expect(makeModuleCommand('Product', '--with-web')).rejects.toThrow('not a directory');
+		expect(output.logs).toEqual([]);
+		expect(await readdir(workspace)).toEqual(['src']);
+		expect(await readdir(join(workspace, 'src'))).toEqual(['db']);
+		expect(await readFile(migrations, 'utf8')).toBe('Application-owned file\n');
+
+		await rm(migrations);
+		await mkdir(migrations);
+		await writeFile(join(migrations, '29900102030405_create_legacy.ts'), '// Existing migration\n');
+		await makeModuleCommand('Product', '--with-web');
+		expect((await readdir(migrations)).sort()).toEqual([
+			'29900102030405_create_legacy.ts',
+			'29900102030406_create_products.ts',
+		]);
+		expect(await readFile(join(migrations, '29900102030405_create_legacy.ts'), 'utf8')).toBe(
+			'// Existing migration\n',
+		);
+		expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(true);
+		expect(await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists()).toBe(
+			true,
+		);
+		expect(output.logs).toContain('Created module scaffold in: src/modules/product/');
+		expect(output.logs).toContain('Created web view scaffold in: resources/js/Pages/Products/');
+		expect(output.logs).toContain(
+			'Created migration: src/db/migrations/29900102030406_create_products.ts',
+		);
+	} finally {
+		output.restore();
+	}
+});
+
+test.skipIf(process.platform === 'win32')(
+	'a partial file write rolls back all new scaffold output',
+	async () => {
+		await setup();
+		const helper = import.meta.resolve('../../../packages/strata-cli/src/scaffold/scaffoldFile');
+
+		const script = `
+import { writeScaffoldFiles } from ${JSON.stringify(helper)};
+try {
+  await writeScaffoldFiles([
+    { segments: ['existing', 'first.txt'], content: 'small', label: 'First' },
+    { segments: ['new', 'late.txt'], content: 'a'.repeat(4096), label: 'Late' },
+  ]);
+  throw new Error('Expected the size-limited write to fail');
+} catch (error) {
+  if (error.code !== 'EFBIG') throw error;
+}
+`;
+
+		await mkdir(join(workspace, 'existing'));
+		await writeFile(join(workspace, 'existing', 'app.txt'), 'Application contents');
+		const child = Bun.spawnSync(
+			[
+				'sh',
+				'-c',
+				'trap "" XFSZ && ulimit -f 1 && exec "$@"',
+				'sh',
+				process.execPath,
+				'-e',
+				script,
+			],
+			{ cwd: workspace, stdout: 'pipe', stderr: 'pipe' },
+		);
+
+		expect({ status: child.exitCode, errors: child.stderr.toString() }).toEqual({
+			status: 0,
+			errors: '',
+		});
+		expect(await readdir(workspace)).toEqual(['existing']);
+		expect(await readdir(join(workspace, 'existing'))).toEqual(['app.txt']);
+		expect(await readFile(join(workspace, 'existing', 'app.txt'), 'utf8')).toBe(
+			'Application contents',
+		);
+	},
+);
+
 test('scaffold rejects output symlinks before writing', async () => {
 	await setup();
 	await symlink(tmpdir(), join(workspace, 'src'));

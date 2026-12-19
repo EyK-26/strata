@@ -66,7 +66,7 @@ async function seedEntry(app: StrataAppConfig): Promise<(environment: Environmen
  * runtime role, TEST_MIGRATION_DATABASE_URL for the owner and, with RLS,
  * TEST_OPERATIONS_DATABASE_URL.
  */
-export function testDatabaseEnvironment(input: Environment): Environment {
+export async function testDatabaseEnvironment(input: Environment): Promise<Environment> {
 	const runtime = input.TEST_DATABASE_URL?.trim();
 
 	const migration = input.TEST_MIGRATION_DATABASE_URL?.trim();
@@ -78,6 +78,10 @@ export function testDatabaseEnvironment(input: Environment): Environment {
 	}
 
 	const operations = input.TEST_OPERATIONS_DATABASE_URL?.trim();
+
+	const { assertTestDatabaseTargets } = await import('@getstrata/bootstrap/testing');
+
+	assertTestDatabaseTargets(input, runtime, migration, operations);
 
 	return Object.freeze({
 		...input,
@@ -92,7 +96,7 @@ export function testDatabaseEnvironment(input: Environment): Environment {
 
 async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<void> {
 	const environment = args.includes('--test')
-		? testDatabaseEnvironment(process.env)
+		? await testDatabaseEnvironment({ ...process.env })
 		: Object.freeze({ ...process.env });
 
 	const migrations = await applicationMigrations(app);

@@ -323,15 +323,15 @@ async function runDueScheduledTasks(
 					scheduledAt: new Date(Number(occurrenceId)),
 					signal: controller.signal,
 					async assertOwnership() {
-						// Serialized behind any heartbeat renewal, so the answer is never stale.
-						if (lost || !(await heartbeat.confirm())) {
+						// Recheck after the await: its continuation may run after the local deadline.
+						if (lost || !(await heartbeat.confirm()) || !heartbeat.check()) {
 							throw lost ?? lose();
 						}
 					},
 				});
 				await heartbeat.stop();
 
-				if (lost || !(await store.complete(lease, retention))) {
+				if (!heartbeat.check() || lost || !(await store.complete(lease, retention))) {
 					throw lost ?? lose();
 				}
 

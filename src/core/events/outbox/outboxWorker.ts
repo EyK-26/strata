@@ -133,12 +133,17 @@ class DeliveryLease {
 
 		this.heartbeat = runLeaseHeartbeat({
 			leaseMs,
-			renew,
-			onLost: (loss) => {
-				if (loss.reason === 'failed') {
-					this.renewalFailure = { error: loss.error };
+			// Cancellation joins the actual renewal. Its rejection is still a cause
+			// even if expiry was already the heartbeat's first loss.
+			renew: async () => {
+				try {
+					return await renew();
+				} catch (error) {
+					this.renewalFailure = { error };
+					throw error;
 				}
-
+			},
+			onLost: (loss) => {
 				const failure = deliveryFailure(
 					loss.reason === 'lost'
 						? 'lease_lost'
@@ -156,7 +161,13 @@ class DeliveryLease {
 	/** Stop renewing and detach from the caller's signal. */
 	async release(): Promise<void> {
 		await this.heartbeat.stop();
+		this.check();
 		this.signal?.removeEventListener('abort', this.forward);
+	}
+
+	/** Observe expiry after an asynchronous continuation, before classifying its outcome. */
+	check(): void {
+		this.heartbeat.check();
 	}
 }
 
@@ -494,6 +505,7 @@ class OutboxWorker {
 			// An original transport setup signal proves this application's admission is
 			// closing. Leave the lease recoverable; never attempt or reopen fresh finish SQL.
 			if (!applicationShutdown?.aborted) {
+				lease.check();
 				const failure =
 					outcome.success && !lease.controller.signal.aborted
 						? null

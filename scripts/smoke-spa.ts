@@ -8,6 +8,7 @@ import {
 	createIsolatedPostgres,
 	type IsolatedPostgres,
 } from '../tests/helpers/isolatedPostgres.ts';
+import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 import { fixtureLayers, parseFixtureArgs } from '../tests/helpers/starterFixture.ts';
 
 const repoRoot = join(import.meta.dir, '..');
@@ -102,13 +103,9 @@ async function main(): Promise<void> {
 		await runChild(['bun', 'install'], app, children);
 		await runChild(['bun', 'run', 'check'], app, children);
 
-		// A throwaway PostgreSQL database; the smoke migrates and serves through one URL.
+		// Serve through the restricted login after the migration owner prepares the schema.
 		database = await createIsolatedPostgres('react_smoke');
-		const databaseUrl = database.url;
-
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(database.url));
 		process.env.APP_ENV = 'local';
 		process.env.APP_URL = 'http://127.0.0.1:3000';
 		process.env.FRONTEND_MODE = 'react';

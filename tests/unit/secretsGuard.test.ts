@@ -523,6 +523,33 @@ describe('assertProductionSecrets', () => {
 		).toThrow(/replace the generated placeholder values for DATABASE_URL/);
 	});
 
+	test('blocks original and operations database placeholder credentials, including URL encoding', () => {
+		for (const APP_ENV of ['production', 'staging']) {
+			for (const name of ['DATABASE_URL', 'APP_DATABASE_URL', 'OPERATIONS_DATABASE_URL']) {
+				for (const password of ['change-me', '%63hange-me']) {
+					const url = `postgres://app:${password}@db.internal/app`;
+
+					const failure = (() => {
+						try {
+							assertProductionSecrets({
+								...PRODUCTION_BASELINE,
+								APP_ENV,
+								APP_URL: 'https://app.example',
+								AUTH_DEV_HEADERS: 'false',
+								[name]: url,
+							});
+						} catch (error) {
+							return error;
+						}
+					})();
+
+					expect(String(failure)).toContain(`placeholder values for ${name}`);
+					expect(String(failure)).not.toContain(url);
+				}
+			}
+		}
+	});
+
 	test('allows a NOBYPASSRLS DATABASE_URL when TENANCY_DRIVER=rls', () => {
 		expect(() =>
 			assertProductionSecrets({

@@ -1,6 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
+import * as migrationDatabase from '../../../src/bootstrap/databaseCommands.ts';
 import { createMigrationCommands } from '../../../src/bootstrap/migrationCommands.ts';
+import { testEnvironment } from '../../../src/bootstrap/testing.ts';
 import type { DatabaseConnectionOptions } from '../../../src/core/database/session.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -34,7 +36,9 @@ function commands(
 		database: (environment): DatabaseConnectionOptions => {
 			databases.push(environment);
 
-			return { url: environment.DATABASE_URL ?? '' };
+			return {
+				url: environment.DATABASE_URL ?? 'postgres://runtime@db/explicit',
+			};
 		},
 		ensureDatabase: async (call) => {
 			calls.push(call);
@@ -124,6 +128,26 @@ describe('migrate:fresh confirmation', () => {
 });
 
 describe('provisioning', () => {
+	test('test migrations reject an ignored selection before provisioning or applying custom steps', async () => {
+		const selected = 'postgres://runtime@db/test';
+
+		const { calls, migrations } = commands({
+			migrate: async () => {
+				throw new Error('Rejected test configurations cannot apply migrations.');
+			},
+		});
+
+		await expect(
+			migrations.migrate({
+				APP_ENV: 'test',
+				APP_DATABASE_URL: selected,
+				TEST_DATABASE_URL: selected,
+				DATABASE_URL: 'postgres://runtime@db/live',
+			}),
+		).rejects.toThrow('database resolver must use TEST_DATABASE_URL');
+		expect(calls).toEqual([]);
+	});
+
 	test('migrate provisions; status and withDatabase only use the existing database', async () => {
 		const { calls, migrations } = commands();
 
@@ -217,3 +241,232 @@ describe('custom apply step', () => {
 		expect(await silent.migrations.migrate({ APP_ENV: 'local' })).toBeUndefined();
 	});
 });
+
+describe('public test migration safeguards', () => {
+	const runtime = 'postgres://test_runtime@direct/test_database';
+
+	const migration = 'postgres://owner@direct/test_database';
+
+	const selected: Environment = {
+		APP_ENV: 'test',
+		DATABASE_URL: runtime,
+		APP_DATABASE_URL: runtime,
+		TEST_DATABASE_URL: runtime,
+		MIGRATION_DATABASE_URL: migration,
+		TEST_MIGRATION_DATABASE_URL: migration,
+	};
+
+	const operations = ['migrate', 'rollback', 'status', 'fresh', 'withDatabase'] as const;
+
+	for (const operation of operations) {
+		for (const failure of [
+			'ignored selection',
+			'runtime login',
+			'migration endpoint',
+			'migration login',
+			'application defaults',
+			'missing RLS operations',
+		] as const) {
+			test(`${operation} rejects ${failure} before provisioning or user code`, async () => {
+				let provisions = 0;
+
+				let callbacks = 0;
+
+				let resolutions = 0;
+
+				const environment = {
+					...selected,
+					...(failure === 'migration endpoint'
+						? { MIGRATION_DATABASE_URL: 'postgres://owner@production/postgres' }
+						: {}),
+					...(failure === 'migration login'
+						? { MIGRATION_DATABASE_URL: 'postgres://other@direct/postgres' }
+						: {}),
+				};
+
+				const migrations = createMigrationCommands({
+					directory: '/nonexistent/migrations',
+					tenancy: failure === 'missing RLS operations' ? 'rls' : 'none',
+					defaults:
+						failure === 'application defaults'
+							? {
+									DATABASE_URL: 'postgres://app@pooler/test_database',
+									MIGRATION_DATABASE_URL: 'postgres://owner@direct/postgres',
+								}
+							: {},
+					database: () => {
+						resolutions++;
+
+						return {
+							url:
+								failure === 'ignored selection'
+									? 'postgres://test_runtime@direct/live'
+									: failure === 'runtime login'
+										? 'postgres://other@direct/test_database'
+										: runtime,
+						};
+					},
+					ensureDatabase: async () => {
+						provisions++;
+						throw new Stopped('validation did not precede provisioning');
+					},
+				});
+
+				const acquisition = spyOn(migrationDatabase, 'withMigrationDatabase').mockImplementation(
+					async () => {
+						throw new Error('Rejected test configurations cannot acquire a migration connection.');
+					},
+				);
+
+				try {
+					const invocation =
+						operation === 'withDatabase'
+							? migrations.withDatabase(environment, async () => {
+									callbacks++;
+								})
+							: migrations[operation](environment);
+
+					await expect(invocation).rejects.toThrow(
+						failure === 'ignored selection' || failure === 'runtime login'
+							? 'database resolver must use TEST_DATABASE_URL'
+							: failure === 'migration endpoint' || failure === 'migration login'
+								? 'Test migrations must use TEST_MIGRATION_DATABASE_URL'
+								: failure === 'application defaults'
+									? 'application default MIGRATION_DATABASE_URL'
+									: 'explicit OPERATIONS_DATABASE_URL',
+					);
+					expect(provisions).toBe(0);
+					expect(callbacks).toBe(0);
+					expect(resolutions).toBe(1);
+					expect(acquisition).not.toHaveBeenCalled();
+				} finally {
+					acquisition.mockRestore();
+				}
+			});
+		}
+	}
+
+	test('custom migration callbacks reject an effective administrative mismatch before execution', async () => {
+		let callbacks = 0;
+
+		const migrations = createMigrationCommands({
+			directory: '/nonexistent/migrations',
+			tenancy: 'none',
+			defaults: {},
+			database: () => ({ url: runtime }),
+			migrate: async () => {
+				callbacks++;
+			},
+		});
+
+		await expect(
+			migrations.migrate({
+				...selected,
+				MIGRATION_DATABASE_URL: 'postgres://owner@production/postgres',
+			}),
+		).rejects.toThrow('TEST_MIGRATION_DATABASE_URL');
+		expect(callbacks).toBe(0);
+	});
+});
+
+test('valid testEnvironment selections reach every public operation with one database resolution', async () => {
+	for (const tenancy of ['none', 'rls'] as const) {
+		const selected = testEnvironment(
+			{
+				DATABASE_URL: 'postgres://runtime@db/development',
+				TEST_DATABASE_URL: 'postgres://runtime@db/isolated',
+				TEST_OPERATIONS_DATABASE_URL: 'postgres://operations@db/isolated',
+			},
+			{ rls: tenancy === 'rls' },
+		);
+
+		expect(selected).toBeDefined();
+
+		if (!selected) {
+			throw new Error('test configuration missing');
+		}
+
+		for (const operation of ['migrate', 'rollback', 'status', 'fresh', 'withDatabase'] as const) {
+			let resolutions = 0;
+
+			let provisions = 0;
+
+			const migrations = createMigrationCommands({
+				directory: '/nonexistent/migrations',
+				tenancy,
+				defaults: {},
+				database: (environment) => {
+					resolutions++;
+
+					return { url: environment.APP_DATABASE_URL ?? '' };
+				},
+				ensureDatabase: async () => {
+					provisions++;
+					throw new Stopped();
+				},
+			});
+
+			await expect(
+				operation === 'withDatabase'
+					? migrations.withDatabase(selected, async () => undefined)
+					: migrations[operation](selected),
+			).rejects.toBeInstanceOf(Stopped);
+			expect(resolutions).toBe(1);
+			expect(provisions).toBe(1);
+		}
+	}
+});
+
+test.each(['production', 'staging'])(
+	'%s schema commands validate the resolved runtime before provisioning or custom callbacks',
+	async (APP_ENV) => {
+		const environment = { APP_ENV, DATABASE_URL: 'postgres://app@db/shop' };
+
+		for (const custom of [false, true]) {
+			let calls = 0;
+
+			let resolutions = 0;
+
+			const migrations = createMigrationCommands({
+				directory: '/nonexistent/migrations',
+				tenancy: 'rls',
+				defaults,
+				database: () => {
+					resolutions++;
+
+					return { url: 'postgres://postgres@db/shop' };
+				},
+				ensureDatabase: async () => {
+					calls++;
+				},
+				...(custom
+					? {
+							migrate: async () => {
+								calls++;
+							},
+						}
+					: {}),
+			});
+
+			await expect(migrations.migrate(environment)).rejects.toThrow('NOBYPASSRLS');
+			await expect(migrations.status(environment)).rejects.toThrow('NOBYPASSRLS');
+			await expect(migrations.rollback(environment, { force: true })).rejects.toThrow(
+				'NOBYPASSRLS',
+			);
+			await expect(
+				migrations.withDatabase(environment, async () => {
+					calls++;
+				}),
+			).rejects.toThrow('NOBYPASSRLS');
+			expect(calls).toBe(0);
+			expect(resolutions).toBe(4);
+		}
+
+		const { calls, migrations } = commands();
+
+		await expect(
+			migrations.migrate({ ...environment, OPERATIONS_DATABASE_URL: environment.DATABASE_URL }),
+		).rejects.toThrow('distinct PostgreSQL login');
+		expect(calls).toEqual([]);
+	},
+);

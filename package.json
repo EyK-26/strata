@@ -61,7 +61,7 @@
 		"verify:packages:built": "bun run verify:framework:built && bun run verify:bootstrap:built && bun run verify:starter:built && bun run verify:create-strata:built && bun run verify:packed",
 		"verify:generated-app:built": "bun scripts/verify-generated-app.ts --built",
 		"test:qualification": "SKIP_FIXTURE_TEST_BOOTSTRAP=1 bun test --isolate tests/qualification",
-		"validate:ci:built": "bun run validate:static && bun run verify:packages:built && bun run verify:generated-app:built && bun run test:coverage && bun run test:e2e && bun run test:qualification && bun run smoke:extras"
+		"validate:ci:built": "bun run validate:static && bun run verify:packages:built && bun run verify:generated-app:built && bun run test:coverage && bun run test:e2e && bun run test:qualification && bun run smoke:extras && bun run verify:consumers:built"
 	},
 	"dependencies": {
 		"@getstrata/bootstrap": "workspace:*",

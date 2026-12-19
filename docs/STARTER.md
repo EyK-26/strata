@@ -86,10 +86,19 @@ values in your environment, then run `bun install`, `bun run db:migrate` and
 
 Installers compare templates using `strata.layers.json` and the generator
 inventory. Keep these files in version control. The installer skips an already
-selected capability. It leaves `.env` and applied migrations alone and refuses
-to overwrite a conflicting edit. If a target has local changes, save the diff,
-restore its generated version, install, then reapply and review your changes.
-Updating package versions alone never rewrites generated files.
+selected capability and preserves existing migrations and `.env` values. It
+adds missing settings for the new capability to an existing `.env`. If the file
+is missing, run `bun strata env:init` after installation. Resolve duplicate keys
+before retrying. If a target has conflicting edits, save the diff, restore its
+generated version, install, then reapply and review your changes. Updating
+package versions alone never rewrites generated files.
+
+Installation checks the staging filesystem for hard links and renames before
+moving originals. Use a single writable filesystem for the project and its
+private staging area. If a concurrent change prevents rollback, keep `.strata/install-pending` private.
+Its `files.json` lists the paths in order, starting at index zero. Compare each
+numbered `.old` backup with the corresponding file and restore your changes before
+removing the pending directory and retrying. Backups can contain secrets.
 
 ## Docker or local services
 
@@ -119,6 +128,16 @@ request it installs from the committed `bun.lock`, writes a throwaway `.env` wit
 `bun strata env:init`, typechecks, checks formatting, creates the database roles on a
 PostgreSQL 19 service, runs `bun run db:migrate:test` (and creates workspace 1 with RLS)
 and runs `bun test`. Add `bun strata openapi:check` once `docs/openapi.json` is committed.
+
+For local tests, set `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` to
+the same dedicated database on your PostgreSQL server. With RLS, also set
+`TEST_OPERATIONS_DATABASE_URL` with its separate operations login. Generated
+test database names start with `_strata_` to keep them distinct from generated
+development database names. Run `bun run db:migrate:test` before `bun test`.
+To include demo accounts in the test database, run `bun strata migrate --test --seed`.
+Use the same PostgreSQL hostname spelling for the test runtime, migration and
+operations URLs. When you use DNS aliases or proxies, verify that none of the
+test URLs reaches a development or deployment database.
 
 ## AI coding agents
 
@@ -187,6 +206,51 @@ no repository declaration or forwarding service. Larger features can use
 
 Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
+
+## Updating a 9.0.0 application
+
+Update the CLI, bootstrap and core together. Keep the existing generator
+version in `.strata/generator.json`. It identifies the source templates. For
+example, to move the application dependencies to the corrected release, run
+
+```sh
+bun add @getstrata/core@^9.0.1 @getstrata/bootstrap@^9.0.1 @getstrata/cli@^9.0.1
+bun run check
+```
+
+Check the resolved versions in `bun.lock` and commit it with `package.json`.
+Existing `^9.0.0` declarations also admit 9.0.1, but a frozen lockfile can
+still pin 9.0.0. Installers support stable same-major exact, caret and tilde
+framework versions. A new capability can add its dependencies while preserving
+your scripts and other dependencies. Resolve conflicting versions first.
+
+Review these application-owned files before running migrations.
+
+- In `.env`, `.env.example` and `.github/workflows/ci.yml`, check
+  `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` and, with RLS,
+  `TEST_OPERATIONS_DATABASE_URL`. Older projects used a name such as
+  `shop_test`, which can also be another project's development database.
+  Fresh starters reserve `_strata_<prefix>_<hash>_test`. Installation keeps
+  existing names. Verify the actual database and server behind every role,
+  including poolers, direct endpoints and DNS aliases. The migration login
+  uses the runtime database name even when its URL names a maintenance database.
+  PostgreSQL logins and memberships are shared across a cluster. Use separate
+  roles or clusters when tests must never affect development credentials.
+  If a name conflicts, configure a new disposable target and migrate it before
+  testing. Keep existing databases intact.
+- In `src/db/seed.ts`, the stock 9.0.0 demo seed calls
+  `ensureAppDatabase({ provision: true, environment })` a second time after
+  migrations. If the seed still matches the stock implementation, remove
+  that call and its unused import. Run `bun run db:migrate` before standalone
+  `bun run db:seed:demo`, or use `bun run db:migrate --seed`. Keep any
+  application-specific setup your seed requires.
+- For local RLS applications, compare `src/bootstrap/ensureDatabase.ts`
+  with a fresh starter. Forward the optional `beforeMigration` flag to
+  `ensureDatabase` so table and sequence grants run against the finished
+  schema only. The operations login is still checked before schema changes.
+  In older first-workspace examples, import `createBunSqlPool` from
+  `@getstrata/core/database/bunSql` and use `createBunSqlPool({ url })`
+  to pin the operations database even when `PGDATABASE` is set.
 
 ## Schema upgrades
 

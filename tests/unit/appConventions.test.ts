@@ -78,27 +78,29 @@ test('readiness checks one bound migration through the supplied session', async 
 
 test('test setup never falls back to deployment databases or Redis', () => {
 	const input = {
-		DATABASE_URL: 'live',
-		APP_DATABASE_URL: 'live',
-		OPERATIONS_DATABASE_URL: 'live',
-		MIGRATION_DATABASE_URL: 'live',
+		DATABASE_URL: 'postgres://app@localhost/live',
+		APP_DATABASE_URL: 'postgres://app@localhost/live',
+		OPERATIONS_DATABASE_URL: 'postgres://app@localhost/live',
+		MIGRATION_DATABASE_URL: 'postgres://app@localhost/live',
 		REDIS_URL: 'live',
 		AUTH_DEV_HEADERS: 'true',
+		NODE_ENV: 'production',
 	};
 
 	expect(testEnvironment(input, { rls: false })).toBeUndefined();
-	const fixture = { ...input, TEST_DATABASE_URL: ' test ' };
+	const fixture = { ...input, TEST_DATABASE_URL: ' postgres://app@localhost/test ' };
 
 	expect(testEnvironment(fixture, { rls: true })).toBeUndefined();
 	const environment = testEnvironment(
-		{ ...fixture, TEST_OPERATIONS_DATABASE_URL: ' ops ' },
+		{ ...fixture, TEST_OPERATIONS_DATABASE_URL: ' postgres://ops@localhost/test ' },
 		{ rls: true },
 	);
 
 	expect(environment).toMatchObject({
-		APP_DATABASE_URL: 'test',
-		DATABASE_URL: 'test',
-		OPERATIONS_DATABASE_URL: 'ops',
+		APP_DATABASE_URL: 'postgres://app@localhost/test',
+		DATABASE_URL: 'postgres://app@localhost/test',
+		NODE_ENV: 'test',
+		OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
@@ -106,8 +108,60 @@ test('test setup never falls back to deployment databases or Redis', () => {
 		AUTH_DEV_HEADERS: 'false',
 	});
 	expect(environment?.MIGRATION_DATABASE_URL).toBeUndefined();
-	expect(
-		testEnvironment({ ...fixture, TEST_OPERATIONS_DATABASE_URL: 'ops' }, { rls: false })
-			?.OPERATIONS_DATABASE_URL,
-	).toBeUndefined();
+	const settings = { ...fixture, TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/test' };
+
+	expect(testEnvironment(settings, { rls: false })?.OPERATIONS_DATABASE_URL).toBeUndefined();
+});
+
+test('test connections cannot point at a live database under a different role', () => {
+	const input = {
+		DATABASE_URL: 'postgres://app@localhost/shop',
+		TEST_DATABASE_URL: 'postgresql://test@LOCALHOST:5432/sh%6Fp',
+	};
+
+	expect(() => testEnvironment(input, { rls: false })).toThrow('separate from DATABASE_URL');
+
+	for (const host of ['127.0.0.1', 'localhost.', '[::1]', '[::ffff:127.0.0.1]']) {
+		expect(() =>
+			testEnvironment(
+				{ ...input, TEST_DATABASE_URL: `postgres://test@${host}/shop` },
+				{ rls: false },
+			),
+		).toThrow('separate from DATABASE_URL');
+	}
+
+	expect(() =>
+		testEnvironment(
+			{
+				TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
+				TEST_OPERATIONS_DATABASE_URL: input.DATABASE_URL,
+			},
+			{ rls: true },
+		),
+	).toThrow('same test database');
+	expect(() =>
+		testEnvironment(
+			{
+				...input,
+				TEST_DATABASE_URL: 'postgres://test@localhost/test',
+				TEST_MIGRATION_DATABASE_URL: input.DATABASE_URL,
+			},
+			{ rls: false },
+		),
+	).toThrow('Check TEST_MIGRATION_DATABASE_URL');
+});
+
+test('a different server can host a dedicated database of the same name', () => {
+	const fixture = {
+		DATABASE_URL: 'postgres://app@primary.example/shop',
+		TEST_DATABASE_URL: 'postgres://test@testing.example/shop',
+	};
+
+	expect(testEnvironment(fixture, { rls: false })?.DATABASE_URL).toBe(fixture.TEST_DATABASE_URL);
+	expect(() =>
+		testEnvironment(
+			{ ...fixture, TEST_DATABASE_URL: 'postgres://test@PRIMARY.example.:5432/shop' },
+			{ rls: false },
+		),
+	).toThrow('separate from DATABASE_URL');
 });

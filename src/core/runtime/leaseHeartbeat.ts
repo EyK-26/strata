@@ -13,6 +13,8 @@ type LeaseRenewalPurpose = 'heartbeat' | 'fence';
 interface LeaseHeartbeatOptions {
 	/** How long one renewal keeps the lease. */
 	readonly leaseMs: number;
+	/** Monotonic time in milliseconds. */
+	readonly now?: () => number;
 	/** Between renewals; at most a third of the lease, which is the default. */
 	readonly intervalMs?: number;
 	/** Renews the lease: true while this holder owns it, false once another does. */
@@ -24,6 +26,8 @@ interface LeaseHeartbeatOptions {
 interface LeaseHeartbeat {
 	/** The first loss, once there is one. */
 	readonly lost: LeaseLoss | undefined;
+	/** Observe the local deadline synchronously, including after awaiting confirmation or stop. */
+	check(): boolean;
 	/** Renews once more after any renewal in flight; true while the lease is still held. */
 	confirm(): Promise<boolean>;
 	/**
@@ -43,7 +47,7 @@ const MAX_TIMER_MS = 2_147_483_647;
  * confirming renewal was sent, never from when its reply arrived.
  */
 function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
-	const { leaseMs } = options;
+	const { leaseMs, now = () => performance.now() } = options;
 
 	if (!Number.isSafeInteger(leaseMs) || leaseMs < 1 || leaseMs > MAX_TIMER_MS) {
 		throw new RangeError('Invalid lease duration.');
@@ -71,24 +75,37 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 
 	let expiry: ReturnType<typeof setTimeout> | undefined;
 
-	const lose = (loss: LeaseLoss) => {
-		if (lost) {
-			return;
-		}
+	const startedAt = now();
 
+	let deadline = startedAt + leaseMs;
+
+	const lose = (loss: LeaseLoss) => {
 		lost = loss;
 		clearInterval(ticker);
 		clearTimeout(expiry);
 		options.onLost(loss);
 	};
 
-	const watchExpiry = (remainingMs: number) => {
-		clearTimeout(expiry);
-		expiry = setTimeout(() => lose({ reason: 'expired' }), Math.max(0, remainingMs));
+	const ownershipEnded = (at: number) => {
+		if (!lost && at >= deadline) {
+			lose({ reason: 'expired' });
+		}
+
+		return lost !== undefined;
 	};
 
-	const renewOnce = (purpose: LeaseRenewalPurpose): Promise<void> => {
-		const sentAt = performance.now();
+	const watchExpiry = (at: number) => {
+		clearTimeout(expiry);
+		expiry = setTimeout(() => lose({ reason: 'expired' }), Math.ceil(deadline - at));
+	};
+
+	const renewOnce = (purpose: LeaseRenewalPurpose): Promise<void> | undefined => {
+		const sentAt = now();
+
+		// After a pause, the timer may not have reported that ownership already expired.
+		if (ownershipEnded(sentAt)) {
+			return;
+		}
 
 		due = false;
 
@@ -96,13 +113,26 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 			try {
 				const held = await options.renew(purpose);
 
+				const receivedAt = now();
+
+				// The previous confirmation must still be valid when this reply arrives.
+				if (ownershipEnded(receivedAt)) {
+					return;
+				}
+
 				if (!held) {
 					lose({ reason: 'lost' });
-				} else if (!lost && !stopped) {
-					watchExpiry(sentAt + leaseMs - performance.now());
+				} else {
+					deadline = sentAt + leaseMs;
+
+					if (!stopped) {
+						watchExpiry(receivedAt);
+					}
 				}
 			} catch (error) {
-				lose({ reason: 'failed', error });
+				if (!ownershipEnded(now())) {
+					lose({ reason: 'failed', error });
+				}
 			}
 		})();
 
@@ -142,7 +172,7 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 		}
 	};
 
-	watchExpiry(leaseMs);
+	watchExpiry(startedAt);
 
 	const ticker = setInterval(tick, intervalMs);
 
@@ -150,25 +180,44 @@ function runLeaseHeartbeat(options: LeaseHeartbeatOptions): LeaseHeartbeat {
 		get lost() {
 			return lost;
 		},
+		check() {
+			return !ownershipEnded(now());
+		},
 		async confirm() {
 			confirming++;
 
 			try {
-				await settled();
+				// Recheck and claim the slot in the same turn, even with multiple waiters.
+				while (inFlight) {
+					await inFlight;
+				}
 			} finally {
 				confirming--;
 			}
 
-			if (!lost) {
-				await renewOnce('fence');
+			if (lost || stopped) {
+				return false;
 			}
 
-			return !lost;
+			await renewOnce('fence');
+
+			return !ownershipEnded(now());
 		},
 		async stop() {
-			stopped = true;
-			clearInterval(ticker);
+			const firstStop = !stopped;
+
+			if (firstStop) {
+				stopped = true;
+				clearInterval(ticker);
+				ownershipEnded(now());
+			}
+
 			await settled();
+
+			if (firstStop) {
+				ownershipEnded(now());
+			}
+
 			clearTimeout(expiry);
 		},
 	};

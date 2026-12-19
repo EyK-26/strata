@@ -143,7 +143,7 @@ import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import { resolveHttpResponsePolicy } from './httpResponsePolicy';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
-import { createMigrationCommands, type MigrationCommands } from './migrationCommands';
+import { composeMigrationCommands, type MigrationCommands } from './migrationCommands';
 import {
 	composeModuleAbilities,
 	composeModuleModels,
@@ -153,7 +153,9 @@ import { assertOperationsDatabase, resolveOperationsDatabase } from './operation
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
+import { assertRuntimeConnection } from './resolvedDatabase';
 import { createPrivilegedTenantResolver } from './tenantResolution';
+import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
 
 export interface BootstrapOptions {
 	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
@@ -359,6 +361,8 @@ export interface AppDefinition<
 	) => Promise<void> | Promise<number>;
 	readonly ensureDatabase?: (options: {
 		provision: boolean;
+		/** A built-in migration will reconcile local operations grants on the resulting schema. */
+		beforeMigration?: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
 	}) => Promise<unknown>;
 	readonly routes?: (
@@ -424,9 +428,8 @@ function warnDefaultPublicTenancy<A extends ApplicationAuthServices>(
 	);
 }
 
-function resolveBootConfiguration<A extends ApplicationAuthServices>(
+function resolveBootEnvironment<A extends ApplicationAuthServices>(
 	definition: AppDefinition<A>,
-	options: BootstrapOptions,
 	environment: NonNullable<BootstrapOptions['environment']>,
 ) {
 	const defaults = { ...definition.defaults };
@@ -464,6 +467,15 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		FRONTEND_MODE: frontend,
 		TENANCY_DRIVER: definition.tenancy,
 	});
+
+	return { env, supplied, production };
+}
+
+function resolveBootConfiguration<A extends ApplicationAuthServices>(
+	definition: AppDefinition<A>,
+	environment: NonNullable<BootstrapOptions['environment']>,
+) {
+	const { env, supplied, production } = resolveBootEnvironment(definition, environment);
 
 	// Every invalid value at once, before secrets checks, migrations or any connection.
 	validateEnv(frameworkEnvSchema, env);
@@ -505,13 +517,25 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	resolveTracingEndpoint(env);
 	resolveAuditExportConfig(env);
 
-	const runMigrate = options.migrate === true;
-
 	const config = loadApplicationConfig(env);
+
+	const dbOptions = definition.database(env);
+
+	const testUrl = selectedTestDatabase(env);
+
+	if (testUrl) {
+		assertResolvedTestDatabase(testUrl, dbOptions.url, definition.defaults ?? {}, env);
+	}
+
+	assertRuntimeConnection(env, dbOptions);
+
+	const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
 
 	const drivers = resolveApplicationDrivers(env, definition);
 
 	return {
+		dbOptions,
+		privileged,
 		drivers,
 		production,
 		env,
@@ -522,7 +546,6 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 		responsePolicy,
 		intendedUrl,
 		flash,
-		runMigrate,
 		config,
 	};
 }
@@ -647,7 +670,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const durableListeners = definition.outbox.listeners;
 
-	const migrations = createMigrationCommands({
+	const { commands: migrations, migrateFromBoot } = composeMigrationCommands({
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
 		tenancy: definition.tenancy,
 		defaults: definition.defaults,
@@ -657,11 +680,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		migrate: definition.migrate,
 	});
 
-	const migrate = definition.migrate ?? migrations.migrate;
-
 	const buildRoutes = definition.routes ?? buildApplicationRoutes;
-
-	const databaseOptions = definition.database;
 
 	/** Boots the application in `options.mode` (command when omitted) and returns that mode's result. */
 	function bootstrapApp(options: BootOptionsFor<'http'>): Promise<HttpBootstrappedApp>;
@@ -678,6 +697,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const profile = bootProfile(options.mode ?? 'command');
 
 		const {
+			dbOptions,
+			privileged,
 			drivers,
 			production,
 			env,
@@ -688,9 +709,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			responsePolicy,
 			intendedUrl,
 			flash,
-			runMigrate,
 			config,
-		} = resolveBootConfiguration(definition, options, options.environment ?? process.env);
+		} = resolveBootConfiguration(definition, options.environment ?? process.env);
 
 		const logging = createApplicationLogging(env, options.logging);
 
@@ -742,10 +762,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			production,
 			configuredTenancy,
 		);
-
-		const dbOptions = databaseOptions(env);
-
-		const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
 
 		const isolated = privileged
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
@@ -824,12 +840,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await assertRedisServerVersion(redisUrl, { warn: (message) => logger.warn(message) });
 		}
 
-		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
-
-		// Schema commands finish and close their own separate resources before runtime starts.
-		if (runMigrate) {
-			await migrate(env);
-		}
+		// The migration path owns provisioning and closes its admin connection before runtime starts.
+		await migrateFromBoot(env, dbOptions, production, options.migrate === true);
 
 		if (privileged) {
 			await assertOperationsDatabase(privileged, undefined, dbOptions);
@@ -1217,7 +1229,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	 * the boot would throw; prints the boot's production warnings.
 	 */
 	function checkEnvironment(environment: Readonly<Record<string, string | undefined>>): void {
-		resolveBootConfiguration(definition, {}, environment);
+		resolveBootConfiguration(definition, environment);
 	}
 
 	const accounts = definition.auth.accounts;
@@ -1227,14 +1239,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		accountDirectory: AccountDirectoryDefinition,
 		environment: Readonly<Record<string, string | undefined>>,
 	) {
+		const snapshot = Object.freeze({ ...environment });
+
 		return {
 			accounts: accountDirectory,
-			environment: resolveBootConfiguration(definition, {}, environment).env,
+			environment: resolveBootEnvironment(definition, snapshot).env,
 			boot: (repositories: NonNullable<DatabaseDefinition['repositories']>) =>
 				bootstrapApp({
 					migrate: false,
 					mode: 'command',
-					environment,
+					environment: snapshot,
 					persistence: { repositories },
 				}),
 		};

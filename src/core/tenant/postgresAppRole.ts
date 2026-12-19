@@ -118,7 +118,7 @@ function postgresDatabaseNameFromUrl(raw: string): string {
 	try {
 		name = decodeURIComponent(new URL(raw).pathname.replace(/^\//, ''));
 	} catch {
-		throw new Error(`DATABASE_URL is not a valid URL: ${raw}`);
+		throw new Error('DATABASE_URL is not a valid URL.');
 	}
 
 	if (!name) {
@@ -137,20 +137,25 @@ function withPostgresUrlCredentials(raw: string, username: string, password: str
 	return url.toString();
 }
 
-function withPostgresDatabaseName(raw: string, database: string): string | null {
-	try {
-		const url = new URL(raw);
-
-		if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
-			return null;
-		}
-
-		url.pathname = `/${database}`;
-
-		return url.toString();
-	} catch {
-		return null;
+function withPostgresDatabaseName(raw: string, database?: string): string {
+	if (!isPostgresUrl(raw)) {
+		throw new Error('The administrative database URL must be a PostgreSQL URL.');
 	}
+
+	const url = new URL(raw);
+
+	url.pathname = `/${encodeURIComponent(database ?? postgresDatabaseNameFromUrl(raw))}`;
+
+	return url.toString();
+}
+
+/** Resolve the application database on the administrative endpoint without opening a connection. */
+function resolvePostgresAdminUrl(runtimeUrl: string, migrationUrl?: string): string {
+	const administrative = migrationUrl?.trim() || runtimeUrl.trim();
+
+	const database = isPostgresUrl(runtimeUrl) ? postgresDatabaseNameFromUrl(runtimeUrl) : undefined;
+
+	return withPostgresDatabaseName(administrative, database);
 }
 
 type AdminCandidate = {
@@ -202,23 +207,6 @@ function postgresAdminCandidates(
 /** Administrative URLs in the order they are tried. */
 function postgresAdminUrls(options: Omit<PostgresAdminOptions, 'connect' | 'warn'>): string[] {
 	return [...new Set(postgresAdminCandidates(options).map(({ url }) => url))];
-}
-
-function resolveTargetDatabaseName(options: {
-	runtimeUrl: string;
-	migrationUrl?: string;
-}): string | null {
-	if (isPostgresUrl(options.runtimeUrl)) {
-		return postgresDatabaseNameFromUrl(options.runtimeUrl);
-	}
-
-	const migrationUrl = options.migrationUrl?.trim() ?? '';
-
-	if (isPostgresUrl(migrationUrl)) {
-		return postgresDatabaseNameFromUrl(migrationUrl);
-	}
-
-	return null;
 }
 
 function defaultConnect(url: string): PostgresSql {
@@ -324,11 +312,11 @@ async function connectFirstSuccessful(
 	);
 }
 
-function uniqueCandidates(candidates: ReadonlyArray<AdminCandidate | null>): AdminCandidate[] {
+function uniqueCandidates(candidates: readonly AdminCandidate[]): AdminCandidate[] {
 	const seen = new Set<string>();
 
-	return candidates.filter((candidate): candidate is AdminCandidate => {
-		if (!candidate || seen.has(candidate.url)) {
+	return candidates.filter((candidate) => {
+		if (seen.has(candidate.url)) {
 			return false;
 		}
 
@@ -338,21 +326,20 @@ function uniqueCandidates(candidates: ReadonlyArray<AdminCandidate | null>): Adm
 	});
 }
 
-function onDatabase(candidate: AdminCandidate, database: string): AdminCandidate | null {
+function onDatabase(candidate: AdminCandidate, database: string): AdminCandidate {
 	const url = withPostgresDatabaseName(candidate.url, database);
 
-	return url ? { ...candidate, url } : null;
+	return { ...candidate, url };
 }
 
 async function openPostgresAdminConnection(options: PostgresAdminOptions): Promise<PostgresSql> {
 	const connect = options.connect ?? defaultConnect;
 
-	const target = resolveTargetDatabaseName(options);
-
 	const candidates = uniqueCandidates(
-		postgresAdminCandidates(options).map((candidate) =>
-			target ? (onDatabase(candidate, target) ?? candidate) : candidate,
-		),
+		postgresAdminCandidates(options).map((candidate) => ({
+			...candidate,
+			url: resolvePostgresAdminUrl(options.runtimeUrl, candidate.url),
+		})),
 	);
 
 	return await connectFirstSuccessful(candidates, connect, options.warn ?? console.warn);
@@ -363,7 +350,7 @@ async function openPostgresMaintenanceConnection(
 ): Promise<PostgresSql> {
 	const connect = options.connect ?? defaultConnect;
 
-	const candidates: Array<AdminCandidate | null> = [];
+	const candidates: AdminCandidate[] = [];
 
 	for (const candidate of postgresAdminCandidates(options)) {
 		candidates.push(onDatabase(candidate, 'postgres'));
@@ -378,9 +365,70 @@ async function openPostgresMaintenanceConnection(
 	);
 }
 
+/** Roles reachable by membership, including SET ROLE and non-inheriting edges.
+ * UNION visits each role once, including when a cluster contains membership diamonds.
+ * The root is a trusted SQL expression supplied by the catalog queries below.
+ */
+function postgresRoleMembershipsSql(root: string): string {
+	return `SELECT oid FROM pg_roles WHERE ${root}
+  UNION
+  SELECT m.roleid FROM pg_auth_members m JOIN memberships r ON r.oid = m.member`;
+}
+
+/** Shared catalog predicate, evaluated against the fixed pg_roles alias `p`.
+ * BYPASSRLS is checked separately: operations credentials deliberately require it.
+ * Ordinary application groups remain supported; broad predefined authority does not.
+ */
+const POSTGRES_ADMINISTRATIVE_ROLE_SQL = `p.rolsuper OR p.rolcreatedb OR p.rolcreaterole
+    OR p.rolreplication
+    OR p.rolname IN ('pg_read_all_data', 'pg_write_all_data',
+      'pg_monitor', 'pg_read_all_settings', 'pg_read_all_stats', 'pg_stat_scan_tables',
+      'pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files',
+      'pg_signal_backend', 'pg_signal_autovacuum_worker', 'pg_checkpoint',
+      'pg_create_subscription', 'pg_use_reserved_connections', 'pg_maintain')
+    OR EXISTS (SELECT 1 FROM pg_database d WHERE d.datdba = p.oid)
+    OR EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspowner = p.oid)
+    OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner = p.oid)`;
+
+/** Read-only so inappropriate pre-existing roles fail before database creation. */
+function postgresRestrictedRuntimeRoleSql(name: string): string {
+	return `WITH RECURSIVE memberships(oid) AS (
+  ${postgresRoleMembershipsSql(`rolname = ${quoteSqlLiteral(name)}`)}
+)
+SELECT EXISTS (
+  SELECT 1 FROM pg_roles runtime WHERE runtime.rolname = ${quoteSqlLiteral(name)}
+    AND (NOT runtime.rolcanlogin OR EXISTS (
+      SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
+      WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL} OR p.rolbypassrls
+    ) OR EXISTS (
+      SELECT 1 FROM pg_auth_members m JOIN memberships r ON r.oid = m.member
+      WHERE m.admin_option
+    ) OR EXISTS (
+      SELECT 1 FROM memberships m
+      WHERE has_schema_privilege(m.oid, 'public', 'CREATE')
+    ))
+) AS inappropriate`;
+}
+
+async function assertRestrictedRuntimeRole(sql: PostgresSql, name: string): Promise<void> {
+	const [role] = await sql.unsafe<{ inappropriate: boolean }>(
+		postgresRestrictedRuntimeRoleSql(name),
+	);
+
+	if (role?.inappropriate) {
+		throw new Error('The configured runtime role must be a restricted PostgreSQL login.');
+	}
+}
+
 const ROLE_BLOCK_TAG = '$strata_role$';
 
-function postgresAppRoleCreateSql(options: { role?: string; password?: string } = {}): string {
+function postgresAppRoleCreateSql(
+	options: {
+		role?: string;
+		password?: string;
+		preserveExistingRole?: boolean;
+	} = {},
+): string {
 	const name = assertPostgresIdentifier(options.role ?? POSTGRES_APP_ROLE, 'role name');
 
 	const role = quoteSqlIdentifier(name);
@@ -394,6 +442,13 @@ function postgresAppRoleCreateSql(options: { role?: string; password?: string } 
 		);
 	}
 
+	const existingRole = options.preserveExistingRole
+		? ''
+		: `ELSE
+    ALTER ROLE ${role} WITH LOGIN PASSWORD ${password}
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+`;
+
 	return `DO ${ROLE_BLOCK_TAG}
 BEGIN
   -- pg_authid is shared across databases. Database-local advisory locks cannot
@@ -401,10 +456,10 @@ BEGIN
   LOCK TABLE pg_catalog.pg_authid IN SHARE ROW EXCLUSIVE MODE;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${quoteSqlLiteral(name)}) THEN
     CREATE ROLE ${role} LOGIN PASSWORD ${password}
-      NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
-  ELSE
-    ALTER ROLE ${role} WITH LOGIN PASSWORD ${password}
-      NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+  ${existingRole}  END IF;
+  IF (${postgresRestrictedRuntimeRoleSql(name)}) THEN
+    RAISE EXCEPTION 'The configured runtime role must be a restricted PostgreSQL login.';
   END IF;
 END
 ${ROLE_BLOCK_TAG}`;
@@ -527,7 +582,11 @@ function rlsRuntimeTableGrants(
 		assertPostgresIdentifier(table, 'table name');
 
 		// Table names are literals inside the dollar-quoted grant and isolation blocks.
-		if (table.includes(GRANTS_BLOCK_TAG) || table.includes(UNISOLATED_BLOCK_TAG)) {
+		if (
+			table.includes(GRANTS_BLOCK_TAG) ||
+			table.includes(UNISOLATED_BLOCK_TAG) ||
+			table.includes('$strata_runtime_effective$')
+		) {
 			throw new TypeError(`Refusing runtime grant table name ${JSON.stringify(table)}.`);
 		}
 
@@ -712,7 +771,11 @@ function postgresAppRolePrivilegeSql(options: PostgresAppRoleGrants): string {
 
 	const role = quoteSqlIdentifier(roleName);
 
-	if (role.includes(GRANTS_BLOCK_TAG) || role.includes(ROLE_BLOCK_TAG)) {
+	if (
+		role.includes(GRANTS_BLOCK_TAG) ||
+		role.includes(ROLE_BLOCK_TAG) ||
+		role.includes('$strata_runtime_effective$')
+	) {
 		throw new Error(`Refusing Postgres role name ${JSON.stringify(roleName)}.`);
 	}
 
@@ -752,7 +815,115 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO ${role};
 `;
 }
 
-function postgresAppRoleSql(options: PostgresAppRoleGrants & { password?: string }): string {
+/** Refuse inherited/assumable grants that the direct grant renderer cannot remove. The
+ * checks share the renderer's table policy and run in the same atomic batch as the grants.
+ */
+function postgresRuntimeEffectivePrivilegesSql(options: PostgresAppRoleGrants): string {
+	const name = options.role ?? POSTGRES_APP_ROLE;
+
+	const tables = options.rls ? rlsRuntimeTableGrants(options.runtimeGrants) : undefined;
+
+	const checks: string[] = [];
+
+	const noInsert: string[] = [];
+
+	for (const [table, grant] of tables ?? []) {
+		const allowed = grant?.privileges.split(', ') ?? [];
+
+		if (!allowed.includes('INSERT') || grant?.forced) {
+			noInsert.push(
+				`(t.relname = ${quoteSqlLiteral(table)}${allowed.includes('INSERT') ? ' AND NOT (t.relrowsecurity AND t.relforcerowsecurity)' : ''})`,
+			);
+		}
+
+		const forbidden = RUNTIME_PRIVILEGES.filter((privilege) => !allowed.includes(privilege));
+
+		const unsafeDml = forbidden.map(
+			(privilege) =>
+				`${privilege === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege'}(m.oid, c.oid, '${privilege}')`,
+		);
+
+		if (grant?.forced) {
+			unsafeDml.push(
+				`(NOT (${FORCED_RLS}) AND (${RUNTIME_PRIVILEGES.map(
+					(privilege) =>
+						`${privilege === 'DELETE' ? 'has_table_privilege' : 'has_any_column_privilege'}(m.oid, c.oid, '${privilege}')`,
+				).join(' OR ')}))`,
+			);
+		}
+
+		if (unsafeDml.length) {
+			checks.push(`(c.relname = ${quoteSqlLiteral(table)} AND (${unsafeDml.join(' OR ')}))`);
+		}
+	}
+
+	if (tables) {
+		noInsert.push(`(t.relname NOT IN (${[...tables.keys()].map(quoteSqlLiteral).join(', ')})
+            AND (t.relrowsecurity OR EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = t.oid))
+            AND NOT (t.relrowsecurity AND t.relforcerowsecurity))`);
+
+		checks.push(`(c.relname NOT IN (${[...tables.keys()].map(quoteSqlLiteral).join(', ')})
+            AND (${TENANT_OWNED}) AND NOT (${FORCED_RLS})
+            AND (has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE')
+              OR has_table_privilege(m.oid, c.oid, 'DELETE')))`);
+	}
+
+	if (!options.rls) {
+		checks.push(`(c.relname = 'audit_log' AND (
+            has_table_privilege(m.oid, c.oid, 'UPDATE, DELETE')
+            OR EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+              AND a.attnum > 0 AND NOT a.attisdropped AND a.attname <> 'exported_at'
+              AND has_column_privilege(m.oid, c.oid, a.attnum, 'UPDATE'))
+          ))`);
+	}
+
+	return `DO $strata_runtime_effective$
+BEGIN
+  IF EXISTS (
+    WITH RECURSIVE memberships(oid) AS (
+      ${postgresRoleMembershipsSql(`rolname = ${quoteSqlLiteral(name)}`)}
+    )
+    SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
+    WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL} OR p.rolbypassrls
+      OR EXISTS (SELECT 1 FROM pg_auth_members a WHERE a.member = m.oid AND a.admin_option)
+      OR has_schema_privilege(m.oid, 'public', 'CREATE')
+      OR has_database_privilege(m.oid, current_database(), 'TEMPORARY')
+      OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND (
+          (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+            has_table_privilege(m.oid, c.oid, 'TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+            OR has_any_column_privilege(m.oid, c.oid, 'REFERENCES')
+            OR ${checks.join('\n            OR ')}
+          )) OR (c.relkind = 'S' AND (
+            has_sequence_privilege(m.oid, c.oid, 'UPDATE')${
+							noInsert.length
+								? `
+            OR (has_sequence_privilege(m.oid, c.oid, 'USAGE, SELECT') AND EXISTS (
+              SELECT 1 FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid
+              JOIN pg_namespace tn ON tn.oid = t.relnamespace AND tn.nspname = 'public'
+              WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass
+                AND d.objid = c.oid AND d.deptype IN ('a', 'i')
+                AND (${noInsert.join(' OR ')})
+            ))`
+								: ''
+						}
+          ))
+        )
+      )
+  ) THEN
+    RAISE EXCEPTION 'The configured runtime role has incompatible inherited or PUBLIC privileges; revoke them before provisioning.';
+  END IF;
+END
+$strata_runtime_effective$;`;
+}
+
+function postgresAppRoleSql(
+	options: PostgresAppRoleGrants & {
+		password?: string;
+		preserveExistingRole?: boolean;
+	},
+): string {
 	const privileges = postgresAppRolePrivilegeSql(options);
 
 	return `-- Application login role. FORCE RLS applies because this role is NOSUPERUSER and NOBYPASSRLS.
@@ -762,6 +933,7 @@ ${POSTGRES_PRIVILEGE_LOCK_SQL};
 ${postgresAppRoleCreateSql(options)};
 
 ${privileges}
+${postgresRuntimeEffectivePrivilegesSql(options)}
 `;
 }
 
@@ -773,12 +945,14 @@ async function grantPostgresAppRolePrivileges(
 	// Grant-only owners can acquire the advisory lock without role-administration privileges.
 	const privileges = postgresAppRolePrivilegeSql(options);
 
-	await sql.unsafe(`${POSTGRES_PRIVILEGE_LOCK_SQL};\n${privileges}`);
+	await sql.unsafe(
+		`${POSTGRES_PRIVILEGE_LOCK_SQL};\n${privileges}\n${postgresRuntimeEffectivePrivilegesSql(options)}`,
+	);
 }
 
 async function ensurePostgresAppRole(
 	sql: PostgresSql,
-	options: PostgresAppRoleGrants & { password?: string },
+	options: PostgresAppRoleGrants & { password?: string; preserveExistingRole?: boolean },
 ): Promise<void> {
 	// One batch keeps the catalog lock through the grants too, including default
 	// ACL updates that would otherwise race on concurrent calls in the same database.
@@ -790,6 +964,8 @@ async function ensurePostgresDatabaseAndAppRole(
 		role?: string;
 		/** The runtime role's password; required in production, the development default otherwise. */
 		password?: string;
+		/** Create a missing app role and keep an existing restricted login's credentials. */
+		preserveExistingRole?: boolean;
 		rls?: boolean;
 		runtimeGrants?: PostgresRuntimeGrants;
 	},
@@ -800,9 +976,24 @@ async function ensurePostgresDatabaseAndAppRole(
 		throw new Error('Set an explicit runtime role password for production/staging provisioning.');
 	}
 
+	// Validate the full role/grant declaration before CREATE DATABASE, which cannot roll back
+	// with the later application-database batch.
+	const provisionSql = postgresAppRoleSql({
+		database: name,
+		role: options.role,
+		rls: options.rls,
+		runtimeGrants: options.runtimeGrants,
+		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+		preserveExistingRole: options.preserveExistingRole,
+	});
+
 	const maintenance = await openPostgresMaintenanceConnection(options);
 
 	try {
+		if (options.preserveExistingRole) {
+			await assertRestrictedRuntimeRole(maintenance, options.role ?? POSTGRES_APP_ROLE);
+		}
+
 		const rows = await maintenance.unsafe<{ ok: number }>(
 			'SELECT 1 AS ok FROM pg_database WHERE datname = $1',
 			[name],
@@ -818,13 +1009,7 @@ async function ensurePostgresDatabaseAndAppRole(
 	const admin = await openPostgresAdminConnection(options);
 
 	try {
-		await ensurePostgresAppRole(admin, {
-			database: name,
-			role: options.role,
-			rls: options.rls,
-			runtimeGrants: options.runtimeGrants,
-			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
-		});
+		await admin.unsafe(provisionSql);
 	} finally {
 		await closePostgres(admin);
 	}
@@ -946,4 +1131,6 @@ export {
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,
+	resolvePostgresAdminUrl,
+	POSTGRES_ADMINISTRATIVE_ROLE_SQL,
 };

@@ -9,6 +9,9 @@
  * the timeout) or a GitHub API error that is not transient fails closed.
  */
 
+import { gitEnvironment } from './git-environment';
+import { assertReleaseProvenanceSource } from './release-publication';
+
 const REQUIRED_WORKFLOWS = ['ci.yml', 'security.yml'] as const;
 
 interface WorkflowRun {
@@ -202,18 +205,23 @@ function githubRunsFetcher(
 }
 
 if (import.meta.main) {
-	const commit = Bun.spawnSync(['git', 'rev-parse', 'HEAD']).stdout.toString().trim();
+	const source = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], {
+		env: gitEnvironment(process.env),
+	});
+
+	const commit = source.stdout.toString().trim();
 
 	const repository = process.env.GITHUB_REPOSITORY;
 
 	const token = process.env.GITHUB_TOKEN;
 
-	if (!repository || !token || !/^[0-9a-f]{40}$/.test(commit)) {
+	if (source.exitCode !== 0 || !repository || !token || !/^[0-9a-f]{40}$/.test(commit)) {
 		console.error('Missing release identity: GITHUB_REPOSITORY, GITHUB_TOKEN and a git commit.');
 		process.exit(1);
 	}
 
 	try {
+		assertReleaseProvenanceSource(commit, process.env);
 		await awaitReleaseCi({
 			commit,
 			fetchRuns: githubRunsFetcher(repository, token),

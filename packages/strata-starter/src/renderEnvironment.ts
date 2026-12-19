@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { postgresOperationsRoleSql } from '@getstrata/bootstrap/databaseCommands';
 import { postgresAppRoleSql } from '@getstrata/core/tenant/enableTenantRls';
 
@@ -27,9 +29,22 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	];
 }
 
-/** The same server and roles, on the database name with a `_test` suffix (63 bytes at most). */
+/** App names start with a letter. Reserve a separate namespace and hash before trimming. */
 function testDatabaseUrl(url: string): string {
-	return url.replace(/\/([^/]+)$/, (_, name: string) => `/${name.slice(0, 58)}_test`);
+	const target = new URL(url);
+
+	const name = decodeURIComponent(target.pathname.slice(1));
+
+	const prefix = name
+		.toLowerCase()
+		.replace(/[^a-z0-9_]/g, '_')
+		.slice(0, 37);
+
+	const suffix = createHash('sha256').update(name).digest('hex').slice(0, 12);
+
+	target.pathname = `/_strata_${prefix}_${suffix}_test`;
+
+	return target.href;
 }
 
 function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeaturePlan): string {

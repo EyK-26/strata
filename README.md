@@ -94,7 +94,7 @@ paths. Installed TypeScript declarations provide complete type signatures.
 
 ## Packages
 
-Package version: **9.0.0** (this checkout; publication is tracked on npm).
+Package version: **9.0.1** (this checkout; publication is tracked on npm).
 
 | Package                | Purpose                                                          |
 | ---------------------- | ---------------------------------------------------------------- |
@@ -108,11 +108,13 @@ The five packages use one coordinated version. See their changelogs for the next
 release and [npm](https://www.npmjs.com/package/@getstrata/core) for published versions.
 Installing an update does not rewrite an existing application's generated files.
 
-Every third-party requirement is a minimum with no upper bound: `>=` the release the
-repository's `bun.lock` resolves and CI tests, so later patch, minor and major releases
-are accepted. The framework packages are the exception: they require each other at
-`^<version>`, because they ship together and an install must hold one copy of each
-framework class. `bun run verify:versions` enforces both rules.
+Published libraries use caret ranges for runtime dependencies and peers, starting
+at the versions in `bun.lock`. Caret ranges below 1.0 stay within the tested minor
+for dependencies such as the OpenTelemetry HTTP exporter and `@xmldom/xmldom`.
+Generated applications declare the optional SAML and WebAuthn peers only when
+those capabilities are selected. Framework packages ship together on one major
+so applications load one copy of each framework class. Workspace tools use
+minimum versions. `bun run verify:versions` checks these ranges.
 
 ## AI-assisted application development
 

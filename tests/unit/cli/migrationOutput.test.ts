@@ -202,8 +202,8 @@ test('a failing command points at --verbose when its error has a cause', async (
 	}
 });
 
-test('migrate --test points every connection at the test databases', () => {
-	const environment = testDatabaseEnvironment({
+test('migrate --test points every connection at the test databases', async () => {
+	const environment = await testDatabaseEnvironment({
 		APP_ENV: 'local',
 		DATABASE_URL: 'postgres://app@localhost/shop',
 		MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop',
@@ -222,15 +222,17 @@ test('migrate --test points every connection at the test databases', () => {
 	});
 	expect(Object.isFrozen(environment)).toBe(true);
 	expect(
-		testDatabaseEnvironment({
-			TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
-			TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
-			TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/shop_test',
-		}).OPERATIONS_DATABASE_URL,
+		(
+			await testDatabaseEnvironment({
+				TEST_DATABASE_URL: 'postgres://app@localhost/shop_test',
+				TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+				TEST_OPERATIONS_DATABASE_URL: 'postgres://ops@localhost/shop_test',
+			})
+		).OPERATIONS_DATABASE_URL,
 	).toBe('postgres://ops@localhost/shop_test');
 });
 
-test('migrate --test refuses to fall back to the development databases', () => {
+test('migrate --test refuses to fall back to the development databases', async () => {
 	for (const missing of ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL']) {
 		const input: Record<string, string> = {
 			DATABASE_URL: 'postgres://app@localhost/shop',
@@ -240,7 +242,7 @@ test('migrate --test refuses to fall back to the development databases', () => {
 		};
 
 		input[missing] = ' ';
-		expect(() => testDatabaseEnvironment(input)).toThrow(
+		await expect(testDatabaseEnvironment(input)).rejects.toThrow(
 			'migrate --test needs TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL',
 		);
 	}
@@ -282,4 +284,21 @@ test('migrate --test hands the test databases to the migrations', async () => {
 
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+test('migrate --test rejects a live alias or a different migration target', async () => {
+	const urls = {
+		TEST_DATABASE_URL: 'postgres://test@localhost/shop_test',
+		TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop_test',
+	};
+
+	await expect(
+		testDatabaseEnvironment({ ...urls, APP_DATABASE_URL: 'postgres://app@localhost/shop_test' }),
+	).rejects.toThrow('separate from APP_DATABASE_URL');
+	await expect(
+		testDatabaseEnvironment({
+			...urls,
+			TEST_MIGRATION_DATABASE_URL: 'postgres://owner@localhost/shop',
+		}),
+	).rejects.toThrow('same test database');
 });

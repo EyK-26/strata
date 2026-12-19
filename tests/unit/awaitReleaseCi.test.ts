@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
 
 import {
 	admission,
@@ -253,6 +254,25 @@ describe('githubRunsFetcher', () => {
 });
 
 describe('release gate inputs', () => {
+	test('rejects a checkout whose commit differs from the triggering GitHub SHA', () => {
+		const result = Bun.spawnSync([process.execPath, 'scripts/await-release-ci.ts'], {
+			cwd: join(import.meta.dir, '../..'),
+			env: {
+				...process.env,
+				GIT_DIR: '/strata-unrelated-repository',
+				GITHUB_ACTIONS: 'true',
+				GITHUB_REPOSITORY: 'owner/repo',
+				GITHUB_TOKEN: 'fixture-token',
+				GITHUB_SHA: '0'.repeat(40),
+			},
+		});
+
+		expect(result.exitCode).toBe(1);
+		expect(result.stderr.toString()).toContain(
+			'GitHub provenance source does not match the checked-out release commit',
+		);
+	});
+
 	test('admits only successful push runs of both workflows on the tagged commit', async () => {
 		for (const security of [
 			[],

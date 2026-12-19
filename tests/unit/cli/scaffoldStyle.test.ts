@@ -131,3 +131,32 @@ test('CLI scaffolds follow the application spacing and brace rules', async () =>
 		await rm(directory, { recursive: true });
 	}
 });
+
+test('a view collision rolls back the ordinary module and permits retry', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'module-conflict-'));
+
+	const previous = process.cwd();
+
+	const output = captureConsole();
+
+	try {
+		process.chdir(directory);
+		await mkdir('resources/js/Pages/Tickets', { recursive: true });
+		const view = 'resources/js/Pages/Tickets/Index.tsx';
+
+		await writeFile(view, 'original');
+		await expect(makeModuleCommand('Ticket', '--with-web')).rejects.toThrow('overwrite refused');
+		expect(output.logs).toEqual([]);
+		expect(await readdir(directory)).toEqual(['resources']);
+		expect(await readdir('resources/js/Pages/Tickets')).toEqual(['Index.tsx']);
+		expect(await readFile(view, 'utf8')).toBe('original');
+		await rm(view);
+		await makeModuleCommand('Ticket', '--with-web');
+		expect(await readdir('src/modules/ticket')).toContain('index.ts');
+		expect(await readdir('src/db/migrations')).toHaveLength(1);
+	} finally {
+		process.chdir(previous);
+		output.restore();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

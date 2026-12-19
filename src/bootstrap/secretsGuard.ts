@@ -78,15 +78,35 @@ const SECRETS_TO_ROTATE = [
 	'MEMBER_API_TOKEN',
 	'DATABASE_URL',
 	'APP_DATABASE_URL',
+	'OPERATIONS_DATABASE_URL',
 ] as const;
 
 /** PostgreSQL roles that skip FORCE RLS. */
 const RLS_BYPASS_DATABASE_USERS = new Set(['postgres', 'root']);
 
 function assertNoPlaceholderSecrets(env: Record<string, string | undefined>): void {
-	const unrotated = SECRETS_TO_ROTATE.filter((name) =>
-		PLACEHOLDER_SECRET_PATTERN.test(env[name]?.trim() ?? ''),
-	);
+	const unrotated = SECRETS_TO_ROTATE.filter((name) => {
+		const value = env[name]?.trim() ?? '';
+
+		if (PLACEHOLDER_SECRET_PATTERN.test(value)) {
+			return true;
+		}
+
+		if (!name.endsWith('DATABASE_URL')) {
+			return false;
+		}
+
+		try {
+			const url = new URL(value);
+
+			return [url.username, url.password].some((credential) =>
+				PLACEHOLDER_SECRET_PATTERN.test(decodeURIComponent(credential)),
+			);
+		} catch {
+			// URL structure is checked separately, without echoing credentials.
+			return false;
+		}
+	});
 
 	if (unrotated.length > 0) {
 		throw new Error(
@@ -445,6 +465,21 @@ function assertRlsUsesAppDatabaseRole(env: Record<string, string | undefined>): 
 	}
 }
 
+/** Custom resolvers must meet the same deterministic rules as an environment-selected URL. */
+function assertResolvedDatabaseSecrets(
+	env: Readonly<Record<string, string | undefined>>,
+	url: string,
+): void {
+	if (isProductionEnv(env)) {
+		assertNoPlaceholderSecrets({
+			APP_DATABASE_URL: url,
+			OPERATIONS_DATABASE_URL: env.OPERATIONS_DATABASE_URL,
+		});
+	}
+
+	assertRlsUsesAppDatabaseRole({ ...env, APP_DATABASE_URL: url });
+}
+
 /**
  * After the runtime pool opens, reject direct or indirect RLS bypass privileges for
  * TENANCY_DRIVER=rls, including local. Fail closed if the live query cannot run.
@@ -669,4 +704,4 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 	}
 }
 
-export { assertProductionSecrets, assertRlsLiveDatabaseRole };
+export { assertProductionSecrets, assertResolvedDatabaseSecrets, assertRlsLiveDatabaseRole };

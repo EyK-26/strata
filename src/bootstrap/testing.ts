@@ -2,6 +2,10 @@ import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 import { jobDiscoveryState } from '#strata-job-discovery';
 
+import { assertTestDatabaseTargets } from './testDatabase';
+
+export { assertTestDatabaseTargets };
+
 /** Forget discovery caches for this registry between isolated tests. */
 function resetDiscoverJobsForTests(registry: JobRegistry): void {
 	jobDiscoveryState(registry).loads = new Map();
@@ -34,9 +38,12 @@ export function testEnvironment(
 		return undefined;
 	}
 
+	assertTestDatabaseTargets(input, database, input.TEST_MIGRATION_DATABASE_URL?.trim(), operations);
+
 	return Object.freeze({
 		...input,
 		APP_ENV: 'test',
+		NODE_ENV: 'test',
 		APP_URL: 'http://test.local',
 		AUTH_DEV_HEADERS: 'false',
 		DATABASE_URL: database,

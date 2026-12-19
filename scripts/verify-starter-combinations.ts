@@ -148,8 +148,6 @@ try {
 		[process.execPath, join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'],
 		{
 			...env,
-			DATABASE_URL: fixture.migrationUrl,
-			APP_DATABASE_URL: fixture.migrationUrl,
 			MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		},
 	);

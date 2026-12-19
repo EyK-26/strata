@@ -26,6 +26,7 @@ import {
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,
+	resolvePostgresAdminUrl,
 } from '../../src/core/tenant/postgresAppRole.ts';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -199,6 +200,27 @@ describe('postgresAppRole', () => {
 		);
 	});
 
+	test('resolves the effective administrative destination without changing endpoint or credentials', () => {
+		for (const name of ['app', 'app%5Fname', 'app name', 'Order']) {
+			const runtime = `postgres://runtime:secret@pooler/${encodeURIComponent(name)}`;
+
+			const resolved = new URL(
+				resolvePostgresAdminUrl(
+					runtime,
+					'postgres://owner:admin@DIRECT:5432/postgres?sslmode=require',
+				),
+			);
+
+			expect(postgresDatabaseNameFromUrl(resolved.href)).toBe(name);
+			expect(resolved.hostname).toBe('DIRECT');
+			expect(resolved.username).toBe('owner');
+			expect(resolved.password).toBe('admin');
+			expect(resolved.port).toBe('5432');
+			expect(resolved.search).toBe('?sslmode=require');
+			expect(resolvePostgresAdminUrl(runtime)).toBe(runtime);
+		}
+	});
+
 	test('an explicit migration URL is the only candidate; without one, development guesses', () => {
 		const runtimeUrl =
 			'postgresql://strata_app:dev-strata-app-change-me@localhost:54329/strata_test';
@@ -370,9 +392,9 @@ describe('postgresAppRole', () => {
 		expect(checked).toContain('RAISE EXCEPTION');
 		// Tables declared shared are exempt by construction, ahead of the configured ones.
 		expect(checked).toContain("c.relname NOT IN ('event_ids', 'shared_lookup', 'o''r')");
-		expect(
-			postgresAppRoleSql({ database: 'db', rls: true, unisolatedTables: { exempt: [] } }),
-		).not.toContain('c.relname NOT IN');
+		expect(postgresUnisolatedTenantRelationsSql('strata_app', [])).not.toContain(
+			'c.relname NOT IN',
+		);
 		expect(checked.indexOf('$strata_unisolated$')).toBeGreaterThan(
 			checked.indexOf('$strata_runtime_grants$;'),
 		);
@@ -751,7 +773,7 @@ describe('postgresAppRole', () => {
 		).rejects.toThrow();
 	});
 
-	test('falls back to the raw admin URL when it is not parseable', async () => {
+	test('refuses an unparseable admin URL before connecting', async () => {
 		const tried: string[] = [];
 
 		await expect(
@@ -769,8 +791,8 @@ describe('postgresAppRole', () => {
 					};
 				},
 			}),
-		).rejects.toThrow('ping failed');
-		expect(tried).toEqual(['::::']);
+		).rejects.toThrow('administrative database URL must be a PostgreSQL URL');
+		expect(tried).toEqual([]);
 	});
 
 	test('inspectCurrentPostgresRole returns null when pg_roles is empty', async () => {
@@ -904,7 +926,7 @@ describe('postgresAppRole', () => {
 		expect(cluster.tried[0]).toMatch(/\/strata_db$/);
 	});
 
-	test('skips non-postgres and unparseable admin URLs when rewriting the target database', async () => {
+	test('rejects non-postgres and unparseable administrative targets before connecting', async () => {
 		const tried: string[] = [];
 
 		await expect(
@@ -918,8 +940,8 @@ describe('postgresAppRole', () => {
 					return fakeSql([], { failPing: true });
 				},
 			}),
-		).rejects.toThrow('- (no user)@localhost/not-pg (MIGRATION_DATABASE_URL): ping failed');
-		expect(tried).toEqual(['http://localhost/not-pg']);
+		).rejects.toThrow('administrative database URL must be a PostgreSQL URL');
+		expect(tried).toEqual([]);
 
 		const unparseable: string[] = [];
 
@@ -934,7 +956,40 @@ describe('postgresAppRole', () => {
 					return fakeSql([], { failPing: true });
 				},
 			}),
-		).rejects.toThrow('- an unparsable URL (MIGRATION_DATABASE_URL): ping failed');
-		expect(unparseable).toEqual(['::::']);
+		).rejects.toThrow('administrative database URL must be a PostgreSQL URL');
+		expect(unparseable).toEqual([]);
 	});
+});
+
+test('invalid administrative usernames and database escape sequences never leak credentials', async () => {
+	const connect = () => fakeSql([], { failPing: true });
+
+	await expect(
+		openPostgresAdminConnection({
+			...LOCAL,
+			runtimeUrl: 'postgres://app@localhost/shop',
+			migrationUrl: 'postgres://%ff:private@localhost/shop',
+			connect,
+		}),
+	).rejects.toThrow('an unparsable URL');
+	expect(() => postgresDatabaseNameFromUrl('postgres://app:private@localhost/%ff')).toThrow(
+		/^DATABASE_URL is not a valid URL\.$/,
+	);
+	for (const migrationUrl of ['https://localhost/db', '::::']) {
+		let attempts = 0;
+
+		await expect(
+			ensurePostgresDatabaseAndAppRole({
+				...LOCAL,
+				runtimeUrl: 'postgres://app@localhost/shop',
+				migrationUrl,
+				connect: () => {
+					attempts++;
+
+					return connect();
+				},
+			}),
+		).rejects.toThrow('administrative database URL must be a PostgreSQL URL');
+		expect(attempts).toBe(0);
+	}
 });

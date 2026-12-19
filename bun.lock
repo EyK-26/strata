@@ -32,17 +32,17 @@
     },
     "packages/create-strata": {
       "name": "create-strata",
-      "version": "9.0.0",
+      "version": "9.0.1",
       "bin": {
         "create-strata": "dist/cli.js",
       },
     },
     "packages/strata-bootstrap": {
       "name": "@getstrata/bootstrap",
-      "version": "9.0.0",
+      "version": "9.0.1",
       "peerDependencies": {
-        "@getstrata/core": "^9.0.0",
-        "@simplewebauthn/server": ">=14.2.1",
+        "@getstrata/core": "^9.0.1",
+        "@simplewebauthn/server": "^14.2.1",
       },
       "optionalPeers": [
         "@simplewebauthn/server",
@@ -50,29 +50,29 @@
     },
     "packages/strata-cli": {
       "name": "@getstrata/cli",
-      "version": "9.0.0",
+      "version": "9.0.1",
       "bin": {
         "strata": "./cli.ts",
       },
       "peerDependencies": {
-        "@getstrata/bootstrap": "^9.0.0",
-        "@getstrata/core": "^9.0.0",
+        "@getstrata/bootstrap": "^9.0.1",
+        "@getstrata/core": "^9.0.1",
       },
     },
     "packages/strata-core": {
       "name": "@getstrata/core",
-      "version": "9.0.0",
+      "version": "9.0.1",
       "dependencies": {
-        "@opentelemetry/api": ">=1.10.0",
-        "@opentelemetry/context-async-hooks": ">=3.2.0",
-        "@opentelemetry/core": ">=3.2.0",
-        "@opentelemetry/exporter-trace-otlp-http": ">=0.303.0",
-        "@opentelemetry/resources": ">=3.2.0",
-        "@opentelemetry/sdk-trace": ">=3.2.0",
-        "@xmldom/xmldom": ">=0.9.12",
+        "@opentelemetry/api": "^1.10.0",
+        "@opentelemetry/context-async-hooks": "^3.2.0",
+        "@opentelemetry/core": "^3.2.0",
+        "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+        "@opentelemetry/resources": "^3.2.0",
+        "@opentelemetry/sdk-trace": "^3.2.0",
+        "@xmldom/xmldom": "^0.9.12",
       },
       "peerDependencies": {
-        "@node-saml/node-saml": ">=5.2.0",
+        "@node-saml/node-saml": "^5.2.0",
       },
       "optionalPeers": [
         "@node-saml/node-saml",
@@ -80,7 +80,7 @@
     },
     "packages/strata-starter": {
       "name": "@getstrata/starter",
-      "version": "9.0.0",
+      "version": "9.0.1",
       "bin": {
         "create-strata": "dist/cli.js",
       },

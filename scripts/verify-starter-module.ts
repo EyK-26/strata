@@ -158,8 +158,6 @@ async function command(args: string[], migration = false): Promise<void> {
 		[cli, ...args],
 		migration
 			? {
-					DATABASE_URL: fixture.migrationUrl,
-					APP_DATABASE_URL: fixture.migrationUrl,
 					MIGRATION_DATABASE_URL: fixture.migrationUrl,
 				}
 			: {},

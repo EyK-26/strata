@@ -151,10 +151,30 @@ test.each([
 		'an exact external version',
 		(root: string) =>
 			edit(root, core, (text) =>
-				text.replace('"@opentelemetry/api": ">=1.10.0"', '"@opentelemetry/api": "1.10.0"'),
+				text.replace('"@opentelemetry/api": "^1.10.0"', '"@opentelemetry/api": "1.10.0"'),
 			),
 		[
-			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a ">=" minimum with no upper bound, got "1.10.0".',
+			'packages/strata-core/package.json: dependencies.@opentelemetry/api must be a caret range, got "1.10.0".',
+		],
+	],
+	[
+		'an unbounded pre-1.0 runtime dependency',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace('"@xmldom/xmldom": "^0.9.12"', '"@xmldom/xmldom": ">=0.9.12"'),
+			),
+		[
+			'packages/strata-core/package.json: dependencies.@xmldom/xmldom must be a caret range, got ">=0.9.12".',
+		],
+	],
+	[
+		'a published range with a noncanonical version',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace('"@xmldom/xmldom": "^0.9.12"', '"@xmldom/xmldom": "^0.09.12"'),
+			),
+		[
+			'packages/strata-core/package.json: dependencies.@xmldom/xmldom must be a caret range, got "^0.09.12".',
 		],
 	],
 	[
@@ -180,12 +200,12 @@ test.each([
 		(root: string) =>
 			edit(root, 'packages/strata-bootstrap/package.json', (text) =>
 				text.replace(
-					'"@simplewebauthn/server": ">=14.2.1"',
+					'"@simplewebauthn/server": "^14.2.1"',
 					'"@simplewebauthn/server": ">=14.2.1 <15.0.0"',
 				),
 			),
 		[
-			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a ">=" minimum with no upper bound, got ">=14.2.1 <15.0.0".',
+			'packages/strata-bootstrap/package.json: peerDependencies.@simplewebauthn/server must be a caret range, got ">=14.2.1 <15.0.0".',
 		],
 	],
 	[
@@ -205,14 +225,14 @@ test.each([
 		'a minimum below or above the version bun.lock resolves',
 		async (root: string) => {
 			await edit(root, core, (text) =>
-				text.replace('"@node-saml/node-saml": ">=5.2.0"', '"@node-saml/node-saml": ">=5.1.0"'),
+				text.replace('"@node-saml/node-saml": "^5.2.0"', '"@node-saml/node-saml": "^5.1.0"'),
 			);
 			await edit(root, 'package.json', (text) =>
 				text.replace('"typescript": ">=7.1.2"', '"typescript": ">=7.2.0"'),
 			);
 		},
 		[
-			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got ">=5.1.0".',
+			'packages/strata-core/package.json: peerDependencies.@node-saml/node-saml must start at 5.2.0, the version bun.lock resolves, got "^5.1.0".',
 			'package.json: devDependencies.typescript must start at 7.1.2, the version bun.lock resolves, got ">=7.2.0".',
 		],
 	],
@@ -241,6 +261,29 @@ test.each([
 			`packages/strata-bootstrap/package.json: peerDependencies.@getstrata/core must be ${releaseRange}; framework packages move together on one major.`,
 			'package.json: dependencies.@getstrata/cli must be workspace:*; framework packages move together on one major.',
 		],
+	],
+	[
+		'SAML and WebAuthn peers required by default',
+		async (root: string) => {
+			for (const file of [core, 'packages/strata-bootstrap/package.json']) {
+				await edit(root, file, (text) => text.replace('"optional": true', '"optional": false'));
+			}
+		},
+		[
+			'@getstrata/core: @node-saml/node-saml must be declared only as an optional peer.',
+			'@getstrata/bootstrap: @simplewebauthn/server must be declared only as an optional peer.',
+		],
+	],
+	[
+		'an optional peer also listed as a direct runtime dependency',
+		(root: string) =>
+			edit(root, core, (text) =>
+				text.replace(
+					'"@xmldom/xmldom": "^0.9.12"',
+					'"@xmldom/xmldom": "^0.9.12",\n\t\t"@node-saml/node-saml": "^5.2.0"',
+				),
+			),
+		['@getstrata/core: @node-saml/node-saml must be declared only as an optional peer.'],
 	],
 	[
 		'tracked shims or build output in a package built from src',

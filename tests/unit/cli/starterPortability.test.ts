@@ -12,6 +12,7 @@ import {
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import { parseCreateStrataArgs } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { testDatabaseUrl } from '../../../packages/strata-starter/src/renderEnvironment.ts';
 import { gitEnvironment } from '../../../scripts/git-environment.ts';
 import { git } from '../../helpers/git.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
@@ -124,9 +125,11 @@ describe('database name resolution', () => {
 		expect(ensure).not.toContain('_test');
 		expect(env).toMatch(/^DATABASE_URL=.*\/acme_postgres$/m);
 		expect(env).toMatch(/^MIGRATION_DATABASE_URL=.*\/acme_postgres$/m);
-		expect(env).toMatch(/^TEST_DATABASE_URL=postgresql:\/\/strata_app:.*\/acme_postgres_test$/m);
 		expect(env).toMatch(
-			/^TEST_MIGRATION_DATABASE_URL=postgresql:\/\/postgres:.*\/acme_postgres_test$/m,
+			/^TEST_DATABASE_URL=postgresql:\/\/strata_app:.*\/_strata_acme_postgres_[0-9a-f]{12}_test$/m,
+		);
+		expect(env).toMatch(
+			/^TEST_MIGRATION_DATABASE_URL=postgresql:\/\/postgres:.*\/_strata_acme_postgres_[0-9a-f]{12}_test$/m,
 		);
 	});
 
@@ -918,3 +921,16 @@ async function readAuthSources(app: string): Promise<string> {
 
 	return (await Promise.all(paths.map((path) => readFile(join(app, path), 'utf8')))).join('\n');
 }
+
+test('test database names are disjoint from app names and keep long names distinct', () => {
+	const prefix = 'a'.repeat(58);
+
+	const target = (name: string) => new URL(testDatabaseUrl(`postgres://app@localhost/${name}`));
+
+	const database = target(`${prefix}_test`).pathname.slice(1);
+
+	expect(database.length).toBeLessThanOrEqual(63);
+	expect(database.startsWith('_')).toBe(true);
+	expect(database).not.toBe(target(`${prefix}_prod`).pathname.slice(1));
+	expect(target('shop').pathname).not.toBe('/shop_test');
+});

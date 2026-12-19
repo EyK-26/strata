@@ -1,17 +1,12 @@
-import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
 import {
 	enableTenantRlsSql,
 	enableUserOwnedRlsSql,
 	generatedRlsBootstrapSql,
-} from '../../../src/core/tenant/enableTenantRls.ts';
+} from '@getstrata/core/tenant/enableTenantRls';
+
+import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
 
 import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
-
-const ENSURE_IMPORT = `import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n`;
-
-function ensureCall(provision = true): string {
-	return `\n  await ensureAppDatabase({ provision: ${provision}, environment });\n\n`;
-}
 
 /** Column fragments shared by the generated PostgreSQL schema migrations. */
 const SQL_COLUMNS = Object.freeze({
@@ -323,7 +318,7 @@ export default migration;
 }
 
 /** The development-only demo seed: `bun run db:seed:demo` or `strata migrate --seed`. */
-function renderSeedTs(plan: StarterFeaturePlan): string {
+function renderSeedTs(plan: StarterFeaturePlan, legacyProvisioning = false): string {
 	const verifyOn = plan.decisions.emailVerification;
 
 	const rlsOn = plan.decisions.rls;
@@ -390,7 +385,15 @@ import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
     }`
 		: `    const invoke = app.invoke;`;
 
-	return `${imports}${ENSURE_IMPORT}${applicationImports}
+	const ensureImport = legacyProvisioning
+		? 'import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n'
+		: '';
+
+	const provision = legacyProvisioning
+		? '\n  await ensureAppDatabase({ provision: true, environment });\n\n'
+		: '';
+
+	return `${imports}${ensureImport}${applicationImports}
 import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { databaseEnvironment } from "../bootstrap/database.ts";
@@ -403,7 +406,7 @@ export async function seed(input: Readonly<Record<string, string | undefined>> =
     throw new Error("Demo seeding is disabled in production and staging.");
   }
 
-${ensureCall()}${openApplication}
+${provision}${openApplication}
 
   try {
 ${invocation}

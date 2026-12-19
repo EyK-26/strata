@@ -126,6 +126,8 @@ export {
 	postgresUrlUsername,
 	quoteSqlIdentifier,
 	quoteSqlLiteral,
+	resolvePostgresAdminUrl,
+	POSTGRES_ADMINISTRATIVE_ROLE_SQL,
 } from './postgresAppRole';
 export { enableTenantRlsSql, enableUserOwnedRlsSql, generatedRlsBootstrapSql, RLS_HELPER_SQL };
 export {

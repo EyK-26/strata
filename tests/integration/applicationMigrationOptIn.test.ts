@@ -1,38 +1,47 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
-import { type ApplicationAuthServices, defineApp } from '../../src/bootstrap/application';
+import {
+	type AppDefinition,
+	type ApplicationAuthServices,
+	defineApp,
+} from '../../src/bootstrap/application';
 import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
-	createIsolatedPostgres,
 	isolatedConnection,
+	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../helpers/migrationPostgres';
 
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
-	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, async () => {
-		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
+	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, () =>
+		withMigrationPostgres(verifyMigration, 'migration_opt_in'));
 
-		const database = await createIsolatedPostgres('migration_opt_in');
+	async function verifyMigration(database: IsolatedPostgres & { runtimeUrl: string }) {
+		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
 
 		const provisions: boolean[] = [];
 
 		let migrations = 0;
 
-		const app = defineApp({
+		let databaseReads = 0;
+
+		const definition: AppDefinition<ApplicationAuthServices> = {
 			root,
 			frontend: 'api',
 			tenancy: 'none',
 			models: [],
 			repositories: [],
-			database: () => isolatedConnection(database),
-			migrate: async () => {
-				migrations++;
+			database: () => {
+				databaseReads++;
+
+				return { ...isolatedConnection(database), url: database.runtimeUrl };
 			},
 			ensureDatabase: async ({ provision }) => {
 				provisions.push(provision);
@@ -59,13 +68,23 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 					},
 				}),
 			},
+		};
+
+		const app = defineApp({
+			...definition,
+			migrate: async () => {
+				migrations++;
+			},
 		});
+
+		const builtIn = defineApp(definition);
 
 		const environment = {
 			APP_ENV,
 			APP_URL: 'https://migration-opt-in.example.test',
 			// The app receives its isolated connection from database(), independent of defaults.
 			APP_DATABASE_URL: UNOPENED_POSTGRES.url,
+			MIGRATION_DATABASE_URL: database.url,
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',
@@ -82,6 +101,19 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 		};
 
 		try {
+			await mkdir(join(root, 'src/db/migrations'), { recursive: true });
+
+			await Bun.write(
+				join(root, 'src/db/migrations/0001_witness.ts'),
+				`
+export default {
+	name: '0001_witness',
+	async up(db) { await db.unsafe('CREATE TABLE migration_witness (id integer)'); },
+	async down(db) { await db.unsafe('DROP TABLE migration_witness'); },
+};
+`,
+			);
+
 			for (const options of [{}, { migrate: true }]) {
 				const boot = await app.bootstrapApp({ ...options, environment });
 
@@ -94,6 +126,20 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 					expect((await boot.application.stop()).successful).toBe(true);
 				}
 			}
+
+			expect(provisions).toEqual([false, !['production', 'staging'].includes(APP_ENV)]);
+			expect(databaseReads).toBe(2);
+			provisions.length = 0;
+			databaseReads = 0;
+
+			for (const options of [{}, { migrate: true }]) {
+				const boot = await builtIn.bootstrapApp({ ...options, environment });
+
+				expect((await boot.application.stop()).successful).toBe(true);
+			}
+
+			expect(provisions).toEqual([false, true]);
+			expect(databaseReads).toBe(2);
 
 			if (APP_ENV === 'test') {
 				const shutdownEnvironment = { ...environment, SHUTDOWN_TIMEOUT_MS: '25' };
@@ -143,9 +189,9 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 				}
 			}
 		} finally {
-			await Promise.all([database.drop(), rm(root, { recursive: true, force: true })]);
+			await rm(root, { recursive: true, force: true });
 		}
-	});
+	}
 }
 
 test('database resolution never provisions implicitly and explicit production provisioning stays guarded', async () => {

@@ -4,12 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { renderModuleScaffold } from './renderModule';
 import { renderRlsModuleScaffold } from './renderRlsModule';
 import { renderTableMigration } from './renderTableMigration';
-import {
-	appRelativePath,
-	scaffoldArguments,
-	writeScaffoldFile,
-	writeScaffoldFiles,
-} from './scaffoldFile';
+import { appRelativePath, scaffoldArguments, writeScaffoldFiles } from './scaffoldFile';
 import {
 	assertUnreservedTableName,
 	migrationDirectory,
@@ -22,14 +17,12 @@ import {
 	webViewsDirectory,
 } from './utils';
 
-async function writeModuleFiles(directory: string, files: ReadonlyMap<string, string>) {
-	for (const [fileName, content] of files) {
-		await writeScaffoldFile(
-			relative(process.cwd(), join(directory, fileName)).split(sep),
-			content,
-			'Module file',
-		);
-	}
+function moduleFiles(directory: string, files: ReadonlyMap<string, string>, label = 'Module file') {
+	return Array.from(files, ([name, content]) => ({
+		segments: relative(process.cwd(), join(directory, name)).split(sep),
+		content,
+		label,
+	}));
 }
 
 async function makeModuleCommand(...args: string[]): Promise<void> {
@@ -54,10 +47,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	const moduleName = toPascalCase(name);
 
 	const moduleIdentifier = toCamelCase(name);
-
-	if (!moduleName || !moduleIdentifier || !moduleSlug) {
-		throw new Error('make:module requires a valid module name.');
-	}
 
 	const choices = await scaffoldChoices();
 
@@ -103,11 +92,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
 
 		await writeScaffoldFiles([
-			...Array.from(files, ([fileName, content]) => ({
-				segments: relative(process.cwd(), join(directory, fileName)).split(sep),
-				content,
-				label: 'Module file',
-			})),
+			...moduleFiles(directory, files),
 			{
 				segments: relative(process.cwd(), migrationFile).split(sep),
 				content: migration,
@@ -130,25 +115,28 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	assertUnreservedTableName(tableName, 'make:module without --rls');
 
-	await writeModuleFiles(directory, files);
+	const createdViewsDirectory = withWeb ? webViewsDirectory(pluralSlug) : undefined;
 
-	let createdViewsDirectory: string | undefined;
+	const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${tableName}`;
 
-	if (withWeb) {
-		const viewsDirectory = webViewsDirectory(pluralSlug);
+	const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
 
-		createdViewsDirectory = viewsDirectory;
-		for (const [fileName, content] of viewFiles) {
-			await writeScaffoldFile(
-				relative(process.cwd(), join(viewsDirectory, fileName)).split(sep),
-				content,
-				'Module view',
-			);
-		}
-
-		await writeModuleFiles(directory, webFiles);
-	}
-
+	await writeScaffoldFiles([
+		...moduleFiles(directory, files),
+		...(createdViewsDirectory ? moduleFiles(createdViewsDirectory, viewFiles, 'Module view') : []),
+		...(withWeb ? moduleFiles(directory, webFiles) : []),
+		{
+			segments: relative(process.cwd(), migrationFile).split(sep),
+			content: renderTableMigration({
+				name: migrationName,
+				table: tableName,
+				key: 'id',
+				keyType: 'serial',
+				nameColumn: true,
+			}),
+			label: 'Migration',
+		},
+	]);
 	console.log(`Created module scaffold in: ${appRelativePath(directory)}/`);
 
 	if (createdViewsDirectory) {
@@ -159,21 +147,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);
 	console.log(
 		`The module registers ${moduleName} and grants administrators ${pluralSlug}:list, :view, :create, :update and :delete in index.ts. Access is denied until you implement ${moduleName}Policy.`,
-	);
-	const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${tableName}`;
-
-	const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
-
-	await writeScaffoldFile(
-		relative(process.cwd(), migrationFile).split(sep),
-		renderTableMigration({
-			name: migrationName,
-			table: tableName,
-			key: 'id',
-			keyType: 'serial',
-			nameColumn: true,
-		}),
-		'Migration',
 	);
 	console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 	console.log(

@@ -4,8 +4,11 @@ import type { DatabaseConnectionOptions } from '@getstrata/core/database/session
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	openPostgresAdminConnection,
+	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
 	type PostgresRuntimeGrants,
+	postgresUrlUsername,
+	quoteSqlIdentifier,
 } from '@getstrata/core/tenant/enableTenantRls';
 
 import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
@@ -44,7 +47,7 @@ function describeScheme(scheme: string | undefined): string {
  * The message names the scheme alone, so nothing from the URL's credentials is shown.
  */
 function assertCompleteServerUrl(url: string, scheme: string, source: string): void {
-	if (!/^[^:]+:\/\/\S+$/.test(url.trim())) {
+	if (!/^[^:]+:\/\/\S+$/.test(url.trim()) || !URL.canParse(url.trim())) {
 		throw new TypeError(
 			`${source} is an incomplete ${scheme}: URL. Expected ${scheme}://host/database.`,
 		);
@@ -119,6 +122,8 @@ interface ProvisionDatabaseOptions {
 	readonly password?: string;
 	readonly production: boolean;
 	readonly provision?: boolean;
+	/** Defer table and sequence grants until the built-in migration finishes. */
+	readonly beforeMigration?: boolean;
 	readonly rls?: boolean;
 	readonly operationsUrl?: string;
 	/** RLS: the runtime privileges of the application's own tables (see `withMigrationDatabase`). */
@@ -146,6 +151,28 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 	const operations =
 		options.rls && !options.production ? resolveLocalOperationsRole(options) : undefined;
 
+	const runtimeRole = postgresUrlUsername(options.runtimeUrl);
+
+	if (!runtimeRole?.trim()) {
+		throw new Error(
+			'Database provisioning requires an explicit runtime login in the database URL.',
+		);
+	}
+
+	quoteSqlIdentifier(runtimeRole, 'runtime role');
+
+	const migrationRole = postgresUrlUsername(options.migrationUrl ?? '') ?? 'postgres';
+
+	if (options.production && (runtimeRole === migrationRole || runtimeRole === 'postgres')) {
+		throw new Error(
+			'Production/staging provisioning requires a restricted runtime login distinct from the migration login.',
+		);
+	}
+
+	// Local invocations with the administrator in both slots still prepare the default app role.
+	const role =
+		runtimeRole === migrationRole || runtimeRole === 'postgres' ? undefined : runtimeRole;
+
 	await provisionDatabaseRoles(
 		{
 			runtimeUrl: options.runtimeUrl,
@@ -154,6 +181,8 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 			rls: options.rls,
 			runtimeGrants: options.runtimeGrants,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+			role,
+			preserveExistingRole: role !== undefined && role !== POSTGRES_APP_ROLE,
 		},
 		operations,
 	);

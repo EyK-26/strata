@@ -19,7 +19,11 @@ import type {
 	TransactionCharacteristics,
 } from './driverPorts';
 import { driverRows, nativeTransaction } from './nativeTransactions';
-import { createNativePostgresPool, isPostgresConstraintReply } from './postgresNative';
+import {
+	createNativePostgresPool,
+	isPostgresConstraintReply,
+	poolTimeoutMilliseconds,
+} from './postgresNative';
 import { postgresDialect } from './sqlDialects';
 
 type PostgresNativeRows = readonly unknown[] & { readonly command?: string | null };
@@ -207,19 +211,6 @@ function scheduleDeadline(expire: () => void, ms: number) {
 	const timer = setTimeout(expire, ms);
 
 	return () => clearTimeout(timer);
-}
-
-function poolTimeoutMilliseconds(seconds = 10): number {
-	if (
-		typeof seconds !== 'number' ||
-		!Number.isFinite(seconds) ||
-		seconds < 0.001 ||
-		seconds * 1000 > 2_147_483_647
-	) {
-		throw new RangeError('PostgreSQL poolTimeout must be between 0.001 and 2147483.647 seconds.');
-	}
-
-	return Math.ceil(seconds * 1000);
 }
 
 function createRawPostgresPoolFromNative(

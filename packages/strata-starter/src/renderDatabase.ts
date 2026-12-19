@@ -29,14 +29,14 @@ export function databaseOptions(environment: Readonly<Record<string, string | un
 
 function renderEnsureDatabaseTs(_projectName: string, plan?: StarterFeaturePlan): string {
 	const operations = plan?.decisions.rls
-		? ' rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL, runtimeGrants,'
+		? ' rls: true, operationsUrl: environment.OPERATIONS_DATABASE_URL, runtimeGrants, beforeMigration: options.beforeMigration,'
 		: '';
 
 	return `import { ensureDatabase } from "@getstrata/bootstrap/databaseCommands";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { databaseEnvironment, databaseOptions } from "./database.ts";${plan?.decisions.rls ? '\nimport { runtimeGrants } from "../db/runtimeGrants.ts";' : ''}
 
-export async function ensureAppDatabase(options: { provision?: boolean; environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<string> {
+export async function ensureAppDatabase(options: { provision?: boolean;${plan?.decisions.rls ? ' beforeMigration?: boolean;' : ''} environment?: Readonly<Record<string, string | undefined>> } = {}): Promise<string> {
   const environment = databaseEnvironment(options.environment ?? process.env);
 
   const connection = databaseOptions(environment);

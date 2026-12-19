@@ -17,6 +17,7 @@ import {
 	createIsolatedPostgres,
 	type IsolatedPostgres,
 } from '../tests/helpers/isolatedPostgres.ts';
+import { isolatedRuntimeEnvironment } from '../tests/helpers/isolatedRuntimeEnvironment.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
@@ -151,13 +152,9 @@ async function main(): Promise<void> {
 			'applyStripeWebhook template changed; update the smoke override',
 		);
 
-		// A throwaway PostgreSQL database; the smoke migrates and serves through one URL.
+		// Serve through the restricted login after the migration owner prepares the schema.
 		database = await createIsolatedPostgres('integrations_smoke');
-		const databaseUrl = database.url;
-
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(database.url));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';

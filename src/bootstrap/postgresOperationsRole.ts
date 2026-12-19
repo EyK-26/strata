@@ -2,6 +2,8 @@ import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { quoteSqlIdentifier, quoteSqlLiteral } from '@getstrata/core/tenant/enableTenantRls';
 
+import { connectionIdentity } from './operationsDatabase';
+
 type Sql = { unsafe<T>(text: string, params?: readonly unknown[]): Promise<T[]> };
 
 interface LocalOperationsRole {
@@ -9,6 +11,7 @@ interface LocalOperationsRole {
 	readonly role: string;
 	readonly password: string;
 	readonly url: string;
+	readonly beforeMigration?: boolean;
 }
 
 /** Any PostgreSQL identifier up to 63 bytes; it is always quoted where it is used. */
@@ -41,6 +44,7 @@ function literal(value: string): string {
 function resolveLocalOperationsRole(options: {
 	runtimeUrl: string;
 	operationsUrl?: string;
+	beforeMigration?: boolean;
 	migrationUrl?: string;
 }): LocalOperationsRole {
 	if (!options.migrationUrl?.trim()) {
@@ -59,18 +63,19 @@ function resolveLocalOperationsRole(options: {
 
 	const local = (url: URL) =>
 		['postgres:', 'postgresql:'].includes(url.protocol) &&
-		['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+		['localhost', '127.0.0.1', '[::1]'].includes(url.hostname.toLowerCase()) &&
 		url.search === '' &&
 		url.hash === '';
 
 	const sameServer = (url: URL) =>
-		url.hostname === runtime.hostname && (url.port || '5432') === (runtime.port || '5432');
+		url.hostname.toLowerCase() === runtime.hostname.toLowerCase() &&
+		Number(url.port || '5432') === Number(runtime.port || '5432');
 
 	if (
 		!local(runtime) ||
 		!local(operations) ||
-		!sameServer(operations) ||
-		operations.pathname !== runtime.pathname ||
+		connectionIdentity(operations.href, 'OPERATIONS_DATABASE_URL').target !==
+			connectionIdentity(runtime.href, 'DATABASE_URL').target ||
 		(migration !== undefined && (!local(migration) || !sameServer(migration)))
 	) {
 		throw new TypeError(
@@ -96,6 +101,7 @@ function resolveLocalOperationsRole(options: {
 		role,
 		password,
 		url: operations.href,
+		...(options.beforeMigration ? { beforeMigration: true } : {}),
 	});
 }
 
@@ -104,6 +110,7 @@ function postgresOperationsRoleSql(options: {
 	database: string;
 	role: string;
 	password: string;
+	beforeMigration?: boolean;
 }): string {
 	const database = quoteSqlIdentifier(identifier(options.database));
 
@@ -116,6 +123,20 @@ function postgresOperationsRoleSql(options: {
 	if (!options.password.trim()) {
 		throw new TypeError('A dedicated local operations password is required.');
 	}
+
+	// Authenticate the operations login before DDL. Only the resulting schema needs
+	// object grants. Standalone provisioning and Docker initialization still do both.
+	const grants = options.beforeMigration
+		? ''
+		: `REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role};
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${role};
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};
+`;
 
 	return `SELECT pg_advisory_xact_lock(hashtext('strata:postgres-privileges'), hashtext(current_database()));
 DO $strata_operations$
@@ -144,15 +165,7 @@ REVOKE ALL PRIVILEGES ON DATABASE ${database} FROM ${role};
 GRANT CONNECT ON DATABASE ${database} TO ${role};
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM ${role};
 GRANT USAGE ON SCHEMA public TO ${role};
-REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM ${role};
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role};
-REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM ${role};
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${role};
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role};
-DO $strata_operations$
+${grants}DO $strata_operations$
 BEGIN
   IF has_schema_privilege(${name}, 'public', 'CREATE')
     OR has_database_privilege(${name}, current_database(), 'CREATE')

@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, jest, spyOn, test } from 'bun:test';
 
 import RedisCacheStore from '@getstrata/core/cache/redisCacheStore';
 import type { DurableListener } from '@getstrata/core/events/outbox';
@@ -31,7 +31,7 @@ import { startScriptedRedis } from '../helpers/scriptedRedisServer';
  * no renewal starts once the work has finished.
  */
 
-type Plan = 'healthy' | 'lost' | 'failed' | 'stalled';
+type Plan = 'healthy' | 'lost' | 'failed' | 'stalled' | { delayReply(leaseMs: number): void };
 
 interface Outcome {
 	readonly aborted: boolean;
@@ -40,7 +40,7 @@ interface Outcome {
 }
 
 /** The renewals one run sees, decided by the plan; the work is told when to finish. */
-function renewals(plan: Plan) {
+function renewals(plan: Plan, leaseMs: number, intervalMs = Math.floor(leaseMs / 3)) {
 	let count = 0;
 
 	let afterFinish = 0;
@@ -52,6 +52,10 @@ function renewals(plan: Plan) {
 	const abortSeen = Promise.withResolvers<void>();
 
 	const enoughRenewals = Promise.withResolvers<void>();
+
+	const lateReply = Promise.withResolvers<void>();
+
+	let lateSignal: AbortSignal | undefined;
 
 	return {
 		/** The outcome of one renewal: held (true), taken (false), or a failure. */
@@ -79,6 +83,11 @@ function renewals(plan: Plan) {
 				await abortSeen.promise;
 			}
 
+			if (typeof plan === 'object') {
+				plan.delayReply(leaseMs);
+				lateReply.resolve();
+			}
+
 			return true;
 		},
 		/**
@@ -86,6 +95,16 @@ function renewals(plan: Plan) {
 		 * Work a holder starts again after the abort (a cache claiming anew) ends at once.
 		 */
 		async work(signal: AbortSignal): Promise<void> {
+			if (typeof plan === 'object') {
+				if (!lateSignal) {
+					lateSignal = signal;
+					jest.advanceTimersByTime(intervalMs);
+					await lateReply.promise;
+				}
+
+				return;
+			}
+
 			if (aborted) {
 				return;
 			}
@@ -111,12 +130,15 @@ function renewals(plan: Plan) {
 			abortSeen.resolve();
 		},
 		/** Waits several renewal intervals after the work finished, counting renewals that started. */
-		async finish(intervalMs: number): Promise<Pick<Outcome, 'aborted' | 'renewalsAfterFinish'>> {
+		async finish(): Promise<Pick<Outcome, 'aborted' | 'renewalsAfterFinish'>> {
 			finished = true;
 			abortSeen.resolve();
-			await Bun.sleep(intervalMs * 5);
 
-			return { aborted, renewalsAfterFinish: afterFinish };
+			if (typeof plan === 'string') {
+				await Bun.sleep(intervalMs * 5);
+			}
+
+			return { aborted: lateSignal?.aborted ?? aborted, renewalsAfterFinish: afterFinish };
 		},
 	};
 }
@@ -130,7 +152,11 @@ interface HeartbeatUser {
 const scheduler: HeartbeatUser = {
 	name: 'scheduler',
 	async run(plan) {
-		const control = renewals(plan);
+		const leaseMs = 150;
+
+		const renewalMs = 10;
+
+		const control = renewals(plan, leaseMs, renewalMs);
 
 		let completed = false;
 
@@ -154,11 +180,11 @@ const scheduler: HeartbeatUser = {
 			coordination: 'redis',
 			namespace: 'test:lease-heartbeat',
 			leaseStore: store,
-			leaseMs: 150,
-			renewalMs: 10,
+			leaseMs,
+			renewalMs,
 		}).catch(() => 0);
 
-		return { ...(await control.finish(10)), completed };
+		return { ...(await control.finish()), completed };
 	},
 };
 
@@ -171,7 +197,9 @@ const cacheReply = (value: object) => {
 const cache: HeartbeatUser = {
 	name: 'Redis cache fill',
 	async run(plan) {
-		const control = renewals(plan);
+		const leaseMs = 60;
+
+		const control = renewals(plan, leaseMs);
 
 		let completed = false;
 
@@ -207,7 +235,7 @@ const cache: HeartbeatUser = {
 
 		const store = new RedisCacheStore(server.url, 10_000, {
 			commandTimeoutMs: 20_000,
-			leaseMs: 60,
+			leaseMs,
 			fillTimeoutMs: 20_000,
 			waitTimeoutMs: 1000,
 			generationRetentionMs: 60_000,
@@ -223,7 +251,7 @@ const cache: HeartbeatUser = {
 				})
 				.catch(() => undefined);
 
-			return { ...(await control.finish(20)), completed };
+			return { ...(await control.finish()), completed };
 		} finally {
 			store.close();
 			server.stop();
@@ -245,16 +273,34 @@ const outbox: HeartbeatUser = {
 		? {}
 		: { skip: 'needs PostgreSQL' }),
 	async run(plan) {
-		const control = renewals(plan);
+		// In the controlled case only local time expires. PostgreSQL must accept the renewal.
+		const leaseMs = typeof plan === 'object' ? 60_000 : 90;
+
+		const control = renewals(plan, leaseMs);
+
+		const intervalMs = Math.floor(leaseMs / 3);
+
+		let elapsed = 0;
+
+		const advance = () => {
+			elapsed += intervalMs;
+			jest.advanceTimersByTime(intervalMs);
+		};
 
 		const listener: DurableListener = {
 			name: 'receipt',
 			event: 'orders.created',
-			handle: (_event, { signal }) => control.work(signal),
+			handle: (_event, { signal }) => {
+				if (plan === 'healthy') {
+					advance();
+				}
+
+				return control.work(signal);
+			},
 		};
 
 		return await withOutboxes(
-			[{ leaseMs: 90, maxAttempts: 1, listeners: [listener] }],
+			[{ leaseMs, maxAttempts: 1, listeners: [listener] }],
 			async (fixture) => {
 				const [delivering] = fixture.outboxes;
 
@@ -263,20 +309,97 @@ const outbox: HeartbeatUser = {
 				}
 
 				await fixture.publish(delivering);
-				fixture.faults.beforeInvoke = async (envelope) => {
-					if (envelope.actor?.kind !== 'system' || envelope.actor.policy !== 'outbox.renew') {
-						return;
-					}
 
-					if (!(await control.renew())) {
-						// Another owner takes the delivery: the renewal itself then reports the loss.
-						await fixture.db.unsafe("UPDATE strata_outbox_delivery SET lease_token='other-owner'");
+				// A healthy store answers before each deadline. Step both clocks on
+				// successful SQL replies so host scheduling cannot turn it into expiry.
+				if (plan === 'healthy') {
+					const [published] = await fixture.db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
+
+					const start = Number(defined(published).available_at);
+
+					let confirmed = 0;
+
+					jest.useFakeTimers();
+					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
+
+					try {
+						fixture.faults.beforeInvoke = async (envelope) => {
+							if (envelope.actor?.kind === 'system' && envelope.actor.policy === 'outbox.renew') {
+								await control.renew();
+							}
+						};
+						fixture.faults.afterExecute = (policy, { text }, rows) => {
+							if (text.includes('AS now_ms')) {
+								return [{ now_ms: start + elapsed }];
+							}
+
+							if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {
+								expect(rows).toHaveLength(1);
+								confirmed++;
+
+								if (confirmed < 3) {
+									advance();
+								}
+							}
+
+							return rows;
+						};
+						await delivering.processNext();
+						expect(confirmed).toBe(3);
+						const finished = control.finish();
+
+						jest.advanceTimersByTime(intervalMs * 5);
+						const outcome = await finished;
+
+						const [delivery] = await fixture.delivery();
+
+						expect(confirmed).toBe(3);
+
+						return { ...outcome, completed: delivery?.status === 'completed' };
+					} finally {
+						clock.mockRestore();
+						jest.useRealTimers();
 					}
-				};
+				}
+
+				if (typeof plan === 'object') {
+					fixture.faults.afterExecute = async (policy, { text }, rows) => {
+						if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {
+							expect(rows).toHaveLength(1);
+							await control.renew();
+						}
+
+						return rows;
+					};
+				} else {
+					fixture.faults.beforeInvoke = async (envelope) => {
+						if (envelope.actor?.kind !== 'system' || envelope.actor.policy !== 'outbox.renew') {
+							return;
+						}
+
+						if (!(await control.renew())) {
+							// Another owner takes the delivery: the renewal itself then reports the loss.
+							await fixture.db.unsafe(
+								"UPDATE strata_outbox_delivery SET lease_token='other-owner'",
+							);
+						}
+					};
+				}
+
 				await delivering.processNext();
-				const outcome = await control.finish(30);
+				const outcome = await control.finish();
 
-				return { ...outcome, completed: (await fixture.delivery())[0]?.status === 'completed' };
+				const [delivery] = await fixture.delivery();
+
+				return {
+					...outcome,
+					// The listener's scope can close before the owning heartbeat drains.
+					aborted:
+						typeof plan === 'object' ? delivery?.error_code === 'lease_expired' : outcome.aborted,
+					completed: delivery?.status === 'completed',
+				};
 			},
 		);
 	},
@@ -294,7 +417,9 @@ const worker: HeartbeatUser = {
 	name: 'Redis Streams worker',
 	...(process.env.REDIS_URL ? {} : { skip: 'needs Redis' }),
 	async run(plan) {
-		const control = renewals(plan);
+		const leaseMs = 150;
+
+		const control = renewals(plan, leaseMs);
 
 		const redisUrl = defined(process.env.REDIS_URL);
 
@@ -324,7 +449,7 @@ const worker: HeartbeatUser = {
 			0,
 			keys,
 			undefined,
-			150,
+			leaseMs,
 		);
 
 		const send = RedisClient.prototype.send;
@@ -352,7 +477,7 @@ const worker: HeartbeatUser = {
 		try {
 			await queue.dispatch(job, {});
 			await streams.processNext();
-			const outcome = await control.finish(50);
+			const outcome = await control.finish();
 
 			let remaining = 0;
 
@@ -395,5 +520,28 @@ for (const user of [scheduler, cache, outbox, worker]) {
 				expect(outcome.renewalsAfterFinish).toBe(0);
 			});
 		}
+
+		test('a successful reply after expiry cannot authorize completion', async () => {
+			jest.useFakeTimers();
+			const time = performance.now.bind(performance);
+
+			let elapsed = 0;
+
+			const clock = spyOn(performance, 'now').mockImplementation(() => time() + elapsed);
+
+			try {
+				const outcome = await user.run({
+					delayReply(leaseMs) {
+						// Only the monotonic clock passes the deadline; the expiry callback cannot run.
+						elapsed += leaseMs;
+					},
+				});
+
+				expect(outcome).toEqual({ aborted: true, completed: false, renewalsAfterFinish: 0 });
+			} finally {
+				clock.mockRestore();
+				jest.useRealTimers();
+			}
+		});
 	});
 }

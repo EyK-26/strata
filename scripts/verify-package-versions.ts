@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 
 import { gitEnvironment } from './git-environment';
 import { checkPackagePeerCompatibility, type PackageVersion } from './release-readiness';
+import { parseStableVersion } from './stable-version';
 
 const ROOT = join(import.meta.dir, '..');
 
@@ -20,6 +21,11 @@ const PACKAGE_DIRS: Record<string, string> = {
 	'@getstrata/cli': 'packages/strata-cli/package.json',
 	'@getstrata/starter': 'packages/strata-starter/package.json',
 	'create-strata': 'packages/create-strata/package.json',
+};
+
+const OPTIONAL_RUNTIME_PEERS: Readonly<Record<string, string>> = {
+	'@getstrata/core': '@node-saml/node-saml',
+	'@getstrata/bootstrap': '@simplewebauthn/server',
 };
 
 /** Packages whose build reads src directly; their directories carry no source of their own. */
@@ -43,9 +49,6 @@ const RANGE_SECTIONS = [
 ] as const;
 
 type Manifest = Partial<Record<(typeof RANGE_SECTIONS)[number], Record<string, string>>>;
-
-/** An open-ended minimum: the tested release and every later patch, minor and major. */
-const MINIMUM_RANGE = /^>=(\d+\.\d+\.\d+)$/;
 
 /**
  * The framework packages are released together, and an install holds one copy of each class
@@ -76,9 +79,8 @@ async function lockedVersions(root: string): Promise<Map<string, string>> {
 }
 
 /**
- * Every external requirement is a minimum at the version the lockfile resolves and tests, with no
- * upper bound; framework packages are workspace links in the repository root and stay on the
- * release major in the published manifests.
+ * Workspace tooling follows the tested minimum. Published runtime dependencies and
+ * peers stay within the compatible version range starting at the tested release.
  */
 function checkDependencyRanges(
 	file: string,
@@ -102,12 +104,17 @@ function checkDependencyRanges(
 				continue;
 			}
 
-			const minimum = MINIMUM_RANGE.exec(range)?.[1];
+			const published = file.startsWith('packages/') && section !== 'devDependencies';
 
-			if (minimum === undefined) {
-				mismatches.push(
-					`${file}: ${section}.${name} must be a ">=" minimum with no upper bound, got "${range}".`,
-				);
+			const prefix = published ? '^' : '>=';
+
+			const minimum =
+				typeof range === 'string' && range.startsWith(prefix) ? range.slice(prefix.length) : '';
+
+			if (!parseStableVersion(minimum)) {
+				const rule = published ? 'a caret range' : 'a ">=" minimum with no upper bound';
+
+				mismatches.push(`${file}: ${section}.${name} must be ${rule}, got "${range}".`);
 
 				continue;
 			}
@@ -172,6 +179,7 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 			license?: string;
 			author?: unknown;
 			engines?: { bun?: string };
+			peerDependenciesMeta?: Record<string, { optional?: boolean }>;
 			repository?: { type: string; url: string; directory: string };
 			files?: string[];
 		};
@@ -180,6 +188,18 @@ async function verifyPackageMetadata(root: string = ROOT): Promise<string[]> {
 		mismatches.push(
 			...checkDependencyRanges(relativePath, packageJson, locked, () => `^${release}`),
 		);
+
+		const optionalPeer = OPTIONAL_RUNTIME_PEERS[name];
+
+		if (
+			optionalPeer &&
+			(!packageJson.peerDependencies?.[optionalPeer] ||
+				packageJson.peerDependenciesMeta?.[optionalPeer]?.optional !== true ||
+				Object.hasOwn(packageJson.dependencies ?? {}, optionalPeer) ||
+				Object.hasOwn(packageJson.optionalDependencies ?? {}, optionalPeer))
+		) {
+			mismatches.push(`${name}: ${optionalPeer} must be declared only as an optional peer.`);
+		}
 
 		if (packageJson.version !== release) {
 			mismatches.push(

@@ -3,7 +3,7 @@
 /**
  * CI change scope: decide whether a change only touches documentation.
  *
- * A documentation-only change runs the build, the static checks and the unit suite, which
+ * A documentation-only pull request runs the build, the static checks and the unit suite, which
  * read the repository docs (links, examples, command lists). The service-backed suites run
  * for every other change. Anything this script cannot classify runs the full suite.
  */
@@ -48,7 +48,7 @@ function diffRange(
 function changedFiles(base: string, head: string, cwd?: string): string[] {
 	// Three dots compare against the merge base; --no-renames lists both sides of a rename.
 	const result = Bun.spawnSync(
-		['git', 'diff', '--name-only', '--no-renames', `${base}...${head}`],
+		['git', 'diff', '--name-only', '-z', '--no-renames', `${base}...${head}`, '--'],
 		{
 			cwd,
 			env: gitEnvironment(process.env),
@@ -59,17 +59,18 @@ function changedFiles(base: string, head: string, cwd?: string): string[] {
 		throw new Error(`git diff failed: ${result.stderr.toString().trim()}`);
 	}
 
-	return result.stdout
-		.toString()
-		.split('\n')
-		.map((line) => line.trim())
-		.filter(Boolean);
+	return result.stdout.toString().split('\0').filter(Boolean);
 }
 
 function resolveScope(
 	env: Readonly<Record<string, string | undefined>>,
 	listFiles: (base: string, head: string) => string[] = changedFiles,
 ): ChangeScope {
+	// Release admission accepts a successful push on main. Only PRs can run fewer checks.
+	if (env.GITHUB_EVENT_NAME !== 'pull_request') {
+		return 'full';
+	}
+
 	const range = diffRange(env);
 
 	if (!range) {
