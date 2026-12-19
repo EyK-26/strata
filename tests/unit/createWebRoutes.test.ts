@@ -74,7 +74,7 @@ describe('createWebRoutes', () => {
 		// Assets are read-only: GET and HEAD, never writes or TRACE.
 		expect(before).toEqual([
 			{ method: 'GET', path: '/assets/*', middleware: [] },
-			{ method: 'HEAD', path: '/assets/*', middleware: [] },
+			{ method: 'HEAD', path: '/assets/*', middleware: [], implicitHead: true },
 		]);
 		expect(response.status).toBe(200);
 		expect(await response.text()).toBe('body { color: black; }');
