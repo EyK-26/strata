@@ -109,13 +109,7 @@ const tenancyConnections = new WeakMap<
 	}
 >();
 
-async function rlsConfiguration(database: IsolatedPostgres) {
-	const cached = tenancyConnections.get(database);
-
-	if (cached) {
-		return cached;
-	}
-
+async function restrictedRuntime(database: IsolatedPostgres) {
 	const role = `qrun_${crypto.randomUUID().replaceAll('-', '')}`;
 
 	const password = crypto.randomUUID();
@@ -125,18 +119,27 @@ async function rlsConfiguration(database: IsolatedPostgres) {
 	control.pathname = '/postgres';
 	runtimeRoles.set(role, control.href);
 	await ensurePostgresAppRole(connect(database), { database: database.name, role, password });
-	const operations = await createOperationsRole(database.url);
-
-	operationsRoles.push(operations);
 	const url = new URL(database.url);
 
 	url.username = role;
 	url.password = password;
-	const configuration = {
-		connection: { ...isolatedConnection(database), url: url.href },
-		operationsUrl: operations.url,
-		role,
-	};
+
+	return { role, connection: { ...isolatedConnection(database), url: url.href } };
+}
+
+async function rlsConfiguration(database: IsolatedPostgres) {
+	const cached = tenancyConnections.get(database);
+
+	if (cached) {
+		return cached;
+	}
+
+	const runtime = await restrictedRuntime(database);
+
+	const operations = await createOperationsRole(database.url);
+
+	operationsRoles.push(operations);
+	const configuration = { ...runtime, operationsUrl: operations.url };
 
 	tenancyConnections.set(database, configuration);
 
@@ -953,7 +956,7 @@ test('production derived from defaults never provisions from a development datab
 
 	let configured: Readonly<Record<string, string | undefined>> | undefined;
 
-	const { definition } = await fixture({
+	const { definition, database } = await fixture({
 		ensureDatabase: async ({ environment }) => {
 			provisions++;
 			configured = environment;
@@ -966,7 +969,9 @@ test('production derived from defaults never provisions from a development datab
 		},
 	});
 
-	const app = defineApp(definition);
+	const runtime = await restrictedRuntime(database);
+
+	const app = defineApp({ ...definition, database: () => runtime.connection });
 
 	const environment = {
 		...PRODUCTION_BASELINE,
@@ -2291,7 +2296,11 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 
 	const { HTTP_PERSISTENCE_OPTIONS } = await import('../../src/bootstrap/httpPersistence');
 
-	const { app } = await fixture({ metrics: true });
+	const { definition, database } = await fixture({ metrics: true });
+
+	const runtime = await restrictedRuntime(database);
+
+	const app = defineApp({ ...definition, database: () => runtime.connection });
 
 	Object.assign(process.env, {
 		...PRODUCTION_BASELINE,

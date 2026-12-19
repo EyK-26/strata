@@ -2,6 +2,7 @@ import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { generateTotp } from '@getstrata/core/security/totp';
 
+import { quoteSqlIdentifier } from '../../../src/core/tenant/enableTenantRls';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 function requiredServer<T>(server: T | undefined): T {
@@ -140,27 +141,36 @@ async function isolatedDatabaseUrl(): Promise<string> {
 	return database.url;
 }
 
-/** Keep RLS HTTP traffic restricted and fixture maintenance on its own role. */
-async function isolatedRlsEnvironment(databaseUrl: string): Promise<Record<string, string>> {
+function isolatedRuntimeEnvironment(databaseUrl: string) {
 	if (!runtimeDatabaseSource) {
-		throw new Error('RLS fixture requires a restricted runtime PostgreSQL URL.');
+		throw new Error('Generated HTTP fixtures require a restricted runtime PostgreSQL URL.');
 	}
 
 	const runtime = new URL(runtimeDatabaseSource);
 
 	runtime.pathname = new URL(databaseUrl).pathname;
-	const operations = await createOperationsRole(databaseUrl);
-
-	operationsRoles.push(operations);
-	const operationsUrl = new URL(runtime);
-
-	operationsUrl.username = new URL(operations.url).username;
-	operationsUrl.password = new URL(operations.url).password;
 
 	return {
 		DATABASE_URL: runtime.href,
 		APP_DATABASE_URL: runtime.href,
 		MIGRATION_DATABASE_URL: databaseUrl,
+	};
+}
+
+/** Keep RLS HTTP traffic restricted and fixture maintenance on its own role. */
+async function isolatedRlsEnvironment(databaseUrl: string): Promise<Record<string, string>> {
+	const environment = isolatedRuntimeEnvironment(databaseUrl);
+
+	const operations = await createOperationsRole(databaseUrl);
+
+	operationsRoles.push(operations);
+	const operationsUrl = new URL(environment.DATABASE_URL);
+
+	operationsUrl.username = new URL(operations.url).username;
+	operationsUrl.password = new URL(operations.url).password;
+
+	return {
+		...environment,
 		OPERATIONS_DATABASE_URL: operationsUrl.href,
 	};
 }
@@ -2113,9 +2123,7 @@ export default probeModule;
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -2178,9 +2186,7 @@ export default probeModule;
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -2264,9 +2270,7 @@ export default probeModule;
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -2644,9 +2648,7 @@ export default probeModule;
 					tenancy === 'rls'
 						? await isolatedRlsEnvironment(databaseUrl)
 						: {
-								DATABASE_URL: databaseUrl,
-								APP_DATABASE_URL: databaseUrl,
-								MIGRATION_DATABASE_URL: databaseUrl,
+								...isolatedRuntimeEnvironment(databaseUrl),
 								OPERATIONS_DATABASE_URL: '',
 							};
 
@@ -3043,9 +3045,7 @@ export default probeModule;
 			const databaseUrl = await isolatedDatabaseUrl();
 
 			Object.assign(process.env, {
-				DATABASE_URL: databaseUrl,
-				APP_DATABASE_URL: databaseUrl,
-				MIGRATION_DATABASE_URL: databaseUrl,
+				...isolatedRuntimeEnvironment(databaseUrl),
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'react',
 				TENANCY_DRIVER: 'none',
@@ -3098,25 +3098,31 @@ export default probeModule;
 
 			const run = fixtureRun(boot);
 
+			const owner = new SQL(postgresUrlOptions(databaseUrl));
+
 			const server = requiredServer(boot.server),
 				origin = `http://127.0.0.1:${server.port}`;
 
 			process.env.APP_URL = origin;
 
 			try {
-				await executeFixture(
-					run,
+				await owner.unsafe(
 					'CREATE TABLE verification_effect_count(user_id INTEGER PRIMARY KEY, writes INTEGER NOT NULL)',
 				);
-				await executeFixture(
-					run,
+				const role = decodeURIComponent(
+					new URL(isolatedRuntimeEnvironment(databaseUrl).DATABASE_URL).username,
+				);
+
+				await owner.unsafe(
+					`GRANT SELECT, INSERT, UPDATE ON verification_effect_count TO ${quoteSqlIdentifier(role)}`,
+				);
+				await owner.unsafe(
 					'CREATE FUNCTION count_verification() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO verification_effect_count VALUES (NEW.id, 1) ON CONFLICT (user_id) DO UPDATE SET writes = verification_effect_count.writes + 1; RETURN NEW; END $$',
 				);
-				await executeFixture(
-					run,
+				await owner.unsafe(
 					'CREATE TRIGGER count_verification AFTER UPDATE OF email_verified_at ON users FOR EACH ROW EXECUTE FUNCTION count_verification()',
 				);
-				await executeFixture(run, REJECT_WRITE_FUNCTION);
+				await owner.unsafe(REJECT_WRITE_FUNCTION);
 				const password = await hashPassword('Initial!Password123');
 
 				const neighbor = await run(async (database) =>
@@ -3222,14 +3228,13 @@ export default probeModule;
 							)
 						).get('email_verified_at'),
 					).toBeNull();
-					await executeFixture(
-						run,
+					await owner.unsafe(
 						`CREATE TRIGGER reject_verification BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.id = ${id}) EXECUTE FUNCTION reject_write()`,
 					);
 					try {
 						expect((await submit(valid.link)).status).toBe(400);
 					} finally {
-						await executeFixture(run, 'DROP TRIGGER reject_verification ON users');
+						await owner.unsafe('DROP TRIGGER reject_verification ON users');
 					}
 					expect(await consumed(valid.row)).toBeNull();
 					expect(
@@ -3436,6 +3441,7 @@ export default probeModule;
 				expect(await forgot()).toBe(429);
 			} finally {
 				observerFailureId = undefined;
+				await owner.close();
 				await boot.context.dispose();
 			}
 		},
@@ -3467,9 +3473,7 @@ export default probeModule;
 			process.chdir(app);
 			const databaseUrl = await isolatedDatabaseUrl();
 
-			process.env.DATABASE_URL = databaseUrl;
-			process.env.APP_DATABASE_URL = databaseUrl;
-			process.env.MIGRATION_DATABASE_URL = databaseUrl;
+			Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 			process.env.APP_ENV = 'local';
 			process.env.FRONTEND_MODE = 'react';
 			process.env.TENANCY_DRIVER = 'none';
@@ -3511,6 +3515,8 @@ export default probeModule;
 			});
 
 			const run = fixtureRun(boot);
+
+			const owner = new SQL(postgresUrlOptions(databaseUrl));
 
 			const server = requiredServer(boot.server);
 
@@ -3666,9 +3672,8 @@ export default probeModule;
 						"DELETE FROM auth_one_time_tokens WHERE user_id = $1 AND purpose = 'password_reset'",
 						[id],
 					);
-					await executeFixture(run, REJECT_WRITE_FUNCTION);
-					await executeFixture(
-						run,
+					await owner.unsafe(REJECT_WRITE_FUNCTION);
+					await owner.unsafe(
 						'CREATE TRIGGER reject_reset_request BEFORE INSERT ON auth_one_time_tokens FOR EACH ROW EXECUTE FUNCTION reject_write()',
 					);
 					failedRecovery = Promise.withResolvers<string>();
@@ -3678,7 +3683,7 @@ export default probeModule;
 						expect(failed.status).toBe(html ? 302 : 200);
 						expect(await failedRecovery.promise).not.toContain(String(credentials.email));
 					} finally {
-						await executeFixture(run, 'DROP TRIGGER reject_reset_request ON auth_one_time_tokens');
+						await owner.unsafe('DROP TRIGGER reject_reset_request ON auth_one_time_tokens');
 					}
 
 					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
@@ -3741,19 +3746,18 @@ export default probeModule;
 						expect(await consumed()).toBeNull();
 					}
 
-					await executeFixture(run, REJECT_WRITE_FUNCTION);
+					await owner.unsafe(REJECT_WRITE_FUNCTION);
 
 					for (const table of ['users', 'api_tokens']) {
 						const operation = table === 'users' ? 'UPDATE' : 'DELETE';
 
-						await executeFixture(
-							run,
+						await owner.unsafe(
 							`CREATE TRIGGER reject_reset BEFORE ${operation} ON ${table} FOR EACH ROW EXECUTE FUNCTION reject_write()`,
 						);
 						try {
 							expect((await submit(replacement)).status).toBe(400);
 						} finally {
-							await executeFixture(run, `DROP TRIGGER reject_reset ON ${table}`);
+							await owner.unsafe(`DROP TRIGGER reject_reset ON ${table}`);
 						}
 						expect(await consumed()).toBeNull();
 						expect(
@@ -3804,6 +3808,7 @@ export default probeModule;
 					).toBe(true);
 				}
 			} finally {
+				await owner.close();
 				await boot.context.dispose();
 			}
 		},
@@ -3835,9 +3840,7 @@ export default probeModule;
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';
@@ -4105,9 +4108,7 @@ export default probeModule;
 		process.chdir(app);
 		const databaseUrl = await isolatedDatabaseUrl();
 
-		process.env.DATABASE_URL = databaseUrl;
-		process.env.APP_DATABASE_URL = databaseUrl;
-		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		Object.assign(process.env, isolatedRuntimeEnvironment(databaseUrl));
 		process.env.APP_KEY_PREFIX = `token-expiry-${crypto.randomUUID()}`;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
@@ -4389,9 +4390,7 @@ export default module;
 
 		process.chdir(app);
 		Object.assign(process.env, {
-			DATABASE_URL: databaseUrl,
-			APP_DATABASE_URL: databaseUrl,
-			MIGRATION_DATABASE_URL: databaseUrl,
+			...isolatedRuntimeEnvironment(databaseUrl),
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'api',
 			TENANCY_DRIVER: 'none',

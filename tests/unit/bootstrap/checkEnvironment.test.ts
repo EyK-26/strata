@@ -1,9 +1,13 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
+import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
+import { secretsCheckCommand } from '../../../packages/strata-cli/src/commands/secretsCheck';
 import { defineApp } from '../../../src/bootstrap/application.ts';
 import { resolveDatabaseOptions } from '../../../src/bootstrap/databaseCommands.ts';
 
@@ -268,5 +272,96 @@ test('preflight validates pool options returned by custom database resolvers', a
 
 		expect(() => app.checkEnvironment(PRODUCTION)).toThrow(message);
 		await expect(app.bootstrapApp({ environment: PRODUCTION })).rejects.toThrow(message);
+	}
+});
+
+test('resolved runtime credentials fail before factories, provisioning, migrations or acquisition', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-resolved-preflight-'));
+
+	const application = join(root, 'application.mjs');
+
+	const key = `resolvedPreflight${crypto.randomUUID().replaceAll('-', '')}`;
+
+	await writeFile(
+		application,
+		`export const checkEnvironment = environment => globalThis.${key}.app.checkEnvironment(environment);
+export const bootstrapApp = options => globalThis.${key}.app.bootstrapApp({ ...options, environment: globalThis.${key}.environment });
+`,
+	);
+
+	try {
+		for (const APP_ENV of ['production', 'staging']) {
+			for (const [url, message] of [
+				[runtimeUrl.replace('runtime:', 'postgres:'), 'NOBYPASSRLS role, not postgres'],
+				[runtimeUrl.replace('runtime:', '%72oot:'), 'NOBYPASSRLS role, not root'],
+				[
+					runtimeUrl.replace('runtime:check-environment-secret-of-sufficient-length', ''),
+					'role username',
+				],
+				[
+					runtimeUrl.replace('check-environment-secret-of-sufficient-length', 'change-me'),
+					'placeholder',
+				],
+				[
+					runtimeUrl.replace('check-environment-secret-of-sufficient-length', '%63hange-me'),
+					'placeholder',
+				],
+			] as const) {
+				let resolutions = 0;
+
+				const effects: string[] = [];
+
+				const app = defineApp(
+					definition({
+						root,
+						tenancy: 'rls',
+						defaults: { MAIL_DRIVER: 'smtp', CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' },
+						database: () => {
+							resolutions++;
+
+							return { url };
+						},
+						mail: () => {
+							effects.push('mail');
+
+							return { send: async () => {} };
+						},
+						ensureDatabase: async () => {
+							effects.push('provision');
+
+							return url;
+						},
+						migrate: async () => {
+							effects.push('migrate');
+						},
+					}),
+				);
+
+				const environment = {
+					...PRODUCTION,
+					APP_ENV,
+					OPERATIONS_DATABASE_URL: runtimeUrl.replace('runtime:', 'operations:'),
+				};
+
+				Object.assign(globalThis, { [key]: { app, environment } });
+
+				expect(() => app.checkEnvironment(environment)).toThrow(message);
+				await expect(app.bootstrapApp({ environment, migrate: true })).rejects.toThrow(message);
+				await expect(secretsCheckCommand(environment, application)).rejects.toThrow(message);
+
+				const failed = await applicationCommands({ root, application })['outbox:failed']?.();
+
+				if (!failed) {
+					throw new Error('Missing outbox:failed command.');
+				}
+
+				await expect(Promise.resolve(failed())).rejects.toThrow(message);
+				expect(resolutions).toBe(4);
+				expect(effects).toEqual([]);
+			}
+		}
+	} finally {
+		Reflect.deleteProperty(globalThis, key);
+		await rm(root, { force: true, recursive: true });
 	}
 });

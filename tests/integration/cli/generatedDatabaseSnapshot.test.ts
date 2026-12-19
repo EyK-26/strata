@@ -7,7 +7,8 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate';
-import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
+import type { IsolatedPostgres } from '../../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../../helpers/migrationPostgres';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const root = resolve(import.meta.dir, '../../..');
@@ -33,58 +34,55 @@ function dotenvValues(source: string): Record<string, string> {
 
 const directories: string[] = [];
 
-const databases: IsolatedPostgres[] = [];
-
 afterEach(async () => {
 	for (const directory of directories.splice(0)) {
 		await rm(directory, { recursive: true, force: true });
-	}
-
-	for (const database of databases.splice(0)) {
-		await database.drop();
 	}
 });
 
 test.each(['react', 'api'] as const)(
 	'generated migration, seed and runtime use the captured environment snapshot from a different cwd (%s)',
-	async (frontend) => {
-		const parent = await mkdtemp(join(tmpdir(), 'strata-database-snapshot-'));
+	(frontend) =>
+		withMigrationPostgres((database) => verifySnapshot(frontend, database), 'db_snapshot'),
+);
 
-		directories.push(parent);
-		const directory = join(parent, 'app');
+async function verifySnapshot(
+	frontend: string,
+	database: IsolatedPostgres & { runtimeUrl: string },
+) {
+	const parent = await mkdtemp(join(tmpdir(), 'strata-database-snapshot-'));
 
-		const database = await createIsolatedPostgres('db_snapshot');
+	directories.push(parent);
+	const directory = join(parent, 'app');
 
-		databases.push(database);
+	generateProject({
+		projectName: 'snapshot',
+		targetDir: directory,
+		layers: fixtureLayers(
+			parseFixtureArgs(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
+		),
+		templateRoot: resolveTemplateRoot(),
+	});
+	const keyring = JSON.stringify({
+		version: 2,
+		activeKeyId: 'fixture',
+		encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
+		lookupKey: Buffer.alloc(32, 241).toString('hex'),
+	});
 
-		generateProject({
-			projectName: 'snapshot',
-			targetDir: directory,
-			layers: fixtureLayers(
-				parseFixtureArgs(['snapshot', `--frontend=${frontend}`, '--tenancy=none', '--yes']),
-			),
-			templateRoot: resolveTemplateRoot(),
-		});
-		const keyring = JSON.stringify({
-			version: 2,
-			activeKeyId: 'fixture',
-			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
-			lookupKey: Buffer.alloc(32, 241).toString('hex'),
-		});
+	const config = JSON.parse(await readFile(join(root, 'tsconfig.json'), 'utf8'));
 
-		const config = JSON.parse(await readFile(join(root, 'tsconfig.json'), 'utf8'));
+	for (const [alias, paths] of Object.entries(config.compilerOptions.paths)) {
+		config.compilerOptions.paths[alias] = (paths as string[]).map((path) => resolve(root, path));
+	}
 
-		for (const [alias, paths] of Object.entries(config.compilerOptions.paths)) {
-			config.compilerOptions.paths[alias] = (paths as string[]).map((path) => resolve(root, path));
-		}
-
-		config.compilerOptions.paths['@getstrata/core/database/migrations'] = [
-			join(root, 'src/core/database/migrations/runner.ts'),
-		];
-		await writeFile(join(directory, 'probe-tsconfig.json'), JSON.stringify(config));
-		await writeFile(
-			join(directory, 'probe.ts'),
-			`import { strict as assert } from "node:assert";
+	config.compilerOptions.paths['@getstrata/core/database/migrations'] = [
+		join(root, 'src/core/database/migrations/runner.ts'),
+	];
+	await writeFile(join(directory, 'probe-tsconfig.json'), JSON.stringify(config));
+	await writeFile(
+		join(directory, 'probe.ts'),
+		`import { strict as assert } from "node:assert";
 import { databaseOptions } from "./src/bootstrap/database.ts";
 import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
@@ -94,11 +92,11 @@ import { migrations } from "./src/bootstrap/createApp.ts";
 import { seed } from "./src/db/seed.ts";
 const { migrate, fresh, status, rollback } = migrations;
 const withMigrationDatabase = <T>(work: (db: import("@getstrata/core/database/migrations/types").MigrationDatabase) => Promise<T>, controls: { environment: Readonly<Record<string, string | undefined>> }) => withDatabase(databaseOptions(controls.environment), work, controls);
-const selected = ${JSON.stringify(database.url)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
+const selected = ${JSON.stringify(database.runtimeUrl)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
 const countSql = "SELECT COUNT(*)::int AS count FROM users";
 // The demo seed boots the application, so the snapshot carries the generated app settings.
 // Public starters enable MFA, whose secrets need the private keyring that .env.example omits.
-const snapshot = Object.freeze({...${JSON.stringify(dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')))},APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected,KMS_ENCRYPTION_KEYRING:${JSON.stringify(keyring)}});
+const snapshot = Object.freeze({...${JSON.stringify(dotenvValues(await readFile(join(directory, '.env.example'), 'utf8')))},APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:${JSON.stringify(database.url)},KMS_ENCRYPTION_KEYRING:${JSON.stringify(keyring)}});
 assert.notEqual(process.cwd(),import.meta.dir);
 assert.equal("driver" in databaseOptions(snapshot),false);
 assert.equal(databaseOptions(snapshot).url,selected);
@@ -122,32 +120,31 @@ await fresh(snapshot);
 await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,0); }, {environment:snapshot});
 console.log("PASS generated root-anchored database snapshot");
 `,
-		);
-		const child = Bun.spawn(
-			[
-				process.execPath,
-				'--tsconfig-override',
-				join(directory, 'probe-tsconfig.json'),
-				join(directory, 'probe.ts'),
-			],
-			{
-				cwd: parent,
-				env: { ...process.env, CACHE_DRIVER: 'array' },
-				stdout: 'pipe',
-				stderr: 'pipe',
-			},
-		);
+	);
+	const child = Bun.spawn(
+		[
+			process.execPath,
+			'--tsconfig-override',
+			join(directory, 'probe-tsconfig.json'),
+			join(directory, 'probe.ts'),
+		],
+		{
+			cwd: parent,
+			env: { ...process.env, CACHE_DRIVER: 'array' },
+			stdout: 'pipe',
+			stderr: 'pipe',
+		},
+	);
 
-		const [exit, stderr, stdout] = await Promise.all([
-			child.exited,
-			new Response(child.stderr).text(),
-			new Response(child.stdout).text(),
-		]);
+	const [exit, stderr, stdout] = await Promise.all([
+		child.exited,
+		new Response(child.stderr).text(),
+		new Response(child.stdout).text(),
+	]);
 
-		expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
-		expect(stdout).toContain('PASS generated root-anchored database snapshot');
-	},
-);
+	expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
+	expect(stdout).toContain('PASS generated root-anchored database snapshot');
+}
 
 test('CLI migration flags are parsed without being passed as environment arguments', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-migration-flags-'));

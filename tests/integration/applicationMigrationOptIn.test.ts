@@ -13,16 +13,18 @@ import {
 import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import {
-	createIsolatedPostgres,
 	isolatedConnection,
+	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../helpers/migrationPostgres';
 
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
-	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, async () => {
-		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
+	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, () =>
+		withMigrationPostgres(verifyMigration, 'migration_opt_in'));
 
-		const database = await createIsolatedPostgres('migration_opt_in');
+	async function verifyMigration(database: IsolatedPostgres & { runtimeUrl: string }) {
+		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
 
 		const provisions: boolean[] = [];
 
@@ -39,7 +41,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			database: () => {
 				databaseReads++;
 
-				return isolatedConnection(database);
+				return { ...isolatedConnection(database), url: database.runtimeUrl };
 			},
 			ensureDatabase: async ({ provision }) => {
 				provisions.push(provision);
@@ -187,9 +189,9 @@ export default {
 				}
 			}
 		} finally {
-			await Promise.all([database.drop(), rm(root, { recursive: true, force: true })]);
+			await rm(root, { recursive: true, force: true });
 		}
-	});
+	}
 }
 
 test('database resolution never provisions implicitly and explicit production provisioning stays guarded', async () => {

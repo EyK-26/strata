@@ -122,6 +122,8 @@ interface ProvisionDatabaseOptions {
 	readonly password?: string;
 	readonly production: boolean;
 	readonly provision?: boolean;
+	/** Defer table and sequence grants until the built-in migration finishes. */
+	readonly beforeMigration?: boolean;
 	readonly rls?: boolean;
 	readonly operationsUrl?: string;
 	/** RLS: the runtime privileges of the application's own tables (see `withMigrationDatabase`). */

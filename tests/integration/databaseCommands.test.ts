@@ -9,6 +9,7 @@ import {
 } from '../../src/bootstrap/databaseCommands';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { withMigrationPostgres } from '../helpers/migrationPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('database configuration copies explicit URLs and limits network defaults to development', () => {
@@ -162,7 +163,7 @@ test('PostgreSQL migration execution selects the dialect and closes its own conn
 	}, 'b3_commands'));
 
 test('migration execution without controls reads the process environment', () =>
-	withIsolatedPostgres(async (database) => {
+	withMigrationPostgres(async (database) => {
 		const previous = {
 			MIGRATION_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
 			APP_ENV: process.env.APP_ENV,
@@ -175,7 +176,7 @@ test('migration execution without controls reads the process environment', () =>
 
 		try {
 			expect(
-				await withMigrationDatabase({ url: database.url }, async (db) => {
+				await withMigrationDatabase({ url: database.runtimeUrl }, async (db) => {
 					const [row] = await db.unsafe<{ name: string }>('SELECT current_database() AS name');
 
 					return row?.name;

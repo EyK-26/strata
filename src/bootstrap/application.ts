@@ -65,7 +65,6 @@ import {
 } from '@getstrata/core/contracts/token';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { assertBunSqlPoolOptions } from '@getstrata/core/database/bunSql';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
@@ -141,7 +140,6 @@ import type { MetadataAuthOptions } from './auth/metadataAuthManager';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
-import { assertPostgresDatabaseUrl } from './databaseCommands';
 import { frameworkEnvSchema } from './env';
 import { resolveHttpResponsePolicy } from './httpResponsePolicy';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
@@ -155,6 +153,7 @@ import { assertOperationsDatabase, resolveOperationsDatabase } from './operation
 import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
+import { assertRuntimeConnection } from './resolvedDatabase';
 import { createPrivilegedTenantResolver } from './tenantResolution';
 import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
 
@@ -362,6 +361,8 @@ export interface AppDefinition<
 	) => Promise<void> | Promise<number>;
 	readonly ensureDatabase?: (options: {
 		provision: boolean;
+		/** A built-in migration will reconcile local operations grants on the resulting schema. */
+		beforeMigration?: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
 	}) => Promise<unknown>;
 	readonly routes?: (
@@ -518,20 +519,19 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 
 	const config = loadApplicationConfig(env);
 
-	const drivers = resolveApplicationDrivers(env, definition);
-
 	const dbOptions = definition.database(env);
 
 	const testUrl = selectedTestDatabase(env);
 
 	if (testUrl) {
-		assertResolvedTestDatabase(testUrl, dbOptions.url, definition.defaults ?? {});
+		assertResolvedTestDatabase(testUrl, dbOptions.url, definition.defaults ?? {}, env);
 	}
 
-	assertPostgresDatabaseUrl(dbOptions.url, 'The application database configuration');
-	assertBunSqlPoolOptions(dbOptions);
+	assertRuntimeConnection(env, dbOptions);
 
 	const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
+
+	const drivers = resolveApplicationDrivers(env, definition);
 
 	return {
 		dbOptions,

@@ -1,5 +1,6 @@
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+import { POSTGRES_ADMINISTRATIVE_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -164,13 +165,7 @@ SELECT session_user AS login_role, current_database() AS database_name,
 	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
-		WHERE p.rolsuper OR p.rolcreatedb OR p.rolcreaterole OR p.rolreplication
-			OR p.rolname IN ('pg_execute_server_program', 'pg_read_server_files',
-				'pg_write_server_files', 'pg_signal_backend', 'pg_checkpoint',
-				'pg_create_subscription', 'pg_use_reserved_connections', 'pg_maintain')
-			OR p.oid = (SELECT datdba FROM pg_database WHERE datname = current_database())
-			OR EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspowner = p.oid)
-			OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner = p.oid)
+		WHERE ${POSTGRES_ADMINISTRATIVE_ROLE_SQL}
 	) AS administrative,
 	EXISTS (
 		SELECT 1 FROM pg_auth_members m JOIN memberships r ON r.oid = m.member

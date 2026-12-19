@@ -12,6 +12,7 @@ import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantR
 
 import { withMigrationDatabase } from './databaseCommands';
 import { resolveOperationsDatabase } from './operationsDatabase';
+import { assertRuntimeConnection } from './resolvedDatabase';
 import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -32,6 +33,8 @@ interface MigrationCommandOptions {
 	readonly database: (environment: Environment) => DatabaseConnectionOptions;
 	readonly ensureDatabase?: (options: {
 		provision: boolean;
+		/** A built-in migration will reconcile local operations grants on the resulting schema. */
+		beforeMigration?: boolean;
 		environment?: Environment;
 	}) => Promise<unknown>;
 	/** RLS: the runtime role's privileges on the application's own tables. */
@@ -96,6 +99,30 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		return Object.freeze({ ...environment, TENANCY_DRIVER: tenancy });
 	}
 
+	function resolvedConnection(
+		environment: Environment,
+		connection = database(environment),
+	): DatabaseConnectionOptions {
+		const testUrl = selectedTestDatabase(environment);
+
+		if (testUrl) {
+			assertResolvedTestDatabase(testUrl, connection.url, defaults, environment);
+		}
+
+		const production = isProductionEnv(environment);
+
+		if (production) {
+			assertRuntimeConnection(environment, connection);
+		}
+
+		// A schema-only deployment need not carry the separate operations credential.
+		if (testUrl || (production && environment.OPERATIONS_DATABASE_URL?.trim())) {
+			resolveOperationsDatabase(environment, connection, tenancy);
+		}
+
+		return connection;
+	}
+
 	async function withDatabase<T>(
 		environment: Environment,
 		provision: boolean,
@@ -103,9 +130,15 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		grantRuntimePrivileges = true,
 		connection?: DatabaseConnectionOptions,
 	): Promise<T> {
-		await ensureDatabase?.({ provision, environment });
+		const resolved = resolvedConnection(environment, connection);
 
-		return withMigrationDatabase(connection ?? database(environment), operation, {
+		await ensureDatabase?.({
+			provision,
+			environment,
+			...(provision && tenancy === 'rls' ? { beforeMigration: true } : {}),
+		});
+
+		return withMigrationDatabase(resolved, operation, {
 			environment,
 			grantRuntimePrivileges,
 			runtimeGrants,
@@ -139,18 +172,13 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		async migrate(input: Environment, report?: MigrationReport) {
 			const environment = resolveEnvironment(input);
 
-			let connection: DatabaseConnectionOptions | undefined;
-
-			const testUrl = selectedTestDatabase(environment);
-
-			if (testUrl) {
-				connection = database(environment);
-				assertResolvedTestDatabase(testUrl, connection.url, defaults);
-				resolveOperationsDatabase(environment, connection, tenancy);
+			if (!custom) {
+				return apply(environment, report);
 			}
 
-			if (!custom) {
-				return apply(environment, report, connection);
+			// Custom apply steps share the same validation before their first side effect.
+			if (isProductionEnv(environment) || selectedTestDatabase(environment)) {
+				resolvedConnection(environment);
 			}
 
 			const applied = await custom(environment);
@@ -208,6 +236,8 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		production: boolean,
 		runMigrate: boolean,
 	): Promise<void> {
+		resolvedConnection(environment, connection);
+
 		if (!runMigrate || custom) {
 			await ensureDatabase?.({ provision: !production && runMigrate, environment });
 		}

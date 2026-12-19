@@ -51,6 +51,19 @@ postgresTest(
 				USING(tenant_id = current_setting('fixture.tenant',true)::INTEGER)
 				WITH CHECK(tenant_id = current_setting('fixture.tenant',true)::INTEGER);
 		`);
+			const beforeMigration = resolveLocalOperationsRole({
+				runtimeUrl: runtimeUrl.href,
+				operationsUrl: operationsUrl.href,
+				migrationUrl: migrationUrl.href,
+				beforeMigration: true,
+			});
+
+			await ensureLocalPostgresOperationsRole(f.admin, beforeMigration, { APP_ENV: 'local' });
+			await expect(
+				f.connection(role).unsafe('SELECT value FROM scoped_items'),
+			).rejects.toMatchObject({
+				errno: '42501',
+			});
 			await ensureLocalPostgresOperationsRole(f.admin, options, { APP_ENV: 'local' });
 			await ensureLocalPostgresOperationsRole(f.admin, options, { APP_ENV: 'local' });
 			const operations = f.connection(role);

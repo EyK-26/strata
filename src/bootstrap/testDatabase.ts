@@ -1,3 +1,5 @@
+import { resolvePostgresAdminUrl } from '@getstrata/core/tenant/enableTenantRls';
+
 import { connectionIdentity } from './operationsDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -11,7 +13,18 @@ function conflictHost(host: string): string {
 		: hostname;
 }
 
-/** Compare server and database independently of credentials and URL spelling. */
+function sameTarget(
+	left: ReturnType<typeof connectionIdentity>,
+	right: ReturnType<typeof connectionIdentity>,
+) {
+	return (
+		left.port === right.port &&
+		left.database === right.database &&
+		conflictHost(left.host) === conflictHost(right.host)
+	);
+}
+
+/** Compare actual runtime and administrative destinations, independently of login credentials. */
 export function assertTestDatabaseTargets(
 	input: Environment,
 	runtime: string,
@@ -21,16 +34,27 @@ export function assertTestDatabaseTargets(
 ): void {
 	const test = connectionIdentity(runtime, 'TEST_DATABASE_URL');
 
-	for (const [setting, url] of [
-		['TEST_MIGRATION_DATABASE_URL', migration],
-		['TEST_OPERATIONS_DATABASE_URL', operations],
-	] as const) {
-		if (url && connectionIdentity(url, setting).target !== test.target) {
-			throw new Error(
-				`All TEST_* connections must target the same test database. Check ${setting}.`,
-			);
-		}
+	// Explicit test connections must select one isolated database. Application administrative
+	// URLs may name a maintenance database; their effective destination is checked below.
+	if (
+		migration &&
+		!sameTarget(connectionIdentity(migration, 'TEST_MIGRATION_DATABASE_URL'), test)
+	) {
+		throw new Error(
+			'All TEST_* connections must target the same test database. Check TEST_MIGRATION_DATABASE_URL.',
+		);
 	}
+
+	if (
+		operations &&
+		!sameTarget(connectionIdentity(operations, 'TEST_OPERATIONS_DATABASE_URL'), test)
+	) {
+		throw new Error(
+			'All TEST_* connections must target the same test database. Check TEST_OPERATIONS_DATABASE_URL.',
+		);
+	}
+
+	const targets: Array<readonly [string, string]> = [];
 
 	for (const key of [
 		'DATABASE_URL',
@@ -41,15 +65,24 @@ export function assertTestDatabaseTargets(
 		const url = input[key]?.trim();
 
 		if (url) {
-			const application = connectionIdentity(url, key);
+			targets.push([key, url]);
+		}
+	}
 
-			if (
-				application.port === test.port &&
-				application.database === test.database &&
-				conflictHost(application.host) === conflictHost(test.host)
-			) {
-				throw new Error(`The test database must be separate from ${source}${key}.`);
-			}
+	const applicationRuntime = input.APP_DATABASE_URL?.trim() || input.DATABASE_URL?.trim();
+
+	if (applicationRuntime) {
+		targets.push([
+			'MIGRATION_DATABASE_URL',
+			resolvePostgresAdminUrl(applicationRuntime, input.MIGRATION_DATABASE_URL),
+		]);
+	}
+
+	for (const [key, url] of targets) {
+		const application = connectionIdentity(url, key);
+
+		if (sameTarget(application, test)) {
+			throw new Error(`The test database must be separate from ${source}${key}.`);
 		}
 	}
 }
@@ -68,14 +101,39 @@ export function assertResolvedTestDatabase(
 	testUrl: string,
 	runtimeUrl: string,
 	defaults: Environment,
+	environment: Environment = {},
 ): void {
 	const expected = connectionIdentity(testUrl, 'TEST_DATABASE_URL');
 
 	const actual = connectionIdentity(runtimeUrl, 'The resolved runtime database');
 
-	if (actual.target !== expected.target || actual.role !== expected.role) {
+	if (!sameTarget(actual, expected) || actual.role !== expected.role) {
 		throw new Error('The application database resolver must use TEST_DATABASE_URL during tests.');
 	}
 
-	assertTestDatabaseTargets(defaults, testUrl, undefined, undefined, 'the application default ');
+	const migration = environment.MIGRATION_DATABASE_URL?.trim();
+
+	if (migration) {
+		const expectedAdmin = connectionIdentity(
+			resolvePostgresAdminUrl(testUrl, environment.TEST_MIGRATION_DATABASE_URL),
+			'TEST_MIGRATION_DATABASE_URL',
+		);
+
+		const actualAdmin = connectionIdentity(
+			resolvePostgresAdminUrl(runtimeUrl, migration),
+			'MIGRATION_DATABASE_URL',
+		);
+
+		if (!sameTarget(actualAdmin, expectedAdmin) || actualAdmin.role !== expectedAdmin.role) {
+			throw new Error('Test migrations must use TEST_MIGRATION_DATABASE_URL.');
+		}
+	}
+
+	assertTestDatabaseTargets(
+		defaults,
+		testUrl,
+		environment.TEST_MIGRATION_DATABASE_URL,
+		environment.OPERATIONS_DATABASE_URL,
+		'the application default ',
+	);
 }

@@ -365,11 +365,13 @@ postgresAdminTest(
 			expect((await postgresIdentity(f.runtime)).schema_create).toBe(false);
 			await f.admin.unsafe(`GRANT CREATE ON SCHEMA public TO ${f.runtimeRole}`);
 			expect((await postgresIdentity(f.runtime)).schema_create).toBe(true);
-			// Grant convergence must not silently revoke an administrator's existing ACL policy.
-			await grantPostgresAppRolePrivileges(f.admin, {
-				database: f.databases[0],
-				role: f.runtimeRole,
-			});
+			// Refuse this runtime identity without rewriting the administrator's existing ACL.
+			await expect(
+				grantPostgresAppRolePrivileges(f.admin, {
+					database: f.databases[0],
+					role: f.runtimeRole,
+				}),
+			).rejects.toThrow('incompatible inherited or PUBLIC privileges');
 			expect((await postgresIdentity(f.runtime)).schema_create).toBe(true);
 			await f.admin.unsafe(`REVOKE CREATE ON SCHEMA public FROM ${f.runtimeRole}`);
 			expect((await postgresIdentity(f.runtime)).schema_create).toBe(false);
