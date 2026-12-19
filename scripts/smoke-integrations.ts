@@ -7,6 +7,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
 import { createProjectEnvironment } from '../packages/strata-starter/src/createEnvironment.ts';
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import {
@@ -136,21 +138,6 @@ async function main(): Promise<void> {
 		await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		await runChild(['bun', 'install'], app, children);
-
-		// The first apply of this event type fails, so the smoke can show the record rolls back.
-		const applyHook = join(app, 'src/billing/applyStripeWebhook.ts');
-
-		await writeFile(
-			applyHook,
-			(await readFile(applyHook, 'utf8')).replace(
-				'async function applyStripeWebhook(_event: StripeWebhookEvent, _ports: BusinessRequestPorts): Promise<void> {\n  return;',
-				'let smokeFailures = 0;\n\nasync function applyStripeWebhook(_event: StripeWebhookEvent, _ports: BusinessRequestPorts): Promise<void> {\n  if (_event.type === "smoke.fail_once" && smokeFailures++ === 0) {\n    throw new Error("smoke apply failure");\n  }\n\n  return;',
-			),
-		);
-		assert(
-			(await readFile(applyHook, 'utf8')).includes('smoke.fail_once'),
-			'applyStripeWebhook template changed; update the smoke override',
-		);
 
 		// Serve through the restricted login after the migration owner prepares the schema.
 		database = await createIsolatedPostgres('integrations_smoke');
@@ -315,7 +302,15 @@ async function main(): Promise<void> {
 			`oidc callback error ${callbackJson.error ?? ''}`,
 		);
 
-		const rawBody = JSON.stringify({ id: 'evt_smoke', type: 'customer.subscription.updated' });
+		const subscriptionEvent = (id: string, subscription: string) =>
+			JSON.stringify({
+				id,
+				type: 'customer.subscription.updated',
+				created: Math.floor(Date.now() / 1000),
+				data: { object: { id: subscription, customer: 'cus_smoke', status: 'active' } },
+			});
+
+		const rawBody = subscriptionEvent('evt_smoke', 'sub_smoke');
 
 		const stripe = await fetch(`${origin}/billing/webhooks/stripe`, {
 			method: 'POST',
@@ -373,20 +368,59 @@ async function main(): Promise<void> {
 		);
 
 		// A failed apply rolls its record back, so the retry applies the event.
-		const failing = JSON.stringify({ id: 'evt_smoke_fail', type: 'smoke.fail_once' });
+		const failing = subscriptionEvent('evt_retry', 'sub_retry');
 
-		const failedFirst = await postStripe(failing, stripeSignature(failing, stripeWebhookSecret));
+		// Reject the subscription write after the receipt insert, using the unmodified handler.
+		const admin = new SQL({ url: database.url, max: 1 });
 
-		assert(failedFirst.status === 500, `failing apply status ${failedFirst.status}`);
-		await failedFirst.body?.cancel();
-		for (const expected of [false, true]) {
-			const retried = await postStripe(failing, stripeSignature(failing, stripeWebhookSecret));
+		try {
+			const [initial] =
+				await admin`SELECT status FROM subscription WHERE stripe_subscription_id = 'sub_smoke'`;
 
-			assert(retried.status === 200, `stripe retry status ${retried.status}`);
+			assert(initial?.status === 'active', 'first delivery must persist the active subscription');
+			await admin`CREATE FUNCTION smoke_fail_apply() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN
+					RAISE EXCEPTION 'smoke apply failure';
+				END
+			$$`;
+			await admin`CREATE TRIGGER smoke_reject_retry AFTER INSERT ON subscription
+				FOR EACH ROW WHEN (NEW.stripe_subscription_id = 'sub_retry')
+				EXECUTE FUNCTION smoke_fail_apply()`;
+			const failedFirst = await postStripe(failing, stripeSignature(failing, stripeWebhookSecret));
+
+			assert(failedFirst.status === 500, `failing apply status ${failedFirst.status}`);
+			await failedFirst.body?.cancel();
+			const receipts = await admin`SELECT id FROM stripe_webhook_event WHERE id = 'evt_retry'`;
+
+			assert(receipts.length === 0, 'failed apply must roll back its receipt');
+			const subscriptions =
+				await admin`SELECT status FROM subscription WHERE stripe_subscription_id = 'sub_retry'`;
+
+			assert(subscriptions.length === 0, 'failed apply must roll back its subscription');
+			await admin`DROP TRIGGER smoke_reject_retry ON subscription`;
+			await admin`DROP FUNCTION smoke_fail_apply()`;
+			for (const expected of [false, true]) {
+				const retried = await postStripe(failing, stripeSignature(failing, stripeWebhookSecret));
+
+				assert(retried.status === 200, `stripe retry status ${retried.status}`);
+				assert(
+					((await retried.json()) as { duplicate?: boolean }).duplicate === expected,
+					`stripe retry duplicate flag must be ${expected}`,
+				);
+			}
+
+			const recorded = await admin`SELECT id FROM stripe_webhook_event WHERE id = 'evt_retry'`;
+
+			assert(recorded.length === 1, 'retry and replay must persist exactly one receipt');
+			const applied =
+				await admin`SELECT status FROM subscription WHERE stripe_subscription_id = 'sub_retry'`;
+
 			assert(
-				((await retried.json()) as { duplicate?: boolean }).duplicate === expected,
-				`stripe retry duplicate flag must be ${expected}`,
+				applied.length === 1 && applied[0]?.status === 'active',
+				'retry must persist one active subscription',
 			);
+		} finally {
+			await admin.close();
 		}
 
 		for (const body of ['null', '[]', '"evt"', '{"type":"no.id"}', '{"id":"evt_x","type":7}']) {
