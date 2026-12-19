@@ -242,7 +242,14 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 		lines.push('Enabled in this app:', '', ...enabled.map((row) => `- ${row}`), '');
 	} else {
 		lines.push(
-			'This app did not pass those flags. create-strata never changes an existing directory: to add one later, generate a scratch app with the same create-strata major and the flag, then copy its files and settings into this app.',
+			'Run `bunx create-strata --help` for available install commands. For features without an installer, generate a separate app with the same create-strata major and review its changes before adapting them to this project.',
+			'',
+		);
+	}
+
+	if (layers.extras.billing) {
+		lines.push(
+			'The billing controller verifies the Stripe signature before it resolves the linked workspace. Configure the customer mapping and review `src/billing/applyStripeWebhook.ts` before accepting events. The starter provides subscription synchronization. Your application supplies the admin and storefront pages.',
 			'',
 		);
 	}
