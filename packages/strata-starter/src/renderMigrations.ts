@@ -68,7 +68,7 @@ function scimProfileStatements(plan: StarterFeaturePlan): string[] {
     user_name TEXT NOT NULL CHECK (length(user_name) BETWEEN 1 AND 254),
     user_name_key TEXT NOT NULL,
     external_id TEXT,
-    name JSONB NOT NULL,
+    name JSONB NOT NULL CHECK (jsonb_typeof(name) = 'object'),
     display_name TEXT,
     email_type TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
