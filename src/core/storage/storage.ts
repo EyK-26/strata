@@ -7,6 +7,7 @@ import { S3Client } from 'bun';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { assertPathUnderRoot } from '../security/safePath';
+import { currentTenantId } from '../tenant/tenantContext';
 
 import { normalizeStorageKey } from './storageKey';
 
@@ -537,25 +538,49 @@ class S3StorageDriver implements StorageDriver, TemporaryUrlStorage {
 class StorageManager implements StreamingStorage {
 	private readonly signer: TemporaryUrlStorage | null;
 
-	constructor(private readonly driver: StorageDriver) {
+	private readonly workspaceScoped: boolean;
+	constructor(
+		private readonly driver: StorageDriver,
+		options: { workspaceScoped?: boolean } = {},
+	) {
+		this.workspaceScoped = options.workspaceScoped === true;
 		assertStorageDriver(driver);
-		this.signer = signsTemporaryUrls(driver) ? Object.freeze(signerFor(driver)) : null;
+		this.signer = signsTemporaryUrls(driver)
+			? Object.freeze(signerFor(driver, (path) => this.key(path)))
+			: null;
 	}
 
+	private key(path: string): string {
+		const relative = normalizeStorageKey(path);
+
+		if (!this.workspaceScoped) {
+			return relative;
+		}
+
+		const id = currentTenantId();
+
+		if (!Number.isSafeInteger(id) || id < 1) {
+			throw new TypeError('Invalid workspace storage context.');
+		}
+
+		return `workspaces/${id}/${relative}`;
+	}
 	async put(
 		path: string,
 		contents: string | Uint8Array,
 		options?: StorageOperationOptions,
 	): Promise<string> {
-		const key = normalizeStorageKey(path);
+		const key = this.key(path);
 
 		options?.signal?.throwIfAborted();
 
-		return this.driver.put(key, contents, options);
+		const stored = await this.driver.put(key, contents, options);
+
+		return this.workspaceScoped ? normalizeStorageKey(path) : stored;
 	}
 
 	async get(path: string, options?: StorageOperationOptions): Promise<Uint8Array | null> {
-		const key = normalizeStorageKey(path);
+		const key = this.key(path);
 
 		options?.signal?.throwIfAborted();
 
@@ -566,7 +591,7 @@ class StorageManager implements StreamingStorage {
 		path: string,
 		options?: StorageOperationOptions,
 	): Promise<ReadableStream<Uint8Array> | null> {
-		const key = normalizeStorageKey(path);
+		const key = this.key(path);
 
 		options?.signal?.throwIfAborted();
 
@@ -578,15 +603,17 @@ class StorageManager implements StreamingStorage {
 		contents: ReadableStream<Uint8Array> | Blob,
 		options?: StorageOperationOptions,
 	): Promise<string> {
-		const key = normalizeStorageKey(path);
+		const key = this.key(path);
 
 		options?.signal?.throwIfAborted();
 
-		return this.driver.writeStream(key, contents, options);
+		const stored = await this.driver.writeStream(key, contents, options);
+
+		return this.workspaceScoped ? normalizeStorageKey(path) : stored;
 	}
 
 	async delete(path: string, options?: StorageOperationOptions): Promise<void> {
-		const key = normalizeStorageKey(path);
+		const key = this.key(path);
 
 		options?.signal?.throwIfAborted();
 
@@ -594,7 +621,7 @@ class StorageManager implements StreamingStorage {
 	}
 
 	async exists(path: string, options?: StorageOperationOptions): Promise<boolean> {
-		const key = normalizeStorageKey(path);
+		const key = this.key(path);
 
 		options?.signal?.throwIfAborted();
 
@@ -608,10 +635,13 @@ class StorageManager implements StreamingStorage {
 }
 
 /** Keys and cancellation are checked before the driver signs, as for every manager operation. */
-function signerFor(driver: TemporaryUrlStorage): TemporaryUrlStorage {
+function signerFor(
+	driver: TemporaryUrlStorage,
+	resolveKey: (path: string) => string,
+): TemporaryUrlStorage {
 	return {
 		async temporaryUrl(path, options) {
-			const key = normalizeStorageKey(path);
+			const key = resolveKey(path);
 
 			options?.signal?.throwIfAborted();
 

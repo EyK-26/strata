@@ -308,7 +308,10 @@ export function createApplicationServices(
 		service(APPLICATION_STORAGE, {
 			lifetime: 'application',
 			dependencies: [] as const,
-			create: () => new StorageManager(options.storage ?? createStorageDriver(storageConfig)),
+			create: () =>
+				new StorageManager(options.storage ?? createStorageDriver(storageConfig), {
+					workspaceScoped: env.TENANCY_DRIVER === 'rls',
+				}),
 		}),
 		valueService(
 			APPLICATION_BILLING,

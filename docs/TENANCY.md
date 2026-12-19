@@ -402,3 +402,17 @@ Session, bearer and Basic identities resolve membership through the account dire
 For tenant-owned resources, set ownership from the request’s tenant context and define a policy for each permitted action. Use [the RLS module generator](BUILDING-APPS.md) to create the table policies and model together.
 
 When registering `GuestGuard` under a named or default guard, preserve its `guest` credential source so that account-free development requests use the right lookup path. See [authentication](AUTH.md) for CSRF behavior.
+
+### Files and identifiers
+
+An RLS application's storage manager scopes each operation to the current
+workspace. Store the logical path returned by `put` or `writeStream`, such
+as `products/image.png`. The driver sees `workspaces/<id>/products/image.png`.
+The same partition applies to reads, deletions and temporary URL generation.
+A workspace must be active even for a background job. Check authorization
+before issuing a temporary URL. Its holder can use it until it expires.
+An independently constructed storage driver has no application context.
+
+PostgreSQL sequences can span workspaces. Numeric IDs can have gaps and
+can indicate overall activity. They do not prove ownership or permission.
+Use a separate opaque public identifier when count disclosure matters.
