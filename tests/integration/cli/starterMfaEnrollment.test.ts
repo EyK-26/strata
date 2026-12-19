@@ -33,7 +33,7 @@ import {
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
-import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
+import { csrfCookieValue, jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
@@ -46,6 +46,7 @@ type FixtureUserRow = Record<string, unknown> & {
 	mfa_secret: string | null;
 	mfa_recovery_codes: string;
 	mfa_enabled: boolean;
+	auth_version: number;
 	session_valid_after: Date | string | null;
 	tenant_id: number;
 };
@@ -215,9 +216,17 @@ async function client(
 
 	let proofIndex = 0;
 
-	const csrf = await jsonCsrfHeaders(origin);
+	let { cookie } = await jsonCsrfHeaders(origin);
 
-	let cookie = csrf.cookie;
+	function csrfToken() {
+		const token = csrfCookieValue(cookie);
+
+		if (!token) {
+			throw new Error('Missing CSRF cookie');
+		}
+
+		return token;
+	}
 
 	async function request(
 		path: string,
@@ -236,7 +245,7 @@ async function client(
 				cookie,
 				accept: form ? 'text/html' : 'application/json',
 				'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json',
-				'x-csrf-token': csrf.token,
+				'x-csrf-token': csrfToken(),
 			},
 			body: body === undefined ? undefined : form ? body : JSON.stringify(body),
 		});
@@ -285,25 +294,30 @@ async function client(
 		]);
 
 	const confirm = () =>
-		request('/confirm-password', new URLSearchParams({ password, _token: csrf.token }));
+		request('/confirm-password', new URLSearchParams({ password, _token: csrfToken() }));
 
 	const setup = async () => {
 		const page = await request('/account/mfa');
 
 		expect(page.status).toBe(200);
-		const secret = (await page.text()).match(/name="secret" value="([^"]+)"/)?.[1];
+		const html = await page.text();
+		const secret = html.match(/name="secret" value="([^"]+)"/)?.[1];
+		const proof = html.match(/name="proof" value="([^"]+)"/)?.[1];
 
-		if (!secret) {
-			throw new Error('Missing setup secret');
+		if (!secret || !proof) {
+			throw new Error('Missing MFA setup proposal');
 		}
 
-		return secret;
+		return { secret, proof: proof.replaceAll('&amp;', '&') };
 	};
 
-	const submit = (secret: string, options?: { destination?: string; signal?: AbortSignal }) =>
+	const submit = (
+		{ secret, proof }: Awaited<ReturnType<typeof setup>>,
+		options?: { destination?: string; signal?: AbortSignal },
+	) =>
 		request(
 			'/account/mfa',
-			new URLSearchParams({ secret, code: generateTotp(secret), _token: csrf.token }),
+			new URLSearchParams({ secret, proof, code: generateTotp(secret), _token: csrfToken() }),
 			options,
 		);
 
@@ -359,25 +373,29 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const password = 'Initial!Password123';
 
 				const user = await run(async (database) =>
-					selectedUsers(database).create({
-						name: 'Fixture',
-						...emailColumns('mfa@example.test'),
-						password: await hashPassword(password),
-						is_admin: false,
-						email_verified_at: new Date().toISOString(),
-					}),
+					selectedUsers(database).create(
+						{ name: 'Fixture' },
+						{
+							...emailColumns('mfa@example.test'),
+							password: await hashPassword(password),
+							is_admin: false,
+							email_verified_at: new Date().toISOString(),
+						},
+					),
 				);
 
 				const id = Number(user.get('id'));
 
 				await run(async (database) =>
-					selectedUsers(database).create({
-						name: 'Neighbor',
-						...emailColumns('neighbor@example.test'),
-						password: await hashPassword(password),
-						is_admin: false,
-						email_verified_at: new Date().toISOString(),
-					}),
+					selectedUsers(database).create(
+						{ name: 'Neighbor' },
+						{
+							...emailColumns('neighbor@example.test'),
+							password: await hashPassword(password),
+							is_admin: false,
+							email_verified_at: new Date().toISOString(),
+						},
+					),
 				);
 
 				const actor = await client(origin, 'mfa@example.test', password);
@@ -385,7 +403,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const other = await client(origin, 'neighbor@example.test', password);
 
 				expect((await actor.confirm()).status).toBe(302);
-				const secret = await actor.setup();
+				const proposal = await actor.setup();
 
 				const before = await run(async (database) => selectedUsers(database).findOrFail(id));
 
@@ -399,12 +417,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 					['users', 'UPDATE', `OLD.id=${id}`],
 					['sessions', 'DELETE', `OLD.user_id=${id}`],
 					['api_tokens', 'DELETE', `OLD.user_id=${id}`],
+					['sessions', 'INSERT', `NEW.user_id=${id}`],
 				]) {
 					await admin.unsafe(
 						`CREATE TRIGGER reject_enrollment BEFORE ${operation} ON ${table} FOR EACH ROW WHEN (${predicate}) EXECUTE FUNCTION reject_enrollment()`,
 					);
 					try {
-						expect((await actor.submit(secret)).status).toBe(400);
+						expect((await actor.submit(proposal)).status).toBe(400);
 					} finally {
 						await admin.unsafe(`DROP TRIGGER reject_enrollment ON ${table}`);
 					}
@@ -416,6 +435,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 						'mfa_recovery_codes',
 						'mfa_last_totp_step',
 						'session_valid_after',
+						'auth_version',
 					]) {
 						expect(row.get(key)).toEqual(before.get(key));
 					}
@@ -461,7 +481,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					},
 				});
 				abort = new AbortController();
-				attempt = actor.submit(secret, {
+				attempt = actor.submit(proposal, {
 					destination: `http://127.0.0.1:${proxy.port}`,
 					signal: abort.signal,
 				});
@@ -491,17 +511,19 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				expect(
 					revealMfaSecret(committed.get('mfa_secret'), createMfaSecretCodec(process.env)),
-				).toBe(secret);
+				).toBe(proposal.secret);
 				abort.abort();
 				expect(await outcome).toBe('aborted');
 				release();
 				expect(forwards).toBe(1);
-				// Replay the supplied revoked proof before a status response expires its cookie.
-				// Enrollment revoked this supplied session proof; reject replay without a login loop.
-				const replay = await actor.submit(secret);
+				// Replay before a status request clears the revoked session cookie.
+				const replay = await actor.submit(proposal);
 
-				expect(replay.status).toBe(401);
-				expect(replay.headers.get('location')).toBeNull();
+				expect(replay.status).toBe(302);
+				const location = replay.headers.get('location') ?? '';
+
+				expect(new URL(location, origin).pathname).toBe('/login');
+				expect((await actor.request(location)).status).toBe(200);
 				expect(await actor.statuses()).toEqual([401, 401]);
 				expect(await replay.text()).not.toContain('<h2>Recovery codes</h2>');
 				expect(
@@ -509,23 +531,47 @@ test.skipIf(!adminSource || !runtimeSource)(
 						'mfa_recovery_codes',
 					),
 				).toBe(committed.get('mfa_recovery_codes'));
-				const fresh = await client(origin, 'mfa@example.test', password, [
-					generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
-					String(undeliveredCodes[0]),
-				]);
+				const fresh = await client(origin, 'mfa@example.test', password, undeliveredCodes);
+				const enrolledPage = await fresh.request('/account/mfa');
+
+				expect(enrolledPage.status).toBe(200);
+				const enrolledHtml = await enrolledPage.text();
+
+				expect(enrolledHtml).toContain('<h2>Authenticator enabled</h2>');
+				expect(enrolledHtml).not.toContain('name="proof"');
+				expect(enrolledHtml).not.toContain('<h2>Recovery codes</h2>');
 
 				expect((await fresh.confirm()).status).toBe(302);
-				const replacementSecret = await fresh.setup();
+				const reenroll = await fresh.submit(proposal);
 
-				const replacement = await fresh.submit(replacementSecret);
+				expect(reenroll.status).toBe(302);
+				expect(reenroll.headers.get('location')).toBe('/account/mfa');
+				expect(await reenroll.text()).not.toContain('<h2>Recovery codes</h2>');
+				const replacement = await fresh.request('/api/v1/auth/mfa/management', {
+					action: 'regenerate',
+					code: undeliveredCodes[2],
+				});
 
 				expect(replacement.status).toBe(200);
-				const codes = recoveryCodes(await replacement.text());
+				const result = await replacement.json();
+
+				if (
+					!result ||
+					typeof result !== 'object' ||
+					!('recoveryCodes' in result) ||
+					!Array.isArray(result.recoveryCodes) ||
+					!result.recoveryCodes.every((code): code is string => typeof code === 'string')
+				) {
+					throw new Error('Missing replacement recovery codes');
+				}
+				const codes = result.recoveryCodes;
+
+				expect(codes).toHaveLength(undeliveredCodes.length);
 
 				const final = await run(async (database) => selectedUsers(database).findOrFail(id));
 
 				expect(revealMfaSecret(final.get('mfa_secret'), createMfaSecretCodec(process.env))).toBe(
-					replacementSecret,
+					proposal.secret,
 				);
 				expect(JSON.parse(final.get('mfa_recovery_codes'))).toEqual(
 					codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
@@ -549,7 +595,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 );
 
 test.skipIf(!adminSource || !runtimeSource)(
-	'generated Postgres RLS initial and replacement races reject stale writes and disclose only the winning recovery page',
+	'generated Postgres RLS enrollment races disclose only the winning recovery page before and after MFA reset',
 	async () =>
 		withApp('rls', async (app, admin) => {
 			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
@@ -625,14 +671,20 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const password = 'Initial!Password123';
 
 				const neighbor = await run(async (database) =>
-					selectedUsers(database).create({
-						name: 'Neighbor',
-						tenant_id: 3,
-						...emailColumns('neighbor@example.test'),
-						password: await hashPassword(password),
-						is_admin: false,
-						email_verified_at: new Date().toISOString(),
-					}),
+					selectedUsers(database).create(
+						{ name: 'Neighbor' },
+						{
+							tenant_id: 3,
+							...emailColumns('neighbor@example.test'),
+							password: await hashPassword(password),
+							is_admin: false,
+							email_verified_at: new Date().toISOString(),
+						},
+					),
+				);
+				await admin.unsafe(
+					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(3,$1,'member','active')",
+					[neighbor.get('id')],
 				);
 
 				// Development workspace selection supplies neither identity nor unscoped SQL access.
@@ -661,44 +713,60 @@ test.skipIf(!adminSource || !runtimeSource)(
 					const tenant = replacement ? 4 : 2;
 
 					const user = await run(async (database) =>
-						selectedUsers(database).create({
-							name: 'Race',
-							tenant_id: tenant,
-							...emailColumns(email),
-							password: await hashPassword(password),
-							is_admin: false,
-							email_verified_at: new Date().toISOString(),
-						}),
+						selectedUsers(database).create(
+							{ name: 'Race' },
+							{
+								tenant_id: tenant,
+								...emailColumns(email),
+								password: await hashPassword(password),
+								is_admin: false,
+								email_verified_at: new Date().toISOString(),
+							},
+						),
 					);
 
 					const id = Number(user.get('id'));
 
-					let previousCodes: string[] | undefined;
+					await admin.unsafe(
+						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES($1,$2,'member','active')",
+						[tenant, id],
+					);
 
 					if (replacement) {
 						const initial = await client(origin, email, password, undefined, tenant);
 
 						expect((await initial.confirm()).status).toBe(302);
-						const previousSecret = await initial.setup();
+						const previousProposal = await initial.setup();
 
-						const enrolled = await initial.submit(previousSecret);
+						const enrolled = await initial.submit(previousProposal);
 
 						expect(enrolled.status).toBe(200);
-						previousCodes = recoveryCodes(await enrolled.text());
+						const codes = recoveryCodes(await enrolled.text());
+
+						expect(await initial.statuses()).toEqual([200, 401]);
+						expect((await initial.confirm()).status).toBe(302);
+						const disabled = await initial.request('/api/v1/auth/mfa/management', {
+							action: 'disable',
+							code: codes[0],
+						});
+
+						expect(disabled.status).toBe(200);
+						expect(await disabled.json()).toEqual({ recoveryCodes: [] });
+						expect(await initial.statuses()).toEqual([401, 401]);
 					}
 
 					const actors = await Promise.all([
-						client(origin, email, password, previousCodes?.slice(0, 3), tenant),
-						client(origin, email, password, previousCodes?.slice(3, 6), tenant),
+						client(origin, email, password, undefined, tenant),
+						client(origin, email, password, undefined, tenant),
 					]);
 
 					for (const actor of actors) {
 						expect((await actor.confirm()).status).toBe(302);
 					}
 
-					const secrets = await Promise.all(actors.map((a) => a.setup()));
+					const proposals = await Promise.all(actors.map((a) => a.setup()));
 
-					expect(secrets[0]).not.toBe(secrets[1]);
+					expect(proposals[0]?.secret).not.toBe(proposals[1]?.secret);
 					let ready = () => {};
 
 					let acquisitionFailed = (_error: unknown) => {};
@@ -710,7 +778,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 						gate = new Promise<void>((r) => (release = r));
 
 					held = admin.begin(async (tx) => {
-						await tx.unsafe('LOCK TABLE users IN SHARE MODE');
+						await tx.unsafe('LOCK TABLE users IN EXCLUSIVE MODE');
 						ready();
 						await gate;
 					});
@@ -718,13 +786,13 @@ test.skipIf(!adminSource || !runtimeSource)(
 					await acquired;
 					attempts = Promise.all(
 						actors.map((actor, index) => {
-							const secret = secrets[index];
+							const proposal = proposals[index];
 
-							if (!secret) {
-								throw new Error('Missing concurrent setup secret');
+							if (!proposal) {
+								throw new Error('Missing concurrent setup proposal');
 							}
 
-							return actor.submit(secret);
+							return actor.submit(proposal);
 						}),
 					);
 					let waiting = 0;
@@ -733,7 +801,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 					do {
 						const [row] = await admin.unsafe(
-							"SELECT COUNT(*)::int AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%UPDATE%users%'",
+							"SELECT COUNT(*)::int AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%users%FOR UPDATE%'",
 						);
 
 						waiting = row.waiting;
@@ -757,7 +825,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 					expect(bodies[1 - winner]).not.toContain('<h2>Recovery codes</h2>');
 					const winningBody = bodies[winner],
-						winningSecret = secrets[winner];
+						winningSecret = proposals[winner]?.secret;
 
 					if (!winningBody || !winningSecret) {
 						throw new Error('Missing winning setup response');
@@ -774,9 +842,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 					expect(JSON.parse(row.get('mfa_recovery_codes'))).toEqual(
 						codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
 					);
-					for (const actor of actors) {
-						expect(await actor.statuses()).toEqual([401, 401]);
-					}
+					expect(await actors[winner]?.statuses()).toEqual([200, 401]);
+					expect(await actors[1 - winner]?.statuses()).toEqual([401, 401]);
 
 					expect(await other.statuses()).toEqual([200, 200]);
 					const login = await client(origin, email, password, codes, tenant);
@@ -798,19 +865,6 @@ test.skipIf(!adminSource || !runtimeSource)(
 	'generated workspace grants follow live membership, assurance and explicit token scope',
 	async () =>
 		withApp('rls', async (app, db) => {
-			// Expose the established principal through this fixture's controller only.
-			const path = join(app, 'src/http/controllers/AuthController.ts');
-
-			const controller = await readFile(path, 'utf8');
-
-			expect(controller).toContain('role: user.role ?? "member"');
-			await writeFile(
-				path,
-				controller.replace(
-					'role: user.role ?? "member"',
-					'role: user.role ?? "member", abilities: user.abilities',
-				),
-			);
 			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 			const { value: boot, origin } = await bootOnFreePort(async (port) =>
@@ -833,37 +887,53 @@ test.skipIf(!adminSource || !runtimeSource)(
 					"INSERT INTO users(name,email,email_lookup,password,is_admin,email_verified_at,tenant_id) VALUES('Lead',$1,$2,$3,true,now(),1)",
 					[stored.email, stored.email_lookup, await hashPassword(password)],
 				);
-				await db.unsafe("UPDATE workspace_memberships SET role='owner' WHERE tenant_id=1");
-				await db.unsafe("INSERT INTO workspace_memberships VALUES (2,1,'member','active')");
+				await db.unsafe(
+					"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES (1,1,'owner','active'),(2,1,'member','active')",
+				);
 				const initial = await client(origin, email, password, undefined, 1);
 
 				const grants = async (r: Response) => {
 					expect(r.status).toBe(200);
 					const body = await r.json();
 
-					if (!body || typeof body !== 'object' || !('role' in body) || !('abilities' in body)) {
+					if (
+						!body ||
+						typeof body !== 'object' ||
+						!('abilities' in body) ||
+						!Array.isArray(body.abilities)
+					) {
 						throw new Error('Missing established grants');
 					}
-
-					expect(body.role).toBe('member');
 
 					return body.abilities;
 				};
 
-				expect(await grants(await initial.request('/api/user'))).not.toContain('workspace:manage');
+				const unassured = await initial.request('/api/user');
+
+				expect(unassured.status).toBe(200);
+				const unassuredAccount = await unassured.json();
+
+				expect(unassuredAccount).toMatchObject({
+					platformRole: 'member',
+					abilities: expect.not.arrayContaining(['workspace:manage']),
+					workspace: { id: 1, role: 'owner', effectiveRole: 'member' },
+				});
 				expect((await initial.confirm()).status).toBe(302);
-				const codes = recoveryCodes(await (await initial.submit(await initial.setup())).text());
+				const enabled = await initial.submit(await initial.setup());
+
+				expect(enabled.status).toBe(200);
+				const codes = recoveryCodes(await enabled.text());
 
 				const csrf = await jsonCsrfHeaders(origin);
 
 				const issue = async (tenant: number, index: number, abilities: string[]) =>
-					fetch(origin + '/api/v1/auth/tokens', {
+					fetch(`${origin}/api/v1/auth/tokens`, {
 						method: 'POST',
 						headers: { ...csrf.headers, 'x-tenant-id': String(tenant) },
 						body: JSON.stringify({ email, password, mfa_code: codes[index], abilities }),
 					});
 
-				const session = await fetch(origin + '/api/v1/auth/login', {
+				const session = await fetch(`${origin}/api/v1/auth/login`, {
 					method: 'POST',
 					headers: { ...csrf.headers, 'x-tenant-id': '1' },
 					body: JSON.stringify({ email, password, mfa_code: codes[0] }),
@@ -873,14 +943,31 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const cookie = mergeCookies(session, csrf.cookie);
 
 				const visit = (tenant: number, token?: string) =>
-					fetch(origin + '/api/user', {
+					fetch(`${origin}/api/user`, {
 						headers: {
 							'x-tenant-id': String(tenant),
-							...(token ? { authorization: 'Bearer ' + token } : { cookie }),
+							...(token ? { authorization: `Bearer ${token}` } : { cookie }),
 						},
 					});
 
+				const manage = (tenant: number, token?: string) =>
+					fetch(`${origin}/api/v1/workspace/memberships`, {
+						method: 'POST',
+						headers: {
+							'content-type': 'application/json',
+							'x-tenant-id': String(tenant),
+							...(token
+								? { authorization: `Bearer ${token}` }
+								: { origin, cookie, 'x-csrf-token': csrfCookieValue(cookie) ?? '' }),
+						},
+						body: JSON.stringify({ action: 'remove', userId: 100 }),
+					});
+
 				expect(await grants(await visit(1))).toContain('workspace:manage');
+				expect(await (await visit(1)).json()).toMatchObject({
+					platformRole: 'admin',
+					workspace: { id: 1, role: 'owner', effectiveRole: 'owner' },
+				});
 				expect(await grants(await visit(2))).not.toContain('workspace:manage');
 				expect((await issue(2, 1, ['workspace:manage'])).status).toBe(422);
 				expect((await issue(1, 2, ['audit:export'])).status).toBe(422);
@@ -902,7 +989,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 				expect(token).toBeString();
 				expect(await grants(await visit(1, token))).toEqual(['workspace:manage']);
-				expect((await visit(2, token)).status).toBe(403);
+				expect((await manage(1, token)).status).toBe(404);
+				expect((await manage(2, token)).status).toBe(403);
 				await db.unsafe('UPDATE users SET is_admin=false');
 				await db.unsafe("UPDATE workspace_memberships SET role='admin' WHERE tenant_id=1");
 				expect(await grants(await visit(1, token))).toEqual(['workspace:manage']);
@@ -912,12 +1000,21 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await db.unsafe('UPDATE users SET email_verified_at=now()');
 				await db.unsafe("UPDATE workspace_memberships SET role='member' WHERE tenant_id=1");
 				expect(await grants(await visit(1, token))).toEqual([]);
+				expect((await manage(1, token)).status).toBe(403);
 				await db.unsafe("UPDATE workspace_memberships SET status='suspended' WHERE tenant_id=1");
-				expect((await visit(1, token)).status).toBe(403);
+				expect((await manage(1, token)).status).toBe(403);
 				expect((await issue(1, 5, ['profile:read'])).status).toBe(403);
 				await db.unsafe('DELETE FROM workspace_memberships WHERE tenant_id=1');
 				expect((await visit(1, token)).status).toBe(401);
-				expect((await visit(1)).status).toBe(403);
+				expect((await manage(1)).status).toBe(403);
+				const account = await visit(1);
+
+				expect(account.status).toBe(200);
+				expect(await account.json()).toMatchObject({
+					platformRole: 'member',
+					abilities: [],
+					workspace: { id: 1, role: null, effectiveRole: null },
+				});
 				expect((await visit(2)).status).toBe(200);
 			} finally {
 				await boot.context.dispose();
