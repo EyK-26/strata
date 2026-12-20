@@ -120,6 +120,14 @@ test('nested model serialization applies visibility and rejects cycles', async (
 				group: [{ id: 2, name: 'Staff' }, null],
 			});
 			expect(lead.toJSON()).toEqual(lead.toArray());
+			expect(lead.makeVisible('private_note').toJSON()).toEqual({
+				id: 1,
+				name: 'Lead',
+				private_note: 'hidden parent',
+				primaryContact: { id: 2, name: 'Staff' },
+				group: [{ id: 2, name: 'Staff' }, null],
+			});
+			expect(lead.makeHidden('private_note').toObject()).toEqual(snapshot);
 
 			const when = new Date();
 
@@ -142,6 +150,95 @@ test('nested model serialization applies visibility and rejects cycles', async (
 			expect(() => lead.toArray()).toThrow('cyclic model relationship');
 			staff.setLoaded('lead', null);
 			expect(lead.toJSON().primaryContact).toEqual({ id: 2, name: 'Staff', lead: null });
+		},
+	);
+});
+
+test('one visibility policy applies to attributes, appends, and loaded relationships', async () => {
+	const visible = ['id', 'label', 'caption'];
+	const hidden = ['label', 'caption'];
+	let captionReads = 0;
+	class Entry extends defineModel({
+		table: 'serializable_entries',
+		fields: { id: field.number(), label: field.string(), detail: field.string() },
+	}) {
+		static $visible = visible;
+		static $hidden = hidden;
+		static $appends = ['caption', 'always_omitted'] as const;
+		getCaptionAttribute() {
+			captionReads++;
+
+			return `Entry ${this.get('label')}`;
+		}
+		getAlwaysOmittedAttribute() {
+			throw new Error('Filtered accessors must not run.');
+		}
+	}
+	class Child extends defineModel({
+		table: 'serializable_children',
+		fields: { id: field.number(), confidential: field.string() },
+	}) {
+		static $visible = [] as const;
+		static $hidden = ['confidential'] as const;
+		override toJSON(): Record<string, unknown> {
+			return { ...super.toJSON(), kind: 'child' };
+		}
+	}
+
+	await withBoundDatabase(
+		{
+			definition: {
+				default: 'main',
+				connections: { main: UNOPENED_POSTGRES },
+				models: [Entry, Child],
+			},
+			connection: {
+				async unsafe() {
+					throw new Error('Unexpected SQL.');
+				},
+			},
+		},
+		async (database) => {
+			const entries = database.model(Entry);
+			const values = { id: 1, label: 'one', detail: 'internal' };
+			const first = entries.hydrate(values);
+			const second = entries.hydrate({ ...values, id: 2 });
+			const child = database.model(Child).hydrate({ id: 3, confidential: 'hidden' });
+
+			first.setLoaded('child', child);
+			first.append('child', 'caption');
+			expect(first.makeHidden().makeVisible().toArray()).toEqual({ id: 1 });
+			expect(captionReads).toBe(0);
+			expect(first.makeVisible('label', 'caption', 'child').toJSON()).toEqual({
+				id: 1,
+				label: 'one',
+				caption: 'Entry one',
+				child: { id: 3, kind: 'child' },
+			});
+			expect(captionReads).toBe(1);
+			expect(first.makeHidden('label', 'caption', 'child').toJSON()).toEqual({ id: 1 });
+			expect(first.makeVisible('caption', 'detail').toJSON()).toEqual({
+				id: 1,
+				detail: 'internal',
+				caption: 'Entry one',
+			});
+			await database.transaction(async (branch) => {
+				const rebound = branch.model(Entry).bind(first);
+
+				expect(rebound.toJSON()).toEqual(first.toJSON());
+				rebound.makeHidden('detail').makeVisible('label');
+				expect(rebound.toJSON()).toEqual({ id: 1, label: 'one', caption: 'Entry one' });
+			});
+			expect(first.toObject()).toEqual(values);
+			expect(first.toJSON()).toEqual({ id: 1, detail: 'internal', caption: 'Entry one' });
+			expect(second.toJSON()).toEqual({ id: 2 });
+			expect(child.makeVisible('confidential').toJSON()).toEqual({
+				id: 3,
+				confidential: 'hidden',
+				kind: 'child',
+			});
+			expect(visible).toEqual(['id', 'label', 'caption']);
+			expect(hidden).toEqual(['label', 'caption']);
 		},
 	);
 });

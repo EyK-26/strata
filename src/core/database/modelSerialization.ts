@@ -8,8 +8,9 @@ interface SerializationDefaults {
 /** Per-instance overrides from makeHidden/makeVisible/append, plus loaded relations. */
 interface SerializationState {
 	attributes(): object;
-	readonly hidden: readonly string[];
+	readonly hidden: ReadonlySet<string>;
 	readonly visible: readonly string[] | undefined;
+	readonly revealed: ReadonlySet<string>;
 	readonly appended: readonly string[];
 	readonly relations: Readonly<Record<string, unknown>>;
 	serializeRelatedModel(value: object): Record<string, unknown> | undefined;
@@ -86,26 +87,23 @@ function serializeModelAttributes(
 	ModelClass: SerializationDefaults,
 	state: SerializationState,
 ): Record<string, unknown> {
-	const hidden = new Set([...(ModelClass.$hidden ?? []), ...state.hidden]);
-
+	const hidden = ModelClass.$hidden;
 	const visible = state.visible ?? ModelClass.$visible;
+	const includes = (key: string) =>
+		!state.hidden.has(key) &&
+		(state.revealed.has(key) ||
+			(!hidden?.includes(key) && (!visible?.length || visible.includes(key))));
 
 	const data: Record<string, unknown> = { ...state.attributes() };
 
-	if (visible && visible.length > 0) {
-		for (const key of Object.keys(data)) {
-			if (!visible.includes(key)) {
-				delete data[key];
-			}
+	for (const key of Object.keys(data)) {
+		if (!includes(key)) {
+			delete data[key];
 		}
 	}
 
-	for (const key of hidden) {
-		delete data[key];
-	}
-
-	for (const key of [...(ModelClass.$appends ?? []), ...state.appended]) {
-		if (hidden.has(key)) {
+	for (const key of new Set([...(ModelClass.$appends ?? []), ...state.appended])) {
+		if (!includes(key)) {
 			continue;
 		}
 
@@ -117,10 +115,7 @@ function serializeModelAttributes(
 	}
 
 	for (const [name, value] of Object.entries(state.relations)) {
-		if (
-			!hidden.has(name) &&
-			(!visible || visible.includes(name) || state.appended.includes(name))
-		) {
+		if (includes(name)) {
 			Object.defineProperty(data, name, {
 				value: serializeRelation(value, state.serializeRelatedModel),
 				enumerable: true,
