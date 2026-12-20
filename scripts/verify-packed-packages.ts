@@ -323,6 +323,7 @@ export class Checkout extends FormRequest.rules({
 				noEmit: false,
 				declaration: true,
 				emitDeclarationOnly: true,
+				rootDir: 'src',
 				outDir: 'declarations',
 				module: 'ESNext',
 				moduleResolution: 'bundler',
@@ -364,7 +365,13 @@ export class Checkout extends FormRequest.rules({
 			if (compiled.exitCode !== 0) {
 				failures.push(`tsc (${profile}) failed:\n${compiled.output}`);
 			} else if (declarations) {
-				console.log('Exported FormRequest declarations compile against packed packages.');
+				const emitted = await Bun.file(join(consumer, 'declarations/requests.d.ts')).text();
+
+				if (!emitted.includes('class Checkout') || !emitted.includes('const Edit')) {
+					failures.push('The consumer did not export both FormRequest declarations.');
+				} else {
+					console.log('Exported FormRequest declarations compile against packed packages.');
+				}
 			} else {
 				console.log(`Declarations compile under ${profile} for ${specifiers.length} subpaths.`);
 			}
