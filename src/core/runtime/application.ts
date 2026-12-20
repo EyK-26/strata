@@ -91,10 +91,7 @@ class OwnedApplication implements Application {
 	private readonly journal: ResourceJournal;
 	private readonly providerOwners: readonly ProviderOwner[];
 	private readonly transportOwners: readonly ProviderOwner[];
-	private readonly commands = new Map<
-		Promise<unknown>,
-		{ kind: ExecutionEnvelope['kind']; name?: string }
-	>();
+	private readonly commands = new Set<{ kind: ExecutionEnvelope['kind']; name?: string }>();
 	private readonly services = new ServiceContainer();
 	private readonly diagnostics: ApplicationDiagnostic[] = [];
 	private changed?: Deferred<void>;
@@ -245,8 +242,6 @@ class OwnedApplication implements Application {
 			} catch (error) {
 				return observed(Promise.reject(error));
 			}
-			const result = deferred<T>();
-
 			// Reserve the entire initialization and callback attempt before any user factory runs.
 			const label =
 				envelope.kind === 'request'
@@ -255,19 +250,26 @@ class OwnedApplication implements Application {
 						? envelope.metadata?.jobName
 						: undefined;
 
-			this.commands.set(result.promise, {
+			const reservation = {
 				kind: envelope.kind,
 				...(typeof label === 'string' && /^[a-zA-Z0-9_/:.*-]{1,160}$/.test(label)
 					? { name: label }
 					: {}),
-			});
-			void result.promise.then(
-				() => this.commandSettled(result.promise),
-				() => this.commandSettled(result.promise),
-			);
-			void this.execute(envelope, work, drainOnStop).then(result.resolve, result.reject);
+			};
 
-			return result.promise;
+			// Reserve by identity before execute can reenter stop(). Observe the real
+			// execution promise directly, including rejected and unawaited commands.
+			this.commands.add(reservation);
+			const result = this.execute(envelope, work, drainOnStop);
+
+			const settled = () => {
+				this.commands.delete(reservation);
+				this.publish();
+			};
+
+			void result.then(settled, settled);
+
+			return result;
 		});
 	}
 
@@ -702,11 +704,6 @@ class OwnedApplication implements Application {
 		} finally {
 			owner.dispose();
 		}
-	}
-
-	private commandSettled(promise: Promise<unknown>): void {
-		this.commands.delete(promise);
-		this.publish();
 	}
 
 	private async startProviders(): Promise<void> {

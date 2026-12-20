@@ -202,8 +202,14 @@ interface SessionIdentity {
 const sessionIdentities = new WeakMap<Session, SessionIdentity>();
 
 function attachSessionIdentity(session: Session, identity: Omit<SessionIdentity, 'self'>): void {
-	if (sessionIdentities.has(session)) {
-		throw new TypeError('Session identity already attached.');
+	const existing = sessionIdentities.get(session);
+
+	if (existing) {
+		throw new TypeError(
+			existing.execution === identity.execution
+				? 'Session already attached.'
+				: 'Session identity already attached.',
+		);
 	}
 
 	sessionIdentities.set(session, Object.freeze({ ...identity, self: session }));

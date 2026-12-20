@@ -1,0 +1,87 @@
+name: HTTP benchmarks
+
+# The marker opts a branch push into a same-host comparison against the pre-push tip.
+# After merge, manual runs can select any compatible baseline in this repository.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'src/bootstrap/**'
+      - 'src/core/**'
+      - 'scripts/bench-http/**'
+      - '.github/workflows/bench-http.yml'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Baseline commit or ref
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: http-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench-http]')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        replicate: [1, 2]
+    env:
+      LEFTHOOK: '0'
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+
+      - name: Check out baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: baseline
+          ref: ${{ inputs.baseline || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: candidate/.bun-version
+
+      - name: Build both revisions
+        run: |
+          mkdir results
+          for revision in baseline candidate; do
+            git -C "$revision" rev-parse HEAD | tee "results/$revision.sha"
+            (cd "$revision" && bun install --frozen-lockfile && bun run build:packages)
+          done
+          bun --revision > results/bun.txt
+          lscpu > results/cpu.txt
+
+      - name: Measure alternating pairs
+        run: |
+          set -o pipefail
+          python3 candidate/scripts/bench-http/compare.py baseline candidate results/batches.csv | tee results/run.txt
+          {
+            echo "Baseline $(cat results/baseline.sha)"
+            echo
+            echo "Candidate $(cat results/candidate.sha)"
+            echo
+            echo "Latency in ms, server CPU in µs per response. Higher throughput and lower latency or CPU are favorable."
+            echo
+            grep '^|' results/run.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save raw timings and runner information
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: http-${{ matrix.replicate }}
+          path: results/
+          retention-days: 14

@@ -61,8 +61,8 @@ function bypassCredentials(production: boolean, allowDevelopmentHeaders: boolean
 	);
 }
 
-/** Demand and response-cookie ownership; wrap the error mapper as well as business work. */
-function createCsrfLifecycle(options: CsrfOptions): Middleware {
+/** Prepare the demand accessor and its cookie decision together. No token is minted at entry. */
+function createCsrfResponsePolicy(options: CsrfOptions) {
 	const token = options.token ? Object.freeze({ ...options.token }) : undefined;
 
 	const exempt = options.exempt === true;
@@ -73,31 +73,12 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 
 	const policy = targetOrigin === undefined ? undefined : createCsrfOriginPolicy(targetOrigin);
 
-	return async (request, next) => {
+	return (request: Request) => {
 		if (exempt) {
-			return next();
-		}
-
-		const meta = currentRequestMeta();
-
-		// Nested route wrappers share the outer request's demand and cookie owner.
-		if (meta.request === request && meta.resolveCsrfToken) {
-			return next();
+			return;
 		}
 
 		let resolved: { token: string; cookie?: string } | undefined;
-
-		const scopedMeta =
-			meta.request === request
-				? meta
-				: {
-						ipAddress: null,
-						userAgent: request.headers.get('user-agent'),
-						errorFormat: meta.errorFormat,
-						webErrorView: meta.webErrorView,
-						viewsEnabled: meta.viewsEnabled,
-						webErrorsProduction: meta.webErrorsProduction,
-					};
 
 		const demand = () => {
 			if (!token) {
@@ -123,20 +104,60 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 			return resolved.token;
 		};
 
+		return {
+			demand,
+			cookie(headers: Headers): string | undefined {
+				if (!token || !resolved?.cookie) {
+					return;
+				}
+
+				const replaced = headers
+					.getSetCookie()
+					.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
+
+				return replaced ? undefined : resolved.cookie;
+			},
+		};
+	};
+}
+
+/** Standalone middleware owns the cookie when no outer response policy does. */
+function createCsrfLifecycle(options: CsrfOptions): Middleware {
+	const prepare = createCsrfResponsePolicy(options);
+
+	return async (request, next) => {
+		const meta = currentRequestMeta();
+
+		if (meta.request === request && meta.resolveCsrfToken) {
+			return next();
+		}
+
+		const state = prepare(request);
+
+		if (!state) {
+			return next();
+		}
+
+		const scopedMeta =
+			meta.request === request
+				? meta
+				: {
+						ipAddress: null,
+						userAgent: request.headers.get('user-agent'),
+						errorFormat: meta.errorFormat,
+						webErrorView: meta.webErrorView,
+						viewsEnabled: meta.viewsEnabled,
+						webErrorsProduction: meta.webErrorsProduction,
+					};
+
 		const response = await runWithRequestMeta(
-			{ ...scopedMeta, request, resolveCsrfToken: demand },
+			{ ...scopedMeta, request, resolveCsrfToken: state.demand },
 			next,
 		);
 
-		if (!token || !resolved?.cookie) {
-			return response;
-		}
+		const cookie = state.cookie(response.headers);
 
-		const replaced = response.headers
-			.getSetCookie()
-			.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
-
-		return replaced ? response : appendSetCookie(response, resolved.cookie);
+		return cookie ? appendSetCookie(response, cookie) : response;
 	};
 }
 
@@ -224,4 +245,4 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 }
 
 export type { CsrfOptions };
-export { createCsrfLifecycle, createCsrfMiddleware };
+export { createCsrfLifecycle, createCsrfMiddleware, createCsrfResponsePolicy };

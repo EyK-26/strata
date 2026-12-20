@@ -27,7 +27,6 @@ import {
 	type BindingPorts,
 	constructHydratedModel,
 	createMutationPorts,
-	type Session,
 } from '#strata-orm-internal';
 import {
 	BaseRepository,
@@ -440,14 +439,13 @@ interface BoundRegistry {
  * caller holding that definition; `get` re-attaches them, and is the cache's one erasure point.
  */
 function createDefinitionCache<D extends object>() {
-	let entries: Map<D, unknown> | undefined;
+	const entries = new Map<D, unknown>();
 
 	return {
 		get<V>(definition: D): V | undefined {
-			return entries?.get(definition) as V | undefined;
+			return entries.get(definition) as V | undefined;
 		},
 		set(definition: D, value: unknown): void {
-			entries ??= new Map();
 			entries.set(definition, value);
 		},
 	};
@@ -460,8 +458,6 @@ function createBoundRegistryFactory(
 	ownership: OwnedExecution,
 	configuredPool: (pool: RawPool) => object,
 ) {
-	const attachments = new WeakMap<Session, BoundRegistry>();
-
 	const execution = Object.freeze({});
 
 	return {
@@ -470,13 +466,11 @@ function createBoundRegistryFactory(
 
 			const transaction = attached.transactional ? attached.session : undefined;
 
-			if (attachments.has(session)) {
-				throw new TypeError('Session already attached.');
-			}
+			// Bind ownership immediately. A query-only session needs neither constructor cache.
+			let repositories:
+				ReturnType<typeof createDefinitionCache<AnyRepositoryDefinition>> | undefined;
 
-			const repositories = createDefinitionCache<AnyRepositoryDefinition>();
-
-			const models = createDefinitionCache<AnyModelDefinition>();
+			let models: ReturnType<typeof createDefinitionCache<AnyModelDefinition>> | undefined;
 
 			let mutationPorts: ReturnType<typeof createMutationPorts> | undefined;
 
@@ -498,6 +492,7 @@ function createBoundRegistryFactory(
 						);
 					}
 
+					repositories ??= createDefinitionCache<AnyRepositoryDefinition>();
 					const cached = repositories.get<T>(erased);
 
 					if (cached) {
@@ -564,6 +559,7 @@ function createBoundRegistryFactory(
 					);
 				}
 
+				models ??= createDefinitionCache<AnyModelDefinition>();
 				const cached = models.get<BoundModel<R, K, M>>(erased);
 
 				if (cached) {
@@ -778,7 +774,6 @@ function createBoundRegistryFactory(
 				assertActive: authority.assertActive,
 				run: authority.run,
 			});
-			attachments.set(session, registry);
 
 			return registry;
 		},

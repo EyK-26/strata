@@ -16,6 +16,7 @@ import {
 	CORE_TRACING_RUNTIME_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { ValidationError } from '@getstrata/core/errors/http';
+import { verifyCsrfTokenValue } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -41,6 +42,66 @@ function metadata(authenticate: ReturnType<HttpPersistenceOptions['metadata']>['
 
 const anonymous = Object.assign(() => metadata(async () => absentAuth), {
 	standardCredentials: true as const,
+});
+
+test('nested transports isolate CSRF demand and apply private caching to plain JSON', async () => {
+	const token = {
+		secret: 'request-owned-token-fixture-at-least-thirty-two-characters',
+		cookieName: 'local_csrf',
+		production: false,
+	};
+
+	const { kernel } = instrumentedKernel({ csrf: { token } });
+
+	const demand = () => {
+		const value = currentRequestMeta().resolveCsrfToken?.();
+
+		if (!value) {
+			throw new Error('Missing CSRF demand');
+		}
+
+		expect(verifyCsrfTokenValue(value, token)).toBe(true);
+
+		return value;
+	};
+
+	const inner = kernel.read(() => Response.json({ token: demand() }));
+
+	const outer = kernel.route(async () => {
+		const value = demand();
+
+		const nested = await handle(new Request(origin + '/inner'));
+
+		const cookie = nested.headers.getSetCookie();
+
+		expect(cookie).toHaveLength(1);
+		expect(cookie[0]).not.toContain(value);
+		expect(nested.headers.get('cache-control')).toBe('private, no-store');
+		expect(await nested.json()).toEqual({ token: cookie[0]?.split(';')[0]?.split('=')[1] });
+		expect(demand()).toBe(value);
+
+		return Response.json({ token: value });
+	});
+
+	const handle = createInProcessHandler({
+		environment: {},
+		routes: { '/outer': { GET: outer }, '/inner': { GET: inner } },
+	});
+
+	try {
+		const response = await handle(new Request(origin + '/outer'));
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('cache-control')).toBe('private, no-store');
+		const cookies = response.headers.getSetCookie();
+
+		expect(cookies).toHaveLength(1);
+		expect(cookies[0]).toStartWith('local_csrf=');
+		expect(await response.json()).toEqual({ token: cookies[0]?.split(';')[0]?.split('=')[1] });
+	} finally {
+		await handle.drain();
+		kernel.dispose();
+	}
 });
 
 function instrumentedKernel(

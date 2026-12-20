@@ -11,6 +11,7 @@ import {
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
 
+import type { createCsrfResponsePolicy } from './csrfMiddleware';
 import type { Middleware } from './middleware';
 
 function applyBrowserCachePolicy(
@@ -51,10 +52,13 @@ function applyBrowserCachePolicy(
 function createSecurityHeadersMiddleware(
 	options: ContentSecurityPolicyOptions = {},
 	applyResponseHeaders?: (request: Request, headers: Headers) => void,
-	presentationDefaults?: Pick<RequestMeta, 'jsonErrorRenderer' | 'errorFormat'>,
+	presentationDefaults?: Pick<RequestMeta, 'jsonErrorRenderer' | 'errorFormat'> & {
+		csrf?: ReturnType<typeof createCsrfResponsePolicy>;
+	},
 ): Middleware {
-	// Install the surface's presentation settings with the nonce and request ID.
-	// Only these two fields may be supplied by a response policy.
+	// One request-local scope owns error presentation, nonce and token demand.
+	const prepareCsrf = presentationDefaults?.csrf;
+
 	const errorFormat = presentationDefaults?.errorFormat;
 
 	const jsonErrorRenderer = presentationDefaults?.jsonErrorRenderer;
@@ -107,6 +111,10 @@ function createSecurityHeadersMiddleware(
 
 		const presentation = (existing.request === request && existing.presentation) || {};
 
+		const inherited = existing.request === request ? existing.resolveCsrfToken : undefined;
+
+		const csrf = inherited ? undefined : prepareCsrf?.(request);
+
 		return runWithRequestMeta(
 			{
 				...existing,
@@ -116,6 +124,8 @@ function createSecurityHeadersMiddleware(
 				requestId: resolveRequestId(request),
 				cspNonce: undefined,
 				resolveCspNonce,
+				resolveCsrfToken: inherited ?? csrf?.demand,
+				csrfToken: existing.request === request ? existing.csrfToken : undefined,
 				presentation,
 			},
 			async () => {
@@ -124,6 +134,8 @@ function createSecurityHeadersMiddleware(
 				const source = response.headers;
 
 				const contentType = source.get('Content-Type');
+
+				const cookie = csrf?.cookie(source);
 
 				const plain =
 					!presentation.expiredSession && source.count === 1 && contentType === jsonType;
@@ -136,8 +148,15 @@ function createSecurityHeadersMiddleware(
 
 				const headers = result.headers;
 
-				if (!plain) {
+				if (cookie) {
+					headers.append('Set-Cookie', cookie);
+				}
+
+				if (!plain || cookie) {
 					applyBrowserCachePolicy(headers, presentation);
+				}
+
+				if (!plain) {
 					for (const [key, value] of defaults) {
 						headers.set(key, value);
 					}

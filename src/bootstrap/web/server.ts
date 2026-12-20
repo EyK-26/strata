@@ -12,6 +12,7 @@ import {
 	currentRequestMeta,
 	type JsonErrorRenderer,
 	type RequestMeta,
+	requestMetaContext,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
@@ -127,7 +128,11 @@ type TransportEntry<T> = {
 		request: Request,
 		server: Server<T> | undefined,
 	): Response | Promise<Response> | undefined;
-	meta(request: Request, server: Server<T> | undefined): Partial<RequestMeta>;
+	proxyTrust: ProxyTrust;
+	presentation?: Pick<
+		RequestMeta,
+		'viewsEnabled' | 'webErrorsProduction' | 'webErrorView' | 'jsonErrorRenderer'
+	>;
 	logger?: LogWriter;
 };
 
@@ -137,26 +142,22 @@ function socketAddress<T>(server: Server<T> | undefined, request: Request): stri
 	return address ? address.replace(/^::ffff:/i, '') : null;
 }
 
-/** The client address is resolved once, here, from the socket peer and the trusted proxies. */
-function transportMeta<T>(
-	proxyTrust: ProxyTrust,
-	server: Server<T> | undefined,
-	request: Request,
-): Partial<RequestMeta> {
-	const peer = socketAddress(server, request);
-
-	return {
-		peerAddress: peer,
-		ipAddress: proxyTrust.clientAddress(request.headers.get('x-forwarded-for'), peer),
-		forwardedHostTrusted: proxyTrust.trustsForwardedHost(peer),
-	};
-}
-
 function directTransport<T>(): TransportEntry<T> {
 	return {
 		validate: () => undefined,
-		meta: (request, server) => transportMeta(NO_PROXY_TRUST, server, request),
+		proxyTrust: NO_PROXY_TRUST,
 	};
+}
+
+// Keep the original operation in the drain set, even after its socket is gone.
+// Both settlement paths release ownership without wrapping the handler promise.
+function trackOperation<T>(active: Set<Promise<unknown>>, running: Promise<T>): Promise<T> {
+	active.add(running);
+	const release = () => active.delete(running);
+
+	void running.then(release, release);
+
+	return running;
 }
 
 /**
@@ -209,10 +210,21 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 
 	const requestId = resolveRequestId(request);
 
+	const peer = socketAddress(server, request);
+
+	const { proxyTrust } = transport;
+
+	const outer = requestMetaContext.getStore();
+
 	return runWithRequestMeta(
 		{
-			...currentRequestMeta(),
-			...transport.meta(request, server),
+			// A nested dispatch of a different request owns a fresh presentation
+			// and token demand. Same-request wrappers can share their owner.
+			...(outer?.request && outer.request !== request ? undefined : outer),
+			...transport.presentation,
+			peerAddress: peer,
+			ipAddress: proxyTrust.clientAddress(request.headers.get('x-forwarded-for'), peer),
+			forwardedHostTrusted: proxyTrust.trustsForwardedHost(peer),
 			request,
 			requestId,
 			transport: receipt,
@@ -245,11 +257,11 @@ function enterTransportRequest<T, Result extends Response | undefined>(
 				status = response?.status ?? 101;
 
 				if (response && !response.headers.has('X-Request-Id')) {
-					const headers = new Headers(response.headers);
+					const result = new Response(response.body, response);
 
-					headers.set('X-Request-Id', requestId);
+					result.headers.set('X-Request-Id', requestId);
 
-					return new Response(response.body, { status, statusText: response.statusText, headers });
+					return result;
 				}
 
 				return response;
@@ -578,27 +590,16 @@ function openWebServer<T>(
 
 	const active = new Set<Promise<unknown>>();
 
-	const trackOwned: TrackRequest = (work) => {
-		const running = runWithLogger(options.logger ?? appLogger, work);
-
-		active.add(running);
-
-		return running.finally(() => {
-			active.delete(running);
-		});
-	};
-
-	// transport.meta already installs the error view. Keep this boundary for
-	// lifecycle ownership and use the same logger scope for the entire handler.
+	// Use the same logger scope for the entire handler.
 	const track: TrackRequest = options.lifecycle
-		? trackOwned
+		? (work) => trackOperation(active, runWithLogger(options.logger ?? appLogger, work))
 		: (work) => runWithLogger(options.logger ?? appLogger, work);
 
 	const transport: TransportEntry<T> = {
 		validate,
 		logger: options.logger,
-		meta: (request, server) => ({
-			...transportMeta(responsePolicy.proxyTrust, server, request),
+		proxyTrust: responsePolicy.proxyTrust,
+		presentation: {
 			viewsEnabled:
 				options.responsePolicy || options.env?.FRONTEND_MODE
 					? responsePolicy.securityHeaders.frontendMode === 'react'
@@ -608,7 +609,7 @@ function openWebServer<T>(
 			webErrorsProduction: responsePolicy.securityHeaders.production,
 			webErrorView: renderError,
 			jsonErrorRenderer: options.renderJsonError,
-		}),
+		},
 	};
 
 	const publicDir = resolve(options.publicDir ?? './public');
@@ -930,13 +931,7 @@ export function createInProcessHandler(options: {
 
 	const active = new Set<Promise<unknown>>();
 
-	const track: TrackRequest = (work) => {
-		const running = work();
-
-		active.add(running);
-
-		return running.finally(() => active.delete(running));
-	};
+	const track: TrackRequest = (work) => trackOperation(active, work());
 
 	const policy = resolveHttpResponsePolicy(Object.freeze({ ...options.environment }));
 
@@ -954,14 +949,12 @@ export function createInProcessHandler(options: {
 		undefined,
 		{
 			validate: () => undefined,
-			meta: () => ({
-				peerAddress: null,
-				ipAddress: null,
-				forwardedHostTrusted: false,
+			proxyTrust: NO_PROXY_TRUST,
+			presentation: {
 				viewsEnabled: policy.securityHeaders.frontendMode === 'react',
 				webErrorsProduction: policy.securityHeaders.production,
 				jsonErrorRenderer: options.renderJsonError,
-			}),
+			},
 		},
 		budgets,
 	);

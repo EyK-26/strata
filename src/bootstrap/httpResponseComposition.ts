@@ -5,7 +5,10 @@ import {
 } from '@getstrata/core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { createCorsResponseHeaders, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
-import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
+import {
+	createCsrfMiddleware,
+	createCsrfResponsePolicy,
+} from '@getstrata/core/http/csrfMiddleware';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import { currentRequestMeta, resolveRequestId } from '@getstrata/core/http/requestMetaContext';
@@ -121,7 +124,7 @@ function resolveHttpResponseSettings(
 		responsePolicy,
 		configuredCsrfMiddleware,
 		exemptCsrfMiddleware: createCsrfMiddleware({ ...csrf, exempt: true }),
-		csrfLifecycle: createCsrfLifecycle(csrf),
+		csrfResponse: createCsrfResponsePolicy(csrf),
 	};
 }
 
@@ -142,7 +145,7 @@ function createHttpResponseMiddleware(
 				headers.set('x-request-id', resolveRequestId(request));
 				cors(request, headers);
 			},
-			{ errorFormat, jsonErrorRenderer: settings.renderError },
+			{ errorFormat, jsonErrorRenderer: settings.renderError, csrf: settings.csrfResponse },
 		),
 		(request, next) => {
 			const meta = currentRequestMeta();
@@ -168,7 +171,6 @@ function createHttpResponseMiddleware(
 				? dependencies.container.resolve(CORE_LOGGER_TOKEN)
 				: undefined,
 		),
-		settings.csrfLifecycle,
 		// Commit and deferred listeners finish inside this boundary, before telemetry records the result.
 		errorFormat === 'json'
 			? createJsonErrorMiddleware()
