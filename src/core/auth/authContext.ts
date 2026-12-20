@@ -37,6 +37,12 @@ function runWithAuthContext<R>(
 	credentialSource: CredentialSource,
 	callback: () => R,
 ): R {
+	// An absent source already reads as null. Explicitly shadow any inherited
+	// credential, including when a nested request is anonymous.
+	if (credentialSource === null && currentCredentialSource() === null) {
+		return authContext.run(user, callback);
+	}
+
 	return authContext.run(user, () => credentialSourceContext.run(credentialSource, callback));
 }
 

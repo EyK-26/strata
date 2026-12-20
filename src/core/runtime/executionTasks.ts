@@ -228,25 +228,11 @@ function settleExecutionTasks<T>(
 			},
 		);
 
-		const own: Promise<BodyOutcome<T>> = bodyOperation.promise.then(
-			(value) => ({ ok: true, value }),
-			(error: unknown) => ({ ok: false, error }),
-		);
-
-		const settlement = own.then(async (result): Promise<Settlement<T>> => {
-			// Actual body settlement closes admission on this node, finalizing its list.
-			const descendants = children ? await Promise.all(children) : undefined;
-
-			const finalization = resources.finalize();
-
-			// A root without children or acquired resources has no journal to drain.
-			// Its lease was already closed by the body promise before this callback.
-			if (!finalization && !children && result.ok && !entryFailure) {
-				return { invoked, retained: false, body: result, failures: [] };
-			}
-
-			const owned = finalization ? await finalization : undefined;
-
+		const collect = (
+			result: BodyOutcome<T>,
+			descendants?: readonly Settlement<unknown>[],
+			owned?: Awaited<ReturnType<TaskResources['finalize']>>,
+		): Settlement<T> => {
 			const failures: unknown[] = [];
 
 			// Only ordinary work that actually ran is recoverable; reserved skips stay strict.
@@ -278,7 +264,34 @@ function settleExecutionTasks<T>(
 				body: result,
 				failures,
 			};
-		});
+		};
+
+		const settle = (result: BodyOutcome<T>): Settlement<T> | Promise<Settlement<T>> => {
+			// Actual body settlement closes admission before inspecting the final child list.
+			if (children) {
+				return Promise.all(children).then(async (descendants) =>
+					collect(result, descendants, await resources.finalize()),
+				);
+			}
+
+			const finalization = resources.finalize();
+
+			if (finalization) {
+				return finalization.then((owned) => collect(result, undefined, owned));
+			}
+
+			if (!result.ok || entryFailure) {
+				return collect(result);
+			}
+
+			// Returning directly avoids an extra promise and assimilation step on the common path.
+			return { invoked, retained: false, body: result, failures: [] };
+		};
+
+		const settlement = bodyOperation.promise.then(
+			(value) => settle({ ok: true, value }),
+			(error: unknown) => settle({ ok: false, error }),
+		);
 
 		return { body: bodyOperation.promise, settlement, invoke: bodyOperation.invoke };
 	};

@@ -126,15 +126,26 @@ function withJsonErrorHandling<TArgs extends unknown[]>(
 	};
 }
 
+async function renderJsonFailure(next: () => Promise<Response>): Promise<Response> {
+	try {
+		return await next();
+	} catch (error) {
+		return errorResponse(error);
+	}
+}
+
 function createJsonErrorMiddleware(): Middleware {
-	return (request, next) =>
-		runWithRequestMeta({ ...currentRequestMeta(), request, errorFormat: 'json' }, async () => {
-			try {
-				return await next();
-			} catch (error) {
-				return errorResponse(error);
-			}
-		});
+	return (request, next) => {
+		const meta = currentRequestMeta();
+
+		if (meta.request === request && meta.errorFormat === 'json') {
+			return renderJsonFailure(next);
+		}
+
+		return runWithRequestMeta({ ...meta, request, errorFormat: 'json' }, () =>
+			renderJsonFailure(next),
+		);
+	};
 }
 
 function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middleware {

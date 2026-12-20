@@ -260,7 +260,11 @@ function ownExecutionContext(
 ) {
 	const controller = new AbortController();
 
-	const subscriptions: { signal: AbortSignal; listener: () => void }[] = [];
+	// One external signal and one owner at a time. Admission transfers the
+	// owner from application cancellation to the drain signal.
+	const external = envelope.signal;
+
+	let owner = appSignal;
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -272,33 +276,37 @@ function ownExecutionContext(
 		}
 	};
 
-	const subscribe = (signal: AbortSignal) => {
-		const listener = () => cancel(signal);
-
-		addListener.call(signal, 'abort', listener);
-		const subscription = { signal, listener };
-
-		subscriptions.push(subscription);
-		cancel(signal);
-
-		return subscription;
+	const onExternal = () => {
+		if (external) {
+			cancel(external);
+		}
 	};
+
+	const onOwner = () => cancel(owner);
 
 	const dispose = (): void => {
 		disposed = true;
-		clearTimeout(timer);
-		for (const { signal, listener } of subscriptions) {
-			removeListener.call(signal, 'abort', listener);
+
+		if (timer !== undefined) {
+			clearTimeout(timer);
 		}
+
+		if (external) {
+			removeListener.call(external, 'abort', onExternal);
+		}
+
+		removeListener.call(owner, 'abort', onOwner);
 	};
 
 	try {
 		// At admission an already cancelled external signal precedes the deadline.
-		if (envelope.signal !== undefined) {
-			subscribe(envelope.signal);
+		if (external) {
+			addListener.call(external, 'abort', onExternal);
+			cancel(external);
 		}
 
-		const admission = subscribe(appSignal);
+		addListener.call(owner, 'abort', onOwner);
+		cancel(owner);
 
 		const deadline = envelope.deadlineAtMs;
 
@@ -363,10 +371,15 @@ function ownExecutionContext(
 			refreshDeadline,
 			admit(drainSignal: AbortSignal): void {
 				check();
-				subscribe(drainSignal);
+
+				if (drainSignal !== owner) {
+					addListener.call(drainSignal, 'abort', onOwner);
+					removeListener.call(owner, 'abort', onOwner);
+					owner = drainSignal;
+				}
+
+				cancel(owner);
 				check();
-				removeListener.call(admission.signal, 'abort', admission.listener);
-				subscriptions.splice(subscriptions.indexOf(admission), 1);
 			},
 		};
 	} catch (error) {

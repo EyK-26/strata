@@ -169,43 +169,57 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 			? undefined
 			: createCsrfOriginPolicy(options.appOrigin);
 
-	return async (request, next) => {
-		policy?.assertHost(request);
+	const protect: Middleware = async (request, next) => {
+		const submitted = await readSubmittedCsrfTokenFromBody(request);
 
-		if (exempt || bypassCredentials(production, allowDevelopmentHeaders)) {
-			return next();
+		if (!verifyCsrfToken(request, submitted, capturedToken())) {
+			throw new ForbiddenError('Invalid or missing CSRF token.');
 		}
 
-		if (MUTATING_METHODS.has(request.method.toUpperCase())) {
-			const submitted = await readSubmittedCsrfTokenFromBody(request);
+		const originHeader = request.headers.get('origin');
 
-			if (!verifyCsrfToken(request, submitted, capturedToken())) {
-				throw new ForbiddenError('Invalid or missing CSRF token.');
+		let headerOrigin: string | null = null;
+
+		if (!policy && originHeader) {
+			try {
+				headerOrigin = new URL(originHeader).origin;
+			} catch {
+				headerOrigin = null;
 			}
+		}
 
-			const originHeader = request.headers.get('origin');
-
-			let headerOrigin: string | null = null;
-
-			if (!policy && originHeader) {
-				try {
-					headerOrigin = new URL(originHeader).origin;
-				} catch {
-					headerOrigin = null;
-				}
-			}
-
-			if (
-				policy
-					? !policy.acceptsSourceOrigin(originHeader)
-					: (!headerOrigin || headerOrigin !== new URL(request.url).origin) &&
-						!appPolicy?.acceptsSourceOrigin(originHeader)
-			) {
-				throw new ForbiddenError('Cross-site cookie requests are not allowed.');
-			}
+		if (
+			policy
+				? !policy.acceptsSourceOrigin(originHeader)
+				: (!headerOrigin || headerOrigin !== new URL(request.url).origin) &&
+					!appPolicy?.acceptsSourceOrigin(originHeader)
+		) {
+			throw new ForbiddenError('Cross-site cookie requests are not allowed.');
 		}
 
 		return lifecycle(request, next);
+	};
+
+	return (request, next) => {
+		try {
+			policy?.assertHost(request);
+
+			if (exempt || bypassCredentials(production, allowDevelopmentHeaders)) {
+				return next();
+			}
+
+			// Safe methods still join the CSRF lifecycle, including token demand
+			// and host checks. Only body verification needs the asynchronous step.
+			if (MUTATING_METHODS.has(request.method.toUpperCase())) {
+				return protect(request, next);
+			}
+
+			const meta = currentRequestMeta();
+
+			return meta.request === request && meta.resolveCsrfToken ? next() : lifecycle(request, next);
+		} catch (error) {
+			return Promise.reject(error);
+		}
 	};
 }
 

@@ -39,6 +39,7 @@ import type {
 	MetadataPorts,
 	VerifiedTenantResolver,
 } from './persistenceContracts';
+import { checkRequestActive } from './requestCancellation';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
 
@@ -449,7 +450,7 @@ export function createHttpPersistence(
 						return refusal;
 					}
 
-					request.signal.throwIfAborted();
+					checkRequestActive(request);
 
 					if (transport) {
 						transport.phase = 'business';
@@ -472,9 +473,10 @@ export function createHttpPersistence(
 			return refused;
 		}
 
-		const claims: Record<string, string | number | boolean | readonly string[] | null> = {};
+		let claims: Record<string, string | number | boolean | readonly string[] | null> | undefined;
 
 		if (established.auth.user) {
+			claims = {};
 			for (const [key, value] of Object.entries(established.auth.user)) {
 				if (value !== undefined) {
 					if (
@@ -517,7 +519,7 @@ export function createHttpPersistence(
 						? { actor: { kind: 'system' as const, policy: 'http.scim' } }
 						: identity
 							? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
-							: established.auth.user
+							: claims
 								? { actor: { kind: 'principal' as const, claims } }
 								: {}),
 				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),

@@ -39,7 +39,11 @@ function assertResponse(value: unknown): Response {
 function composeMiddleware(...middleware: Middleware[]) {
 	return <TRequest extends Request = Request, TArguments extends unknown[] = []>(
 		handler: RouteHandler<TRequest, TArguments>,
-	): RouteHandler<TRequest, TArguments> => {
+	): ((request: TRequest, ...arguments_: TArguments) => Promise<Response>) => {
+		if (!middleware.length) {
+			return async (request, ...args) => assertResponse(await handler(request, ...args));
+		}
+
 		return (request: TRequest, ...arguments_: TArguments) => {
 			let index = 0;
 

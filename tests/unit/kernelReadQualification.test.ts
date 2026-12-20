@@ -5,7 +5,11 @@ import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createInProcessHandler, webServerResource } from '@getstrata/bootstrap/web/server';
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
+import {
+	currentAuthUser,
+	currentCredentialSource,
+	runWithAuthContext,
+} from '@getstrata/core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
 import {
 	CORE_HTTP_METRICS_TOKEN,
@@ -464,5 +468,76 @@ test('read and ordinary admission refuse a throttled request before business ope
 		} finally {
 			kernel.dispose();
 		}
+	}
+});
+
+test('an anonymous route shadows an outer credential without losing browser CSRF protection', async () => {
+	const principal = { id: 21, isActive: true, authVersion: 0 };
+
+	const { kernel } = instrumentedKernel();
+
+	let entered = 0;
+
+	const work = async () => {
+		await Promise.resolve();
+		entered++;
+
+		return Response.json({ user: currentAuthUser(), source: currentCredentialSource() });
+	};
+
+	const read = kernel.read(work);
+
+	const business = kernel.route(work);
+
+	try {
+		await runWithAuthContext(principal, 'bearer', async () => {
+			for (const route of [read, business]) {
+				const result = await route(new Request(origin));
+
+				expect(await result.json()).toEqual({ user: null, source: null });
+				expect(currentAuthUser()).toBe(principal);
+				expect(currentCredentialSource()).toBe('bearer');
+			}
+
+			const post = await business(new Request(origin, { method: 'POST' }));
+
+			expect(post.status).toBe(403);
+			expect(entered).toBe(2);
+			expect(currentCredentialSource()).toBe('bearer');
+		});
+	} finally {
+		kernel.dispose();
+	}
+});
+
+test('nested JSON renderers follow the route and preserve the outer presentation', async () => {
+	const outer = instrumentedKernel({ extensions: { renderError: () => ({ owner: 'outer' }) } });
+
+	const inner = instrumentedKernel({ extensions: { renderError: () => ({ owner: 'inner' }) } });
+
+	const inside = inner.kernel.read(() => {
+		throw new ValidationError('invalid inner');
+	});
+
+	let nested: Response | undefined;
+
+	const outside = outer.kernel.route(async () => {
+		nested = await inside(new Request(origin + '/inner'));
+		throw new ValidationError('invalid outer');
+	});
+
+	try {
+		const result = await outside(
+			new Request(origin + '/outer', { headers: { Accept: 'text/html' } }),
+		);
+
+		expect(result.status).toBe(422);
+		expect(await result.json()).toEqual({ owner: 'outer' });
+		expect(nested?.status).toBe(422);
+		expect(await nested?.json()).toEqual({ owner: 'inner' });
+		expect(nested?.headers.get('x-request-id')).not.toBe(result.headers.get('x-request-id'));
+	} finally {
+		outer.kernel.dispose();
+		inner.kernel.dispose();
 	}
 });

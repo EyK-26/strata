@@ -195,19 +195,25 @@ function createThrottleAdmission(
 
 		const key = redisThrottleKey(request, prefix, identity, undefined, policy.namespace);
 
-		const decision = await attemptOrUnavailable(store, key, {
-			scope: prefix,
-			maxAttempts,
-			decaySeconds: policy.decaySeconds,
-			overflow: policy.overflow === true,
-		});
+		let decision: ThrottleDecision;
+
+		try {
+			decision = await store.attempt(key, {
+				scope: prefix,
+				maxAttempts,
+				decaySeconds: policy.decaySeconds,
+				overflow: policy.overflow === true,
+			});
+		} catch {
+			return throttleUnavailableResponse();
+		}
 
 		if (decision === 'unavailable') {
 			return throttleUnavailableResponse();
 		}
 
 		if (decision === 'limited') {
-			return await tooManyRequestsResponse(request, 'Too many requests.', policy.decaySeconds);
+			return tooManyRequestsResponse(request, 'Too many requests.', policy.decaySeconds);
 		}
 
 		return undefined;

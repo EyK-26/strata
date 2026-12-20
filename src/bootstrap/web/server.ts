@@ -579,11 +579,7 @@ function openWebServer<T>(
 	const active = new Set<Promise<unknown>>();
 
 	const trackOwned: TrackRequest = (work) => {
-		if (!options.lifecycle) {
-			return work();
-		}
-
-		const running = work();
+		const running = runWithLogger(options.logger ?? appLogger, work);
 
 		active.add(running);
 
@@ -594,8 +590,9 @@ function openWebServer<T>(
 
 	// transport.meta already installs the error view. Keep this boundary for
 	// lifecycle ownership and use the same logger scope for the entire handler.
-	const track: TrackRequest = (work) =>
-		trackOwned(() => runWithLogger(options.logger ?? appLogger, work));
+	const track: TrackRequest = options.lifecycle
+		? trackOwned
+		: (work) => runWithLogger(options.logger ?? appLogger, work);
 
 	const transport: TransportEntry<T> = {
 		validate,

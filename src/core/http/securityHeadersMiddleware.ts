@@ -6,6 +6,7 @@ import {
 } from '@getstrata/core/http/contentSecurityPolicy';
 import {
 	currentRequestMeta,
+	type RequestMeta,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
@@ -50,7 +51,14 @@ function applyBrowserCachePolicy(
 function createSecurityHeadersMiddleware(
 	options: ContentSecurityPolicyOptions = {},
 	applyResponseHeaders?: (request: Request, headers: Headers) => void,
+	presentationDefaults?: Pick<RequestMeta, 'jsonErrorRenderer' | 'errorFormat'>,
 ): Middleware {
+	// Install the surface's presentation settings with the nonce and request ID.
+	// Only these two fields may be supplied by a response policy.
+	const errorFormat = presentationDefaults?.errorFormat;
+
+	const jsonErrorRenderer = presentationDefaults?.jsonErrorRenderer;
+
 	options = Object.freeze({
 		...options,
 		directives: options.directives
@@ -103,6 +111,8 @@ function createSecurityHeadersMiddleware(
 			{
 				...existing,
 				request,
+				errorFormat: errorFormat ?? existing.errorFormat,
+				jsonErrorRenderer: jsonErrorRenderer ?? existing.jsonErrorRenderer,
 				requestId: resolveRequestId(request),
 				cspNonce: undefined,
 				resolveCspNonce,

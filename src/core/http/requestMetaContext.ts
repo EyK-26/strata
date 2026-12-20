@@ -95,10 +95,10 @@ function clientRequestId(request: Request): string | undefined {
 }
 
 function resolveRequestId(request: Request): string {
-	const meta = currentRequestMeta();
+	const meta = requestMetaContext.getStore();
 
 	return (
-		(meta.request === request ? meta.requestId : undefined) ??
+		(meta?.request === request ? meta.requestId : undefined) ??
 		clientRequestId(request) ??
 		crypto.randomUUID()
 	);

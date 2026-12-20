@@ -28,7 +28,7 @@ function guardBody(
 ): BodyGuard {
 	const signal = request.signal;
 
-	const branches = new Set<Request>();
+	let branches: Set<Request> | undefined;
 
 	const openReader = () => body.getReader();
 
@@ -88,8 +88,8 @@ function guardBody(
 		dispose(reason, retainedBody) {
 			// A fully consumed body has nothing to abort. Avoid constructing a
 			// DOMException and stack for every successful JSON request.
-			if (stopped && branches.size <= 1) {
-				branches.clear();
+			if (stopped && (!branches || branches.size <= 1)) {
+				branches = undefined;
 
 				return;
 			}
@@ -100,6 +100,10 @@ function guardBody(
 			if (!stopped && !retainedBody) {
 				streamController?.error(cause);
 				stopSource(cause);
+			}
+
+			if (!branches) {
+				return;
 			}
 
 			for (const branch of branches) {
@@ -126,9 +130,12 @@ function guardBody(
 
 		reader = openReader();
 		buffering = true;
-		const sink = new Bun.ArrayBufferSink();
+		// Single-chunk requests only need one detached copy. A producer can reuse
+		// its backing store on the next pull, so never retain a view into the source.
+		let first: Uint8Array<ArrayBuffer> | undefined;
 
-		sink.start();
+		let sink: Bun.ArrayBufferSink | undefined;
+
 		try {
 			for (;;) {
 				const chunk = await reader.read();
@@ -142,10 +149,22 @@ function guardBody(
 					stopped = true;
 					signal.removeEventListener('abort', onAbort);
 
-					return new Uint8Array(sink.end()).buffer;
+					return sink ? new Uint8Array(sink.end()).buffer : (first?.buffer ?? new ArrayBuffer(0));
 				}
 
-				sink.write(count(chunk.value));
+				const bytes = count(chunk.value);
+
+				if (sink) {
+					sink.write(bytes);
+				} else if (first) {
+					sink = new Bun.ArrayBufferSink();
+					sink.start();
+					sink.write(first);
+					first = undefined;
+					sink.write(bytes);
+				} else {
+					first = new Uint8Array(bytes);
+				}
 			}
 		} catch (error) {
 			if (!stopped) {
@@ -204,7 +223,7 @@ function guardBody(
 		);
 
 		bounded = new Request(request, { body: stream, signal });
-		branches.add(bounded);
+		branches = new Set([bounded]);
 
 		return bounded;
 	};
@@ -222,7 +241,7 @@ function guardBody(
 			value: () => decorateClone(nativeClone()),
 		});
 		guards.set(clone, state);
-		branches.add(clone);
+		branches?.add(clone);
 
 		return clone;
 	};

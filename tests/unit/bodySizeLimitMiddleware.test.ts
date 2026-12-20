@@ -435,6 +435,41 @@ describe('bodySizeLimitMiddleware', () => {
 			}
 		}
 	});
+	test('bounded reads copy reused chunk storage and handle empty bodies', async () => {
+		for (const size of [0, 1, 3]) {
+			const scratch = new Uint8Array(1);
+
+			let emitted = 0;
+
+			const request = new Request('http://example.test', {
+				method: 'POST',
+				body: new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							if (emitted === size) {
+								scratch.fill(0);
+								controller.close();
+
+								return;
+							}
+
+							scratch[0] = ++emitted;
+							controller.enqueue(scratch);
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+			});
+
+			const response = await composeMiddleware(createBodySizeLimitMiddleware(3))(
+				async (req) => new Response(await req.arrayBuffer()),
+			)(request);
+
+			expect(response.status).toBe(200);
+			expect(Array.from(await response.bytes())).toEqual([1, 2, 3].slice(0, size));
+		}
+	});
+
 	test('a rejected source cancellation cannot replace a body limit failure', async () => {
 		for (const length of ['1', '100']) {
 			let cancellations = 0;

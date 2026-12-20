@@ -8,11 +8,7 @@ import { createCorsResponseHeaders, resolveCorsConfig } from '@getstrata/core/ht
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
-import {
-	currentRequestMeta,
-	resolveRequestId,
-	runWithRequestMeta,
-} from '@getstrata/core/http/requestMetaContext';
+import { currentRequestMeta, resolveRequestId } from '@getstrata/core/http/requestMetaContext';
 import { createJsonErrorMiddleware, createWebErrorMiddleware } from '@getstrata/core/http/response';
 import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
 import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
@@ -140,23 +136,14 @@ function createHttpResponseMiddleware(
 
 	return [
 		// The transport handles synthesized preflights after finding the route.
-		createSecurityHeadersMiddleware(settings.responsePolicy.securityHeaders, (request, headers) => {
-			headers.set('x-request-id', resolveRequestId(request));
-			cors(request, headers);
-		}),
-		...(settings.renderError
-			? [
-					(async (request, next) =>
-						await runWithRequestMeta(
-							{
-								...currentRequestMeta(),
-								request,
-								jsonErrorRenderer: settings.renderError,
-							},
-							next,
-						)) satisfies Middleware,
-				]
-			: []),
+		createSecurityHeadersMiddleware(
+			settings.responsePolicy.securityHeaders,
+			(request, headers) => {
+				headers.set('x-request-id', resolveRequestId(request));
+				cors(request, headers);
+			},
+			{ errorFormat, jsonErrorRenderer: settings.renderError },
+		),
 		(request, next) => {
 			const meta = currentRequestMeta();
 
