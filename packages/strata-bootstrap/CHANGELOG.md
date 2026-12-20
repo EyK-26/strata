@@ -1,5 +1,13 @@
 # @getstrata/bootstrap changelog
 
+## 11.1.0
+
+- Use `kernel.bindModelByKey` for slugs and UUIDs. Application commands can use `withDatabase` and `withWorkspace` for scoped database access.
+- Generate working resource controllers, inferred form requests and typed event publishers. Applications still register their routes and policies.
+- Preview starter changes with `bunx create-strata@11.1.0 upgrade:diff`. See [the upgrade guide](https://github.com/EyK-26/strata/blob/v11.1.0/docs/UPGRADING.md).
+- Set `sessionRevision` to invalidate workspace SSO sessions while preserving identity links. Workspaces with a custom session lifetime may require a fresh sign-in after the upgrade.
+- Reduce request overhead and add `kernel.read` for GET and HEAD endpoints that need no database ports.
+
 ## 11.0.0
 
 - Move generated account HTTP actions into bootstrap controllers. Keep application routes, policies and views in the app. Configure workspace OIDC or SAML connections, require SSO per workspace and bound enterprise session lifetimes.
