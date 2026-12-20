@@ -328,6 +328,15 @@ async function loadNodeSaml(loader = defaultLoadNodeSaml): Promise<NodeSamlModul
 	}
 }
 
+function samlIdentityScope(options: SamlServiceProviderConfig): string {
+	return JSON.stringify([
+		options.idpIssuer,
+		options.spEntityId,
+		options.subjectAttribute ?? '',
+		options.identityNamespace ?? '',
+	]);
+}
+
 class SamlServiceProvider {
 	private readonly requestCache: SamlRequestCache;
 	private readonly identityScope: string;
@@ -384,12 +393,7 @@ class SamlServiceProvider {
 		}
 
 		this.options = Object.freeze(config);
-		this.identityScope = JSON.stringify([
-			config.idpIssuer,
-			config.spEntityId,
-			config.subjectAttribute ?? '',
-			config.identityNamespace ?? '',
-		]);
+		this.identityScope = samlIdentityScope(config);
 	}
 
 	private async getClient(relayState: string): Promise<NodeSamlClient> {
@@ -545,5 +549,6 @@ export {
 	createMemorySamlRequestCache,
 	createSqlSamlRequestCache,
 	readSamlEnvOptions,
+	samlIdentityScope,
 	SamlServiceProvider,
 };

@@ -131,3 +131,20 @@ test('opaque callback results use native normalization and expire the command sc
 		await app.stop();
 	}
 });
+
+test('token validation accepts an immutable identity copy and rejects a substituted key', () => {
+	const original = createServiceToken<string>('test.copy');
+
+	const copy = Object.freeze({ ...original });
+
+	const [identity] = Object.getOwnPropertySymbols(copy);
+
+	expect(isServiceToken(copy)).toBe(true);
+	expect(isServiceToken({ ...original })).toBe(false);
+
+	if (!identity) {
+		throw new Error('Missing token identity');
+	}
+
+	expect(isServiceToken(Object.freeze({ ...copy, [identity]: 'test.copy' }))).toBe(false);
+});

@@ -4,7 +4,7 @@ import {
 	CORE_TRACING_RUNTIME_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
-import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
+import { createCorsResponseHeaders, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
@@ -135,8 +135,10 @@ function createHttpResponseMiddleware(
 
 	return [
 		// The transport handles synthesized preflights after finding the route.
-		createCorsMiddleware(settings.responsePolicy.cors, { handlePreflight: false }),
-		createSecurityHeadersMiddleware(settings.responsePolicy.securityHeaders),
+		createSecurityHeadersMiddleware(
+			settings.responsePolicy.securityHeaders,
+			createCorsResponseHeaders(settings.responsePolicy.cors),
+		),
 		...(settings.renderError
 			? [
 					(async (request, next) =>

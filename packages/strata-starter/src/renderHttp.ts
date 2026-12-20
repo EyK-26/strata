@@ -1,4 +1,3 @@
-import { renderAuthHttpImports } from './auth/renderHttpImports.ts';
 import type { RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { renderAuthHttp, renderHomeHttp } from './renderAuthFlows.ts';
@@ -27,11 +26,16 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 
 	const imports = {
 		api: [
-			renderAuthHttpImports(auth.api?.source ?? '').trimEnd(),
+			'import { accountRequestContracts, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@getstrata/bootstrap/auth/accountWorkflows";',
+			`import { ${[...(plan.decisions.cookie ? ['csrfResponse'] : []), ...(plan.decisions.token ? ['issuedApiToken'] : [])].join(', ')} } from "@getstrata/bootstrap/auth/accountApiController";`,
+			...(plan.decisions.saml ||
+			(plan.decisions.htmlAuth && (plan.decisions.github || plan.decisions.oidc))
+				? ['import { SingleSignOnController } from "@getstrata/bootstrap/auth/enterpriseHttp";']
+				: []),
 			...(plan.layers.passkeys
 				? ['import { passkeyRoutes } from "../http/controllers/PasskeyController.ts";']
 				: []),
-			`import { AuthController${auth.api?.source.includes('resource: accountProfile') ? ', accountProfile' : ''}${auth.api?.source.includes('resource: csrfResponse') ? ', csrfResponse' : ''}${plan.decisions.token ? ', issuedApiToken' : ''} } from "../http/controllers/AuthController.ts";`,
+			'import { AuthController } from "../http/controllers/AuthController.ts";',
 			'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 			...(plan.decisions.scim
 				? ['import { ScimController } from "../http/controllers/ScimController.ts";']

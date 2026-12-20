@@ -128,13 +128,15 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 			next,
 		);
 
-		const replaced =
-			token &&
-			response.headers
-				.getSetCookie()
-				.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
+		if (!token || !resolved?.cookie) {
+			return response;
+		}
 
-		return resolved?.cookie && !replaced ? appendSetCookie(response, resolved.cookie) : response;
+		const replaced = response.headers
+			.getSetCookie()
+			.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
+
+		return replaced ? response : appendSetCookie(response, resolved.cookie);
 	};
 }
 

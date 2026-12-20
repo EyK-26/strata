@@ -9,6 +9,7 @@ import {
 } from '@getstrata/cli/queueFailed';
 import { runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { type FailedJobReplayer, Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
@@ -44,6 +45,7 @@ async function failedFixture(failedJobs: FailedJobReplayer | null = replayer(asy
 
 	const app: QueueCommandApplication = {
 		application: fixture.application,
+		config: { environment: 'local', production: false, shutdownTimeoutMs: 30_000 },
 		registry: jobRegistry,
 		invoke: fixture.invoke,
 		queueServices: fixture.services,
@@ -269,6 +271,73 @@ describe('queueFailedCommand', () => {
 			await queueFailedCommand(fixture.boot);
 			expect(output.logs).toEqual([
 				`#${row.id} webhooks.dispatch failed at ${row.failed_at.toISOString()} [${row.job_id}] See worker diagnostics`,
+			]);
+		} finally {
+			output.restore();
+			await fixture.close();
+		}
+	});
+
+	test('lets a local operator inspect one ordinary handler error while worker logs stay redacted', async () => {
+		const fixture = await failedFixture();
+
+		const registry = new JobRegistry();
+
+		const reason = 'send-order-confirmation needs a tenant worker context.';
+
+		const jobId = 'order-confirmation-id';
+
+		const name = 'send-order-confirmation';
+
+		const workerLogs: string[] = [];
+
+		const logger = new Logger('queue-test', {
+			sink: {
+				write: (line) => {
+					workerLogs.push(line);
+				},
+			},
+		});
+
+		const output = captureConsole();
+
+		class Confirmation extends Job {
+			async handle() {
+				throw new Error(`${reason}\nprivate-second-line`);
+			}
+		}
+
+		try {
+			registry.register(name, () => new Confirmation());
+			await expect(
+				runWithLogger(logger, () =>
+					runQueueJob(
+						{ name, jobId, payload: { marker: 'private-payload' }, attempts: 2 },
+						fixture.services,
+						registry,
+					),
+				),
+			).rejects.toThrow(reason);
+			expect(workerLogs).toHaveLength(1);
+			expect(JSON.parse(workerLogs[0] ?? '')).toMatchObject({
+				jobId,
+				jobName: name,
+				errorName: 'Error',
+				codes: [],
+				message: 'Queue job failed',
+			});
+			expect(workerLogs.join('\n')).not.toContain(reason);
+			expect(workerLogs.join('\n')).not.toContain('private-payload');
+
+			const [row] = await fixture.services.listRecent();
+
+			await record(fixture, 'other-job');
+			await queueFailedCommand(fixture.boot, [String(row?.id), '--show-reason'], {
+				APP_ENV: 'local',
+			});
+			expect(output.logs).toEqual([
+				`#${row?.id} ${name} failed at ${row?.failed_at.toISOString()} [${jobId}] Job handler failed`,
+				`Error: ${reason}`,
 			]);
 		} finally {
 			output.restore();

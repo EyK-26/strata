@@ -1456,3 +1456,33 @@ test.each(['production', 'staging'])(
 		}
 	},
 );
+
+test('production secrets check validates each workspace OIDC connection using the runtime rules', () => {
+	const oidc = {
+		OIDC_ISSUER: 'https://directory.example.test/team',
+		OIDC_CLIENT_ID: 'web-application',
+		OIDC_CLIENT_SECRET: 'directory-application-credential',
+		OIDC_REDIRECT_URI: 'https://app.example.test/auth/oidc/callback',
+	};
+
+	const check = (oidc: Record<string, string>) =>
+		assertProductionSecrets({
+			...PRODUCTION_BASELINE,
+			APP_ENV: 'production',
+			APP_URL: 'https://app.example.test',
+			AUTH_DEV_HEADERS: 'false',
+			FEATURE_FIELD_ENCRYPTION: 'false',
+			FEATURE_OAUTH: 'true',
+			FRONTEND_MODE: 'api',
+			OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+			ENTERPRISE_SSO_WORKSPACES: JSON.stringify({ 7: { oidc, required: true } }),
+		});
+
+	expect(() => check(oidc)).not.toThrow();
+	expect(() => check({ ...oidc, OIDC_CLIENT_SECRET: 'oidc-client-change-me' })).toThrow(
+		'OIDC_CLIENT_SECRET',
+	);
+	expect(() => check({ ...oidc, OIDC_ISSUER: 'https://127.0.0.1' })).toThrow(
+		'current network policy',
+	);
+});

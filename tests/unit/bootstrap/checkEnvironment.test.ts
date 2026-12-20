@@ -74,6 +74,41 @@ afterEach(() => {
 	warn.mockClear();
 });
 
+test('declared secrets reject placeholders at preflight and boot without disclosing values', async () => {
+	const settings = {
+		PAYMENTS: { secret: true },
+		PARTNER_DSN: { secret: true, default: 'https://partner:%63hange-me@service.test/' },
+		BANNER: {},
+	};
+
+	const app = defineApp(
+		definition({ defaults: { MAIL_DRIVER: 'smtp' }, environmentSchema: settings }),
+	);
+
+	settings.PAYMENTS.secret = false;
+	const unsafe = {
+		...PRODUCTION,
+		APP_ENV: 'staging',
+		PAYMENTS: 'private-CHANGE-ME-value',
+		BANNER: 'change-me',
+	};
+
+	const expected =
+		'Production startup blocked: replace the generated placeholder values for PAYMENTS, PARTNER_DSN.';
+
+	expect(() => app.checkEnvironment(unsafe)).toThrow(new Error(expected));
+	await expect(app.createApp({ environment: unsafe })).rejects.toThrow(new Error(expected));
+	expect(() =>
+		app.checkEnvironment({
+			...unsafe,
+			APP_ENV: 'production',
+			PAYMENTS: 'configured',
+			PARTNER_DSN: 'https://service.test',
+		}),
+	).not.toThrow();
+	expect(() => app.checkEnvironment({ ...unsafe, APP_ENV: 'local' })).not.toThrow();
+});
+
 test('checkEnvironment applies the application defaults the way a boot does', () => {
 	const { checkEnvironment } = defineApp(
 		definition({

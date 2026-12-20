@@ -362,7 +362,10 @@ const enterpriseEnvironment = {
 	SAML_ACS_URL: 'https://saml.example.test/acs',
 };
 
-function enterpriseRuntime(environment: Record<string, string> = enterpriseEnvironment) {
+function enterpriseRuntime(
+	environment: Record<string, string> = enterpriseEnvironment,
+	tenantTable = true,
+) {
 	return createAuthRuntimeConfig(
 		{
 			environment,
@@ -370,7 +373,7 @@ function enterpriseRuntime(environment: Record<string, string> = enterpriseEnvir
 			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
-		{ ...features, cookie: true, oidc: true, saml: readSamlEnvOptions },
+		{ ...features, cookie: true, oidc: true, saml: readSamlEnvOptions, tenantTable },
 	);
 }
 
@@ -400,6 +403,15 @@ test.each([
 	['SAML_ACS_URL', 'https://saml.example.test/acs?test=1', 'Enterprise callbacks require HTTPS'],
 ])('enterprise configuration rejects unsupported %s=%s at startup', (field, value, message) => {
 	expect(() => enterpriseRuntime({ ...enterpriseEnvironment, [field]: value })).toThrow(message);
+});
+
+test('a single-tenant app cannot bind required SSO to an unreachable workspace', () => {
+	const required = { ...enterpriseEnvironment, ENTERPRISE_SSO_REQUIRED: 'true' };
+
+	expect(() => enterpriseRuntime(required, false)).toThrow('require workspace tenancy');
+	const config = enterpriseRuntime({ ...required, ENTERPRISE_SSO_WORKSPACE_ID: '1' }, false);
+
+	expect(config.enterpriseSsoRequired(1)).toBe(true);
 });
 
 test('enterprise runtime binds login to the configured callback host and workspace', async () => {
@@ -473,4 +485,160 @@ test('enterprise-free runtime with no user accounts needs no token pepper', () =
 	expect(config.tokenPepper).toBe('');
 	expect(config.oauthEnabled).toBe(false);
 	expect(config.samlEnabled).toBe(false);
+});
+
+const workspaceOidc = {
+	OIDC_ISSUER: 'https://directory.example.test/team',
+	OIDC_CLIENT_ID: 'team-one',
+	OIDC_CLIENT_SECRET: 'directory-application-secret',
+	OIDC_REDIRECT_URI: 'https://one.example.test/auth/oidc/callback',
+};
+
+const workspaceSaml = {
+	SAML_IDP_SSO_URL: 'https://idp.example.test/login',
+	SAML_IDP_CERT: 'certificate',
+	SAML_SP_ENTITY_ID: 'finance',
+	SAML_IDP_ISSUER: 'idp',
+	SAML_ACS_URL: 'https://two.example.test/auth/saml/acs',
+};
+
+const workspaceEnvironment = (settings: unknown, environment: Record<string, string> = {}) => ({
+	...enterpriseEnvironment,
+	FEATURE_SAML: 'false',
+	ENTERPRISE_SSO_WORKSPACES: JSON.stringify(settings),
+	...environment,
+});
+
+test('workspace registry selects independent providers by workspace and trusted callback authority', () => {
+	const config = enterpriseRuntime(
+		workspaceEnvironment(
+			{
+				7: { oidc: workspaceOidc, required: true, sessionMaxAgeSeconds: 1800 },
+				9: {
+					saml: workspaceSaml,
+					oidc: {
+						...workspaceOidc,
+						OIDC_CLIENT_ID: 'team-two',
+						OIDC_REDIRECT_URI: 'https://two.example.test/auth/oidc/callback',
+					},
+				},
+			},
+			{ FEATURE_SAML: 'true' },
+		),
+	);
+
+	const one = new Request('https://one.example.test/login');
+
+	const two = new Request('https://two.example.test/login');
+
+	const oneOidc = config.enterpriseConnection(one, 7, 'oidc');
+
+	const twoOidc = config.enterpriseConnection(two, 9, 'oidc');
+
+	const twoSaml = config.enterpriseConnection(two, 9, 'saml');
+
+	if (!oneOidc || !twoOidc || !twoSaml) {
+		throw new Error('Expected each declared provider to be selected.');
+	}
+
+	expect(oneOidc.sessionMaxAgeSeconds).toBe(1800);
+	expect(twoOidc.options.clientId).toBe('team-two');
+	expect(twoSaml.options.spEntityId).toBe('finance');
+	expect(oneOidc.stateOptions.secret).not.toBe(twoOidc.stateOptions.secret);
+	expect(twoOidc.stateOptions.secret).not.toBe(twoSaml.stateOptions.secret);
+	expect(config.enterpriseSession(one, 7, oneOidc.sessionScope)?.mechanism).toBe('oidc');
+	expect(config.enterpriseSession(two, 9, twoSaml.sessionScope)?.mechanism).toBe('saml');
+	expect(config.enterpriseSession(two, 9, oneOidc.sessionScope)).toBeUndefined();
+	expect(config.enterpriseLoginAllowed(two, 7, 'oidc')).toBe(false);
+	expect(config.enterpriseLoginAllowed(one, 9, 'saml')).toBe(false);
+	expect(config.enterpriseSsoRequired(7)).toBe(true);
+	expect(config.enterpriseSsoRequired(9)).toBe(false);
+	expect(config.enterpriseSsoRequired(10)).toBe(false);
+});
+
+test.each([
+	['bad JSON', 'invalid'],
+	['array workspace registry', '[]'],
+	['bad workspace id', '{"-4":{}}'],
+	['unsupported workspace key', '{"4":{"unknown":true}}'],
+	['nonboolean required policy', '{"4":{"required":"true"}}'],
+	['invalid lifetime', '{"4":{"sessionMaxAgeSeconds":0}}'],
+	['provider value must be an object', '{"4":{"oidc":true}}'],
+	['unknown provider option', '{"4":{"oidc":{"unknown":"value"}}}'],
+	['non-string provider option', '{"4":{"oidc":{"OIDC_CLIENT_ID":7}}}'],
+])('workspace registry rejects %s at startup', (_label, settings) => {
+	expect(() =>
+		enterpriseRuntime(workspaceEnvironment({}, { ENTERPRISE_SSO_WORKSPACES: settings })),
+	).toThrow('ENTERPRISE_SSO_WORKSPACES');
+});
+
+test('workspace registry refuses missing connections and mixing with the legacy required switch', () => {
+	expect(() => enterpriseRuntime(workspaceEnvironment({ 7: { required: true } }))).toThrow(
+		'at least one enabled',
+	);
+	expect(() =>
+		enterpriseRuntime(
+			workspaceEnvironment({ 7: { oidc: workspaceOidc } }, { ENTERPRISE_SSO_REQUIRED: 'true' }),
+		),
+	).toThrow('Set required per workspace');
+	expect(() =>
+		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }), false),
+	).toThrow('require workspace tenancy');
+	expect(() =>
+		enterpriseRuntime(
+			workspaceEnvironment({ 7: { oidc: workspaceOidc } }, { FEATURE_SAML: 'true' }),
+		),
+	).toThrow('requires an enabled workspace SAML connection');
+	expect(() =>
+		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: { OIDC_CLIENT_ID: 'team' } } })),
+	).toThrow('requires issuer');
+	expect(() =>
+		enterpriseRuntime(
+			workspaceEnvironment({ 7: { oidc: workspaceOidc }, 8: { oidc: workspaceOidc } }),
+		),
+	).toThrow('belong to a single workspace');
+	expect(() =>
+		enterpriseRuntime(
+			workspaceEnvironment({ 7: { oidc: { ...workspaceOidc, OIDC_ALLOW_PRIVATE: 'yes' } } }),
+		),
+	).toThrow('OIDC_ALLOW_PRIVATE must be true or false');
+});
+
+test('production workspace authentication refuses unsafe provider URLs, placeholder secrets and unsigned SAML', () => {
+	for (const issuer of [
+		'https://10.1.2.3',
+		'http://directory.example.test',
+		'invalid',
+		'https://directory.example.test#fragment',
+		'https://directory.example.test?query',
+	]) {
+		expect(() =>
+			enterpriseRuntime(
+				workspaceEnvironment({ 7: { oidc: { ...workspaceOidc, OIDC_ISSUER: issuer } } }),
+			),
+		).toThrow('OIDC_ISSUER must be a valid provider URL');
+	}
+
+	expect(() =>
+		enterpriseRuntime(
+			workspaceEnvironment({ 7: { oidc: { ...workspaceOidc, OIDC_CLIENT_SECRET: 'change-me' } } }),
+		),
+	).toThrow('replace the generated placeholder');
+
+	const samlRuntime = (saml: Record<string, string>) =>
+		enterpriseRuntime(workspaceEnvironment({ 9: { saml } }, { FEATURE_SAML: 'true' }));
+
+	expect(() =>
+		samlRuntime({
+			...workspaceSaml,
+			SAML_WANT_ASSERTION_SIGNED: 'false',
+			SAML_WANT_RESPONSE_SIGNED: 'false',
+		}),
+	).toThrow('requires an assertion signature');
+	expect(() => samlRuntime({ ...workspaceSaml, SAML_SP_PRIVATE_KEY: 'key' })).toThrow(
+		'Configure both',
+	);
+	expect(() =>
+		samlRuntime({ ...workspaceSaml, SAML_IDP_SSO_URL: 'http://directory.example.test' }),
+	).toThrow('SAML_IDP_SSO_URL must be a valid provider URL');
 });

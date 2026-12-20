@@ -65,7 +65,11 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 
 	const boot = async () => (await load()).bootstrapApp({ migrate: false, mode: 'command' });
 
-	const failed = createQueueFailedCommands(boot, environmentQuarantineOpener(process.env));
+	const failed = createQueueFailedCommands(
+		boot,
+		environmentQuarantineOpener(process.env),
+		process.env,
+	);
 
 	const outboxFailed = createOutboxFailedCommands(boot);
 

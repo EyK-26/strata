@@ -78,7 +78,13 @@ function createTracingMiddleware(
 						span.setStatus({ code: SpanStatusCode.ERROR });
 					}
 
-					const headers = new Headers(response.headers);
+					const result = new Response(response.body, {
+						status: response.status,
+						statusText: response.statusText,
+						headers: response.headers,
+					});
+
+					const headers = result.headers;
 
 					headers.delete('tracestate');
 					headers.set('x-trace-id', identity.traceId);
@@ -92,11 +98,7 @@ function createTracingMiddleware(
 						headers.set('server-timing', `app;dur=${(performance.now() - started).toFixed(2)}`);
 					}
 
-					return new Response(response.body, {
-						status: response.status,
-						statusText: response.statusText,
-						headers,
-					});
+					return result;
 				} catch (error) {
 					// Exception text, URL, cookies and headers may contain secrets: do not record them.
 					const status = meta.transport?.status;

@@ -913,3 +913,24 @@ test('a failed execution open retains its obligation without accumulating handle
 	assert.deepEqual(journal.view().retainedResources, ['session']);
 	assert.deepEqual(diagnostics, failures);
 });
+
+test('a live child blocks its parent’s resource release until the child closes', async () => {
+	const { journal, signal, task, global } = fixture();
+
+	const parent = journal.createTaskGroup();
+
+	const child = journal.createTaskGroup(parent);
+
+	const events: string[] = [];
+
+	await journal.acquire(parent, resource('parent', events), signal);
+	await journal.acquire(child, resource('child', events), signal);
+	const result = await journal.finalizeGroup(parent, task);
+
+	assert.equal(result.retained, true);
+	assert.deepEqual(events, ['parent.open', 'child.open', 'parent.stop', 'parent.drain']);
+	assert.equal((await journal.finalizeGroup(child, task)).retained, false);
+	await journal.flushAndClose(global);
+	assert.deepEqual(events.slice(-3), ['child.close', 'parent.flush', 'parent.close']);
+	assert.deepEqual(journal.view().retainedResources, []);
+});

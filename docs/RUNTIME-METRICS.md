@@ -112,6 +112,32 @@ infrastructure exporters for persistence, server connection capacity and backup
 health. Configure alert routing and thresholds for your deployment; measure sustained
 scrape/load costs and exercise worker recovery before promotion.
 
+### Rehearsing discovery and alert delivery
+
+Run the local rehearsal with Prometheus and Alertmanager on `PATH` (or set `PROMETHEUS_BIN`
+and `ALERTMANAGER_BIN` to their executables) and a loopback Redis test service.
+
+```sh
+scripts/with-host-env.sh bun scripts/verify-monitoring-recovery.ts
+```
+
+Three independent HTTP processes expose authenticated metrics. Prometheus discovers them
+through a file that adds and removes a target during the run. A loopback proxy disconnects
+their collectors from Redis. The rehearsal checks that all three HTTP targets stay up, the
+queue collector reports failure, and both raw and recorded backlog series disappear.
+Alertmanager must deliver a firing webhook and a resolved webhook to the fixture receiver.
+After recovery, all replicas report the original backlog and the recording rule emits its
+value once. The rehearsal checks the Redis entries themselves and deletes its own key.
+
+In the deployed rehearsal, record the target discovery and permissions, scraper `up`,
+collector-success, and alert state alongside timestamps from the real receiver and the
+owning team's response. Test a target disappearing from discovery separately from a reachable
+target losing its collector. Group shared observations by the actual queue namespace or SQL
+source. Compare the observed recovery time, ingestion volume, process memory, scrape latency
+and dependency cost against the deployment's budgets during a sustained workload. The local
+script uses short intervals and a synthetic backlog. Use workload and infrastructure evidence
+to set alert thresholds.
+
 ## Opt-in SQL outbox observations
 
 Enable it through the `runtimeMetrics` option of the application that `defineApp` creates, for

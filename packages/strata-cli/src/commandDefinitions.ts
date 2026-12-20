@@ -212,7 +212,10 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
 	},
 	{
 		name: 'queue:failed',
-		description: 'List failed jobs',
+		description: 'List failed jobs or show one exception message in APP_ENV=local',
+		usage: '[<id> --show-reason]',
+		flags: ['--show-reason'],
+		maxPositionals: 1,
 		mode: 'application',
 		handler: (runtime) => runtime.queueFailed,
 	},

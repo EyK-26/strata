@@ -11,6 +11,7 @@ interface OidcDiscovery {
 	readonly authorization_endpoint: string;
 	readonly token_endpoint: string;
 	readonly jwks_uri: string;
+	readonly end_session_endpoint?: string;
 }
 
 const OIDC_ID_TOKEN_ALGORITHMS = ['RS256', 'PS256', 'ES256'] as const;
@@ -194,6 +195,9 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 
 	const declaredIssuer = 'issuer' in document ? document.issuer : undefined;
 
+	const endSessionEndpoint =
+		'end_session_endpoint' in document ? document.end_session_endpoint : undefined;
+
 	if (
 		typeof authorization_endpoint !== 'string' ||
 		!authorization_endpoint.trim() ||
@@ -218,6 +222,9 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 		authorization_endpoint: authorization_endpoint.trim(),
 		token_endpoint: token_endpoint.trim(),
 		jwks_uri: jwks_uri.trim(),
+		...(typeof endSessionEndpoint === 'string' && endSessionEndpoint.trim()
+			? { end_session_endpoint: endSessionEndpoint.trim() }
+			: {}),
 	});
 
 	state.discoveryCache.set(key, { discovery, fetchedAt: Date.now() });

@@ -23,7 +23,7 @@ for (const frontend of ['react', 'api']) {
 		expect(renderStarterSchemaMigration(plan)).not.toContain('strata_initial_membership');
 		expect(renderUserModel(plan)).toContain('static $fillable = ["name"] as const;');
 		expect(routes).toMatch(
-			/revokeBearerToken[\s\S]*?identity: true, workspace: "account", token: "identity"/,
+			/controller\.logoutBearer, \{ identity: true, workspace: "account", token: "identity"/,
 		);
 		expect(routes.includes('"/api/v1/auth/csrf"')).toBe(frontend === 'react');
 	});

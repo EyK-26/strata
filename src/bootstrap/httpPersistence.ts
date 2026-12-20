@@ -176,17 +176,15 @@ export function createHttpPersistence(
 		verifiedTenant?: VerifiedTenantResolver<T>,
 		route: { readonly workspaceAccount?: boolean; readonly admitApiTokens?: boolean } = {},
 	): Promise<Response> => {
-		const externalId = currentRequestMeta().requestId;
+		const meta = currentRequestMeta();
 
-		const presentation = currentRequestMeta().presentation;
-
-		const transport = currentRequestMeta().transport;
+		const { requestId: externalId, presentation, transport } = meta;
 
 		if (transport) {
 			transport.phase = 'metadata';
 		}
 
-		const metadata = { routeTemplate: currentRequestMeta().routeTemplate ?? '', phase: 'metadata' };
+		const metadata = { routeTemplate: meta.routeTemplate ?? '', phase: 'metadata' };
 
 		const readIdentity = () =>
 			invoke(
@@ -264,7 +262,7 @@ export function createHttpPersistence(
 							?.split(';')
 							.some((part) => part.trim().startsWith(`${invalidSessionCookie.name}=`))
 					) {
-						if (presentation && currentRequestMeta().errorFormat !== 'json') {
+						if (presentation && meta.errorFormat !== 'json') {
 							presentation.expiredSession = invalidSessionCookie;
 							outcome = absentAuth;
 						} else {
@@ -278,7 +276,7 @@ export function createHttpPersistence(
 						}
 					}
 
-					const auth = snapshotAuth(outcome);
+					let auth = snapshotAuth(outcome);
 
 					if (route.admitApiTokens === false && auth.user?.tokenId !== undefined) {
 						throw new ForbiddenError('This route does not accept API tokens.');
@@ -321,6 +319,13 @@ export function createHttpPersistence(
 									resolveTenant,
 									selectPublic,
 								);
+
+					if (
+						auth.user &&
+						lookup.admitWorkspaceCredential?.(request, tenant.id, auth.credentialSource) === false
+					) {
+						auth = snapshotAuth(absentAuth);
+					}
 
 					const memberships = auth.user ? await lookup.memberships(auth.user) : [];
 
@@ -400,7 +405,7 @@ export function createHttpPersistence(
 			}
 		}
 
-		const correlation = currentRequestMeta().logCorrelation;
+		const correlation = meta.logCorrelation;
 
 		if (correlation) {
 			correlation.tenantId = established.tenant.id;

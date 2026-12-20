@@ -16,8 +16,7 @@ function createMetricsMiddleware(
 				status: String(status),
 			};
 
-			registry.incrementHttpRequest(labels);
-			registry.observeHttpDuration(labels, durationMs);
+			registry.recordHttpRequest(labels, durationMs);
 		};
 
 		if (meta.transport) {

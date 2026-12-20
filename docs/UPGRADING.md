@@ -1,10 +1,58 @@
 # Strata upgrades
 
-Strata 10 is the starting contract for maintained applications. Start a 9.x
-prototype again with the matching 10.x starter and a fresh database. Copy and
-test your own application code and migrations against it. Earlier prototype
-packages were published with varying upgrade notices. The upgrade procedure
-below begins at 10.0.0.
+Strata 10.0.0 is the first maintained baseline. Move a pre-10 prototype to a
+fresh starter and database, then port the application code and data. Some
+historical npm deprecation notices, including those for `@getstrata/core` and
+`create-strata` 3.8.0, 4.0.1 and 5.0.0, direct readers to 9.x. Those notices
+predate this baseline. The supported in-place procedure begins at 10.0.0.
+
+## Plan a starter comparison
+
+From your application root, set `target_release` to the exact version of the
+target generator that provides `upgrade:plan`, then run:
+
+```sh
+bunx create-strata@"$target_release" upgrade:plan
+```
+
+The planner reads `.strata/generator.json` and `strata.layers.json` and prints
+a pinned command to create a reference app under `../strata-reference-<release>/`.
+It leaves the application and its database untouched. Run the printed command
+from the application root. Choose a new scratch path if you already generated a
+reference there. Compare specific files with
+`git diff --no-index src/config/app.ts "../strata-reference-$target_release/my-app/src/config/app.ts"`
+(substitute your app name). Review runtime configuration separately because the
+manifests record scaffold choices and installed capabilities.
+
+If the target predates the planner, either manifest is missing, or the release
+cannot reproduce the recorded layers, use
+`bunx create-strata@"$target_release" --help` to select the options manually.
+The maintained generator uses PostgreSQL, supports React or API frontends
+and includes MFA and email verification.
+
+## Move a prototype to the maintained baseline
+
+1. Back up the old database and verify restoration in isolation. Keep the
+   original application and database available while qualifying the replacement.
+2. Generate a starter into a separate directory and configure a fresh database
+   and separate test database. Use the generated `.bun-version`, PostgreSQL 19
+   or newer and Redis 8.12 or newer if the deployment uses Redis. Restore a
+   logical PostgreSQL dump into a separate staging database when an older
+   server's data is needed for inspection or extraction.
+3. Apply the fresh starter's migrations. Historical starters reused migration
+   names with different contents. Copying starter migrations or showing that an
+   old migration with the same name ran cannot establish the new schema.
+   Recreate your app's schema on the new baseline with app-owned migrations.
+4. Port your application code and translate existing route wrappers such as
+   `kernel.wrap*` to `kernel.route(handler, options)`. Use the current starter's
+   declarations as examples for authorization and tenant scope.
+5. Import application data explicitly using the new schema. Map workspace and
+   account identifiers and memberships before importing dependent rows.
+   Qualify sign-in, authorization and credential behavior before switching
+   traffic. Current browser sessions default to `<APP_KEY_PREFIX>_session`.
+   Review `SESSION_COOKIE_NAME` if an existing deployment uses `strata_session`;
+   choosing the same name only preserves cookie lookup. Plan to reissue
+   credentials where their storage or validation has changed.
 
 ## Moving an application to a later release
 
@@ -14,9 +62,9 @@ below begins at 10.0.0.
    updated `bun.lock`. The package manifests and lockfile describe runtime
    dependencies. `strata.layers.json` and `.strata/generator.json` record
    scaffold choices and file provenance.
-2. Review release-specific code changes and schema migrations. Compare generated
-   source in a scratch directory with your application's copy when a release
-   changes a starter file. Merge only the parts your app needs and keep your
+2. Review release-specific code changes and schema migrations. Use
+   `create-strata upgrade:plan` to prepare a reference starter when a release
+   changes a generated file. Merge the changes your app needs and keep your
    application's code, environment values and credentials.
 3. Keep each applied migration file and its name unchanged. Apply new additive
    migrations in a disposable copy using the deployment roles. Inspect
@@ -34,6 +82,26 @@ checks affected paths for developer edits before writing. Review its diff and
 apply its new migrations with the application release. If the installer refuses
 a modified path, use a scratch app to compare the capability and apply the relevant
 changes to your file while retaining its current behavior.
+
+## Changes after 10.0.0
+
+- Move custom account actions into the thin controller subclasses shown in the
+  [authentication guide](AUTH.md#customize-account-routes). Compare the controllers
+  and route files together. Keep your login page's enterprise sign-in choices
+  consistent with the server's admission rules. For a custom integration,
+  resolve providers with the request and workspace ID. Review the
+  [workspace configuration](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration)
+  before requiring SSO. Drain outstanding browser sign-in attempts on rollout
+  and plan for users to sign in again.
+- Bound record policies now return 404 on denial. Use `conceal: false` for
+  resources where disclosure is deliberate. Regenerate OpenAPI and check client
+  error handling. Route-level denials can still return 403.
+- An RLS project now gets tenant-aware CRUD from `make:module` by default.
+  `--rls` explicitly requires RLS. Check the generated policy and migration
+  before enabling a resource.
+- `secret: true` in the application's environment schema brings a custom
+  credential under the production placeholder check. Replace development
+  credentials before deploying, including defaults and connection passwords.
 
 ## The 10.0 contract
 

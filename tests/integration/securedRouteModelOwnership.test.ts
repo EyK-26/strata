@@ -587,7 +587,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 		assert.equal(a.handlers(), aBefore);
 		assert.equal(b.handlers(), bBefore);
 		bControl.decision.resolve();
-		assert.equal((await bPending).status, 403);
+		assert.equal((await bPending).status, 404);
 		aControl.decision.resolve();
 		assert.equal((await aPending).status, 412);
 		assert.equal(a.handlers(), aBefore);

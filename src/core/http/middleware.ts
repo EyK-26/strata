@@ -40,23 +40,27 @@ function composeMiddleware(...middleware: Middleware[]) {
 	return <TRequest extends Request = Request, TArguments extends unknown[] = []>(
 		handler: RouteHandler<TRequest, TArguments>,
 	): RouteHandler<TRequest, TArguments> => {
-		return async (request: TRequest, ...arguments_: TArguments) => {
+		return (request: TRequest, ...arguments_: TArguments) => {
 			let index = 0;
 
-			const dispatch = async (): Promise<Response> => {
-				if (index >= middleware.length) {
-					return assertResponse(await handler(request, ...arguments_));
+			const dispatch = (): Promise<Response> => {
+				try {
+					while (index < middleware.length) {
+						const current = middleware[index++];
+
+						// A hole in a sparse list is skipped; it must never end the chain early.
+						if (current) {
+							return Promise.resolve(current(request, dispatch));
+						}
+					}
+
+					return Promise.resolve(handler(request, ...arguments_)).then(assertResponse);
+				} catch (error) {
+					return Promise.reject(error);
 				}
-
-				const current = middleware[index];
-
-				index += 1;
-
-				// A hole in a sparse list is skipped; it must never end the chain early.
-				return current ? await current(request, dispatch) : await dispatch();
 			};
 
-			return await dispatch();
+			return dispatch();
 		};
 	};
 }
@@ -69,15 +73,15 @@ async function requestIdMiddleware(
 
 	const response = await runWithRequestMeta({ ...currentRequestMeta(), request, requestId }, next);
 
-	const headers = new Headers(response.headers);
-
-	headers.set('x-request-id', requestId);
-
-	return new Response(response.body, {
+	const result = new Response(response.body, {
 		status: response.status,
 		statusText: response.statusText,
-		headers,
+		headers: response.headers,
 	});
+
+	result.headers.set('x-request-id', requestId);
+
+	return result;
 }
 
 type AnyRouteFunction = (...arguments_: never[]) => Response | Promise<Response>;

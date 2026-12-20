@@ -44,18 +44,13 @@ for (const tenancy of ['none', 'rls']) {
 			// The workflows consume TOTP steps; the directory selects the step column.
 			expect(renderAuthDirectory(plan).includes('  mfa: true,')).toBe(enabled);
 
-			for (const controller of ['AuthController', 'AuthWebController']) {
-				const source = http.files[`http/controllers/${controller}.ts`] ?? '';
-
-				expect(source.includes('authServices.workflows.enrollMfa(')).toBe(enabled);
-				expect(source).not.toMatch(/findTotpStep|persistAcceptedTotpStep|mfa_last_totp_step/);
+			for (const route of [http.api, http.web]) {
+				expect(route?.source.includes('controller.enrollMfa')).toBe(enabled);
 			}
 
 			if (enabled) {
 				expect(model.split('static $hidden = ')[1]).toContain('mfa_last_totp_step');
-				expect(http.files['http/controllers/AuthWebController.ts']).toContain(
-					'authServices.workflows.completeMfaChallenge(',
-				);
+				expect(http.web?.source).toContain('controller.completeMfaChallenge');
 			}
 		});
 	}

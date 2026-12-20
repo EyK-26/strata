@@ -26,7 +26,7 @@ import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import type { HTMLBundle, Serve, Server } from 'bun';
 
-import { dispatchOwnedRoute, scimMiddleware } from '#strata-http-route';
+import { dispatchOwnedRoute, readOwnedRouteDispatch, scimMiddleware } from '#strata-http-route';
 
 import type { AppNativeRouteValue, AppRouteDeclarations } from '../contracts.ts';
 import { resolveHttpResponsePolicy } from '../httpResponsePolicy';
@@ -286,6 +286,26 @@ function wrapRouteHandler<T>(
 	transport: TransportEntry<T> = directTransport(),
 	scim = scimMiddleware(handler) !== undefined,
 ): BunRouteHandler<T> {
+	const dispatch = readOwnedRouteDispatch(handler);
+
+	if (dispatch) {
+		return (request, server) =>
+			enterTransportRequest(
+				request,
+				server,
+				track,
+				transport,
+				budget,
+				() =>
+					dispatch(
+						request,
+						server && onRequest ? (ports) => onRequest(request, server, ports) : undefined,
+					),
+				path,
+				scim,
+			);
+	}
+
 	return (request, server) =>
 		enterTransportRequest(
 			request,
@@ -294,14 +314,6 @@ function wrapRouteHandler<T>(
 			transport,
 			budget,
 			async () => {
-				const owned = await dispatchOwnedRoute(handler, request, (ports) =>
-					server ? onRequest?.(request, server, ports) : undefined,
-				);
-
-				if (owned) {
-					return owned;
-				}
-
 				if (!server && handler.length > 1) {
 					throw new TypeError('In-process requests do not support native server callbacks.');
 				}

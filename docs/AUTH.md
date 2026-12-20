@@ -84,15 +84,15 @@ both steps. [Email verification](#email-verification-and-password-confirm)
 
 ## Named guards
 
-`AuthManager` keeps a default guard (usually the cookie session) and extra named guards:
+Choose guards and workspace grants in `src/config/auth.ts`. Connect the app's
+models in `src/bootstrap/authDirectory.ts`. The generated `src/bootstrap/auth.ts`
+passes those choices to the bootstrap package, which assembles the guards.
+`AuthManager` keeps a default guard and any extra named guards.
 
-Each guard receives its declared capability options: `DatabaseTokenGuard` receives
-its token resolver, `JwtGuard` receives its account directory and signing secret,
-and `BasicAuthGuard` receives account lookup, credential verification and recovery
-persistence. Generated `src/bootstrap/auth.ts` composes those dependencies;
-a guard does not accept a container in place of those options.
-
-Generated apps select guards in `src/config/auth.ts` and compose them in `src/bootstrap/auth.ts`. Register JWT explicitly with a directory and signing key when an integration requires it.
+For a custom guard, pass the capabilities it needs. `DatabaseTokenGuard`
+takes a token resolver, `JwtGuard` an account directory and signing key, and
+`BasicAuthGuard` account lookup, credential verification and recovery
+persistence. Register JWT explicitly if an integration needs it.
 
 ### Account services and workflows
 
@@ -113,9 +113,26 @@ challenge, browser SSO completion, registration, password reset, email verificat
 enrollment, password confirmation and credential management. Each returns a typed outcome
 (for example `refused`, `denied`, `challenge` or `signed-in`) and owns credential admission,
 the account lock, transactions, one-time tokens, security events and mail after commit.
-Generated controllers only parse input, call a workflow and map its outcome to a JSON or
-browser response, so a package update changes workflow behaviour without rewriting
-application files. The building blocks the starter's passkey controller composes
+
+### Customize account routes
+
+The bootstrap package also owns request parsing and response mapping.
+`AuthController` extends `AccountApiController` and the React starter's
+`AuthWebController` extends `AccountWebController`. The generated subclasses
+select the options for this app. `SingleSignOnController` handles provider
+callbacks for enabled sign-in integrations.
+
+- Change a form in `resources/js/Pages/Auth`. Browser routes supply the
+  namespaced renderer and private cache policy.
+- Change a route's admission rules in `src/routes/api.ts` or `src/routes/web.ts`.
+  Keep its account scope, validation, throttling and CSRF or signed-link
+  requirements when changing an action.
+- Add an app-specific action on the generated subclass and register it in the
+  matching route file. Use the existing workflow for credential operations.
+  Call the selected workspace's provider through its request-scoped resolver.
+  See [enterprise sign-in](INTEGRATIONS.md#enterprise-account-ownership-and-workspace-configuration).
+
+The building blocks the starter's passkey controller composes
 (`withAccount`, `withPasswordAccount`, `authenticatePassword`, `checkSecondFactor`,
 `persistSecondFactor`, `startSession`, `createApiToken`, `recordSuccess`) are part of the
 same object.

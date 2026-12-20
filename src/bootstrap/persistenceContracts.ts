@@ -31,6 +31,8 @@ export interface EstablishedRequest {
 
 export interface MetadataPorts {
 	authenticate(request: Request): Promise<AuthOutcome>;
+	/** Apply workspace authentication policy after the approved tenant has been selected. */
+	admitWorkspaceCredential?(request: Request, tenantId: number, source: CredentialSource): boolean;
 	/** Workspace applications authorize the selected host against current membership. */
 	workspaceAbilities?: (role: OrganizationMemberRole) => readonly string[];
 	memberships(user: AuthUser): Promise<EstablishedRequest['memberships']>;

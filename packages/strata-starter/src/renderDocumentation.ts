@@ -225,7 +225,7 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 	const enabled = [
 		layers.extras.oauthGithub ? 'GitHub OAuth cookie login (`/auth/github`)' : null,
 		layers.extras.oidc ? 'OIDC cookie login (`/auth/oidc`, PKCE in `oidc_pkce`)' : null,
-		plan.decisions.saml ? 'SAML cookie login (`/auth/saml`, HTTPS required)' : null,
+		plan.decisions.saml ? 'SAML cookie login (`/auth/saml`, HTTPS outside loopback)' : null,
 		layers.extras.billing
 			? 'Stripe subscription sync (`POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`)'
 			: null,
@@ -517,7 +517,7 @@ Edit the account pages in \`resources/js/Pages/Auth\`, error pages in \`resource
 - Register when enabled: \`/register\`
 - Forgot password: \`/forgot-password\`
 - Reset password: signed \`/reset-password\`
-${layers.extras.emailVerification ? '- Verify email: open the signed `/email/verify` link. When you are signed in to that account, verification returns you to `/`. Otherwise it sends you to `/login` without creating or changing a session.\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. Uses PKCE (`S256`): signed state and the code verifier live in the AES-256-GCM encrypted HttpOnly `oauth_pkce` cookie, which binds the state to the browser. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. One provider is built at boot (`authServices.oidc`), so discovery and JWKS are cached; discovery must declare the configured issuer and token times allow sixty seconds of clock skew. Browser failures return to sign-in.\n' : ''}
+${layers.extras.emailVerification ? '- Verify email: open the signed `/email/verify` link. When you are signed in to that account, verification returns you to `/`. Otherwise it sends you to `/login` without creating or changing a session.\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. Uses PKCE (`S256`): signed state and the code verifier live in the AES-256-GCM encrypted HttpOnly `oauth_pkce` cookie, which binds the state to the browser. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` and a connection for the selected workspace and host). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. OIDC discovery and JWKS are cached per workspace connection. Discovery must declare the configured issuer and token times allow sixty seconds of clock skew. Browser failures return to sign-in.\n' : ''}
 The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
 ${plan.decisions.saml ? 'SAML starts at `/auth/saml`, uses PostgreSQL request correlation and a dedicated HttpOnly `SameSite=None; Secure` cookie for each flow, and serves service provider metadata at `/auth/saml/metadata`. Set `FEATURE_SAML=true` after configuring the provider. Use HTTPS for browser testing outside loopback.\n' : ''}

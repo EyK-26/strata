@@ -332,11 +332,14 @@ for (const views of [true, false]) {
 		}));
 }
 
-test('only make:module --rls may name a table with the reserved module_ prefix', () =>
+test('make:module infers RLS for a React app and reserves the module_ prefix', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'src/config'), { recursive: true });
-		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls",views:false};');
-		await makeModuleCommand('Tasks', '--rls');
+		await writeFile(
+			join(root, 'src/config/app.ts'),
+			'export default {tenancy:"rls",frontend:"react"};',
+		);
+		await makeModuleCommand('Tasks', '--with-web');
 		const [moduleMigration] = await readdir(join(root, 'src/db/migrations'));
 
 		expect(moduleMigration).toMatch(/^\d{14}_create_tasks\.ts$/);
@@ -346,6 +349,7 @@ test('only make:module --rls may name a table with the reserved module_ prefix',
 		expect(moduleSql).toContain(
 			'table.unique(["tenant_id", "id"], "module_tasks_tenant_id_id_idx");',
 		);
+		expect(existsSync(join(root, 'src/modules/tasks/webRoutes.ts'))).toBe(true);
 
 		for (const args of [
 			['ModuleTask', '-m'],
@@ -355,7 +359,7 @@ test('only make:module --rls may name a table with the reserved module_ prefix',
 			['Task', '--table=MODULE_x'],
 		]) {
 			await expect(command(...args)).rejects.toThrow(
-				'the module_ prefix is reserved for make:module --rls tables',
+				'the module_ prefix is reserved for RLS module tables',
 			);
 		}
 
@@ -372,10 +376,13 @@ test('only make:module --rls may name a table with the reserved module_ prefix',
 		expect(await readdir(join(root, 'src/db/migrations'))).toHaveLength(2);
 	}));
 
-test('make:module without --rls cannot claim the reserved module_ table prefix', () =>
+test('make:module refuses explicit RLS and the reserved RLS table prefix in a non-RLS app', () =>
 	workspace(async (root) => {
+		await expect(makeModuleCommand('Task', '--rls')).rejects.toThrow(
+			'make:module --rls requires an app configured for PostgreSQL RLS.',
+		);
 		await expect(makeModuleCommand('ModuleTask')).rejects.toThrow(
-			'make:module without --rls cannot use table "module_tasks"',
+			'make:module in a non-RLS app cannot use table "module_tasks"',
 		);
 		expect(existsSync(join(root, 'src'))).toBe(false);
 	}));

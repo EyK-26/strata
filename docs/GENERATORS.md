@@ -110,10 +110,12 @@ table as `make:model BlogPost`. Collection routes and abilities use `blog-posts`
 It also writes `<timestamp>_create_blog_posts.ts`, which creates the table with an `id`
 primary key and a `name` column through the schema builder, in the same template as
 `make:model -m`; its rollback refuses while the table holds rows. Review it before running
-`bun strata migrate`. In an RLS app, `make:module BlogPost --rls`
-generates its own migration for `module_blog_post`. The singular `module_` prefix is
+`bun strata migrate`. In an RLS app, the same command generates a migration for
+`module_blog_post`. The command reads the tenancy setting in `src/config/app.ts`.
+Use `--rls` to require RLS configuration explicitly or `--with-web` to add
+browser routes and views in a React app. The singular `module_` prefix is
 reserved for these per-module RLS tables: `make:model` (derived names and `--table`),
-`make:module` without `--rls` and `make:migration create_module_…` refuse a table that
+`make:module` in a non-RLS app and `make:migration create_module_…` refuse a table that
 starts with `module_`, so no other generator can produce a colliding table.
 
 ## Enable module access
@@ -149,7 +151,7 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    module lists twice, or that the application's `roleAbilities` already grants, and a
    model that two modules, or a module and the application, register.
 
-   With `make:module Product --rls`, the module grants those abilities to workspace
+   In an RLS app, the module grants those abilities to workspace
    administrators and owners instead:
 
    ```ts
@@ -172,9 +174,9 @@ Standalone `make:policy` files also deny by default and need explicit registrati
    member abilities. A request in a workspace carries the selected workspace role's
    grants, so a module's `admin` abilities would not reach it: boot refuses them in an
    application with `workspaceGrants`, naming the module, and asks for
-   `abilities.workspace.admin` or `abilities.workspace.owner` instead. A module generated
-   without `--rls` declares `admin`, so in such an application generate it with `--rls`
-   or move its abilities. In an application without `workspaceGrants`, `admin` abilities
+   `abilities.workspace.admin` or `abilities.workspace.owner` instead. If you bring a
+   module from a non-tenanted app, move its abilities when adapting it for RLS.
+   In an application without `workspaceGrants`, `admin` abilities
    reach platform administrators as before. A platform administrator still needs
    workspace access. API tokens must also include the required scopes.
    Boot adds the module's workspace grants to `workspaceGrants` in `src/config/auth.ts`

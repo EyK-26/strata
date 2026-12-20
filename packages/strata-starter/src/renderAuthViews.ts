@@ -367,10 +367,25 @@ ${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${pla
 		addPage(
 			'auth/login',
 			'Login',
-			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+			`import { AuthForm, Field, ${plan.decisions.oidc || plan.decisions.saml ? 'pageRecord, pageText, ' : ''}type PageProps } from "../../Layouts/App";
 
 export default function Login({ data }: PageProps) {
-  return (
+${
+	plan.decisions.oidc || plan.decisions.saml
+		? `  if (data.enterpriseSsoRequired) {
+    const error = pageText(pageRecord(data.errors).form);
+
+    return (
+      <section className="auth-card">
+        <h1>Sign in</h1>
+        {error && <p className="error" role="alert">{error}</p>}
+${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <p><a href="/auth/oidc">Sign in with OIDC</a></p>}\n' : ''}${plan.decisions.saml ? '        {Boolean(data.samlLogin) && <p><a href="/auth/saml">Sign in with SAML</a></p>}\n' : ''}      </section>
+    );
+  }
+
+`
+		: ''
+}  return (
 ${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" submit="Sign in" links={
       <>
         {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}

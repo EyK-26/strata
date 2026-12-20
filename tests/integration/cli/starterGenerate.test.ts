@@ -190,6 +190,7 @@ const ENV_KEYS = [
 	'MAIL_DRIVER',
 	'METRICS_TOKEN',
 	'FEATURE_OAUTH',
+	'OIDC_ISSUER',
 	'OIDC_CLIENT_ID',
 	'OIDC_CLIENT_SECRET',
 ] as const;
@@ -1222,11 +1223,11 @@ describe('create-strata generate', () => {
 		const authModule = await generatedAuthSource(app);
 
 		// Password checks, admission, locks, token grants and account writes are workflows.
-		expect(authModule).toMatch(
-			/loginWithToken[\s\S]*?authServices\.workflows\.issueToken\(_ports, request, credentials\)/,
+		expect(authModule).toContain('kernel.route(controller.loginWithToken,');
+		expect(authModule).toContain('kernel.route(controller.loginWithCookie,');
+		expect(authModule).toContain(
+			'kernel.route(sso.completeSaml, { identity: true, csrf: "exempt" })',
 		);
-		expect(authModule).toContain('authServices.workflows.signIn(_ports, request, credentials)');
-		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
 		expect(authModule).not.toMatch(
 			/authenticatePasswordAccount|reserveCredential|runAuthWrite|grantTokenAbilities|\.model\(/,
@@ -1383,9 +1384,9 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/forgot-password');
 		expect(auth).toContain('/email/verify');
 		// The browser workflow answers an MFA account with the challenge redirect and its proof.
-		expect(auth).toContain('authServices.workflows.signInBrowser(_ports, request, input.data)');
-		expect(auth).toContain('authServices.workflows.completeMfaChallenge(_ports, request, ');
-		expect(auth).toContain('authServices.workflows.enrollMfa(_ports, request, user, {');
+		expect(auth).toContain('extends AccountWebController');
+		expect(auth).toContain('kernel.route(controller.completeMfaChallenge,');
+		expect(auth).toContain('kernel.route(controller.enrollMfa,');
 		expect(auth).not.toMatch(/pendingMfa|revokeUserSessions|events\.record\(/);
 		expect(auth).toContain(
 			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
@@ -1396,7 +1397,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain(
 			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true, workspace: "account" })',
 		);
-		expect(auth).toContain('assertValidSignature(request, authServices.config.signatureSecret)');
+		expect(auth).toContain('kernel.route(controller.verifyEmail,');
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
 		expect(createApp).not.toContain('createMetricsRoutes');
@@ -1434,15 +1435,13 @@ describe('create-strata generate', () => {
 
 		// Account, token and one-time token rows are written by the package workflows.
 		expect(auth).not.toMatch(/\.model\((?:User|ApiToken|AuthOneTimeToken)\)/);
-		expect(auth).toMatch(
-			/loginWithToken[\s\S]*?authServices\.workflows\.issueToken\(_ports, request, credentials\)/,
-		);
-		expect(auth).toContain('outcome.status === "membership-required"');
-		expect(auth).toContain('authServices.workflows.register(_ports, input.data');
-		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
-		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
-		expect(auth).toContain('parseLoginCredentials');
-		expect(auth).toContain('parseRegisterCredentials');
+		expect(auth).toContain('kernel.route(controller.loginWithToken,');
+		expect(auth).toContain('identity: true, workspace: "account"');
+		expect(auth).toContain('kernel.route(controller.register,');
+		expect(auth).toContain('body: accountRequestContracts.register');
+		expect(auth).toContain('body: accountRequestContracts.login');
+		expect(auth).toContain('extends AccountApiController');
+		expect(auth).toContain('extends AccountWebController');
 		expect(auth).toContain(
 			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
 		);
@@ -1532,8 +1531,10 @@ describe('create-strata generate', () => {
 
 		expect(auth).toContain('/api/v1/auth/register');
 		expect(auth).toContain('/api/v1/auth/forgot-password');
-		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
-		expect(auth).toContain('parseJsonBody(request, parseTokenCredentials)');
+		expect(auth).toContain('body: accountRequestContracts.register');
+		expect(auth).toContain('kernel.route(controller.loginWithToken,');
+		expect(auth).toContain('body: accountRequestContracts.token');
+		expect(auth).toContain('extends AccountApiController');
 		expect(auth).toMatch(
 			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true, workspace: "account", openApi: \{\s*summary: "Complete a password reset"/,
 		);
@@ -2358,17 +2359,18 @@ export default probeModule;
 			if (auth === 'cookie') {
 				const authModule = await generatedAuthSource(app);
 
-				expect(authModule).toContain('views.render(');
+				expect(authModule).toContain('new AuthWebController(authServices, views)');
 				expect(authModule).toContain(
 					'.namespace("auth", { headers: { "Cache-Control": "private, no-store" } })',
 				);
 				expect(authModule).toContain(
-					'import { privateJsonResponse } from "@getstrata/core/http/response";',
+					'import { AccountWebController } from "@getstrata/bootstrap/auth/accountWebController";',
 				);
 				expect(authModule).not.toContain('views.render("auth/');
-				expect(authModule).toContain('status: 429');
+				expect(authModule).toContain('onThrottled: controller.registrationThrottled');
 				expect(authModule).not.toContain('renderHtmx');
-				expect(authModule).toContain('authServices.config.oauth');
+				expect(authModule).toContain('kernel.route(sso.startOidc)');
+				expect(authModule).toContain('kernel.route(sso.completeOidc, { identity: true })');
 			}
 		}
 	});
@@ -4034,6 +4036,7 @@ export default probeModule;
 				expect(health.status).toBe(200);
 				expect(await health.text()).toBe('ok');
 
+				process.env.OIDC_ISSUER = 'https://idp.example.test';
 				process.env.OIDC_CLIENT_ID = 'fixture-client';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
 				delete process.env.OIDC_REDIRECT_URI;

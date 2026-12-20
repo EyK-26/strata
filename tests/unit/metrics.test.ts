@@ -54,6 +54,31 @@ describe('prometheusRegistry', () => {
 });
 
 describe('bounded route metrics', () => {
+	test('combined observations match separate counters and histograms through overflow and invalid durations', () => {
+		const paired = new PrometheusRegistry(2);
+
+		const separate = new PrometheusRegistry(2);
+
+		for (const [path, duration] of [
+			['/a', 0],
+			['/b', 5],
+			['/a', 10],
+			['/c', 234],
+			['/d', Number.NaN],
+			['/a', -1],
+		] as const) {
+			const labels = { path, method: 'GET', status: '200' };
+
+			paired.recordHttpRequest(labels, duration);
+			separate.incrementHttpRequest(labels);
+			separate.observeHttpDuration(labels, duration);
+		}
+
+		expect(paired.renderMetrics()).toBe(separate.renderMetrics());
+		expect(paired.getHttpRequestSummary()).toEqual(separate.getHttpRequestSummary());
+		expect(paired.getStorageStats()).toEqual(separate.getStorageStats());
+	});
+
 	test('caps retained storage and scrape output under 100,000 unique labels', () => {
 		const registry = new PrometheusRegistry(8);
 

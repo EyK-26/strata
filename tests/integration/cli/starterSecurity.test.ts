@@ -168,7 +168,12 @@ describe('starter security flows', () => {
 		const scim = await readFile(join(app, 'src/http/controllers/ScimController.ts'), 'utf8');
 
 		expect(scim).toContain('this.dispatch = services.scim;');
-		expect(await readAuthSources(app)).toContain('authServices.config.registrationEnabled');
+		const handlers = await readAuthSources(app);
+
+		expect(handlers).toContain('extends AccountApiController');
+		expect(handlers).toContain('extends AccountWebController');
+		expect(handlers).toContain('workspaceProfile: true');
+		expect(handlers).not.toContain('authServices.config.registrationEnabled');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
 			'createAccountServices(options,',
 		);

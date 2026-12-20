@@ -79,13 +79,19 @@ function codeChallenge(verifier: string): string {
 	return createHash('sha256').update(verifier).digest('base64url');
 }
 
+function oidcIdentityScope(
+	options: Pick<OidcProviderOptions, 'issuer' | 'clientId' | 'identityNamespace'>,
+): string {
+	return JSON.stringify([options.issuer, options.clientId, options.identityNamespace ?? '']);
+}
+
 class OidcProvider implements OAuthProvider {
 	readonly name: string;
 
 	private readonly options: OidcProviderOptions;
 	private readonly client: OidcClient;
 	/**
-	 * Owns the discovery and JWKS caches (one hour), so build one provider per application and
+	 * Owns the discovery and JWKS caches (one hour), so build one provider per connection and
 	 * reuse it across requests.
 	 */
 	constructor(options: OidcProviderOptions) {
@@ -142,6 +148,39 @@ class OidcProvider implements OAuthProvider {
 			),
 			handshake,
 		};
+	}
+
+	/** OIDC RP-Initiated Logout for providers that accept client_id without an ID token hint. */
+	async endSessionUrl(): Promise<string | undefined> {
+		const discovery = await this.client.loadDiscovery(this.options.issuer);
+
+		if (!discovery.end_session_endpoint) {
+			return undefined;
+		}
+
+		const endpoint = new URL(discovery.end_session_endpoint);
+
+		const issuer = new URL(discovery.issuer);
+
+		const authorize = new URL(discovery.authorization_endpoint);
+
+		if (
+			(endpoint.origin !== issuer.origin && endpoint.origin !== authorize.origin) ||
+			(endpoint.protocol !== 'https:' && endpoint.origin !== issuer.origin) ||
+			endpoint.username ||
+			endpoint.password ||
+			endpoint.hash
+		) {
+			return undefined;
+		}
+
+		endpoint.searchParams.set('client_id', this.options.clientId);
+		endpoint.searchParams.set(
+			'post_logout_redirect_uri',
+			new URL('/login', this.options.redirectUri).href,
+		);
+
+		return endpoint.href;
 	}
 
 	private buildAuthorizationUrl(
@@ -247,11 +286,7 @@ class OidcProvider implements OAuthProvider {
 
 		return {
 			providerUserId: String(payload.sub),
-			providerScope: JSON.stringify([
-				this.options.issuer,
-				this.options.clientId,
-				this.options.identityNamespace ?? '',
-			]),
+			providerScope: oidcIdentityScope(this.options),
 			email,
 			name: typeof payload.name === 'string' && payload.name ? payload.name : String(payload.sub),
 		};
@@ -259,4 +294,10 @@ class OidcProvider implements OAuthProvider {
 }
 
 export type { OidcHandshake, OidcProviderOptions };
-export { createOidcHandshake, isOidcIdTokenAlgorithm, isOidcTokenAuthMethod, OidcProvider };
+export {
+	createOidcHandshake,
+	isOidcIdTokenAlgorithm,
+	isOidcTokenAuthMethod,
+	oidcIdentityScope,
+	OidcProvider,
+};

@@ -48,6 +48,7 @@ opaque bearer tokens. Pass --yes to accept defaults without the wizard.
 The target must be new or an empty directory (\`.\` scaffolds into the current one).
 
 Inside a generated project:
+  bunx create-strata upgrade:plan   Print a command for a matching reference starter
   bunx create-strata install:passkeys    Add optional passkeys
   bunx create-strata install:api     Add external API tokens
   bunx create-strata install:oidc    Add OpenID Connect to React

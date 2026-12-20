@@ -191,6 +191,44 @@ describe('monorepo queue:failed commands', () => {
 		]);
 		expect(await db.all('SELECT id::int AS id FROM failed_job')).toEqual([]);
 	});
+
+	test('shows the bounded reason for a selected BIGINT row with an explicit local option', async () => {
+		const db = await postgresWorkspace();
+
+		await db.exec(`CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+			INSERT INTO failed_job(id,job_name,job_id,payload,exception,failed_at) VALUES
+			(9223372036854775807,'orders.confirm','confirm-id','{"value":"private-payload"}',
+			 'Job handler failed' || chr(10) || 'Error: Local failure' || chr(27) || chr(8238) || repeat('x', 500) || chr(10) || 'private stack',
+			 '2026-01-02T03:04:05.000Z');`);
+
+		const listed = await captured(() => queueFailedCommand());
+
+		const status =
+			'#9223372036854775807 orders.confirm failed at 2026-01-02T03:04:05.000Z [confirm-id] Job handler failed';
+
+		expect(listed.logs).toEqual([status]);
+		const detail = await captured(async () => {
+			expect(
+				await runCli({
+					commands,
+					contracts,
+					allowBuiltinOverrides: true,
+					exitProcess: false,
+					argv: ['queue:failed', '9223372036854775807', '--show-reason'],
+				}),
+			).toBe(0);
+		});
+
+		const prefix = 'Error: Local failure  ';
+
+		expect(detail.logs).toEqual([status, `${prefix}${'x'.repeat(240 - prefix.length)}…`]);
+		await expect(queueFailedCommand('42', '--show-reason')).rejects.toThrow(
+			'Failed job 42 not found.',
+		);
+		expect(await db.all('SELECT id::text AS id FROM failed_job')).toEqual([
+			{ id: '9223372036854775807' },
+		]);
+	});
 });
 
 describe('monorepo queue:work command', () => {

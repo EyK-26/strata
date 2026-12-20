@@ -125,6 +125,11 @@ function accountFixture(
 			TOKEN_HASH_PEPPER: secret,
 			FEATURE_REGISTRATION: 'true',
 			FEATURE_MFA: 'true',
+			FEATURE_OAUTH: 'true',
+			OIDC_ISSUER: 'https://issuer.example.test',
+			OIDC_CLIENT_ID: 'fixture-client',
+			OIDC_CLIENT_SECRET: secret,
+			OIDC_REDIRECT_URI: `${app}/auth/oidc/callback`,
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			API_TOKEN_DEFAULT_EXPIRY_DAYS: '7',
 		},
@@ -1090,7 +1095,7 @@ test('enterprise provisioning propagates database failures without creating a pa
 		const profile = {
 			email,
 			name: 'Provider account',
-			providerScope: 'https://issuer.example.test',
+			providerScope: JSON.stringify(['https://issuer.example.test', 'fixture-client', '']),
 			providerUserId: 'subject-7',
 		};
 

@@ -21,7 +21,7 @@ type RouteModelAuthorization<Model = unknown> = (
 	{ resource: string; action: 'view' | 'update' | 'delete' } | CheckedRecordPolicy<Model>
 ) & {
 	readonly requireIfMatch?: boolean;
-	/** Present a denied record as missing to this request. */
+	/** A denied record looks missing by default. Set false to expose a 403. */
 	readonly conceal?: boolean;
 	/** Opt in (`true`) or out (`false`) of GET ETags. HTML and composites are off by default. */
 	readonly etag?: boolean;
@@ -225,7 +225,7 @@ function prepareModelAuthorization<TModel>(
 		throw new TypeError('Custom model authorization actions must come from recordPolicy().');
 	}
 
-	return Object.freeze({ ...authorization });
+	return Object.freeze({ ...authorization, conceal: authorization.conceal !== false });
 }
 
 function bindResolvedModel<TRequest extends Request, TModel>(

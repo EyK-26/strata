@@ -57,6 +57,12 @@ default, then the framework default. Explicit settings for disabled features
 also undergo validation. Supply a complete `postgres://` or `postgresql://` URL
 for the database. Validation reports its variable name and keeps credentials private.
 
+Declare custom credentials in `defineApp({ environmentSchema: { PAYMENTS: { required: true, secret: true } }, ... })`.
+Boot and `secrets:check` reject the reserved `change-me` marker in those fields
+in production, including schema defaults and URL-encoded credentials in a connection
+string. Diagnostics name the field and omit its value. Use `required` for credentials
+that must be present. The framework cannot infer every application's secret names.
+
 Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`. Check configuration before promotion from inside the app, with the environment the deployment uses:
 
 ```bash

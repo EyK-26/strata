@@ -1,113 +1,55 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 
+import type { SsoLoginOutcome } from '@getstrata/bootstrap/auth/accounts';
+import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
 import { GitHubOAuthProvider } from '@getstrata/core/auth/oauth/providers';
-import { privateJsonResponse } from '@getstrata/core/http/response';
-import {
-	clearOAuthPkceCookie,
-	createOAuthState,
-	readOAuthPkceCookie,
-	sealOAuthPkceCookie,
-	verifySignedOAuthStateValue,
-} from '@getstrata/core/security/oauthState';
+import { createOAuthState, sealOAuthPkceCookie } from '@getstrata/core/security/oauthState';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
-import { renderApiAuthRoutes } from '../../../packages/strata-starter/src/auth/renderApiRoutes.ts';
-import { createAuthRenderingContext } from '../../../packages/strata-starter/src/auth/renderingContext.ts';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 
-function githubRoutes(exchange: (...args: unknown[]) => Promise<unknown>) {
-	const plan = compileStarterFeatures(
-		layersFromFlags(parseCreateStrataArgs(['--oauth-github', '--oidc'])),
+const oauth = { secret: 'package-github-state-regression-secret', production: true };
+
+const config = {
+	oauthEnabled: true,
+	oauth,
+	enterpriseSsoRequired: () => false,
+	github: {
+		clientId: 'client-id',
+		clientSecret: 'client-secret',
+		redirectUri: 'https://app.example.test/auth/github/callback',
+		production: true,
+		userAgent: 'regression-test',
+	},
+};
+
+let providerExchange: ReturnType<typeof spyOn<GitHubOAuthProvider, 'exchangeCode'>> | undefined;
+
+afterEach(() => providerExchange?.mockRestore());
+
+function githubRoutes(
+	exchange: GitHubOAuthProvider['exchangeCode'],
+	outcome: SsoLoginOutcome = { status: 'signed-in', response: new Response('signed in') },
+) {
+	providerExchange = spyOn(GitHubOAuthProvider.prototype, 'exchangeCode').mockImplementation(
+		exchange,
 	);
 
-	const source = renderApiAuthRoutes(createAuthRenderingContext(plan));
-
-	const start = source.indexOf('"/auth/github":');
-
-	const end = source.indexOf('"/auth/oidc":', start);
-
-	if (start < 0 || end < 0) {
-		throw new Error('Generated GitHub route boundaries are missing.');
-	}
-
-	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-		`function getRoutes() { return { ${source.slice(start, end)} }; }`,
-	);
-
-	const oauth = { secret: 'generated-github-state-regression-secret', production: true };
-
-	const declarations: Record<string, unknown>[] = [];
-
-	const routes = new Function(
-		'kernel',
-		'authServices',
-		'GitHubOAuthProvider',
-		'createOAuthState',
-		'verifySignedOAuthStateValue',
-		'clearOAuthPkceCookie',
-		'readOAuthPkceCookie',
-		'sealOAuthPkceCookie',
-		'privateJsonResponse',
-		'ssoLoginResponse',
-		`${javascript}\nreturn getRoutes();`,
-	)(
-		{
-			route: (handler: unknown, options: Record<string, unknown> = {}) => {
-				declarations.push(options);
-
-				return handler;
-			},
+	const controller = new SingleSignOnController({
+		config,
+		events: new AuthEvents({ info() {}, warn() {} }),
+		workflows: {
+			completeSsoLogin: async () => outcome,
 		},
-		{
-			workflows: {
-				completeSsoLogin: async () => ({
-					status: 'signed-in',
-					response: new Response('signed in', { status: 200 }),
-				}),
-			},
-			config: {
-				oauthEnabled: true,
-				oauth,
-				github: {
-					clientId: 'client-id',
-					clientSecret: 'client-secret',
-					redirectUri: 'https://app.example.test/auth/github/callback',
-					production: true,
-					userAgent: 'regression-test',
-				},
-			},
-		},
-		class extends GitHubOAuthProvider {
-			override async exchangeCode(...args: unknown[]) {
-				return (await exchange(...args)) as Awaited<
-					ReturnType<GitHubOAuthProvider['exchangeCode']>
-				>;
-			}
-		},
-		createOAuthState,
-		verifySignedOAuthStateValue,
-		clearOAuthPkceCookie,
-		readOAuthPkceCookie,
-		sealOAuthPkceCookie,
-		privateJsonResponse,
-		(outcome: { response: Response }) => outcome.response,
-	) as Record<
-		'/auth/github' | '/auth/github/callback',
-		{ GET: (request: Request, ports: object) => Promise<Response> }
-	>;
+	});
 
-	expect(declarations).toEqual([{}, { identity: true }]);
-
-	return { routes, oauth };
+	return { controller, oauth };
 }
 
-test("generated GitHub callback rejects an attacker's valid state before exchanging their code", async () => {
+test("package GitHub callback rejects an attacker's valid state before exchanging their code", async () => {
 	let exchanges = 0;
 
-	const { routes, oauth } = githubRoutes(async () => {
+	const { controller, oauth } = githubRoutes(async () => {
 		exchanges++;
 
 		return { providerUserId: 'attacker', email: 'attacker@example.test', name: 'Attacker' };
@@ -125,12 +67,12 @@ test("generated GitHub callback rejects an attacker's valid state before exchang
 	);
 
 	for (const cookie of ['', otherCookie.split(';')[0] ?? '']) {
-		const response = await routes['/auth/github/callback'].GET(
+		const response = await controller.completeGitHub(
 			new Request(
 				`https://app.example.test/auth/github/callback?code=attacker-code&state=${attacker.state}`,
 				{ headers: { cookie } },
 			),
-			{},
+			ports,
 		);
 
 		expect(response.status).toBe(403);
@@ -140,11 +82,11 @@ test("generated GitHub callback rejects an attacker's valid state before exchang
 	}
 });
 
-test('generated GitHub initiation seals a PKCE verifier, sends it to the exchange and clears it', async () => {
+test('package GitHub initiation seals a PKCE verifier, sends it to the exchange and clears it', async () => {
 	for (const succeeds of [true, false]) {
 		const exchanged: unknown[][] = [];
 
-		const { routes } = githubRoutes(async (...args) => {
+		const { controller } = githubRoutes(async (...args) => {
 			exchanged.push(args);
 
 			if (!succeeds) {
@@ -154,9 +96,9 @@ test('generated GitHub initiation seals a PKCE verifier, sends it to the exchang
 			return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
 		});
 
-		const start = await routes['/auth/github'].GET(
+		const start = await controller.startGitHub(
 			new Request('https://app.example.test/auth/github'),
-			{},
+			ports,
 		);
 
 		expect(start.status).toBe(302);
@@ -169,11 +111,11 @@ test('generated GitHub initiation seals a PKCE verifier, sends it to the exchang
 
 		expect(cookie.startsWith('__Host-oauth_pkce=v1.')).toBe(true);
 		expect(cookie).toContain('HttpOnly; SameSite=Lax; Secure; Max-Age=600');
-		const callback = await routes['/auth/github/callback'].GET(
+		const callback = await controller.completeGitHub(
 			new Request(`https://app.example.test/auth/github/callback?code=member-code&state=${state}`, {
 				headers: { cookie: cookie.split(';')[0] ?? '' },
 			}),
-			{},
+			ports,
 		);
 
 		expect(exchanged).toHaveLength(1);
@@ -190,4 +132,30 @@ test('generated GitHub initiation seals a PKCE verifier, sends it to the exchang
 		expect(callback.headers.get('set-cookie')).toContain('__Host-oauth_pkce=;');
 		expect(callback.headers.get('set-cookie')).toContain('Max-Age=0');
 	}
+});
+
+test('GitHub returns a private provisioning error after a verified provider sign-in', async () => {
+	const { controller } = githubRoutes(
+		async () => ({ providerUserId: 'member', email: 'member@example.test', name: 'Member' }),
+		{ status: 'not-provisioned' },
+	);
+
+	const start = await controller.startGitHub(
+		new Request('https://app.example.test/auth/github'),
+		ports,
+	);
+
+	const state = new URL(start.headers.get('location') ?? '').searchParams.get('state');
+
+	const cookie = start.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+	const response = await controller.completeGitHub(
+		new Request(`https://app.example.test/auth/github/callback?state=${state}&code=fixture-code`, {
+			headers: { cookie, accept: 'text/html' },
+		}),
+		ports,
+	);
+
+	expect(response.status).toBe(403);
+	expect(await response.json()).toEqual({ error: 'GitHub user is not provisioned.' });
 });

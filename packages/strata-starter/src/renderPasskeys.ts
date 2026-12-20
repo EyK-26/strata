@@ -107,6 +107,7 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
     },
     "/api/v1/auth/passkeys/login":{
       POST:kernel.route(async(request,ports)=>{
+        if(services.config.enterpriseSsoRequired(ports.established.tenant.id)) return deny();
         const body = await input(request);
         if(!body || typeof body.email !== "string") return deny();
         const email = body.email.trim().toLowerCase();

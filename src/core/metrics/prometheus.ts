@@ -32,23 +32,44 @@ class PrometheusRegistry {
 	private readonly httpRequestsTotal = new Map<string, { labels: MetricLabels; count: number }>();
 	private readonly httpRequestDurationMs = new Map<string, DurationHistogram>();
 
-	incrementHttpRequest(labels: MetricLabels): void {
+	/** Count and time one completed request using the same normalized series. */
+	recordHttpRequest(labels: MetricLabels, durationMs: number): void {
 		const series = this.series(labels);
 
-		this.httpRequestsTotal.set(series.key, {
-			labels: series.labels,
-			count: (this.httpRequestsTotal.get(series.key)?.count ?? 0) + 1,
-		});
+		this.increment(series);
+
+		if (Number.isFinite(durationMs) && durationMs >= 0) {
+			this.observe(series.key, durationMs);
+		}
+	}
+
+	incrementHttpRequest(labels: MetricLabels): void {
+		this.increment(this.series(labels));
+	}
+
+	private increment({ key, labels }: { key: string; labels: MetricLabels }): void {
+		const counter = this.httpRequestsTotal.get(key);
+
+		if (counter) {
+			counter.count++;
+		} else {
+			this.httpRequestsTotal.set(key, { labels, count: 1 });
+		}
 	}
 
 	observeHttpDuration(labels: MetricLabels, durationMs: number): void {
-		if (!Number.isFinite(durationMs) || durationMs < 0) {
-			return;
+		if (Number.isFinite(durationMs) && durationMs >= 0) {
+			this.observe(this.series(labels).key, durationMs);
 		}
+	}
 
-		const { key } = this.series(labels);
+	private observe(key: string, durationMs: number): void {
+		let histogram = this.httpRequestDurationMs.get(key);
 
-		const histogram = this.httpRequestDurationMs.get(key) ?? emptyHistogram();
+		if (!histogram) {
+			histogram = emptyHistogram();
+			this.httpRequestDurationMs.set(key, histogram);
+		}
 
 		histogram.count += 1;
 		histogram.sum += durationMs;
@@ -62,8 +83,6 @@ class PrometheusRegistry {
 				histogram.cumulative[index] = count + 1;
 			}
 		}
-
-		this.httpRequestDurationMs.set(key, histogram);
 	}
 
 	renderMetrics(): string {

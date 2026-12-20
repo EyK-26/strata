@@ -6,12 +6,18 @@ import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { QueueQuarantine } from '@getstrata/core/queue/queueQuarantine';
 import type { QueueWorkerConnectionMetrics } from '@getstrata/core/queue/queueWorkerTransport';
 import type { FailedJobRecord } from '@getstrata/core/queue/types';
+import { type EnvRecord, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import type { StrataCommand } from './types.ts';
 
 interface QueueCommandApplication {
 	readonly application: Application;
-	readonly config?: { readonly shutdownTimeoutMs: number; readonly appKeyPrefix?: string };
+	readonly config?: {
+		readonly shutdownTimeoutMs: number;
+		readonly appKeyPrefix?: string;
+		readonly environment?: string;
+		readonly production?: boolean;
+	};
 	readonly invoke: QueueInvocation;
 	readonly queueServices: QueueServices;
 	/** `queue:retry` needs `failedJobs`; the other failed-job commands need only the services. */
@@ -65,7 +71,78 @@ async function withQueueApplication<T>(
 	return value as T;
 }
 
-async function queueFailedCommand(boot: QueueFailedBoot): Promise<void> {
+const SHOW_REASON = '--show-reason';
+
+const localReasonRequired = 'queue:failed --show-reason requires APP_ENV=local.';
+
+/** Limit what reaches a terminal and neutralize control characters, including direction changes. */
+function displayLine(text: string): string {
+	const line = /^[^\r\n\u0085\u2028\u2029]{0,240}/u.exec(text)?.[0] ?? '';
+
+	const next = text[line.length];
+
+	const truncated = next !== undefined && !/[\r\n\u0085\u2028\u2029]/u.test(next);
+
+	return line.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() + (truncated ? '…' : '');
+}
+
+type FailedJobDiagnostic = Awaited<ReturnType<QueueServices['findFailure']>>;
+
+function printFailedJob(job: FailedJobDiagnostic, reason = failedJobReason(job.exception)): void {
+	const id =
+		typeof job.job_id === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(job.job_id)
+			? job.job_id
+			: '[custom]';
+
+	const name = displayLine(job.job_name) || '[unnamed]';
+
+	console.log(`#${job.id} ${name} failed at ${job.failed_at.toISOString()} [${id}] ${reason}`);
+}
+
+async function queueFailedCommand(
+	boot: QueueFailedBoot,
+	args: readonly string[] = [],
+	environment: Readonly<EnvRecord> = {},
+): Promise<void> {
+	const id = args[0] === SHOW_REASON ? args[1] : args[0];
+
+	if (args.length > 0) {
+		if (args.length !== 2 || !args.includes(SHOW_REASON)) {
+			throw new Error('Use queue:failed or queue:failed <id> --show-reason.');
+		}
+
+		try {
+			assertFailedJobId(id);
+		} catch {
+			throw new Error('queue:failed --show-reason requires a positive integer failed job id.');
+		}
+
+		if (environment.APP_ENV?.trim().toLowerCase() !== 'local' || isProductionEnv(environment)) {
+			throw new Error(localReasonRequired);
+		}
+
+		await withQueueApplication(boot, async ({ config, queueServices }) => {
+			if (config?.environment?.toLowerCase() !== 'local' || config.production !== false) {
+				throw new Error(localReasonRequired);
+			}
+
+			const job = await queueServices.findFailure(id);
+
+			const reason = failedJobReason(job.exception);
+
+			const prefix = `${reason}\n`;
+
+			const text = job.exception.startsWith(prefix)
+				? job.exception.slice(prefix.length)
+				: job.exception;
+
+			printFailedJob(job, reason);
+			console.log(displayLine(text) || 'No exception message recorded.');
+		});
+
+		return;
+	}
+
 	await withQueueApplication(boot, async ({ queueServices }) => {
 		const jobs = await queueServices.listRecent();
 
@@ -74,11 +151,7 @@ async function queueFailedCommand(boot: QueueFailedBoot): Promise<void> {
 		}
 
 		for (const job of jobs) {
-			const id = /^[a-zA-Z0-9._:-]{1,128}$/.test(job.job_id) ? job.job_id : '[custom]';
-
-			console.log(
-				`#${job.id} ${job.job_name} failed at ${job.failed_at.toISOString()} [${id}] ${failedJobReason(job.exception)}`,
-			);
+			printFailedJob(job);
 		}
 	});
 }
@@ -185,13 +258,14 @@ async function queueFlushFailedCommand(boot: QueueFailedBoot, ...args: string[])
 function createQueueFailedCommands(
 	boot: QueueFailedBoot,
 	quarantine: QueueRetryQuarantine,
+	environment: Readonly<EnvRecord> = {},
 ): {
 	queueFailedCommand: StrataCommand;
 	queueRetryCommand: StrataCommand;
 	queueFlushFailedCommand: StrataCommand;
 } {
 	return {
-		queueFailedCommand: () => queueFailedCommand(boot),
+		queueFailedCommand: (...args) => queueFailedCommand(boot, args, environment),
 		queueRetryCommand: (id?: string) => queueRetryCommand(id, boot, quarantine),
 		queueFlushFailedCommand: (...args) => queueFlushFailedCommand(boot, ...args),
 	};

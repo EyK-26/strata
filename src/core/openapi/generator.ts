@@ -367,7 +367,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 	if (model) {
 		responses['404'] = { description: 'Record not found' };
 
-		if (!model.conceal) {
+		if (model.conceal === false) {
 			responses['403'] ??= { description: 'Forbidden' };
 		}
 
