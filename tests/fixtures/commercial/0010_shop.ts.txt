@@ -7,7 +7,7 @@ const migration: Migration = {
  CREATE TABLE categories(tenant_id int REFERENCES tenant, id int, name text NOT NULL, PRIMARY KEY (tenant_id,id));
  CREATE TABLE products(tenant_id int, id int, category_id int NOT NULL, stock int NOT NULL CHECK(stock>=0), thumbnail bytea,
  PRIMARY KEY (tenant_id,id), FOREIGN KEY(tenant_id,category_id) REFERENCES categories);
- CREATE TABLE orders(tenant_id int, id serial, product_id int NOT NULL, user_id int NOT NULL, reference text NOT NULL, queued_at timestamptz,
+ CREATE TABLE orders(tenant_id int, id serial, product_id int NOT NULL, user_id int NOT NULL, reference text NOT NULL, placed_at timestamptz, queued_at timestamptz,
  PRIMARY KEY (tenant_id,id), UNIQUE(tenant_id,reference),
  FOREIGN KEY (tenant_id,product_id) REFERENCES products,
  FOREIGN KEY (tenant_id,user_id) REFERENCES workspace_memberships);`);
