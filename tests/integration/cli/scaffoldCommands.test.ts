@@ -505,9 +505,7 @@ describe('makeRequestCommand', () => {
 			const source = await Bun.file(path).text();
 
 			expect(source).toContain('from "@getstrata/core/http/formRequest"');
-			expect(source).toContain(
-				'class StoreCatalogRequest extends FormRequest<StoreCatalogRequestData>',
-			);
+			expect(source).toContain('class StoreCatalogRequest extends FormRequest.rules(');
 			await expect(makeRequestCommand('StoreCatalogRequest')).rejects.toThrow('already exists');
 			expect(await Bun.file(path).text()).toBe(source);
 		});

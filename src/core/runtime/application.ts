@@ -50,7 +50,7 @@ import {
 	type Settlement,
 	type TaskResources,
 } from './executionTasks';
-import { type ResourceGroup, ResourceJournal } from './resourceJournal';
+import { EMPTY_RESOURCE_RESULT, type ResourceGroup, ResourceJournal } from './resourceJournal';
 
 /** A provider or transport together with the resource group that owns its acquisitions. */
 type ProviderOwner = {
@@ -392,19 +392,14 @@ class OwnedApplication implements Application {
 			});
 
 			services.set(CORE_EXECUTION_OWNERSHIP_TOKEN, ownership);
-			const executionResources = this.journal.createExecutionResources(
-				this.definition.services.executionResourceTemplates,
-			);
+			// A task needs a journal group only when it acquires a resource or creates
+			// a child. Keep the parent edge even if the child is the only resource owner.
+			let executionResources: ReturnType<ResourceJournal['createExecutionResources']> | undefined;
 
-			const cleanupContext = Object.freeze({
-				signal: this.cleanupCancellation.signal,
-				reason: 'task-complete',
-			});
-
-			const bindingCleanupContext = Object.freeze({
-				signal: this.cleanupCancellation.signal,
-				reason: 'execution-complete',
-			});
+			const resourcesForExecution = () =>
+				(executionResources ??= this.journal.createExecutionResources(
+					this.definition.services.executionResourceTemplates,
+				));
 
 			let initialization: { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
@@ -416,27 +411,42 @@ class OwnedApplication implements Application {
 						signal: AbortSignal,
 						validate?: (value: T) => void,
 						check?: () => void,
-					) => executionResources.acquire(template, spec, signal, validate, check),
+					) => resourcesForExecution().acquire(template, spec, signal, validate, check),
 				});
 				owner.check();
 				initialization = { ok: true };
 			} catch (error) {
 				initialization = { ok: false, error };
 			}
-			const taskResources = (parent?: ResourceGroup): TaskResources => {
-				const group = parent
-					? this.journal.createTaskGroup(parent)
-					: executionResources.createRootTaskGroup();
+			const taskResources = (initial?: ResourceGroup): TaskResources => {
+				let current = initial;
+
+				const group = () => (current ??= resourcesForExecution().createRootTaskGroup());
 
 				return Object.freeze({
 					acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>) =>
-						this.journal.acquire(group, spec, context.signal, assertServicePayload, check),
-					child: () => taskResources(group),
-					seal: () => this.journal.sealGroup(group),
-					finalize: () =>
-						this.taskStorage.run(undefined, () =>
-							this.journal.finalizeGroup(group, cleanupContext),
-						),
+						this.journal.acquire(group(), spec, context.signal, assertServicePayload, check),
+					child: () => taskResources(this.journal.createTaskGroup(group())),
+					seal: () => {
+						if (current) {
+							this.journal.sealGroup(current);
+						}
+					},
+					finalize: () => {
+						const acquired = current;
+
+						return acquired
+							? this.taskStorage.run(undefined, () =>
+									this.journal.finalizeGroup(
+										acquired,
+										Object.freeze({
+											signal: this.cleanupCancellation.signal,
+											reason: 'task-complete',
+										}),
+									),
+								)
+							: Promise.resolve(EMPTY_RESOURCE_RESULT);
+					},
 				});
 			};
 
@@ -649,8 +659,15 @@ class OwnedApplication implements Application {
 						failures: [],
 					};
 
-			const bindings = await this.taskStorage.run(undefined, () =>
-				executionResources.finalize(bindingCleanupContext),
+			const bindings = await this.taskStorage.run(
+				undefined,
+				() =>
+					executionResources?.finalize(
+						Object.freeze({
+							signal: this.cleanupCancellation.signal,
+							reason: 'execution-complete',
+						}),
+					) ?? EMPTY_RESOURCE_RESULT,
 			);
 
 			const failures: unknown[] = [];

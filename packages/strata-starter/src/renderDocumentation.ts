@@ -402,7 +402,7 @@ docker build -t ${image} .
 docker build --secret id=proxy_ca,src=/path/to/proxy-ca.pem -t ${image} .   # behind a proxy
 \`\`\`
 
-Keep \`.env.production\` limited to runtime settings. Leave out \`TEST_*\` and put \`MIGRATION_DATABASE_URL\` only in \`.env.migrate\`.${plan.decisions.redis ? ' Set `REDIS_PASSWORD` on the Compose service and use the credential in the application’s `REDIS_URL`.' : ''}
+Keep \`.env.production\` limited to runtime settings. Leave out \`TEST_*\` and put \`MIGRATION_DATABASE_URL\` only in \`.env.migrate\`.${dockerServices.includes('redis') ? ' Set `REDIS_PASSWORD` on the Compose service and use the credential in the application’s `REDIS_URL`.' : plan.decisions.redis ? ' Supply `REDIS_URL` for an external Redis server reachable from the containers.' : ''}
 
 Provision the application database and dedicated roles using the [PostgreSQL provisioning guide](https://github.com/EyK-26/strata/blob/main/docs/POSTGRES-PROVISIONING.md). Supply \`MIGRATION_DATABASE_URL\` and the restricted runtime URL to the migration command. The owner applies schema changes and runtime object grants.${plan.decisions.rls ? ' Grant the dedicated operations role its workspace lookup and enabled feature privileges after migrating and before starting HTTP or workers.' : ''}
 
@@ -418,7 +418,7 @@ The image sets \`APP_ENV=production\`; everything in the Production list below c
 ${
 	usesComposePostgres(plan)
 		? `
-To try the image against this project's local Compose services, write \`.env.production\` and \`.env.migrate\` with the database host \`postgres\`${dockerServices.includes('redis') ? ' and Redis host `redis`' : ''}. Start the backing services first and provision a dedicated database and rotated logins using the guide above. Set the Compose service's \`REDIS_PASSWORD\` when Redis is selected, then use the same credential in \`REDIS_URL\`. Run the migration and grant any required operations access before starting the application containers.
+To try the image against this project's local Compose services, write \`.env.production\` and \`.env.migrate\` with the database host \`postgres\`${dockerServices.includes('redis') ? ' and Redis host `redis`' : ''}. Start the backing services first and provision a dedicated database and rotated logins using the guide above.${dockerServices.includes('redis') ? ' Set the Redis service password in `REDIS_PASSWORD` and use the same credential in `REDIS_URL`.' : ''} Run the migration and grant any required operations access before starting the application containers.
 
 \`\`\`bash
 docker compose --profile prod run --rm migrate

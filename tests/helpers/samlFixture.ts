@@ -8,6 +8,7 @@ interface SamlFixtureOptions {
 	destination?: string;
 	recipient?: string;
 	email?: string;
+	emailAttribute?: 'email' | 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress';
 	issuer?: string;
 	name?: string;
 	nameId?: string;
@@ -167,7 +168,7 @@ async function createSignedSamlResponse(options: SamlFixtureOptions = {}): Promi
     </saml:AuthnContext>
   </saml:AuthnStatement>
   <saml:AttributeStatement>
-    <saml:Attribute Name="email" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">
+    <saml:Attribute Name="${options.emailAttribute ?? 'email'}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">
       <saml:AttributeValue>${email}</saml:AttributeValue>
     </saml:Attribute>
     <saml:Attribute Name="name" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">

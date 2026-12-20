@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { compileStarterFeatures } from './featurePlan.ts';
+import { parseInventory, readStarterFile, required } from './installCapability.ts';
 import { layersFromFlags, parseCreateStrataArgs } from './parseArgs.ts';
 import type { StarterLayers } from './types.ts';
 import { MAINTAINED_BASELINE, majorOf, releaseOf } from './version.ts';
@@ -19,11 +21,11 @@ const extraFlags = [
 
 function readUpgradePlan(root: string) {
 	const manifest: { generatedBy?: string; name?: string; layers?: StarterLayers } = JSON.parse(
-		readFileSync(join(root, 'strata.layers.json'), 'utf8'),
+		required(root, 'strata.layers.json'),
 	);
 
 	const inventory: { starter?: string; version?: number } = JSON.parse(
-		readFileSync(join(root, '.strata/generator.json'), 'utf8'),
+		required(root, '.strata/generator.json'),
 	);
 
 	if (
@@ -86,7 +88,50 @@ function readUpgradePlan(root: string) {
 		throw new Error('The recorded layer combination cannot be reproduced with this starter.');
 	}
 
-	return { projectName: manifest.name, sourceVersion, flags, prototype };
+	return { projectName: manifest.name, sourceVersion, flags, prototype, layers };
 }
 
-export { readUpgradePlan };
+/** Compare a fresh target tree. Only paths from our own render may be opened. */
+function compareStarter(root: string, render: (targetDir: string) => void) {
+	const inventory = '.strata/generator.json';
+
+	const previous = parseInventory(required(root, inventory));
+
+	const scratch = mkdtempSync(join(tmpdir(), 'strata-compare-'));
+
+	try {
+		const dir = join(scratch, 'reference');
+
+		render(dir);
+		const target = new Set(parseInventory(required(dir, inventory)).emittedArtifacts);
+
+		const changes: string[] = [];
+
+		for (const file of target) {
+			if (file === inventory || file === '.env') {
+				continue;
+			}
+
+			const current = readStarterFile(root, file);
+
+			if (current === undefined) {
+				changes.push('missing ' + file);
+			} else if (current !== required(dir, file)) {
+				changes.push('changed ' + file);
+			}
+		}
+
+		// Never use a previous inventory entry as a filesystem path.
+		for (const file of new Set(previous.emittedArtifacts)) {
+			if (!target.has(file) && file !== '.env') {
+				changes.push('previous only ' + JSON.stringify(file));
+			}
+		}
+
+		return changes.sort();
+	} finally {
+		rmSync(scratch, { recursive: true, force: true });
+	}
+}
+
+export { readUpgradePlan, compareStarter };

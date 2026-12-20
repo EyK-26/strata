@@ -175,6 +175,7 @@ export function createHttpPersistence(
 		admit?: (request: T) => Promise<Response | undefined>,
 		verifiedTenant?: VerifiedTenantResolver<T>,
 		route: { readonly workspaceAccount?: boolean; readonly admitApiTokens?: boolean } = {},
+		read?: (request: T) => Response | Promise<Response>,
 	): Promise<Response> => {
 		const meta = currentRequestMeta();
 
@@ -409,6 +410,28 @@ export function createHttpPersistence(
 
 		if (correlation) {
 			correlation.tenantId = established.tenant.id;
+		}
+
+		// Use the same anonymous context for admission and the read. Credential
+		// lookups, tenant selection and transport hooks still require an owned scope.
+		if (read && established === anonymous) {
+			return runWithEstablishedAuth(request, established.auth, () =>
+				runWithTenant(established.tenant, async () => {
+					const refusal = await admit?.(request);
+
+					if (refusal) {
+						return refusal;
+					}
+
+					request.signal.throwIfAborted();
+
+					if (transport) {
+						transport.phase = 'business';
+					}
+
+					return runWithMembershipSnapshot(established.memberships, () => read(request));
+				}),
+			);
 		}
 
 		// Count the request once its identity and tenant are known, before the business

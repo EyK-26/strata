@@ -176,6 +176,41 @@ test('a custom record action is awaited with the model and its selected database
 		{ auth: 'required', csrf: 'exempt' },
 	);
 
+	const bySku = kernel.bindModelByKey(
+		'sku',
+		async (key, _request, { database }) => {
+			selected = database;
+
+			return key === 'blue-001' ? { id: 1 } : key === 'hidden' ? { id: 2 } : null;
+		},
+		recordPolicy(policies, 'tasks', 'complete'),
+		(_request, task, ports) => {
+			expect(ports.database === selected).toBe(true);
+
+			return Response.json(task);
+		},
+		{ auth: 'required' },
+	);
+
+	const read = createInProcessHandler({
+		routes: { '/stock/:sku': { GET: bySku } },
+		environment: { FRONTEND_MODE: 'api' },
+	});
+
+	for (const [sku, status] of [
+		['blue-001', 200],
+		['hidden', 404],
+		['missing', 404],
+	] as const) {
+		const response = await read(
+			new Request(`https://example.test/stock/${sku}`, {
+				headers: { authorization: 'Token valid' },
+			}),
+		);
+
+		expect(response.status).toBe(status);
+	}
+
 	const handle = createInProcessHandler({
 		routes: { '/tasks/:id/complete': { POST: complete } },
 		environment: { FRONTEND_MODE: 'api' },

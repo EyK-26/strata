@@ -5,6 +5,7 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { compileRouteMap, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
+import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { required, stringRule } from '@getstrata/core/validation/rules';
 
 import { createMockDependencies } from './testHelpers';
@@ -120,4 +121,25 @@ test('wrapping a model route preserves its record contract and merges its OpenAP
 		openApi: { summary: 'Read an order', operationId: 'readOrder' },
 	});
 	expect(head).toMatchObject({ method: 'HEAD', implicitHead: true, model: read?.model });
+});
+
+test('string-key model bindings preserve the key through route compilation and OpenAPI', () => {
+	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
+	const view = kernel.bindModelByKey(
+		'sku',
+		async (sku) => ({ sku }),
+		{ resource: 'items', action: 'view' },
+		respond,
+	);
+
+	const routes = getRouteInventory(compileRouteMap({ '/items/:sku': { GET: view } }));
+
+	const operation = generateOpenApiSpec(routes).paths['/items/{sku}']?.get;
+
+	expect(operation).toMatchObject({
+		parameters: expect.arrayContaining([
+			{ name: 'sku', in: 'path', required: true, schema: { type: 'string', minLength: 1 } },
+		]),
+	});
 });

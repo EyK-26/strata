@@ -23,6 +23,7 @@ type SamlOptions = ReturnType<typeof readSamlEnvOptions>;
 interface WorkspaceSettings {
 	readonly required?: boolean;
 	readonly sessionMaxAgeSeconds?: number;
+	readonly sessionRevision?: number;
 	readonly oidc?: Environment;
 	readonly saml?: Environment;
 }
@@ -116,12 +117,19 @@ function readWorkspaceEnterpriseSettings(value: string | undefined) {
 		}
 
 		for (const key of Object.keys(settings)) {
-			if (!['oidc', 'saml', 'required', 'sessionMaxAgeSeconds'].includes(key)) {
+			if (!['oidc', 'saml', 'required', 'sessionMaxAgeSeconds', 'sessionRevision'].includes(key)) {
 				throw new TypeError(`${label} has an unsupported setting.`);
 			}
 		}
 
-		const { oidc, saml, required, sessionMaxAgeSeconds } = settings;
+		const { oidc, saml, required, sessionMaxAgeSeconds, sessionRevision } = settings;
+
+		if (
+			sessionRevision !== undefined &&
+			(typeof sessionRevision !== 'number' || !positiveInteger(sessionRevision))
+		) {
+			throw new TypeError(`${label} sessionRevision must be a positive safe integer.`);
+		}
 
 		if (required !== undefined && typeof required !== 'boolean') {
 			throw new TypeError(`${label} required must be a boolean.`);
@@ -140,6 +148,7 @@ function readWorkspaceEnterpriseSettings(value: string | undefined) {
 			workspaceId,
 			Object.freeze({
 				required,
+				sessionRevision,
 				sessionMaxAgeSeconds,
 				...(oidc === undefined ? {} : { oidc: providerSettings(oidc, oidcKeys, `${label} OIDC`) }),
 				...(saml === undefined ? {} : { saml: providerSettings(saml, samlKeys, `${label} SAML`) }),
@@ -316,7 +325,18 @@ export function createEnterpriseConfig(
 
 		hosts.set(hostname, workspaceId);
 
-		const scope = JSON.stringify([workspaceId, mechanism, callback, identityScope]);
+		// Do not rotate the external identity binding when invalidating browser sessions.
+		const revision = settings.get(workspaceId)?.sessionRevision;
+
+		const scope = JSON.stringify([
+			workspaceId,
+			mechanism,
+			callback,
+			identityScope,
+			...(revision === undefined && sessionMaxAgeSeconds === 14 * 24 * 60 * 60
+				? []
+				: [sessionMaxAgeSeconds, revision]),
+		]);
 
 		const sessionScope = createHash('sha256').update(scope).digest('hex');
 

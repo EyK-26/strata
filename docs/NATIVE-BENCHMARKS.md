@@ -123,3 +123,33 @@ revisions. The application adds request lifecycle, middleware, rate limiting,
 and response handling. PostgreSQL CPU and client CPU are outside the server
 CPU budget. Collect database statement counts separately when measuring routes
 that use authentication or persistence.
+
+## Comparing HTTP routes
+
+Run the minimal route first with `kernel.route`. For a second profile, change
+only the declaration to `context.kernel.read` and remove `csrf: "exempt"`.
+Keep the middleware, path and handler identical. Use the same client and
+response checks for both profiles. The second profile accepts GET and HEAD
+handlers with no database ports. Anonymous requests in a non-tenanted app
+using standard credentials skip the persistence execution. Throttling, body
+limits, request deadlines, middleware and response policies still run. A
+credential, custom authentication, RLS or a transport hook requiring ports
+uses the ordinary execution path. Use `kernel.route` for protected endpoints
+and for application code that needs database work.
+
+For a routing reference, install Elysia in a separate scratch directory and
+run the following server with the same Bun executable as the Strata app.
+
+```sh
+bun add elysia@1.4.34
+bun -e 'import { Elysia } from "elysia";
+new Elysia().get("/api/bench/minimal", () => Response.json({ ok: true }))
+  .listen({ hostname: "127.0.0.1", port: 33901 })'
+```
+
+Pass the PID and URL to the client with `--bare`. This measures a dynamic
+handler with the same JSON body. Like the bare Bun reference, it omits the
+application security, identity, quota and observability layers. Report each
+profile separately. Pin the server and client to different logical CPUs,
+alternate the order of the profiles, and report trial medians and p95 latency.
+Keep any run that misses the CPU budget visible alongside the other results.

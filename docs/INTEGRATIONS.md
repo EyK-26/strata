@@ -129,6 +129,25 @@ To link an existing account, including one created through SCIM, a trusted opera
 
 Certificate and client-secret rotations preserve the identity namespace. A different issuer, client, SP entity ID or subject mapping creates a new namespace. If replacing an identity authority under the same identifiers, set a fresh `OIDC_IDENTITY_NAMESPACE` or `SAML_IDENTITY_NAMESPACE` and establish new verified links before using it. To remove an identity authority, disable its connection and revoke the application credentials issued to its accounts. Workspace enterprise sessions are bound to their connection, including its workspace and callback authority. `sessionMaxAgeSeconds` sets their local absolute lifetime in seconds and defaults to the application's 14-day maximum. The application session stays valid until its local lifetime, idle limit or revocation policy ends it. The starter has no IdP-initiated logout listener or remote session polling.
 
+To end all current SSO sessions for one workspace, increase its positive
+integer `sessionRevision` in `ENTERPRISE_SSO_WORKSPACES` and deploy that
+configuration to every worker. For example, change `"sessionRevision": 1`
+to `"sessionRevision": 2`. This invalidates local OIDC and SAML sessions,
+pending challenges and browser handshakes for that workspace. A change to
+`sessionMaxAgeSeconds` also rotates this scope. Existing identity bindings
+stay intact. Keep the new revision through rollbacks. Reusing an old revision
+with the same lifetime can admit an unexpired cookie again. Use account
+revocation to suspend a specific user. Remote IdP sign-out alone sends no
+signal to this configuration.
+
+For Entra, use a tenant-specific issuer and an immutable object identifier
+for email-format SAML subjects. Only enable provider email trust after
+verifying the directory controls the configured address. A false verification
+claim always fails. For Okta, use the exact authorization server issuer, set
+the app tile to start at the workspace's `/auth/oidc` or `/auth/saml` URL and
+register that same host's callback. Test sign-in, MFA, denied claims, replay,
+logout and a different workspace host with a test account before deployment.
+
 Browser logout always revokes the application session. Enable `OIDC_RP_INITIATED_LOGOUT=true` for an OIDC provider that advertises `end_session_endpoint` and accepts `client_id` without `id_token_hint`. Register the callback origin's `/login` URL with the IdP as an allowed post-logout redirect. When the discovery endpoint is missing, invalid or unavailable, logout finishes locally. OIDC providers that require `id_token_hint` and SAML Single Logout require a provider-specific integration. The JSON logout endpoint ends the local session.
 
 Outbound URL helpers resolve DNS, reject blocked answers, and fetch the resolved IP with the original Host and TLS server name. `allowPrivate: true` is ignored in production.

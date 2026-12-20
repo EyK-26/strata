@@ -332,6 +332,16 @@ function compileServiceGraph(
 
 	Object.freeze(resourceGroups);
 	Object.freeze(executionResourceTemplates);
+	// Resolve lifetimes once. HTTP executions must not walk the application graph.
+	const byLifetime = {
+		application: steps.filter(
+			({ item }) => lifetimes.get(serviceTokenKey(item.token)) === 'application',
+		),
+		execution: steps.filter(
+			({ item }) => lifetimes.get(serviceTokenKey(item.token)) === 'execution',
+		),
+	};
+
 	async function initialize(
 		container: ServiceContainer,
 		signal: AbortSignal,
@@ -340,12 +350,8 @@ function compileServiceGraph(
 		acquisition: ResourceAcquisition,
 	): Promise<void> {
 		// Eager sequential initialization stops at the first rejection; stage accounting relies on it.
-		for (const step of steps) {
+		for (const step of byLifetime[lifetime]) {
 			const { item } = step;
-
-			if (lifetimes.get(serviceTokenKey(item.token)) !== lifetime) {
-				continue;
-			}
 
 			checkpoint?.();
 

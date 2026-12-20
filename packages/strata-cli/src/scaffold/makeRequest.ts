@@ -21,21 +21,13 @@ async function makeRequestCommand(...args: string[]): Promise<void> {
 	}
 
 	const content = `import { FormRequest } from "@getstrata/core/http/formRequest";
-import { maxLength, minLength, required, stringRule, validateObject } from "@getstrata/core/validation/rules";
+import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
 
-interface ${className}Data {
-  name: string;
-}
+class ${className} extends FormRequest.rules({
+  name: [required(), stringRule(), minLength(1), maxLength(120)],
+}) {}
 
-class ${className} extends FormRequest<${className}Data> {
-  protected parse(payload: unknown): ${className}Data {
-    const data = validateObject(payload, {
-      name: [required(), stringRule(), minLength(1), maxLength(120)],
-    });
-
-    return data;
-  }
-}
+type ${className}Data = ReturnType<${className}["validatePayload"]>;
 
 export default ${className};
 export type { ${className}Data };

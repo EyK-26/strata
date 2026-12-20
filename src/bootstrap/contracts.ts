@@ -100,6 +100,19 @@ interface ApplicationCommand {
 		>
 	>;
 	run(input: {
+		/** Run against an application database without a tenant. */
+		withDatabase<T>(
+			work: (
+				database: import('@getstrata/core/database/session').DatabaseSession,
+			) => T | Promise<T>,
+		): Promise<T>;
+		/** Validate the command argument and select a workspace transaction before invoking work. */
+		withWorkspace<T>(
+			workspaceId: string | undefined,
+			work: (
+				database: import('@getstrata/core/database/session').TransactionSession,
+			) => T | Promise<T>,
+		): Promise<T>;
 		readonly app: Pick<
 			import('./application').CommandBootstrappedApp,
 			'invoke' | 'queue' | 'outbox' | 'config'

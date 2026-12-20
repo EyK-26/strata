@@ -295,7 +295,7 @@ test('a late controller collision rolls back all new files and preserves applica
 	}));
 
 for (const views of [true, false]) {
-	test(`resource controller emits detached unimplemented handlers for views=${views}`, () =>
+	test(`resource controller validates input and accepts authorized records for views=${views}`, () =>
 		workspace(async (root, command) => {
 			await mkdir(join(root, 'src/config'), { recursive: true });
 			await writeFile(join(root, 'src/config/app.ts'), `export default {views:${views}};`);
@@ -308,27 +308,63 @@ for (const views of [true, false]) {
 
 			const source = await readFile(path, 'utf8');
 
-			expect(await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8')).toBe(
-				source.replaceAll('ProductController', 'OrderController'),
-			);
+			const bundled = await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8');
+
+			expect(bundled).toContain('database.model(ResourceRecord).create');
+			expect(bundled).not.toContain('501');
+			expect(source).not.toContain('501');
 			await writeFile(
 				path,
-				source.replace(
-					'@getstrata/core/errors/http',
-					import.meta.resolve('@getstrata/core/errors/http'),
+				source.replace(/"(@getstrata\/core\/[^"]+)"/g, (_, name) =>
+					JSON.stringify(import.meta.resolve(name)),
 				),
 			);
 			const { ProductController } = await import(path);
 
-			const handlers: Record<string, (request: Request, ports: object) => never> =
-				new ProductController();
+			const changes: unknown[] = [];
 
-			expect(Object.keys(handlers).sort()).toEqual(['destroy', 'index', 'show', 'store', 'update']);
-			for (const [action, handler] of Object.entries(handlers)) {
-				expect(() => handler(new Request('https://example.com'), { database: {} })).toThrow(
-					`ProductController.${action} is not implemented.`,
-				);
-			}
+			const record = {
+				name: 'one',
+				async update(values: { name: string }) {
+					changes.push(values);
+					this.name = values.name;
+
+					return this;
+				},
+				async delete() {
+					changes.push('deleted');
+				},
+			};
+
+			const controller = new ProductController({
+				list: async () => ({ data: [record], meta: { total: 1 } }),
+				create: async (_database: unknown, values: unknown) => {
+					changes.push(values);
+
+					return record;
+				},
+				present: () => ({ name: record.name }),
+			});
+
+			const request = (name: string) =>
+				new Request('https://example.com', {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ name, tenant_id: 999, is_admin: true }),
+				});
+
+			const ports = { database: {} };
+
+			expect((await controller.index(new Request('https://example.com'), ports)).status).toBe(200);
+			await expect(controller.store(request(''), ports)).rejects.toThrow();
+			expect((await controller.store(request('one'), ports)).status).toBe(201);
+			expect((await controller.show(request('one'), record)).status).toBe(200);
+			expect((await controller.update(request('two'), record)).status).toBe(200);
+			expect((await controller.destroy(request('two'), record)).status).toBe(204);
+			expect(changes).toEqual([{ name: 'one' }, { name: 'two' }, 'deleted']);
+			await expect(command('Invalid', '--resource', '--primary-key=name')).rejects.toThrow(
+				'distinct from name',
+			);
 		}));
 }
 

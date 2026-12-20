@@ -337,7 +337,7 @@ function compileHttpRoute<T extends Request>(
 		chain.push(...options.middleware);
 	}
 
-	return { handler: chain.length ? withMiddleware(...chain)(handler) : handler, labels };
+	return { chain, handler: chain.length ? withMiddleware(...chain)(handler) : handler, labels };
 }
 
 export type { HttpRouteOptions, RouteServices, RouteThrottleName, WebGuestHome };

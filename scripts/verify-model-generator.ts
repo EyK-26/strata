@@ -292,7 +292,7 @@ const controller = new StockItemController();
 export default {
   name: "stock-items",
   routes({ kernel }) {
-    return { "/api/v1/stock-items/:sku": { GET: kernel.route(controller.show) } };
+    return { "/api/v1/stock-items": { GET: kernel.route(controller.index), POST: kernel.route(controller.store) } };
   },
 } satisfies AppModule;
 `,
@@ -308,6 +308,7 @@ import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
 import {StockItem} from './src/models/StockItem.ts';
+import {StockItemController} from './src/http/controllers/StockItemController.ts';
 import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
 import {StockItemSeeder} from './src/db/seeders/StockItemSeeder.ts';
 import {Contact} from './src/models/Contact.ts';
@@ -330,8 +331,36 @@ function nativeDuplicate(error:unknown):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
- const stockItemRoute=routeHandler(app.routes,'/api/v1/stock-items/:sku');
- assert.equal((await stockItemRoute(new Request('http://localhost:3000/api/v1/stock-items/blue-001'))).status,501);
+ const stockItemRoute=routeHandler(app.routes,'/api/v1/stock-items');
+ const stockUrl='http://localhost:3000/api/v1/stock-items';
+ const post=routeHandler(app.routes,'/api/v1/stock-items','POST');
+ const csrfPath='/api/v1/auth/csrf';
+ const csrf=await routeHandler(app.routes,csrfPath)(new Request('http://localhost:3000'+csrfPath));
+ assert.equal(csrf.status,200);
+ const cookie=csrf.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+ const {token}=await csrf.json();
+ const send=(name:string)=>post(new Request(stockUrl,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000',cookie,'x-csrf-token':token},body:JSON.stringify({sku:'injected',tenant_id:4,name})}));
+ assert.equal((await send('')).status,422);
+ assert.equal((await send('widget')).status,201);
+ const listed=await stockItemRoute(new Request(stockUrl));
+ assert.equal(listed.status,200);
+ const listing=await listed.json();
+ assert.equal(listing.data[0].name,'widget');
+ assert.notEqual(listing.data[0].sku,'injected');
+ assert.deepEqual(Object.keys(listing.data[0]).sort(),['name','sku']);
+ await app.invoke(envelope,async({database})=>{
+  const items=database.model(StockItem);
+  const record=await items.find(listing.data[0].sku);
+  assert.ok(record);
+  const controller=new StockItemController();
+  const shown=await controller.show(new Request(stockUrl),record);
+  assert.deepEqual(await shown.json(),listing.data[0]);
+  const updated=await controller.update(new Request(stockUrl,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({name:'renamed',sku:'replacement'})}),record);
+  assert.deepEqual(await updated.json(),{sku:listing.data[0].sku,name:'renamed'});
+  assert.equal((await items.find(listing.data[0].sku))?.toObject().name,'renamed');
+  assert.equal((await controller.destroy(new Request(stockUrl,{method:'DELETE'}),record)).status,204);
+  assert.equal(await items.find(listing.data[0].sku),null);
+ });
  const id=crypto.randomUUID();
  // Both generated Product models are compiled, without requesting unregistered definitions.
  assert.equal(Product.name,'Product');
@@ -418,6 +447,7 @@ export async function CatalogSeeder(selected: DatabaseSession | TransactionSessi
 			`import assert from 'node:assert/strict';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {StockItem} from './src/models/StockItem.ts';
+import {StockItemController} from './src/http/controllers/StockItemController.ts';
 const app=await bootstrapApp({migrate:false,mode:'command'});
 try{
  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.generated-seed'}},async({database})=>{
@@ -438,7 +468,7 @@ const sku: string = createStockItemFactory().state({ sku: 'blue-001' }).make().s
 
 // @ts-expect-error The generated key type must remain a string.
 createStockItemFactory().state({ sku: 123 });
-const show: BusinessRouteHandler = new StockItemController().show;
+const show: BusinessRouteHandler = new StockItemController().index;
 
 export { sku, show };
 `,
