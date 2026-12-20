@@ -203,6 +203,37 @@ for (const kind of drivers) {
 		expect(mailer.sent).toEqual(['tenant', 'system']);
 	});
 
+	redisTest(`${kind} driver: missing required handler services fail the attempt`, async () => {
+		const registry = new JobRegistry();
+
+		registry.attachServices(applicationContainer().container);
+		const calls: number[] = [];
+
+		class SendReceipt extends Job<{ id: number }> {
+			static override readonly jobName = 'services.receipt';
+			override readonly maxAttempts = 1;
+
+			override async handle({ id }: { id: number }, context: JobContext) {
+				context.signal.throwIfAborted();
+				context.services.resolve(MISSING);
+				calls.push(id);
+			}
+		}
+
+		registry.register(SendReceipt.jobName, () => new SendReceipt());
+		const { queue, services, work } = await driver(kind, registry);
+
+		await queue.dispatchFor(7, new SendReceipt(), { id: 12 });
+		await work();
+
+		expect(calls).toEqual([]);
+		const failures = await services.listRecent();
+
+		expect(failures.map((record) => [record.job_name, record.exception])).toEqual([
+			['services.receipt', expect.stringContaining('Service "fixture.missing" is not registered.')],
+		]);
+	});
+
 	redisTest(`${kind} driver: a factory whose service is missing is recorded`, async () => {
 		const registry = new JobRegistry();
 

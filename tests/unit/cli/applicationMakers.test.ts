@@ -265,6 +265,25 @@ return {context:{async dispose(){calls.push('disposed')}},invoke(selection,work)
 		expect(calls.slice(-2)).toEqual([{ kind: 'command' }, 'disposed']);
 	}));
 
+test('generated jobs require a worker context and respect cancellation before work', () =>
+	inApp(async (root) => {
+		await make('job', 'SendReceipt');
+
+		const { default: SendReceipt } = await import(join(root, 'src/jobs/SendReceiptJob.ts'));
+
+		const job = new SendReceipt();
+		const data = { id: 17 };
+
+		expect(SendReceipt.jobName).toBe('send-receipt');
+		await expect(job.handle(data)).rejects.toThrow();
+		await expect(
+			job.handle(data, { signal: AbortSignal.abort(new Error('Stopped')) }),
+		).rejects.toThrow('Stopped');
+		await expect(
+			job.handle(data, { signal: new AbortController().signal }),
+		).resolves.toBeUndefined();
+	}));
+
 test('generated event listeners bind the declared event and validate its payload', () =>
 	inApp(async (root) => {
 		await make('event', 'Shop/OrderPlaced');
