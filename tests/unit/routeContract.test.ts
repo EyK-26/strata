@@ -72,6 +72,9 @@ test('route contracts include pagination, item serialization and overrides for d
 	expect(inventory.find(({ method }) => method === 'POST')?.openApi).toMatchObject({
 		requestBody: { required: true, content: { 'application/json': { schema: Input.schema } } },
 		responses: {
+			400: { description: 'Malformed JSON request' },
+			415: { description: 'Unsupported request media type' },
+			422: { description: 'Request validation failed' },
 			201: {
 				description: 'Successful response',
 				content: { 'application/json': { schema: resource.schema } },
@@ -88,6 +91,19 @@ test('route declarations reject ambiguous request bodies and statuses without a 
 			'OpenAPI body requires a FormRequest schema and cannot be combined with requestBody.',
 		);
 	}
+
+	expect(() => kernel.route(respond, { openApi: { bodyRequired: false } })).toThrow(
+		'OpenAPI bodyRequired requires a body declaration.',
+	);
+
+	const optional = kernel.route(respond, { openApi: { body: Input, bodyRequired: false } });
+
+	const [route] = getRouteInventory(compileRouteMap({ '/orders': { POST: optional } }));
+
+	expect(route?.openApi?.requestBody).toMatchObject({
+		required: false,
+		content: { 'application/json': { schema: Input.schema } },
+	});
 
 	for (const status of [200.5, 199, 300, 204, 205]) {
 		expect(() => kernel.route(respond, { openApi: { resource, status } })).toThrow(

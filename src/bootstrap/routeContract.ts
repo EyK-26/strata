@@ -15,6 +15,10 @@ import type { HttpPersistenceOptions } from './persistenceContracts';
 interface HttpRouteContract extends OpenApiOperation {
 	/** Reuse the same class that validates the incoming JSON. */
 	readonly body?: Pick<FormRequestClass, 'schema'>;
+	/** Set to false when the handler accepts an absent JSON body. */
+	readonly bodyRequired?: boolean;
+	/** Narrow the kernel's credential alternatives when the handler requires a specific source. */
+	readonly credentialSources?: readonly ('bearer' | 'basic' | 'session')[];
 	/** Declare the query accepted by parsePaginationQuery. */
 	readonly pagination?: boolean;
 	/** Use the schema from the same serializer returned by the handler. */
@@ -106,7 +110,8 @@ function recordRouteContract(
 ): void {
 	const previous = readRouteContract(inherited);
 
-	const { body, pagination, resource, status, ...metadata } = declared ?? {};
+	const { body, bodyRequired, credentialSources, pagination, resource, status, ...metadata } =
+		declared ?? {};
 
 	const openApi: OpenApiOperation = { ...previous?.openApi, ...metadata };
 
@@ -119,7 +124,21 @@ function recordRouteContract(
 			);
 		}
 
-		openApi.requestBody = { required: true, content: { 'application/json': { schema } } };
+		openApi.requestBody = {
+			required: bodyRequired ?? true,
+			content: { 'application/json': { schema } },
+		};
+		openApi.responses = {
+			'400': { description: 'Malformed JSON request' },
+			'415': { description: 'Unsupported request media type' },
+			'422': {
+				description: 'Request validation failed',
+				content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+			},
+			...openApi.responses,
+		};
+	} else if (bodyRequired !== undefined) {
+		throw new TypeError('OpenAPI bodyRequired requires a body declaration.');
 	}
 
 	if (pagination) {
@@ -177,13 +196,19 @@ function recordRouteContract(
 
 	const csrf = http?.csrf?.token?.cookieName;
 
+	const accepts = (source: 'bearer' | 'basic' | 'session') =>
+		credentialSources === undefined || credentialSources.includes(source);
+
 	const credentials: RouteCredentials = {
 		bearer:
-			http?.features?.jwtEnabled === true ||
-			(http?.features?.tokenEnabled !== false && !middleware.includes('token:denied')),
-		basic: http?.features?.basicEnabled,
+			accepts('bearer') &&
+			(http?.features?.jwtEnabled === true ||
+				(http?.features?.tokenEnabled !== false && !middleware.includes('token:denied'))),
+		basic: accepts('basic') && http?.features?.basicEnabled,
 		sessionCookies:
-			http?.features?.sessionEnabled === false || !cookie ? undefined : cookieNames(cookie),
+			!accepts('session') || http?.features?.sessionEnabled === false || !cookie
+				? undefined
+				: cookieNames(cookie),
 		csrfCookies: csrf ? cookieNames(csrf) : undefined,
 		workspace:
 			http?.tenancy !== 'rls'

@@ -347,6 +347,8 @@ Commit `docs/openapi.json` and `sdk/typescript/client.ts`. If `APP_NAME` is
 tasks route below as follows. Set `APP_SDK_CLASS` to choose another class name.
 
 ```ts
+import { TasksClient } from './sdk/typescript/client.ts';
+
 const client = new TasksClient('https://tasks.example.test');
 const response = await client.postTasks({
 	headers: { Authorization: `Bearer ${token}` },
