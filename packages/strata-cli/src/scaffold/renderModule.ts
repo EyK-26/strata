@@ -244,7 +244,7 @@ function create${moduleName}Routes(
       POST: kernel.route(controller.store, { auth: "required", ability: "${pluralSlug}:create", policy: routePolicy(policies, "${pluralSlug}", "create"), openApi: { summary: "Create ${moduleName}", body: Store${moduleName}Request, resource: to${moduleName}Resource, status: 201 } }),
     },
     [apiBase + "/:id"]: {
-      GET: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "view"), controller.show, { auth: "required", ability: "${pluralSlug}:view", openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } }),
+      GET: kernel.bindModel("id", find, { ...recordPolicy(policies, "${pluralSlug}", "view"), etag: true }, controller.show, { auth: "required", ability: "${pluralSlug}:view", openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } }),
       PATCH: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "update"), controller.update, { auth: "required", ability: "${pluralSlug}:update", openApi: { summary: "Update ${moduleName}", body: Update${moduleName}Request, resource: to${moduleName}Resource } }),
       DELETE: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "delete"), controller.destroy, { auth: "required", ability: "${pluralSlug}:delete", openApi: { summary: "Delete ${moduleName}", responses: { 204: { description: "Record deleted" } } } }),
     },

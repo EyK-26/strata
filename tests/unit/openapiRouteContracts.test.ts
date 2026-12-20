@@ -66,7 +66,7 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 			method: 'GET',
 			path,
 			middleware: [],
-			model: { ...record, conceal: false },
+			model: { ...record, conceal: false, etag: true },
 			openApi: {
 				parameters: [
 					{ name: 'id', in: 'path', schema: { type: 'string' }, description: 'Order identifier' },
@@ -89,7 +89,7 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 			method: 'GET',
 			path: '/api/v1/optional/:id',
 			middleware: [],
-			model: record,
+			model: { ...record, etag: true },
 			openApi: { responses: { default: { description: 'Negotiated' } } },
 		},
 	]);
@@ -106,34 +106,41 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 				description: 'Order identifier',
 			},
 			{ name: 'If-None-Match', in: 'header', schema: { type: 'string' }, required: false },
+			{ name: 'If-Match', in: 'header', schema: { type: 'string' }, required: false },
 		],
 		responses: {
+			200: {
+				headers: { ETag: { schema: { type: 'string' } } },
+			},
 			206: {
 				description: 'Selected representation',
-				headers: { ETag: { schema: { type: 'string' } } },
 			},
 			304: { description: 'Same snapshot', headers: { ETag: { schema: { type: 'string' } } } },
 			403: { description: 'Forbidden' },
 			404: { description: 'Record not found' },
+			412: { description: 'If-Match precondition failed' },
 		},
 	});
+	expect(operations?.get).not.toHaveProperty('responses.206.headers.ETag');
 	expect(operations?.put).not.toHaveProperty('responses.403');
 	expect(operations?.put).toHaveProperty('responses.404.description', 'Record not found');
 	expect(operations?.put).toMatchObject({
 		parameters: [
 			expect.objectContaining({ name: 'id' }),
 			expect.objectContaining({ name: 'If-Match', required: true }),
+			expect.objectContaining({ name: 'If-None-Match', required: false }),
 		],
 		responses: {
-			412: { description: 'If-Match precondition failed or required header is missing' },
+			412: { description: 'Precondition failed or required If-Match header is missing' },
 		},
 	});
 	expect(operations?.patch).toMatchObject({
 		parameters: [
 			expect.objectContaining({ name: 'id' }),
 			expect.objectContaining({ name: 'If-Match', required: false }),
+			expect.objectContaining({ name: 'If-None-Match', required: false }),
 		],
-		responses: { 412: { description: 'If-Match precondition failed' } },
+		responses: { 412: { description: 'Precondition failed' } },
 	});
 	expect(operations?.patch).not.toHaveProperty('responses.403');
 	expect(document.paths['/api/v1/optional/{id}']?.get).toMatchObject({

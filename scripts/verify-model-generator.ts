@@ -227,6 +227,70 @@ console.log('installed inflection contract passed');
 				.map((name) => name.replace(/^\d{14}_/, '')),
 			['create_products.ts'],
 		);
+		assert.match(await run([cli, 'make:controller', '--help']), /--model/);
+		assert.match(
+			await run([cli, 'make:controller', 'Missing', '--resource', '--model', 'Unknown'], 1),
+			/Model Unknown was not found/,
+		);
+		assert.equal(
+			await Bun.file(join(fixture.app, 'src/http/controllers/MissingController.ts')).exists(),
+			false,
+		);
+		await run([cli, 'make:controller', 'ContactController', '--resource', '--model', 'Contact']);
+		// A second, namespaced model pair exercises the complete generated catalog.
+		for (const model of ['Shop/Category', 'Shop/Product']) {
+			await run([cli, 'make:model', model, '-mfs']);
+		}
+
+		const shop = join(fixture.app, 'src/models/Shop');
+
+		const product = join(shop, 'Product.ts');
+
+		const productMigration = (await readdir(migrations)).find((name) =>
+			name.endsWith('_create_shop_products.ts'),
+		);
+
+		assert.ok(productMigration);
+		const schema = join(migrations, productMigration);
+
+		const addCategory = (await readFile(schema, 'utf8')).replace(
+			'table.timestamps();',
+			`table.foreignId("category_id", "integer").nullable().constrained("shop_categories");
+      table.timestamps();`,
+		);
+
+		assert.match(addCategory, /constrained\("shop_categories"\)/);
+		await writeFile(schema, addCategory);
+		const factory = join(fixture.app, 'src/db/factories/Shop/ProductFactory.ts');
+
+		await writeFile(
+			factory,
+			(await readFile(factory, 'utf8')).replace(
+				/name: (["'])ShopProduct example/,
+				'category_id: null, name: $1ShopProduct example',
+			),
+		);
+
+		const declaration = (await readFile(product, 'utf8'))
+			.replace('fields: {', 'fields: { category_id: field.number().nullable(),')
+			.replace(/static \$fillable = \[/, 'static $fillable = ["category_id", ')
+			.replace(
+				'static $timestamps = true;',
+				`static $timestamps = true;
+  category() { return this.belongsTo(ShopCategory, "category_id"); }`,
+			);
+
+		assert.match(declaration, /this\.belongsTo/);
+		await writeFile(product, `import { ShopCategory } from "./Category.ts";\n${declaration}`);
+		await run([
+			cli,
+			'make:controller',
+			'Shop/ProductController',
+			'--resource',
+			'--model=Shop/Product',
+		]);
+		await run([cli, 'make:model', 'Shop/Item', '-m']);
+		await run([cli, 'make:controller', 'Ops/ItemController', '--resource', '--model=Shop/Item']);
 		await run([
 			cli,
 			'make:model',
@@ -248,10 +312,10 @@ console.log('installed inflection contract passed');
 		assert.equal(registerBefore.split(modelDeclaration).length, 2);
 		await writeFile(
 			registerPath,
-			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\n` +
+			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\nimport { ShopCategory } from './Shop/Category.ts';\nimport { ShopProduct } from './Shop/Product.ts';\nimport { ShopItem } from './Shop/Item.ts';\n` +
 				registerBefore.replace(
 					modelDeclaration,
-					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, `,
+					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, ShopItem, ShopProduct, ShopCategory, `,
 				),
 		);
 		await run([cli, 'make:view', 'contacts/show']);
@@ -297,6 +361,62 @@ export default {
 } satisfies AppModule;
 `,
 		);
+		const catalogModule = join(fixture.app, 'src/modules/resource-catalog');
+
+		await mkdir(catalogModule, { recursive: true });
+		await writeFile(
+			join(catalogModule, 'index.ts'),
+			`import type { AppModule, BusinessRequestPorts } from '@getstrata/bootstrap/contracts';
+import { definePolicies, Policy, recordPolicy, routePolicy } from '@getstrata/core/auth/policy';
+import { ContactController } from '../../http/controllers/ContactController.ts';
+import { ItemController } from '../../http/controllers/Ops/ItemController.ts';
+import { Contact } from '../../models/Contact.ts';
+import { ShopItem } from '../../models/Shop/Item.ts';
+
+class CatalogPolicy extends Policy {
+  override viewAny() { return true; }
+  override create() { return true; }
+  override view() { return true; }
+  override update() { return true; }
+  override delete() { return true; }
+}
+const policies = definePolicies({ catalog: new CatalogPolicy() });
+const contacts = new ContactController();
+const items = new ItemController();
+const findContact = (id: string, _request: Request, { database }: BusinessRequestPorts) =>
+  database.model(Contact).find(id);
+const findItem = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
+  database.model(ShopItem).find(id);
+
+export default {
+  name: 'resource-catalog',
+  policies,
+  routes({ kernel, apiPrefix }) {
+    const contactPath = apiPrefix + '/catalog-contacts';
+    const itemPath = apiPrefix + '/catalog-items';
+    const list = { policy: routePolicy(policies, 'catalog', 'viewAny') };
+    const create = { policy: routePolicy(policies, 'catalog', 'create') };
+    const view = { ...recordPolicy(policies, 'catalog', 'view'), etag: true };
+    const update = recordPolicy(policies, 'catalog', 'update');
+    const remove = recordPolicy(policies, 'catalog', 'delete');
+    return {
+      [contactPath]: { GET: kernel.route(contacts.index, list), POST: kernel.route(contacts.store, create) },
+      [contactPath + '/:id']: {
+        GET: kernel.bindModelByKey('id', findContact, view, contacts.show),
+        PATCH: kernel.bindModelByKey('id', findContact, update, contacts.update),
+        DELETE: kernel.bindModelByKey('id', findContact, remove, contacts.destroy),
+      },
+      [itemPath]: { GET: kernel.route(items.index, list), POST: kernel.route(items.store, create) },
+      [itemPath + '/:id']: {
+        GET: kernel.bindModel('id', findItem, view, items.show),
+        PATCH: kernel.bindModel('id', findItem, update, items.update),
+        DELETE: kernel.bindModel('id', findItem, remove, items.destroy),
+      },
+    };
+  },
+} satisfies AppModule;
+`,
+		);
 		await writeFile(
 			join(fixture.app, 'model-contract.ts'),
 			`import assert from 'node:assert/strict';
@@ -311,6 +431,12 @@ import {StockItem} from './src/models/StockItem.ts';
 import {StockItemController} from './src/http/controllers/StockItemController.ts';
 import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
 import {StockItemSeeder} from './src/db/seeders/StockItemSeeder.ts';
+import {ShopCategory} from './src/models/Shop/Category.ts';
+import {ShopProduct} from './src/models/Shop/Product.ts';
+import {CategorySeeder} from './src/db/seeders/Shop/CategorySeeder.ts';
+import {ProductSeeder} from './src/db/seeders/Shop/ProductSeeder.ts';
+import {createShopCategoryFactory} from './src/db/factories/Shop/CategoryFactory.ts';
+import {createShopProductFactory} from './src/db/factories/Shop/ProductFactory.ts';
 import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
@@ -339,6 +465,45 @@ try{
  assert.equal(csrf.status,200);
  const cookie=csrf.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
  const {token}=await csrf.json();
+ for(const [suffix, kind] of [['contacts', 'string'], ['items', 'number']] as const){
+  const path='/api/v1/catalog-'+suffix;
+  const origin='http://localhost:3000';
+  const send=async(method: 'GET'|'POST'|'PATCH'|'DELETE', id?:string, body?:object, etag?:string)=>{
+   const url=origin+path+(id?'/'+id:method==='GET'?'?page=1&per_page=1':'');
+   const headers={cookie, origin, 'x-csrf-token':token, ...(body?{'content-type':'application/json'}:{}), ...(etag?{[method==='GET'?'if-none-match':'if-match']:etag}:{})};
+   const request=new Request(url,{method,headers,body:body?JSON.stringify(body):undefined});
+   const route=id?path+'/:id':path;
+   return routeHandler(app.routes,route,method)(Object.assign(request,{params:{id}}));
+  };
+  assert.equal((await send('POST',undefined,{name:''})).status,422);
+  const stored=await send('POST',undefined,{name:'Stock',id:'untrusted',tenant_id:999});
+  assert.equal(stored.status,201);
+  const initial=await stored.json();
+  assert.equal(typeof initial.id,kind);
+  assert.deepEqual(initial,{id:initial.id,name:'Stock'});
+  const id=String(initial.id);
+  const listing=await send('GET');
+  assert.equal(listing.status,200);
+  assert.deepEqual(await listing.json(),{data:[initial],meta:{page:1,per_page:1,total:1,last_page:1}});
+  const shown=await send('GET',id);
+  assert.equal(shown.status,200);
+  assert.deepEqual(await shown.json(),initial);
+  const firstTag=shown.headers.get('etag');
+  assert.ok(firstTag && firstTag.startsWith('"') && firstTag.endsWith('"'));
+  assert.equal((await send('GET',id,undefined,firstTag)).status,304);
+  assert.equal((await send('PATCH',id,{name:'missing precondition'})).status,412);
+  const updated=await send('PATCH',id,{name:'Updated',id:'replacement'},firstTag);
+  assert.equal(updated.status,200);
+  assert.deepEqual(await updated.json(),{id:initial.id,name:'Updated'});
+  assert.equal((await send('PATCH',id,{name:'Stale'},firstTag)).status,412);
+  assert.equal((await send('DELETE',id,undefined,firstTag)).status,412);
+  const refreshed=await send('GET',id,undefined,firstTag);
+  assert.equal(refreshed.status,200);
+  const nextTag=refreshed.headers.get('etag');
+  assert.ok(nextTag && nextTag!==firstTag);
+  assert.equal((await send('DELETE',id,undefined,nextTag)).status,204);
+  assert.equal((await send('GET',id)).status,404);
+ }
  const send=(name:string)=>post(new Request(stockUrl,{method:'POST',headers:{'content-type':'application/json',origin:'http://localhost:3000',cookie,'x-csrf-token':token},body:JSON.stringify({sku:'injected',tenant_id:4,name})}));
  assert.equal((await send('')).status,422);
  assert.equal((await send('widget')).status,201);
@@ -378,8 +543,28 @@ try{
  // Expected native duplicate failure ends its invocation; unrelated workflow gets a new one.
  await assert.rejects(()=>app.invoke(envelope,({database})=>database.model(NativeLead).create({id})),nativeDuplicate);
  await app.invoke(envelope,async({database})=>{
+  await database.transaction(async tx=>{
+   await CategorySeeder(tx);
+   await ProductSeeder(tx);
+   const categories=tx.model(ShopCategory);
+   const products=tx.model(ShopProduct);
+   const category=await categories.where({name:createShopCategoryFactory().make().name}).first();
+   const product=await products.where({name:createShopProductFactory().make().name}).first();
+   assert.ok(category && product);
+   await product.update({category_id:category.get('id')});
+   const page=await products.query().with('category').paginate({page:1,perPage:10});
+   assert.equal(page.data.length,1);
+   assert.equal(page.data[0]?.loaded<ShopCategory>('category')?.get('name'),category.get('name'));
+  });
   await StockItemSeeder(database);
   const items=database.model(StockItem);
+  const fixture=await items.where({name:'StockItem example'}).first();
+  assert.ok(fixture);
+  const seededSku=fixture.get('sku');
+  assert.match(seededSku,/^[0-9a-f-]{36}$/);
+  await database.transaction(tx=>StockItemSeeder(tx));
+  assert.equal(await items.where({name:'StockItem example'}).count(),1);
+  assert.equal((await items.find(seededSku))?.get('name'),'StockItem example');
   const stock=createStockItemFactory(async values=>(await items.create(values)).toObject());
   const item=await stock.state({sku:'blue-001'}).create();
   assert.equal(item.sku,'blue-001');
@@ -409,10 +594,10 @@ try{
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Generated model contract complete'});if(!stopped.successful)throw new Error('Generated model owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Generated model contract and cleanup failed.');
-console.log(JSON.stringify({installedModel:true,explicitRegistration:true,selectedRepository:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true}));
+console.log(JSON.stringify({installedModel:true,explicitRegistration:true,selectedRepository:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true,modelAwareResourceRoutes:true}));
 `,
 		);
-		assert.match(await run(['model-contract.ts']), /"explicitRegistration":true/);
+		assert.match(await run(['model-contract.ts']), /"modelAwareResourceRoutes":true/);
 		// GENERATORS.md: a seeder that writes an application model runs from the demo seed.
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(

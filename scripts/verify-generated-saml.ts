@@ -56,6 +56,7 @@ try {
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-saml-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-saml-pepper',
+		FEATURE_FIELD_ENCRYPTION: 'true',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',
@@ -387,10 +388,19 @@ try {
 			>(User);
 
 			assert.equal(await users.where(accountEmails.emailWhere('new.saml@example.test')).count(), 1);
+			const jit = await users.where(accountEmails.emailWhere('new.saml@example.test')).first();
+
+			assert.ok(jit);
+			assert.equal(jit.get('id'), newUser.id);
+			assert.match(jit.get('email'), /^enc:v2:/, 'JIT provisioning encrypts the email.');
 			const persisted = await users.find(userId);
 
 			assert.ok(persisted);
-			assert.match(persisted.get('email'), /^enc:v2:/, 'JIT provisioning encrypts the email.');
+			assert.match(
+				persisted.get('email'),
+				/^enc:v2:/,
+				'The existing account retains its encrypted email.',
+			);
 			persisted.set('mfa_enabled', true);
 			await persisted.save();
 		};

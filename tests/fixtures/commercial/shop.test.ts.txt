@@ -11,8 +11,10 @@ import {
 } from '@getstrata/core/scheduler/schedule';
 import { generateTotp } from '@getstrata/core/security/totp';
 
+import { ShopClient } from '../sdk/typescript/client.ts';
 import { accounts } from '../src/bootstrap/authDirectory.ts';
 import { bootstrapApp, type BootstrappedApp } from '../src/bootstrap/createApp.ts';
+import { OrderPlaced, publishOrderPlaced } from '../src/events/OrderPlaced.ts';
 import { receiptSchedule, registerReceipts } from '../src/modules/shop/index.ts';
 
 const password = 'Commercial-test-2026!';
@@ -66,6 +68,7 @@ test('workspace storefront and account recovery', async () => {
 	});
 	const origin = probe.url.origin;
 	const port = Number(probe.port);
+	const sdk = new ShopClient(origin);
 
 	const { SHOP_FIXTURE_SEED_URL: seedUrl, ...input } = process.env;
 	assert.ok(seedUrl);
@@ -73,6 +76,7 @@ test('workspace storefront and account recovery', async () => {
 	const db = createBunSqlPool({ url: seedUrl });
 	let app: BootstrappedApp | undefined;
 	let worker: BootstrappedApp | undefined;
+	let outboxWorker: BootstrappedApp | undefined;
 	try {
 		app = await bootstrapApp({
 			mode: 'http',
@@ -131,6 +135,7 @@ test('workspace storefront and account recovery', async () => {
 			};
 			return {
 				cookies,
+				navigate: (path: string, status = 200) => request(path, status, { headers: headers() }),
 				get: (path: string, status = 200) =>
 					request('/api/v1/auth/' + path, status, { headers: headers() }),
 				async post(path: string, data: object, status = 200) {
@@ -204,12 +209,25 @@ test('workspace storefront and account recovery', async () => {
 		const shoppingAbilities = { abilities: ['shop:catalog', 'shop:checkout'] };
 		const member = await authenticate(buyer, '1', password, shoppingAbilities);
 		const other = await authenticate('other@example.test', '2', password, shoppingAbilities);
+		const storefront = browser('1');
+		await storefront.post('login', { email: buyer, password });
+		const rendered = await (await storefront.navigate('/catalog')).text();
+		assert.ok(rendered.includes('Workspace catalog'));
+		assert.match(rendered, /<li>Apparel.+1.+in stock<\/li>/);
+		assert.doesNotMatch(rendered, /<li>Other/);
+
 		await request(productsPath, 401, { headers: tenant });
 		await request(productsPath, 403, { headers: scopedOut });
 		await request(productsPath, 403, { headers: { ...member, 'x-tenant-id': '2' } });
 		await request(productsPath + '?per_page=0', 400, { headers: member });
-		const productPage = async (headers: HeadersInit, page: number, perPage: number) =>
-			(await request(`${productsPath}?page=${page}&per_page=${perPage}`, 200, { headers })).json();
+		const productPage = async (headers: HeadersInit, page: number, perPage: number) => {
+			const response = await sdk.getProducts({
+				headers,
+				operationQuery: { page, per_page: perPage },
+			});
+			assert.equal(response.status, 200);
+			return response.json();
+		};
 		assert.deepEqual(await productPage(member, 1, 1), {
 			data: [{ id: 1, name: 'Apparel', stock: 1, bytes: null }],
 			meta: { page: 1, per_page: 1, total: 2, last_page: 2 },
@@ -223,39 +241,71 @@ test('workspace storefront and account recovery', async () => {
 			meta: { page: 1, per_page: 1, total: 1, last_page: 1 },
 		};
 		assert.deepEqual(await productPage(other, 1, 1), otherPage);
-		const membership = '/api/v1/workspace/memberships';
-		const suspend = { action: 'suspend', userId: 2 };
-		await request(membership, 403, json('POST', member, suspend));
-		await request(membership, 200, json('POST', admin, suspend));
+		const suspend = { action: 'suspend', userId: 2 } as const;
+		assert.equal(
+			(await sdk.postWorkspaceMemberships({ headers: member, body: suspend })).status,
+			403,
+		);
+		assert.equal(
+			(await sdk.postWorkspaceMemberships({ headers: admin, body: suspend })).status,
+			200,
+		);
 		await request(productsPath, 403, { headers: member });
-		await request(membership, 200, json('POST', admin, { action: 'resume', userId: 2 }));
+		assert.equal(
+			(
+				await sdk.postWorkspaceMemberships({
+					headers: admin,
+					body: { action: 'resume', userId: 2 },
+				})
+			).status,
+			200,
+		);
 		await request(productsPath, 200, { headers: member });
 
 		const promotions = '/api/v1/promotions';
 		const active = { name: 'Active promotion' };
-		await request(promotions, 403, json('POST', member, active));
-		await request(promotions, 422, json('POST', admin, { name: '' }));
-		const created = await request(promotions, 201, json('POST', admin, active));
+		assert.equal((await sdk.postPromotions({ headers: member, body: active })).status, 403);
+		assert.equal((await sdk.postPromotions({ headers: admin, body: { name: '' } })).status, 422);
+		const created = await sdk.postPromotions({ headers: admin, body: active });
+		assert.equal(created.status, 201);
 		const { id } = (await created.json()) as { id: number };
 		assert.ok(Number.isInteger(id));
 		const promotion = promotions + '/' + id;
-		assert.deepEqual(await (await request(promotion, 200, { headers: admin })).json(), {
-			id,
-			...active,
-		});
+		const promotionInput = { headers: admin, operationPath: { id } };
+		const representation = await sdk.getPromotionsId(promotionInput);
+		assert.equal(representation.status, 200);
+		assert.deepEqual(await representation.json(), { id, ...active });
+		const etag = representation.headers.get('etag');
+		assert.ok(etag && etag.startsWith('"'), 'The generated record route provides a strong ETag.');
+		assert.equal(
+			(
+				await sdk.getPromotionsId({
+					...promotionInput,
+					operationHeaders: { 'If-None-Match': etag },
+				})
+			).status,
+			304,
+		);
 		const denied = await request(promotion, 404, { method: 'DELETE', headers: admin });
 		assert.deepEqual(await denied.json(), { error: 'Not Found' });
-		assert.deepEqual(await (await request(promotion, 200, { headers: admin })).json(), {
-			id,
-			...active,
+		const edit = (name: string) =>
+			sdk.patchPromotionsId({
+				...promotionInput,
+				operationHeaders: { 'If-Match': etag },
+				body: { name },
+			});
+		const edits = await Promise.all([edit('Expired promotion'), edit('Retired promotion')]);
+		assert.deepEqual(edits.map(({ status }) => status).sort(), [200, 412]);
+		const saved = edits.find(({ status }) => status === 200);
+		assert.ok(saved);
+		const updated = await saved.json();
+		assert.equal((await edit('Lost update')).status, 412);
+		const listing = await sdk.getPromotions({
+			headers: admin,
+			operationQuery: { page: 1, per_page: 1 },
 		});
-		const expired = { name: 'Expired promotion' };
-		assert.deepEqual(await (await request(promotion, 200, json('PATCH', admin, expired))).json(), {
-			id,
-			...expired,
-		});
-		const listing = await request(promotions, 200, { headers: admin });
-		assert.deepEqual((await listing.json()).data, [{ id, ...expired }]);
+		assert.equal(listing.status, 200);
+		assert.deepEqual((await listing.json()).data, [updated]);
 		await request(promotion, 204, { method: 'DELETE', headers: admin });
 		const missing = await request(promotion, 404, { method: 'DELETE', headers: admin });
 		assert.deepEqual(await missing.json(), { error: 'Not Found' });
@@ -279,10 +329,9 @@ test('workspace storefront and account recovery', async () => {
 		await request(ordersPath, 422, json('POST', member, { product: -1, reference: '' }));
 		assert.equal((await db`SELECT id FROM orders`).length, 0);
 		const order = (reference: string, product = 1, credentials = member) =>
-			fetch(origin + ordersPath, {
-				method: 'POST',
-				headers: { ...credentials, 'content-type': 'application/json' },
-				body: JSON.stringify({ product, reference }),
+			sdk.postOrders({
+				headers: credentials,
+				body: { product, reference },
 			});
 		assert.equal((await order('forbidden', 1, { ...member, 'x-tenant-id': '2' })).status, 403);
 		assert.equal((await order('absent', 2, other)).status, 409);
@@ -309,6 +358,62 @@ test('workspace storefront and account recovery', async () => {
 		assert.deepEqual(Array.from(await db`SELECT stock,thumbnail FROM products WHERE tenant_id=2`), [
 			{ stock: 8, thumbnail: null },
 		]);
+		const publisher = app.outbox;
+		await assert.rejects(
+			app.invoke(
+				{
+					kind: 'command',
+					actor: { kind: 'system', policy: 'shop.test-order' },
+					tenant: { id: 1 },
+				},
+				({ database, policy }) =>
+					policy.run(database, { kind: 'tenant', tenantId: 1 }, async (transaction) => {
+						const [order] = await transaction.execute<{ id: number }>({
+							text: "INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES (1,2,2,'rolled-back') RETURNING id",
+							params: [],
+						});
+						assert.ok(order);
+						await publishOrderPlaced(publisher, transaction, { id: order.id });
+						throw new Error('Cancel the test order after publishing it.');
+					}),
+			),
+			/Cancel the test order after publishing it/,
+		);
+		assert.equal((await db`SELECT id FROM orders WHERE reference='rolled-back'`).length, 0);
+		const orders = await db`SELECT tenant_id,id FROM orders ORDER BY tenant_id`;
+		const deliveries = async () =>
+			Array.from(
+				await db<{ tenant_id: number; id: number; status: string }[]>`
+			SELECT e.tenant_id::integer AS tenant_id, (e.payload::json->>'id')::integer AS id, delivery.status
+			FROM strata_outbox_event e JOIN strata_outbox_delivery delivery ON delivery.event_id=e.id
+			WHERE e.name=${OrderPlaced} AND delivery.listener_name='shop-prepare-receipt'
+			ORDER BY e.tenant_id
+		`,
+			);
+		const deliveryState = (status: string) =>
+			orders.map(({ tenant_id, id }: { tenant_id: number; id: number }) => ({
+				tenant_id,
+				id,
+				status,
+			}));
+		assert.deepEqual(await deliveries(), deliveryState('pending'));
+		const outbox = await bootstrapApp({ mode: 'outbox-worker', environment });
+		outboxWorker = outbox;
+		const polling = outbox.outboxWorker.start();
+		void polling.catch(() => {});
+		try {
+			const deadline = performance.now() + 5000;
+			while (
+				(await deliveries()).some(({ status }) => status !== 'completed') &&
+				performance.now() < deadline
+			) {
+				await Bun.sleep(25);
+			}
+			assert.deepEqual(await deliveries(), deliveryState('completed'));
+		} finally {
+			await outbox.outboxWorker.stop();
+		}
+
 		worker = await bootstrapApp({ mode: 'worker', environment });
 		registerReceipts(worker, environment);
 		const categories = async (headers: HeadersInit) =>
@@ -393,6 +498,7 @@ test('workspace storefront and account recovery', async () => {
 	} finally {
 		const results = await Promise.all([
 			probe.stop(true),
+			outboxWorker?.application.stop(),
 			worker?.application.stop(),
 			app?.application.stop(),
 			db.close(),

@@ -300,6 +300,7 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 		['make:exception', 'Unavailable'],
 		['make:observer', 'Stock'],
 		['make:model', 'Shop/Order', '-mfsc', '--resource'],
+		['make:controller', 'Shop/OrderInventoryController', '--resource', '--model', 'Shop/Order'],
 		['make:controller', 'ProductsController', '--resource'],
 	] as const) {
 		const scaffold = await run(['bun', 'x', '--no-install', 'strata', command, ...args], appDir);

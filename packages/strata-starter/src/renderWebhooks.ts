@@ -186,14 +186,59 @@ ${controller}`,
 
   const policy = { auth: "required", ${plan.decisions.rls ? 'ability: "workspace:manage"' : 'admin: true'} } as const;
 
+  const identifier = { type: "integer", minimum: 1, maximum: 2147483647 };
+
+  const id = { name: "id", in: "path", required: true, schema: identifier } as const;
+
+  const invalid = { description: "Invalid webhook subscription id" };
+
+  const missing = { description: "Webhook subscription not found" };
+
+  const subscription = {
+    type: "object", required: ["id", "url", "events", "created_at"], properties: {
+      id: identifier, url: { type: "string", format: "uri" }, events: { type: "string" }, created_at: { type: "string", format: "date-time" },
+    },
+  };
+
   return {
     "/api/v1/webhooks": {
-      GET: kernel.route(${list}, policy),
-      POST: kernel.route(${store}, policy),
+      GET: kernel.route(${list}, { ...policy, openApi: {
+        summary: "List webhook subscriptions",
+        parameters: [{ name: "after", in: "query", schema: identifier, description: "List subscriptions after this identifier." }],
+        responses: { 200: { description: "Webhook subscriptions", content: { "application/json": { schema: { type: "array", items: subscription } } } }, 400: invalid },
+      } }),
+      POST: kernel.route(${store}, { ...policy, openApi: {
+        summary: "Create a webhook subscription",
+        requestBody: { required: true, content: { "application/json": { schema: webhooks.subscriptionInputSchema } } },
+        responses: {
+          201: { description: "Subscription and one-time signing secret", content: { "application/json": { schema: { allOf: [
+            subscription,
+            { type: "object", properties: { signingSecret: { type: "string" } }, required: ["signingSecret"] },
+          ] } } } },
+          400: { description: "Invalid subscription" },
+        },
+      } }),
     },
-    "/api/v1/webhooks/:id": { DELETE: kernel.route(${remove}, policy) },
-    "/api/v1/webhooks/:id/deliveries": { GET: kernel.route(${diagnostics}, policy) },
-    "/api/v1/webhooks/:id/test": { POST: kernel.route(${test}, policy) },
+    "/api/v1/webhooks/:id": {
+      DELETE: kernel.route(${remove}, { ...policy, openApi: {
+        summary: "Remove a webhook subscription", parameters: [id],
+        responses: { 204: { description: "Subscription removed" }, 400: invalid, 404: missing },
+      } }),
+    },
+    "/api/v1/webhooks/:id/deliveries": {
+      GET: kernel.route(${diagnostics}, { ...policy, openApi: {
+        summary: "Read delivery attempts", parameters: [id],
+        responses: { 200: { description: "Latest delivery attempts", content: { "application/json": { schema: { type: "array", items: { type: "object" } } } } }, 400: invalid },
+      } }),
+    },
+    "/api/v1/webhooks/:id/test": {
+      POST: kernel.route(${test}, { ...policy, openApi: {
+        summary: "Queue a test delivery", parameters: [id],
+        responses: { 202: { description: "Test accepted", content: { "application/json": { schema: {
+          type: "object", properties: { accepted: { const: true } }, required: ["accepted"],
+        } } } }, 400: invalid, 404: missing },
+      } }),
+    },
   };
 }`,
 		},

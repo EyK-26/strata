@@ -200,6 +200,17 @@ test('make:model shares table inflection with ORM relation defaults', () =>
 		);
 	}));
 
+test('make:model with a seeder alone does not assume a migration or a name column', () =>
+	workspace(async (root, command) => {
+		await command('Warehouse', '--seeder');
+		const seeder = await readFile(join(root, 'src/db/seeders/WarehouseSeeder.ts'), 'utf8');
+
+		expect(seeder).toContain('export async function WarehouseSeeder(');
+		expect(seeder).toContain('DatabaseSession | TransactionSession');
+		expect(seeder).not.toContain('firstOrCreate');
+		expect(seeder).not.toContain('models/Warehouse');
+	}));
+
 test('make:model bundles nested companions with an inferred record and matching string key', () =>
 	workspace(async (root, command) => {
 		await command('Shop/Product', '-mfsc', '--primary-key=sku', '--key-type=string');
@@ -269,6 +280,8 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		);
 
 		expect(controller).toContain('readonly destroy');
+		expect(controller).toContain('privateJsonResponse(InvoiceResource(record), { status: 201 })');
+		expect(controller).not.toContain('createdResponse');
 		expect(controller).not.toContain('readonly edit');
 		expect(controller).not.toContain('readonly create');
 	}));
@@ -294,6 +307,139 @@ test('a late controller collision rolls back all new files and preserves applica
 		expect(await readdir(join(root, 'src'))).toEqual(['http']);
 	}));
 
+test('model-aware resource generation uses the existing class, its key, and a selected field', () =>
+	workspace(async (root) => {
+		const models = join(root, 'src/models/Sales');
+
+		await mkdir(models, { recursive: true });
+		const path = join(models, 'Product.ts');
+
+		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+export class Product extends defineModel({
+  table: 'catalog_products',
+  primaryKey: 'sku',
+  fields: { sku: field.string(), label: field.string().nullable(), cost: field.number() },
+}) { static $fillable = ['label'] as const; }`;
+
+		await writeFile(path, source);
+		await makeControllerCommand(
+			'ProductController',
+			'--resource',
+			'--model',
+			'Sales/Product',
+			'--field=label',
+		);
+		const controller = join(root, 'src/http/controllers/ProductController.ts');
+
+		const generated = await readFile(controller, 'utf8');
+
+		expect(generated).toContain('from "../../models/Sales/Product.ts"');
+		expect(generated).toContain('database.model(Product).query().paginate(page)');
+		expect(generated).toMatch(
+			/database\s*\.model\(Product\)\s*\.create\(values, \{ sku: crypto.randomUUID\(\) \}\)/,
+		);
+		expect(generated).toContain('ProductResource');
+		expect(generated).toContain('export class SaveProductRequest');
+		expect(generated).toContain('record.get("label")');
+		expect(generated).not.toContain('Collection<');
+		expect(generated).not.toContain('cost');
+		expect(await readFile(path, 'utf8')).toBe(source);
+		await expect(
+			makeControllerCommand(
+				'ProductController',
+				'--resource',
+				'--model=Sales/Product',
+				'--field=label',
+			),
+		).rejects.toThrow('already exists');
+		expect(await readFile(controller, 'utf8')).toBe(generated);
+	}));
+
+test('model-aware resource generation refuses invalid requests before writing', () =>
+	workspace(async (root) => {
+		const models = join(root, 'src/models');
+
+		const outside = join(root, 'unrelated');
+
+		await mkdir(models, { recursive: true });
+		await mkdir(outside);
+		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+export default class Product extends defineModel({
+  table: 'catalog_products',
+  fields: { id: field.number(), stock: field.number(), label: field.string() },
+}) { static $fillable = ['label'] as const; }`;
+
+		await writeFile(join(models, 'Product.ts'), source);
+		await writeFile(
+			join(models, 'SaveReportRequest.ts'),
+			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+export default class SaveReportRequest extends defineModel({
+  table: 'reports',
+  fields: { id: field.json<string>(), 'display-name': field.string() },
+}) { static $fillable = ['display-name'] as const; }`,
+		);
+		await writeFile(join(models, 'Unrelated.ts'), 'export class Unrelated {}');
+		await writeFile(join(outside, 'Product.ts'), 'throw new Error("must not import");');
+		await symlink(outside, join(models, 'Outside'));
+		await symlink(join(outside, 'Product.ts'), join(models, 'Alias.ts'));
+		for (const [options, message] of [
+			[['--model=Product'], 'requires --resource'],
+			[['--resource', '--field=label'], 'requires --model'],
+			[['--resource', '--model'], 'requires a model name'],
+			[['--resource', '--model=Product', '--model', 'Product'], 'only once'],
+			[['--resource', '--model=../Product'], 'valid relative name'],
+			[['--resource', '--model=Nested/Product'], 'was not found'],
+			[['--resource', '--model=Outside/Product'], 'regular model file'],
+			[['--resource', '--model=Alias'], 'regular model file'],
+			[['--resource', '--model=Unrelated'], 'authored model class'],
+			[['--resource', '--model=Product'], 'choose a text field with --field'],
+			[['--resource', '--model=Product', '--field=stock'], 'choose a text field with --field'],
+			[['--resource', '--model=Product', '--field=id'], 'distinct from the primary key'],
+			[
+				['--resource', '--model=Product', '--key-type=boolean'],
+				'--key-type must be number or string',
+			],
+			[
+				['--resource', '--model=Product', '--field=label', '--key-type=string'],
+				'declared number primary key',
+			],
+			[['--resource', '--model=SaveReportRequest', '--field=display-name'], 'Specify --key-type'],
+		] as const) {
+			await expect(makeControllerCommand('Nested/Product', ...options)).rejects.toThrow(message);
+		}
+
+		await makeControllerCommand('--help');
+		expect(await readdir(join(root, 'src'))).toEqual(['models']);
+		await makeControllerCommand(
+			'--resource',
+			'--model=Product',
+			'Nested/Product',
+			'--field',
+			'label',
+		);
+		const generated = await readFile(
+			join(root, 'src/http/controllers/Nested/ProductController.ts'),
+			'utf8',
+		);
+
+		expect(generated).toContain('import Product from "../../../models/Product.ts"');
+		expect(generated).toContain('database.model(Product).create(values)');
+		expect(generated).not.toContain('randomUUID');
+		await makeControllerCommand(
+			'Report',
+			'--resource',
+			'--model=SaveReportRequest',
+			'--field=display-name',
+			'--key-type=string',
+		);
+		const report = await readFile(join(root, 'src/http/controllers/ReportController.ts'), 'utf8');
+
+		expect(report).toContain(
+			'import ResourceSaveReportRequest from "../../models/SaveReportRequest.ts"',
+		);
+		expect(report).toContain('record.get("display-name")');
+	}));
+
 for (const views of [true, false]) {
 	test(`resource controller validates input and accepts authorized records for views=${views}`, () =>
 		workspace(async (root, command) => {
@@ -310,7 +456,7 @@ for (const views of [true, false]) {
 
 			const bundled = await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8');
 
-			expect(bundled).toContain('database.model(ResourceRecord).create');
+			expect(bundled).toContain('database.model(Order).create');
 			expect(bundled).not.toContain('501');
 			expect(source).not.toContain('501');
 			await writeFile(

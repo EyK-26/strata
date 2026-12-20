@@ -5,22 +5,25 @@ import type {
 } from '@getstrata/core/contracts/authUserDirectory';
 import { ConflictError } from '@getstrata/core/errors/http';
 import { type CsrfTokenOptions, resolveCsrfTokenForRequest } from '@getstrata/core/http/csrfToken';
+import { FormRequest, type FormRequestClass } from '@getstrata/core/http/formRequest';
 import { defineJsonResource } from '@getstrata/core/http/resources';
 import { privateJsonResponse } from '@getstrata/core/http/response';
 import { parseJsonBody } from '@getstrata/core/http/validation';
-import {
-	required,
-	stringRule,
-	validateObject,
-	type ValidationSchema,
-} from '@getstrata/core/validation/rules';
+import { emailRule, required, stringRule } from '@getstrata/core/validation/rules';
 
-import { changeWorkspaceMember, parseWorkspaceChange } from '../membershipService';
+import {
+	changeWorkspaceMember,
+	parseWorkspaceChange,
+	workspaceChangeSchema,
+} from '../membershipService';
 import type { BusinessRouteHandler, EstablishedRequest } from '../persistenceContracts';
 
 import type { AccountPersistence } from './accountDirectory';
 import type { AccountFlows, PasswordLoginDenial } from './accountFlows';
 import {
+	ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
+	ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH,
+	accountRequestContracts,
 	parseCredentialManagement,
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
@@ -78,6 +81,62 @@ export const csrfResponse = defineJsonResource<string>()({
 	token: { schema: { type: 'string' }, read: (token) => token },
 });
 
+export const accountOkResponse = defineJsonResource<true>()({
+	ok: { schema: { const: true }, read: (ok) => ok },
+});
+
+const passwordProof = [required(), stringRule()] as const;
+
+const ConfirmPasswordRequest = FormRequest.rules({ password: passwordProof });
+
+const ChangeEmailBody = FormRequest.rules({
+	current_password: passwordProof,
+	email: passwordProof,
+});
+
+class ChangeEmailRequest extends ChangeEmailBody {
+	static override get schema() {
+		return { allOf: [ChangeEmailBody.schema ?? {}, { properties: { email: emailRule().schema } }] };
+	}
+}
+
+const ChangePasswordBody = FormRequest.rules({
+	current_password: passwordProof,
+	password: passwordProof,
+});
+
+class ChangePasswordRequest extends ChangePasswordBody {
+	static override get schema() {
+		return {
+			allOf: [
+				ChangePasswordBody.schema ?? {},
+				{
+					properties: {
+						password: {
+							maxLength: ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
+							description: `Use at least ${ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH} UTF-16 code units and at most ${ACCOUNT_PASSWORD_CHANGE_MAX_BYTES} UTF-8 bytes.`,
+						},
+					},
+				},
+			],
+		};
+	}
+}
+
+const enrollFields = { secret: passwordProof, proof: passwordProof, code: passwordProof };
+
+const mfaActions = ['regenerate', 'disable'] as const;
+
+const manageFields = { action: passwordProof, code: passwordProof };
+
+const CookieMfaEnrollmentRequest = FormRequest.rules(enrollFields);
+
+const BearerMfaEnrollmentRequest = FormRequest.rules({ ...enrollFields, password: passwordProof });
+
+const CookieMfaManagementRequest = FormRequest.rules(manageFields);
+
+const BearerMfaManagementRequest = FormRequest.rules({ ...manageFields, password: passwordProof });
+
 export const issuedApiToken = defineJsonResource<{ token: string; expiresAt: Date }>()({
 	token: { schema: { type: 'string' }, read: (outcome) => outcome.token },
 	expires_at: {
@@ -110,9 +169,22 @@ interface AccountApiServices {
 	readonly csrf?: CsrfTokenOptions;
 }
 
+type AccountActionRequest =
+	| 'changeEmail'
+	| 'changePassword'
+	| 'confirmPassword'
+	| 'credentials'
+	| 'enrollMfa'
+	| 'manageMfa'
+	| 'changeWorkspaceMember';
+
 /** JSON handlers for account workflows. Mount these using the account route policies. */
 export class AccountApiController {
 	readonly accountProfile;
+	readonly requestContracts: Readonly<
+		Record<AccountActionRequest, Pick<FormRequestClass, 'schema'>>
+	>;
+	private readonly requests;
 	private readonly verificationLink: string;
 
 	constructor(
@@ -121,18 +193,34 @@ export class AccountApiController {
 	) {
 		this.accountProfile = accountProfileResource(Boolean(options.workspaceProfile));
 		this.verificationLink = options.browserLinks ? '/email/verify' : '/api/v1/auth/verify-email';
+		const cookie = Boolean(authServices.csrf);
+
+		this.requests = Object.freeze({
+			changeEmail: ChangeEmailRequest,
+			changePassword: ChangePasswordRequest,
+			confirmPassword: ConfirmPasswordRequest,
+			credentials: cookie
+				? accountRequestContracts.credentialsCookie
+				: accountRequestContracts.credentialsBearer,
+			enrollMfa: cookie ? CookieMfaEnrollmentRequest : BearerMfaEnrollmentRequest,
+			manageMfa: cookie ? CookieMfaManagementRequest : BearerMfaManagementRequest,
+			changeWorkspaceMember: { schema: workspaceChangeSchema },
+		});
+		this.requestContracts = Object.freeze({
+			...this.requests,
+			manageMfa: {
+				schema: {
+					allOf: [
+						this.requests.manageMfa.schema ?? {},
+						{ properties: { action: { enum: [...mfaActions] } } },
+					],
+				},
+			},
+		});
 	}
 
 	private verificationOptions() {
 		return this.options.emailVerification ? { verificationLink: this.verificationLink } : undefined;
-	}
-
-	private mfaPasswordRules(): ValidationSchema {
-		return this.authServices.csrf ? {} : { password: [required(), stringRule()] };
-	}
-
-	private mfaPassword(fields: object) {
-		return 'password' in fields ? { password: String(fields.password) } : {};
 	}
 
 	readonly showUser: BusinessRouteHandler = async (request, ports) => {
@@ -166,7 +254,7 @@ export class AccountApiController {
 			this.verificationOptions(),
 		);
 
-		return privateJsonResponse({ ok: true }, { status: 201 });
+		return privateJsonResponse(accountOkResponse(true), { status: 201 });
 	};
 
 	readonly loginWithCookie: BusinessRouteHandler = async (request, ports) => {
@@ -184,7 +272,7 @@ export class AccountApiController {
 			return loginDenied(outcome.error);
 		}
 
-		const payload = privateJsonResponse({ ok: true });
+		const payload = privateJsonResponse(accountOkResponse(true));
 
 		payload.headers.append('set-cookie', outcome.setCookie);
 
@@ -219,7 +307,7 @@ export class AccountApiController {
 	readonly logoutCookie: BusinessRouteHandler = async (request, ports) => {
 		const { authServices } = this;
 
-		const payload = privateJsonResponse({ ok: true });
+		const payload = privateJsonResponse(accountOkResponse(true));
 
 		payload.headers.append('set-cookie', await authServices.workflows.signOut(ports, request));
 
@@ -235,7 +323,7 @@ export class AccountApiController {
 			await authServices.workflows.revokeBearerToken(ports, user);
 		}
 
-		const payload = privateJsonResponse({ ok: true });
+		const payload = privateJsonResponse(accountOkResponse(true));
 
 		if (authServices.csrf && credentialSource === 'session') {
 			payload.headers.append('set-cookie', await authServices.workflows.signOut(ports, request));
@@ -266,7 +354,9 @@ export class AccountApiController {
 			link: this.options.browserLinks ? '/reset-password' : '/api/v1/auth/reset-password',
 		});
 
-		return outcome.status === 'refused' ? outcome.response : privateJsonResponse({ ok: true });
+		return outcome.status === 'refused'
+			? outcome.response
+			: privateJsonResponse(accountOkResponse(true));
 	};
 
 	readonly resetPassword: BusinessRouteHandler = async (request, ports) => {
@@ -297,7 +387,7 @@ export class AccountApiController {
 			);
 		}
 
-		return privateJsonResponse({ ok: true });
+		return privateJsonResponse(accountOkResponse(true));
 	};
 
 	readonly verifyEmail: BusinessRouteHandler = async (request, ports) => {
@@ -312,7 +402,7 @@ export class AccountApiController {
 			);
 		}
 
-		return privateJsonResponse({ ok: true });
+		return privateJsonResponse(accountOkResponse(true));
 	};
 
 	readonly sendVerification: BusinessRouteHandler = async (request, ports) => {
@@ -324,7 +414,9 @@ export class AccountApiController {
 			link: this.verificationLink,
 		});
 
-		return outcome.status === 'refused' ? outcome.response : privateJsonResponse({ ok: true });
+		return outcome.status === 'refused'
+			? outcome.response
+			: privateJsonResponse(accountOkResponse(true));
 	};
 
 	readonly changeEmail: BusinessRouteHandler = async (request, ports) => {
@@ -332,16 +424,11 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const fields = await parseJsonBody(request, (payload) =>
-			validateObject(payload, {
-				current_password: [required(), stringRule()],
-				email: [required(), stringRule()],
-			}),
-		);
+		const fields = await new this.requests.changeEmail().validate(request);
 
 		const outcome = await authServices.workflows.changeEmail(ports, request, user, {
-			currentPassword: String(fields.current_password),
-			newEmail: String(fields.email),
+			currentPassword: fields.current_password,
+			newEmail: fields.email,
 			...this.verificationOptions(),
 		});
 
@@ -357,7 +444,7 @@ export class AccountApiController {
 			return privateJsonResponse({ error: 'The address is already in use.' }, { status: 409 });
 		}
 
-		return privateJsonResponse({ ok: true });
+		return privateJsonResponse(accountOkResponse(true));
 	};
 
 	readonly changePassword: BusinessRouteHandler = async (request, ports) => {
@@ -365,16 +452,11 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const fields = await parseJsonBody(request, (payload) =>
-			validateObject(payload, {
-				current_password: [required(), stringRule()],
-				password: [required(), stringRule()],
-			}),
-		);
+		const fields = await new this.requests.changePassword().validate(request);
 
 		const outcome = await authServices.workflows.changePassword(ports, request, user, {
-			currentPassword: String(fields.current_password),
-			newPassword: String(fields.password),
+			currentPassword: fields.current_password,
+			newPassword: fields.password,
 		});
 
 		if (outcome.status === 'refused') {
@@ -385,7 +467,7 @@ export class AccountApiController {
 			return privateJsonResponse({ error: 'Could not confirm your password.' }, { status: 403 });
 		}
 
-		return privateJsonResponse({ ok: true });
+		return privateJsonResponse(accountOkResponse(true));
 	};
 
 	readonly manageCredentials: BusinessRouteHandler = async (request, ports) => {
@@ -425,16 +507,9 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const { password } = await parseJsonBody(request, (payload) =>
-			validateObject(payload, { password: [required(), stringRule()] }),
-		);
+		const { password } = await new this.requests.confirmPassword().validate(request);
 
-		const outcome = await authServices.workflows.confirmPassword(
-			ports,
-			request,
-			user,
-			String(password),
-		);
+		const outcome = await authServices.workflows.confirmPassword(ports, request, user, password);
 
 		switch (outcome.status) {
 			case 'refused':
@@ -445,7 +520,7 @@ export class AccountApiController {
 				return privateJsonResponse({ error: 'That password is not correct.' }, { status: 422 });
 		}
 
-		const response = privateJsonResponse({ ok: true });
+		const response = privateJsonResponse(accountOkResponse(true));
 
 		response.headers.append('set-cookie', outcome.setCookie);
 
@@ -465,21 +540,9 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const fields = await parseJsonBody(request, (payload) =>
-			validateObject(payload, {
-				secret: [required(), stringRule()],
-				proof: [required(), stringRule()],
-				code: [required(), stringRule()],
-				...this.mfaPasswordRules(),
-			}),
-		);
+		const fields = await new this.requests.enrollMfa().validate(request);
 
-		const outcome = await authServices.workflows.enrollMfa(ports, request, user, {
-			secret: String(fields.secret),
-			proof: String(fields.proof),
-			code: String(fields.code),
-			...this.mfaPassword(fields),
-		});
+		const outcome = await authServices.workflows.enrollMfa(ports, request, user, fields);
 
 		switch (outcome.status) {
 			case 'refused':
@@ -519,22 +582,17 @@ export class AccountApiController {
 
 		const user = await ports.auth.requireUser(request);
 
-		const fields = await parseJsonBody(request, (payload) =>
-			validateObject(payload, {
-				action: [required(), stringRule()],
-				code: [required(), stringRule()],
-				...this.mfaPasswordRules(),
-			}),
-		);
+		const fields = await new this.requests.manageMfa().validate(request);
 
-		if (fields.action !== 'regenerate' && fields.action !== 'disable') {
+		const action = mfaActions.find((allowed) => allowed === fields.action);
+
+		if (!action) {
 			return privateJsonResponse({ error: 'Invalid MFA action.' }, { status: 422 });
 		}
 
 		const result = await authServices.workflows.manageMfa(ports, request, user, {
-			action: fields.action,
-			code: String(fields.code),
-			...this.mfaPassword(fields),
+			...fields,
+			action,
 		});
 
 		switch (result.status) {
@@ -559,7 +617,7 @@ export class AccountApiController {
 		const changed = await changeWorkspaceMember(ports.database, user, change);
 
 		return changed
-			? privateJsonResponse({ ok: true })
+			? privateJsonResponse(accountOkResponse(true))
 			: privateJsonResponse(
 					{ error: 'No applicable workspace membership change.' },
 					{ status: 404 },
@@ -574,7 +632,7 @@ export class AccountApiController {
 		const accepted = await authServices.workflows.acceptWorkspaceInvitation(ports, user);
 
 		return accepted
-			? privateJsonResponse({ ok: true })
+			? privateJsonResponse(accountOkResponse(true))
 			: privateJsonResponse({ error: 'No pending workspace invitation.' }, { status: 404 });
 	};
 }

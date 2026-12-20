@@ -8,6 +8,7 @@ import type {
 	OpenApiResponse,
 	RegisteredRoute,
 } from './registeredRoute';
+import { sdkProperty, sdkSchemaType } from './sdkSchema';
 
 interface OpenApiConfig {
 	readonly appName: string;
@@ -45,7 +46,7 @@ interface OperationMetadata {
 		readonly required?: boolean;
 		readonly schema?: { readonly type?: string };
 	}>;
-	readonly requestBody?: unknown;
+	readonly requestBody?: OpenApiOperation['requestBody'];
 	readonly operationId?: unknown;
 	readonly responses?: unknown;
 	readonly security?: OpenApiOperation['security'];
@@ -62,6 +63,12 @@ function operationMetadata(operation: unknown): OperationMetadata {
 const OPENAPI_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'TRACE'];
 
 const BODY_MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function isJsonMediaType(type: string): boolean {
+	const mediaType = type.split(';', 1)[0]?.trim().toLowerCase();
+
+	return mediaType === 'application/json' || mediaType?.endsWith('+json') === true;
+}
 
 const DEFAULT_RESPONSES = {
 	default: { description: 'Response from the handler' },
@@ -87,6 +94,10 @@ const SECURITY_SCHEMES: Readonly<Record<string, unknown>> = {
 	bearerAuth: BEARER_SCHEME,
 	basicAuth: { type: 'http', scheme: 'basic' },
 	scimBearerAuth: BEARER_SCHEME,
+	metricsBearerAuth: {
+		...BEARER_SCHEME,
+		description: 'Metrics scrape credential configured by the application.',
+	},
 	signedUrlAuth: { type: 'apiKey', in: 'query', name: 'signature' },
 	csrfHeader: {
 		type: 'apiKey',
@@ -252,12 +263,26 @@ function operationParameters(route: RegisteredRoute, path: string): OpenApiParam
 				name: 'If-Match',
 				in: 'header',
 				required: model.requireIfMatch ?? !route.middleware.includes('web'),
-				description: 'Current resource ETag.',
+				description: 'Strong row ETag from the current resource, or * to require existence.',
+				schema: { type: 'string' },
+			});
+			addContract({
+				name: 'If-None-Match',
+				in: 'header',
+				required: false,
+				description: 'Reject the write if the existing row matches this validator.',
 				schema: { type: 'string' },
 			});
 		}
 
 		if (model.etagEnabled && mayApplyModelEtag(model, method)) {
+			addContract({
+				name: 'If-Match',
+				in: 'header',
+				required: false,
+				description: 'Require a current strong ETag before returning the selected representation.',
+				schema: { type: 'string' },
+			});
 			addContract({
 				name: 'If-None-Match',
 				in: 'header',
@@ -312,18 +337,6 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 
 	const middleware = route.middleware;
 
-	const requestMedia = Object.entries(route.openApi?.requestBody?.content ?? {});
-
-	if (
-		requestMedia.some(([type]) => {
-			const mediaType = type.split(';', 1)[0]?.trim().toLowerCase();
-
-			return mediaType === 'application/json' || mediaType?.endsWith('+json');
-		})
-	) {
-		responses['400'] = { description: 'Malformed JSON request' };
-	}
-
 	if (needsAuthentication(middleware) || middleware.includes('scim')) {
 		responses['401'] = { description: 'Unauthorized' };
 	}
@@ -355,10 +368,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 		responses['429'] = { description: 'Too many requests' };
 	}
 
-	if (
-		route.model ||
-		(!middleware.includes('scim') && requestMedia.some(([, media]) => media.schema !== undefined))
-	) {
+	if (route.model) {
 		responses['422'] = {
 			description: 'Request validation failed',
 			content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
@@ -380,31 +390,26 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 			responses['412'] = {
 				description:
 					(model.requireIfMatch ?? !middleware.includes('web'))
-						? 'If-Match precondition failed or required header is missing'
-						: 'If-Match precondition failed',
+						? 'Precondition failed or required If-Match header is missing'
+						: 'Precondition failed',
 			};
 		}
 	}
 
 	const combined = { ...responses, ...declared };
 
-	if (model?.etagEnabled && mayApplyModelEtag(model, method)) {
+	if (model?.etagEnabled && mayApplyModelEtag(model, method) && (status ?? 200) === 200) {
+		const successful = combined['200'] ?? combined['2XX'] ?? { description: 'Successful response' };
+
+		combined['200'] = { ...successful, headers: { ETag: ETAG, ...successful.headers } };
+
 		const notModified = combined['304'] ?? { description: 'Not modified' };
 
 		combined['304'] = {
 			...notModified,
 			headers: { ETag: ETAG, ...notModified.headers },
 		};
-
-		const successStatuses = Object.keys(combined).filter((status) =>
-			/^2(?:\d{2}|XX)$/.test(status),
-		);
-
-		for (const status of successStatuses.length ? successStatuses : ['200']) {
-			const successful = combined[status] ?? { description: 'Successful response' };
-
-			combined[status] = { ...successful, headers: { ETag: ETAG, ...successful.headers } };
-		}
+		combined['412'] ??= { description: 'If-Match precondition failed' };
 	}
 
 	return combined;
@@ -559,141 +564,281 @@ function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
 	return parameters;
 }
 
+const sdkMembers = {
+	baseUrl: 'baseUrl',
+	constructor: 'constructor',
+	operationContracts: 'operationContracts',
+	request: 'request',
+} as const;
+
+function sdkOperations(spec: OpenApiSpec, prefix: string) {
+	return Object.entries(spec.paths).flatMap(([path, methods]) =>
+		Object.entries(methods)
+			.filter(([method]) => OPENAPI_METHODS.includes(method.toUpperCase()))
+			.map(([method, operation]) => {
+				const metadata = operationMetadata(operation);
+
+				const explicit =
+					typeof metadata.operationId === 'string' &&
+					/^[A-Za-z_$][\w$]*$/.test(metadata.operationId);
+
+				return {
+					path,
+					method,
+					operation,
+					metadata,
+					explicit,
+					preferred: explicit ? metadata.operationId : toMethodName(method, path, prefix),
+				};
+			}),
+	);
+}
+
+function sdkNames(operations: ReturnType<typeof sdkOperations>): Map<object, string> {
+	const names = new Map<object, string>();
+
+	// Keep the inherited Object members and keep instances from becoming thenables.
+	const used = new Set([
+		...Object.getOwnPropertyNames(Object.prototype),
+		...Object.values(sdkMembers),
+		'then',
+	]);
+
+	const preferredNames = new Set(operations.map((operation) => operation.preferred));
+
+	for (const operation of [
+		...operations.filter(({ explicit }) => explicit),
+		...operations.filter(({ explicit }) => !explicit),
+	]) {
+		const { preferred } = operation;
+
+		let name = preferred;
+
+		if (used.has(name)) {
+			let suffix = 2;
+
+			do {
+				name = `${preferred}${suffix++}`;
+			} while (used.has(name) || preferredNames.has(name));
+		}
+
+		used.add(name);
+		names.set(operation, name);
+	}
+
+	return names;
+}
+
+function sdkBody(metadata: OperationMetadata, spec: OpenApiSpec) {
+	const body = metadata.requestBody;
+
+	const entries = Object.entries(body?.content ?? {});
+
+	const defaultMediaType =
+		entries.find(([mediaType]) => mediaType === 'application/json')?.[0] ?? entries[0]?.[0];
+
+	if (!defaultMediaType) {
+		return undefined;
+	}
+
+	const required = body?.required === true;
+
+	const variants = entries.map(([mediaType, media]) => {
+		const type =
+			!media['x-strata-raw-body'] &&
+			(isJsonMediaType(mediaType) || mediaType === 'application/x-www-form-urlencoded')
+				? sdkSchemaType(media.schema, spec.components.schemas)
+				: mediaType === 'multipart/form-data'
+					? 'globalThis.FormData'
+					: 'globalThis.BodyInit';
+
+		return `{ body${required ? '' : '?'}: ${type}; contentType${mediaType === defaultMediaType ? '?' : ''}: ${JSON.stringify(mediaType)} }`;
+	});
+
+	const render = entries.map(([mediaType, mediaContract]) => {
+		const media = JSON.stringify(mediaType);
+
+		const condition = `contentType === ${media}${mediaType === defaultMediaType ? ' || contentType === undefined' : ''}`;
+
+		const encoded = mediaContract['x-strata-raw-body']
+			? 'init.body'
+			: isJsonMediaType(mediaType)
+				? 'globalThis.JSON.stringify(init.body)'
+				: mediaType === 'application/x-www-form-urlencoded'
+					? 'new globalThis.URLSearchParams(globalThis.Object.entries(init.body ?? {}).map(([name, value]) => [name, globalThis.String(value)]))'
+					: 'init.body';
+
+		const header =
+			mediaType === 'multipart/form-data'
+				? '      headers.delete("Content-Type");'
+				: `      headers.set("Content-Type", ${media});`;
+
+		return [
+			`    if (init.body !== undefined && (${condition})) {`,
+			header,
+			`      return await this.${sdkMembers.request}(path, { ...requestInit, headers, method, body: ${encoded} });`,
+			'    }',
+		];
+	});
+
+	return {
+		required,
+		type: `(${variants.join(' | ')})`,
+		render: [
+			...(required
+				? ['    if (body === undefined) throw new globalThis.TypeError("Required operation body");']
+				: []),
+			...render.flat(),
+		],
+	};
+}
+
 function renderTypeScriptSdk(
 	spec: OpenApiSpec,
 	prefix = defaultOpenApiConfig.apiPrefix,
 	className = defaultOpenApiConfig.sdkClassName,
 ): string {
 	const lines = [
-		`export class ${className} {`,
-		`  constructor(private readonly baseUrl = ${JSON.stringify(spec.servers[0]?.url ?? '')}) {}`,
+		`export class ${sdkClientClassName({ APP_SDK_CLASS: className })} {`,
+		`  ${sdkMembers.constructor}(private readonly ${sdkMembers.baseUrl} = ${JSON.stringify(spec.servers[0]?.url ?? '')}) {}`,
 		'',
-		'  private async request(path: string, init: RequestInit = {}): Promise<Response> {',
-		`    return await fetch(\`\${this.baseUrl.replace(/\\/+$/, "")}\${path}\`, init);`,
+		`  private async ${sdkMembers.request}(path: string, init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {`,
+		`    return await globalThis.fetch(\`\${this.${sdkMembers.baseUrl}.replace(/\\/+$/, "")}\${path}\`, init);`,
 		'  }',
 		'',
 	];
 
-	const contracts = Object.fromEntries(
-		Object.entries(spec.paths)
-			.map(([path, methods]): [string, Record<string, unknown>] => [
-				path,
-				Object.fromEntries(
-					Object.entries(methods).filter(([, value]) => {
-						const operation = operationMetadata(value);
+	const operations = sdkOperations(spec, prefix);
 
-						return (
-							operation.parameters ||
-							operation.requestBody ||
-							operation.operationId ||
-							operation.security !== undefined ||
-							JSON.stringify(operation.responses) !== JSON.stringify(DEFAULT_RESPONSES)
-						);
-					}),
-				),
-			])
-			.filter(([, methods]) => Object.keys(methods).length),
-	);
+	const names = sdkNames(operations);
 
-	if (Object.keys(contracts).length) {
+	const contracts = new Map<string, Record<string, unknown>>();
+
+	for (const { path, method, operation, metadata } of operations) {
+		if (
+			metadata.parameters ||
+			metadata.requestBody ||
+			metadata.operationId ||
+			metadata.security !== undefined ||
+			JSON.stringify(metadata.responses) !== JSON.stringify(DEFAULT_RESPONSES)
+		) {
+			const methods = contracts.get(path) ?? {};
+
+			methods[method] = operation;
+			contracts.set(path, methods);
+		}
+	}
+
+	if (contracts.size) {
 		lines.splice(
 			1,
 			0,
-			`  static readonly operationContracts = ${JSON.stringify(contracts)} as const;`,
+			`  static readonly ${sdkMembers.operationContracts} = ${JSON.stringify(Object.fromEntries(contracts))} as const;`,
 		);
 	}
 
-	const methodNames = new Set(['constructor', 'request']);
+	for (const operation of operations) {
+		const { path, method, metadata } = operation;
 
-	for (const [path, methods] of Object.entries(spec.paths)) {
-		for (const [method, operation] of Object.entries(methods)) {
-			const metadata = operationMetadata(operation);
+		const functionName = names.get(operation);
 
-			const headers = metadata.parameters?.filter((parameter) => parameter.in === 'header') ?? [];
+		const httpMethod = JSON.stringify(method.toUpperCase());
 
-			const generatedName = toMethodName(method, path, prefix);
+		const headers = metadata.parameters?.filter((parameter) => parameter.in === 'header') ?? [];
 
-			const preferredName =
-				typeof metadata.operationId === 'string' && /^[A-Za-z_$][\w$]*$/.test(metadata.operationId)
-					? metadata.operationId
-					: generatedName;
+		const pathParameters =
+			metadata.parameters?.filter((parameter) => parameter.in === 'path') ?? [];
 
-			let functionName = preferredName;
+		const queryParameters = sdkQueryParameters(metadata, spec);
 
-			for (let suffix = 2; methodNames.has(functionName); suffix++) {
-				functionName = `${preferredName}${suffix}`;
-			}
+		const body = sdkBody(metadata, spec);
 
-			methodNames.add(functionName);
+		const groups = [
+			{ field: 'operationHeaders', label: 'header', parameters: headers },
+			{ field: 'operationPath', label: 'path parameter', parameters: pathParameters },
+			{ field: 'operationQuery', label: 'query parameter', parameters: queryParameters },
+		].filter((group) => group.parameters.length);
 
-			const pathParameters =
-				metadata.parameters?.filter((parameter) => parameter.in === 'path') ?? [];
-
-			const queryParameters = sdkQueryParameters(metadata, spec);
-
-			const groups = [
-				{ field: 'operationHeaders', parameters: headers },
-				{ field: 'operationPath', parameters: pathParameters },
-				{ field: 'operationQuery', parameters: queryParameters },
-			].filter((group) => group.parameters.length);
-
-			if (groups.length) {
-				const type = groups
-					.map(
-						(group) =>
-							`${group.field}${group.parameters.some((parameter) => parameter.required) ? '' : '?'}: { ${group.parameters.map((parameter) => `${JSON.stringify(parameter.name)}${parameter.required ? '' : '?'}: ${parameter.schema?.type === 'integer' || parameter.schema?.type === 'number' ? 'number' : parameter.schema?.type === 'boolean' ? 'boolean' : 'string'}`).join('; ')} }`,
-					)
-					.join('; ');
-
-				const required = groups.some((group) =>
-					group.parameters.some((parameter) => parameter.required),
-				);
-
-				lines.push(
-					`  async ${functionName}(init: RequestInit & { ${type} }${required ? '' : ' = {}'}): Promise<Response> {`,
-					'    const headers = new Headers(init.headers);',
-					`    let path = ${JSON.stringify(path)};`,
-					...groups.flatMap((group) =>
-						group.parameters
-							.filter((parameter) => parameter.required)
-							.map(
-								(parameter) =>
-									`    if (init.${group.field}?.[${JSON.stringify(parameter.name)}] === undefined) throw new TypeError(${JSON.stringify(`Required operation ${group.field === 'operationHeaders' ? 'header' : group.field === 'operationPath' ? 'path parameter' : 'query parameter'}: ${parameter.name}`)});`,
-							),
-					),
-					...headers.map(
-						(parameter) =>
-							`    if (init.operationHeaders?.[${JSON.stringify(parameter.name)}] !== undefined) headers.set(${JSON.stringify(parameter.name)}, String(init.operationHeaders[${JSON.stringify(parameter.name)}]));`,
-					),
-					...pathParameters.map(
-						(parameter) =>
-							`    if (init.operationPath?.[${JSON.stringify(parameter.name)}] !== undefined) path = path.replaceAll(${JSON.stringify(`{${parameter.name}}`)}, encodeURIComponent(String(init.operationPath[${JSON.stringify(parameter.name)}])));`,
-					),
-					...(queryParameters.length
-						? [
-								'    const query = new URLSearchParams();',
-								...queryParameters.map(
-									(parameter) =>
-										`    if (init.operationQuery?.[${JSON.stringify(parameter.name)}] !== undefined) query.set(${JSON.stringify(parameter.name)}, String(init.operationQuery[${JSON.stringify(parameter.name)}]));`,
-								),
-								"    if (query.size) path += '?' + query.toString();",
-							]
-						: []),
-					`    const { ${groups.map((group) => `${group.field}: _${group.field}`).join(', ')}, ...requestInit } = init;`,
-					`    return await this.request(path, { ...requestInit, headers, method: ${JSON.stringify(method.toUpperCase())} });`,
-					'  }',
-					'',
-				);
-				continue;
-			}
-
+		if (!body && !groups.length) {
 			lines.push(
-				`  async ${functionName}(init: RequestInit = {}): Promise<Response> {`,
-				`    return await this.request(${JSON.stringify(path)}, { ...init, method: "${method.toUpperCase()}" });`,
+				`  async ${functionName}(init: globalThis.RequestInit = {}): globalThis.Promise<globalThis.Response> {`,
+				`    return await this.${sdkMembers.request}(${JSON.stringify(path)}, { ...init, method: ${httpMethod} });`,
 				'  }',
 				'',
 			);
+			continue;
 		}
+
+		const parameterType = groups.map((group) => {
+			const fields = group.parameters.map((parameter) => {
+				const type = sdkSchemaType(parameter.schema, spec.components.schemas);
+
+				return sdkProperty(
+					parameter.name,
+					type === 'unknown' ? 'string' : type,
+					parameter.required === true,
+				);
+			});
+
+			return `${group.field}${group.parameters.some((parameter) => parameter.required) ? '' : '?'}: { ${fields.join('; ')} }`;
+		});
+
+		const initType = [
+			body ? 'globalThis.Omit<globalThis.RequestInit, "body">' : 'globalThis.RequestInit',
+			...(parameterType.length ? [`{ ${parameterType.join('; ')} }`] : []),
+			...(body ? [body.type] : []),
+		].join(' & ');
+
+		const required =
+			body?.required ||
+			groups.some((group) => group.parameters.some((parameter) => parameter.required));
+
+		const destructured = [
+			...groups.map((group) => `${group.field}: _${group.field}`),
+			...(body ? [body.required ? 'body' : 'body: _body', 'contentType'] : []),
+		];
+
+		const parameter = (field: string, name: string) => `init.${field}?.[${JSON.stringify(name)}]`;
+
+		const hasParameter = (field: string, name: string) =>
+			`init.${field} && globalThis.Object.prototype.hasOwnProperty.call(init.${field}, ${JSON.stringify(name)}) && ${parameter(field, name)} !== undefined`;
+
+		lines.push(
+			`  async ${functionName}(init: ${initType}${required ? '' : ' = {}'}): globalThis.Promise<globalThis.Response> {`,
+			'    const headers = new globalThis.Headers(init.headers);',
+			`    ${pathParameters.length || queryParameters.length ? 'let' : 'const'} path = ${JSON.stringify(path)};`,
+			...groups.flatMap((group) =>
+				group.parameters
+					.filter((parameter) => parameter.required)
+					.map(
+						({ name }) =>
+							`    if (!(${hasParameter(group.field, name)})) throw new globalThis.TypeError(${JSON.stringify(`Required operation ${group.label}: ${name}`)});`,
+					),
+			),
+			...headers.map(
+				({ name }) =>
+					`    if (${hasParameter('operationHeaders', name)}) headers.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationHeaders', name)}));`,
+			),
+			...pathParameters.map(
+				({ name }) =>
+					`    if (${hasParameter('operationPath', name)}) path = path.replaceAll(${JSON.stringify(`{${name}}`)}, globalThis.encodeURIComponent(globalThis.String(${parameter('operationPath', name)})));`,
+			),
+			...(queryParameters.length
+				? [
+						'    const query = new globalThis.URLSearchParams();',
+						...queryParameters.map(
+							({ name }) =>
+								`    if (${hasParameter('operationQuery', name)}) query.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationQuery', name)}));`,
+						),
+						"    if (query.size) path += '?' + query.toString();",
+					]
+				: []),
+			`    const { ${destructured.join(', ')}, ...requestInit } = init;`,
+			...(body ? [`    const method = ${httpMethod};`, ...body.render] : []),
+			`    return await this.${sdkMembers.request}(path, { ...requestInit, headers, method: ${body ? 'method' : httpMethod} });`,
+			'  }',
+			'',
+		);
 	}
 
 	lines.push('}', '');

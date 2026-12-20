@@ -8,6 +8,7 @@ import {
 	PreconditionFailedError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
+import { conditionalJsonResponse } from '@getstrata/core/http/conditionalResponse';
 import { etagFromResource } from '@getstrata/core/http/etag';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
@@ -158,7 +159,7 @@ describe('securedBindRouteModel', () => {
 		const handler = securedBindRouteModel(
 			'id',
 			async () => model,
-			{ resource: 'widget', action: 'view' },
+			{ resource: 'widget', action: 'view', etag: true },
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
@@ -302,4 +303,55 @@ test('an explicit ETag opt-out serves matching conditional requests without a va
 	expect(response.status).toBe(200);
 	expect(response.headers.has('etag')).toBeFalse();
 	expect(await response.json()).toEqual(model);
+});
+
+test('relationships and appended data use the complete application representation', async () => {
+	const order = { id: 15, status: 'pending', updated_at: '2026-02-01' };
+
+	let quantity = 2;
+
+	const representation = () => ({ ...order, lines: [{ id: 100, quantity }], units: quantity });
+
+	const ports = { ...bootstrapPolicyGate(), authorize: async () => {} };
+
+	const authorization = { resource: 'order', action: 'view' } as const;
+
+	const send = (headers: Record<string, string> = {}) =>
+		Object.assign(new Request('https://example.test/orders/15', { headers }), {
+			params: { id: '15' },
+		});
+
+	const untagged = securedBindRouteModel(
+		'id',
+		async () => order,
+		authorization,
+		() => Response.json(representation()),
+		ports,
+	);
+
+	const response = await untagged(send({ 'if-none-match': etagFromResource(order) }));
+
+	expect(response.status).toBe(200);
+	expect(response.headers.has('etag')).toBe(false);
+
+	const bodyTag = securedBindRouteModel(
+		'id',
+		async () => order,
+		authorization,
+		(request) => conditionalJsonResponse(request, representation(), { etagEnabled: true }),
+		ports,
+	);
+
+	const initial = await bodyTag(send());
+
+	const tag = initial.headers.get('etag');
+
+	expect(tag).toBeTruthy();
+	expect((await bodyTag(send({ 'if-none-match': tag ?? '' }))).status).toBe(304);
+	quantity++;
+	const changed = await bodyTag(send({ 'if-none-match': tag ?? '' }));
+
+	expect(changed.status).toBe(200);
+	expect(changed.headers.get('etag')).not.toBe(tag);
+	expect(await changed.json()).toMatchObject({ lines: [{ id: 100, quantity: 3 }], units: 3 });
 });

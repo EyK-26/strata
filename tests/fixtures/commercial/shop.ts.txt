@@ -1,11 +1,15 @@
-import type { AppModule } from '@getstrata/bootstrap/contracts';
-import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
+import type {
+	BusinessRequestPorts,
+	BusinessRouteHandler,
+} from '@getstrata/bootstrap/persistenceContracts';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncryption';
 import { defineModel, field } from '@getstrata/core/database/model';
 import { ConflictError, NotFoundError, ValidationError } from '@getstrata/core/errors/http';
 import { FormRequest } from '@getstrata/core/http/formRequest';
 import { paginatedResponse, parsePaginationQuery } from '@getstrata/core/http/pagination';
+import { defineJsonResource } from '@getstrata/core/http/resources';
 import { parsePositiveIntParam } from '@getstrata/core/http/validation';
 import { transformImageContents } from '@getstrata/core/media/imageTransform';
 import {
@@ -22,6 +26,8 @@ import {
 } from '@getstrata/core/validation/rules';
 
 import type { BootstrappedApp } from '../../bootstrap/createApp.ts';
+import { publishOrderPlaced } from '../../events/OrderPlaced.ts';
+import { createListener as prepareReceipt } from '../../outbox/listeners/Shop/PrepareReceipt.ts';
 
 class Category extends defineModel({
 	table: 'categories',
@@ -55,23 +61,38 @@ const RenameCategoryRequest = FormRequest.rules({
 	name: [required(), stringRule(), maxLength(120)],
 });
 
-const catalog: BusinessRouteHandler = async (request, { database }) => {
+export type CatalogProduct = ReturnType<typeof toCatalogProduct>;
+
+const toCatalogProduct = defineJsonResource<Product>()({
+	id: { schema: { type: 'integer', minimum: 1 }, read: (product) => product.get('id') },
+	name: {
+		schema: { type: ['string', 'null'] },
+		read: (product) => product.loaded<Category>('category')?.get('name') ?? null,
+	},
+	stock: { schema: { type: 'integer', minimum: 0 }, read: (product) => product.get('stock') },
+	bytes: {
+		schema: { type: ['integer', 'null'], minimum: 0 },
+		read: (product) => product.get('thumbnail')?.byteLength ?? null,
+	},
+});
+
+const toOrder = defineJsonResource<{ id: number }>()({
+	id: { schema: { type: 'integer', minimum: 1 }, read: ({ id }) => id },
+});
+
+async function catalogPage(request: Request, database: BusinessRequestPorts['database']) {
 	const { data, meta } = await database
 		.model(Product)
 		.with('category')
 		.orderBy({ id: 'asc' })
 		.paginate(parsePaginationQuery(request));
 
-	return paginatedResponse(
-		data.map((product) => ({
-			id: product.get('id'),
-			name: product.loaded<Category>('category')?.get('name'),
-			stock: product.get('stock'),
-			bytes: product.get('thumbnail')?.byteLength ?? null,
-		})),
-		meta,
-		{ headers: { 'cache-control': 'private, no-store' } },
-	);
+	return { products: data.map(toCatalogProduct), meta };
+}
+
+const catalog: BusinessRouteHandler = async (request, { database }) => {
+	const { products, meta } = await catalogPage(request, database);
+	return paginatedResponse(products, meta, { headers: { 'cache-control': 'private, no-store' } });
 };
 
 const upload: BusinessRouteHandler = async (request, { database }) => {
@@ -93,23 +114,26 @@ const upload: BusinessRouteHandler = async (request, { database }) => {
 	return new Response(null, { status: products.length ? 204 : 404 });
 };
 
-const checkout: BusinessRouteHandler = async (request, { auth, database, established }) => {
-	const user = await auth.requireUser(request);
-	const { product, reference } = await new CheckoutRequest().validate(request);
-	return database.transaction(async (tx) => {
-		const sold = await tx.execute({
-			text: 'UPDATE products SET stock=stock-1 WHERE id=$1 AND stock>0 RETURNING id',
-			params: [product],
+function checkout(outbox: ModuleServices['outbox']): BusinessRouteHandler {
+	return async (request, { auth, database, established }) => {
+		const user = await auth.requireUser(request);
+		const { product, reference } = await new CheckoutRequest().validate(request);
+		return database.transaction(async (tx) => {
+			const sold = await tx.execute({
+				text: 'UPDATE products SET stock=stock-1 WHERE id=$1 AND stock>0 RETURNING id',
+				params: [product],
+			});
+			if (!sold.length) throw new ConflictError('Unavailable');
+			const [order] = await tx.execute<{ id: number }>({
+				text: 'INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,reference) DO NOTHING RETURNING id',
+				params: [established.tenant.id, product, user.id, reference],
+			});
+			if (!order) throw new ConflictError('Duplicate reference');
+			await publishOrderPlaced(outbox, tx, { id: order.id });
+			return Response.json(toOrder(order), { status: 201 });
 		});
-		if (!sold.length) throw new ConflictError('Unavailable');
-		const [order] = await tx.execute({
-			text: 'INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,reference) DO NOTHING RETURNING id',
-			params: [established.tenant.id, product, user.id, reference],
-		});
-		if (!order) throw new ConflictError('Duplicate reference');
-		return Response.json(order, { status: 201 });
-	});
-};
+	};
+}
 
 const renameCategory: BusinessRouteHandler = async (request, { database }) => {
 	const { name } = await new RenameCategoryRequest().validate(request);
@@ -123,7 +147,15 @@ export default {
 	name: 'shop',
 	models: [Category, Product],
 	abilities: { member: ['shop:catalog', 'shop:checkout'] },
-	routes({ apiPrefix = '', cachedJson, kernel }) {
+	durableListeners: [
+		prepareReceipt(async ({ id }, { database }) => {
+			await database.execute({
+				text: 'UPDATE orders SET placed_at=now() WHERE id=$1 AND placed_at IS NULL',
+				params: [id],
+			});
+		}),
+	],
+	routes({ apiPrefix = '', cachedJson, kernel, services }) {
 		const manage = { auth: 'verified', ability: 'workspace:manage' } as const;
 		const browse = { auth: 'required', ability: 'shop:catalog' } as const;
 		const categories: BusinessRouteHandler = (request, { database }) =>
@@ -140,7 +172,10 @@ export default {
 
 		return {
 			[`${apiPrefix}/products`]: {
-				GET: kernel.route(catalog, browse),
+				GET: kernel.route(catalog, {
+					...browse,
+					openApi: { pagination: true, resource: toCatalogProduct },
+				}),
 				POST: kernel.route(upload, manage),
 			},
 			[`${apiPrefix}/categories`]: {
@@ -148,8 +183,24 @@ export default {
 				PATCH: kernel.route(renameCategory, manage),
 			},
 			[`${apiPrefix}/orders`]: {
-				POST: kernel.route(checkout, { auth: 'required', ability: 'shop:checkout' }),
+				POST: kernel.route(checkout(services.outbox), {
+					auth: 'required',
+					ability: 'shop:checkout',
+					openApi: { body: CheckoutRequest, resource: toOrder, status: 201 },
+				}),
 			},
+		};
+	},
+	webRoutes({ kernel, services }) {
+		const views = services.views.withPages<{ 'shop/catalog': { products: CatalogProduct[] } }>();
+		return {
+			'/catalog': kernel.route(
+				async (request, { database }) => {
+					const { products } = await catalogPage(request, database);
+					return views.render('shop/catalog', { products }, { request });
+				},
+				{ auth: 'required', ability: 'shop:catalog', surface: 'web' },
+			),
 		};
 	},
 } satisfies AppModule;
@@ -209,7 +260,7 @@ export function receiptSchedule(
 				({ database, policy }) =>
 					policy.run(database, { kind: 'tenant', tenantId }, async (tx) => {
 						const orders = await tx.execute<Receipt & { order_id: number }>({
-							text: 'SELECT u.email,u.id,o.reference,o.id AS order_id FROM orders o JOIN users u ON u.id=o.user_id WHERE o.queued_at IS NULL FOR UPDATE OF o SKIP LOCKED',
+							text: 'SELECT u.email,u.id,o.reference,o.id AS order_id FROM orders o JOIN users u ON u.id=o.user_id WHERE o.placed_at IS NOT NULL AND o.queued_at IS NULL FOR UPDATE OF o SKIP LOCKED',
 							params: [],
 						});
 						for (const { order_id, ...receipt } of orders) {

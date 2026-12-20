@@ -59,34 +59,39 @@ function durableListener(
 	event: string,
 	linked?: { file: string; type: string },
 ): string {
-	return `import type { DurableListener } from "@getstrata/core/events/outbox";
+	return `import type { DurableEvent, DurableListener, DurableListenerContext } from "@getstrata/core/events/outbox";
 ${
 	linked
-		? `import { ${linked.type}, is${linked.type}Payload } from "${linked.file}";
+		? `import { ${linked.type}, is${linked.type}Payload, type ${linked.type}Payload } from "${linked.file}";
 `
 		: ''
 }
-export const listener: DurableListener = {
-  name: "${name}",
-  event: ${linked?.type ?? JSON.stringify(event)},
-  async handle({ payload }, { database, signal }) {
-    signal.throwIfAborted();${
-			linked
-				? `
+export function createListener(
+  handle: (payload: ${linked ? `${linked.type}Payload` : 'unknown'}, context: DurableListenerContext, event: DurableEvent) => Promise<void>,
+): DurableListener {
+  if (typeof handle !== "function") {
+    throw new TypeError("Listener ${name} requires a handler.");
+  }
 
-    if (!is${linked.type}Payload(payload)) {
-      throw new Error("Invalid ${event} payload.");
-    }
+  return {
+    name: "${name}",
+    event: ${linked?.type ?? JSON.stringify(event)},
+    async handle(event, context) {
+      context.signal.throwIfAborted();${
+				linked
+					? `
 
+      if (!is${linked.type}Payload(event.payload)) {
+        throw new Error("Invalid ${event} payload.");
+      }
 `
-				: '\n'
-		}
-    // Use this delivery's database. Make side effects safe to retry.
-    void database;
+					: ''
+			}
 
-    void payload;
-  },
-};
+      await handle(event.payload, context, event);
+    },
+  };
+}
 `;
 }
 

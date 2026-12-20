@@ -106,8 +106,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#originalAttributes: Partial<TEntity>;
 	#exists: boolean;
 	#loadedRelations: Record<string, unknown> = {};
-	#hiddenOverrides: string[];
+	#hiddenOverrides: Set<string>;
 	#visibleOverrides: string[] | undefined;
+	#revealed: Set<string>;
 	#appended: string[];
 	#binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>;
 
@@ -133,8 +134,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		this.#attributes = (owned ? state.attributes : snapshotAttributes(state.attributes)) as TEntity;
 		this.#originalAttributes = owned ? state.original : snapshotAttributes(state.original);
 		this.#exists = state.exists;
-		this.#hiddenOverrides = [...state.hidden];
+		this.#hiddenOverrides = new Set(state.hidden);
 		this.#visibleOverrides = state.visible === undefined ? undefined : [...state.visible];
+		this.#revealed = new Set(state.revealed);
 		this.#appended = [...state.appends];
 	}
 
@@ -154,6 +156,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 				exists: entity.#exists,
 				hidden: [...entity.#hiddenOverrides],
 				visible: entity.#visibleOverrides === undefined ? undefined : [...entity.#visibleOverrides],
+				revealed: [...entity.#revealed],
 				appends: [...entity.#appended],
 			}),
 			accept: (entity, record) => entity.#acceptPersistedAttributes(record),
@@ -283,6 +286,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			attributes: () => this.attributes,
 			hidden: this.#hiddenOverrides,
 			visible: this.#visibleOverrides,
+			revealed: this.#revealed,
 			appended: this.#appended,
 			relations: this.#loadedRelations,
 			serializeRelatedModel: (value) => (value instanceof Model ? value.toJSON() : undefined),
@@ -295,7 +299,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	makeHidden(...keys: string[]): this {
 		getBindingPorts(this.#binding).assertEditable(this);
-		this.#hiddenOverrides.push(...keys);
+		for (const key of keys) {
+			this.#revealed.delete(key);
+			this.#hiddenOverrides.add(key);
+		}
 
 		return this;
 	}
@@ -303,12 +310,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	makeVisible(...keys: string[]): this {
 		getBindingPorts(this.#binding).assertEditable(this);
 
-		if (keys.length === 0) {
-			return this;
+		for (const key of keys) {
+			this.#hiddenOverrides.delete(key);
+			this.#revealed.add(key);
 		}
-
-		this.#visibleOverrides ??= [];
-		this.#visibleOverrides.push(...keys);
 
 		return this;
 	}
@@ -875,7 +880,7 @@ export type {
 	ModelField,
 	ModelFields,
 } from './modelAuthoring';
-export { field, modelTable } from './modelAuthoring';
+export { field, isModelClass, modelFieldKind, modelTable } from './modelAuthoring';
 export { createModel, defineModel } from './modelDeclaration.ts';
 export { BoundModelFacade, createBoundModel, modelFacade } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';

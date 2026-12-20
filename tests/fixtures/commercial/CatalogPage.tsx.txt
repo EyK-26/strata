@@ -1,0 +1,16 @@
+import type { CatalogProduct } from '../../../../src/modules/shop/index.ts';
+
+export default function Catalog({ data }: { data: { products: CatalogProduct[] } }) {
+	return (
+		<main>
+			<h1>Workspace catalog</h1>
+			<ul>
+				{data.products.map(({ id, name, stock }) => (
+					<li key={id}>
+						{name} · {stock} in stock
+					</li>
+				))}
+			</ul>
+		</main>
+	);
+}

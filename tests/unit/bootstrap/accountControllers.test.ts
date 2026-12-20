@@ -430,6 +430,40 @@ test('API credential management distinguishes cookie and API token proof', async
 	expect((await invoke(api.manageCredentials, request(), 'bearer', user)).status).toBe(403);
 });
 
+test('JSON account contracts use the request declarations selected by the controller', () => {
+	const cookie = fixture({}, { cookie: true }).api.requestContracts;
+
+	const bearer = fixture().api.requestContracts;
+
+	expect(cookie.changeEmail.schema).toMatchObject({
+		allOf: [
+			{ required: ['current_password', 'email'] },
+			{ properties: { email: { format: 'email' } } },
+		],
+	});
+	expect(bearer.changePassword.schema).toMatchObject({
+		allOf: [
+			{ required: ['current_password', 'password'] },
+			{ properties: { password: { maxLength: 256 } } },
+		],
+	});
+	expect(cookie.credentials.schema).not.toHaveProperty('required');
+	expect(bearer.credentials.schema).toMatchObject({ required: ['password'] });
+	expect(cookie.enrollMfa.schema).toMatchObject({ required: ['secret', 'proof', 'code'] });
+	expect(bearer.enrollMfa.schema).toMatchObject({
+		required: ['secret', 'proof', 'code', 'password'],
+	});
+	expect(cookie.manageMfa.schema).toMatchObject({
+		allOf: [
+			{ required: ['action', 'code'] },
+			{ properties: { action: { enum: ['regenerate', 'disable'] } } },
+		],
+	});
+	expect(bearer.manageMfa.schema).toMatchObject({
+		allOf: [{ required: ['action', 'code', 'password'] }, expect.any(Object)],
+	});
+});
+
 test('API MFA actions preserve proofs, denial statuses, recovery codes and credential rotation', async () => {
 	const request = () =>
 		json({

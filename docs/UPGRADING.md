@@ -97,6 +97,35 @@ apply its new migrations with the application release. If the installer refuses
 a modified path, use a scratch app to compare the capability and apply the relevant
 changes to your file while retaining its current behavior.
 
+## Moving from 11.x to 12.x
+
+- New [durable listener scaffolds](GENERATORS.md#durable-listeners) export
+  `createListener`. Supply the handler when registering each listener. Existing
+  application-owned `DurableListener` objects remain valid.
+- Review [conditional requests](NATIVE-HTTP.md#conditional-requests). Bound
+  GETs now require an explicit row-only `etag: true` or a response validator.
+  Use a representation-specific validator for relations, appends or variants.
+  Refresh cached validators before sending writes. Weak tags cannot satisfy
+  `If-Match`. Use a fully loaded model and the action's database session for
+  conditional changes. A competing writer can now produce a 412.
+- Review [model serialization](ORM-REFERENCE.md). Revealing one field no
+  longer restricts the rest of the instance to that field. Use explicit
+  resource projections for API responses. Hidden appends no longer run.
+- Inspect nested validation errors by their dotted paths. A rule runs once
+  per field occurrence. Check custom defaults, client field names and any
+  logic that previously relied on repeated evaluation.
+- Run `bun strata migrate:status` with the target artifacts and apply
+  migrations before admitting traffic. HTTP boot checks `src/db/migrations`
+  by default. A missing explicitly configured directory is an error. The
+  migration owner must be able to update the history table to record
+  application order. Review [rollback](DATABASE.md) before downgrading.
+- Explicit runtime database URLs take precedence over development connection
+  defaults. Set migration and operations credentials for the selected database.
+  Check the effective production mode for CLI commands as well as HTTP boot.
+- Regenerate OpenAPI and review the generated SDK diff before updating
+  callers. Request bodies may now be required and colliding generated names
+  can change. Run the application type checker with the new client.
+
 ## Changes after 10.0.0
 
 - Move custom account actions into the thin controller subclasses shown in the

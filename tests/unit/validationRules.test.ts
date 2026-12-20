@@ -22,6 +22,7 @@ import {
 	stringRule,
 	urlRule,
 	validateObject,
+	validationObjectSchema,
 } from '@getstrata/core/validation/rules';
 
 describe('validateObject', () => {
@@ -125,6 +126,9 @@ describe('validateObject', () => {
 			validateObject({ name: 'a\u0000b' }, { name: [required(), stringRule()] }),
 		).toThrow(ValidationError);
 		expect(maxLength(3)('name', 'abcd', {})).toContain('at most 3');
+		expect(maxLength(3)('name', 42, {})).toBeUndefined();
+		expect(minLength(3)('name', 42, {})).toBeUndefined();
+		expect(emailRule()('email', null, {})).toBeUndefined();
 		expect(positiveIntegerRule()('count', 0, {})).toContain('positive integer');
 		expect(positiveIntegerRule()('count', '', {})).toBeUndefined();
 		expect(integerRange(1, 5)('count', 9, {})).toContain('between 1 and 5');
@@ -226,19 +230,27 @@ describe('complete safe integer validation', () => {
 
 describe('typed normalization', () => {
 	test('normalizes only selected fields without mutating input', () => {
-		const input = { name: ' Relay ', quantity: ' +02 ', status: ' active ', ignored: true };
+		const input = {
+			name: ' Relay ',
+			quantity: ' +02 ',
+			status: ' active ',
+			numericFlag: '1',
+			ignored: true,
+		};
 
 		const result = validateObject(input, {
 			name: [required(), stringRule()],
 			quantity: [required(), stringRule(), integerRule()],
 			status: [required(), stringRule(), enumRule(['draft', 'active'])],
+			numericFlag: [booleanRule(), numberRule()],
 		});
 
-		expect(result).toEqual({ name: 'Relay', quantity: 2, status: 'active' });
+		expect(result).toEqual({ name: 'Relay', quantity: 2, status: 'active', numericFlag: true });
 		expect(input).toEqual({
 			name: ' Relay ',
 			quantity: ' +02 ',
 			status: ' active ',
+			numericFlag: '1',
 			ignored: true,
 		});
 	});
@@ -353,8 +365,9 @@ test('validation infers and normalizes nested form values, defaults and labels',
 		expect(error).toBeInstanceOf(ValidationError);
 		expect(error).toHaveProperty('details', {
 			published: ['"Published" must be a boolean.'],
-			content: ['"content" must be an object with valid fields.'],
-			prices: ['"prices" must be an array of valid values.'],
+			'content.url': ['"url" must be an absolute HTTP(S) URL.'],
+			'content.date': ['"date" must be a valid ISO date (YYYY-MM-DD).'],
+			'prices.0': ['"prices.0" must be a finite number.'],
 		});
 	}
 
@@ -396,4 +409,87 @@ test('nested fields propagate unexpected application rule failures', () => {
 	});
 
 	expect(() => validateObject({ item: { value: 'valid' } }, { item: [nested] })).toThrow(failure);
+});
+
+test('custom normalized rules and explicit error overrides keep their contracts', () => {
+	const calls: unknown[] = [];
+
+	const item = Object.assign(
+		(_label: string, value: unknown) => {
+			calls.push(value);
+
+			return value === 'wrong' ? 'wrong item' : undefined;
+		},
+		{ valueKind: 'string' as const, normalize: (value: unknown) => String(value).trim() },
+	);
+
+	const schema = {
+		item: [item],
+		items: [arrayRule(item)],
+		product: [message(objectRule({ sku: [required()] }), 'Select a product.')],
+	};
+
+	expect(validateObject({ item: ' a ', items: [' b '] }, schema)).toEqual({
+		item: 'a',
+		items: ['b'],
+	});
+	expect(calls).toEqual([' a ', ' b ']);
+	expect(validateObject({ product: { sku: 'A' } }, schema)).toEqual({ product: { sku: 'A' } });
+
+	expect(() => validateObject({ items: ['wrong'], product: {} }, schema)).toThrow(
+		expect.objectContaining({
+			details: { 'items.0': ['wrong item'], product: ['Select a product.'] },
+		}),
+	);
+	expect(() => validateObject({ items: [null] }, { items: [arrayRule(integerRule())] })).toThrow(
+		expect.objectContaining({ details: { 'items.0': ['"items.0" must be a valid value.'] } }),
+	);
+	expect(() => validateObject({}, { quantity: [optional().default(''), integerRule()] })).toThrow(
+		expect.objectContaining({
+			details: { quantity: ['"quantity" must have a valid default value.'] },
+		}),
+	);
+	const undefinedOutput = Object.assign(() => undefined, {
+		valueKind: 'string' as const,
+		normalize: () => undefined,
+	});
+
+	expect(() =>
+		validateObject({ quantity: 'valid input' }, { quantity: [required(), undefinedOutput] }),
+	).toThrow(
+		expect.objectContaining({ details: { quantity: ['"quantity" must have a valid value.'] } }),
+	);
+});
+
+test('describes canonical JSON defaults and leaves application-only defaults out of metadata', () => {
+	const cycle: Record<string, unknown> = {};
+
+	cycle.self = cycle;
+
+	const schema = {
+		quantity: [required(), integerRule(), optional().default(2)],
+		regions: [arrayRule(), optional().default([{ code: 'ES', enabled: true }, null])],
+		createdAt: [optional().default(new Date(0))],
+		cycle: [optional().default(cycle)],
+		infinite: [optional().default(Infinity)],
+		method: [required(), stringRule(), enumRule(['pickup', 'delivery'])],
+	};
+
+	expect(validationObjectSchema(schema)).toEqual({
+		type: 'object',
+		required: ['method'],
+		properties: {
+			quantity: {
+				type: 'integer',
+				minimum: Number.MIN_SAFE_INTEGER,
+				maximum: Number.MAX_SAFE_INTEGER,
+				default: 2,
+			},
+			regions: { type: 'array', default: [{ code: 'ES', enabled: true }, null] },
+			createdAt: {},
+			cycle: {},
+			infinite: {},
+			method: { allOf: [{ type: 'string' }, { type: 'string', enum: ['pickup', 'delivery'] }] },
+		},
+	});
 });

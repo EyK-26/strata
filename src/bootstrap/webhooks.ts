@@ -16,6 +16,8 @@ export const APPLICATION_WEBHOOKS = createServiceToken<OutboundWebhooks>('starte
 
 const EVENT_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u;
 
+const MAX_URL_LENGTH = 2048;
+
 const DELIVERY_ID = /^[a-f0-9]{64}$/u;
 
 interface WebhookDispatch {
@@ -74,6 +76,14 @@ export class DispatchOutboundWebhookJob extends Job<WebhookJobPayload> {
 
 /** Owns outbound subscription persistence and the transport policy shared by request and worker. */
 export class OutboundWebhooks {
+	readonly subscriptionInputSchema = {
+		type: 'object',
+		properties: {
+			url: { type: 'string', format: 'uri', maxLength: MAX_URL_LENGTH },
+			events: { anyOf: [{ const: '*' }, { type: 'string', pattern: EVENT_NAME.source }] },
+		},
+		required: ['url', 'events'],
+	};
 	readonly allowPrivate: boolean;
 	readonly enabled: boolean;
 	readonly #production: boolean;
@@ -117,7 +127,7 @@ export class OutboundWebhooks {
 
 		if (
 			typeof url !== 'string' ||
-			url.length > 2048 ||
+			url.length > MAX_URL_LENGTH ||
 			typeof events !== 'string' ||
 			(events !== '*' && !EVENT_NAME.test(events))
 		) {

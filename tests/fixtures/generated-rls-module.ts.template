@@ -17,23 +17,34 @@ try {
 	assert.ok(server);
 
 	const origin = server.url;
+	const base = phase === 'standalone' ? '/api/v1/warehouse-stock' : '/api/v1/tickets';
+	const lastResponse: { etag: string | null } = { etag: null };
 
-	async function call(token: string | undefined, status: number, method = 'GET', suffix = '', body?: object) {
-		const response = await fetch(new URL('/api/v1/tickets' + suffix, origin), {
+	async function call(
+		token: string | undefined,
+		status: number,
+		method = 'GET',
+		suffix = '',
+		body?: object,
+		condition?: { 'if-match': string } | { 'if-none-match': string },
+	) {
+		const response = await fetch(new URL(base + suffix, origin), {
 			method,
 			headers: {
 				accept: 'application/json',
 				'x-tenant-id': token === second ? '2' : '1',
 				...(token ? { authorization: `Bearer ${token}` } : {}),
 				...(body ? { 'content-type': 'application/json' } : {}),
+				...condition,
 			},
 			body: body ? JSON.stringify(body) : undefined,
 			signal: AbortSignal.timeout(5000),
 		});
 
 		const text = await response.text();
+		lastResponse.etag = response.headers.get('etag');
 
-		assert.equal(response.status, status, `${method} /api/v1/tickets${suffix}: ${text}`);
+		assert.equal(response.status, status, `${method} ${base}${suffix}: ${text}`);
 		if (status === 404) {
 			assert.deepEqual(JSON.parse(text), { error: 'Not Found' });
 		}
@@ -43,6 +54,14 @@ try {
 
 		return text ? JSON.parse(text) : null;
 	}
+	function strongTag(): string {
+		const tag = lastResponse.etag;
+
+		assert.ok(tag);
+		assert.ok(tag.startsWith('"') && tag.endsWith('"'));
+
+		return tag;
+	}
 
 	if (phase === 'default') {
 		assert.ok(blocked);
@@ -51,6 +70,33 @@ try {
 		await call(first, 404, 'GET', `/${blocked}`);
 		await call(first, 404, 'PATCH', `/${blocked}`, { name: 'Denied' });
 		await call(first, 404, 'DELETE', `/${blocked}`);
+	} else if (phase === 'standalone') {
+		await call(first, 422, 'POST', '', { name: '' });
+		const owned = await call(first, 201, 'POST', '', { name: 'Stock', sku: 'injected', tenant_id: 2 });
+		const other = await call(second, 201, 'POST', '', { name: 'Other stock', tenant_id: 1 });
+
+		assert.match(owned.sku, /^[0-9a-f-]{36}$/);
+		assert.deepEqual(owned, { sku: owned.sku, name: 'Stock' });
+		assert.deepEqual((await call(first, 200)).data, [owned]);
+		assert.deepEqual((await call(second, 200)).data, [other]);
+		assert.deepEqual(await call(first, 200, 'GET', `/${owned.sku}`), owned);
+		const etag = strongTag();
+
+		await call(first, 304, 'GET', `/${owned.sku}`, undefined, { 'if-none-match': etag });
+		await call(second, 404, 'PATCH', `/${owned.sku}`, { name: 'Cross-tenant' }, { 'if-match': etag });
+		await call(first, 412, 'PATCH', `/${owned.sku}`, { name: 'Missing precondition' });
+		assert.deepEqual(
+			await call(first, 200, 'PATCH', `/${owned.sku}`, { name: 'Updated', tenant_id: 2 }, { 'if-match': etag }),
+			{ sku: owned.sku, name: 'Updated' },
+		);
+		await call(first, 412, 'DELETE', `/${owned.sku}`, undefined, { 'if-match': etag });
+		await call(first, 200, 'GET', `/${owned.sku}`, undefined, { 'if-none-match': etag });
+		const current = strongTag();
+
+		assert.notEqual(current, etag);
+		await call(first, 204, 'DELETE', `/${owned.sku}`, undefined, { 'if-match': current });
+		await call(first, 404, 'GET', `/${owned.sku}`);
+		assert.deepEqual((await call(second, 200)).data, [other]);
 	} else {
 		await call(undefined, 401);
 		await call(ungranted, 403);
@@ -79,6 +125,9 @@ try {
 
 		assert.deepEqual((await call(second, 200)).data, [other]);
 		assert.deepEqual(await call(first, 200, 'GET', `/${owned.id}`), owned);
+		const etag = strongTag();
+
+		await call(first, 304, 'GET', `/${owned.id}`, undefined, { 'if-none-match': etag });
 		await call(excessive, 403, 'GET', `/${owned.id}`);
 		await call(excessive, 403, 'PATCH', `/${owned.id}`, { name: 'Role cannot update' });
 		await call(excessive, 403, 'DELETE', `/${owned.id}`);
@@ -86,11 +135,16 @@ try {
 		await call(second, 404, 'PATCH', `/${owned.id}`, { name: 'Cross-tenant update' });
 		await call(second, 404, 'DELETE', `/${owned.id}`);
 		assert.deepEqual(
-			await call(first, 200, 'PATCH', `/${owned.id}`, { name: 'Updated', tenant_id: 2 }),
+			await call(first, 200, 'PATCH', `/${owned.id}`, { name: 'Updated', tenant_id: 2 }, { 'if-match': etag }),
 			{ id: owned.id, name: 'Updated' },
 		);
+		await call(first, 412, 'PATCH', `/${owned.id}`, { name: 'Stale' }, { 'if-match': etag });
+		await call(first, 200, 'GET', `/${owned.id}`, undefined, { 'if-none-match': etag });
+		const current = strongTag();
+
+		assert.notEqual(current, etag);
 		assert.deepEqual((await call(second, 200)).data, [other]);
-		await call(first, 204, 'DELETE', `/${owned.id}`);
+		await call(first, 204, 'DELETE', `/${owned.id}`, undefined, { 'if-match': current });
 		assert.deepEqual((await call(first, 200)).data, []);
 	}
 } finally {

@@ -922,15 +922,35 @@ describe('durable SQL outbox', () => {
 					throw Error('Missing fixture coordinator');
 				}
 
-				const { publish, delivery } = fixture;
+				const { publish, delivery, faults, db } = fixture;
 
 				await publish(outbox);
-				await outbox.processNext();
-				expect((await delivery())[0]?.status).toBe('pending');
+				const deadline = async () => {
+					const [row] = await db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
 
+					return Number(row?.available_at);
+				};
+
+				// Both workers see the same database clock. Exercise the exact retry boundary
+				// without depending on the time needed to open a second connection.
+				const start = await deadline();
+
+				let now = start;
+
+				faults.afterExecute = (_policy, { text }, rows) =>
+					text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
+				expect(await outbox.processNext()).toBe(true);
+				expect((await delivery())[0]?.status).toBe('pending');
+				expect(await deadline()).toBe(start + 35);
+
+				now = start + 34;
 				expect(await restarted.processNext()).toBe(false);
-				await Bun.sleep(45);
+				expect((await delivery())[0]?.attempts).toBe(1);
+				now = start + 35;
 				expect(await restarted.processNext()).toBe(true);
+				expect((await delivery())[0]?.status).toBe('completed');
 				expect((await delivery())[0]?.attempts).toBe(2);
 			},
 		);
@@ -1649,46 +1669,104 @@ describe('durable SQL outbox', () => {
 			},
 		);
 	});
-	test('renewal SQL failure aborts cooperative effects and preserves the failed delivery', async () => {
-		await withOutboxes(
-			[
-				{
-					maxAttempts: 1,
-					leaseMs: 900,
-					listeners: [
-						listener(async (_, { signal }) => {
-							await new Promise<void>((resolve) =>
-								signal.addEventListener('abort', () => resolve(), { once: true }),
-							);
-							expect(signal.aborted).toBe(true);
-						}),
-					],
+	for (const expires of [false, true]) {
+		const scenario = expires
+			? 'renewal SQL failure at settlement expiry leaves recovery to the next owner'
+			: 'renewal SQL failure aborts cooperative effects and preserves the failed delivery';
+
+		test(scenario, async () => {
+			const leaseMs = 900;
+
+			const entered = deferred();
+
+			let aborted: unknown;
+
+			await withOutboxes(
+				[
+					{
+						maxAttempts: 1,
+						leaseMs,
+						listeners: [
+							listener(async (_, { signal }) => {
+								entered.resolve();
+								await new Promise<void>((resolve) =>
+									signal.addEventListener('abort', () => resolve(), { once: true }),
+								);
+								aborted = signal.reason;
+								expect(signal.aborted).toBe(true);
+							}),
+						],
+					},
+				],
+				async (fixture) => {
+					const [outbox] = fixture.outboxes;
+
+					if (!outbox) {
+						throw Error('Missing fixture coordinator');
+					}
+
+					const { db, publish, delivery, faults } = fixture;
+
+					await db.unsafe(
+						"CREATE FUNCTION reject_renew() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'renew unavailable'; END $$",
+					);
+					await db.unsafe(
+						"CREATE TRIGGER reject_renew BEFORE UPDATE ON strata_outbox_delivery FOR EACH ROW WHEN (OLD.status='processing' AND NEW.status='processing') EXECUTE FUNCTION reject_renew()",
+					);
+
+					await publish(outbox);
+					const [published] = await db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
+
+					const start = Number(published?.available_at);
+
+					let elapsed = 0;
+
+					// The trigger must reject a live renewal. Move settlement to either side
+					// of the database fence independently of the time spent waiting for SQL.
+					faults.afterExecute = (policy, { text }, rows) => {
+						if (!text.includes('AS now_ms')) {
+							return rows;
+						}
+
+						const now = policy === 'outbox.finish' ? leaseMs - (expires ? 0 : 1) : elapsed;
+
+						return [{ now_ms: start + now }];
+					};
+					jest.useFakeTimers();
+					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);
+
+					try {
+						const processing = outbox.processNext();
+
+						await bounded(entered.promise);
+						elapsed = leaseMs / 3;
+						jest.advanceTimersByTime(elapsed);
+						expect(await bounded(processing)).toBe(true);
+					} finally {
+						clock.mockRestore();
+						jest.useRealTimers();
+					}
+
+					expect(aborted).toEqual(new Error('Outbox lease renewal failed.'));
+
+					if (expires) {
+						expect((await delivery())[0]?.status).toBe('processing');
+						elapsed = leaseMs;
+						expect(await outbox.processNext()).toBe(true);
+					}
+
+					const [row] = await delivery();
+
+					expect(row?.status).toBe('failed');
+					expect(row?.attempts).toBe(1);
+					expect(row?.error_code).toBe(expires ? 'attempts_exhausted' : 'lease_renewal_failed');
 				},
-			],
-			async (fixture) => {
-				const [outbox] = fixture.outboxes;
+			);
+		});
+	}
 
-				if (!outbox) {
-					throw Error('Missing fixture coordinator');
-				}
-
-				const { db, publish, delivery } = fixture;
-
-				const connection = db;
-
-				await connection.unsafe(
-					"CREATE FUNCTION reject_renew() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'renew unavailable'; END $$",
-				);
-				await connection.unsafe(
-					"CREATE TRIGGER reject_renew BEFORE UPDATE ON strata_outbox_delivery FOR EACH ROW WHEN (OLD.status='processing' AND NEW.status='processing') EXECUTE FUNCTION reject_renew()",
-				);
-
-				await publish(outbox);
-				await outbox.processNext();
-				expect((await delivery())[0]?.status).toBe('failed');
-			},
-		);
-	});
 	test('invalid worker options reject the returned promise instead of throwing', async () => {
 		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
 			const [outbox] = fixture.outboxes;

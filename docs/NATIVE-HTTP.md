@@ -102,22 +102,63 @@ before the handler runs.
 
 ## Conditional requests
 
-`FEATURE_ETAG` is on unless it is set to exactly `false`. While it is on:
+`FEATURE_ETAG` is on unless it is set to exactly `false`.
 
-- `cachedJson` responses for a request carry a weak `ETag`,
-  `Cache-Control: private, must-revalidate` and `Vary: Authorization, X-Tenant-Id`.
-  A request whose `If-None-Match` matches gets `304 Not Modified`.
-- Secured route model binding gives `view` responses an `ETag` derived from the
-  model's ID and loaded data, with object keys sorted for stability. Plain
-  records use `id` and `updated_at` (falling back to `created_at`). Both use the
-  same 304 handling.
-  Update and delete writes compare a supplied `If-Match` with that value and
-  answer a mismatch with 412. API writes also require the header by default.
-  Web routes can accept ordinary HTML form posts and may opt in to requiring
-  the header with `requireIfMatch: true`. Reads still run authorization.
+- `cachedJson` and `conditionalJsonResponse` derive a weak `ETag` from the
+  complete serialized JSON. A cache miss serializes the payload once. Responses
+  default to `Cache-Control: private, must-revalidate` and vary by `Authorization`
+  and `X-Tenant-Id`. Application cache restrictions and existing `Vary` fields
+  carry through to `304 Not Modified`.
+- `kernel.bindModel` and `kernel.bindModelByKey` handle a validator supplied by
+  the response. A stable row-only view can set `etag: true` on its record policy
+  to use the framework's strong row tag. Generated module views select this
+  option for their fixed projections. The projection must produce stable bytes
+  from the row, including across content negotiation variants. Use `etag: false`
+  to leave conditional reads to the handler.
+- A representation with loaded relationships, appends, computed fields or
+  other request-dependent data can use the JSON helper or supply an `ETag`
+  that covers the complete representation and its variants. A streaming view
+  can provide its validator from its own metadata. The framework passes through
+  the stream and can choose a bodyless 304 without reading it. Leave out the
+  validator if there is no reliable version for that representation.
 
-`FEATURE_ETAG=false` turns off all of these: no `ETag` headers, no 304 responses
-and no `If-Match` checks.
+After lookup and authorization, conditional reads apply to `200 OK` responses
+to GET and HEAD. HEAD and 304 responses carry no body. Redirects, partial
+responses, and returned or thrown errors retain their normal handling.
+When a conditional read supplies both headers, `If-Match` is evaluated first.
+
+Use the strong `ETag` from a row-only read for `If-Match` on bound updates and
+deletes. When using separate read projections or composite representations,
+expose a stable row-only view for editing clients. Its tag tracks the loaded
+row data. The composite tag tracks the bytes or version of the composite
+representation. Generated model-backed resource controllers can opt into the
+row validator when their show method is bound with `etag: true`.
+
+API writes require `If-Match` by default. Web form submissions can omit it.
+Set `requireIfMatch` to override the default. `If-Match` uses strong comparison,
+so `W/` tags never match. `If-None-Match` uses weak comparison, so the same
+opaque value can match with or without `W/`. Both accept a comma-separated
+list of quoted tags or a lone `*` for an existing resource. An invalid
+`If-None-Match` list has no match. A failed `If-Match`, a matching write
+`If-None-Match`, or a missing required header yields 412. A record already
+missing or concealed by authorization yields 404. Fetch a fresh row tag if
+the client still has a weak tag from an older response.
+
+For conditional writes on persisted framework models, the framework locks and
+rechecks the complete database row before entering the action. It uses the
+request's existing transaction in RLS and opens one for single-tenant routes.
+Use the supplied model and action database ports for writes in that
+transaction. If the row changes before the lock is acquired and the new
+version still satisfies the preconditions, the binder resolves and authorizes
+the row again under the lock. The route must still identify the same record.
+A row deleted before lock acquisition returns 412. Use a full model lookup
+for conditional updates and deletes. Lower-level secured binding resolvers can
+accept an optional third argument and use that transaction during re-resolution.
+Resolvers returning plain application objects must enforce atomicity in their
+own storage operations.
+
+With `FEATURE_ETAG=false`, the framework skips automatic validators and
+precondition handling. Headers set by application handlers are retained.
 
 ## Request throttling
 

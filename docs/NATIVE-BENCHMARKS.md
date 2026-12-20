@@ -153,3 +153,37 @@ application security, identity, quota and observability layers. Report each
 profile separately. Pin the server and client to different logical CPUs,
 alternate the order of the profiles, and report trial medians and p95 latency.
 Keep any run that misses the CPU budget visible alongside the other results.
+
+## Comparing releases
+
+The 350 µs ceiling catches severe slowdowns. A change can pass that ceiling
+and still undo a useful optimization. For a release comparison, install both
+sets of packed packages into identical applications, including the same
+driver settings, route declarations, seed sizes and logging level. Verify
+the response body and security headers before comparing rates.
+
+Run paired trials on the same host, alternating the order (A, B, B, A).
+Bracket each pair with the same bare handler. Keep individual sample counts,
+server CPU per request, throughput, p50, p95, p99 and resident memory.
+Record CPU throttling and virtual CPU steal time. If the unchanged handler
+also shifts materially, repeat on a quieter host. Investigate sustained
+changes around 5% in CPU or throughput and 10% in p95. A single run on a
+shared host cannot establish a release regression.
+
+Keep the following operation counts visible in ordinary regression tests.
+
+- A nested validation callback runs once per applicable value. Check invalid
+  paths as well as a successful request.
+- A boot that migrates and checks readiness can share one file inventory.
+  A subsequent boot must see new migrations.
+- An eligible anonymous read needs no persistence invocation. Presenting
+  credentials or selecting a tenant can change that path.
+- Compare unguarded reads separately from conditional writes. Protecting a
+  model update with `If-Match` adds a locking read. A single-tenant route
+  can also need a transaction boundary. A route already running in its RLS
+  transaction reuses it. Measure the SQL count alongside correctness under
+  concurrent edits.
+
+Check connection acquisition and release totals after the server drains.
+Use a dedicated performance run for latency and memory comparisons. Keep
+the per-change checks focused on counts, ownership and response semantics.

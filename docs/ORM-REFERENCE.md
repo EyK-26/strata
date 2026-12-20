@@ -40,6 +40,13 @@ relations recursively. A cyclic relationship graph raises a `TypeError`. Instanc
 operation, before commit; use model listeners or `afterCommit` for commit-aware
 effects. See [observer ordering](DATABASE.md#select-models-from-the-current-session).
 
+`makeVisible('label')` reveals that attribute on the instance, including
+when a class hides it or lists other visible fields. With no allowlist, the
+other public fields stay public. `makeHidden('label')` hides it again.
+The last choice for each field wins. Loaded relations and appended accessors
+follow these rules too. A hidden append is skipped before its getter runs.
+Use a resource with explicit fields for a stable public response.
+
 After `with('category')`, read the eager value with `product.loaded('category')`.
 For a dynamic relation declaration you can provide the expected type as
 `product.loaded<Category>('category')`. `withCount('comments')` places the

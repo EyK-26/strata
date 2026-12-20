@@ -64,6 +64,7 @@ interface ModelState<R extends object> {
 	readonly exists: boolean;
 	readonly hidden: readonly string[];
 	readonly visible: readonly string[] | undefined;
+	readonly revealed?: readonly string[];
 	readonly appends: readonly string[];
 }
 

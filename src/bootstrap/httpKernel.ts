@@ -1,5 +1,6 @@
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
+import type { TransactionSession } from '@getstrata/core/database/session';
 import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
@@ -15,6 +16,7 @@ import {
 	type ScimThrottleOptions,
 } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
+	checksModelPrecondition,
 	prepareModelAuthorization,
 	type RouteModelAuthorization,
 	type RouteModelBindingPorts,
@@ -39,6 +41,7 @@ import {
 import type { ComposedRouteHandler } from '#strata-http-route';
 import {
 	assertHttpHandler,
+	businessPorts,
 	identityModes,
 	isThrottled,
 	ownedHttpRoute,
@@ -230,8 +233,12 @@ class HttpKernel {
 	): ComposedRouteHandler<RouteRequest<Params>> {
 		const policy = prepareModelAuthorization(authorization);
 
-		const route = this.route<RouteRequest<Params>>((request, ports) => {
-			const bound = (req: RouteRequest<Params>, model: Model) => handler(req, model, ports);
+		const bind = (request: RouteRequest<Params>, ports: BusinessRequestPorts) => {
+			const actionPorts = (database?: TransactionSession) =>
+				database && database !== ports.database ? businessPorts({ ...ports, database }) : ports;
+
+			const bound = (req: RouteRequest<Params>, model: Model, database?: TransactionSession) =>
+				handler(req, model, actionPorts(database));
 
 			const binding = this.routeModelBindingPorts(ports.auth, { database: ports.database });
 
@@ -239,20 +246,39 @@ class HttpKernel {
 				'key' in resolve
 					? securedBindRouteModelByKey<Params, Model | null | undefined, Param>(
 							param,
-							(key, req) => resolve.key(key, req, ports),
+							(key, req, database) => resolve.key(key, req, actionPorts(database)),
 							policy,
 							bound,
 							binding,
 						)
 					: securedBindRouteModel<Params, Model | null | undefined, Param>(
 							param,
-							(id, req) => resolve.id(id, req, ports),
+							(id, req, database) => resolve.id(id, req, actionPorts(database)),
 							policy,
 							bound,
 							binding,
 						);
 
 			return run(request);
+		};
+
+		const route = this.route<RouteRequest<Params>>((request, ports) => {
+			const database = ports.database;
+
+			if (
+				this.etagEnabled &&
+				checksModelPrecondition(policy, request.method) &&
+				(request.headers.has('if-match') || request.headers.has('if-none-match')) &&
+				!('requestRollback' in database)
+			) {
+				// Run the lookup, authorization and action together so the bound model and
+				// any aliases the handler resolves use the transaction that owns the lock.
+				return database.transaction((selected) =>
+					bind(request, businessPorts({ ...ports, database: selected })),
+				);
+			}
+
+			return bind(request, ports);
 		}, options);
 
 		return recordModelRouteContract(route, {

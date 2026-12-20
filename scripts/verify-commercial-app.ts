@@ -76,11 +76,13 @@ try {
 			'bun',
 			'node_modules/create-strata/dist/cli.js',
 			'shop',
+			'--frontend=react',
 			'--api-tokens',
 			'--passkeys',
 			'--mfa',
 			'--email-verification',
 			'--tenancy=rls',
+			'--cache=redis',
 			'--queue=redis',
 			'--mail=smtp',
 			'--yes',
@@ -89,6 +91,20 @@ try {
 		installEnv,
 	);
 	const shop = join(root, 'shop');
+
+	const { layers } = await Bun.file(join(shop, 'strata.layers.json')).json();
+
+	assert.equal(layers.frontend, 'react');
+	assert.equal(layers.database, 'postgres');
+	assert.equal(layers.auth, 'cookie-token');
+	assert.equal(layers.passkeys, true);
+	assert.equal(layers.extras.mfa, true);
+	assert.equal(layers.extras.emailVerification, true);
+	assert.equal(layers.tenancy, 'rls');
+	assert.equal(layers.cache, 'redis');
+	assert.equal(layers.queue, 'redis');
+	assert.equal(layers.mail, 'smtp');
+	assert.equal(layers.docker.enabled, false);
 
 	const candidates = await Bun.file(join(fixture.app, 'package.json')).json();
 
@@ -107,12 +123,33 @@ try {
 
 	await Bun.write(manifest, JSON.stringify(project));
 	run(shop, ['bun', 'install', '--prefer-offline'], installEnv);
+	for (const name of ['core', 'bootstrap', 'cli']) {
+		const installed = await Bun.file(
+			join(shop, 'node_modules/@getstrata', name, 'package.json'),
+		).json();
+
+		const candidate = await Bun.file(
+			join(repo, 'packages', `strata-${name}`, 'package.json'),
+		).json();
+
+		assert.equal(installed.version, candidate.version);
+	}
+
 	const sources = {
 		'shop.ts.txt': 'src/modules/shop/index.ts',
 		'0010_shop.ts.txt': 'src/db/migrations/0010_shop.ts',
 		'shop.test.ts.txt': 'tests/shop.test.ts',
+		'CatalogPage.tsx.txt': 'resources/js/Pages/Shop/Catalog.tsx',
 	};
 
+	const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
+
+	run(shop, [...strata, 'make:event', 'OrderPlaced'], installEnv);
+	run(
+		shop,
+		[...strata, 'make:listener', 'Shop/PrepareReceipt', '--event=order.placed', '--durable'],
+		installEnv,
+	);
 	for (const [source, target] of Object.entries(sources)) {
 		const destination = join(shop, target);
 
@@ -129,6 +166,8 @@ try {
 		const env = {
 			PATH: process.env.PATH,
 			DATABASE_URL: fixture.runtimeUrl,
+			API_PREFIX: '/api/v1',
+			APP_SDK_CLASS: 'ShopClient',
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl,
 			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			APP_ENV: 'local',
@@ -169,22 +208,25 @@ try {
 
 		const original = await readComposition();
 
-		const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
-
 		run(shop, [...strata, 'make:module', 'Promotion', '--rls'], env);
+		run(shop, [...strata, 'make:command', 'CatalogStock'], env);
 		await copyFile(
 			join(repo, 'tests/fixtures/commercial/PromotionPolicy.ts.txt'),
 			join(shop, 'src/modules/promotion/policies/PromotionPolicy.ts'),
 		);
+		await copyFile(
+			join(repo, 'tests/fixtures/commercial/CatalogStockCommand.ts.txt'),
+			join(shop, 'src/cli/commands/CatalogStockCommand.ts'),
+		);
 		assert.deepEqual(await readComposition(), original);
 		run(shop, migrate, migrationEnv);
+		run(shop, [...strata, 'openapi:generate', '--sdk'], env);
+		run(shop, [...strata, 'openapi:check', '--sdk'], env);
 		run(
 			shop,
 			['bun', 'x', '--no-install', 'tsc', '--noEmit', '--noUnusedLocals', '--noUnusedParameters'],
 			installEnv,
 		);
-		run(shop, [...strata, 'openapi:generate'], env);
-		run(shop, [...strata, 'openapi:check'], env);
 		const { paths } = await Bun.file(join(shop, 'docs/openapi.json')).json();
 
 		assert.ok(paths['/api/v1/products'].get);
@@ -194,8 +236,10 @@ try {
 			...env,
 			SHOP_FIXTURE_SEED_URL: fixture.migrationUrl,
 		});
+		assert.match(run(shop, [...strata, 'catalog-stock', '1'], env), /Workspace 1 stock: 3\b/);
+		assert.match(run(shop, [...strata, 'catalog-stock', '2'], env), /Workspace 2 stock: 8\b/);
 		console.log(
-			'Packed shop passed migrations, strict compilation, OpenAPI and storefront acceptance.',
+			'Packed shop passed migrations, strict compilation, React storefront, OpenAPI SDK and workspace commands.',
 		);
 	} finally {
 		await Promise.all([mail.close(), clearOwnedKeys()]);

@@ -265,6 +265,28 @@ return {context:{async dispose(){calls.push('disposed')}},invoke(selection,work)
 		expect(calls.slice(-2)).toEqual([{ kind: 'command' }, 'disposed']);
 	}));
 
+test('generated jobs require a worker context and respect cancellation before work', () =>
+	inApp(async (root) => {
+		await expect(make('job', 'Job')).rejects.toThrow('make:job requires a specific job name');
+		await expect(readdir('src/jobs')).rejects.toMatchObject({ code: 'ENOENT' });
+		await make('job', 'SendReceipt');
+
+		const { default: SendReceipt } = await import(join(root, 'src/jobs/SendReceiptJob.ts'));
+
+		const job = new SendReceipt();
+
+		const data = { id: 17 };
+
+		expect(SendReceipt.jobName).toBe('send-receipt');
+		await expect(job.handle(data)).rejects.toThrow();
+		await expect(
+			job.handle(data, { signal: AbortSignal.abort(new Error('Stopped')) }),
+		).rejects.toThrow('Stopped');
+		await expect(
+			job.handle(data, { signal: new AbortController().signal }),
+		).resolves.toBeUndefined();
+	}));
+
 test('generated event listeners bind the declared event and validate its payload', () =>
 	inApp(async (root) => {
 		await make('event', 'Shop/OrderPlaced');
@@ -280,23 +302,47 @@ test('generated event listeners bind the declared event and validate its payload
 		expect(localSource).toContain('defineEventListener(OrderPlaced, async (payload) =>');
 		expect(localSource).toContain('if (!isOrderPlacedPayload(payload))');
 
-		const { listener: linked } = await import(
+		const { createListener: connectReceipt } = await import(
 			join(root, 'src/outbox/listeners/Shop/RetryReceipt.ts')
 		);
 
-		const { listener: external } = await import(
+		const { createListener: connectStock } = await import(
 			join(root, 'src/outbox/listeners/ExternalStock.ts')
 		);
 
 		const ports = { signal: new AbortController().signal, database: {} };
 
+		const received: unknown[] = [];
+
+		const record = async (...args: unknown[]) => {
+			received.push(args);
+		};
+
+		expect(() => connectReceipt()).toThrow('requires a handler');
+		const linked = connectReceipt(record);
+
+		const external = connectStock(record);
+
 		expect(linked.event).toBe('shop.order.placed');
 		await expect(linked.handle({ payload: { id: 'invalid' } }, ports)).rejects.toThrow(
 			'Invalid shop.order.placed payload.',
 		);
-		await expect(linked.handle({ payload: { id: 17 } }, ports)).resolves.toBeUndefined();
+		const event = { id: 'delivery-1', payload: { id: 17 } };
+
+		await expect(linked.handle(event, { ...ports, signal: AbortSignal.abort() })).rejects.toThrow();
+		expect(received).toEqual([]);
+		await expect(linked.handle(event, ports)).resolves.toBeUndefined();
+		expect(received).toEqual([[event.payload, ports, event]]);
+		const failed = connectReceipt(async () => {
+			throw new Error('receipt unavailable');
+		});
+
+		await expect(failed.handle(event, ports)).rejects.toThrow('receipt unavailable');
 		expect(external.event).toBe('external.stock');
-		await expect(external.handle({ payload: { sku: 'A-17' } }, ports)).resolves.toBeUndefined();
+		const stock = { payload: { sku: 'A-17' } };
+
+		await expect(external.handle(stock, ports)).resolves.toBeUndefined();
+		expect(received.at(-1)).toEqual([stock.payload, ports, stock]);
 	}));
 
 test('listener discovery reports ambiguous events and missing lifecycle models before writing', () =>

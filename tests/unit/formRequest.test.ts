@@ -3,8 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
 import { FormRequest, QueryFormRequest } from '@getstrata/core/http/formRequest';
 import {
+	arrayRule,
 	exists,
 	integerRule,
+	maxLength,
+	objectRule,
+	optional,
 	required,
 	stringRule,
 	unique,
@@ -74,6 +78,71 @@ describe('FormRequest', () => {
 
 		await expect(new CreateWidgetRequest(false).validate(request)).rejects.toThrow(ForbiddenError);
 	});
+});
+
+test('nested form validation evaluates each applicable leaf callback once per request', async () => {
+	const calls: unknown[] = [];
+
+	const option = objectRule({
+		sku: [
+			required(),
+			stringRule(),
+			maxLength(20),
+			(_field, value) => {
+				calls.push(value);
+
+				return value === 'UNKNOWN' ? 'Select an available SKU.' : undefined;
+			},
+		],
+		quantity: [integerRule(), optional().default(1)],
+	});
+
+	class StoreCheckout extends FormRequest.rules({
+		orders: [
+			required(),
+			arrayRule(
+				objectRule({
+					lines: [required(), arrayRule(objectRule({ options: [arrayRule(option)] }))],
+				}),
+			),
+		],
+	}) {}
+
+	const request = (...skus: string[]) =>
+		new Request('https://example.test/checkout', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				orders: [
+					{
+						lines: [{ options: skus.map((sku) => ({ sku, ignored: true, quantity: null })) }],
+					},
+				],
+			}),
+		});
+
+	const form = new StoreCheckout();
+
+	await expect(form.validate(request(' COFFEE-001 ', 'TEA-002'))).resolves.toEqual({
+		orders: [
+			{
+				lines: [
+					{
+						options: [
+							{ sku: 'COFFEE-001', quantity: 1 },
+							{ sku: 'TEA-002', quantity: 1 },
+						],
+					},
+				],
+			},
+		],
+	});
+	expect(calls).toEqual([' COFFEE-001 ', 'TEA-002']);
+	await expect(form.validate(request('TEA-002', 'UNKNOWN'))).rejects.toMatchObject({
+		status: 422,
+		details: { 'orders.0.lines.0.options.1.sku': ['Select an available SKU.'] },
+	});
+	expect(calls).toEqual([' COFFEE-001 ', 'TEA-002', 'TEA-002', 'UNKNOWN']);
 });
 
 describe('QueryFormRequest', () => {

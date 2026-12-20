@@ -24,6 +24,8 @@ export function migrationInventoryCheck(
 ) {
 	const expected = Object.freeze(migrations.map(({ name, checksum }) => ({ name, checksum })));
 
+	const names = expected.map(({ name }) => name);
+
 	return async (database: Pick<DatabaseSession, 'execute'>): Promise<boolean> => {
 		if (expected.length === 0) {
 			return true;
@@ -31,7 +33,7 @@ export function migrationInventoryCheck(
 
 		const records = await database.execute<{ name: string; checksum: string | null }>({
 			text: 'SELECT name, checksum FROM public.framework_migrations WHERE name = ANY($1::text[])',
-			params: [expected.map(({ name }) => name)],
+			params: [names],
 		});
 
 		const applied = new Map(records.map(({ name, checksum }) => [name, checksum]));

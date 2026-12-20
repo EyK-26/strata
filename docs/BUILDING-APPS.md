@@ -310,10 +310,56 @@ export default class StoreTaskRequest extends FormRequest.rules({
 }) {}
 ```
 
+The request class derives its normalized output type and JSON request schema from
+the field rules. Use `await new StoreTaskRequest().validate(request)` in a controller
+and `ReturnType<StoreTaskRequest['validatePayload']>` when you need to name the
+output type. The `openApi.body` route option uses the class's schema for OpenAPI and
+SDK generation. Set `openApi.bodyRequired: false` when the handler accepts an
+absent body. Use `openApi.requestBody` and declare the responses explicitly for a
+custom decoder or a different media type.
+
+The generated types describe canonical JSON input. Send JSON numbers and booleans
+as numbers and booleans, and omit absent optional fields. Runtime rules also
+accept supported form strings, apply defaults, trim strings, and strip undeclared
+fields. Validation errors identify nested fields with dot-separated paths such
+as `items.0.quantity`.
+
+Custom callbacks and database rules can enforce constraints that JSON Schema
+cannot describe, such as scoped uniqueness. A custom `FormRequest` can expose
+its own static `schema` when its parser requires an explicit contract.
+
 `FormRequest` reads JSON. Use `WebFormRequest` from
 `@getstrata/core/http/webFormRequest` for HTML forms or JSON. Its optional
 `{ preserveRepeated: true }` retains repeated form fields as arrays. Validate their
 multiplicity explicitly. Validation does not authorize a row or replace `$fillable`.
+
+## Generate the TypeScript SDK
+
+Run these commands from the application directory with the feature settings you deploy.
+
+```bash
+bun strata openapi:generate --sdk
+bun strata openapi:check --sdk
+```
+
+Commit `docs/openapi.json` and `sdk/typescript/client.ts`. If `APP_NAME` is
+`Tasks` and `API_PREFIX` is `/api/v1`, the generated `TasksClient` calls the
+tasks route below as follows. Set `APP_SDK_CLASS` to choose another class name.
+
+```ts
+import { TasksClient } from './sdk/typescript/client.ts';
+
+const client = new TasksClient('https://tasks.example.test');
+const response = await client.postTasks({
+	headers: { Authorization: `Bearer ${token}` },
+	body: { title: 'Review the purchase order' },
+});
+```
+
+Pass documented path, query and header parameters in `operationPath`,
+`operationQuery` and `operationHeaders`. The client serializes typed JSON
+bodies and returns a fetch `Response`. Check its status before reading the
+response body.
 
 ## Write a controller and register routes
 
@@ -363,6 +409,7 @@ import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
 import { TaskController } from '../http/controllers/TaskController';
+import StoreTaskRequest from '../http/requests/StoreTaskRequest';
 import { Task } from '../models/Task';
 
 export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
@@ -381,6 +428,7 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 				auth: 'required',
 				ability: 'tasks:create',
 				policy: { resource: 'tasks', action: 'create' },
+				openApi: { body: StoreTaskRequest },
 			}),
 		},
 		'/api/v1/tasks/:id': {
@@ -405,6 +453,16 @@ selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
 `csrf: 'exempt'` for independently authenticated integrations such as signed
 provider callbacks. A module's `order` controls its relative assembly order.
 
+Use `kernel.read` for JSON GET and HEAD endpoints whose handlers need only the
+request, such as a public version endpoint. Declare it under `GET` in the route
+map to get the transport's implicit HEAD response. Use `kernel.route` when the
+endpoint needs database ports or route policies such as `auth` and `ability`.
+Anonymous requests in a non-tenanted app with standard credential resolution
+skip persistence execution. Presented credentials, custom identity resolution,
+RLS tenancy and transport callbacks that receive database ports use owned
+execution. Both declarations apply middleware, admission, request deadlines and
+response policy.
+
 For slugs, UUIDs and other string keys, use `kernel.bindModelByKey` with
 the same policy and handler. The lookup receives a trimmed non-empty string.
 For example, load a task with
@@ -413,10 +471,11 @@ The kernel supplies the scoped binding ports and records a string path
 parameter for OpenAPI. The lower-level `securedBindRouteModelByKey` helper
 is exported from `@getstrata/core/http/securedRouteModelBinding`.
 
-With ETags enabled, send the `ETag` from the
-resource's GET response as `If-Match` on update/delete. A stale tag returns 412.
-A JSON route that requires the precondition also returns 412 when the header is
-missing.
+For a stable row-only view, enable the strong row validator with `etag: true`.
+Send the returned `ETag` as `If-Match` on update or delete. A stale tag returns
+412, as does a missing header on a route that requires it. Composite views can
+supply a validator that covers their complete representation. See [conditional
+requests](NATIVE-HTTP.md#conditional-requests).
 
 Use `parsePaginationQuery(request)` from `@getstrata/core/http/pagination` to
 read `page` (default 1) and `per_page` (default 15, maximum 100). It returns
@@ -583,7 +642,12 @@ are recorded as failed jobs with `queue:recover-quarantined --force` once it is 
 Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.
 The owner stops admission, drains work and closes resources. Use declared providers
-for shared services and startup work; see [application ownership](APPLICATION-OWNERSHIP.md).
+for shared services and startup work. Use `scope.acquire` for a handle owned by
+one task and its children. The runtime allocates ownership groups when work
+acquires a resource or creates a child. A request that does neither and has no
+execution-scoped resource bindings needs no resource group. Cleanup waits for
+joined children before releasing their parent's handles. See
+[application ownership](APPLICATION-OWNERSHIP.md).
 
 ## Continue
 

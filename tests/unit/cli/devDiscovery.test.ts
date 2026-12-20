@@ -134,13 +134,10 @@ export const migrations={
 			await writeFile(
 				join(root, 'server.ts'),
 				`
-import {appendFileSync} from "node:fs";
-import {appendFile,open,unlink} from "node:fs/promises";
+import {appendFileSync,closeSync,openSync} from "node:fs";
+import {appendFile,unlink} from "node:fs/promises";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-const lock=await open("active","wx");
-await lock.close();
-appendFileSync("events",JSON.stringify({kind:"acquired",pid:process.pid})+"\\n");
 const keepAlive=setInterval(()=>{},1000);
 const deadline=setTimeout(()=>process.exit(99),10000);
 let draining=false;
@@ -157,6 +154,10 @@ for(const signal of ["SIGINT","SIGTERM"]){
     process.exit(7);
   });
 }
+// A restart can arrive during the first async operation. Own shutdown before
+// acquiring the exclusive marker and record ownership in the same turn.
+closeSync(openSync("active","wx"));
+appendFileSync("events",JSON.stringify({kind:"acquired",pid:process.pid})+"\\n");
 const markers=[];
 for(const directory of ["src/jobs","src/listeners","domains","src/db/migrations"]){
   try{

@@ -175,7 +175,7 @@ export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
     database.model(${moduleName}).find(id);
 
   // Keep workspace records out of shared caches. Use an If-Match precondition when supplied.
-  const recordOptions = { etag: false, requireIfMatch: false };
+  const recordOptions = { requireIfMatch: false };
 
   return {
     [apiBase]: {
@@ -183,7 +183,7 @@ export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
       POST: kernel.route(controller.store, { auth: "required", ability: "${collection}:create", policy: routePolicy(policies, "${collection}", "create"), openApi: { summary: "Create ${moduleName}", body: Store${moduleName}Request, resource: to${moduleName}Resource, status: 201 } }),
     },
     [apiBase + "/:id"]: {
-      GET: kernel.bindModel("id", find, { ...recordPolicy(policies, "${collection}", "view"), ...recordOptions }, controller.show, { auth: "required", ability: "${collection}:view", openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } }),
+      GET: kernel.bindModel("id", find, { ...recordPolicy(policies, "${collection}", "view"), etag: true }, controller.show, { auth: "required", ability: "${collection}:view", openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } }),
       PATCH: kernel.bindModel("id", find, { ...recordPolicy(policies, "${collection}", "update"), ...recordOptions }, controller.update, { auth: "required", ability: "${collection}:update", openApi: { summary: "Update ${moduleName}", body: Update${moduleName}Request, resource: to${moduleName}Resource } }),
       DELETE: kernel.bindModel("id", find, { ...recordPolicy(policies, "${collection}", "delete"), ...recordOptions }, controller.destroy, { auth: "required", ability: "${collection}:delete", openApi: { summary: "Delete ${moduleName}", responses: { 204: { description: "Record deleted" } } } }),
     },

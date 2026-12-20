@@ -53,7 +53,7 @@ describe('application OpenAPI metadata', () => {
 
 		expect(sdk).toContain('operationHeaders: { "Idempotency-Key": string }');
 		expect(sdk).toContain('headers.set("Idempotency-Key"');
-		expect(sdk).toContain('async getOrders(init: RequestInit = {})');
+		expect(sdk).toContain('async getOrders(init: globalThis.RequestInit = {})');
 	});
 	test('reports invalid path and duplicate header parameters', () => {
 		const spec = generateOpenApiSpec([
@@ -87,11 +87,13 @@ test('generated SDK requires and sends declared headers without losing native he
 
 	const server = Bun.serve({
 		port: 0,
-		fetch(request) {
+		async fetch(request) {
 			return Response.json({
 				key: request.headers.get('Idempotency-Key'),
 				auth: request.headers.get('Authorization'),
 				method: request.method,
+				contentType: request.headers.get('Content-Type'),
+				body: await request.json(),
 			});
 		},
 	});
@@ -110,7 +112,10 @@ test('generated SDK requires and sends declared headers without losing native he
 			url: string,
 		) => {
 			postOrders(
-				init: RequestInit & { operationHeaders: { 'Idempotency-Key': string } },
+				init: Omit<RequestInit, 'body'> & {
+					operationHeaders: { 'Idempotency-Key': string };
+					body: { quantity?: number };
+				},
 			): Promise<Response>;
 		};
 
@@ -119,17 +124,20 @@ test('generated SDK requires and sends declared headers without losing native he
 		const response = await client.postOrders({
 			operationHeaders: { 'Idempotency-Key': 'stable-checkout-key' },
 			headers: new Headers({ Authorization: 'Bearer fixture' }),
+			body: { quantity: 3 },
 		});
 
 		expect(await response.json()).toEqual({
 			key: 'stable-checkout-key',
 			auth: 'Bearer fixture',
 			method: 'POST',
+			contentType: 'application/json',
+			body: { quantity: 3 },
 		});
 		await expect(client.postOrders({} as never)).rejects.toThrow('Required operation header');
 		await writeFile(
 			join(directory, 'types.ts'),
-			`${sdk}\nconst client = new ${Object.keys(loaded)[0]}();\n// @ts-expect-error Required operation header is missing\nclient.postOrders({});\nclient.postOrders({operationHeaders: {"Idempotency-Key":"key"}});\n`,
+			`${sdk}\nconst client = new ${Object.keys(loaded)[0]}();\n// @ts-expect-error Required operation header is missing\nclient.postOrders({body:{}});\nclient.postOrders({operationHeaders: {"Idempotency-Key":"key"}, body:{quantity:3}});\n`,
 		);
 		const compiler = Bun.spawn(
 			[

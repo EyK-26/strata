@@ -7,8 +7,10 @@ import type { AfterCommitRepositoryListener } from '@getstrata/core/database/def
 import {
 	defineModel,
 	field,
+	isModelClass,
 	type ModelAttributes,
 	modelEffects,
+	modelFieldKind,
 	modelTable,
 } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
@@ -18,7 +20,7 @@ import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 class Category extends defineModel({
-	table: 'authoring_categories',
+	table: 'categories',
 	fields: { id: field.number(), name: field.string() },
 }) {
 	static $fillable = ['name'] as const;
@@ -44,11 +46,12 @@ class Note extends defineModel({
 }) {
 	static $fillable = ['body', 'category_id', 'metadata'] as const;
 	static $timestamps = false;
+	static $hidden = ['metadata'] as const;
 	upperBody() {
 		return this.get('body').toUpperCase();
 	}
 	category() {
-		return this.belongsTo(Category, 'category_id');
+		return this.belongsTo(Category);
 	}
 }
 
@@ -91,7 +94,7 @@ test('registry assembly rejects a class whose static name is not a string', () =
 
 async function schema(database: DatabaseSession) {
 	await database.execute({
-		text: 'CREATE TABLE authoring_categories(id SERIAL PRIMARY KEY, name TEXT)',
+		text: 'CREATE TABLE categories(id SERIAL PRIMARY KEY, name TEXT)',
 		params: [],
 	});
 	await database.execute({
@@ -122,6 +125,7 @@ function typeContract(database: DatabaseSession) {
 	void notes.findOrFail(1).then(async (note) => {
 		(await note.category().where({ name: 'work' }).first())?.displayName();
 		(await note.category())?.displayName();
+		note.loaded('category')?.displayName();
 		// @ts-expect-error Class relationship filters use declared field values.
 		note.category().where({ name: 1 });
 		// @ts-expect-error Class relationship filters reject undeclared fields.
@@ -152,6 +156,91 @@ function typeContract(database: DatabaseSession) {
 void typeContract;
 
 describe('class model authoring', () => {
+	test('class field kinds are available from the declaration without database work', () => {
+		expect(isModelClass(Note)).toBe(true);
+		expect(isModelClass(class Other {})).toBe(false);
+		expect(modelFieldKind(Note, 'body')).toBe('string');
+		expect(modelFieldKind(Note, 'category_id')).toBe('number');
+		expect(modelFieldKind(Note, 'metadata')).toBeUndefined();
+		expect(modelFieldKind(Note, 'undeclared')).toBeUndefined();
+	});
+
+	test('conventional eager relations preserve typed access and serialize without extra queries', async () => {
+		const statements: string[] = [];
+
+		await withIsolatedBoundDatabase(
+			'b1_authoring',
+			{ definition: settings, observe: ({ text }) => statements.push(text) },
+			async (database) => {
+				await schema(database);
+				const categories = database.model(Category);
+
+				const notes = database.model(Note);
+
+				const category = await categories.create({ name: 'catalog' });
+
+				await notes.create({
+					body: 'first',
+					category_id: category.id,
+					metadata: { tags: ['private'] },
+				});
+				await notes.create({ body: 'second', category_id: category.id });
+				await notes.create({ body: 'uncategorized', category_id: null });
+
+				const present = (note: Note) => {
+					const loadedCategory = note.loaded('category');
+
+					return {
+						body: note.get('body'),
+						...(loadedCategory === undefined
+							? {}
+							: { category: loadedCategory?.displayName() ?? null }),
+					};
+				};
+
+				const unloaded = await notes.where({ body: 'first' }).first();
+
+				if (!unloaded) {
+					throw new Error('Expected the note fixture.');
+				}
+
+				expect(present(unloaded)).toEqual({ body: 'first' });
+
+				statements.length = 0;
+				const eager = await notes
+					.with('category')
+					.orderBy({ column: 'id', direction: 'ASC' })
+					.get();
+
+				expect(eager.map(present)).toEqual([
+					{ body: 'first', category: 'CATALOG' },
+					{ body: 'second', category: 'CATALOG' },
+					{ body: 'uncategorized' },
+				]);
+				expect(eager[0]?.toJSON().category).toEqual({ id: category.id, name: 'catalog' });
+				expect(eager[0]?.toJSON()).not.toHaveProperty('metadata');
+				expect(statements).toHaveLength(2);
+
+				statements.length = 0;
+				const loaded = await categories.with('notes').findOrFail(category.id);
+
+				expect(
+					loaded
+						.loaded('notes')
+						?.map((row) => row.upperBody())
+						.sort(),
+				).toEqual(['FIRST', 'SECOND']);
+				expect(loaded.toJSON().notes).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ body: 'first' }),
+						expect.objectContaining({ body: 'second' }),
+					]),
+				);
+				expect(statements).toHaveLength(2);
+			},
+		);
+	});
+
 	test('infers an internal repository and hydrates subclass methods and class relationships', async () => {
 		const events: ModelAttributes<Note>[] = [];
 

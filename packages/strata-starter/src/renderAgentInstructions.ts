@@ -63,10 +63,8 @@ with each supported credential and keep token scopes narrow.
 Use the local CLI from this directory; inspect each command's help before guessing flags:
 
 \`\`\`sh
-bun strata make:model Product
-bun strata make:migration create_products
-bun strata make:controller ProductController
-bun strata make:request StoreProductRequest
+bun strata make:model Product -mfs
+bun strata make:controller ProductController --resource --model=Product
 bun strata make:policy ProductPolicy
 \`\`\`
 
@@ -75,9 +73,11 @@ bun strata make:policy ProductPolicy
    Put relationships on the model class, for example
    category() { return this.belongsTo(Category, "category_id"); }.
    Register both model classes. Ordinary models need no separate XxxRepository.
-2. Implement a new migration for the actual table/columns/indexes. Model declarations
+2. Review the generated migration, including columns, indexes and rollback. Model declarations
    do not change the database. Keep applied migrations intact.
-3. Validate input in a request and authorize the operation/resource. A fillable list
+3. Extend the generated FormRequest.rules validation and register the same class as
+   openApi.body. Keep output fields explicit in the resource. Authorize the operation
+   through the application policy and bind records with kernel.bindModelByKey. A fillable list
    is not authorization. Derive identity/ownership values from trusted context.
 4. Put application behavior in the controller or a service that adds real domain
    behavior. Register routes through the existing kernel/middleware composition.
@@ -103,8 +103,23 @@ Write and find users by email only through the account services (accounts.emailC
 ${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls ? 'Define named workspace grants in src/config/auth.ts. Require an active membership on the selected host for workspace actions. Keep the identity-only policy on account routes such as invitation acceptance, which can run before membership is active. Recheck workspace permissions with runWorkspaceAction for jobs and commands. A home tenant or platform role grants no workspace access.\n' : ''}See [Accounts and sign-in](README.md#accounts-and-sign-in) for the routes and credential transitions selected here. To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
 
 Keep the generated authentication and account-state checks. Authentication, abilities and resource policies are separate checks; do not bypass them in a new endpoint.
-${decisions.cookie ? `Preserve the existing cookie/CSRF handshake and server-side session handling. JSON clients refresh the CSRF token after ${decisions.mfa ? 'session sign-in, session logout or browser MFA enrollment' : 'session sign-in or logout'}. Do not store session credentials in browser storage or mint cookies in controllers.\n` : ''}${decisions.token ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns and tenant-aware models. On create, supply the trusted owner with database.model(Product).create(values, { tenant_id: established.tenant.id }); tenant_id stays outside the fillable fields. Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers. A new table forces RLS with a policy; declare narrower runtime access, or none, in src/db/runtimeGrants.ts.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
+${decisions.cookie ? `Preserve the existing cookie/CSRF handshake and server-side session handling. JSON clients refresh the CSRF token after ${decisions.mfa ? 'session sign-in, session logout or browser MFA enrollment' : 'session sign-in or logout'}. Do not store session credentials in browser storage or mint cookies in controllers.\n` : ''}${decisions.token ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns and tenant-aware models. The generated model migration defaults tenant_id to app_current_tenant_id() inside the workspace transaction. Keep tenant_id outside the fillable fields. If a custom schema needs an explicit owner, use database.model(Product).create(values, { tenant_id: established.tenant.id }). Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers. A new table forces RLS with a policy; declare narrower runtime access, or none, in src/db/runtimeGrants.ts.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
 ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail transport before relying on delivered account emails.\n' : 'SMTP is selected; use the configured transport and preserve failure/retry handling without logging credentials.\n'}
+## Feature work
+
+- Call the generated ProductSeeder(selected) in the development seed transaction.
+  Keep factories in src/db/factories. Never seed the live database with example data.
+- Use bun strata make:job SendReceipt and dispatch through
+  await services.queue.dispatch(new SendReceiptJob(), { id }) in a route factory's
+  handler. Design retry-safe work and verify the job payload type.
+- For durable work, generate bun strata make:event OrderPlaced and
+  bun strata make:listener SendReceipt --event=order.placed --durable. Register
+  the listener in src/outbox/registry.ts. In the same transaction as the order,
+  await publishOrderPlaced(services.outbox, transaction, { id }). Run the outbox worker.
+- Use bun strata make:command and the generated withDatabase helper for commands.${decisions.rls ? ' For tenant data, pass the workspace ID to withWorkspace and use its selected transaction.' : ''}
+- Start a feature test with bun strata make:test ProductTest. Follow tests/http.test.ts
+  for request setup and teardown. Check the actual status, payload and stored state.
+${decisions.serverViews ? '- Use bun strata make:view products/index, render the page from your controller with this.views.withPages<{ "products/index": { title: string; message: string } }>().render("products/index", { title: "Products", message: "Our catalog" }, { request }), and register the GET in src/routes/web.ts. Pass explicit page props.\n' : ''}
 ## Commands and validation
 
 Use the Bun version in .bun-version. Follow README.md for environment setup and

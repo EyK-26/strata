@@ -16,4 +16,6 @@ function majorOf(version: string): number {
 	return Number(version.split('.')[0]);
 }
 
+export const inventoryGuidance = `Restore .strata/generator.json from version control. For a pre-${MAINTAINED_BASELINE} prototype, start with a fresh project and database and port your code and data. See docs/UPGRADING.md.`;
+
 export { majorOf, MAINTAINED_BASELINE, releaseOf, STARTER_VERSION };

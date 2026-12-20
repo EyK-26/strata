@@ -250,8 +250,11 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 	const show = () => Response.json({});
 
 	const compiled = compileRouteMap({
-		'/items/:id': {
+		'/composite/:id': {
 			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view' }, show),
+		},
+		'/items/:id': {
+			GET: routes.bindModel('id', resolve, { resource: 'items', action: 'view', etag: true }, show),
 			PATCH: routes.bindModel('id', resolve, { resource: 'items', action: 'update' }, show),
 			DELETE: routes.bindModel(
 				'id',
@@ -267,17 +270,27 @@ test('model binding publishes lookup errors and respects its method-specific ETa
 		},
 	});
 
-	const methods = generateOpenApiSpec(getRouteInventory(compiled)).paths['/items/{id}'];
+	const { paths } = generateOpenApiSpec(getRouteInventory(compiled));
+
+	const methods = paths['/items/{id}'];
+
+	const composite = paths['/composite/{id}']?.get;
+
+	expect(composite).toHaveProperty('responses.404');
+	expect(composite).not.toHaveProperty('responses.304');
+	expect(composite).not.toHaveProperty('responses.200.headers.ETag');
 
 	expect(methods?.get).toMatchObject({
 		parameters: [
 			{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+			{ name: 'If-Match', in: 'header', required: false },
 			{ name: 'If-None-Match', in: 'header', required: false },
 		],
 		responses: {
 			200: { headers: { ETag: { schema: { type: 'string' } } } },
 			304: { headers: { ETag: { schema: { type: 'string' } } } },
 			404: { description: 'Record not found' },
+			412: { description: 'If-Match precondition failed' },
 			422: { description: 'Request validation failed' },
 		},
 	});

@@ -295,6 +295,20 @@ async function main(): Promise<void> {
 			`${specifiers.map((specifier, index) => `import * as m${index} from ${JSON.stringify(specifier)};`).join('\n')}\nexport const modules = [${specifiers.map((_, index) => `m${index}`).join(', ')}];\n`,
 		);
 
+		// An application may export request types from its own package. Typechecking
+		// alone misses private names or anonymous implementation classes leaking into .d.ts.
+		await writeFile(
+			join(consumer, 'src/requests.ts'),
+			`
+import { FormRequest } from '@getstrata/core/http/formRequest';
+import { arrayRule, integerRule, objectRule, required, stringRule } from '@getstrata/core/validation/rules';
+
+export const Edit = FormRequest.rules({ sku: [required(), stringRule()] });
+export class Checkout extends FormRequest.rules({
+  lines: [required(), arrayRule(objectRule({ quantity: [required(), integerRule()] }))],
+}) {}
+`,
+		);
 		const compilerOptions = {
 			target: 'ES2022',
 			strict: true,
@@ -304,6 +318,17 @@ async function main(): Promise<void> {
 		};
 
 		const profiles: Record<string, Record<string, unknown>> = {
+			'request-declarations': {
+				...compilerOptions,
+				noEmit: false,
+				declaration: true,
+				emitDeclarationOnly: true,
+				rootDir: 'src',
+				outDir: 'declarations',
+				module: 'ESNext',
+				moduleResolution: 'bundler',
+				skipLibCheck: true,
+			},
 			bundler: {
 				...compilerOptions,
 				module: 'ESNext',
@@ -330,13 +355,23 @@ async function main(): Promise<void> {
 		for (const [profile, options] of Object.entries(profiles)) {
 			const config = join(consumer, `tsconfig.${profile}.json`);
 
-			await writeFile(config, JSON.stringify({ compilerOptions: options, files: ['src/all.ts'] }));
+			const declarations = profile === 'request-declarations';
+
+			const files = [declarations ? 'src/requests.ts' : 'src/all.ts'];
+
+			await writeFile(config, JSON.stringify({ compilerOptions: options, files }));
 			const compiled = await run([join(consumer, 'node_modules/.bin/tsc'), '-p', config], consumer);
 
 			if (compiled.exitCode !== 0) {
-				failures.push(
-					`tsc (${profile}) over ${specifiers.length} subpaths failed:\n${compiled.output}`,
-				);
+				failures.push(`tsc (${profile}) failed:\n${compiled.output}`);
+			} else if (declarations) {
+				const emitted = await Bun.file(join(consumer, 'declarations/requests.d.ts')).text();
+
+				if (!emitted.includes('class Checkout') || !emitted.includes('const Edit')) {
+					failures.push('The consumer did not export both FormRequest declarations.');
+				} else {
+					console.log('Exported FormRequest declarations compile against packed packages.');
+				}
 			} else {
 				console.log(`Declarations compile under ${profile} for ${specifiers.length} subpaths.`);
 			}

@@ -1,0 +1,18 @@
+import type { ApplicationCommand } from '@getstrata/cli';
+
+export default {
+	name: 'catalog-stock',
+	description: 'Report the available units in a workspace catalog',
+	arguments: [{ name: 'workspace-id', description: 'Workspace to inspect' }],
+	async run({ withWorkspace, args }) {
+		const workspaceId = args['workspace-id'];
+		const stock = await withWorkspace(workspaceId, async (database) => {
+			const [row] = await database.execute<{ units: number }>({
+				text: 'SELECT COALESCE(SUM(stock), 0)::integer AS units FROM products',
+				params: [],
+			});
+			return row?.units ?? 0;
+		});
+		console.log(`Workspace ${workspaceId} stock: ${stock}`);
+	},
+} satisfies ApplicationCommand & { name: string };

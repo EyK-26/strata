@@ -26,8 +26,8 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 
 	const imports = {
 		api: [
-			'import { accountRequestContracts, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@getstrata/bootstrap/auth/accountWorkflows";',
-			`import { ${[...(plan.decisions.cookie ? ['csrfResponse'] : []), ...(plan.decisions.token ? ['issuedApiToken'] : [])].join(', ')} } from "@getstrata/bootstrap/auth/accountApiController";`,
+			'import { accountRequestContracts } from "@getstrata/bootstrap/auth/accountWorkflows";',
+			`import { ${['accountOkResponse', ...(plan.decisions.cookie ? ['csrfResponse'] : []), ...(plan.decisions.token ? ['issuedApiToken'] : [])].join(', ')} } from "@getstrata/bootstrap/auth/accountApiController";`,
 			...(plan.decisions.saml ||
 			(plan.decisions.htmlAuth && (plan.decisions.github || plan.decisions.oidc))
 				? ['import { SingleSignOnController } from "@getstrata/bootstrap/auth/enterpriseHttp";']

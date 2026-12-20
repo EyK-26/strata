@@ -1,10 +1,15 @@
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
-import { getBindingPorts, JsonScalarParameter } from '#strata-orm-internal';
+import { getBindingPorts, JsonScalarParameter, type Session } from '#strata-orm-internal';
 
 import { getRepositoryBinding, softDeleteReturning } from './baseRepository.ts';
 import type { Model } from './model.ts';
-import { acceptModelRecord, acceptRelationRecord, type ModelPort } from './modelAccess.ts';
+import {
+	acceptModelRecord,
+	acceptRelationRecord,
+	inspectModelState,
+	type ModelPort,
+} from './modelAccess.ts';
 import {
 	applyTimestampsOnCreate,
 	applyTimestampsOnUpdate,
@@ -40,6 +45,102 @@ function writePayload<TEntity extends object>(
 	}
 
 	return values as MutationValues<TEntity>;
+}
+
+type ModelTransaction = Extract<Session, { requestRollback(): void }>;
+
+function modelColumns<R extends object>(
+	columns: readonly (keyof R & string)[],
+	values: Partial<R>,
+): LoadedAttributes {
+	return Object.fromEntries(columns.map((column) => [column, values[column]]));
+}
+
+/** Hold the authorized persisted row until the conditional action finishes. */
+async function withLockedModel<R extends object, K extends keyof R & string, V>(
+	entity: Model<R, K>,
+	work: (model: Model<R, K>, database: ModelTransaction, latest?: R) => Promise<V>,
+	conflict: () => Error,
+): Promise<V> {
+	const facade = modelFacade(entity);
+
+	const { session, table } = facade.binding;
+
+	const { attributes, original, exists } = inspectModelState(entity);
+
+	const primaryKey = original[table.primaryKey];
+
+	if (
+		!exists ||
+		primaryKey == null ||
+		!Object.is(attributes[table.primaryKey], primaryKey) ||
+		!table.columns.every((column) => Object.hasOwn(original, column))
+	) {
+		throw conflict();
+	}
+
+	const snapshot = modelColumns(table.columns, original);
+
+	const lock = async (tx: ModelTransaction, model: Model<R, K>) => {
+		const lockedFacade = modelFacade(model);
+
+		const query = lockedFacade
+			.scopeQuery(lockedFacade.repository().query())
+			.where(keyWhere<R>({ [table.primaryKey]: primaryKey }))
+			.lockForUpdate({ of: [table.name] });
+
+		const deletedAt = resolveSoftDeleteColumn(table);
+
+		if (deletedAt && snapshot[deletedAt] != null) {
+			query.withTrashed();
+		}
+
+		const row = await query.first();
+
+		const current = row && lockedFacade.hydrateAttributes(row);
+
+		if (!current) {
+			throw conflict();
+		}
+
+		const currentValues = modelColumns(table.columns, current);
+
+		const changed = Object.keys(changedAttributes(currentValues, snapshot)).length > 0;
+
+		return work(model, tx, changed ? current : undefined);
+	};
+
+	if ('requestRollback' in session) {
+		return lock(session, entity);
+	}
+
+	return session.transaction((tx) => lock(tx, tx.model(facade.definition).bind(entity)));
+}
+
+function isLockedModel<T extends object, K extends keyof T & string>(
+	locked: Model<T, K>,
+	resolved: Model<T, K>,
+	latest: T,
+): boolean {
+	const expected = modelFacade(locked).binding;
+
+	const { primaryKey, columns } = expected.table;
+
+	const current = inspectModelState(resolved);
+
+	const stored = modelColumns(columns, latest);
+
+	return (
+		modelFacade(resolved).binding === expected &&
+		current.exists &&
+		Object.is(inspectModelState(locked).original[primaryKey], current.original[primaryKey]) &&
+		columns.every(
+			(column) =>
+				Object.hasOwn(current.original, column) && Object.hasOwn(current.attributes, column),
+		) &&
+		Object.keys(changedAttributes(modelColumns(columns, current.original), stored)).length === 0 &&
+		Object.keys(changedAttributes(modelColumns(columns, current.attributes), stored)).length === 0
+	);
 }
 
 /** Observer-wrapped insert/update of one model; the caller has already snapshotted its state. */
@@ -425,8 +526,10 @@ export {
 	forceDeleteModel,
 	incrementModel,
 	insertOwnedModels,
+	isLockedModel,
 	prepareModelUpdate,
 	refreshModel,
 	restoreModel,
 	saveModel,
+	withLockedModel,
 };

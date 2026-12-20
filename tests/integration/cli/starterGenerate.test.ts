@@ -932,7 +932,7 @@ describe('create-strata generate', () => {
 			scripts: Record<string, string>;
 		};
 
-		expect(pkg.dependencies['@getstrata/core']).toBe('^11.1.0');
+		expect(pkg.dependencies['@getstrata/core']).toBe('^12.0.0');
 		expect(pkg.scripts.dev).toBe('strata dev');
 		expect(pkg.scripts['queue:work']).toBeUndefined();
 		expect(existsSync(join(app, 'src/cli/register.ts'))).toBe(true);
@@ -1226,8 +1226,10 @@ describe('create-strata generate', () => {
 		expect(authModule).toContain('kernel.route(controller.loginWithToken,');
 		expect(authModule).toContain('kernel.route(controller.loginWithCookie,');
 		expect(authModule).toContain(
-			'kernel.route(sso.completeSaml, { identity: true, csrf: "exempt" })',
+			'POST: kernel.route(sso.completeSaml, { identity: true, csrf: "exempt", openApi: {',
 		);
+		expect(authModule).toContain('summary: "Complete SAML sign-in"');
+		expect(authModule).toContain('"application/x-www-form-urlencoded": { schema:');
 		expect(authModule).not.toContain('createOAuthStateCookie');
 		expect(authModule).not.toMatch(
 			/authenticatePasswordAccount|reserveCredential|runAuthWrite|grantTokenAbilities|\.model\(/,
@@ -2369,8 +2371,12 @@ export default probeModule;
 				expect(authModule).not.toContain('views.render("auth/');
 				expect(authModule).toContain('onThrottled: controller.registrationThrottled');
 				expect(authModule).not.toContain('renderHtmx');
-				expect(authModule).toContain('kernel.route(sso.startOidc)');
-				expect(authModule).toContain('kernel.route(sso.completeOidc, { identity: true })');
+				expect(authModule).toContain(
+					'GET: kernel.route(sso.startOidc, { openApi: { summary: "Start OIDC sign-in", responses:',
+				);
+				expect(authModule).toContain(
+					'GET: kernel.route(sso.completeOidc, { identity: true, openApi: { summary: "Complete OIDC sign-in",',
+				);
 			}
 		}
 	});

@@ -103,78 +103,94 @@ test('migrate refuses a removed dependency before applying its next migration', 
 		}
 	}));
 
-test('rollback refuses a migration reapplied in a newer batch after its plan was read', () =>
-	postgres(async (first, second) => {
-		const planned = deferred();
+test.each([1, 2])(
+	'rollback refuses a migration reapplied in batch %i after its plan was read',
+	(batch) =>
+		postgres(async (first, second) => {
+			const planned = deferred();
 
-		const resume = deferred();
+			const resume = deferred();
 
-		let generation = 0;
+			let generation = 0;
 
-		let downCalls = 0;
+			let downCalls = 0;
 
-		const base: Migration = {
-			name: '001_base',
-			async up(db) {
-				await db.unsafe('CREATE TABLE base_rows(id INTEGER PRIMARY KEY)');
-			},
-			async down(db) {
-				downCalls++;
-				await db.unsafe('DROP TABLE base_rows');
-			},
-		};
+			const base: Migration = {
+				name: '001_base',
+				async up(db) {
+					await db.unsafe('CREATE TABLE base_rows(id INTEGER PRIMARY KEY)');
+				},
+				async down(db) {
+					downCalls++;
+					await db.unsafe('DROP TABLE base_rows');
+				},
+			};
 
-		const child: Migration = {
-			name: '002_child',
-			async up(db) {
-				await db.unsafe(
-					'CREATE TABLE child_rows(generation INTEGER, parent_id INTEGER REFERENCES base_rows)',
-				);
-				await db.unsafe('INSERT INTO child_rows(generation) VALUES($1)', [++generation]);
-			},
-			async down(db) {
-				downCalls++;
-				await db.unsafe('DROP TABLE child_rows');
-			},
-		};
+			const child: Migration = {
+				name: '002_child',
+				async up(db) {
+					await db.unsafe(
+						'CREATE TABLE child_rows(generation INTEGER, parent_id INTEGER REFERENCES base_rows)',
+					);
+					await db.unsafe('INSERT INTO child_rows(generation) VALUES($1)', [++generation]);
+				},
+				async down(db) {
+					downCalls++;
+					await db.unsafe('DROP TABLE child_rows');
+				},
+			};
 
-		const migrations = [base, child];
+			const migrations = [base, child];
 
-		expect(await migrateDatabase(first, migrations)).toBe(2);
-		const rollingBack = rollbackDatabase(pauseAfterFirstCommit(first, planned, resume), migrations);
+			expect(await migrateDatabase(first, migrations)).toBe(2);
+			const rollingBack = rollbackDatabase(
+				pauseAfterFirstCommit(first, planned, resume),
+				migrations,
+			);
 
-		void rollingBack.catch(() => {});
-		try {
-			await bounded(planned.promise, 'rollback history snapshot');
-			expect(await rollbackDatabase(second, migrations)).toBe(2);
-			expect(await migrateDatabase(second, [base])).toBe(1);
-			expect(await migrateDatabase(second, migrations)).toBe(1);
-			expect(
-				await second.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name'),
-			).toEqual([
-				{ name: base.name, batch: 1 },
-				{ name: child.name, batch: 2 },
-			]);
-			expect(downCalls).toBe(2);
-			resume.resolve();
-			await expect(bounded(rollingBack)).rejects.toMatchObject({
-				message:
-					'Migration 002_child failed during down. None of the 2 migrations in this transaction was rolled back.',
-				cause: { message: 'Applied migration history changed during rollback. Retry the command.' },
-			});
-			expect(downCalls).toBe(2);
-			expect(await first.unsafe('SELECT generation FROM child_rows')).toEqual([{ generation: 2 }]);
-			expect(
-				await first.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name'),
-			).toEqual([
-				{ name: base.name, batch: 1 },
-				{ name: child.name, batch: 2 },
-			]);
-		} finally {
-			resume.resolve();
-			await rollingBack.catch(() => {});
-		}
-	}));
+			void rollingBack.catch(() => {});
+			try {
+				await bounded(planned.promise, 'rollback history snapshot');
+				expect(await rollbackDatabase(second, migrations)).toBe(2);
+
+				if (batch === 1) {
+					expect(await migrateDatabase(second, migrations)).toBe(2);
+				} else {
+					expect(await migrateDatabase(second, [base])).toBe(1);
+					expect(await migrateDatabase(second, migrations)).toBe(1);
+				}
+
+				expect(
+					await second.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name'),
+				).toEqual([
+					{ name: base.name, batch: 1 },
+					{ name: child.name, batch },
+				]);
+				expect(downCalls).toBe(2);
+				resume.resolve();
+				await expect(bounded(rollingBack)).rejects.toMatchObject({
+					message:
+						'Migration 002_child failed during down. None of the 2 migrations in this transaction was rolled back.',
+					cause: {
+						message: 'Applied migration history changed during rollback. Retry the command.',
+					},
+				});
+				expect(downCalls).toBe(2);
+				expect(await first.unsafe('SELECT generation FROM child_rows')).toEqual([
+					{ generation: 2 },
+				]);
+				expect(
+					await first.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name'),
+				).toEqual([
+					{ name: base.name, batch: 1 },
+					{ name: child.name, batch },
+				]);
+			} finally {
+				resume.resolve();
+				await rollingBack.catch(() => {});
+			}
+		}),
+);
 
 test('rollback skips history already removed by a completed competing rollback', () =>
 	postgres(async (first, second) => {

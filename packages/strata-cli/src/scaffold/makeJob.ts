@@ -33,8 +33,8 @@ interface ${payloadType} {
 class ${jobClass} extends Job<${payloadType}> {
   static override readonly jobName = "${jobSlug}";
 
-  override async handle(payload: ${payloadType}, context?: JobContext): Promise<void> {
-    context?.signal.throwIfAborted();
+  override async handle(payload: ${payloadType}, context: JobContext): Promise<void> {
+    context.signal.throwIfAborted();
 
     // Replace this example with retry-safe work for payload.id.
     console.log("Processing record", payload.id);

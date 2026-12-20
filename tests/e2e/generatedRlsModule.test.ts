@@ -1,7 +1,7 @@
 import { expect } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
@@ -304,6 +304,81 @@ export class TicketPolicy extends Policy {
 			SELECT to_regclass('module_ticket') AS module_table, to_regclass('tenant')::text AS tenant_table
 		`,
 			).toEqual([{ module_table: null, tenant_table: 'tenant' }]);
+
+			await pass([
+				cli,
+				'make:model',
+				'Warehouse/Stock',
+				'-m',
+				'--key-type=string',
+				'--primary-key=sku',
+			]);
+			await pass([
+				cli,
+				'make:controller',
+				'Inventory/StockController',
+				'--resource',
+				'--model',
+				'Warehouse/Stock',
+			]);
+			const stockModule = join(fixture.app, 'src/modules/standalone-stock');
+
+			await mkdir(stockModule, { recursive: true });
+			await writeFile(
+				join(stockModule, 'index.ts'),
+				`import type { AppModule, BusinessRequestPorts } from '@getstrata/bootstrap/contracts';
+import { definePolicies, Policy, routePolicy, recordPolicy } from '@getstrata/core/auth/policy';
+import { SaveStockRequest, StockController } from '../../http/controllers/Inventory/StockController.ts';
+import { WarehouseStock } from '../../models/Warehouse/Stock.ts';
+
+class StockPolicy extends Policy {
+  override viewAny() { return true; }
+  override create() { return true; }
+  override view() { return true; }
+  override update() { return true; }
+  override delete() { return true; }
+}
+const policies = definePolicies({ stock: new StockPolicy() });
+const controller = new StockController();
+const find = (sku: string, _request: Request, { database }: BusinessRequestPorts) =>
+  database.model(WarehouseStock).find(sku);
+
+export default {
+  name: 'standalone-stock',
+  models: [WarehouseStock],
+  policies,
+  routes({ kernel, apiPrefix }) {
+    const path = apiPrefix + '/warehouse-stock';
+    return {
+      [path]: {
+        GET: kernel.route(controller.index, { auth: 'required', ability: 'tickets:list', policy: routePolicy(policies, 'stock', 'viewAny') }),
+        POST: kernel.route(controller.store, { auth: 'required', ability: 'tickets:create', policy: routePolicy(policies, 'stock', 'create'), openApi: { body: SaveStockRequest } }),
+      },
+      [path + '/:sku']: {
+        GET: kernel.bindModelByKey('sku', find, { ...recordPolicy(policies, 'stock', 'view'), etag: true }, controller.show, { auth: 'required', ability: 'tickets:view' }),
+        PATCH: kernel.bindModelByKey('sku', find, recordPolicy(policies, 'stock', 'update'), controller.update, { auth: 'required', ability: 'tickets:update', openApi: { body: SaveStockRequest } }),
+        DELETE: kernel.bindModelByKey('sku', find, recordPolicy(policies, 'stock', 'delete'), controller.destroy, { auth: 'required', ability: 'tickets:delete' }),
+      },
+    };
+  },
+} satisfies AppModule;
+`,
+			);
+			await pass([cli, 'migrate'], migrateEnv);
+			await pass([
+				'src/rlsModuleProbe.ts',
+				'standalone',
+				firstToken,
+				secondToken,
+				ungrantedToken,
+				'',
+				excessiveToken,
+				memberToken,
+				ownerToken,
+			]);
+			expect(await admin`SELECT tenant_id, name FROM warehouse_stocks ORDER BY tenant_id`).toEqual([
+				{ tenant_id: 2, name: 'Other stock' },
+			]);
 			await pass([cli, 'make:module', 'Form', '--rls']);
 			await pass([cli, 'make:module', 'Not Found Error', '--rls']);
 			await pass(['run', 'check']);

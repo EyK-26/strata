@@ -63,15 +63,20 @@ import { Job, type JobContext } from '@getstrata/core/queue';
 
 class Deliver extends Job<{ businessId: string }> {
 	static override jobName = 'application.deliver';
-	async handle(payload: { businessId: string }, context?: JobContext) {
-		context?.signal.throwIfAborted();
+	async handle(payload: { businessId: string }, context: JobContext) {
+		context.signal.throwIfAborted();
 		// Use payload.businessId for durable business deduplication.
-		// Pass context?.signal to supported cancellable I/O.
+		// Pass context.signal to supported cancellable I/O.
 	}
 }
 ```
 
 ### Application services in jobs
+
+The worker provides a context on every attempt. Declare that argument when
+your job needs cancellation or services. Resolve required services directly
+so a missing binding fails the attempt. Dispatch through the queue to create
+the context, including when using the synchronous driver.
 
 A job reaches the application's services through its container, never through `process.env`. `context.services` is that container, read-only (`has` and `resolve`): the one HTTP route factories resolve from `dependencies.container`. It holds what the application's providers and modules bind there, such as `CORE_CACHE_TOKEN`, `CORE_QUEUE_TOKEN` and the auth services token, and every application service-graph token the definition lists in `contextServices`. To send email, resolve the built-in `CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens`. It is available on the container by default. The worker also constructs each job with these services: a discovered job class receives them as its constructor argument, and a manifest factory `{ name, create(services) }` receives them as its argument. A producer's `dispatch(new SendWelcome(), payload)` only reads the instance's name and priority, so a constructor that resolves services takes them as an optional parameter.
 
@@ -82,8 +87,8 @@ import { NEWSLETTER } from '../services/tokens.ts';
 
 class SendWelcome extends Job<{ email: string }> {
 	static override jobName = 'application.send-welcome';
-	async handle(payload: { email: string }, context?: JobContext) {
-		await context?.services.resolve(NEWSLETTER).welcome(payload.email, context.signal);
+	async handle(payload: { email: string }, context: JobContext) {
+		await context.services.resolve(NEWSLETTER).welcome(payload.email, context.signal);
 	}
 }
 ```

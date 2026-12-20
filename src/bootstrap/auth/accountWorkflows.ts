@@ -26,7 +26,6 @@ import {
 	pattern,
 	required,
 	stringRule,
-	validateObject,
 } from '@getstrata/core/validation/rules';
 
 export { recordAuthEventAfterCommit } from './authEvents';
@@ -34,6 +33,10 @@ export { recordAuthEventAfterCommit } from './authEvents';
 export const PASSWORD_MIN_LENGTH = 8;
 
 export const PASSWORD_MAX_LENGTH = 1024;
+
+export const ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH = 8;
+
+export const ACCOUNT_PASSWORD_CHANGE_MAX_BYTES = 256;
 
 const emailField = [required(), stringRule(), maxLength(254), emailRule()] as const;
 
@@ -68,8 +71,6 @@ const RegisterCredentialsRequest = FormRequest.rules({
 
 const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
 
-const TokenFieldsRequest = FormRequest.rules(tokenRules);
-
 const TokenRequestBase = FormRequest.rules({ ...loginRules, ...tokenRules });
 
 class TokenCredentialsRequest extends TokenRequestBase {
@@ -92,13 +93,50 @@ class TokenCredentialsRequest extends TokenRequestBase {
 	}
 }
 
+const credentialRules = {
+	password: [stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+	revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
+} as const;
+
+const CookieCredentialRequest = FormRequest.rules(credentialRules);
+
+const BearerCredentialRequest = FormRequest.rules({
+	...credentialRules,
+	password: [required(), ...credentialRules.password],
+});
+
+type AccountRequest =
+	| 'login'
+	| 'register'
+	| 'forgotPassword'
+	| 'token'
+	| 'credentialsCookie'
+	| 'credentialsBearer'
+	| 'resetPassword';
+
 export const accountRequestContracts: Readonly<
-	Record<'login' | 'register' | 'forgotPassword' | 'token', Pick<FormRequestClass, 'schema'>>
+	Record<AccountRequest, Pick<FormRequestClass, 'schema'>>
 > = Object.freeze({
 	login: LoginCredentialsRequest,
 	register: RegisterCredentialsRequest,
 	forgotPassword: ForgotPasswordRequest,
 	token: TokenCredentialsRequest,
+	credentialsCookie: CookieCredentialRequest,
+	credentialsBearer: BearerCredentialRequest,
+	// Reset checks password length after admission and records denied attempts in the workflow.
+	resetPassword: {
+		schema: {
+			type: 'object',
+			properties: {
+				password: {
+					type: 'string',
+					minLength: PASSWORD_MIN_LENGTH,
+					maxLength: PASSWORD_MAX_LENGTH,
+				},
+			},
+			required: ['password'],
+		},
+	},
 });
 
 export function parseLoginCredentials(payload: unknown) {
@@ -113,13 +151,14 @@ export function parseLoginCredentials(payload: unknown) {
 
 /** Omitted abilities issue an identity-only credential. Never infer a wildcard. */
 export function parseTokenCredentials(payload: unknown) {
-	const login = parseLoginCredentials(payload);
-
 	const {
+		email,
+		password,
+		mfa_code,
 		token_name,
 		abilities = [],
 		expires_in_days,
-	} = new TokenFieldsRequest().validatePayload(payload);
+	} = new TokenCredentialsRequest().validatePayload(payload);
 
 	if (!Array.isArray(abilities) || abilities.length > maximumTokenAbilities) {
 		throw new ValidationError('Expected an array of up to 64 token abilities.');
@@ -145,7 +184,9 @@ export function parseTokenCredentials(payload: unknown) {
 	}
 
 	return {
-		...login,
+		email: email.toLowerCase(),
+		password,
+		mfa_code,
 		tokenName: token_name ?? 'api',
 		abilities: [...requested],
 		...(expires_in_days === undefined ? {} : { expiresInDays: expires_in_days }),
@@ -161,12 +202,9 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 }
 
 export function parseCredentialManagement(payload: unknown, allowConfirmation = false) {
-	const passwordRules = [stringRule(), maxLength(PASSWORD_MAX_LENGTH)] as const;
+	const RequestClass = allowConfirmation ? CookieCredentialRequest : BearerCredentialRequest;
 
-	const { password, revoke } = validateObject(payload, {
-		password: allowConfirmation ? passwordRules : ([required(), ...passwordRules] as const),
-		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
-	});
+	const { password, revoke } = new RequestClass().validatePayload(payload);
 
 	return {
 		password,

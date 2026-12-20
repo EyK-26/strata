@@ -27,7 +27,7 @@ export function renderApiAuthRoutes({
 	const tokenLogin = plan.decisions.token
 		? `
         "${plan.decisions.tokenLoginPath}": {
-          POST: kernel.route(controller.loginWithToken, { identity: true, workspace: "account", openApi: { summary: "Issue an API token", body: accountRequestContracts.token, resource: issuedApiToken, responses: { 401: { description: "Additional authentication required" } } } }),
+          POST: kernel.route(controller.loginWithToken, { identity: true, workspace: "account", openApi: { summary: "Issue an API token", body: accountRequestContracts.token, resource: issuedApiToken, responses: { 401: { description: "Additional authentication required" }, 403: { description: "Active workspace membership required" }, 429: { description: "Too many authentication attempts" } } } }),
         },
         "/api/v1/auth/me": {
           GET: kernel.route(controller.showUser, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Read the current account", resource: controller.accountProfile } }),
@@ -45,7 +45,7 @@ export function renderApiAuthRoutes({
 
 	const jsonRegister = `
         "/api/v1/auth/register": {
-          POST: kernel.route(controller.register, { throttle: "register", identity: true, workspace: "account", openApi: { summary: "Register an account", body: accountRequestContracts.register, responses: { 201: { description: "Registration request accepted" } } } }),
+          POST: kernel.route(controller.register, { throttle: "register", identity: true, workspace: "account", openApi: { summary: "Register an account", body: accountRequestContracts.register, resource: accountOkResponse, status: 201, responses: { 201: { description: "Registration request accepted" }, 404: { description: "Password registration is unavailable" } } } }),
         },`;
 
 	const apiUser = bearerApi
@@ -54,35 +54,35 @@ export function renderApiAuthRoutes({
           GET: kernel.route(controller.showUser, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Read the current account", resource: controller.accountProfile } }),
         },
         "/api/v1/auth/logout": {
-          POST: kernel.route(controller.logoutBearer, { identity: true, workspace: "account", token: "identity" }),
+          POST: kernel.route(controller.logoutBearer, { identity: true, workspace: "account", token: "identity", openApi: { summary: "Sign out the current credential", resource: accountOkResponse } }),
         },`
 		: '';
 
 	const jsonPassword = `
         "/api/v1/auth/forgot-password": {
-          POST: kernel.route(controller.forgotPassword, { identity: true, workspace: "account", openApi: { summary: "Request a password reset", body: accountRequestContracts.forgotPassword } }),
+          POST: kernel.route(controller.forgotPassword, { identity: true, workspace: "account", openApi: { summary: "Request a password reset", body: accountRequestContracts.forgotPassword, resource: accountOkResponse, responses: { 429: { description: "Too many recovery attempts" } } } }),
         },
         "/api/v1/auth/reset-password": {
           POST: kernel.route(controller.resetPassword, { signed: ${htmlAuth ? '["/reset-password"]' : 'true'}, identity: true, workspace: "account", openApi: {
             summary: "Complete a password reset",
             parameters: [...${accountLinkParameters}, { in: "query", name: "email", required: true, description: "Email from the issued link.", schema: { type: "string", format: "email" } }],
-            requestBody: { required: true, content: { "application/json": {
-              schema: { type: "object", properties: { password: { type: "string", minLength: PASSWORD_MIN_LENGTH, maxLength: PASSWORD_MAX_LENGTH } }, required: ["password"] },
-            } } },
+            body: accountRequestContracts.resetPassword,
+            resource: accountOkResponse,
+            responses: { 403: { description: "Invalid or expired reset link" }, 429: { description: "Too many recovery attempts" } },
           } }),
         },`;
 
 	const jsonVerify = verify
 		? `
         "/api/v1/auth/verify-email": {
-          POST: kernel.route(controller.verifyEmail, { signed: ${htmlAuth ? '["/email/verify"]' : 'true'}, identity: true, workspace: "account", openApi: { summary: "Verify the account email", parameters: ${accountLinkParameters} } }),
+          POST: kernel.route(controller.verifyEmail, { signed: ${htmlAuth ? '["/email/verify"]' : 'true'}, identity: true, workspace: "account", openApi: { summary: "Verify the account email", parameters: ${accountLinkParameters}, resource: accountOkResponse, responses: { 403: { description: "Invalid or expired verification link" } } } }),
         },`
 		: '';
 
 	const sendVerification = verify
 		? `
         "/api/v1/auth/verification-notification": {
-          POST: kernel.route(controller.sendVerification, { auth: "required", identity: true, workspace: "account", token: "identity" }),
+          POST: kernel.route(controller.sendVerification, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: { summary: "Request another verification link", resource: accountOkResponse, responses: { 429: { description: "Too many verification requests" } } } }),
         },`
 		: '';
 
@@ -90,22 +90,48 @@ export function renderApiAuthRoutes({
 		mfa && cookie
 			? `
         "/api/v1/auth/confirm-password": {
-          POST: kernel.route(controller.confirmPassword, { auth: "verified", identity: true, workspace: "account" }),
+          POST: kernel.route(controller.confirmPassword, { auth: "verified", identity: true, workspace: "account", openApi: {
+            summary: "Confirm the current account password", body: controller.requestContracts.confirmPassword, resource: accountOkResponse,
+            responses: { 200: { description: "Password confirmation recorded", headers: { "Set-Cookie": { schema: { type: "string" } } } }, 409: { description: "Account changed" }, 429: { description: "Too many confirmation attempts" } },
+          } }),
         },`
 			: '';
 
 	const mfaRoutes = mfa
 		? `
         "/api/v1/auth/mfa": {
-          GET: kernel.route(controller.showMfaSetup, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
-          POST: kernel.route(controller.enrollMfa, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
+          GET: kernel.route(controller.showMfaSetup, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'}, openApi: {
+            summary: "Read authenticator setup", responses: { 200: { description: "Authenticator state and enrollment proposal", content: { "application/json": { schema: {
+              type: "object", required: ["mfaEnabled", "recoveryCodesRemaining", "secret", "otpauth", "proof"],
+              properties: { mfaEnabled: { type: "boolean" }, recoveryCodesRemaining: { type: "integer", minimum: 0 }, secret: { type: "string" }, otpauth: { type: "string" }, proof: { type: "string" } },
+            } } } } },
+          } }),
+          POST: kernel.route(controller.enrollMfa, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'}, openApi: {
+            summary: "Enroll an authenticator", body: controller.requestContracts.enrollMfa,
+            responses: {
+              200: { description: "Recovery codes and a replacement credential",${cookie ? ' headers: { "Set-Cookie": { schema: { type: "string" } } },' : ''} content: { "application/json": { schema: {
+                type: "object", required: ["recoveryCodes"${cookie ? '' : ', "token", "expires_at"'}],
+                properties: { recoveryCodes: { type: "array", items: { type: "string" } }${cookie ? '' : ', token: { type: "string" }, expires_at: { type: "string", format: "date-time" }'} },
+              } } } },
+              409: { description: "An authenticator is already enrolled or the account changed" },
+              429: { description: "Too many enrollment attempts" },
+            },
+          } }),
         },`
 		: '';
 
 	const manageMfa = mfa
 		? `
         "/api/v1/auth/mfa/management": {
-          POST: kernel.route(controller.manageMfa, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
+          POST: kernel.route(controller.manageMfa, { auth: "verified", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'}, openApi: {
+            summary: "Regenerate recovery codes or disable the authenticator", body: controller.requestContracts.manageMfa,
+            responses: {
+              200: { description: "Updated MFA configuration", content: { "application/json": { schema: {
+                type: "object", required: ["recoveryCodes"], properties: { recoveryCodes: { type: "array", items: { type: "string" } } },
+              } } } },
+              409: { description: "Account changed" }, 423: { description: "Confirmation required" }, 429: { description: "Too many confirmation attempts" },
+            },
+          } }),
         },`
 		: '';
 
@@ -120,14 +146,30 @@ export function renderApiAuthRoutes({
 
 			return `
         "/api/v1/auth/${lower}": {
-          PATCH: kernel.route(controller.change${credential}, { auth: "required", identity: true, workspace: "account", token: "identity" }),
+          PATCH: kernel.route(controller.change${credential}, { auth: "required", identity: true, workspace: "account", token: "identity", openApi: {
+            summary: "Change the account ${lower}", body: controller.requestContracts.change${credential}, resource: accountOkResponse,
+            responses: { 403: { description: "Could not confirm the current password" }, 409: { description: "${credential === 'Email' ? 'Email address already in use or the account changed' : 'Account changed'}" }, 429: { description: "Too many confirmation attempts" } },
+          } }),
         },`;
 		})
 		.join('');
 
 	const credentials = `
         "/api/v1/auth/credentials": {
-          POST: kernel.route(controller.manageCredentials, { auth: "required", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'} }),
+          POST: kernel.route(controller.manageCredentials, { auth: "required", identity: true, workspace: "account"${cookie ? '' : ', token: "identity"'}, openApi: {
+            summary: "List or revoke account credentials", body: controller.requestContracts.credentials,
+            credentialSources: [${cookie ? '"session"' : '"bearer"'}],
+            responses: {
+              200: { description: "Available devices and API tokens", content: { "application/json": { schema: {
+                type: "object", properties: {
+                  ${cookie ? 'devices: { type: "array", items: { type: "object" } },' : ''}
+                  ${plan.decisions.token ? 'tokens: { type: "array", items: { type: "object" } },' : ''}
+                },
+              } } } },
+              403: { description: "Unsupported credential or password confirmation required" },
+              429: { description: "Too many confirmation attempts" },
+            },
+          } }),
         },`;
 
 	const csrfRoute = cookie
@@ -140,7 +182,7 @@ export function renderApiAuthRoutes({
 	const sessionLogin = cookie
 		? `
         "/api/v1/auth/login": {
-          POST: kernel.route(controller.loginWithCookie, { identity: true, workspace: "account", openApi: { summary: "Sign in with a browser session", body: accountRequestContracts.login, responses: { 200: { description: "Session and refreshed CSRF cookies issued" }, 401: { description: "Additional authentication required" } } } }),
+          POST: kernel.route(controller.loginWithCookie, { identity: true, workspace: "account", openApi: { summary: "Sign in with a browser session", body: accountRequestContracts.login, resource: accountOkResponse, responses: { 200: { description: "Session and refreshed CSRF cookies issued", headers: { "Set-Cookie": { schema: { type: "string" } } } }, 401: { description: "Additional authentication required" }, 429: { description: "Too many authentication attempts" } } } }),
         },`
 		: '';
 
@@ -151,20 +193,43 @@ export function renderApiAuthRoutes({
           GET: kernel.route(controller.showUser, { auth: "required", identity: true, workspace: "account", openApi: { summary: "Read the current account", resource: controller.accountProfile } }),
         },
         "/api/v1/auth/logout": {
-          POST: kernel.route(controller.logoutCookie, { identity: true, workspace: "account" }),
+          POST: kernel.route(controller.logoutCookie, { identity: true, workspace: "account", openApi: { summary: "Sign out the browser session", resource: accountOkResponse, responses: { 200: { description: "Session signed out", headers: { "Set-Cookie": { schema: { type: "string" } } } } } } }),
         },`
 			: '';
+
+	const redirectResponse =
+		'{ 302: { description: "Redirect to the identity provider", headers: { Location: { schema: { type: "string", format: "uri" } }, "Set-Cookie": { schema: { type: "string" } } } }, 404: { description: "Provider unavailable for this account" } }';
+
+	const callbackResponses =
+		'{ 302: { description: "Sign-in completed", headers: { Location: { schema: { type: "string" } }, "Set-Cookie": { schema: { type: "string" } } } }, 400: { description: "Invalid provider response" }, 403: { description: "Invalid state or account denied" }, 404: { description: "Provider unavailable for this account" } }';
+
+	const oauthParameters =
+		'[{ name: "code", in: "query", required: true, schema: { type: "string" } }, { name: "state", in: "query", required: true, schema: { type: "string" } }]';
+
+	const samlPostSchema =
+		'{ type: "object", properties: { SAMLResponse: { type: "string" }, RelayState: { type: "string" } }, required: ["SAMLResponse", "RelayState"] }';
 
 	const samlRoutes = saml
 		? `
         "/auth/saml": {
-          GET: kernel.route(sso.startSaml),
+          GET: kernel.route(sso.startSaml, { openApi: { summary: "Start SAML sign-in", responses: { ...${redirectResponse}, 503: { description: "SAML sign-in unavailable" } } } }),
         },
         "/auth/saml/metadata": {
-          GET: kernel.route(sso.samlMetadata),
+          GET: kernel.route(sso.samlMetadata, { openApi: { summary: "Read SAML service provider metadata", responses: { 200: { description: "Service provider metadata", content: { "application/samlmetadata+xml": { schema: { type: "string" } } } }, 404: { description: "Provider unavailable" } } } }),
         },
         "/auth/saml/acs": {
-          POST: kernel.route(sso.completeSaml, { identity: true, csrf: "exempt" }),
+          POST: kernel.route(sso.completeSaml, { identity: true, csrf: "exempt", openApi: {
+            summary: "Complete SAML sign-in",
+            description: "The browser must retain the state cookie issued when sign-in started.",
+            requestBody: {
+              required: true,
+              content: {
+                "application/x-www-form-urlencoded": { schema: ${samlPostSchema} },
+                "multipart/form-data": { schema: ${samlPostSchema} },
+              },
+            },
+            responses: ${callbackResponses},
+          } }),
         },`
 		: '';
 
@@ -172,10 +237,10 @@ export function renderApiAuthRoutes({
 		htmlAuth && github
 			? `
         "/auth/github": {
-          GET: kernel.route(sso.startGitHub),
+          GET: kernel.route(sso.startGitHub, { openApi: { summary: "Start GitHub sign-in", responses: ${redirectResponse} } }),
         },
         "/auth/github/callback": {
-          GET: kernel.route(sso.completeGitHub, { identity: true }),
+          GET: kernel.route(sso.completeGitHub, { identity: true, openApi: { summary: "Complete GitHub sign-in", description: "Retain the state cookie issued when sign-in started.", parameters: ${oauthParameters}, responses: ${callbackResponses} } }),
         },`
 			: '';
 
@@ -183,20 +248,20 @@ export function renderApiAuthRoutes({
 		htmlAuth && oidc
 			? `
         "/auth/oidc": {
-          GET: kernel.route(sso.startOidc),
+          GET: kernel.route(sso.startOidc, { openApi: { summary: "Start OIDC sign-in", responses: { ...${redirectResponse}, 503: { description: "OIDC sign-in unavailable" } } } }),
         },
         "/auth/oidc/callback": {
-          GET: kernel.route(sso.completeOidc, { identity: true }),
+          GET: kernel.route(sso.completeOidc, { identity: true, openApi: { summary: "Complete OIDC sign-in", description: "Retain the state cookie issued when sign-in started. The provider sends code on success and error on failure.", parameters: [...${oauthParameters}.map(parameter => ({ ...parameter, in: "query" as const, required: parameter.name === "state" })), { name: "error", in: "query", schema: { type: "string" } }], responses: ${callbackResponses} } }),
         },`
 			: '';
 
 	const workspaceRoutes = plan.decisions.rls
 		? `
         "/api/v1/workspace/memberships": {
-          POST: kernel.route(controller.changeWorkspaceMember, { auth: "verified", ability: "workspace:manage" }),
+          POST: kernel.route(controller.changeWorkspaceMember, { auth: "verified", ability: "workspace:manage", openApi: { summary: "Change a workspace membership", body: controller.requestContracts.changeWorkspaceMember, resource: accountOkResponse, responses: { 404: { description: "No applicable membership change" } } } }),
         },
         "/api/v1/auth/workspace-invitation": {
-          POST: kernel.route(controller.acceptWorkspaceInvitation, { auth: "verified", identity: true, workspace: "account", token: "identity" }),
+          POST: kernel.route(controller.acceptWorkspaceInvitation, { auth: "verified", identity: true, workspace: "account", token: "identity", openApi: { summary: "Accept a workspace invitation", resource: accountOkResponse, responses: { 404: { description: "No pending invitation" } } } }),
         },`
 		: '';
 

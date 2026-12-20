@@ -76,10 +76,39 @@ export async function requireWorkspaceRole(
 	return role;
 }
 
+const membershipActions = ['invite', 'remove', 'suspend', 'resume'] as const;
+
+const assignableRoles = ['admin', 'member'] as const;
+
+const userIdSchema = Object.freeze({
+	type: 'integer',
+	minimum: 1,
+	maximum: Number.MAX_SAFE_INTEGER,
+});
+
+export const workspaceChangeSchema = {
+	oneOf: [
+		{
+			type: 'object',
+			properties: { action: { enum: [...membershipActions] }, userId: userIdSchema },
+			required: ['action', 'userId'],
+		},
+		{
+			type: 'object',
+			properties: {
+				action: { const: 'role' },
+				userId: userIdSchema,
+				role: { enum: [...assignableRoles] },
+			},
+			required: ['action', 'userId', 'role'],
+		},
+	],
+};
+
 type WorkspaceChange =
 	| { action: 'invite'; userId: number }
-	| { action: 'role'; userId: number; role: 'admin' | 'member' }
-	| { action: 'remove' | 'suspend' | 'resume'; userId: number };
+	| { action: 'role'; userId: number; role: (typeof assignableRoles)[number] }
+	| { action: Exclude<(typeof membershipActions)[number], 'invite'>; userId: number };
 
 /** Validate a workspace administration command at the transport boundary. */
 export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
@@ -89,24 +118,25 @@ export function parseWorkspaceChange(payload: unknown): WorkspaceChange {
 
 	const { action, userId } = payload;
 
-	if (typeof userId !== 'number' || !Number.isSafeInteger(userId) || userId < 1) {
+	if (
+		typeof userId !== 'number' ||
+		!Number.isSafeInteger(userId) ||
+		userId < userIdSchema.minimum
+	) {
 		throw new ValidationError('The user id must be a positive integer.');
 	}
 
-	switch (action) {
-		case 'invite':
-		case 'remove':
-		case 'suspend':
-		case 'resume':
-			return { action, userId };
-		case 'role': {
-			const role = 'role' in payload ? payload.role : undefined;
+	const memberAction = membershipActions.find((value) => value === action);
 
-			if (role === 'admin' || role === 'member') {
-				return { action, role, userId };
-			}
+	if (memberAction) {
+		return { action: memberAction, userId };
+	}
 
-			break;
+	if (action === 'role' && 'role' in payload) {
+		const role = assignableRoles.find((value) => value === payload.role);
+
+		if (role) {
+			return { action, role, userId };
 		}
 	}
 

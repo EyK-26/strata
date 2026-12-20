@@ -15,6 +15,8 @@ interface OpenApiParameter {
 interface OpenApiMediaType {
 	schema?: OpenApiSchema;
 	example?: OpenApiJson;
+	/** Preserve the caller's bytes for signed provider callbacks. */
+	'x-strata-raw-body'?: true;
 }
 
 interface OpenApiResponse {
