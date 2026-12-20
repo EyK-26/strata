@@ -132,6 +132,40 @@ describe('createOpenApiGenerateCommand', () => {
 			expect(existsSync(join(workspace, 'docs/openapi.json'))).toBe(true);
 		});
 	});
+
+	test('writes the SDK only when requested', async () => {
+		await withTempWorkspace(async (workspace) => {
+			const bootstrap = async () => ({
+				routes: { '/api/v1/items': { GET: () => Response.json([]) } },
+			});
+
+			const sdkPath = join(workspace, 'sdk/typescript/client.ts');
+
+			const output = captureConsole();
+
+			try {
+				await mkdir(join(workspace, 'sdk/typescript'), { recursive: true });
+				await writeFile(sdkPath, 'owned content');
+				await createOpenApiGenerateCommand(bootstrap)();
+				expect(await readFile(sdkPath, 'utf8')).toBe('owned content');
+
+				await createOpenApiGenerateCommand(
+					bootstrap,
+					undefined,
+					{
+						appName: 'Inventory',
+						apiPrefix: '/api/v1',
+						sdkClassName: 'InventoryClient',
+					},
+					true,
+				)();
+				expect(await readFile(sdkPath, 'utf8')).toContain('export class InventoryClient');
+				expect(output.logs).toContain('TypeScript SDK written to sdk/typescript/client.ts.');
+			} finally {
+				output.restore();
+			}
+		});
+	});
 });
 
 describe('registerAppOpenApiRoutes', () => {

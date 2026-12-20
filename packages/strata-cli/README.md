@@ -36,6 +36,8 @@ Migrations remain explicit: `strata dev --migrate` runs them once before the ini
 
 `make:factory ModelName` generates a typed definition callback and accepts optional persistence from the active invocation. Supply the record's default attributes in that callback, then use factory states/overrides for variations. The scaffold does not guess arbitrary required model attributes or open a global database connection.
 
+Run `bun strata openapi:generate` to write `docs/openapi.json` and `bun strata openapi:check` to check it for drift. Add `--sdk` to generate or check `sdk/typescript/client.ts` in the same command. OpenAPI inspection uses the app's enabled routes and can run without PostgreSQL or Redis. [Building apps](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md#generate-the-typescript-sdk)
+
 `strata.config.ts` selects application, server, schedule, seed, and custom-command entry points. The migration and account commands run what the application module's `defineApp` returns. The starter discovers custom commands in `src/cli/commands` through `src/cli/register.ts`. Use `make:command` to scaffold its name, usage, arguments, options and handler. The CLI boots the app for the handler and disposes it when the command settles. Built-in names are reserved. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
 
 To create a whole application, use `bunx create-strata my-app`.

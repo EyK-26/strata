@@ -74,3 +74,22 @@ test('reports duplicate operation IDs across paths and parameter identities with
 		'Duplicate operationId readOrder on GET /orders/by-name.',
 	]);
 });
+
+test('requires a published media type for request bodies and a nonempty operation identifier', () => {
+	const responses = { 200: { description: 'OK' } };
+
+	const document = spec({
+		paths: {
+			'/orders': {
+				post: { responses, operationId: ' ', requestBody: { required: true, content: {} } },
+				get: { responses, operationId: 7 },
+			},
+		},
+	});
+
+	expect(validateOpenApiSpec(document)).toEqual([
+		'Request body on POST /orders is missing content.',
+		'OperationId on POST /orders must be a non-empty string.',
+		'OperationId on GET /orders must be a non-empty string.',
+	]);
+});

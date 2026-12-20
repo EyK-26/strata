@@ -3,7 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { generateOpenApiSpec, renderOpenApiDocument } from '@getstrata/core/openapi/generator';
+import {
+	generateOpenApiSpec,
+	renderOpenApiDocument,
+	renderTypeScriptSdk,
+} from '@getstrata/core/openapi/generator';
 
 import {
 	createOpenApiCheckCommand,
@@ -60,6 +64,38 @@ async function withOpenApiWorkspace(
 }
 
 describe('openapiCheckCommand', () => {
+	test('checks SDK freshness only when requested', async () => {
+		const spec = generateOpenApiSpec(await registerOpenApiRoutes());
+
+		const output = captureConsole();
+
+		const exit = mockProcessExit();
+
+		const checkSdk = createOpenApiCheckCommand(bootstrap, close, undefined, true);
+
+		try {
+			await withOpenApiWorkspace(renderOpenApiDocument(spec), async () => {
+				await openapiCheckCommand();
+				await expect(checkSdk()).rejects.toThrow('process.exit');
+				await Bun.write('sdk/typescript/client.ts', renderTypeScriptSdk(spec));
+				await checkSdk();
+				await Bun.write('sdk/typescript/client.ts', 'stale SDK');
+				await expect(checkSdk()).rejects.toThrow('process.exit');
+				await rm('sdk/typescript/client.ts');
+				await mkdir('sdk/typescript/client.ts');
+				await expect(checkSdk()).rejects.toMatchObject({ code: 'EISDIR' });
+			});
+		} finally {
+			output.restore();
+			exit.restore();
+		}
+
+		expect(output.errors).toContain(
+			'sdk/typescript/client.ts is missing or differs from the generated SDK.',
+		);
+		expect(exit.getCode()).toBe(1);
+	});
+
 	test('passes when the committed contract matches with different JSON formatting', async () => {
 		const inventory = await registerOpenApiRoutes();
 

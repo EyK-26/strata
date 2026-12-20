@@ -314,7 +314,9 @@ The request class derives its normalized output type and JSON request schema fro
 the field rules. Use `await new StoreTaskRequest().validate(request)` in a controller
 and `ReturnType<StoreTaskRequest['validatePayload']>` when you need to name the
 output type. The `openApi.body` route option uses the class's schema for OpenAPI and
-SDK generation.
+SDK generation. Set `openApi.bodyRequired: false` when the handler accepts an
+absent body. Use `openApi.requestBody` and declare the responses explicitly for a
+custom decoder or a different media type.
 
 The generated types describe canonical JSON input. Send JSON numbers and booleans
 as numbers and booleans, and omit absent optional fields. Runtime rules also
@@ -330,6 +332,32 @@ its own static `schema` when its parser requires an explicit contract.
 `@getstrata/core/http/webFormRequest` for HTML forms or JSON. Its optional
 `{ preserveRepeated: true }` retains repeated form fields as arrays. Validate their
 multiplicity explicitly. Validation does not authorize a row or replace `$fillable`.
+
+## Generate the TypeScript SDK
+
+Run these commands from the application directory with the feature settings you deploy.
+
+```bash
+bun strata openapi:generate --sdk
+bun strata openapi:check --sdk
+```
+
+Commit `docs/openapi.json` and `sdk/typescript/client.ts`. If `APP_NAME` is
+`Tasks` and `API_PREFIX` is `/api/v1`, the generated `TasksClient` calls the
+tasks route below as follows. Set `APP_SDK_CLASS` to choose another class name.
+
+```ts
+const client = new TasksClient('https://tasks.example.test');
+const response = await client.postTasks({
+	headers: { Authorization: `Bearer ${token}` },
+	body: { title: 'Review the purchase order' },
+});
+```
+
+Pass documented path, query and header parameters in `operationPath`,
+`operationQuery` and `operationHeaders`. The client serializes typed JSON
+bodies and returns a fetch `Response`. Check its status before reading the
+response body.
 
 ## Write a controller and register routes
 

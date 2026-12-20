@@ -78,10 +78,15 @@ function applicationRuntime(applicationPath: string): ApplicationRuntime {
 	const openapi =
 		(factory: typeof createOpenApiGenerateCommand): StrataCommandLoader =>
 		async () =>
-		async () => {
+		async (...args) => {
 			const environment = Object.freeze({ ...process.env });
 
-			await factory(async () => (await load()).inspectRoutes(environment))();
+			await factory(
+				async () => (await load()).inspectRoutes(environment),
+				undefined,
+				undefined,
+				args.includes('--sdk'),
+			)();
 		};
 
 	return {

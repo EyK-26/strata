@@ -56,12 +56,18 @@ function validateOpenApiSpec(spec: OpenApiSpec): string[] {
 				errors.push(`Operation ${label} is missing responses.`);
 			}
 
-			if (details.operationId) {
-				if (operationIds.has(details.operationId)) {
-					errors.push(`Duplicate operationId ${details.operationId} on ${label}.`);
-				}
+			if (details.requestBody && !Object.keys(details.requestBody.content ?? {}).length) {
+				errors.push(`Request body on ${label} is missing content.`);
+			}
 
-				operationIds.add(details.operationId);
+			if (details.operationId !== undefined) {
+				if (typeof details.operationId !== 'string' || !details.operationId.trim()) {
+					errors.push(`OperationId on ${label} must be a non-empty string.`);
+				} else if (operationIds.has(details.operationId)) {
+					errors.push(`Duplicate operationId ${details.operationId} on ${label}.`);
+				} else {
+					operationIds.add(details.operationId);
+				}
 			}
 
 			for (const requirement of details.security ?? []) {

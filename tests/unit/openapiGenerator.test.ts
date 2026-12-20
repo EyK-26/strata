@@ -60,6 +60,51 @@ function operation(
 }
 
 describe('generateOpenApiSpec', () => {
+	test('expands native methods and keeps statically declared response statuses', () => {
+		const spec = generateOpenApiSpec([
+			{ method: '*', path: '/status', middleware: [] },
+			{ method: 'OPTIONS', path: '/status', middleware: [], responseStatus: 204 },
+		]);
+
+		expect(Object.keys(spec.paths['/status'] ?? {})).toEqual([
+			'get',
+			'head',
+			'post',
+			'put',
+			'delete',
+			'patch',
+			'options',
+			'trace',
+		]);
+		expect(operation(spec, '/status', 'options')?.responses).toEqual({
+			204: { description: 'Declared response' },
+		});
+	});
+
+	test('documents CSRF session alternatives with their environment-specific cookies', () => {
+		const spec = generateOpenApiSpec([
+			{
+				method: 'POST',
+				path: '/settings',
+				middleware: ['authenticated', 'csrf'],
+				credentials: {
+					bearer: false,
+					sessionCookies: ['session', '__Host-session'],
+					csrfCookies: ['csrf', '__Host-csrf'],
+				},
+			},
+		]);
+
+		expect(operation(spec, '/settings', 'post')?.security).toEqual([
+			{ sessionCookieDevelopment: [], csrfCookieDevelopment: [], csrfHeader: [] },
+			{ sessionCookieProduction: [], csrfCookieProduction: [], csrfHeader: [] },
+		]);
+		expect(spec.components.securitySchemes.csrfCookieProduction).toMatchObject({
+			in: 'cookie',
+			name: '__Host-csrf',
+		});
+	});
+
 	test('a colon inside a segment is literal, as Bun routes it', () => {
 		const spec = generateOpenApiSpec([
 			{ method: 'POST', path: '/api/v1/files:batchGet/:id', middleware: ['global', 'api'] },
@@ -191,6 +236,7 @@ describe('generateOpenApiSpec', () => {
 					},
 					responses: {
 						'201': { description: 'Accepted' },
+						'400': { description: 'Malformed JSON request' },
 						'422': { description: 'Invalid order' },
 					},
 					security: [{ bearerAuth: [] }, {}],
