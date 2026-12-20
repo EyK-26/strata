@@ -58,6 +58,7 @@ interface RouteCredentials {
 }
 
 interface RouteModelContract {
+	readonly keyType?: 'string';
 	readonly parameter: string;
 	readonly action: string;
 	readonly etag?: boolean;

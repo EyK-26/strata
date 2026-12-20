@@ -381,3 +381,7 @@ test('scaffold output is formatted, and a formatter failure names the file and w
 		await rm(workspace, { recursive: true, force: true });
 	}
 });
+
+test('request generation refuses names that shadow the imported form base', async () => {
+	await expect(makeRequestCommand('FormRequest')).rejects.toThrow('specific request name');
+});

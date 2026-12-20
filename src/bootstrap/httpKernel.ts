@@ -19,6 +19,7 @@ import {
 	type RouteModelAuthorization,
 	type RouteModelBindingPorts,
 	securedBindRouteModel,
+	securedBindRouteModelByKey,
 } from '@getstrata/core/http/securedRouteModelBinding';
 import {
 	admissionMiddleware,
@@ -83,6 +84,18 @@ import { recordModelRouteContract, recordRouteContract } from './routeContract';
 function isDisposable<T extends Middleware>(throttle: T): throttle is T & { dispose(): void } {
 	return 'dispose' in throttle && typeof throttle.dispose === 'function';
 }
+
+type Lookup<Key, Model> = (
+	key: Key,
+	request: RouteRequest<Record<string, string>>,
+	ports: BusinessRequestPorts,
+) => Promise<Model | null | undefined>;
+
+type RecordAction<Params extends Record<string, string>, Model> = (
+	request: RouteRequest<Params>,
+	model: Model,
+	ports: BusinessRequestPorts,
+) => Response | Promise<Response>;
 
 class HttpKernel {
 	private readonly ownedThrottles = new Set<{ dispose(): void }>();
@@ -183,35 +196,68 @@ class HttpKernel {
 		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
 	>(
 		param: Param,
-		resolve: (
-			id: number,
-			request: RouteRequest<Record<string, string>>,
-			ports: BusinessRequestPorts,
-		) => Promise<Model | null | undefined>,
+		resolve: Lookup<number, Model>,
 		authorization: RouteModelAuthorization<Model>,
-		handler: (
-			request: RouteRequest<Params>,
-			model: Model,
-			ports: BusinessRequestPorts,
-		) => Response | Promise<Response>,
+		handler: RecordAction<Params, Model>,
+		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
+	): ComposedRouteHandler<RouteRequest<Params>> {
+		return this.bindRecord(param, { id: resolve }, authorization, handler, options);
+	}
+	/** Bind a non-empty string key without converting slugs or UUIDs to numbers. */
+	bindModelByKey<
+		const Param extends string,
+		Model extends object,
+		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
+	>(
+		param: Param,
+		resolve: Lookup<string, Model>,
+		authorization: RouteModelAuthorization<Model>,
+		handler: RecordAction<Params, Model>,
+		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
+	): ComposedRouteHandler<RouteRequest<Params>> {
+		return this.bindRecord(param, { key: resolve }, authorization, handler, options);
+	}
+	private bindRecord<
+		const Param extends string,
+		Model extends object,
+		Params extends Record<Param, string> & Record<string, string> = Record<Param, string>,
+	>(
+		param: Param,
+		resolve: { id: Lookup<number, Model> } | { key: Lookup<string, Model> },
+		authorization: RouteModelAuthorization<Model>,
+		handler: RecordAction<Params, Model>,
 		options?: HttpRouteOptions<RouteRequest<NoInfer<Params>>>,
 	): ComposedRouteHandler<RouteRequest<Params>> {
 		const policy = prepareModelAuthorization(authorization);
 
-		const route = this.route<RouteRequest<Params>>(
-			(request, ports) =>
-				securedBindRouteModel<Params, Model | null | undefined, Param>(
-					param,
-					(id, request) => resolve(id, request, ports),
-					policy,
-					(request, model) => handler(request, model, ports),
-					this.routeModelBindingPorts(ports.auth, { database: ports.database }),
-				)(request),
-			options,
-		);
+		const route = this.route<RouteRequest<Params>>((request, ports) => {
+			const bound = (req: RouteRequest<Params>, model: Model) => handler(req, model, ports);
+
+			const binding = this.routeModelBindingPorts(ports.auth, { database: ports.database });
+
+			const run =
+				'key' in resolve
+					? securedBindRouteModelByKey<Params, Model | null | undefined, Param>(
+							param,
+							(key, req) => resolve.key(key, req, ports),
+							policy,
+							bound,
+							binding,
+						)
+					: securedBindRouteModel<Params, Model | null | undefined, Param>(
+							param,
+							(id, req) => resolve.id(id, req, ports),
+							policy,
+							bound,
+							binding,
+						);
+
+			return run(request);
+		}, options);
 
 		return recordModelRouteContract(route, {
 			parameter: param,
+			...('key' in resolve ? { keyType: 'string' as const } : {}),
 			action: policy.action,
 			etagEnabled: this.etagEnabled,
 			etag: policy.etag,

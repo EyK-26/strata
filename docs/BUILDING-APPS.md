@@ -303,16 +303,11 @@ Edit `src/http/requests/StoreTaskRequest.ts`:
 
 ```ts
 import { FormRequest } from '@getstrata/core/http/formRequest';
-import { maxLength, required, stringRule, validateObject } from '@getstrata/core/validation/rules';
+import { maxLength, required, stringRule } from '@getstrata/core/validation/rules';
 
-export default class StoreTaskRequest extends FormRequest<{ title: string }> {
-	protected parse(payload: unknown): { title: string } {
-		const body = validateObject(payload, {
-			title: [required(), stringRule(), maxLength(120)],
-		});
-		return { title: body.title as string };
-	}
-}
+export default class StoreTaskRequest extends FormRequest.rules({
+	title: [required(), stringRule(), maxLength(120)],
+}) {}
 ```
 
 `FormRequest` reads JSON. Use `WebFormRequest` from
@@ -325,37 +320,26 @@ multiplicity explicitly. Validation does not authorize a row or replace `$fillab
 Strata generates and documents one controller shape:
 
 - **One instance per application.** Construct the controller once where its routes are
-  declared and give its constructor only stable services. Each action is a
-  `BusinessRouteHandler`: it receives the request and that request's ports (`database`,
+  declared and give its constructor only stable services. A collection action uses a
+  `BusinessRouteHandler` and it receives the request and that request's ports (`database`,
   `auth`, `established`), so nothing request-scoped is retained between requests.
 - **Validation in a request class.** Body input goes through a `FormRequest` (or
   `WebFormRequest`) from `make:request`; route parameters and pagination use their parsers.
 - **Authorization where the decision has its input.** The route options require
   authentication, the ability and the record-less policy actions (`viewAny`, `create`).
-  A record action loads the record through `securedBindRouteModel`, which authorizes it
+  A record route loads the record through `kernel.bindModel`, which authorizes it
   with `view`, `update` or `delete` before the action body runs.
 
 `make:module` follows this shape. Edit `src/http/controllers/TaskController.ts`:
 
 ```ts
-import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
-import type {
-	BusinessRequestPorts,
-	BusinessRouteHandler,
-} from '@getstrata/bootstrap/persistenceContracts';
-import { NotFoundError } from '@getstrata/core/errors/http';
+import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
 import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
-import type { RouteRequest } from '@getstrata/core/http/route';
-import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 
 import { Task } from '../../models/Task';
 import StoreTaskRequest from '../requests/StoreTaskRequest';
 
-type TaskRequest = RouteRequest<{ id: string }>;
-
 export class TaskController {
-	constructor(private readonly kernel: Pick<HttpKernel, 'routeModelBindingPorts'>) {}
-
 	readonly index: BusinessRouteHandler = async (_request, { database }) => {
 		const tasks = await database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
 		return jsonResponse(tasks.map((task) => task.toObject()));
@@ -367,21 +351,7 @@ export class TaskController {
 		return createdResponse(task.toObject());
 	};
 
-	readonly show: BusinessRouteHandler<TaskRequest> = (request, ports) =>
-		this.bind(ports, async (_request, task) => jsonResponse(task.toObject()))(request);
-
-	private bind(
-		{ database, auth }: BusinessRequestPorts,
-		handler: (request: TaskRequest, task: Task) => Promise<Response>,
-	) {
-		return securedBindRouteModel(
-			'id',
-			(id) => database.model(Task).findOrFail(id, () => new NotFoundError('Task not found.')),
-			{ resource: 'tasks', action: 'view' },
-			handler,
-			this.kernel.routeModelBindingPorts(auth),
-		);
-	}
+	readonly show = (_request: Request, task: Task) => jsonResponse(task.toObject());
 }
 ```
 
@@ -393,10 +363,11 @@ import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
 import { TaskController } from '../http/controllers/TaskController';
+import { Task } from '../models/Task';
 
 export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 	const { kernel } = context;
-	const tasks = new TaskController(kernel);
+	const tasks = new TaskController();
 
 	return {
 		// Keep the application's other route entries here too.
@@ -413,7 +384,13 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 			}),
 		},
 		'/api/v1/tasks/:id': {
-			GET: kernel.route(tasks.show, { auth: 'required', ability: 'tasks:view' }),
+			GET: kernel.bindModel(
+				'id',
+				(id, _request, { database }) => database.model(Task).find(id),
+				{ resource: 'tasks', action: 'view' },
+				tasks.show,
+				{ auth: 'required', ability: 'tasks:view' },
+			),
 		},
 	};
 }
@@ -428,11 +405,15 @@ selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
 `csrf: 'exempt'` for independently authenticated integrations such as signed
 provider callbacks. A module's `order` controls its relative assembly order.
 
-For routes addressed by slug, use `securedBindRouteModelByKey` from
-`@getstrata/core/http/securedRouteModelBinding`. Pass the route parameter name
-and resolve it with the scoped model, for example
-`slug => database.model(Task).where({ slug }).first()`. Use the same policy and
-binding ports as the ID route. With ETags enabled, send the `ETag` from the
+For slugs, UUIDs and other string keys, use `kernel.bindModelByKey` with
+the same policy and handler. The lookup receives a trimmed non-empty string.
+For example, load a task with
+`(slug, _request, { database }) => database.model(Task).query().where({ slug }).first()`.
+The kernel supplies the scoped binding ports and records a string path
+parameter for OpenAPI. The lower-level `securedBindRouteModelByKey` helper
+is exported from `@getstrata/core/http/securedRouteModelBinding`.
+
+With ETags enabled, send the `ETag` from the
 resource's GET response as `If-Match` on update/delete. A stale tag returns 412.
 A JSON route that requires the precondition also returns 412 when the header is
 missing.

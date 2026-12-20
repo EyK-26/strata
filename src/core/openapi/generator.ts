@@ -240,7 +240,12 @@ function operationParameters(route: RegisteredRoute, path: string): OpenApiParam
 	};
 
 	if (model) {
-		addContract({ name: model.parameter, in: 'path', required: true, schema: POSITIVE_INTEGER });
+		addContract({
+			name: model.parameter,
+			in: 'path',
+			required: true,
+			schema: model.keyType === 'string' ? { type: 'string', minLength: 1 } : POSITIVE_INTEGER,
+		});
 
 		if (model.etagEnabled && checksModelPrecondition(model, method)) {
 			addContract({

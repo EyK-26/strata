@@ -780,13 +780,19 @@ test('upgrade:diff compares the target inventory without exposing local content 
 	await writeFile(inventory, JSON.stringify(previous));
 	await writeFile(readme, 'private work');
 	await rm(join(app, 'AGENTS.md'));
-	const report = run('upgrade:diff');
+	const output = spyOn(console, 'log').mockImplementation(() => {});
 
-	expect(report.exitCode).toBe(0);
-	expect(report.stdout.toString()).toContain('changed README.md');
-	expect(report.stdout.toString()).toContain('missing AGENTS.md');
-	expect(report.stdout.toString()).toContain('previous only "src/old.ts"');
-	expect(report.stdout.toString()).not.toContain('private work');
+	try {
+		expect(await runCreateStrata(['upgrade:diff'], app)).toBe(0);
+		const report = output.mock.calls.flat().join('\n');
+
+		expect(report).toContain('changed README.md');
+		expect(report).toContain('missing AGENTS.md');
+		expect(report).toContain('previous only "src/old.ts"');
+		expect(report).not.toContain('private work');
+	} finally {
+		output.mockRestore();
+	}
 	expect(await readFile(readme, 'utf8')).toBe('private work');
 	symlinkSync(readme, join(app, 'AGENTS.md'));
 	expect(run('upgrade:diff').exitCode).toBe(1);
