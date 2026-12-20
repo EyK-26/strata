@@ -98,13 +98,26 @@ The client opens up to 32 simultaneous requests, consumes and validates every
 response, and warms up for two seconds before three timed trials of three seconds
 each. Each trial reports the number of completed requests, throughput, p50, p95
 and p99 latency and server CPU per request. The script exits with an error if
-the median trial exceeds 650 µs of server CPU per request. Pass another budget
+the median trial exceeds 350 µs of server CPU per request. It also checks
+the middleware marker, security header and request ID on every response. A
+sample with zero CPU ticks usually indicates a supervisor PID and fails the run. Pass another budget
 in microseconds as the third argument when qualifying a deployment against its
 own requirements. Use the same architecture and Bun version, and repeat on
 an idle host before acting on a change.
 
 For a transport reference, repeat with a separate bare `Bun.serve` process whose
-handler returns `Response.json({ ok: true })`. Keep the client and app on
+handler returns `Response.json({ ok: true })`. Pass `--bare` as the third
+argument for that process only. The reference checks the body and status
+and reports CPU and throughput without applying the application budget.
+
+```sh
+bun -e 'Bun.serve({ hostname: "127.0.0.1", port: 33901, fetch: () => Response.json({ ok: true }) })' &
+reference=$!
+trap 'kill "$reference"' EXIT
+bun scripts/bench-http.ts http://127.0.0.1:33901/api/bench/minimal "$reference" --bare
+```
+
+Keep the client and app on
 different CPU cores when available and alternate their run order between
 revisions. The application adds request lifecycle, middleware, rate limiting,
 and response handling. PostgreSQL CPU and client CPU are outside the server

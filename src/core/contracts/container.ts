@@ -156,13 +156,11 @@ class ServiceContainer implements ServiceContainerLike {
 	}
 
 	get<T>(key: ServiceToken<T>): T {
-		return resolveTokenValue(key, this.lookup(key));
+		return resolveTokenValue(key, this.lookup(key, identity(key)));
 	}
 
 	/** Untyped resolution over the heterogeneous maps; get() is the single typed read. */
-	private lookup(key: ServiceKey): unknown {
-		const id = identity(key);
-
+	private lookup(key: ServiceKey, id: Key): unknown {
 		if (this.services.has(id)) {
 			return this.services.get(id);
 		}
@@ -170,7 +168,7 @@ class ServiceContainer implements ServiceContainerLike {
 		const target = this.aliases.get(id);
 
 		if (target !== undefined) {
-			return this.resolveFactory(key, () => this.lookup(target));
+			return this.resolveFactory(key, () => this.lookup(target, identity(target)));
 		}
 
 		const singletonFactory = this.singletonFactories.get(id);
@@ -190,7 +188,7 @@ class ServiceContainer implements ServiceContainerLike {
 		}
 
 		if (this.parent) {
-			return this.parent.lookup(key);
+			return this.parent.lookup(key, id);
 		}
 
 		throw new Error(`Service "${display(key)}" is not registered.`);

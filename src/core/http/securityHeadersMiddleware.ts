@@ -42,7 +42,10 @@ function applyBrowserCachePolicy(
 	}
 }
 
-function createSecurityHeadersMiddleware(options: ContentSecurityPolicyOptions = {}): Middleware {
+function createSecurityHeadersMiddleware(
+	options: ContentSecurityPolicyOptions = {},
+	applyResponseHeaders?: (request: Request, headers: Headers) => void,
+): Middleware {
 	options = Object.freeze({
 		...options,
 		directives: options.directives
@@ -72,7 +75,13 @@ function createSecurityHeadersMiddleware(options: ContentSecurityPolicyOptions =
 			async () => {
 				const response = await next();
 
-				const headers = new Headers(response.headers);
+				const result = new Response(response.body, {
+					status: response.status,
+					statusText: response.statusText,
+					headers: response.headers,
+				});
+
+				const headers = result.headers;
 
 				applyBrowserCachePolicy(headers, presentation);
 
@@ -94,11 +103,9 @@ function createSecurityHeadersMiddleware(options: ContentSecurityPolicyOptions =
 					headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 				}
 
-				return new Response(response.body, {
-					status: response.status,
-					statusText: response.statusText,
-					headers,
-				});
+				applyResponseHeaders?.(request, headers);
+
+				return result;
 			},
 		);
 	};

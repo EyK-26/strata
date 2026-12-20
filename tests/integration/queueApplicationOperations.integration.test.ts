@@ -132,6 +132,13 @@ test('the queue application and scheduler keep operations and tenant job authori
 			});
 
 			expect((await app.queueServices.listRecent())[0]?.id).toBe(failure.id);
+			expect(await app.queueServices.findFailure(failure.id)).toEqual({
+				id: failure.id,
+				job_name: failure.job_name,
+				job_id: failure.job_id,
+				failed_at: failure.failed_at,
+				exception: 'fixture failure',
+			});
 			await app.queueServices.delete(failure.id);
 			expect(await app.queueServices.listRecent()).toEqual([]);
 			await app.queue.dispatch(new ExportAuditLogsJob(), {});

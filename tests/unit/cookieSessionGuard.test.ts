@@ -1080,3 +1080,50 @@ describe('CookieSessionStore boundaries', () => {
 		});
 	});
 });
+
+test('scoped session cookies preserve the absolute expiry and detect changes to the scope', async () => {
+	await withPolicyPersistence(
+		{
+			async unsafe() {
+				return [];
+			},
+		},
+		async ({ database, policy }) => {
+			const store = new CookieSessionStore(database, policy, 'session-secret', {
+				production: true,
+				rls: false,
+			});
+
+			const user = {
+				id: 1,
+				name: 'Account',
+				email: 'account@example.test',
+				is_active: true,
+				auth_version: 0,
+			};
+
+			const scope = { value: 'a'.repeat(64), expiresAt: Date.now() + 30_000 };
+
+			const id = await store.create(user, { scope });
+
+			const cookie = store.cookieHeader(user, id, { scope }).split(';')[0] ?? '';
+
+			const request = (value: string) =>
+				new Request('https://example.test', { headers: { cookie: value } });
+
+			expect(store.sessionIdFromRequest(request(cookie))).toBe(id);
+			expect(store.sessionScopeFromRequest(request(cookie))).toEqual(scope);
+			expect(
+				store.sessionIdFromRequest(request(cookie.replace(scope.value, 'b'.repeat(64)))),
+			).toBeNull();
+			expect(
+				store.sessionIdFromRequest(
+					request(cookie.replace(String(scope.expiresAt), String(scope.expiresAt + 1))),
+				),
+			).toBeNull();
+			await expect(store.create(user, { scope: { ...scope, value: 'invalid' } })).rejects.toThrow(
+				'Session scope requires',
+			);
+		},
+	);
+});

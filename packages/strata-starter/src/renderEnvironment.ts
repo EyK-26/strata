@@ -156,12 +156,17 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'# OIDC_EMAIL_CLAIM=email',
 			'# OIDC_EMAIL_VERIFIED_CLAIM=email_verified',
 			'# OIDC_TRUST_PROVIDER_EMAIL=false',
+			'# OIDC_RP_INITIATED_LOGOUT=false',
 			'# For a private development IdP: OIDC_ALLOW_PRIVATE=true',
 		);
 	}
 
 	if (decisions.oidc || decisions.saml) {
-		lines.push('ENTERPRISE_SSO_WORKSPACE_ID=1');
+		lines.push(
+			'ENTERPRISE_SSO_WORKSPACE_ID=1',
+			'# ENTERPRISE_SSO_REQUIRED=false',
+			'# ENTERPRISE_SSO_WORKSPACES is an alternative JSON configuration keyed by workspace id.',
+		);
 	}
 
 	if (decisions.github || decisions.oidc || decisions.saml) {

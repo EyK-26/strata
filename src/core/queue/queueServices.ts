@@ -44,7 +44,13 @@ type QueueAttemptAdmission =
 
 interface QueueServices extends Pick<
 	FailedJobService,
-	'recordFailure' | 'recordRetryFailure' | 'listRecent' | 'retry' | 'delete' | 'flush'
+	| 'recordFailure'
+	| 'recordRetryFailure'
+	| 'listRecent'
+	| 'findFailure'
+	| 'retry'
+	| 'delete'
+	| 'flush'
 > {
 	assertStorageReady(): Promise<void>;
 	countForMetrics(): Promise<number>;
@@ -192,6 +198,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 
 				return createFailedJobService(database).listRecent(limit);
 			}),
+		findFailure: (id: FailedJobId) => operate((service) => service.findFailure(id)),
 		retry: (id: FailedJobId, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
 				service.retry(id, (record) => {

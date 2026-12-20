@@ -1,9 +1,5 @@
 import { jwtEnvSchema, jwtOptionsFromEnvironment } from '@getstrata/core/auth/jwt';
 import {
-	isOidcIdTokenAlgorithm,
-	isOidcTokenAuthMethod,
-} from '@getstrata/core/auth/oauth/oidcProvider';
-import {
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
@@ -11,13 +7,12 @@ import {
 import type { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
-import { enterpriseCallbackHost } from './enterpriseIdentity';
+import { createEnterpriseConfig } from './enterpriseConfig';
 
 export interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -32,6 +27,7 @@ export interface AuthRuntimeOptions {
 
 export interface AuthRuntimeFeatures {
 	readonly users: boolean;
+	readonly tenantTable?: boolean;
 	readonly cookie: boolean;
 	readonly token: boolean;
 	readonly jwt: boolean;
@@ -86,46 +82,27 @@ export function createAuthRuntimeConfig(
 
 	const github = features.github && features.cookie ? env : undefined;
 
-	const oidc = features.oidc && features.cookie ? env : undefined;
+	const oidc = features.oidc === true && features.cookie;
 
-	const saml = features.cookie && env.FEATURE_SAML === 'true' ? features.saml : undefined;
+	const saml = features.cookie ? features.saml : undefined;
 
 	const scim = features.scim === true && env.FEATURE_SCIM === 'true';
 
-	const samlOptions = saml?.(env);
-
-	const oidcRedirectUri = oidc?.OIDC_REDIRECT_URI?.trim() || `${appUrl}/auth/oidc/callback`;
-
-	const oidcConfigured =
-		oidc?.OIDC_CLIENT_ID && oidc.OIDC_CLIENT_SECRET && env.FEATURE_OAUTH === 'true';
-
-	const idTokenAlgorithm = oidc?.OIDC_ID_TOKEN_ALGORITHM?.trim() || 'RS256';
-
-	const tokenAuthMethod = oidc?.OIDC_TOKEN_AUTH_METHOD?.trim() || 'client_secret_post';
-
-	const enterpriseWorkspaceId = Number(env.ENTERPRISE_SSO_WORKSPACE_ID?.trim() || '1');
-
-	if (!isOidcIdTokenAlgorithm(idTokenAlgorithm)) {
-		throw new TypeError('OIDC_ID_TOKEN_ALGORITHM must be RS256, PS256, or ES256.');
-	}
-
-	if (!isOidcTokenAuthMethod(tokenAuthMethod)) {
-		throw new TypeError(
-			'OIDC_TOKEN_AUTH_METHOD must be client_secret_post or client_secret_basic.',
-		);
-	}
-
-	if (
-		(oidcConfigured || samlOptions) &&
-		(!Number.isSafeInteger(enterpriseWorkspaceId) || enterpriseWorkspaceId < 1)
-	) {
-		throw new TypeError('ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.');
-	}
-
-	const enterpriseHost = Object.freeze({
-		oidc: oidcConfigured ? enterpriseCallbackHost(oidcRedirectUri, productionKeys) : undefined,
-		saml: samlOptions ? enterpriseCallbackHost(samlOptions.acsUrl, productionKeys) : undefined,
+	const oauth = Object.freeze({
+		secret:
+			options.oauthStateSecret ??
+			secretFor(features.cookie, ['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret'),
+		production,
 	});
+
+	const enterprise = createEnterpriseConfig(
+		env,
+		{ oidc, saml },
+		appUrl,
+		oauth,
+		productionKeys,
+		features.tenantTable === true,
+	);
 
 	const sessionCookie = Object.freeze({
 		cookieName:
@@ -145,44 +122,16 @@ export function createAuthRuntimeConfig(
 		registrationEnabled: env.FEATURE_REGISTRATION === 'true',
 		scimEnabled: scim,
 		redisUrl: env.REDIS_URL,
-		samlEnabled: Boolean(saml),
+		...enterprise,
 		oauthEnabled: Boolean(github || oidc) && env.FEATURE_OAUTH === 'true',
 		appName: env.APP_NAME ?? 'Strata',
 		appUrl,
-		saml: samlOptions ? Object.freeze(samlOptions) : undefined,
-		enterpriseWorkspaceId,
-		enterpriseLoginAllowed(request: Request, tenantId: number, mechanism: 'oidc' | 'saml') {
-			const forwarded =
-				currentRequestMeta().forwardedHostTrusted === true
-					? request.headers.get('x-forwarded-host')
-					: null;
-
-			const host = forwarded ?? request.headers.get('host') ?? new URL(request.url).host;
-
-			return tenantId === enterpriseWorkspaceId && enterpriseHost[mechanism] === host.toLowerCase();
-		},
 		github: Object.freeze({
 			clientId: github?.GITHUB_CLIENT_ID?.trim() ?? '',
 			clientSecret: github?.GITHUB_CLIENT_SECRET?.trim() ?? '',
 			redirectUri: github?.GITHUB_REDIRECT_URI?.trim() || `${appUrl}/auth/github/callback`,
 			production,
 			userAgent: github?.APP_USER_AGENT?.trim() || env.APP_KEY_PREFIX?.trim() || 'strata',
-		}),
-		oidc: Object.freeze({
-			issuer: oidc?.OIDC_ISSUER?.trim() ?? '',
-			clientId: oidc?.OIDC_CLIENT_ID?.trim() ?? '',
-			clientSecret: oidc?.OIDC_CLIENT_SECRET?.trim() ?? '',
-			redirectUri: oidcRedirectUri,
-			idTokenAlgorithm,
-			tokenAuthMethod,
-			emailClaim: oidc?.OIDC_EMAIL_CLAIM?.trim() || undefined,
-			emailVerifiedClaim: oidc?.OIDC_EMAIL_VERIFIED_CLAIM?.trim() || undefined,
-			trustProviderEmail: oidc?.OIDC_TRUST_PROVIDER_EMAIL === 'true',
-			identityNamespace: oidc?.OIDC_IDENTITY_NAMESPACE?.trim() || undefined,
-			networkPolicy: Object.freeze({
-				production,
-				allowPrivate: oidc?.OIDC_ALLOW_PRIVATE === 'true',
-			}),
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
 		scimTenantForToken: scim ? createScimTokenResolver(env) : () => null,
@@ -199,12 +148,7 @@ export function createAuthRuntimeConfig(
 				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
 				'signed-url-secret',
 			),
-		oauth: Object.freeze({
-			secret:
-				options.oauthStateSecret ??
-				secretFor(features.cookie, ['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret'),
-			production,
-		}),
+		oauth,
 		passwordConfirmation: Object.freeze({
 			...(options.passwordConfirmation
 				? { ...options.passwordConfirmation }

@@ -78,7 +78,7 @@ The `WEBHOOK_SIGNATURE_HEADER` header defaults to `x-<APP_KEY_PREFIX>-signature`
 
 Set `FEATURE_OAUTH=true`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI` ending in `/auth/oidc/callback`. Use the tenant-specific issuer for Entra. For Okta confidential clients that require `client_secret_basic`, set `OIDC_TOKEN_AUTH_METHOD=client_secret_basic`. The default is `client_secret_post`.
 
-OIDC uses the authorization-code flow with PKCE, a nonce and an encrypted, ten-minute browser-state cookie. The provider verifies the exact discovery and token issuer, client audience, nonce, timestamps, authorized party and any access-token hash. `OIDC_ID_TOKEN_ALGORITHM` pins JWKS validation to one of `RS256` (default), `PS256` or `ES256`. Discovery and JWKS are cached per application. Development supports loopback IdPs, and other private development issuers require `OIDC_ALLOW_PRIVATE=true`. Production blocks private IdP addresses and requires HTTPS.
+OIDC uses the authorization-code flow with PKCE, a nonce and an encrypted, ten-minute browser-state cookie. The provider verifies the exact discovery and token issuer, client audience, nonce, timestamps, authorized party and any access-token hash. `OIDC_ID_TOKEN_ALGORITHM` pins JWKS validation to one of `RS256` (default), `PS256` or `ES256`. Discovery and JWKS are cached per OIDC connection. Development supports loopback IdPs, and other private development issuers require `OIDC_ALLOW_PRIVATE=true`. Production blocks private IdP addresses and requires HTTPS.
 
 The `email` and `email_verified` claims are the defaults. Use `OIDC_EMAIL_CLAIM` and `OIDC_EMAIL_VERIFIED_CLAIM` for different claim names. Entra can omit `email_verified`. Set `OIDC_TRUST_PROVIDER_EMAIL=true` only when your tenant guarantees that the configured address claim belongs to the authenticated user. This permits an absent verification claim. An explicit false or unsupported value is still refused.
 
@@ -88,17 +88,48 @@ Set `FEATURE_SAML=true`, `SAML_IDP_SSO_URL`, `SAML_IDP_CERT`, `SAML_SP_ENTITY_ID
 
 Use a stable opaque NameID, or configure `SAML_SUBJECT_ATTRIBUTE` with a signed, immutable, single-valued attribute. For example, Entra can map `http://schemas.microsoft.com/identity/claims/objectidentifier`. Use `SAML_EMAIL_ATTRIBUTE` to select an email attribute explicitly. The defaults accept the ordinary `email` attribute, the LDAP mail OID, the Entra email-address claim and an email-format NameID as an address. An email-format or transient NameID requires a separate stable subject attribute.
 
-The service starts login at `/auth/saml` and correlates the signed ACS response with the request ID stored in PostgreSQL for that ten-minute browser flow. The dedicated HttpOnly cookie uses `SameSite=None; Secure`. Use HTTPS for browser SAML login in every environment, including development. Each browser tab has a separate flow. An atomic request receipt and a separate assertion receipt prevent reuse across workers. The starter supports SP-initiated login. Launch a tile at the application's sign-in URL to begin a correlated flow.
+The service starts login at `/auth/saml` and correlates the signed ACS response with the request ID stored in PostgreSQL for that ten-minute browser flow. The dedicated HttpOnly cookie uses `SameSite=None; Secure`. Use HTTPS for browser SAML login outside loopback. A browser that accepts Secure cookies on `localhost` can use a loopback HTTP ACS for development. Each browser tab has a separate flow. An atomic request receipt and a separate assertion receipt prevent reuse across workers. The starter supports SP-initiated login. Launch a tile at the application's sign-in URL to begin a correlated flow.
 
 ### Enterprise account ownership and workspace configuration
 
-The starter supports one OIDC and one SAML connection for `ENTERPRISE_SSO_WORKSPACE_ID`, which defaults to workspace 1. Map each enabled provider's callback host to that workspace. Login links appear on the matching host and workspace. The browser receives a generic sign-in message on failure. Server-side `auth.login` events classify state, protocol and profile failures using fixed labels. Credentials, callbacks and provider claims stay out of these events.
+Set `ENTERPRISE_SSO_WORKSPACES` to a JSON object keyed by workspace ID. Each workspace can have an OIDC connection, a SAML connection, or both. Provider objects use the same setting names shown above, with string values. Each provider needs its own complete configuration. An OIDC workspace entry must include `OIDC_REDIRECT_URI` explicitly. A JSON object selects workspace configuration for the whole application. The top-level `OIDC_*` and `SAML_*` settings apply only when the JSON setting is absent. In that case the existing `ENTERPRISE_SSO_WORKSPACE_ID` setting defaults to workspace 1, and `ENTERPRISE_SSO_REQUIRED=true` enables the policy for that workspace.
+
+```json
+{
+	"7": {
+		"required": true,
+		"sessionMaxAgeSeconds": 28800,
+		"oidc": {
+			"OIDC_ISSUER": "https://identity.example.test/tenants/engineering",
+			"OIDC_CLIENT_ID": "engineering-portal",
+			"OIDC_CLIENT_SECRET": "<secret from your secret manager>",
+			"OIDC_REDIRECT_URI": "https://engineering.example.test/auth/oidc/callback",
+			"OIDC_RP_INITIATED_LOGOUT": "true"
+		}
+	},
+	"12": {
+		"saml": {
+			"SAML_IDP_SSO_URL": "https://sso.example.test/finance/login",
+			"SAML_IDP_CERT": "<IdP signing certificate PEM>",
+			"SAML_SP_ENTITY_ID": "https://finance.example.test/auth/saml/metadata",
+			"SAML_ACS_URL": "https://finance.example.test/auth/saml/acs",
+			"SAML_IDP_ISSUER": "https://sso.example.test/finance"
+		}
+	}
+}
+```
+
+Keep the JSON in deployment secrets. Enable `FEATURE_OAUTH=true` for OIDC and `FEATURE_SAML=true` for SAML. For workspace tenancy, map each callback hostname to its workspace in the generated `createPublicTenancy` configuration. Different workspaces need distinct hostnames. Login links appear only when the selected workspace and request authority match the configured callback. Browser state also binds the workspace, callback and provider identity scope, so a response cannot complete a flow started under another connection. Browser failures return to sign-in. Server-side `auth.login` events classify state, protocol and profile failures with fixed reason labels.
+
+Set `required` to `true` after making the workspace's SSO connection available. The workspace then accepts sessions established with one of its configured enterprise providers, including the usual MFA challenge. Password, passkey, GitHub, Basic and bearer sign-in cannot grant access to that workspace. Existing local sessions lose access under this policy. Local registration and password recovery are disabled on that workspace. Optional workspaces retain their usual local authentication options. SCIM provisioning continues to use its separate workspace bearer credentials.
 
 OIDC binds the issuer and client ID to the verified `sub`. SAML binds the IdP issuer, SP entity ID and subject-attribute selection to the verified subject. Both store a durable mapping to the account in `auth_external_identities`, scoped to the configured workspace. Email is profile data used for initial provisioning. Existing bindings keep their account when the IdP address changes. When registration is enabled an unbound identity can create an account with an available email. In an RLS app the new account receives an invitation for the configured workspace and follows the ordinary membership admission flow. Local password recovery and existing MFA use the same account data.
 
 To link an existing account, including one created through SCIM, a trusted operator must verify ownership of both the application account and the immutable provider subject. Use `enterpriseIdentityBinding` from `@getstrata/bootstrap/auth/accounts` to compute the `binding_key` and `provider_key`. Pass the workspace ID, `oidc` or `saml`, the provider scope and the exact subject. The OIDC scope is `JSON.stringify([issuer, clientId, namespace])` and the SAML scope is `JSON.stringify([idpIssuer, spEntityId, subjectAttribute, namespace])`. Use empty strings for optional values. Insert those keys with the `workspace_id` and verified `user_id` using the administrative connection. The runtime can look up or create a binding. Only administrative maintenance can reassign an existing link. Keep SCIM directory IDs separate from SSO identifiers unless the provider guarantees their relationship and the operator has checked it.
 
-Certificate and client-secret rotations preserve the identity namespace. A different issuer, client, SP entity ID or subject mapping creates a new namespace. If replacing an identity authority under the same identifiers, set a fresh `OIDC_IDENTITY_NAMESPACE` or `SAML_IDENTITY_NAMESPACE` and establish new verified links before using it. To remove an identity authority, disable its connection and revoke the application credentials issued to its accounts. IdP and application sessions have independent lifetimes. The starter's logout ends the application session. The starter issues no IdP logout requests and leaves local passwords available if users set one.
+Certificate and client-secret rotations preserve the identity namespace. A different issuer, client, SP entity ID or subject mapping creates a new namespace. If replacing an identity authority under the same identifiers, set a fresh `OIDC_IDENTITY_NAMESPACE` or `SAML_IDENTITY_NAMESPACE` and establish new verified links before using it. To remove an identity authority, disable its connection and revoke the application credentials issued to its accounts. Workspace enterprise sessions are bound to their connection, including its workspace and callback authority. `sessionMaxAgeSeconds` sets their local absolute lifetime in seconds and defaults to the application's 14-day maximum. The application session stays valid until its local lifetime, idle limit or revocation policy ends it. The starter has no IdP-initiated logout listener or remote session polling.
+
+Browser logout always revokes the application session. Enable `OIDC_RP_INITIATED_LOGOUT=true` for an OIDC provider that advertises `end_session_endpoint` and accepts `client_id` without `id_token_hint`. Register the callback origin's `/login` URL with the IdP as an allowed post-logout redirect. When the discovery endpoint is missing, invalid or unavailable, logout finishes locally. OIDC providers that require `id_token_hint` and SAML Single Logout require a provider-specific integration. The JSON logout endpoint ends the local session.
 
 Outbound URL helpers resolve DNS, reject blocked answers, and fetch the resolved IP with the original Host and TLS server name. `allowPrivate: true` is ignored in production.
 

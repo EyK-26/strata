@@ -74,80 +74,79 @@ function createCorsMiddleware(
 	options: CorsOptions = {},
 	{ handlePreflight = true }: { handlePreflight?: boolean } = {},
 ): Middleware {
-	// Reject invalid configuration before requests are admitted. Keep the caller's array private.
-	const captured = resolveCorsConfig(options);
+	const applyHeaders = createCorsResponseHeaders(options);
 
 	return async (request: Request, next: () => Promise<Response>) => {
 		if (handlePreflight && request.method === 'OPTIONS') {
-			return new Response(null, {
-				status: 204,
-				headers: buildCorsHeaders(request, captured),
-			});
+			const response = new Response(null, { status: 204 });
+
+			applyHeaders(request, response.headers);
+
+			return response;
 		}
 
 		const response = await next();
 
-		const headers = new Headers(response.headers);
-
-		for (const [key, value] of buildCorsHeaders(request, captured)) {
-			if (key === 'vary') {
-				const fields = (headers.get('Vary') ?? '')
-					.split(',')
-					.map((field) => field.trim())
-					.filter(Boolean);
-
-				if (fields.includes('*')) {
-					continue;
-				}
-
-				if (!fields.some((field) => field.toLowerCase() === 'origin')) {
-					fields.push(value);
-				}
-
-				headers.set('Vary', fields.join(', '));
-			} else {
-				headers.set(key, value);
-			}
-		}
-
-		return new Response(response.body, {
+		const result = new Response(response.body, {
 			status: response.status,
 			statusText: response.statusText,
-			headers,
+			headers: response.headers,
 		});
+
+		applyHeaders(request, result.headers);
+
+		return result;
 	};
 }
 
-function buildCorsHeaders(request: Request, corsConfig: CorsConfig): Headers {
-	const headers = new Headers();
+/** Compile the application policy once. The caller owns the outgoing response headers. */
+function createCorsResponseHeaders(options: CorsOptions = {}) {
+	const captured = resolveCorsConfig(options);
 
-	const origin = request.headers.get('origin');
+	const allowAll = captured.allowedOrigins.includes('*');
 
-	const allowedOrigins = corsConfig.allowedOrigins;
+	const allowedOrigins = new Set(captured.allowedOrigins);
 
-	headers.set('Vary', 'Origin');
+	const methods = captured.allowedMethods.join(', ');
 
-	const allowOrigin = allowedOrigins.includes('*')
-		? '*'
-		: origin && allowedOrigins.includes(origin)
-			? origin
-			: null;
+	const allowedHeaders = captured.allowedHeaders.join(', ');
 
-	if (!allowOrigin) {
-		return headers;
-	}
+	const maxAge = String(captured.maxAgeSeconds);
 
-	headers.set('Access-Control-Allow-Origin', allowOrigin);
-	headers.set('Access-Control-Allow-Methods', corsConfig.allowedMethods.join(', '));
-	headers.set('Access-Control-Allow-Headers', corsConfig.allowedHeaders.join(', '));
-	headers.set('Access-Control-Max-Age', String(corsConfig.maxAgeSeconds));
+	return (request: Request, headers: Headers) => {
+		const vary = headers.get('Vary');
 
-	if (allowOrigin !== '*') {
-		headers.set('Access-Control-Allow-Credentials', 'true');
-	}
+		if (!vary) {
+			headers.set('Vary', 'Origin');
+		} else {
+			const fields = vary
+				.split(',')
+				.map((field) => field.trim())
+				.filter(Boolean);
 
-	return headers;
+			if (!fields.includes('*')) {
+				if (!fields.some((field) => field.toLowerCase() === 'origin')) {
+					fields.push('Origin');
+				}
+
+				headers.set('Vary', fields.join(', '));
+			}
+		}
+
+		const origin = allowAll ? '*' : request.headers.get('origin');
+
+		if (origin && (allowAll || allowedOrigins.has(origin))) {
+			headers.set('Access-Control-Allow-Origin', origin);
+			headers.set('Access-Control-Allow-Methods', methods);
+			headers.set('Access-Control-Allow-Headers', allowedHeaders);
+			headers.set('Access-Control-Max-Age', maxAge);
+
+			if (!allowAll) {
+				headers.set('Access-Control-Allow-Credentials', 'true');
+			}
+		}
+	};
 }
 
 export type { CorsConfig, CorsOptions };
-export { createCorsMiddleware, resolveCorsConfig };
+export { createCorsMiddleware, createCorsResponseHeaders, resolveCorsConfig };

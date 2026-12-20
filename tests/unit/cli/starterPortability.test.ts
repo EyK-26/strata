@@ -555,7 +555,7 @@ describe('generated API docs', () => {
 			expect(source).toContain(
 				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true, workspace: "account" })',
 			);
-			expect(source).toContain('await authServices.workflows.enrollMfa(_ports, request, user, {');
+			expect(source).toContain('extends AccountApiController');
 			expect(readme).toContain(
 				'For JSON verification use signed `POST /api/v1/auth/verify-email`.',
 			);

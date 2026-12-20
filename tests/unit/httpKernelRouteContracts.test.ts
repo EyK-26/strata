@@ -3,11 +3,122 @@ import { expect, mock, test } from 'bun:test';
 import { CORE_CONFIG_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel, type HttpRouteOptions } from '@getstrata/bootstrap/httpKernel';
+import { invalidAuth } from '@getstrata/core/auth/authOutcome';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 import { createMockDependencies } from './testHelpers';
 
 const endpoint = 'https://app.example.test/integrations';
+
+test('anonymous single-tenant routes enter business once and still refuse presented credentials', async () => {
+	const visits: unknown[] = [];
+
+	const authenticate = mock(async () => invalidAuth('bearer'));
+
+	const metadata = Object.assign(
+		() => ({
+			authenticate,
+			memberships: async () => [],
+			userTenantId: async () => 1,
+			tenant: async () => ({ id: 1, slug: 'default' }),
+		}),
+		{ standardCredentials: true as const },
+	);
+
+	const dependencies = createMockDependencies(
+		new ServiceContainer(),
+		undefined,
+		undefined,
+		undefined,
+		{
+			metadata,
+			extensions: {
+				beforeAuthentication: () => {
+					visits.push('beforeAuthentication');
+				},
+			},
+		},
+	);
+
+	const kernel = createHttpKernel({
+		...dependencies,
+		invoke: (envelope, work, options) => {
+			visits.push(envelope.metadata?.phase);
+
+			return dependencies.invoke(envelope, work, options);
+		},
+	});
+
+	const route = kernel.route(
+		() => {
+			visits.push('handler');
+
+			return Response.json({ ok: true });
+		},
+		{
+			csrf: 'exempt',
+			middleware: [
+				(_request, next) => {
+					visits.push('middleware');
+
+					return next();
+				},
+			],
+		},
+	);
+
+	expect(await (await route(new Request(endpoint))).json()).toEqual({ ok: true });
+	expect(visits).toEqual(['beforeAuthentication', 'business', 'middleware', 'handler']);
+	expect(authenticate).not.toHaveBeenCalled();
+
+	visits.length = 0;
+	const rejected = await route(
+		new Request(endpoint, { headers: { authorization: 'Bearer invalid' } }),
+	);
+
+	expect(rejected.status).toBe(401);
+	expect(visits).toEqual(['beforeAuthentication', 'metadata']);
+	expect(authenticate).toHaveBeenCalledTimes(1);
+});
+
+test('composed response policy retains duplicate cookies, Vary and the handler response headers', async () => {
+	const kernel = createHttpKernel(
+		createMockDependencies(new ServiceContainer(), undefined, undefined, undefined, {
+			production: true,
+			responsePolicy: { cors: { allowedOrigins: ['https://client.example.test'] } },
+		}),
+	);
+
+	const original = new Response('body', {
+		status: 202,
+		statusText: 'Queued',
+		headers: [
+			['Set-Cookie', 'first=1; Path=/'],
+			['Set-Cookie', 'second=2; Path=/'],
+			['Vary', 'Accept-Encoding'],
+		],
+	});
+
+	const route = kernel.route(() => original);
+
+	const response = await route(
+		new Request(endpoint, {
+			headers: { origin: 'https://client.example.test', 'x-request-id': 'test-request-id' },
+		}),
+	);
+
+	expect(response.status).toBe(202);
+	expect(response.statusText).toBe('Queued');
+	expect(await response.text()).toBe('body');
+	expect(response.headers.get('Vary')).toBe('Accept-Encoding, Origin');
+	expect(response.headers.getSetCookie()).toEqual(['first=1; Path=/', 'second=2; Path=/']);
+	expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://client.example.test');
+	expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+	expect(response.headers.get('X-Request-Id')).toBe('test-request-id');
+	expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+	expect(original.headers.get('Vary')).toBe('Accept-Encoding');
+	expect(original.headers.has('X-Frame-Options')).toBeFalse();
+});
 
 test('route declaration checks workspace and verified integration policies before a request runs', () => {
 	const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));

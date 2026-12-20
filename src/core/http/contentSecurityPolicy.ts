@@ -128,8 +128,10 @@ function htmlBaselineDirectives(mode: FrontendMode = 'api'): Record<string, stri
 	return cloneDirectives(mode === 'react' ? PAGE_DIRECTIVES : API_DIRECTIVES);
 }
 
+const STRICT_API_POLICY = serializeDirectives(API_DIRECTIVES);
+
 function strictApiContentSecurityPolicy(): string {
-	return serializeDirectives(API_DIRECTIVES);
+	return STRICT_API_POLICY;
 }
 
 function pageContentSecurityPolicy(nonce?: string): string {

@@ -539,10 +539,13 @@ function resolveBootConfiguration<A extends ApplicationAuthServices>(
 	const { env, supplied, production } = resolveBootEnvironment(definition, environment);
 
 	// Validate the full typed environment before interpreting its production settings.
-	validateEnv(schema, env);
+	const validated = validateEnv(schema, env);
 
 	if (production) {
 		assertProductionSecrets(env, {
+			declaredSecrets: Object.fromEntries(
+				Object.entries(validated).filter(([name]) => schema[name]?.secret),
+			),
 			csrf: definition.auth.session !== false || env.FRONTEND_MODE === 'react',
 			signedUrls: definition.auth.signedUrls,
 			customMail: definition.mail !== undefined,

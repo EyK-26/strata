@@ -34,8 +34,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const withWeb = args.includes('--web') || args.includes('--with-web');
 
-	const withRls = args.includes('--rls');
-
 	const [name] = parsed;
 
 	const moduleSlug = toKebabCase(name);
@@ -46,13 +44,15 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const choices = await scaffoldChoices();
 
+	const withRls = choices?.tenancy === 'rls';
+
 	if (withWeb && choices?.views === false) {
 		throw new Error(
 			'make:module --with-web requires a configured server view renderer. This app disabled views; use make:module without --with-web or configure views first.',
 		);
 	}
 
-	if (withRls && choices?.tenancy !== 'rls') {
+	if (args.includes('--rls') && !withRls) {
 		throw new Error('make:module --rls requires an app configured for PostgreSQL RLS.');
 	}
 
@@ -114,7 +114,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const { files, webFiles, viewFiles, pluralSlug, tableName } = renderModuleScaffold(options);
 
-	assertUnreservedTableName(tableName, 'make:module without --rls');
+	assertUnreservedTableName(tableName, 'make:module in a non-RLS app');
 
 	const createdViewsDirectory = withWeb ? webViewsDirectory(pluralSlug) : undefined;
 

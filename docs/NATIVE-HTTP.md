@@ -108,7 +108,9 @@ before the handler runs.
   `Cache-Control: private, must-revalidate` and `Vary: Authorization, X-Tenant-Id`.
   A request whose `If-None-Match` matches gets `304 Not Modified`.
 - Secured route model binding gives `view` responses an `ETag` derived from the
-  model's `id` and `updated_at` (or `created_at`), with the same 304 handling.
+  model's ID and loaded data, with object keys sorted for stability. Plain
+  records use `id` and `updated_at` (falling back to `created_at`). Both use the
+  same 304 handling.
   Update and delete writes compare a supplied `If-Match` with that value and
   answer a mismatch with 412. API writes also require the header by default.
   Web routes can accept ordinary HTML form posts and may opt in to requiring

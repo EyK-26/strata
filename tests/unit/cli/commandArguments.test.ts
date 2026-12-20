@@ -203,7 +203,7 @@ test('all shipped commands show help and reject unknown options before boot or d
 					commands: registry,
 					allowBuiltinOverrides: true,
 					contracts,
-					argv: ['queue:failed', 'extra'],
+					argv: ['queue:failed', '1', 'extra'],
 				}),
 			).toBe(1);
 			expect(captured.errors.at(-1)).toContain('queue:failed received too many arguments');

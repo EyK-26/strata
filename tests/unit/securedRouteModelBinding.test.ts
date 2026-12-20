@@ -68,7 +68,7 @@ describe('securedBindRouteModel', () => {
 				name: `Widget ${id}`,
 				updated_at: '2026-01-01T00:00:00.000Z',
 			}),
-			{ resource: 'widget', action: 'update' },
+			{ resource: 'widget', action: 'update', conceal: false },
 			async (_request, widget) => Response.json(widget),
 			ports,
 		);
@@ -101,21 +101,24 @@ describe('securedBindRouteModel', () => {
 		expect(await response.json()).toEqual(model);
 	});
 
-	test('concealment renders policy denial as a missing record', async () => {
-		const handler = securedBindRouteModel(
-			'id',
-			async (id) => ({ id }),
-			{ resource: 'widget', action: 'update', conceal: true },
-			async () => new Response('unreachable'),
-			bootstrapPolicyGate(),
-		);
+	test.each([undefined, true])(
+		'concealment %s renders policy denial as a missing record',
+		async (conceal) => {
+			const handler = securedBindRouteModel(
+				'id',
+				async (id) => ({ id }),
+				{ resource: 'widget', action: 'update', conceal },
+				async () => new Response('unreachable'),
+				bootstrapPolicyGate(),
+			);
 
-		await expect(
-			handler({ params: { id: '1' }, headers: new Headers() } as Request & {
-				params: WidgetParams;
-			}),
-		).rejects.toThrow(NotFoundError);
-	});
+			await expect(
+				handler({ params: { id: '1' }, headers: new Headers() } as Request & {
+					params: WidgetParams;
+				}),
+			).rejects.toThrow(NotFoundError);
+		},
+	);
 
 	test('propagates resolver failures before authorization runs', async () => {
 		const ports = bootstrapPolicyGate();

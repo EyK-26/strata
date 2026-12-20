@@ -189,55 +189,57 @@ export const repositoryDefinitions = [NoteRepository];
 		});
 	});
 
-	test('opt-in RLS mode writes a tenant-owned API module and a separate migration', async () => {
-		await withTempWorkspace(async (workspace) => {
-			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+	test.each([false, true])(
+		'RLS app writes a tenant-owned API module and separate migration (explicit flag %s)',
+		async (explicit) => {
+			await withTempWorkspace(async (workspace) => {
+				const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
 
-			await ensureDirectory(join(workspace, 'src/config'));
-			await writeFile(
-				join(workspace, 'src/config/app.ts'),
-				'export default { tenancy: "rls", frontend: "api" };',
-			);
-			await expect(makeModuleCommand('Ticket')).rejects.toThrow('does not implement rls tenancy');
-			await expect(makeModuleCommand('Ticket', '--rls', '--with-web')).rejects.toThrow(
-				'requires a configured server view renderer',
-			);
-			const output = captureConsole();
+				await ensureDirectory(join(workspace, 'src/config'));
+				await writeFile(
+					join(workspace, 'src/config/app.ts'),
+					'export default { tenancy: "rls", frontend: "api" };',
+				);
+				await expect(makeModuleCommand('Ticket', '--rls', '--with-web')).rejects.toThrow(
+					'requires a configured server view renderer',
+				);
+				const output = captureConsole();
 
-			try {
-				await makeModuleCommand('Ticket', '--rls');
-			} finally {
-				output.restore();
-			}
+				try {
+					await makeModuleCommand('Ticket', ...(explicit ? ['--rls'] : []));
+				} finally {
+					output.restore();
+				}
 
-			const module = join(workspace, 'src/modules/ticket');
+				const module = join(workspace, 'src/modules/ticket');
 
-			const index = await Bun.file(join(module, 'index.ts')).text();
+				const index = await Bun.file(join(module, 'index.ts')).text();
 
-			expect(index).toContain('models: [Ticket],');
-			expect(index).toContain(
-				'    workspace: {\n      admin: [\n        "tickets:list",\n        "tickets:view",\n        "tickets:create",\n        "tickets:update",\n        "tickets:delete",\n      ],\n    },\n',
-			);
-			expect(output.logs).toContain(
-				'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
-			);
+				expect(index).toContain('models: [Ticket],');
+				expect(index).toContain(
+					'    workspace: {\n      admin: [\n        "tickets:list",\n        "tickets:view",\n        "tickets:create",\n        "tickets:update",\n        "tickets:delete",\n      ],\n    },\n',
+				);
+				expect(output.logs).toContain(
+					'The module registers its model and grants its abilities to workspace administrators and owners in index.ts.',
+				);
 
-			expect(await Bun.file(join(module, 'models/Ticket.ts')).text()).toContain('tenant_id');
-			expect(await Bun.file(join(module, 'http/controllers/TicketController.ts')).exists()).toBe(
-				true,
-			);
-			expect(await Bun.file(join(module, 'webRoutes.ts')).exists()).toBe(false);
-			const migrations = join(workspace, 'src/db/migrations');
+				expect(await Bun.file(join(module, 'models/Ticket.ts')).text()).toContain('tenant_id');
+				expect(await Bun.file(join(module, 'http/controllers/TicketController.ts')).exists()).toBe(
+					true,
+				);
+				expect(await Bun.file(join(module, 'webRoutes.ts')).exists()).toBe(false);
+				const migrations = join(workspace, 'src/db/migrations');
 
-			const files = await Array.fromAsync(new Bun.Glob('*_create_ticket.ts').scan(migrations));
+				const files = await Array.fromAsync(new Bun.Glob('*_create_ticket.ts').scan(migrations));
 
-			expect(files).toHaveLength(1);
-			const migration = await Bun.file(join(migrations, files[0] ?? '')).text();
+				expect(files).toHaveLength(1);
+				const migration = await Bun.file(join(migrations, files[0] ?? '')).text();
 
-			expect(migration).toContain('schema.enableTenantRls("module_ticket");');
-			expect(migration).toContain('.defaultRaw("app_current_tenant_id()")');
-		});
-	});
+				expect(migration).toContain('schema.enableTenantRls("module_ticket");');
+				expect(migration).toContain('.defaultRaw("app_current_tenant_id()")');
+			});
+		},
+	);
 
 	test('a React RLS app can scaffold the API and workspace list page together', async () => {
 		await withTempWorkspace(async (workspace) => {
@@ -692,6 +694,18 @@ test('module compatibility checks selected app choices before writes or boot', a
 				'throw new Error("Must not boot while scaffolding");',
 			);
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
+
+			if (choices.tenancy === 'rls') {
+				await makeModuleCommand('Product', '--with-web');
+				expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).text()).toContain(
+					'workspace:',
+				);
+				expect(
+					await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists(),
+				).toBe(true);
+
+				return;
+			}
 
 			await expect(makeModuleCommand('Product', '--with-web')).rejects.toThrow(
 				choices.views ? 'tenancy' : 'server view renderer',

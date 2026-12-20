@@ -183,7 +183,7 @@ test('a custom record action is awaited with the model and its selected database
 
 	for (const [id, status] of [
 		[1, 200],
-		[2, 403],
+		[2, 404],
 		[3, 404],
 	] as const) {
 		const response = await handle(

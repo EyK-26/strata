@@ -89,6 +89,30 @@ class FailedJobService {
 		});
 	}
 
+	/** Look up diagnostic fields without reading the recovery payload or handoff. */
+	async findFailure(
+		id: FailedJobId,
+	): Promise<Pick<FailedJobRecord, 'id' | 'job_name' | 'job_id' | 'failed_at' | 'exception'>> {
+		assertFailedJobId(id);
+
+		const record = await this.repository.firstOrNull(
+			{ id },
+			{
+				select: ['id', 'job_name', 'job_id', 'failed_at', 'exception'].map((column) => ({
+					kind: 'column',
+					table: 'failed_job',
+					column,
+				})),
+			},
+		);
+
+		if (!record) {
+			throw new Error(`Failed job ${id} not found.`);
+		}
+
+		return record;
+	}
+
 	/** Delete only after admission succeeds; false retains a failed inline replay's record. */
 	async retry(
 		id: FailedJobId,

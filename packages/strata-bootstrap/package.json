@@ -39,6 +39,16 @@
 			"import": "./dist/entries/application.js",
 			"default": "./dist/entries/application.js"
 		},
+		"./auth/accountApiController": {
+			"types": "./dist/bootstrap/auth/accountApiController.d.ts",
+			"import": "./dist/entries/auth/accountApiController.js",
+			"default": "./dist/entries/auth/accountApiController.js"
+		},
+		"./auth/accountWebController": {
+			"types": "./dist/bootstrap/auth/accountWebController.d.ts",
+			"import": "./dist/entries/auth/accountWebController.js",
+			"default": "./dist/entries/auth/accountWebController.js"
+		},
 		"./auth/accountWorkflows": {
 			"types": "./dist/bootstrap/auth/accountWorkflows.d.ts",
 			"import": "./dist/entries/auth/accountWorkflows.js",
@@ -48,6 +58,11 @@
 			"types": "./dist/bootstrap/auth/accounts.d.ts",
 			"import": "./dist/entries/auth/accounts.js",
 			"default": "./dist/entries/auth/accounts.js"
+		},
+		"./auth/enterpriseHttp": {
+			"types": "./dist/bootstrap/auth/enterpriseHttp.d.ts",
+			"import": "./dist/entries/auth/enterpriseHttp.js",
+			"default": "./dist/entries/auth/enterpriseHttp.js"
 		},
 		"./auth/passkeys": {
 			"types": "./dist/bootstrap/auth/passkeys.d.ts",

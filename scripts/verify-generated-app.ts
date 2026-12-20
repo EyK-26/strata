@@ -322,8 +322,25 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 				failures.push(`${testCase.name}: API app accepted make:view`);
 			}
 		} else if (tenantModule) {
-			if (scaffold.exitCode === 0 || !scaffold.output.includes('trusted tenant scoping')) {
-				failures.push(`${testCase.name}: CLI failed to reject unscoped tenant CRUD`);
+			const migrations = join(appDir, 'src/db/migrations');
+
+			const matches = await Array.fromAsync(
+				new Bun.Glob('*_create_scaffold_product.ts').scan(migrations),
+			);
+
+			const migration =
+				matches.length === 1 && matches[0]
+					? await Bun.file(join(migrations, matches[0])).text()
+					: '';
+
+			if (
+				scaffold.exitCode !== 0 ||
+				!migration.includes('schema.enableTenantRls("module_scaffold_product")') ||
+				!migration.includes('.defaultRaw("app_current_tenant_id()")')
+			) {
+				failures.push(
+					`${testCase.name}: inferred tenant CRUD requires one scoped migration and a tenant default\n${scaffold.output}`,
+				);
 			}
 		} else if (scaffold.exitCode !== 0) {
 			failures.push(

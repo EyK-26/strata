@@ -80,6 +80,7 @@ import {
 	webhookMigrationName,
 } from './renderWebhooks.ts';
 import type { GenerateOptions } from './types.ts';
+import { readUpgradePlan } from './upgradePlan.ts';
 import { STARTER_VERSION } from './version.ts';
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/i;
@@ -462,6 +463,29 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	try {
 		const [command] = argv;
 
+		if (command === 'upgrade:plan') {
+			if (argv.length !== 1) {
+				throw new Error('Run upgrade:plan from the project directory without options.');
+			}
+
+			const { projectName, sourceVersion, flags, prototype } = readUpgradePlan(cwd);
+
+			assertProjectName(projectName);
+			console.log(
+				`Generated with create-strata ${sourceVersion}. Reference starter: ${STARTER_VERSION}.`,
+			);
+			console.log(
+				prototype
+					? 'Start with a fresh project and database. Review the current account and MFA defaults before porting application code and data.'
+					: 'Generate a reference app in a scratch directory to review starter changes.',
+			);
+			console.log(
+				`bunx create-strata@${STARTER_VERSION} ../strata-reference-${STARTER_VERSION}/${projectName} ${flags.join(' ')}`,
+			);
+
+			return 0;
+		}
+
 		if (command?.startsWith('install:')) {
 			if (argv.length !== 1) {
 				throw new Error('Run the installer without options in the project directory.');
@@ -504,15 +528,14 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	}
 
 	try {
-		if (
-			flags.projectName &&
-			!flags.projectName.startsWith('./') &&
-			!flags.projectName.startsWith('../') &&
-			!isAbsolute(flags.projectName) &&
-			existsSync(join(cwd, '.strata/generator.json'))
-		) {
+		const target = flags.projectName;
+
+		const explicitPath =
+			target && (target.startsWith('./') || target.startsWith('../') || isAbsolute(target));
+
+		if (!explicitPath && existsSync(join(cwd, '.strata/generator.json'))) {
 			throw new Error(
-				'This directory is already a Strata project. Use an install:* command or give an explicit path for a new app.',
+				'This directory is already a Strata project. Use upgrade:plan or install:*, or give an explicit path for a new app.',
 			);
 		}
 

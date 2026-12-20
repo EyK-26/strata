@@ -97,10 +97,7 @@ describe('create-strata integration extras', () => {
 
 		expect(auth).toContain('"/auth/github"');
 		expect(auth).toContain('"/auth/github/callback"');
-		expect(auth).toContain('GitHubOAuthProvider');
-		expect(auth).toContain(
-			'authServices.workflows.completeSsoLogin(_ports, request, profile, "github")',
-		);
+		expect(auth).toContain('kernel.route(sso.completeGitHub, { identity: true })');
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('/auth/github');
@@ -167,10 +164,7 @@ describe('create-strata integration extras', () => {
 
 		expect(auth).toContain('"/auth/oidc"');
 		expect(auth).toContain('"/auth/oidc/callback"');
-		expect(auth).toContain('createAuthorization');
-		expect(auth).toContain('sealOidcPkceCookie');
-		expect(auth).toContain('readOidcPkceCookie');
-		expect(auth).not.toContain('getAuthorizationUrl');
+		expect(auth).toContain('kernel.route(sso.completeOidc, { identity: true })');
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('data.oidcLogin');
@@ -181,10 +175,6 @@ describe('create-strata integration extras', () => {
 		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
 
 		expect(config).toContain('"frontend": "react"');
-		// The workflow normalizes the provider's address (tests/integration/accountFlows).
-		expect(auth).toContain(
-			'authServices.workflows.completeSsoLogin(_ports, request, profile, "oidc")',
-		);
 	});
 
 	test('token API omits --oidc', () => {

@@ -1,6 +1,6 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
-import { effectiveAppEnv } from '@getstrata/core/runtime/appEnv';
+import { effectiveAppEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	normalizeTenantHostname,
 	type PublicTenancyOptions,
@@ -20,6 +20,7 @@ export interface ApplicationConfig {
 	readonly hostname?: string;
 	readonly appUrl: string;
 	readonly environment?: string;
+	readonly production?: boolean;
 	readonly appKeyPrefix?: string;
 	readonly databaseUrl: string;
 	/** How long a graceful shutdown may take, from this boot's environment. */
@@ -82,6 +83,7 @@ export function loadApplicationConfig(
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
 		environment: effectiveAppEnv(env),
+		production: isProductionEnv(env),
 		appKeyPrefix: env.APP_KEY_PREFIX?.trim() || undefined,
 		databaseUrl: values.DATABASE_URL,
 		shutdownTimeoutMs: lifecycle.SHUTDOWN_TIMEOUT_MS,

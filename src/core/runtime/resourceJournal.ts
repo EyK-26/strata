@@ -70,6 +70,12 @@ type Observer = {
 	changed(): void;
 };
 
+const EMPTY_RESOURCE_RESULT: TaskResourceResult = Object.freeze({
+	acquisitionFailures: Object.freeze([]),
+	cleanupFailures: Object.freeze([]),
+	retained: false,
+});
+
 /** The sole acquisition and lifecycle engine for static and task-owned resources. */
 export class ResourceJournal {
 	private readonly resources = new Map<symbol, Resource>();
@@ -224,6 +230,14 @@ export class ResourceJournal {
 			const resources = this.selectedResources(selected).sort(
 				(left, right) => left.order - right.order,
 			);
+
+			if (resources.length === 0) {
+				// Sealed groups cannot acquire resources while finalization is in progress.
+				this.pruneGroups(selected);
+				this.observer.changed();
+
+				return EMPTY_RESOURCE_RESULT;
+			}
 
 			const acquisitions = await Promise.all(resources.map((resource) => resource.acquisition));
 

@@ -102,6 +102,36 @@ describe('OidcProvider', () => {
 		redirectUri: 'https://app.example.com/callback',
 	};
 
+	test.each([
+		[undefined, undefined],
+		['https://unrelated.example.com/logout', undefined],
+		['http://issuer.example.com/logout', undefined],
+		['https://name:password@issuer.example.com/logout', undefined],
+		['https://issuer.example.com/logout#fragment', undefined],
+		[
+			'https://issuer.example.com/logout',
+			'https://issuer.example.com/logout?client_id=client-id&post_logout_redirect_uri=https%3A%2F%2Fapp.example.com%2Flogin',
+		],
+	])(
+		'builds a connection-owned logout URL only from valid discovery metadata (%s)',
+		async (endpoint, expected) => {
+			mockPublicDns();
+			globalThis.fetch = mock(() =>
+				Promise.resolve(
+					Response.json({
+						issuer: options.issuer,
+						authorization_endpoint: `${options.issuer}/authorize`,
+						token_endpoint: `${options.issuer}/token`,
+						jwks_uri: `${options.issuer}/jwks`,
+						end_session_endpoint: endpoint,
+					}),
+				),
+			) as unknown as typeof fetch;
+
+			expect(await oidcProvider(options).endSessionUrl()).toBe(expected);
+		},
+	);
+
 	test('refuses getAuthorizationUrl so PKCE cannot be discarded', () => {
 		const provider = oidcProvider(options);
 

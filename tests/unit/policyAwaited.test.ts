@@ -161,7 +161,7 @@ describe('awaited policy decisions', () => {
 		expect(handled).toBe(false);
 	});
 
-	test('secured model binding awaits denial and maps the domain error to HTTP 403', async () => {
+	test('secured model binding awaits denial and maps an explicitly visible denial to HTTP 403', async () => {
 		class DenyPolicy extends Policy {
 			override async view() {
 				return false;
@@ -176,7 +176,7 @@ describe('awaited policy decisions', () => {
 		const handler = securedBindRouteModel(
 			'id',
 			async (id) => ({ id }),
-			{ resource: 'records', action: 'view' },
+			{ resource: 'records', action: 'view', conceal: false },
 			async () => {
 				handled = true;
 

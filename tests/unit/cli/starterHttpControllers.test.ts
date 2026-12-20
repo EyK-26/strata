@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { renderAuthHttpImports } from '../../../packages/strata-starter/src/auth/renderHttpImports.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
 import { renderBillingModule } from '../../../packages/strata-starter/src/renderIntegrations.ts';
@@ -23,14 +22,6 @@ function withWorkTracker(files: Record<string, string>): Record<string, string> 
 		'routes/api.ts': `${files['routes/api.ts'] ?? ''}\n${http.api?.source ?? ''}`,
 		'routes/web.ts': `${files['routes/web.ts'] ?? ''}\n${http.web?.source ?? ''}`,
 	};
-}
-
-function controllerAction(source: string, method: string): string {
-	const start = `  readonly ${method}: BusinessRouteHandler =`;
-
-	const action = source.split(start)[1] ?? '';
-
-	return action.split(/^ {2}readonly \w+: BusinessRouteHandler =/m)[0] ?? '';
 }
 
 function sum(...counts: Record<string, number>[]): Record<string, number> {
@@ -56,21 +47,15 @@ for (const { name, args, boundaries } of profiles) {
 		for (const [path, source] of Object.entries(files)) {
 			expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source), path).not.toThrow();
 
-			if (/\/Auth(?:Web)?Controller\.ts$/.test(path)) {
-				const signup = controllerAction(source, 'register');
-
-				// The workflow checks the address, hashes and stays neutral; the action maps input.
-				expect(signup.match(/\bworkflows\.register\(/g) ?? [], path).toHaveLength(1);
-				expect(signup, path).not.toMatch(/\bhashPassword\(|\bif \(existing\)/);
-			}
-
 			if (path.startsWith('routes/')) {
 				expect(source, path).not.toMatch(/\basync\s*\(/);
 			}
 
 			if (path.includes('/controllers/')) {
 				expect(source, path).toMatch(/export class \w+Controller/);
-				expect(source, path).toMatch(/readonly \w+: BusinessRouteHandler =/);
+				expect(source, path).toMatch(
+					/extends Account(?:Api|Web)Controller|readonly \w+: BusinessRouteHandler =/,
+				);
 				expect(source, path).not.toMatch(/^ {2}async (?:index|show|store|update|destroy)\(/m);
 			}
 		}
@@ -157,12 +142,12 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 		}
 
 		expect(files['http/controllers/AuthController.ts']).toContain(
-			'private readonly authServices: StarterAuthServices',
+			'authServices: StarterAuthServices',
 		);
 
 		if (frontend === 'react') {
 			expect(files['http/controllers/AuthWebController.ts']).toContain(
-				'private readonly views: NamespacedViewRenderer',
+				'views: NamespacedViewRenderer',
 			);
 		} else {
 			expect(files['http/controllers/AuthWebController.ts']).toBeUndefined();
@@ -196,103 +181,19 @@ test('single credential starters expose only their own login action', () => {
 	}
 });
 
-test('combined applications issue one credential per login route', () => {
+test('combined applications route each login to its own account action', () => {
 	const layers = fixtureLayers(parseFixtureArgs(['--api-tokens']));
 
 	const files = renderHttpFiles(compileStarterFeatures(layers));
 
 	const api = files['routes/api.ts'] ?? '';
 
-	const controller = files['http/controllers/AuthController.ts'] ?? '';
-
-	const session = controllerAction(controller, 'loginWithCookie');
-
-	const token = controllerAction(controller, 'loginWithToken');
-
-	expect(api).toContain('"/api/v1/auth/login"');
-	expect(api).toContain('"/api/v1/auth/tokens"');
-	expect(session).toContain('authServices.workflows.signIn(');
-	expect(session).not.toContain('issueToken(');
-	expect(token).toContain('authServices.workflows.issueToken(');
-	expect(token).not.toContain('signIn(');
-	expect(token).not.toContain('set-cookie');
-});
-
-test('generated credential actions return the workflow refusal without a route-local admission', () => {
-	const plan = compileStarterFeatures(
-		fixtureLayers(
-			parseFixtureArgs(['--frontend=react', '--api-tokens', '--mfa', '--email-verification']),
-		),
+	expect(api).toMatch(
+		/"\/api\/v1\/auth\/login": \{\s*POST: kernel.route\(controller.loginWithCookie,/,
 	);
-
-	const files = renderHttpFiles(plan);
-
-	const web = files['http/controllers/AuthWebController.ts'] ?? '';
-
-	expect(web).toContain('signInBrowser');
-	expect(web).not.toContain('sessionUser');
-
-	for (const [file, methods] of [
-		[
-			'http/controllers/AuthController.ts',
-			[
-				['loginWithCookie', 'signIn'],
-				['loginWithToken', 'issueToken'],
-				['forgotPassword', 'requestPasswordReset'],
-				['sendVerification', 'sendVerification'],
-				['resetPassword', 'resetPassword'],
-				['confirmPassword', 'confirmPassword'],
-				['enrollMfa', 'enrollMfa'],
-				['manageCredentials', 'manageCredentials'],
-			],
-		],
-		[
-			'http/controllers/AuthWebController.ts',
-			[
-				['login', 'signInBrowser'],
-				['completeMfaChallenge', 'completeMfaChallenge'],
-				['forgotPassword', 'requestPasswordReset'],
-				['sendVerification', 'sendVerification'],
-				['resetPassword', 'resetPassword'],
-				['confirmPassword', 'confirmPassword'],
-				['enrollMfa', 'enrollMfa'],
-			],
-		],
-	] as const) {
-		const source = files[file] ?? '';
-
-		for (const [method, workflow] of methods) {
-			const action = controllerAction(source, method);
-
-			// Admission runs once, inside the workflow; a refusal is its response unchanged.
-			expect(
-				action.match(new RegExp(`authServices\\.workflows\\.${workflow}\\(`, 'g')),
-				method,
-			).toHaveLength(1);
-			expect(action, method).toMatch(
-				/\breturn outcome\.response;|"refused" \? outcome\.response :/,
-			);
-			expect(action, method).not.toMatch(/credentialAdmission|reserveCredential/);
-		}
-	}
-
-	expect(files['routes/api.ts']).not.toContain('throttle: "login"');
+	expect(api).toMatch(
+		/"\/api\/v1\/auth\/tokens": \{\s*POST: kernel.route\(controller.loginWithToken,/,
+	);
+	expect(api).not.toContain('throttle: "login"');
 	expect(files['routes/web.ts']).not.toContain('throttle: "login"');
-});
-
-test('controller imports name every catalogued binding the controller uses and nothing else', () => {
-	expect(
-		renderAuthHttpImports(
-			'const route = { required: true, handler: controller.changeWorkspaceMember }; const fields = await parseFormBody(request); throw new ConflictError("UnauthorizedError parseJsonBody");',
-		),
-	).toBe(
-		[
-			'import { parseFormBody } from "@getstrata/bootstrap/web/forms";',
-			'import { ConflictError } from "@getstrata/core/errors/http";',
-			'',
-		].join('\n'),
-	);
-	expect(renderAuthHttpImports('const handler: BusinessRouteHandler = run;')).toBe(
-		'import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";\n',
-	);
 });

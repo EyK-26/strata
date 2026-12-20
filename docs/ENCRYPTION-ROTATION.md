@@ -180,3 +180,50 @@ Pass a bound repository, unique runId, stable scopeId, explicit field descriptor
 Only nonnegative safe integer primary keys are supported. Each batch projects declared fields, includes soft-deleted records, preserves NULLs and unrelated columns, checks original/stored values, and commits updates with its durable cursor. Failed records are not skipped. Decryption, storage, uniqueness, concurrency or cancellation failures roll back the batch and throw `Encryption rotation batch failed; resume using its persisted checkpoint.`, which names the rotation's own reason (for example ` Reason: Incompatible lookup.`) and keeps the underlying error as `cause`; resume from the persisted checkpoint. A lost commit acknowledgement can be uncertain, so inspect/resume the checkpoint rather than assuming rollback. AbortSignal is cooperative between SQL operations; configure database/network timeouts too. The message never includes row IDs, SQL, ciphertext or secrets; the `cause` is the original error, so log it only where database errors may be logged.
 
 While writers remain stopped, use a fresh runId with `mode: 'audit'` and source equal to target to verify every declared table, tenant and field is readable/queryable without historical live keys. Completed checkpoints describe only their frozen run, not future writes or backups. Verify account lookup, uniqueness and MFA under the promoted runtime configuration before resuming traffic. Keep historical backup keys until their dependent copies expire or are explicitly migrated; test restores in isolation. Never attach a backup to incompatible live lookup configuration.
+
+## Rehearsing a fenced deployment
+
+Maintain a record of the application revision, key IDs, credential roles, writer inventory,
+scope and recovery checkpoints. Keep actual key material in the secret provider.
+
+1. Distribute the retained key map with the previous key still active. Confirm the
+   configuration revision on every reader and every process that may later become a writer.
+2. Stop ingress and drain HTTP, workers, scheduled tasks, administrative commands and other
+   writers. Prevent restarts or job admission during maintenance. Include connection poolers,
+   alternate roles, privileged application lanes and any external writer in the fence. On
+   PostgreSQL, disabling login for a dedicated runtime role leaves existing sessions alive.
+   Verify drain or terminate the remaining sessions for the affected database and confirm
+   stale clients cannot reconnect. Generated RLS commands validate the restricted runtime
+   login during boot before using the operations role for rotation. If the fence revokes the
+   runtime login, give the maintenance process a separately provisioned restricted login
+   or a fresh credential for the fenced role. Keep both maintenance credentials scoped to
+   that process while the fence holds.
+3. Promote the active ID with the retained map and the original lookup key. Run
+   `bun strata encryption:rotate` while the fence holds. After an interruption or an
+   uncertain commit, inspect the checkpoint, correct its cause and rerun. Record the
+   completed rotation and fresh audit. Keep admission closed if any writer scope or audit
+   is unverified.
+4. Confirm lookups and MFA through an isolated canary using the promoted configuration
+   before reopening general traffic. If rolling back after any new writes, keep every
+   written key readable. Repeat the writer drain before changing the active ID or running
+   additional maintenance.
+5. Rehearse restore with the target environment's actual backup and WAL procedures in
+   an isolated database. Record the restore point, measured recovery time, recovered data
+   and which historical key IDs the restoration needs. Review live storage, replicas,
+   backups and exports before retiring keys, and record independent security approval for
+   the procedure.
+
+Build the candidate packages with `bun run build:packages` and start a local PostgreSQL
+test service before running the rehearsal.
+
+```sh
+scripts/with-host-env.sh bun scripts/verify-encryption-rollout.ts
+```
+
+The generated RLS fixture uses its own database and dedicated roles. The rehearsal verifies
+reader-first loading, a revoked runtime writer session, denied reconnection with stale
+credentials, a committed first batch followed by failure, and successful resume using
+the historical key. Independent HTTP processes verify account lookup and MFA before
+rotation, after rollback with both keys retained, and after a fresh audit with only the
+promoted live key. The fixture uses synthetic keys and data. Deployment still requires
+its own writer and credential inventory, backup restore drill and recorded approval.

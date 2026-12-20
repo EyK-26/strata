@@ -1,8 +1,7 @@
-import { renderApiAuthRoutes, renderApiResponseMappers } from './auth/renderApiRoutes.ts';
-import { renderBrowserAuthRoutes, renderBrowserHelpers } from './auth/renderBrowserRoutes.ts';
-import { renderAuthHttpImports } from './auth/renderHttpImports.ts';
+import { renderApiAuthRoutes } from './auth/renderApiRoutes.ts';
+import { renderBrowserAuthRoutes } from './auth/renderBrowserRoutes.ts';
 import { createAuthRenderingContext } from './auth/renderingContext.ts';
-import { ControllerActions, type RenderedHttpFeature } from './controllerActions.ts';
+import type { RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 function renderSiteModule(_plan: StarterFeaturePlan): string {
@@ -27,45 +26,42 @@ export default siteModule;
 
 export { renderSiteModule };
 
-/**
- * App-owned HTTP actions. The account workflows (transactions, locks, throttle refunds and
- * security events) are package-provided; controllers map input to a workflow and its outcome
- * to a JSON or browser response.
- */
 export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature {
 	const context = createAuthRenderingContext(plan);
 
-	const construction = (views: boolean) =>
-		`  constructor(private readonly authServices: StarterAuthServices${views ? ', private readonly views: NamespacedViewRenderer' : ''}) {}`;
-
-	const controller = (helpers: string, body: string) =>
-		`${renderAuthHttpImports(`${helpers}\n${body}`)}${helpers}\n${body}`;
-
-	const apiActions = new ControllerActions('AuthController');
-
-	const api = renderApiAuthRoutes(context, apiActions);
-
 	const files: Record<string, string> = {
-		'http/controllers/AuthController.ts': controller(
-			renderApiResponseMappers(context),
-			apiActions.render(construction(false), ['authServices']),
-		),
+		'http/controllers/AuthController.ts': `import { AccountApiController } from "@getstrata/bootstrap/auth/accountApiController";
+import type { StarterAuthServices } from "../../bootstrap/auth.ts";
+
+/** Add application account actions here and register them in routes/api.ts. */
+export class AuthController extends AccountApiController {
+  constructor(authServices: StarterAuthServices) {
+    super(authServices, { browserLinks: ${context.htmlAuth}, workspaceProfile: ${plan.decisions.rls}, emailVerification: ${context.verify} });
+  }
+}
+`,
 	};
 
-	const webActions = new ControllerActions('AuthWebController');
-
-	const web = renderBrowserAuthRoutes(context, webActions);
+	const web = renderBrowserAuthRoutes(context);
 
 	if (web) {
-		files['http/controllers/AuthWebController.ts'] = controller(
-			renderBrowserHelpers(),
-			webActions.render(construction(true), ['authServices', 'views']),
-		);
+		files['http/controllers/AuthWebController.ts'] =
+			`import { AccountWebController } from "@getstrata/bootstrap/auth/accountWebController";
+import type { NamespacedViewRenderer } from "@getstrata/core/view";
+import type { StarterAuthServices } from "../../bootstrap/auth.ts";
+
+/** Customize the auth pages in resources/js/Pages/Auth and their routes in routes/web.ts. */
+export class AuthWebController extends AccountWebController {
+  constructor(authServices: StarterAuthServices, views: NamespacedViewRenderer) {
+    super(authServices, views, { emailVerification: ${context.verify}, github: ${context.github}, oidc: ${context.oidc}, saml: ${context.saml} });
+  }
+}
+`;
 	}
 
 	return {
 		files,
-		api: { name: 'authApiRoutes', source: api },
+		api: { name: 'authApiRoutes', source: renderApiAuthRoutes(context) },
 		...(web ? { web: { name: 'authWebRoutes', source: web } } : {}),
 	};
 }

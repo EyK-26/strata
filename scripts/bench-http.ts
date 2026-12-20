@@ -76,15 +76,48 @@ export async function runHttpPhase(workload: HttpWorkload) {
 	};
 }
 
-if (import.meta.main) {
-	const [, , target, pidArgument, maximumArgument] = process.argv;
+export function verifyMinimalResponse(
+	status: number,
+	body: string,
+	headers: Headers,
+	bare = false,
+) {
+	assert.equal(status, 200);
+	assert.equal(body, '{"ok":true}');
 
-	assert(target && pidArgument, 'Usage: bun scripts/bench-http.ts URL SERVER_PID [MAX_CPU_US]');
+	if (!bare) {
+		assert.equal(headers.get('x-bench'), 'passed', 'Benchmark middleware did not run');
+		assert.equal(headers.get('x-content-type-options'), 'nosniff', 'Missing response policy');
+		assert(headers.get('x-request-id'), 'Missing request identity');
+	}
+}
+
+export function assertCpuBudget(samples: readonly number[], maximum: number) {
+	assert(
+		samples.length && samples.every((sample) => Number.isFinite(sample) && sample > 0),
+		'No measurable CPU sample. Verify the listening Bun process ID.',
+	);
+	const medianCpuUs = latencyPercentiles(samples).p50;
+
+	assert(medianCpuUs <= maximum, `Server CPU ${medianCpuUs} µs exceeded ${maximum} µs`);
+
+	return medianCpuUs;
+}
+
+if (import.meta.main) {
+	const [, , target, pidArgument, maximumArgument, ...extra] = process.argv;
+
+	const bare = maximumArgument === '--bare';
+
+	assert(
+		target && pidArgument && !extra.length,
+		'Usage: bun scripts/bench-http.ts URL SERVER_PID [MAX_CPU_US|--bare]',
+	);
 	const url = new URL(target);
 
 	const pid = Number(pidArgument);
 
-	const maximumCpuUs = Number(maximumArgument ?? 650);
+	const maximumCpuUs = bare ? Number.MAX_VALUE : Number(maximumArgument ?? 350);
 
 	assert(url.protocol === 'http:' && url.hostname === '127.0.0.1', 'Use a loopback HTTP server');
 	assert(
@@ -103,15 +136,16 @@ if (import.meta.main) {
 		url,
 		concurrency: 32,
 		durationMs: 2000,
-		verify(status, body) {
-			assert.equal(status, 200);
-			assert.equal(body, '{"ok":true}');
+		verify(status, body, headers) {
+			verifyMinimalResponse(status, body, headers, bare);
 		},
 	};
 
 	await runHttpPhase(workload);
 
 	const cpuSamples: number[] = [];
+
+	const throughputs: number[] = [];
 
 	for (let trial = 0; trial < 3; trial++) {
 		const before = await serverCpuTicks(pid);
@@ -123,10 +157,17 @@ if (import.meta.main) {
 		const cpuUsPerRequest = (1_000_000 * (after - before)) / ticksPerSecond / result.requests;
 
 		cpuSamples.push(cpuUsPerRequest);
+		throughputs.push(result.requestsPerSecond);
 		console.log(JSON.stringify({ trial: trial + 1, ...result, cpuUsPerRequest }));
 	}
 
-	const medianCpuUs = latencyPercentiles(cpuSamples).p50;
+	const medianCpuUs = assertCpuBudget(cpuSamples, maximumCpuUs);
 
-	assert(medianCpuUs <= maximumCpuUs, `Server CPU ${medianCpuUs} µs exceeded ${maximumCpuUs} µs`);
+	console.log(
+		JSON.stringify({
+			profile: bare ? 'bare' : 'app',
+			medianCpuUs,
+			medianRequestsPerSecond: latencyPercentiles(throughputs).p50,
+		}),
+	);
 }

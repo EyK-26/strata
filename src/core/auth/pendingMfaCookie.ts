@@ -10,6 +10,7 @@ const TTL = 600;
 interface PendingMfaChallenge {
 	userId: number;
 	authVersion: number;
+	scope?: string;
 }
 
 /** One snapshot for every write, read and clear: `__Host-<cookieName>` in production. */
@@ -64,17 +65,21 @@ function createPendingMfaCookie(
 	userId: number,
 	authVersion: number,
 	options: PendingMfaCookieOptions,
+	scope?: string,
 ): string {
 	if (
 		!Number.isSafeInteger(userId) ||
 		userId <= 0 ||
 		!Number.isSafeInteger(authVersion) ||
-		authVersion < 0
+		authVersion < 0 ||
+		(scope !== undefined && !/^[a-f0-9]{64}$/u.test(scope))
 	) {
 		throw new Error('Invalid pending MFA account identity or version.');
 	}
 
-	const payload = `v1.${userId}.${authVersion}.${Date.now()}`;
+	const account = `${userId}.${authVersion}.${Date.now()}`;
+
+	const payload = scope ? `v2.${account}.${scope}` : `v1.${account}`;
 
 	return header(`${payload}.${signature(payload, options.secret)}`, TTL, options);
 }
@@ -91,7 +96,12 @@ function readPendingMfaCookie(
 
 	const parts = value.split('.');
 
-	if (parts.length !== 5 || parts[0] !== 'v1') {
+	const scope = parts[0] === 'v2' ? parts[4] : undefined;
+
+	if (!(
+		(parts.length === 5 && parts[0] === 'v1') ||
+		(parts.length === 6 && scope && /^[a-f0-9]{64}$/u.test(scope))
+	)) {
 		return null;
 	}
 
@@ -111,15 +121,15 @@ function readPendingMfaCookie(
 		return null;
 	}
 
-	const expected = Buffer.from(signature(parts.slice(0, 4).join('.'), options.secret));
+	const expected = Buffer.from(signature(parts.slice(0, -1).join('.'), options.secret));
 
-	const actual = Buffer.from(parts[4] ?? '');
+	const actual = Buffer.from(parts.at(-1) ?? '');
 
 	if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
 		return null;
 	}
 
-	return { userId, authVersion };
+	return { userId, authVersion, ...(scope ? { scope } : {}) };
 }
 
 function clearPendingMfaCookie(

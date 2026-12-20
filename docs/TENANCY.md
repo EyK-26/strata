@@ -88,7 +88,7 @@ Policies filter what a query reads and writes. PostgreSQL does not apply them to
   tenant-scoped key, `FOREIGN KEY (tenant_id, task_id) REFERENCES tasks (tenant_id, id)`:
   in the schema builder, `table.foreignId('task_id').constrainedToTenant('tasks')`.
   The parent needs `UNIQUE (tenant_id, id)`; tables from `make:model -m` in an RLS
-  application and from `make:module --rls` have it. Pivot tables need the same key on both sides.
+  application and from `make:module` in an RLS app have it. Pivot tables need the same key on both sides.
   The schema check compares the actual PostgreSQL foreign-key column pairs between
   forced-RLS tables in `public` when both tenant columns are known.
   `enableTenantRls` records custom tenant columns in the policy comment. For a

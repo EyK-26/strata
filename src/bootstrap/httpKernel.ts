@@ -437,6 +437,11 @@ class HttpKernel {
 			this.handlers.has(handler),
 		);
 
+		const routePersistence = Object.freeze({
+			workspaceAccount,
+			admitApiTokens: !compiled.labels.includes('token:denied'),
+		});
+
 		const enter = withMiddleware(
 			...this.responses[format],
 			...(this.beforeAuthentication && !scim && !verifiedTenant ? [this.beforeAuthentication] : []),
@@ -449,7 +454,7 @@ class HttpKernel {
 				scim !== undefined,
 				throttled ? (this.admission() ?? undefined) : undefined,
 				verifiedTenant,
-				{ workspaceAccount, admitApiTokens: !compiled.labels.includes('token:denied') },
+				routePersistence,
 			);
 		});
 

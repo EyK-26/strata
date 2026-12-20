@@ -26,14 +26,23 @@ function connectionUsesPlaceholder(value: string): boolean {
 /** Validate supplied credentials too, including credentials meant for separately run commands. */
 export function assertNoPlaceholderSecrets(
 	env: Readonly<Record<string, string | undefined>>,
+	declared: Readonly<Record<string, string>> = {},
 ): void {
-	const unrotated = Object.keys(env).filter((name) => {
-		const value = env[name]?.trim() ?? '';
+	const unrotated = Object.entries({ ...env, ...declared })
+		.filter(([name, value]) => {
+			if (CONNECTION_SETTING.test(name)) {
+				return connectionUsesPlaceholder(value?.trim() ?? '');
+			}
 
-		return CONNECTION_SETTING.test(name)
-			? connectionUsesPlaceholder(value)
-			: CREDENTIAL_SETTING.test(name) && PLACEHOLDER_SECRET_PATTERN.test(value);
-	});
+			if (Object.hasOwn(declared, name)) {
+				return (
+					PLACEHOLDER_SECRET_PATTERN.test(value ?? '') || connectionUsesPlaceholder(value ?? '')
+				);
+			}
+
+			return CREDENTIAL_SETTING.test(name) && PLACEHOLDER_SECRET_PATTERN.test(value ?? '');
+		})
+		.map(([name]) => name);
 
 	if (unrotated.length > 0) {
 		throw new Error(

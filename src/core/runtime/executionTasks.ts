@@ -232,7 +232,7 @@ function settleExecutionTasks<T>(
 
 		const settlement = own.then(async (result): Promise<Settlement<T>> => {
 			// Actual body settlement closes admission on this node, finalizing its list.
-			const descendants = await Promise.all(children);
+			const descendants = children.length ? await Promise.all(children) : [];
 
 			const owned = await resources.finalize();
 

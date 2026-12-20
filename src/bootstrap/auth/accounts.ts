@@ -44,7 +44,12 @@ import {
 	accountRole,
 	type AccountStore,
 } from './accountDirectory';
-import { type AccountFlows, createAccountFlows, type PendingMfaProof } from './accountFlows';
+import {
+	type AccountFlows,
+	type AccountRequestPorts,
+	createAccountFlows,
+	type PendingMfaProof,
+} from './accountFlows';
 import type { PasswordResetDispatcher } from './accountWorkflows';
 import { createPersistentAuthManager, type MetadataAuthOptions } from './metadataAuthManager';
 import { type AuthRuntimeFeatures, createAuthRuntimeConfig } from './runtimeConfig';
@@ -219,9 +224,31 @@ type SessionCapability = {
 	readonly session: (ports: AccountPersistence) => CookieSessionAuthManager;
 };
 
+type StateOptions = AccountRuntime['oauth'];
+
+type OidcCapability = {
+	readonly oidc: (
+		request: Request,
+		workspaceId: number,
+	) =>
+		| {
+				readonly provider: OidcProvider;
+				readonly stateOptions: StateOptions;
+		  }
+		| undefined;
+};
+
 type SamlCapability = {
-	/** The SAML service provider of these ports, with its assertion replay store. */
-	readonly saml: (ports: AccountPersistence) => ReturnType<typeof createSamlServiceProvider>;
+	/** The selected SAML service provider, with the replay and request stores of these ports. */
+	readonly saml: (
+		request: Request,
+		ports: AccountRequestPorts,
+	) =>
+		| {
+				readonly provider: ReturnType<typeof createSamlServiceProvider>;
+				readonly stateOptions: StateOptions;
+		  }
+		| undefined;
 };
 
 type BaseAccountServices = {
@@ -249,7 +276,7 @@ export type AccountServices<C extends AccountConfig> = Readonly<
 			C['workspaceGrants'],
 			{ readonly workspace: ReturnType<typeof createWorkspacePolicy> }
 		> &
-		Capability<C['oidc'], { readonly oidc: OidcProvider | null }> &
+		Capability<C['oidc'], OidcCapability> &
 		Capability<C['saml'], SamlCapability> &
 		Capability<C['scim'], { readonly scim: ReturnType<typeof createScimHandler> }>
 >;
@@ -261,8 +288,8 @@ function createPendingMfaProof(options: AccountServicesOptions, secret: string):
 	});
 
 	return Object.freeze({
-		setCookie: (userId: number, authVersion: number) =>
-			createPendingMfaCookie(userId, authVersion, snapshot),
+		setCookie: (userId: number, authVersion: number, scope?: string) =>
+			createPendingMfaCookie(userId, authVersion, snapshot, scope),
 		clearCookie: () => clearPendingMfaCookie(snapshot),
 		read: (request: Request) => readPendingMfaCookie(request, snapshot),
 	});
@@ -348,6 +375,8 @@ export function createAccountServices(
 		snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());
 
 	const metadata: MetadataFactory = (ports: ExecutionPersistence) => {
+		const sessions = authConfig.cookie ? session(ports) : undefined;
+
 		const auth = createPersistentAuthManager(
 			store.directory(ports),
 			{
@@ -361,13 +390,22 @@ export function createAccountServices(
 				credentialAdmission,
 				mfaSecrets,
 				mechanisms: config.basicEnabled ? [...authConfig.guards, 'basic'] : authConfig.guards,
-				...(authConfig.cookie ? { sessionGuard: session(ports) } : {}),
+				...(sessions ? { sessionGuard: sessions } : {}),
 			},
 			(id, write) => withAuthIdentifier(ports, id, write),
 		);
 
 		return {
 			authenticate: (request) => auth.authenticate(request),
+			admitWorkspaceCredential: (request, tenantId, source) => {
+				const scope =
+					source === 'session' ? sessions?.store.sessionScopeFromRequest(request) : undefined;
+
+				return scope
+					? scope.expiresAt > Date.now() &&
+							Boolean(config.enterpriseSession(request, tenantId, scope.value))
+					: !config.enterpriseSsoRequired(tenantId);
+			},
 			...(workspace
 				? workspaceMetadata(ports, workspace.abilities)
 				: { memberships: async () => Object.freeze([]), userTenantId: async () => 1 }),
@@ -380,6 +418,42 @@ export function createAccountServices(
 	const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
 	const csrf = authConfig.cookie ? csrfTokenOptionsFromEnvironment(env) : undefined;
+
+	const oidcProviders = new Map<string, OidcProvider>();
+
+	const oidc: OidcCapability['oidc'] = (request, workspaceId) => {
+		const selected = config.enterpriseConnection(request, workspaceId, 'oidc');
+
+		if (!selected) {
+			return undefined;
+		}
+
+		let provider = oidcProviders.get(selected.sessionScope);
+
+		if (!provider) {
+			provider = new OidcProvider({ name: 'oidc', ...selected.options });
+			oidcProviders.set(selected.sessionScope, provider);
+		}
+
+		return { provider, stateOptions: selected.stateOptions };
+	};
+
+	const saml: SamlCapability['saml'] = (request, ports) => {
+		const selected = config.enterpriseConnection(request, ports.established.tenant.id, 'saml');
+
+		if (!selected) {
+			return undefined;
+		}
+
+		return {
+			provider: createSamlServiceProvider({
+				...selected.options,
+				replayStore: createSqlSamlAssertionReplayStore(ports.database),
+				requestCache: createSqlSamlRequestCache(ports.database),
+			}),
+			stateOptions: selected.stateOptions,
+		};
+	};
 
 	const workflows = createAccountFlows({
 		config,
@@ -396,6 +470,12 @@ export function createAccountServices(
 		tokenTenant: authConfig.token && authConfig.tenantTable,
 		...(workspace ? { workspace } : {}),
 		...(authConfig.cookie ? { session } : {}),
+		...(authConfig.oidc
+			? {
+					oidcLogout: (request, workspaceId) =>
+						oidc(request, workspaceId)?.provider.endSessionUrl(),
+				}
+			: {}),
 		...(authConfig.cookie && accounts.schema.mfa
 			? { pendingMfa: createPendingMfaProof(options, sessionSecret) }
 			: {}),
@@ -405,7 +485,7 @@ export function createAccountServices(
 		...(csrf ? { session, csrf } : {}),
 		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 		...(workspace ? { workspace } : {}),
-		...(authConfig.oidc ? { oidc: oidcProvider(config.oidc) } : {}),
+		...(authConfig.oidc ? { oidc } : {}),
 		...(authConfig.scim
 			? {
 					scim: createScimHandler({
@@ -417,21 +497,7 @@ export function createAccountServices(
 					}),
 				}
 			: {}),
-		...(authConfig.saml
-			? {
-					saml: (ports: AccountPersistence) => {
-						if (!config.saml) {
-							throw new Error('SAML is not configured.');
-						}
-
-						return createSamlServiceProvider({
-							...config.saml,
-							replayStore: createSqlSamlAssertionReplayStore(ports.database),
-							requestCache: createSqlSamlRequestCache(ports.database),
-						});
-					},
-				}
-			: {}),
+		...(authConfig.saml ? { saml } : {}),
 	};
 
 	return Object.freeze({
@@ -448,13 +514,6 @@ export function createAccountServices(
 		workflows,
 		...capabilities,
 	});
-}
-
-/** One provider per application: it owns the discovery and JWKS caches across requests. */
-function oidcProvider({ issuer, clientId, clientSecret, ...settings }: AccountRuntime['oidc']) {
-	return issuer && clientId && clientSecret
-		? new OidcProvider({ name: 'oidc', issuer, clientId, clientSecret, ...settings })
-		: null;
 }
 
 export {

@@ -22,6 +22,10 @@ export interface ComposedRouteHandler<T extends Request = Request> {
 // biome-ignore lint/suspicious/noConfusingVoidType: request hooks may return no interception.
 type Interception = Response | void;
 
+type BeforeRoute = (ports: BusinessRequestPorts) => Interception | Promise<Interception>;
+
+type OwnedRouteDispatch = (request: Request, before?: BeforeRoute) => Promise<Response>;
+
 /** Reject malformed JavaScript handlers before metadata inspection or wrapper effects. */
 export function assertHttpHandler(
 	handler: unknown,
@@ -92,10 +96,7 @@ export function ownedHttpRoute<T extends Request>(
 ): ComposedRouteHandler<T> {
 	assertHttpHandler(handler);
 	assertHttpHandler(enter);
-	const dispatch = (
-		request: T,
-		before?: (ports: BusinessRequestPorts) => Interception | Promise<Interception>,
-	) =>
+	const dispatch = (request: T, before?: BeforeRoute) =>
 		!before
 			? enter(request, handler)
 			: enter(request, async (req, ports) => {
@@ -119,15 +120,20 @@ export function ownedHttpRoute<T extends Request>(
 export async function dispatchOwnedRoute(
 	handler: unknown,
 	request: Request,
-	before: (ports: BusinessRequestPorts) => Interception | Promise<Interception>,
+	before: BeforeRoute,
 ): Promise<Response | undefined> {
+	return readOwnedRouteDispatch(handler)?.(request, before);
+}
+
+/** Transport binds the dispatch of each registered route at construction. */
+export function readOwnedRouteDispatch(handler: unknown): OwnedRouteDispatch | undefined {
 	if (typeof handler !== 'function') {
 		return undefined;
 	}
 
 	const dispatch = Object.getOwnPropertyDescriptor(handler, routeDispatch)?.value;
 
-	return typeof dispatch === 'function' ? dispatch(request, before) : undefined;
+	return typeof dispatch === 'function' ? dispatch : undefined;
 }
 
 /** Pure public/operational response policy; persistence probes enter their own explicit invocations. */
@@ -138,11 +144,13 @@ export function ownedPublicHttpRoute<T extends Request>(
 	assertHttpHandler(handler);
 	assertHttpHandler(enter);
 	const dispatch = (request: T, before?: () => Interception | Promise<Interception>) =>
-		enter(request, async (req) => {
-			const intercepted = await before?.();
+		!before
+			? enter(request, handler)
+			: enter(request, async (req) => {
+					const intercepted = await before();
 
-			return intercepted instanceof Response ? intercepted : handler(req);
-		});
+					return intercepted instanceof Response ? intercepted : handler(req);
+				});
 
 	return Object.assign((request: T) => dispatch(request), { [routeDispatch]: dispatch });
 }

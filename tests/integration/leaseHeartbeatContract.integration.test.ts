@@ -130,11 +130,14 @@ function renewals(plan: Plan, leaseMs: number, intervalMs = Math.floor(leaseMs /
 			abortSeen.resolve();
 		},
 		/** Waits several renewal intervals after the work finished, counting renewals that started. */
-		async finish(): Promise<Pick<Outcome, 'aborted' | 'renewalsAfterFinish'>> {
+		async finish(
+			advance?: (ms: number) => void,
+		): Promise<Pick<Outcome, 'aborted' | 'renewalsAfterFinish'>> {
 			finished = true;
 			abortSeen.resolve();
 
 			if (typeof plan === 'string') {
+				advance?.(intervalMs * 5);
 				await Bun.sleep(intervalMs * 5);
 			}
 
@@ -201,6 +204,19 @@ const cache: HeartbeatUser = {
 
 		const control = renewals(plan, leaseMs);
 
+		// A healthy peer replies on time by definition. Drive both clocks from the
+		// scripted exchange so a descheduled test process cannot turn it into a stalled peer.
+		const interval = Math.floor(leaseMs / 3);
+
+		let elapsed = 0;
+
+		const advance = (ms: number) => {
+			elapsed += ms;
+			jest.advanceTimersByTime(ms);
+		};
+
+		let replies = 0;
+
 		let completed = false;
 
 		// The first fill is the leased work; a call whose fill lost its lease claims again.
@@ -226,7 +242,17 @@ const cache: HeartbeatUser = {
 			}
 
 			control.renew().then(
-				(owned) => respond(cacheReply({ owned })),
+				(owned) => {
+					respond(cacheReply({ owned }));
+
+					replies++;
+
+					if (plan === 'healthy' && replies < 3) {
+						// The next tick may become due in flight. The heartbeat must
+						// serialize it behind the response just sent over the socket.
+						advance(interval);
+					}
+				},
 				() => respond('-ERR synthetic renewal failure\r\n'),
 			);
 
@@ -241,18 +267,51 @@ const cache: HeartbeatUser = {
 			generationRetentionMs: 60_000,
 		});
 
+		const healthy = plan === 'healthy';
+
+		if (healthy) {
+			jest.useFakeTimers();
+		}
+
+		const clock = healthy ? spyOn(performance, 'now').mockImplementation(() => elapsed) : undefined;
+
 		try {
-			await store
-				.getOrSet('item', async (signal) => {
-					await control.work(defined(signal));
+			const result = store.getOrSet('item', async (signal) => {
+				if (healthy) {
+					advance(interval);
+				}
 
-					// A fill publishes only a JSON value.
-					return 'value';
-				})
-				.catch(() => undefined);
+				await control.work(defined(signal));
 
-			return { ...(await control.finish()), completed };
+				return 'value';
+			});
+
+			if (healthy) {
+				expect(await result).toBe('value');
+				expect(replies).toBe(3);
+			} else {
+				await result.catch(() => undefined);
+			}
+
+			const outcome = await control.finish(
+				healthy
+					? (ms) => {
+							// Advance past five ticks and still give any stray socket writes
+							// the full observation window on the real event loop.
+							advance(ms);
+							jest.useRealTimers();
+						}
+					: undefined,
+			);
+
+			return { ...outcome, completed };
 		} finally {
+			clock?.mockRestore();
+
+			if (healthy) {
+				jest.useRealTimers();
+			}
+
 			store.close();
 			server.stop();
 		}

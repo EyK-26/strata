@@ -7,7 +7,9 @@ import {
 	defineAccountDirectory,
 	enterpriseIdentityBinding,
 } from '@getstrata/bootstrap/auth/accounts';
+import { createHttpPersistence } from '@getstrata/bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { runWithAuthContext } from '@getstrata/core/auth/authContext';
 import { hashPassword } from '@getstrata/core/auth/password';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
@@ -74,6 +76,11 @@ const options: AccountServicesOptions = {
 		TOKEN_HASH_PEPPER: secret,
 		FEATURE_REGISTRATION: 'true',
 		FEATURE_MFA: 'true',
+		FEATURE_OAUTH: 'true',
+		OIDC_ISSUER: 'https://directory.example.test',
+		OIDC_CLIENT_ID: 'fixture-client',
+		OIDC_CLIENT_SECRET: secret,
+		OIDC_REDIRECT_URI: 'https://app.test/auth/oidc/callback',
 		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 	},
 	production: false,
@@ -170,6 +177,7 @@ const sessionServices = createAccountServices(
 		jwt: false,
 		signedUrls: true,
 		guards: ['session'],
+		oidc: true,
 		tenantTable: false,
 		serverViews: true,
 	},
@@ -1451,5 +1459,275 @@ test('every account path denies a stored account whose state is missing or of an
 				await admin.unsafe(statement);
 			}
 		}
+	}
+});
+
+test('workspace SSO policy admits only the selected enterprise session, including after MFA', async () => {
+	let discoveryAvailable = false;
+
+	const idp = Bun.serve({
+		hostname: '127.0.0.1',
+		port: 0,
+		fetch(_request, server): Response {
+			if (!discoveryAvailable) {
+				return new Response(null, { status: 503 });
+			}
+
+			const { url } = server;
+
+			return Response.json({
+				issuer: url.origin,
+				authorization_endpoint: new URL('/authorize', url).href,
+				token_endpoint: new URL('/token', url).href,
+				jwks_uri: new URL('/keys', url).href,
+				end_session_endpoint: new URL('/logout', url).href,
+			});
+		},
+	});
+
+	try {
+		const protectedServices = createAccountServices(
+			{
+				...options,
+				environment: {
+					...options.environment,
+					ENTERPRISE_SSO_WORKSPACES: JSON.stringify({
+						1: {
+							required: true,
+							sessionMaxAgeSeconds: 240,
+							oidc: {
+								OIDC_ISSUER: idp.url.origin,
+								OIDC_CLIENT_ID: 'workspace-one',
+								OIDC_CLIENT_SECRET: secret,
+								OIDC_REDIRECT_URI: 'https://app.test/auth/oidc/callback',
+								OIDC_RP_INITIATED_LOGOUT: 'true',
+							},
+						},
+						2: {
+							oidc: {
+								OIDC_ISSUER: idp.url.origin,
+								OIDC_CLIENT_ID: 'workspace-two',
+								OIDC_CLIENT_SECRET: secret,
+								OIDC_REDIRECT_URI: 'https://second.app.test/auth/oidc/callback',
+							},
+						},
+					}),
+				},
+			},
+			browserConfig,
+			directory,
+		);
+
+		const secured = protectedServices.workflows;
+
+		const first = new Request('https://app.test');
+
+		const second = new Request('https://second.app.test');
+
+		const factor = generateTotpSecret();
+
+		const user = await createUser({ mfa: factor });
+
+		const credentials = { email: user.email, password };
+
+		const [recovery = ''] = generateRecoveryCodes();
+
+		await admin.unsafe('UPDATE users SET mfa_recovery_codes=$1 WHERE id=$2', [
+			JSON.stringify([hashRecoveryCode(recovery, secret)]),
+			user.id,
+		]);
+		const local = await run((ports) =>
+			flows.signIn(ports, first, { ...credentials, mfa_code: recovery }),
+		);
+
+		const persistence = createHttpPersistence(invoke, {
+			metadata: protectedServices.metadata,
+			tenancy: 'rls',
+			production: false,
+			allowTenantDevHeaders: false,
+			publicTenancy: { resolveTenantId: async (host) => (host === 'app.test' ? 1 : 2) },
+		});
+
+		const currentUser = (request: Request) =>
+			persistence(request, (_request, ports) =>
+				Response.json(ports.established.auth.user?.id ?? null),
+			);
+
+		if (local.status !== 'signed-in') {
+			throw new Error('Expected the pre-policy password session to be issued.');
+		}
+
+		expect(
+			await (
+				await currentUser(new Request(first, { headers: { cookie: cookieOf(local.setCookie) } }))
+			).json(),
+		).toBeNull();
+		expect(await run((ports) => secured.signIn(ports, first, credentials))).toMatchObject({
+			status: 'refused',
+			response: { status: 403 },
+		});
+		expect(
+			await run((ports) =>
+				secured.issueToken(ports, first, { ...credentials, tokenName: 'local', abilities: [] }),
+			),
+		).toMatchObject({ status: 'refused' });
+		expect(
+			await run((ports) =>
+				secured.completeSsoLogin(ports, first, { email: user.email, name: 'Local' }, 'github'),
+			),
+		).toEqual({ status: 'denied' });
+		expect(
+			await run((ports) => secured.register(ports, { ...credentials, name: 'Local' })),
+		).toEqual({ status: 'disabled' });
+		expect(
+			await run((ports) =>
+				secured.requestPasswordReset(ports, first, user.email, { link: '/reset-password' }),
+			),
+		).toEqual({ status: 'accepted' });
+		expect(
+			await run((ports) => secured.resetPassword(ports, first, { email: user.email, password })),
+		).toEqual({ status: 'invalid' });
+
+		const profile = {
+			email: user.email,
+			name: 'Enterprise',
+			providerUserId: 'company-account',
+			providerScope: JSON.stringify([idp.url.origin, 'workspace-one', '']),
+		};
+
+		const { bindingKey, providerKey } = enterpriseIdentityBinding(
+			1,
+			'oidc',
+			profile.providerScope,
+			profile.providerUserId,
+		);
+
+		await admin.unsafe(
+			'INSERT INTO auth_external_identities (binding_key, provider_key, workspace_id, user_id) VALUES ($1, $2, 1, $3)',
+			[bindingKey, providerKey, user.id],
+		);
+		expect(
+			await run((ports) => secured.completeSsoLogin(ports, second, profile, 'oidc'), 2),
+		).toEqual({ status: 'denied' });
+		const challenged = await run((ports) =>
+			secured.completeSsoLogin(ports, first, profile, 'oidc'),
+		);
+
+		if (challenged.status !== 'challenge') {
+			throw new Error('Expected enterprise sign-in to require MFA.');
+		}
+
+		const pending = cookieOf(challenged.response.headers.getSetCookie()[0] ?? '');
+
+		const secondPending = new Request(second, { headers: { cookie: pending } });
+
+		const firstPending = new Request(first, { headers: { cookie: pending } });
+
+		expect(await run((ports) => secured.hasPendingMfa(ports, secondPending), 2)).toBe(false);
+		expect(await run((ports) => secured.hasPendingMfa(ports, firstPending))).toBe(true);
+		expect(
+			await run(
+				(ports) => secured.completeMfaChallenge(ports, secondPending, generateTotp(factor)),
+				2,
+			),
+		).toMatchObject({ status: 'restart' });
+		const signed = await run((ports) =>
+			secured.completeMfaChallenge(ports, firstPending, generateTotp(factor)),
+		);
+
+		if (signed.status !== 'signed-in') {
+			throw new Error('Expected enterprise MFA to issue a scoped session.');
+		}
+
+		const header = signed.response.headers.getSetCookie()[0] ?? '';
+
+		const cookie = cookieOf(header);
+
+		const authenticated = new Request(first, { headers: { cookie } });
+
+		expect(header).toContain('Max-Age=240');
+		expect(await (await currentUser(authenticated)).json()).toBe(user.id);
+		expect(
+			await (await currentUser(new Request(second, { headers: { cookie } }))).json(),
+		).toBeNull();
+		const logout = await run((ports) => secured.signOutBrowser(ports, authenticated, '/login'));
+
+		expect(logout.status).toBe(302);
+		expect(logout.headers.get('location')).toBe('/login');
+		expect(logout.headers.getSetCookie()[0]).toContain('Max-Age=0');
+		expect(
+			await run((ports) => protectedServices.session(ports).authenticate(authenticated)),
+		).toMatchObject({ status: 'invalid' });
+
+		const unverifiedMfa = await run((ports) =>
+			secured.completeSsoLogin(
+				ports,
+				first,
+				{
+					...profile,
+					email: `mfa-enterprise-${++sequence}@example.test`,
+					providerUserId: 'company-account-without-mfa',
+				},
+				'oidc',
+			),
+		);
+
+		if (unverifiedMfa.status !== 'signed-in') {
+			throw new Error('Expected the new directory account to start an enterprise session.');
+		}
+
+		const initialCookies = unverifiedMfa.response.headers.getSetCookie().map(cookieOf).join('; ');
+
+		const initialRequest = new Request(first, { headers: { cookie: initialCookies } });
+
+		const initial = await run((ports) =>
+			protectedServices.session(ports).authenticate(initialRequest),
+		);
+
+		const initialScope = await run(async (ports) =>
+			protectedServices.session(ports).store.sessionScopeFromRequest(initialRequest),
+		);
+
+		if (initial.status !== 'authenticated' || !initialScope) {
+			throw new Error('Expected an authenticated connection-scoped browser session.');
+		}
+
+		const enrollment = await run((ports) => secured.beginMfaEnrollment(ports, initial.user));
+
+		const replaced = await run((ports) =>
+			runWithAuthContext(initial.user, 'session', () =>
+				secured.enrollMfa(ports, initialRequest, initial.user, {
+					secret: enrollment.secret,
+					code: generateTotp(enrollment.secret),
+					proof: enrollment.proof,
+				}),
+			),
+		);
+
+		if (replaced.status !== 'enrolled' || !replaced.setCookie) {
+			throw new Error('Expected MFA enrollment to replace the current session.');
+		}
+
+		const replacement = new Request(first, { headers: { cookie: cookieOf(replaced.setCookie) } });
+
+		expect(
+			await run(async (ports) =>
+				protectedServices.session(ports).store.sessionScopeFromRequest(replacement),
+			),
+		).toEqual(initialScope);
+		expect(
+			await run((ports) => protectedServices.session(ports).authenticate(initialRequest)),
+		).toMatchObject({ status: 'invalid' });
+
+		discoveryAvailable = true;
+		const redirected = await run((ports) => secured.signOutBrowser(ports, replacement, '/login'));
+
+		expect(redirected.status).toBe(303);
+		expect(redirected.headers.get('location')).toBe(
+			`${idp.url.origin}/logout?client_id=workspace-one&post_logout_redirect_uri=https%3A%2F%2Fapp.test%2Flogin`,
+		);
+		expect(redirected.headers.getSetCookie()[0]).toContain('Max-Age=0');
+	} finally {
+		idp.stop(true);
 	}
 });

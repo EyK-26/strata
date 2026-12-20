@@ -22,7 +22,7 @@ test('canonical auth artifact inventory covers the 18 supported profiles', () =>
 	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(profiles);
 });
 
-test('generated auth controllers delegate account work to the package workflows', () => {
+test('generated auth controllers keep core auth behavior in bootstrap', () => {
 	for (const { name, args } of baselines) {
 		const { files } = renderAuthHttp(compileStarterFeatures(fixtureLayers(parseFixtureArgs(args))));
 
@@ -31,7 +31,8 @@ test('generated auth controllers delegate account work to the package workflows'
 			expect(source, `${name} ${path}`).not.toMatch(
 				/\b(?:hashPassword|verifyPassword|runAuthWrite|runAuthTransaction|credentialAdmission|isUniqueConstraintError|consumeOneTimeToken|generateOneTimeToken|recordAuthEvent\w*)\(|\.database\.|\bmodel\(|\bmail\.send\(/,
 			);
-			expect(source, `${name} ${path}`).toContain('authServices.workflows.');
+			expect(source, `${name} ${path}`).toMatch(/extends Account(?:Api|Web)Controller/);
+			expect(source.split('\n').length, `${name} ${path}`).toBeLessThan(20);
 		}
 	}
 });

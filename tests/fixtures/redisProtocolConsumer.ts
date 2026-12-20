@@ -99,6 +99,7 @@ try {
 		recordFailure: (input) => selected().recordFailure(input),
 		recordRetryFailure: (...args) => selected().recordRetryFailure(...args),
 		listRecent: (limit) => selected().listRecent(limit),
+		findFailure: (id) => selected().findFailure(id),
 		retry: (...args) => selected().retry(...args),
 		delete: (id) => selected().delete(id),
 		flush: () => selected().flush(),

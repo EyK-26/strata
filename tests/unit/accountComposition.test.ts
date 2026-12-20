@@ -451,7 +451,7 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 			accounts,
 		),
 	).toThrow('SESSION_SECRET');
-	// A selected SAML feature that FEATURE_SAML leaves off refuses to build a provider.
+	// A selected SAML feature that FEATURE_SAML leaves off has no connection.
 	const saml = () => ({
 		idpIssuer: 'i',
 		idpCert: 'c',
@@ -460,9 +460,18 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 		acsUrl: 'u',
 	});
 
-	expect(() => createAccountServices(options, { ...config, saml }, accounts).saml(ports)).toThrow(
-		'SAML is not configured.',
-	);
+	const established = {
+		auth: { user: null, credentialSource: null },
+		tenant: { id: 1, slug: 'default' },
+		memberships: [],
+	};
+
+	expect(
+		createAccountServices(options, { ...config, saml }, accounts).saml(
+			new Request('https://example.test/'),
+			{ ...ports, established },
+		),
+	).toBeUndefined();
 	expect(() => createAccountServices(options, { ...config, token: false }, accounts)).toThrow(
 		'models',
 	);
@@ -519,7 +528,15 @@ test('cookie assurance reads current account state and uses application-owned SA
 		},
 		async (ports) => {
 			expect(services.flash).toBeDefined();
-			expect(services.saml(ports)).toBeDefined();
+			const established = {
+				auth: { user: null, credentialSource: null },
+				tenant: { id: 1, slug: 'default' },
+				memberships: [],
+			};
+
+			expect(
+				services.saml(new Request('https://example.test/'), { ...ports, established })?.provider,
+			).toBeDefined();
 			const session = services.session(ports);
 
 			const { setCookie } = await session.signIn(row);
@@ -581,34 +598,39 @@ test('account metadata uses the injected tenant directory when tenancy is enable
 	expect(await lookup.tenant(8)).toBeNull();
 });
 
-test('a configured OIDC provider is built once per application and shared by every request', () => {
+test('a configured OIDC provider is shared by requests on its workspace callback host', () => {
 	const { accounts } = fixture(false);
 
 	const cookie = { ...config, cookie: true, guards: ['session', 'api'], oidc: true } as const;
 
+	const request = new Request('https://app.example.test/auth/oidc');
+
 	const environment = {
 		...options.environment,
+		FEATURE_OAUTH: 'true',
 		OIDC_ISSUER: 'https://idp.example.test',
 		OIDC_CLIENT_ID: 'client',
 		OIDC_CLIENT_SECRET: 'client-secret',
+		OIDC_REDIRECT_URI: 'https://app.example.test/auth/oidc/callback',
 	};
 
 	const services = createAccountServices({ ...options, environment }, cookie, accounts);
 
-	expect(services.oidc).toBeInstanceOf(OidcProvider);
-	// The same instance (and so the same discovery and JWKS caches) on every read.
-	expect(services.oidc).toBe(services.oidc);
+	const selected = services.oidc(request, 1);
+
+	expect(selected?.provider).toBeInstanceOf(OidcProvider);
+	expect(selected?.provider).toBe(services.oidc(request, 1)?.provider);
+	expect(services.oidc(request, 2)).toBeUndefined();
 	for (const missing of ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET']) {
 		expect(
 			createAccountServices(
 				{ ...options, environment: { ...environment, [missing]: ' ' } },
 				cookie,
 				accounts,
-			).oidc,
-		).toBeNull();
+			).oidc(request, 1),
+		).toBeUndefined();
 	}
 
-	// Without the OIDC feature the services carry no provider member at all.
 	expect('oidc' in createAccountServices(options, config, accounts)).toBe(false);
 });
 

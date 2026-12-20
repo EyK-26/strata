@@ -32,6 +32,7 @@ import { isUniqueConstraintError } from '@getstrata/core/database/errors';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
 import { createCsrfTokenCookie, type CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { privateJsonResponse } from '@getstrata/core/http/response';
 import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
 import {
 	absoluteTemporarySignedUrl,
@@ -52,7 +53,7 @@ import { emailRule, required, stringRule, validateObject } from '@getstrata/core
 
 import { acceptWorkspaceInvite, type createWorkspacePolicy } from '../membershipService';
 import type { BusinessRequestPorts } from '../persistenceContracts';
-import type { CookieSessionAuthManager } from '../web/session';
+import type { CookieSessionAuthManager, SessionCreateMeta } from '../web/session';
 
 import type { AccountDirectoryDefinition, AccountRecord, AccountStore } from './accountDirectory';
 import {
@@ -78,9 +79,9 @@ export type AccountRequestPorts = Pick<BusinessRequestPorts, 'database' | 'polic
 
 /** The signed pending-MFA proof between the password and the second-factor step. */
 export interface PendingMfaProof {
-	setCookie(userId: number, authVersion: number): string;
+	setCookie(userId: number, authVersion: number, scope?: string): string;
 	clearCookie(): string;
-	read(request: Request): { userId: number; authVersion: number } | null;
+	read(request: Request): { userId: number; authVersion: number; scope?: string } | null;
 }
 
 /** What the workflows are built from; `createAccountServices` assembles it. */
@@ -100,6 +101,10 @@ export interface AccountFlowContext {
 	readonly workspace?: ReturnType<typeof createWorkspacePolicy>;
 	readonly session?: (ports: AccountRequestPorts) => CookieSessionAuthManager;
 	readonly pendingMfa?: PendingMfaProof;
+	readonly oidcLogout?: (
+		request: Request,
+		workspaceId: number,
+	) => Promise<string | undefined> | undefined;
 }
 
 /** The outcome of a login an identity provider vouched for. */
@@ -129,6 +134,8 @@ type LoginCredentials = {
 };
 
 type Mechanism = 'password' | 'mfa' | 'passkey' | 'saml' | 'github' | 'oidc';
+
+type EnterpriseLoginProof = { readonly scope: string; readonly maxAgeSeconds: number };
 
 /** Verifies the password prepared before the lock; absent when no password was given. */
 type Verification = ((currentHash: string | null | undefined) => boolean) | undefined;
@@ -396,8 +403,13 @@ export function createAccountFlows(context: AccountFlowContext) {
 	}
 
 	/** Starts a cookie session for an account whose credentials were proved under its lock. */
-	async function startSession(ports: AccountRequestPorts, request: Request, record: AccountRecord) {
-		const { setCookie } = await session(ports).signIn(sessionUser(record), { request });
+	async function startSession(
+		ports: AccountRequestPorts,
+		request: Request,
+		record: AccountRecord,
+		scope?: SessionCreateMeta['scope'],
+	) {
+		const { setCookie } = await session(ports).signIn(sessionUser(record), { request, scope });
 
 		return setCookie;
 	}
@@ -444,12 +456,14 @@ export function createAccountFlows(context: AccountFlowContext) {
 		ports: AccountRequestPorts,
 		record: AccountRecord,
 		confirm = false,
+		proof?: EnterpriseLoginProof,
 	) {
 		const location =
 			requestedLoginDestination(request) ?? readIntendedUrl(request, context.intendedUrl) ?? '/';
 
 		const signed = await session(ports).signInRedirect(sessionUser(record), location, 302, {
 			request,
+			scope: proof && { value: proof.scope, expiresAt: Date.now() + proof.maxAgeSeconds * 1000 },
 		});
 
 		if (confirm) {
@@ -642,6 +656,18 @@ export function createAccountFlows(context: AccountFlowContext) {
 			refund: () => Promise<void>,
 		) => Promise<D>,
 	): Promise<Refused | D | T> {
+		if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+			events.record('login', 'denied', 'password');
+
+			return {
+				status: 'refused',
+				response: privateJsonResponse(
+					{ error: 'Enterprise sign-in is required.' },
+					{ status: 403 },
+				),
+			};
+		}
+
 		const { email, password, mfa_code } = credentials;
 
 		const { refused, refund } = await reserveCredential(request, email);
@@ -721,20 +747,21 @@ export function createAccountFlows(context: AccountFlowContext) {
 		request: Request,
 		record: AccountRecord,
 		mechanism: EnterpriseMechanism | 'github',
+		proof?: EnterpriseLoginProof,
 	): Promise<SsoLoginOutcome> {
 		if (context.pendingMfa && record.mfa_enabled) {
 			const response = redirectTo('/login/mfa');
 
 			response.headers.append(
 				'set-cookie',
-				context.pendingMfa.setCookie(record.id, record.auth_version),
+				context.pendingMfa.setCookie(record.id, record.auth_version, proof?.scope),
 			);
 			events.record('login', 'challenge', mechanism);
 
 			return { status: 'challenge', response };
 		}
 
-		const response = await signInBrowserSession(request, ports, record, !record.password);
+		const response = await signInBrowserSession(request, ports, record, !record.password, proof);
 
 		recordSuccess(ports, 'login', mechanism);
 
@@ -754,9 +781,11 @@ export function createAccountFlows(context: AccountFlowContext) {
 	): Promise<SsoLoginOutcome> {
 		const workspaceId = establishedTenantId(ports);
 
+		const connection = config.enterpriseConnection(request, workspaceId, mechanism);
+
 		if (
-			workspaceId !== config.enterpriseWorkspaceId ||
-			!profile.providerScope ||
+			!connection ||
+			profile.providerScope !== connection.identityScope ||
 			!profile.providerUserId
 		) {
 			events.record('login', 'denied', mechanism);
@@ -861,8 +890,29 @@ export function createAccountFlows(context: AccountFlowContext) {
 				return { status: 'denied' };
 			}
 
-			return finishSsoLogin(child, request, record, mechanism);
+			return finishSsoLogin(child, request, record, mechanism, {
+				scope: connection.sessionScope,
+				maxAgeSeconds: connection.sessionMaxAgeSeconds,
+			});
 		});
+	}
+
+	function pendingEnterpriseSession(
+		ports: AccountRequestPorts,
+		request: Request,
+		scope: string | undefined,
+	) {
+		return scope
+			? config.enterpriseSession(request, ports.established.tenant.id, scope)
+			: undefined;
+	}
+
+	function admitPendingMfa(
+		ports: AccountRequestPorts,
+		scope: string | undefined,
+		enterprise: unknown,
+	) {
+		return scope ? Boolean(enterprise) : !config.enterpriseSsoRequired(ports.established.tenant.id);
 	}
 
 	const flows = {
@@ -988,6 +1038,16 @@ export function createAccountFlows(context: AccountFlowContext) {
 		async hasPendingMfa(ports: AccountRequestPorts, request: Request): Promise<boolean> {
 			const pending = pendingMfa().read(request);
 
+			if (
+				!admitPendingMfa(
+					ports,
+					pending?.scope,
+					pendingEnterpriseSession(ports, request, pending?.scope),
+				)
+			) {
+				return false;
+			}
+
 			const record = pending
 				? await accounts
 						.directory(ports)
@@ -1013,7 +1073,9 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 			const pending = proofs.read(request);
 
-			if (!pending) {
+			const enterprise = pendingEnterpriseSession(ports, request, pending?.scope);
+
+			if (!pending || !admitPendingMfa(ports, pending.scope, enterprise)) {
 				events.record('login', 'denied', 'mfa');
 
 				return { status: 'restart', response: redirectTo('/login') };
@@ -1053,7 +1115,16 @@ export function createAccountFlows(context: AccountFlowContext) {
 					record.mfa_recovery_codes,
 					result.consumedRecoveryHash,
 				);
-				const response = await signInBrowserSession(request, child, record, !record.password);
+				const response = await signInBrowserSession(
+					request,
+					child,
+					record,
+					!record.password,
+					enterprise && {
+						scope: enterprise.connection.sessionScope,
+						maxAgeSeconds: enterprise.connection.sessionMaxAgeSeconds,
+					},
+				);
 
 				response.headers.append('set-cookie', proofs.clearCookie());
 				await deferAuthEffect(child, refund);
@@ -1080,6 +1151,12 @@ export function createAccountFlows(context: AccountFlowContext) {
 		): Promise<SsoLoginOutcome> {
 			if (mechanism !== 'github') {
 				return completeEnterpriseLogin(ports, request, profile, mechanism);
+			}
+
+			if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+				events.record('login', 'denied', 'github');
+
+				return { status: 'denied' };
 			}
 
 			// GitHub's verified primary address is used by the GitHub social login flow.
@@ -1170,7 +1247,10 @@ export function createAccountFlows(context: AccountFlowContext) {
 					readonly expiresAt?: Date;
 			  }
 		> {
-			if (!config.registrationEnabled) {
+			if (
+				!config.registrationEnabled ||
+				config.enterpriseSsoRequired(ports.established.tenant.id)
+			) {
 				return { status: 'disabled' };
 			}
 
@@ -1445,6 +1525,10 @@ export function createAccountFlows(context: AccountFlowContext) {
 				return { status: 'refused', response: refusal };
 			}
 
+			if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+				return { status: 'accepted' };
+			}
+
 			context.dispatchPasswordReset(ports.established.tenant.id, async (persistence) => {
 				const candidate = await accounts.directory(persistence).findByEmail(email);
 
@@ -1492,6 +1576,10 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 			if (refused) {
 				return { status: 'refused', response: refused };
+			}
+
+			if (config.enterpriseSsoRequired(ports.established.tenant.id)) {
+				return { status: 'invalid' };
 			}
 
 			const { password } = input;
@@ -1774,12 +1862,14 @@ export function createAccountFlows(context: AccountFlowContext) {
 					throw new ConflictError('MFA configuration changed. Reload and confirm again.');
 				}
 
+				const activeScope = context.session?.(child).store.sessionScopeFromRequest(request);
+
 				await revokeUserSessions(child.database, id);
 
 				const next = { ...record, auth_version: record.auth_version + 1, mfa_enabled: true };
 
 				const replacement = context.session
-					? { setCookie: await startSession(child, request, next) }
+					? { setCookie: await startSession(child, request, next, activeScope) }
 					: await createApiToken(child, next, { name: 'MFA enrollment', abilities: [] });
 
 				recordSuccess(child, 'mfa-enrollment', 'mfa');
@@ -2047,7 +2137,31 @@ export function createAccountFlows(context: AccountFlowContext) {
 
 		/** Ends the request's cookie session and redirects the browser. */
 		async signOutBrowser(ports: AccountRequestPorts, request: Request, location: string) {
-			return rotateBrowserCsrf(await session(ports).signOutRedirect(request, location));
+			const manager = session(ports);
+
+			const tenantId = ports.established.tenant.id;
+
+			const scope = manager.store.sessionScopeFromRequest(request);
+
+			const enterprise = scope && config.enterpriseSession(request, tenantId, scope.value);
+
+			const response = await manager.signOutRedirect(request, location);
+
+			if (
+				enterprise &&
+				enterprise.mechanism === 'oidc' &&
+				enterprise.connection.options.rpInitiatedLogout
+			) {
+				const url = await context.oidcLogout?.(request, tenantId)?.catch(() => undefined);
+
+				if (url) {
+					response.headers.set('location', url);
+
+					return rotateBrowserCsrf(new Response(null, { status: 303, headers: response.headers }));
+				}
+			}
+
+			return rotateBrowserCsrf(response);
 		},
 
 		/** Attach a fresh CSRF cookie to the response completing a cookie session transition. */

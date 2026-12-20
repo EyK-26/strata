@@ -115,7 +115,8 @@ test('default generation omits unused integration settings, providers, routes an
 	);
 	expect(api).not.toContain('/auth/saml');
 	expect(api).not.toContain('completeBrowserSsoLogin');
-	expect(controllers).toContain('authServices.workflows.');
+	expect(controllers).toContain('extends AccountApiController');
+	expect(controllers).toContain('extends AccountWebController');
 	expect(controllers).not.toMatch(/completeSsoLogin|ssoLoginResponse|randomBytes/);
 	expect(api).toContain('export function authApiRoutes');
 	expect(api).not.toMatch(/^ {6}const /m);

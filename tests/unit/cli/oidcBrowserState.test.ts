@@ -1,146 +1,76 @@
 import { expect, test } from 'bun:test';
 
-import {
-	enterpriseFailureResponse,
-	recordEnterpriseFailure,
-} from '@getstrata/bootstrap/auth/accounts';
+import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
 import * as stateHelpers from '@getstrata/core/security/oauthState';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
-import { renderApiAuthRoutes } from '../../../packages/strata-starter/src/auth/renderApiRoutes.ts';
-import { createAuthRenderingContext } from '../../../packages/strata-starter/src/auth/renderingContext.ts';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 
 function oidcRoutes(succeeds = true) {
-	const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['--oidc'])));
-
-	const source = renderApiAuthRoutes(createAuthRenderingContext(plan));
-
-	const start = source.indexOf('"/auth/oidc":');
-
-	const callback = source.indexOf('"/auth/oidc/callback":', start);
-
-	const next = source.indexOf('\n        "/', callback + 1);
-
-	const end = next < 0 ? source.indexOf('\n      };', callback) : next;
-
-	if (start < 0 || callback < 0 || end < 0) {
-		throw new Error('Generated OIDC route boundaries are missing.');
-	}
-
-	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-		`function getRoutes() { return { ${source.slice(start, end)} }; }`,
-	);
-
-	const oauth = { secret: 'generated-oidc-browser-state-secret-at-least-32', production: true };
+	const oauth = { secret: 'package-oidc-browser-state-secret-at-least-32', production: true };
 
 	const handshake = { nonce: 'synthetic-oidc-nonce', codeVerifier: 'v'.repeat(43) };
 
-	const declarations: Record<string, unknown>[] = [];
-
 	let exchanges = 0;
 
-	const provider = new (class {
-		async createAuthorization(state: string) {
-			return { url: `https://idp.example.test/authorize?state=${state}`, handshake };
-		}
-		async exchangeCode(code: string, redirectUri: string, pkce: unknown) {
-			exchanges++;
-			expect(code).toBe('synthetic-code');
-			expect(redirectUri).toBe('https://app.example.test/auth/oidc/callback');
-			expect(pkce).toEqual(handshake);
+	const controller = new SingleSignOnController({
+		oidc: () => ({
+			stateOptions: oauth,
+			provider: {
+				async createAuthorization(state = 'synthetic-state') {
+					return {
+						url: `https://idp.example.test/authorize?state=${state}`,
+						handshake: { state, ...handshake },
+					};
+				},
+				async exchangeCode(code, redirectUri, pkce) {
+					exchanges++;
+					expect(code).toBe('synthetic-code');
+					expect(redirectUri).toBeUndefined();
+					expect(pkce).toEqual(handshake);
 
-			if (!succeeds) {
-				throw new Error('Synthetic IdP rejection');
-			}
+					if (!succeeds) {
+						throw new Error('Synthetic IdP rejection');
+					}
 
-			return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
-		}
-	})();
-
-	const routes: {
-		'/auth/oidc': { GET(request: Request, ports: object): Promise<Response> };
-		'/auth/oidc/callback': { GET(request: Request, ports: object): Promise<Response> };
-	} = new Function(
-		'kernel',
-		'authServices',
-		'createOAuthState',
-		'sealOidcPkceCookie',
-		'readOidcPkceCookie',
-		'verifySignedOAuthStateValue',
-		'clearOidcPkceCookie',
-		'enterpriseFailureResponse',
-		'recordEnterpriseFailure',
-		'ssoLoginResponse',
-		`${javascript}\nreturn getRoutes();`,
-	)(
-		{
-			route: (handler: unknown, options: Record<string, unknown> = {}) => {
-				declarations.push(options);
-
-				return handler;
-			},
-		},
-		{
-			// The application's single provider, built once at boot.
-			oidc: provider,
-			events: new AuthEvents({ info() {}, warn() {} }),
-			workflows: {
-				completeSsoLogin: async () => ({
-					status: 'signed-in',
-					response: new Response('signed in'),
-				}),
-			},
-			config: {
-				oauthEnabled: true,
-				enterpriseLoginAllowed: () => true,
-				oauth,
-				oidc: {
-					issuer: 'https://idp.example.test',
-					clientId: 'synthetic-client',
-					clientSecret: 'synthetic-client-secret',
-					redirectUri: 'https://app.example.test/auth/oidc/callback',
-					networkPolicy: { production: true, allowPrivate: false },
+					return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
 				},
 			},
+		}),
+		events: new AuthEvents({ info() {}, warn() {} }),
+		workflows: {
+			completeSsoLogin: async () => ({ status: 'signed-in', response: new Response('signed in') }),
 		},
-		stateHelpers.createOAuthState,
-		stateHelpers.sealOidcPkceCookie,
-		stateHelpers.readOidcPkceCookie,
-		stateHelpers.verifySignedOAuthStateValue,
-		stateHelpers.clearOidcPkceCookie,
-		enterpriseFailureResponse,
-		recordEnterpriseFailure,
-		(outcome: { response: Response }) => outcome.response,
-	);
-
-	expect(declarations).toEqual([{}, { identity: true }]);
+		config: {
+			oauthEnabled: true,
+			enterpriseSsoRequired: () => false,
+			oauth,
+			github: {
+				clientId: '',
+				clientSecret: '',
+				redirectUri: '',
+				production: true,
+				userAgent: 'test',
+			},
+		},
+	});
 
 	const initiate = () =>
-		routes['/auth/oidc'].GET(new Request('https://app.example.test/auth/oidc'), {
-			established: { tenant: { id: 1 } },
-		});
+		controller.startOidc(new Request('https://app.example.test/auth/oidc'), ports);
 
 	const complete = (state: string, cookie: string) =>
-		routes['/auth/oidc/callback'].GET(
+		controller.completeOidc(
 			new Request(
-				`https://app.example.test/auth/oidc/callback?${new URLSearchParams({
-					code: 'synthetic-code',
-					state,
-				})}`,
+				`https://app.example.test/auth/oidc/callback?${new URLSearchParams({ code: 'synthetic-code', state })}`,
 				{ headers: { cookie } },
 			),
-			{ established: { tenant: { id: 1 } } },
+			ports,
 		);
 
 	return { initiate, complete, oauth, handshake, exchanges: () => exchanges };
 }
 
-test('generated OIDC seals production PKCE and clears the matching cookie after success or failure', async () => {
+test('package OIDC seals production PKCE and clears the matching cookie after success or failure', async () => {
 	for (const succeeds of [true, false]) {
 		const fixture = oidcRoutes(succeeds);
 
@@ -165,7 +95,7 @@ test('generated OIDC seals production PKCE and clears the matching cookie after 
 	}
 });
 
-test('generated OIDC rejects browser substitution, unprefixed cookies and SAML state before exchange', async () => {
+test('package OIDC rejects browser substitution, unprefixed cookies and SAML state before exchange', async () => {
 	const fixture = oidcRoutes();
 
 	const first = await fixture.initiate();

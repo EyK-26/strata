@@ -66,7 +66,7 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 			method: 'GET',
 			path,
 			middleware: [],
-			model: record,
+			model: { ...record, conceal: false },
 			openApi: {
 				parameters: [
 					{ name: 'id', in: 'path', schema: { type: 'string' }, description: 'Order identifier' },
@@ -117,6 +117,8 @@ test('OpenAPI route model contracts merge named parameters and document both rea
 			404: { description: 'Record not found' },
 		},
 	});
+	expect(operations?.put).not.toHaveProperty('responses.403');
+	expect(operations?.put).toHaveProperty('responses.404.description', 'Record not found');
 	expect(operations?.put).toMatchObject({
 		parameters: [
 			expect.objectContaining({ name: 'id' }),

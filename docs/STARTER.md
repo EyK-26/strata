@@ -63,7 +63,9 @@ are available with either frontend. Consult
 Choose guards and workspace grants in `src/config/auth.ts`. The app binds its
 `User` model and, when selected, `ApiToken` in `src/bootstrap/authDirectory.ts`.
 The bootstrap package owns credential lookup, row locking, scoped writes,
-guard assembly and encryption codecs. Keep application permissions in the app.
+guard assembly, encryption codecs and account HTTP handlers. Keep application
+permissions, route declarations and page layout in the app. See
+[customizing account routes](AUTH.md#customize-account-routes).
 The CLI rejects `--no-mfa` and `--no-email-verification` because either would
 prevent an initial administrator from completing setup.
 
@@ -218,6 +220,11 @@ version. Check the resolved versions in `bun.lock` and commit it with
 framework requirements. Keep the original template inventory in
 `.strata/generator.json`. Review migrations, scripts and environment keys
 before enabling a new capability.
+
+Run `bunx create-strata@<target-release> upgrade:plan` in the app root to print
+a command that generates a matching reference starter in a separate directory.
+See the [upgrade guide](UPGRADING.md) for comparing the starter and moving
+applications generated before 10.0.0 to the maintained baseline.
 
 Check `TEST_DATABASE_URL`, `TEST_MIGRATION_DATABASE_URL` and, with RLS,
 `TEST_OPERATIONS_DATABASE_URL` in your environment and CI. The generated test

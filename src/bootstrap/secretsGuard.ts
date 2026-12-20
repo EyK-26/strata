@@ -1,3 +1,4 @@
+import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
 import {
 	envFlagEnabled,
@@ -15,6 +16,7 @@ import {
 } from '@getstrata/core/tenant/enableTenantRls';
 import { isRlsTenancy } from '@getstrata/core/tenant/tenancyConfig';
 
+import { createEnterpriseConfig } from './auth/enterpriseConfig';
 import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 
 /** Published test-token strings that must never ship in production. */
@@ -294,28 +296,45 @@ function assertScimProductionSecrets(env: Record<string, string | undefined>): v
 }
 
 function assertSamlProductionSecrets(env: Record<string, string | undefined>): void {
-	if (envFlagEnabled(env.FEATURE_SAML)) {
-		const required = [
-			'SAML_IDP_CERT',
-			'SAML_IDP_SSO_URL',
-			'SAML_SP_ENTITY_ID',
-			'SAML_ACS_URL',
-			'SAML_IDP_ISSUER',
-		] as const;
+	if (envFlagEnabled(env.FEATURE_SAML) && !env.ENTERPRISE_SSO_WORKSPACES?.trim()) {
+		assertSamlConnectionSecrets(env);
+	}
+}
 
-		const missing = required.filter((name) => !env[name]?.trim());
+function assertMappedEnterpriseSecrets(env: Record<string, string | undefined>): void {
+	if (env.ENTERPRISE_SSO_WORKSPACES?.trim()) {
+		createEnterpriseConfig(
+			env,
+			{ oidc: true, saml: readSamlEnvOptions },
+			'',
+			{ secret: '', production: true },
+			true,
+			true,
+		);
+	}
+}
 
-		if (missing.length > 0) {
-			throw new Error(
-				`Production startup blocked: set ${missing.join(', ')} when FEATURE_SAML=true.`,
-			);
-		}
+function assertSamlConnectionSecrets(env: Readonly<Record<string, string | undefined>>): void {
+	const required = [
+		'SAML_IDP_CERT',
+		'SAML_IDP_SSO_URL',
+		'SAML_SP_ENTITY_ID',
+		'SAML_ACS_URL',
+		'SAML_IDP_ISSUER',
+	] as const;
 
-		if (env.SAML_WANT_RESPONSE_SIGNED === 'false' && env.SAML_WANT_ASSERTION_SIGNED === 'false') {
-			throw new Error(
-				'Production startup blocked: require a SAML response signature, an assertion signature, or both.',
-			);
-		}
+	const missing = required.filter((name) => !env[name]?.trim());
+
+	if (missing.length > 0) {
+		throw new Error(
+			`Production startup blocked: set ${missing.join(', ')} when FEATURE_SAML=true.`,
+		);
+	}
+
+	if (env.SAML_WANT_RESPONSE_SIGNED === 'false' && env.SAML_WANT_ASSERTION_SIGNED === 'false') {
+		throw new Error(
+			'Production startup blocked: require a SAML response signature, an assertion signature, or both.',
+		);
 	}
 }
 
@@ -325,6 +344,7 @@ type Check = (env: Record<string, string | undefined>) => void;
 const FEATURE_CHECKS: readonly Check[] = [
 	assertScimProductionSecrets,
 	assertSamlProductionSecrets,
+	assertMappedEnterpriseSecrets,
 	(env) => {
 		if (envFlagEnabled(env.UPLOAD_ALLOW_UNKNOWN_MIME)) {
 			throw new Error(
@@ -607,6 +627,8 @@ function startupBlocked(failures: readonly unknown[]): unknown {
 }
 
 type PreflightChecks = Readonly<{
+	/** Resolved secret fields from the application schema, including its defaults. */
+	declaredSecrets?: Readonly<Record<string, string>>;
 	csrf?: boolean;
 	signedUrls?: boolean;
 	customMail?: boolean;
@@ -701,7 +723,8 @@ function assertProductionSecrets(
 						assertDatabaseUrl,
 						(checked: Record<string, string | undefined>) =>
 							assertSelectedSettings(checked, controls),
-						assertNoPlaceholderSecrets,
+						(checked: Record<string, string | undefined>) =>
+							assertNoPlaceholderSecrets(checked, controls.declaredSecrets),
 						assertRedisUrl,
 						assertSecretLengths,
 						assertTokenPepper,

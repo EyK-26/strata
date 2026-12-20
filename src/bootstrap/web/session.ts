@@ -94,11 +94,18 @@ export type LoadSessionUser = (
 	idleSeconds: number,
 ) => Promise<SessionUser | null>;
 
+interface SessionScope {
+	readonly value: string;
+	readonly expiresAt: number;
+}
+
 export interface SessionCreateMeta {
 	/** The browser signing in again. Its previous signed session is retired on successful login. */
 	request?: Request;
 	userAgent?: string | null;
 	ipAddress?: string | null;
+	/** A trusted authentication scope, signed alongside the session identifier. */
+	scope?: SessionScope;
 }
 
 export interface BrowserSessionRecord {
@@ -254,11 +261,19 @@ export class CookieSessionStore {
 		return sessionBrowserCookieName(this.cookieName, this.config.production);
 	}
 
-	cookieHeader(_user: SessionUser, sessionId: string): string {
-		const payload = `${sessionId}.${this.sign(sessionId)}`;
+	cookieHeader(_user: SessionUser, sessionId: string, meta: SessionCreateMeta = {}): string {
+		const scope = meta.scope;
+
+		const credential = scope ? `${sessionId}.${scope.value}.${scope.expiresAt}` : sessionId;
+
+		const payload = `${credential}.${this.sign(credential)}`;
+
+		const maxAge = scope
+			? Math.max(0, Math.ceil((scope.expiresAt - Date.now()) / 1000))
+			: this.maxAgeSeconds;
 
 		return this.withSecureFlag(
-			`${this.browserCookieName()}=${payload}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${this.maxAgeSeconds}`,
+			`${this.browserCookieName()}=${payload}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
 		);
 	}
 
@@ -288,9 +303,15 @@ export class CookieSessionStore {
 	}
 
 	sessionIdFromRequest(request: Request): string | null {
-		const cookie = readRequestCookie(request, this.browserCookieName());
+		return this.credential(request)?.sessionId ?? null;
+	}
 
-		const raw = cookie ?? null;
+	sessionScopeFromRequest(request: Request): SessionScope | undefined {
+		return this.credential(request)?.scope;
+	}
+
+	private credential(request: Request) {
+		const raw = readRequestCookie(request, this.browserCookieName());
 
 		if (!raw) {
 			return null;
@@ -298,17 +319,29 @@ export class CookieSessionStore {
 
 		const parts = raw.split('.');
 
-		if (parts.length !== 2) {
+		const signature = parts.pop();
+
+		const [sessionId, value, expiry] = parts;
+
+		const expiresAt = Number(expiry);
+
+		const scoped =
+			parts.length === 3 &&
+			value &&
+			/^[a-f0-9]{64}$/u.test(value) &&
+			Number.isSafeInteger(expiresAt) &&
+			expiresAt > 0;
+
+		if (
+			!sessionId ||
+			!(parts.length === 1 || scoped) ||
+			!signature ||
+			!timingSafeCompareString(signature, this.sign(parts.join('.')))
+		) {
 			return null;
 		}
 
-		const [sessionId, signature] = parts;
-
-		if (!sessionId || !signature || !timingSafeCompareString(signature, this.sign(sessionId))) {
-			return null;
-		}
-
-		return sessionId;
+		return { sessionId, scope: scoped ? { value, expiresAt } : undefined };
 	}
 
 	private withSecureFlag(header: string): string {
@@ -327,7 +360,23 @@ export class CookieSessionStore {
 
 		const id = randomBytes(32).toString('hex');
 
-		const expires = new Date(Date.now() + this.maxAgeSeconds * 1000);
+		const maximumExpiry = Date.now() + this.maxAgeSeconds * 1000;
+
+		const scope = meta.scope;
+
+		if (
+			scope &&
+			(!/^[a-f0-9]{64}$/u.test(scope.value) ||
+				!Number.isSafeInteger(scope.expiresAt) ||
+				scope.expiresAt < 1 ||
+				scope.expiresAt > maximumExpiry)
+		) {
+			throw new TypeError(
+				'Session scope requires a SHA-256 digest and an expiry within the configured maximum lifetime.',
+			);
+		}
+
+		const expires = new Date(scope?.expiresAt ?? maximumExpiry);
 
 		const previous = meta.request && this.sessionIdFromRequest(meta.request);
 
@@ -535,7 +584,7 @@ export class CookieSessionAuthManager extends AuthManager {
 			ipAddress: meta.ipAddress ?? current.ipAddress ?? null,
 		});
 
-		return { sessionId, setCookie: this.store.cookieHeader(user, sessionId) };
+		return { sessionId, setCookie: this.store.cookieHeader(user, sessionId, meta) };
 	}
 
 	async signOut(request: Request): Promise<{ setCookie: string }> {

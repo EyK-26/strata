@@ -13,7 +13,7 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 
 import { availablePort, throwFailures } from '../tests/helpers/childSupervisor.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
-import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
+import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
 const tenancy = process.argv[2];
 
@@ -99,6 +99,7 @@ try {
 					return Response.json({
 						issuer,
 						authorization_endpoint: `${issuer}/authorize`,
+						end_session_endpoint: `${issuer}/end-session`,
 						token_endpoint: `${issuer}/token`,
 						jwks_uri: `${issuer}/jwks`,
 					});
@@ -692,6 +693,117 @@ try {
 	}
 
 	assert.equal(tokenRequests, 19);
+	// Select the provider entirely from the workspace map. Keep a second connection
+	// present so the fixture would detect accidental use of the last registration.
+	const workspaceProvider = {
+		OIDC_ISSUER: issuer,
+		OIDC_CLIENT_ID: 'q01-client',
+		OIDC_RP_INITIATED_LOGOUT: 'true',
+		OIDC_CLIENT_SECRET: 'q01-fixture-secret',
+		OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
+	};
+
+	const enterpriseSettings = (namespace: string) =>
+		JSON.stringify({
+			1: {
+				required: true,
+				sessionMaxAgeSeconds: 600,
+				oidc: { ...workspaceProvider, OIDC_IDENTITY_NAMESPACE: namespace },
+			},
+			2: {
+				required: true,
+				oidc: {
+					...workspaceProvider,
+					OIDC_CLIENT_ID: 'other',
+					OIDC_REDIRECT_URI: 'https://other.example.test/auth/oidc/callback',
+				},
+			},
+		});
+
+	await reboot({
+		FEATURE_OAUTH: 'true',
+		OIDC_ISSUER: undefined,
+		OIDC_CLIENT_ID: undefined,
+		OIDC_CLIENT_SECRET: undefined,
+		OIDC_REDIRECT_URI: undefined,
+		ENTERPRISE_SSO_WORKSPACES: enterpriseSettings(''),
+	});
+	const csrf = await jsonCsrfHeaders(origin);
+
+	const passwordAttempt = await fetch(`${origin}/api/v1/auth/login`, {
+		method: 'POST',
+		redirect: 'manual',
+		headers: csrf.headers,
+		body: JSON.stringify({ email: 'new.q01@example.test', password: 'unexpected-password' }),
+	});
+
+	assert.equal(passwordAttempt.status, 403);
+	assert.deepEqual(await passwordAttempt.json(), { error: 'Enterprise sign-in is required.' });
+	email = 'new.q01@example.test';
+	subject = 'owned-provider-new-user';
+	const mapped = await handshake();
+
+	const completion = await request(mapped.callback, mapped.cookie);
+
+	assert.equal(completion.status, 302, await completion.text());
+	assert.ok(
+		completion.headers
+			.getSetCookie()
+			.some(
+				(cookie) => cookie.startsWith(`${prefix}_session=`) && /; Max-Age=600(?:;|$)/i.test(cookie),
+			),
+	);
+	const mappedCookie = mergeCookies(completion, mapped.cookie);
+
+	const mappedProfile = await request(`${origin}/api/v1/auth/me`, mappedCookie);
+
+	assert.equal(mappedProfile.status, 200);
+	const profile: unknown = await mappedProfile.json();
+
+	assert.ok(profile && typeof profile === 'object' && 'id' in profile && profile.id === newId);
+	assert.equal(tokenRequests, 20);
+	const logoutProof = await jsonCsrfHeaders(origin, mappedCookie);
+
+	const logout = await fetch(`${origin}/logout`, {
+		method: 'POST',
+		redirect: 'manual',
+		headers: logoutProof.headers,
+		body: '{}',
+	});
+
+	assert.equal(logout.status, 303, await logout.text());
+	const endSession = new URL(logout.headers.get('location') ?? '');
+
+	assert.equal(endSession.origin, issuer);
+	assert.equal(endSession.pathname, '/end-session');
+	assert.equal(endSession.searchParams.get('client_id'), 'q01-client');
+	assert.equal(endSession.searchParams.get('post_logout_redirect_uri'), `${origin}/login`);
+	const signedOut = await request(`${origin}/api/v1/auth/me`, mappedCookie);
+
+	assert.equal(
+		signedOut.status,
+		401,
+		'Revoke the local session before redirecting to the provider.',
+	);
+	await signedOut.text();
+	const again = await handshake();
+
+	const fresh = await request(again.callback, again.cookie);
+
+	assert.equal(fresh.status, 302, await fresh.text());
+	const freshCookie = mergeCookies(fresh, again.cookie);
+
+	const admitted = await request(`${origin}/api/v1/auth/me`, freshCookie);
+
+	assert.equal(admitted.status, 200);
+	await admitted.text();
+	assert.equal(tokenRequests, 21);
+	await reboot({ ENTERPRISE_SSO_WORKSPACES: enterpriseSettings('replacement') });
+	const retired = await request(`${origin}/api/v1/auth/me`, freshCookie);
+
+	assert.equal(retired.status, 401, 'A session cannot transfer to a replacement provider.');
+	await retired.text();
+
 	assert.ok(jwksRequests > 0);
 } catch (error) {
 	failures.push(error);

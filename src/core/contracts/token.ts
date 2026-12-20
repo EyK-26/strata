@@ -2,6 +2,8 @@ const serviceTokenIdentity: unique symbol = Symbol('ServiceToken.identity');
 
 declare const serviceTokenType: unique symbol;
 
+const issuedTokens = new WeakSet<object>();
+
 /** Erased identity shared by heterogeneous tokens without weakening their value invariance. */
 interface AnyServiceToken {
 	readonly name: string;
@@ -27,7 +29,11 @@ function createServiceToken<T>(name: string): ServiceToken<T> {
 		throw new TypeError('Service token name must be a nonempty string.');
 	}
 
-	return brandServiceToken<T>(Object.freeze({ name, [serviceTokenIdentity]: Symbol(name) }));
+	const token = Object.freeze({ name, [serviceTokenIdentity]: Symbol(name) });
+
+	issuedTokens.add(token);
+
+	return brandServiceToken<T>(token);
 }
 
 /**
@@ -55,6 +61,12 @@ function resolveTokenValue<T>(token: ServiceToken<T>, value: unknown): T {
 function isServiceToken(value: unknown): value is AnyServiceToken {
 	if (value === null || typeof value !== 'object') {
 		return false;
+	}
+
+	// Tokens issued here are already frozen and validated. Preserve shape validation for
+	// every other value, including proxies, without retaining issued tokens after use.
+	if (issuedTokens.has(value)) {
+		return true;
 	}
 
 	try {

@@ -1,26 +1,16 @@
 import { expect, test } from 'bun:test';
 
-import {
-	enterpriseFailureResponse,
-	recordEnterpriseFailure,
-} from '@getstrata/bootstrap/auth/accounts';
+import { SingleSignOnController } from '@getstrata/bootstrap/auth/enterpriseHttp';
 import {
 	InMemorySamlAssertionReplayStore,
 	SamlServiceProvider,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
-import * as stateHelpers from '@getstrata/core/security/oauthState';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
-import { renderApiAuthRoutes } from '../../../packages/strata-starter/src/auth/renderApiRoutes.ts';
-import { createAuthRenderingContext } from '../../../packages/strata-starter/src/auth/renderingContext.ts';
-import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { authControllerPorts as ports } from '../../helpers/authControllerPorts.ts';
 import { createSignedSamlResponse, samlFixtureRequestId } from '../../helpers/samlFixture.ts';
 
-test('generated SAML ACS binds a fresh signed assertion to the initiating browser', async () => {
+test('package SAML ACS binds a fresh signed assertion to the initiating browser', async () => {
 	const assertion = await createSignedSamlResponse({ email: 'attacker@example.test' });
 
 	const provider = new SamlServiceProvider({
@@ -32,88 +22,46 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 		replayStore: new InMemorySamlAssertionReplayStore(),
 	});
 
-	const source = renderApiAuthRoutes(
-		createAuthRenderingContext(
-			compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['--oauth-github', '--saml']))),
-		),
-	);
-
-	const start = source.indexOf('"/auth/saml":');
-
-	const end = source.indexOf('"/auth/github":', start);
-
-	if (start < 0 || end < 0) {
-		throw new Error('Generated SAML route boundaries are missing.');
-	}
-
-	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
-		`function getRoutes() { return { ${source.slice(start, end)} }; }`,
-	);
-
 	let consumes = 0;
 
-	const declarations: Record<string, unknown>[] = [];
+	const stateOptions = { secret: 'package-saml-browser-state-secret', production: true };
 
-	const routes = new Function(
-		'kernel',
-		'authServices',
-		'createSamlStateCookie',
-		'verifySamlState',
-		'clearSamlStateCookie',
-		'enterpriseFailureResponse',
-		'recordEnterpriseFailure',
-		'ssoLoginResponse',
-		`${javascript}\nreturn getRoutes();`,
-	)(
-		{
-			route: (handler: unknown, options: Record<string, unknown> = {}) => {
-				declarations.push(options);
-
-				return handler;
+	const controller = new SingleSignOnController({
+		events: new AuthEvents({ info() {}, warn() {} }),
+		workflows: {
+			completeSsoLogin: async (_ports, _request, profile) => ({
+				status: 'signed-in',
+				response: new Response(`signed in ${profile.email}`),
+			}),
+		},
+		config: {
+			oauthEnabled: false,
+			enterpriseSsoRequired: () => false,
+			oauth: stateOptions,
+			github: {
+				clientId: '',
+				clientSecret: '',
+				redirectUri: '',
+				production: true,
+				userAgent: 'test',
 			},
 		},
-		{
-			events: new AuthEvents({ info() {}, warn() {} }),
-			workflows: {
-				completeSsoLogin: async (
-					_ports: unknown,
-					_request: unknown,
-					profile: { email: string },
-				) => ({
-					status: 'signed-in',
-					response: new Response(`signed in ${profile.email}`),
-				}),
-			},
-			config: {
-				samlEnabled: true,
-				enterpriseLoginAllowed: () => true,
-				oauth: { secret: 'generated-saml-browser-state-secret', production: true },
-			},
-			saml: () => ({
-				authorizationUrl: (state: string) => provider.authorizationUrl(state),
-				consumePost: (...args: Parameters<SamlServiceProvider['consumePost']>) => {
+		saml: () => ({
+			stateOptions,
+			provider: {
+				authorizationUrl: (state) => provider.authorizationUrl(state),
+				metadata: () => provider.metadata(),
+				consumePost: (...args) => {
 					consumes++;
 
 					return provider.consumePost(...args);
 				},
-			}),
-		},
-		stateHelpers.createSamlStateCookie,
-		stateHelpers.verifySamlState,
-		stateHelpers.clearSamlStateCookie,
-		enterpriseFailureResponse,
-		recordEnterpriseFailure,
-		(outcome: { response: Response }) => outcome.response,
-	) as {
-		'/auth/saml': { GET: (request: Request, ports: object) => Promise<Response> };
-		'/auth/saml/acs': { POST: (request: Request, ports: object) => Promise<Response> };
-	};
-
-	expect(declarations).toEqual([{}, {}, { identity: true, csrf: 'exempt' }]);
-	const ports = { established: { tenant: { id: 1 } } };
+			},
+		}),
+	});
 
 	const initiate = () =>
-		routes['/auth/saml'].GET(new Request('https://app.example.test/auth/saml'), ports);
+		controller.startSaml(new Request('https://app.example.test/auth/saml'), ports);
 
 	const attackerStart = await initiate();
 
@@ -129,7 +77,7 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 	});
 
 	const post = (cookie: string) =>
-		routes['/auth/saml/acs'].POST(
+		controller.completeSaml(
 			new Request('https://app.example.test/auth/saml/acs', {
 				method: 'POST',
 				headers: { origin: 'https://idp.example.test', cookie },

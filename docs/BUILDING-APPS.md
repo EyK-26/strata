@@ -198,8 +198,11 @@ run `bun strata help` for the command list and `bun strata <command> --help`
 for the usage that command supports. Add `--verbose` to any command to print the
 full error, with its causes and stack, when it fails.
 
-For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
-an API module and a migration for a new `module_task` table. The singular `module_`
+In a PostgreSQL RLS app, `bun strata make:module Task` generates an API module
+and a migration for a new `module_task` table. Use `--with-web` to add browser
+routes and views in a React app. The command reads the tenancy setting in
+`src/config/app.ts`. Pass `--rls` if you want to require that RLS is configured.
+The singular `module_`
 prefix is reserved for module RLS tables: the other generators refuse a table name
 that starts with it, so ordinary and starter tables, which use plural snake case,
 cannot collide with a module table. The module registers its model in its own
@@ -416,9 +419,11 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 }
 ```
 
-Use `auth: 'required'` for authenticated actions, `'guest'` for sign-in pages,
-and `'public-read'` for reads controlled by `FEATURE_PUBLIC_READS`. An account
-route that handles its own proof declares `identity: true`. `surface: 'web'`
+Use `auth: 'required'` for authenticated actions, `'verified'` to also require a
+verified email, and `'guest'` for sign-in pages. For a route declared with
+`auth: 'public-read'`, set `FEATURE_PUBLIC_READS=true` to admit anonymous reads.
+The generated default requires sign-in. An account route that handles its
+own proof declares `identity: true`. `surface: 'web'`
 selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
 `csrf: 'exempt'` for independently authenticated integrations such as signed
 provider callbacks. A module's `order` controls its relative assembly order.

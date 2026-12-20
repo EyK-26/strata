@@ -8,10 +8,11 @@ The PostgreSQL runtime role is trusted application code. The role applies
 transaction-local workspace and identifier settings to enter its authorized
 RLS scope. Keep raw SQL text under application control, bind all data as
 parameters, and use the selected transaction from the request or invocation.
-If you expose record existence through authorization errors, clients can
-distinguish a denied record from a missing one. For routes that should hide
-that distinction, set `conceal: true` in `securedBindRouteModel` or
-`securedBindRouteModelByKey`.
+Record bindings return 404 for both a missing record and a record denied by
+its policy. Use `conceal: false` on `kernel.bindModel`, `securedBindRouteModel`
+or `securedBindRouteModelByKey` only when callers may learn that the record
+exists. This choice applies to record policy decisions. Authentication, route
+permissions and list visibility have their own rules.
 
 ## The engine
 

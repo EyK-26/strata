@@ -246,6 +246,10 @@ See [runtime metrics](RUNTIME-METRICS.md) for opt-in bounded Redis queue snapsho
 
 ## Recovering failed outbox deliveries
 
+The default retry budget is five attempts. A retryable failure schedules the next attempt after 1, 2, 4 and 8 seconds respectively, plus processing and polling time. A dependency outage can exhaust this budget in about 15 seconds. Set `outbox.maxAttempts` and `outbox.retryDelayMs` in `defineApp` to fit the recovery window. The delay doubles after each failure up to five minutes. Existing deliveries keep the attempt limit recorded at publication.
+
+Check the worker log for `Outbox delivery will retry` and `Outbox delivery failed`. Use the event ID, listener, attempt, next delay and bounded reason code to correlate a failure with application logs. Include safe diagnostic codes at the point where a listener calls a dependency. Keep credentials and event payloads out of logs.
+
 Run `bun strata outbox:failed` to inspect up to 50 failed deliveries. Supply a limit up to 100 to change the page size. The command displays identifiers, attempts, and an error code. Run `bun strata outbox:replay <event-id> <listener>` to schedule a specific failed listener again. Confirm the listener is safe to repeat before replaying it.
 
 Run `bun strata outbox:prune [retention-days] [limit]` periodically to delete
@@ -264,4 +268,4 @@ With tracing enabled, a Streams message or outbox event can carry the publishing
 
 Run `bun strata queue:failed` to see the recovery row, logical job ID and failure category. Correlate retries by logical job ID. Use the current row ID for `queue:retry`. Recovery rows can change across retries. Use opaque identifiers and keep job names and exception class names free of sensitive information. The worker reports the attempt, retry delay and recognized transport codes. Set `LOG_LEVEL=debug` for successful job durations. Keep raw SQL failure records restricted to trusted operators. They can contain exception text, stack traces and payload data.
 
-Durable listeners log unsuccessful deliveries after settlement with their event ID, listener, attempt, retry delay and safe cause category. The default budget of five attempts waits 1, 2, 4 and 8 seconds between attempts, plus processing and polling time. Set `outbox.maxAttempts` and `outbox.retryDelayMs` in `defineApp` to cover longer outages. Backoff doubles up to five minutes. Persisted deliveries retain their original attempt budget. Use `bun strata outbox:failed` and replay a selected event and listener with `bun strata outbox:replay <event-id> <listener>`. Review idempotency before replaying external effects.
+For a local application, run `bun strata queue:failed <id> --show-reason` with `APP_ENV=local` to display the first line of the stored exception for one recovery row. The command uses the application's existing queue recovery connection and requires a local, non-production boot. It limits the reason to 240 characters, replaces terminal control characters and omits the stack and job payload. Exception messages can contain sensitive data. Use the option only with a trusted local database and keep the output private.
