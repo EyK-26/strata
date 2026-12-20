@@ -674,6 +674,12 @@ test('upgrade:plan prints an exact reference command without touching the app', 
 	expect(await runCreateStrata(['upgrade:plan'], app)).toBe(0);
 	const plan = launch('upgrade:plan');
 
+	const preview = launch('upgrade:diff');
+
+	expect(preview.exitCode).toBe(0);
+	expect(preview.stdout.toString()).not.toContain('.env\n');
+	expect(launch('upgrade:diff', '--force').exitCode).toBe(1);
+
 	expect(plan.exitCode).toBe(0);
 	expect(readdirSync(root)).toEqual(['sample']);
 	expect(await readFile(layersPath, 'utf8')).toBe(originalLayers);
@@ -742,4 +748,66 @@ test('the wizard applies an explicit Docker subset after choosing its queue and 
 		redis: true,
 		mailpit: false,
 	});
+});
+
+test('upgrade:diff compares the target inventory without exposing local content or following links', async () => {
+	const root = await tempDir();
+
+	const app = join(root, 'shop');
+
+	const run = (...args: string[]) =>
+		Bun.spawnSync([process.execPath, join(repoRoot, 'packages/strata-starter/cli.ts'), ...args], {
+			cwd: app,
+		});
+
+	generateProject(
+		{
+			projectName: 'shop',
+			targetDir: app,
+			templateRoot: resolveTemplateRoot(),
+			layers: layersFromFlags(parseCreateStrataArgs(['--yes'])),
+		},
+		'bun',
+	);
+	expect(run('upgrade:diff').stdout.toString().trim()).toBe('No starter file differences.');
+	const readme = join(app, 'README.md');
+
+	const inventory = join(app, '.strata/generator.json');
+
+	const previous = JSON.parse(await readFile(inventory, 'utf8'));
+
+	previous.emittedArtifacts.push('src/old.ts', '../private');
+	await writeFile(inventory, JSON.stringify(previous));
+	await writeFile(readme, 'private work');
+	await rm(join(app, 'AGENTS.md'));
+	const report = run('upgrade:diff');
+
+	expect(report.exitCode).toBe(0);
+	expect(report.stdout.toString()).toContain('changed README.md');
+	expect(report.stdout.toString()).toContain('missing AGENTS.md');
+	expect(report.stdout.toString()).toContain('previous only "src/old.ts"');
+	expect(report.stdout.toString()).not.toContain('private work');
+	expect(await readFile(readme, 'utf8')).toBe('private work');
+	symlinkSync(readme, join(app, 'AGENTS.md'));
+	expect(run('upgrade:diff').exitCode).toBe(1);
+});
+
+test('Docker instructions distinguish external Redis from a generated service', async () => {
+	const root = await tempDir();
+
+	for (const services of ['postgres', 'postgres,redis']) {
+		const app = join(root, services.includes('redis') ? 'internal' : 'external');
+
+		generateInto(app, ['--yes', '--cache=redis', '--mail=smtp', '--docker-services=' + services]);
+		const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+		const compose = await readFile(join(app, 'docker-compose.yml'), 'utf8');
+
+		const redis = compose.includes('  redis:');
+
+		expect(redis).toBe(services.includes('redis'));
+		expect(readme.includes('Set `REDIS_PASSWORD` on the Compose service')).toBe(redis);
+		expect(readme.includes('Set the Redis service password')).toBe(redis);
+		expect(readme.includes('an external Redis server')).toBe(!redis);
+	}
 });

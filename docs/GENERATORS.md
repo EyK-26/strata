@@ -24,7 +24,21 @@ By default, `make:model` creates only the model. Combine flags to add files in t
 
 The model bundle refuses to overwrite an existing file. You can group related classes with a name like `Shop/Product`. The table migration stays in the migration directory. Review the primary key and tenant policy, add your columns and the matching model fields, and choose which fields clients can set through `$fillable`. Add the class to `src/models/register.ts` and apply the migration with `bun strata migrate`.
 
-Use `bun strata make:controller ProductController --resource` when you already have the model. Resource actions start with HTTP 501 until you implement them. Register `index`, `show`, `store`, `update` and `destroy` on your routes as needed. For browser forms, add actions that render the pages you need. The separate `make:resource` command builds the JSON representation. For example, `ProductResource(product).toResponse()` exposes only the ID until you select more fields.
+For a working example run `bun strata make:model Product -mfsc --resource`.
+The controller paginates products, accepts a validated `name` and returns
+only the primary key and name. The server generates string keys. Review
+those choices for your domain. Keep the primary key distinct from `name`.
+Register the model and policy before exposing the actions.
+
+Use `bun strata make:controller ProductController --resource` on its own
+for an existing model. Pass the constructor a collection with `list`, `create`
+and `present` methods. The first two receive the current database session.
+The presenter chooses the public fields. The controller handles validation,
+pagination, response status and record mutation. Supply authorized records
+to `show`, `update` and `destroy` through `kernel.bindModel` or the appropriate
+key binding. Require a collection policy for `index` and `store`. Standalone
+generators leave route registration to the application. Use `make:module`
+when you want registered routes and policies together.
 
 ## Command reference
 
@@ -73,8 +87,8 @@ export default {
 	description: 'Refresh the catalog',
 	arguments: [{ name: 'catalog', description: 'Catalog to refresh' }],
 	options: { quiet: { type: 'boolean', description: 'Omit success output' } },
-	async run({ app, args, options }) {
-		await app.invoke({ kind: 'command' }, async ({ database }) => {
+	async run({ withDatabase, args, options }) {
+		await withDatabase(async (database) => {
 			await database.execute({ text: 'SELECT 1', params: [] });
 		});
 
@@ -92,7 +106,10 @@ imports free of startup side effects. Built-in names are reserved and duplicate
 application commands report the conflicting owners.
 
 A command with a PostgreSQL RLS scaffold uses the supplied workspace ID to enter a
-tenant-scoped transaction. Use that selected session for workspace reads and writes.
+tenant-scoped transaction. Use `await withWorkspace(args["workspace-id"], work)`
+in a command. The CLI checks the positive decimal ID, enters the workspace
+and passes its transaction to `work`. Use `withDatabase(work)` for application
+work outside a tenant. The CLI owns startup and cleanup in both cases.
 
 ### Durable listeners
 
@@ -100,7 +117,9 @@ Use `make:event OrderPlaced` and
 `make:listener SendReceipt --event=order.placed --durable` to generate a shared
 payload guard and a listener under `src/outbox/listeners`. Import the listener into
 `src/outbox/registry.ts`, publish through the application's outbox in your business
-transaction and run `bun strata outbox:work`. Delivery can be retried, so side
+transaction using `await publishOrderPlaced(services.outbox, transaction, { id })`
+and run `bun strata outbox:work`. The generated helper and listener share the
+event's payload type and name. Delivery can be retried, so side
 effects must be idempotent.
 
 ## Module tables

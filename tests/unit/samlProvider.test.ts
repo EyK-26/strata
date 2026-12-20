@@ -1206,3 +1206,36 @@ test('SAML NameID must be durable and qualified for the configured IdP and SP', 
 		providerUserId: 'sample-persistent-subject',
 	});
 });
+
+test('Entra assertion-only sign-in binds the object identifier and reads the signed email URI', async () => {
+	const fixture = await createSignedSamlResponse();
+
+	const subjectAttribute = 'http://schemas.microsoft.com/identity/claims/objectidentifier';
+
+	const provider = samlProvider({
+		idpSsoUrl: SSO,
+		idpCert: fixture.cert,
+		spEntityId: SP_ENTITY,
+		acsUrl: ACS,
+		idpIssuer: IDP_ISSUER,
+		wantAssertionsSigned: true,
+		wantAuthnResponseSigned: false,
+		subjectAttribute,
+		replayStore,
+	});
+
+	const signed = await solicited(provider, fixture, {
+		signed: 'assertion',
+		emailAttribute: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+		email: 'person@example.test',
+		nameId: 'person@example.test',
+		nameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+		attributes: { [subjectAttribute]: 'stable-directory-id' },
+	});
+
+	const profile = await provider.consumePost(signed.responseB64, RELAY);
+
+	expect(profile.providerUserId).toBe('stable-directory-id');
+	expect(profile.email).toBe('person@example.test');
+	await expect(provider.consumePost(signed.responseB64, RELAY)).rejects.toThrow();
+});

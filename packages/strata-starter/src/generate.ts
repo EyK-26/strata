@@ -80,7 +80,7 @@ import {
 	webhookMigrationName,
 } from './renderWebhooks.ts';
 import type { GenerateOptions } from './types.ts';
-import { readUpgradePlan } from './upgradePlan.ts';
+import { compareStarter, readUpgradePlan } from './upgradePlan.ts';
 import { STARTER_VERSION } from './version.ts';
 
 const PROJECT_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]*$/i;
@@ -463,14 +463,28 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	try {
 		const [command] = argv;
 
-		if (command === 'upgrade:plan') {
+		if (command === 'upgrade:plan' || command === 'upgrade:diff') {
 			if (argv.length !== 1) {
-				throw new Error('Run upgrade:plan from the project directory without options.');
+				throw new Error(`Run ${command} from the project directory without options.`);
 			}
 
-			const { projectName, sourceVersion, flags, prototype } = readUpgradePlan(cwd);
+			const { projectName, sourceVersion, flags, prototype, layers } = readUpgradePlan(cwd);
 
 			assertProjectName(projectName);
+
+			if (command === 'upgrade:diff') {
+				const changes = compareStarter(cwd, (targetDir) =>
+					generateProject(
+						{ projectName, targetDir, layers, templateRoot: resolveTemplateRoot() },
+						'bun',
+					),
+				);
+
+				console.log(changes.length ? changes.join('\n') : 'No starter file differences.');
+
+				return 0;
+			}
+
 			console.log(
 				`Generated with create-strata ${sourceVersion}. Reference starter: ${STARTER_VERSION}.`,
 			);

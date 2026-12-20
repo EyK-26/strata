@@ -203,6 +203,10 @@ try {
 						payload.exp = now - 3600;
 					}
 
+					if (mode === 'directory') {
+						delete payload.email_verified;
+					}
+
 					if (mode === 'unverified') {
 						payload.email_verified = false;
 					}
@@ -703,12 +707,17 @@ try {
 		OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
 	};
 
-	const enterpriseSettings = (namespace: string) =>
+	const enterpriseSettings = (namespace: string, sessionRevision?: number) =>
 		JSON.stringify({
 			1: {
 				required: true,
 				sessionMaxAgeSeconds: 600,
-				oidc: { ...workspaceProvider, OIDC_IDENTITY_NAMESPACE: namespace },
+				sessionRevision,
+				oidc: {
+					...workspaceProvider,
+					OIDC_IDENTITY_NAMESPACE: namespace,
+					OIDC_TRUST_PROVIDER_EMAIL: sessionRevision ? 'true' : 'false',
+				},
 			},
 			2: {
 				required: true,
@@ -798,8 +807,37 @@ try {
 	assert.equal(admitted.status, 200);
 	await admitted.text();
 	assert.equal(tokenRequests, 21);
-	await reboot({ ENTERPRISE_SSO_WORKSPACES: enterpriseSettings('replacement') });
-	const retired = await request(`${origin}/api/v1/auth/me`, freshCookie);
+	// The default still refuses an absent verification claim.
+	mode = 'directory';
+	const absent = await handshake();
+
+	await denied(await request(absent.callback, absent.cookie), 400, 'Invalid OIDC response.');
+	await reboot({ ENTERPRISE_SSO_WORKSPACES: enterpriseSettings('', 2) });
+	const previousSession = await request(`${origin}/api/v1/auth/me`, freshCookie);
+
+	assert.equal(previousSession.status, 401);
+	await previousSession.text();
+	mode = 'unverified';
+	const rejected = await handshake();
+
+	await denied(await request(rejected.callback, rejected.cookie), 400, 'Invalid OIDC response.');
+	mode = 'directory';
+	const reissued = await handshake();
+
+	const current = await request(reissued.callback, reissued.cookie);
+
+	assert.equal(current.status, 302, await current.text());
+	const currentCookie = mergeCookies(current, reissued.cookie);
+
+	const renewedProfile = await request(`${origin}/api/v1/auth/me`, currentCookie);
+
+	assert.equal(renewedProfile.status, 200);
+	const renewed: unknown = await renewedProfile.json();
+
+	assert.ok(renewed && typeof renewed === 'object' && 'id' in renewed && renewed.id === newId);
+	assert.equal(tokenRequests, 24);
+	await reboot({ ENTERPRISE_SSO_WORKSPACES: enterpriseSettings('replacement', 2) });
+	const retired = await request(`${origin}/api/v1/auth/me`, currentCookie);
 
 	assert.equal(retired.status, 401, 'A session cannot transfer to a replacement provider.');
 	await retired.text();

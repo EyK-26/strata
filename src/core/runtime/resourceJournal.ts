@@ -70,7 +70,7 @@ type Observer = {
 	changed(): void;
 };
 
-const EMPTY_RESOURCE_RESULT: TaskResourceResult = Object.freeze({
+export const EMPTY_RESOURCE_RESULT: TaskResourceResult = Object.freeze({
 	acquisitionFailures: Object.freeze([]),
 	cleanupFailures: Object.freeze([]),
 	retained: false,

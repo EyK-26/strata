@@ -3,8 +3,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { resolveApp } from '@getstrata/cli';
 import { EventBus } from '@getstrata/core/events';
 
+import { runApplicationCommand } from '../../../packages/strata-cli/src/projectCommands';
 import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 
 import { captureConsole, repoRoot } from './helpers';
@@ -71,9 +73,8 @@ test('generated event dispatches to the selected bus and generated messages need
 		await make('mail', 'Receipt');
 		await make('notification', 'Receipt');
 
-		const { OrderPlaced, dispatchOrderPlaced, isOrderPlacedPayload } = await import(
-			join(root, 'src/events/Shop/OrderPlaced.ts')
-		);
+		const { OrderPlaced, dispatchOrderPlaced, publishOrderPlaced, isOrderPlacedPayload } =
+			await import(join(root, 'src/events/Shop/OrderPlaced.ts'));
 
 		const { ReceiptMail } = await import(join(root, 'src/mail/ReceiptMail.ts'));
 
@@ -92,6 +93,15 @@ test('generated event dispatches to the selected bus and generated messages need
 		expect(isOrderPlacedPayload({ id: 7 })).toBe(true);
 		expect(isOrderPlacedPayload({ id: '7' })).toBe(false);
 		await dispatchOrderPlaced(events, { id: 7 });
+		const transaction = {};
+
+		const outbox = { publish: (...args: unknown[]) => args };
+
+		expect(publishOrderPlaced(outbox, transaction, { id: 7 })).toEqual([
+			transaction,
+			OrderPlaced,
+			{ id: 7 },
+		]);
 		expect(received).toEqual([{ id: 7 }]);
 
 		const receipt = ReceiptMail('a@example.com', 'Catalog');
@@ -200,51 +210,59 @@ test('a generated RLS command validates workspace identity and uses the selected
 			join(root, 'src/cli/commands/Reports/RefreshCatalogCommand.ts')
 		);
 
-		const calls: unknown[] = [];
-
-		const selected = {
-			execute(query: unknown) {
-				calls.push(query);
-			},
-		};
-
-		const database = {
-			execute: () => {
-				throw new Error('expected a selected tenant database');
-			},
-		};
-
-		const policy = {
-			run(connection: unknown, selection: unknown, work: (selected: object) => Promise<void>) {
-				expect(connection).toBe(database);
-				calls.push(selection);
-
-				return work(selected);
-			},
-		};
-
-		const app = {
-			invoke(selection: unknown, work: (ports: object) => Promise<void>) {
-				calls.push(selection);
-
-				return work({ database, policy });
-			},
-		};
-
 		expect(command.arguments).toEqual([
 			{ name: 'workspace-id', description: 'Workspace for this command' },
 		]);
-		await expect(command.run({ app, args: { 'workspace-id': '0' }, options: {} })).rejects.toThrow(
-			'workspace-id must be a positive integer.',
+		await writeFile(join(root, 'strata.config.ts'), 'export default {application:"./app.ts"};');
+		await writeFile(
+			join(root, 'app.ts'),
+			`
+export const calls=[];
+const selected={execute(query){calls.push(query)}};
+const database={execute(){throw new Error('expected a selected tenant database')}};
+const policy={run(connection,selection,work){
+if(connection!==database)throw new Error('wrong database');
+calls.push(selection);
+return work(selected);
+}};
+export async function createApp(){
+return {context:{async dispose(){calls.push('disposed')}},invoke(selection,work){calls.push(selection);return work({database,policy})}};
+}
+`,
 		);
-		expect(calls).toEqual([]);
+		const { calls } = await import(join(root, 'app.ts'));
 
-		await command.run({ app, args: { 'workspace-id': '17' }, options: { quiet: true } });
+		const configuration = await resolveApp(root);
+
+		const run = (id: string) =>
+			runApplicationCommand(configuration, command, {
+				args: { 'workspace-id': id },
+				options: { quiet: true },
+			});
+
+		for (const invalid of ['0', '1.5', '0x11', '9007199254740992']) {
+			await expect(run(invalid)).rejects.toThrow('workspace-id must be a positive integer.');
+			expect(calls.splice(0)).toEqual(['disposed']);
+		}
+
+		await run('17');
 		expect(calls).toEqual([
 			{ kind: 'command', tenant: { id: 17 } },
 			{ kind: 'tenant', tenantId: 17 },
 			{ text: 'SELECT 1', params: [] },
+			'disposed',
 		]);
+		const plain = {
+			description: 'Run unscoped work',
+			async run({ withDatabase }) {
+				await withDatabase(async (database) => database.execute({ text: 'SELECT 1', params: [] }));
+			},
+		} satisfies import('@getstrata/cli').ApplicationCommand;
+
+		await expect(
+			runApplicationCommand(configuration, plain, { args: {}, options: {} }),
+		).rejects.toThrow('expected a selected tenant database');
+		expect(calls.slice(-2)).toEqual([{ kind: 'command' }, 'disposed']);
 	}));
 
 test('generated event listeners bind the declared event and validate its payload', () =>

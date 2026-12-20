@@ -3,7 +3,11 @@ import {
 	generateCspNonce,
 	resolveContentSecurityPolicy,
 } from '@getstrata/core/http/contentSecurityPolicy';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import {
+	currentRequestMeta,
+	resolveRequestId,
+	runWithRequestMeta,
+} from '@getstrata/core/http/requestMetaContext';
 
 import type { Middleware } from './middleware';
 
@@ -68,7 +72,8 @@ function createSecurityHeadersMiddleware(
 		return await runWithRequestMeta(
 			{
 				...existing,
-				request: existing.request ?? request,
+				request,
+				requestId: resolveRequestId(request),
 				cspNonce: nonce,
 				presentation,
 			},

@@ -4,7 +4,13 @@ import { CORE_CONFIG_TOKEN, CORE_HTTP_THROTTLE_STORE_TOKEN } from '@getstrata/bo
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel, type HttpRouteOptions } from '@getstrata/bootstrap/httpKernel';
 import { invalidAuth } from '@getstrata/core/auth/authOutcome';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import {
+	currentRequestMeta,
+	type RequestMeta,
+	runWithRequestMeta,
+} from '@getstrata/core/http/requestMetaContext';
+
+import { dispatchOwnedRoute } from '../../src/bootstrap/ownedHttpRoute';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -31,6 +37,12 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 		undefined,
 		undefined,
 		{
+			features: {
+				sessionEnabled: false,
+				emailVerificationRequired: false,
+				viewsEnabled: false,
+				publicReadsEnabled: false,
+			},
 			metadata,
 			extensions: {
 				beforeAuthentication: () => {
@@ -79,6 +91,91 @@ test('anonymous single-tenant routes enter business once and still refuse presen
 	expect(rejected.status).toBe(401);
 	expect(visits).toEqual(['beforeAuthentication', 'metadata']);
 	expect(authenticate).toHaveBeenCalledTimes(1);
+	const read = kernel.read(
+		() => {
+			visits.push('read');
+
+			return Response.json({ ok: true });
+		},
+		{
+			middleware: [
+				(_request, next) => {
+					visits.push('read middleware');
+
+					return next();
+				},
+			],
+		},
+	);
+
+	visits.length = 0;
+	const transport: NonNullable<RequestMeta['transport']> = {};
+
+	const reply = await runWithRequestMeta({ ...currentRequestMeta(), transport }, () =>
+		read(new Request(endpoint)),
+	);
+
+	expect(transport.phase).toBe('business');
+
+	expect(await reply.json()).toEqual({ ok: true });
+	expect(reply.headers.get('x-request-id')).toBeTruthy();
+	expect(reply.headers.get('x-content-type-options')).toBe('nosniff');
+	expect(visits).toEqual(['beforeAuthentication', 'read middleware', 'read']);
+	for (const header of ['authorization', 'cookie', 'x-authenticated-user-id']) {
+		visits.length = 0;
+		expect((await read(new Request(endpoint, { headers: { [header]: 'invalid' } }))).status).toBe(
+			401,
+		);
+		expect(visits).toEqual(['beforeAuthentication', 'metadata']);
+	}
+
+	expect((await read(new Request(endpoint, { method: 'HEAD' }))).status).toBe(200);
+	expect((await read(new Request(endpoint, { method: 'POST' }))).status).toBe(405);
+	visits.length = 0;
+	const intercepted = await dispatchOwnedRoute(read, new Request(endpoint), (ports) => {
+		expect(ports.database).toBeDefined();
+
+		return new Response('intercepted');
+	});
+
+	expect(await intercepted?.text()).toBe('intercepted');
+	expect(visits).toEqual(['beforeAuthentication', 'business']);
+
+	const bypass = mock(() => Response.json({ ok: true }));
+
+	for (const tenancy of ['none', 'rls'] as const) {
+		const custom = createHttpKernel(
+			createMockDependencies(new ServiceContainer(), undefined, undefined, undefined, {
+				tenancy,
+				metadata: tenancy === 'rls' ? metadata : () => metadata(),
+			}),
+		);
+
+		expect((await custom.read(bypass)(new Request(endpoint))).status).toBe(401);
+		expect(bypass).not.toHaveBeenCalled();
+		custom.dispose();
+	}
+
+	const limitedContainer = new ServiceContainer();
+
+	limitedContainer.set(CORE_CONFIG_TOKEN, new ConfigStore());
+	const limited = createHttpKernel(
+		createMockDependencies(limitedContainer, undefined, undefined, undefined, {
+			metadata,
+			responsePolicy: { rateLimitPerMinute: 1 },
+		}),
+	);
+
+	const handle = mock(() => Response.json({ ok: true }));
+
+	const endpointRead = limited.read(handle);
+
+	expect((await endpointRead(new Request(endpoint))).status).toBe(200);
+	expect((await endpointRead(new Request(endpoint))).status).toBe(429);
+	expect(handle).toHaveBeenCalledTimes(1);
+	limited.dispose();
+	// @ts-expect-error Identity policies require the ordinary route declaration.
+	expect(() => kernel.read(() => new Response(), { auth: 'required' })).toThrow('kernel.route');
 });
 
 test('composed response policy retains duplicate cookies, Vary and the handler response headers', async () => {

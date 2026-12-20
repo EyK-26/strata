@@ -61,7 +61,9 @@ function read(root: string, file: string) {
 	return readFileSync(path, 'utf8');
 }
 
-function required(root: string, file: string): string {
+export { read as readStarterFile };
+
+export function required(root: string, file: string): string {
 	const value = read(root, file);
 
 	if (value === undefined) {
@@ -126,7 +128,7 @@ function migrationName(root: string, command: string): string {
 	return `${next}_install_${command.slice(8)}`;
 }
 
-function parseInventory(source: string) {
+export function parseInventory(source: string) {
 	const data: { version: number; starter: string; formatter?: 'bun'; emittedArtifacts: string[] } =
 		JSON.parse(source);
 

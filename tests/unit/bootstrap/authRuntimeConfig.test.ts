@@ -642,3 +642,33 @@ test('production workspace authentication refuses unsafe provider URLs, placehol
 		samlRuntime({ ...workspaceSaml, SAML_IDP_SSO_URL: 'http://directory.example.test' }),
 	).toThrow('SAML_IDP_SSO_URL must be a valid provider URL');
 });
+
+test('workspace session revision and lifetime rotate browser state without orphaning identity links', () => {
+	const request = new Request('https://one.example.test/login');
+
+	const build = (settings: object) =>
+		enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc, ...settings } }));
+
+	const original = build({}).enterpriseConnection(request, 7, 'oidc');
+
+	if (!original) {
+		throw new Error('Missing OIDC connection.');
+	}
+
+	for (const settings of [{ sessionRevision: 2 }, { sessionMaxAgeSeconds: 900 }]) {
+		const changed = build(settings);
+
+		const connection = changed.enterpriseConnection(request, 7, 'oidc');
+
+		expect(connection?.identityScope).toBe(original.identityScope);
+		expect(connection?.stateOptions.secret).not.toBe(original.stateOptions.secret);
+		expect(changed.enterpriseSession(request, 7, original.sessionScope)).toBeUndefined();
+		expect(connection?.sessionScope).toBe(
+			build(settings).enterpriseConnection(request, 7, 'oidc')?.sessionScope,
+		);
+	}
+
+	for (const sessionRevision of [0, -1, '1', 1.25, Number.MAX_SAFE_INTEGER + 1]) {
+		expect(() => build({ sessionRevision })).toThrow('sessionRevision');
+	}
+});

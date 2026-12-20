@@ -8,8 +8,8 @@ own project. Models describe attributes; migrations describe the database schema
 
 Start with the [generator guide](GENERATORS.md). For a resource with a model,
 factory, seeder, migration and controller, run
-`bun strata make:model Product -mfsc --resource`. Implement the controller actions
-and review the migration before exposing the routes.
+`bun strata make:model Product -mfsc --resource`. Review the generated validation,
+response fields, migration and access policies before exposing the routes.
 
 | Task                   | Application code                                                                                       | When to extend the framework                                              |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
@@ -573,24 +573,17 @@ mail, cache, storage or the application's own tokens from it instead of reading
 `process.env`. Resolve inside `handle`, which runs in the event's tenant context; database
 work stays on `database`. See [application services in jobs](QUEUES.md#application-services-in-jobs).
 
-For a custom event, declare a publisher token in `src/outbox/registry.ts` using
-`createServiceToken<BootstrappedApp['outbox']>('app.outbox')` from
-`@getstrata/core/contracts/token`. Pass it and the listener array to
-`defineApp({ outbox: { token: OUTBOX, listeners }, ... })`. A route factory can
-resolve it from `dependencies.container` and give it to the controller.
+A route factory receives `services.outbox`. Pass it to the controller when you
+construct it. A generated event includes a typed publisher. For example,
+`bun strata make:event TaskCreated` provides `publishTaskCreated`. Call it
+within the transaction that creates the task.
 
 ```ts
-await outbox.publish(
-	transaction,
-	'tasks.created',
-	{ id: task.id },
-	{
-		tenantId: established.tenant.id,
-	},
-);
+await publishTaskCreated(services.outbox, transaction, { id: task.id });
 ```
 
-Use `tenantId: null` for an application with no tenancy. Register a listener for
+The transaction supplies tenant ownership. An explicit `tenantId` option on
+`outbox.publish` asserts that it matches the transaction. Register a listener for
 `tasks.created` and pass stable identifiers to the job it dispatches. Use
 `CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens` to resolve the
 application mail sender in a listener or job. See [testing](TESTING.md) to assert

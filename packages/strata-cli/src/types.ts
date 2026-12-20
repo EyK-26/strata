@@ -1,4 +1,4 @@
-import type { CommandBootstrappedApp } from '@getstrata/bootstrap/application';
+import type { ApplicationCommand } from '@getstrata/bootstrap/contracts';
 
 type StrataCommand = (...args: string[]) => Promise<void> | void;
 
@@ -7,30 +7,6 @@ type StrataCommandLoader = () => Promise<StrataCommand>;
 type StrataCommandMap = Record<string, StrataCommandLoader>;
 
 type CommandCapabilities = { readonly views?: boolean; readonly redisQueue?: boolean };
-
-interface ApplicationCommand {
-	readonly description: string;
-	readonly usage?: string;
-	readonly arguments?: readonly {
-		readonly name: string;
-		readonly description?: string;
-		readonly optional?: boolean;
-	}[];
-	readonly options?: Readonly<
-		Record<
-			string,
-			{
-				readonly type: 'string' | 'boolean';
-				readonly description?: string;
-			}
-		>
-	>;
-	run(input: {
-		readonly app: Pick<CommandBootstrappedApp, 'config' | 'invoke' | 'outbox' | 'queue'>;
-		readonly args: Readonly<Record<string, string | undefined>>;
-		readonly options: Readonly<Record<string, string | boolean | undefined>>;
-	}): void | Promise<void>;
-}
 
 type ApplicationCommandMap = Readonly<Record<string, ApplicationCommand>>;
 

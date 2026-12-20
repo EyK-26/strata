@@ -62,7 +62,9 @@ export const ${name}: MiddlewareHandler = (_request, next) => {
 		'Event',
 		'src/events',
 		(name, key) =>
-			`import type { EventDispatcher } from "@getstrata/core/events";
+			`import type { TransactionSession } from "@getstrata/core/database/session";
+import type { EventDispatcher } from "@getstrata/core/events";
+import type { SqlOutbox } from "@getstrata/core/events/outbox";
 
 export const ${name} = "${key.replaceAll('-', '.')}" as const;
 
@@ -77,6 +79,10 @@ export function is${name}Payload(payload: unknown): payload is ${name}Payload {
 
 export function dispatch${name}(bus: EventDispatcher, payload: ${name}Payload): Promise<void> {
   return bus.dispatch(${name}, payload);
+}
+
+export function publish${name}(outbox: Pick<SqlOutbox, "publish">, transaction: TransactionSession, payload: ${name}Payload) {
+  return outbox.publish(transaction, ${name}, payload);
 }
 `,
 		'',
@@ -143,27 +149,11 @@ export default {
   name: "${key}",
   description: "Run the ${key.replaceAll('-', ' ')} application task",
   ${rls ? 'arguments: [{ name: "workspace-id", description: "Workspace for this command" }],\n  ' : ''}options: { quiet: { type: "boolean", description: "Omit the success message" } },
-  async run({ app, ${rls ? 'args, ' : ''}options }) {${
-		rls
-			? `
-    const tenantId = Number(args["workspace-id"]);
-
-    if (!Number.isSafeInteger(tenantId) || tenantId < 1) {
-      throw new Error("workspace-id must be a positive integer.");
-    }
-
-    await app.invoke({ kind: "command", tenant: { id: tenantId } }, ({ database, policy }) =>
-      policy.run(database, { kind: "tenant", tenantId }, async (selected) => {
-        // Replace this query with work using the selected workspace's database.
-        await selected.execute({ text: "SELECT 1", params: [] });
-      }),
-    );`
-			: `
-    await app.invoke({ kind: "command" }, async ({ database }) => {
+  async run({ ${rls ? 'withWorkspace, args' : 'withDatabase'}, options }) {
+    await ${rls ? 'withWorkspace(args["workspace-id"], ' : 'withDatabase('}async (database) => {
       // Replace this query with the application's command logic.
       await database.execute({ text: "SELECT 1", params: [] });
-    });`
-	}
+    });
 
     if (!options.quiet) {
       console.log("${key} completed.");

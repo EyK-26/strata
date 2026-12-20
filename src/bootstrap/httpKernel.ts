@@ -370,9 +370,40 @@ class HttpKernel {
 		return [...this.responses[errorFormat]];
 	}
 
+	/** Read-only API endpoint without database ports. Credentials and RLS still take the full path. */
+	read<T extends Request = Request>(
+		handler: RouteHandler<T>,
+		options: Pick<HttpRouteOptions<T>, 'middleware' | 'request' | 'openApi'> = {},
+	): ComposedRouteHandler<T> {
+		assertHttpHandler(handler);
+		const captured = { ...options };
+
+		for (const key of Object.keys(captured)) {
+			if (!['middleware', 'request', 'openApi'].includes(key)) {
+				throw new TypeError('Use kernel.route for additional route policies.');
+			}
+		}
+
+		const read: RouteHandler<T> = (request) => {
+			if (request.method !== 'GET' && request.method !== 'HEAD') {
+				return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+			}
+
+			return handler(request);
+		};
+
+		return this.composeRoute(read, captured, read);
+	}
 	route<T extends Request = Request>(
 		handler: BusinessRouteHandler<T>,
 		options: HttpRouteOptions<T> = {},
+	): ComposedRouteHandler<T> {
+		return this.composeRoute(handler, options);
+	}
+	private composeRoute<T extends Request>(
+		handler: BusinessRouteHandler<T>,
+		options: HttpRouteOptions<T>,
+		read?: RouteHandler<T>,
 	): ComposedRouteHandler<T> {
 		assertHttpHandler(handler);
 		const captured = Object.freeze({ ...options });
@@ -437,6 +468,8 @@ class HttpKernel {
 			this.handlers.has(handler),
 		);
 
+		const serveRead = read && withMiddleware(...compiled.chain)(read);
+
 		const routePersistence = Object.freeze({
 			workspaceAccount,
 			admitApiTokens: !compiled.labels.includes('token:denied'),
@@ -455,6 +488,7 @@ class HttpKernel {
 				throttled ? (this.admission() ?? undefined) : undefined,
 				verifiedTenant,
 				routePersistence,
+				work === compiled.handler ? serveRead : undefined,
 			);
 		});
 

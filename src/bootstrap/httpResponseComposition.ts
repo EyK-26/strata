@@ -8,8 +8,11 @@ import { createCorsResponseHeaders, resolveCorsConfig } from '@getstrata/core/ht
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
-import { requestIdMiddleware } from '@getstrata/core/http/middleware';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import {
+	currentRequestMeta,
+	resolveRequestId,
+	runWithRequestMeta,
+} from '@getstrata/core/http/requestMetaContext';
 import { createJsonErrorMiddleware, createWebErrorMiddleware } from '@getstrata/core/http/response';
 import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
 import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';
@@ -131,14 +134,16 @@ function createHttpResponseMiddleware(
 	settings: ReturnType<typeof resolveHttpResponseSettings>,
 	errorFormat: 'json' | 'web',
 ): Middleware[] {
+	const cors = createCorsResponseHeaders(settings.responsePolicy.cors);
+
 	const bodyLimit = createBodySizeLimitMiddleware(settings.responsePolicy.maxBodyBytes);
 
 	return [
 		// The transport handles synthesized preflights after finding the route.
-		createSecurityHeadersMiddleware(
-			settings.responsePolicy.securityHeaders,
-			createCorsResponseHeaders(settings.responsePolicy.cors),
-		),
+		createSecurityHeadersMiddleware(settings.responsePolicy.securityHeaders, (request, headers) => {
+			headers.set('x-request-id', resolveRequestId(request));
+			cors(request, headers);
+		}),
 		...(settings.renderError
 			? [
 					(async (request, next) =>
@@ -176,7 +181,6 @@ function createHttpResponseMiddleware(
 				? dependencies.container.resolve(CORE_LOGGER_TOKEN)
 				: undefined,
 		),
-		requestIdMiddleware,
 		settings.csrfLifecycle,
 		// Commit and deferred listeners finish inside this boundary, before telemetry records the result.
 		errorFormat === 'json'

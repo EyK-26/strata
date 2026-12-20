@@ -203,7 +203,22 @@ async function runApplicationCommand(
 		async () => {
 			const { config, invoke, outbox, queue } = application;
 
-			await command.run({ ...input, app: { config, invoke, outbox, queue } });
+			await command.run({
+				...input,
+				app: { config, invoke, outbox, queue },
+				withDatabase: (work) => invoke({ kind: 'command' }, ({ database }) => work(database)),
+				async withWorkspace(workspaceId, work) {
+					const tenantId = Number(workspaceId);
+
+					if (!workspaceId || !/^[1-9]\d*$/.test(workspaceId) || !Number.isSafeInteger(tenantId)) {
+						throw new Error('workspace-id must be a positive integer.');
+					}
+
+					return invoke({ kind: 'command', tenant: { id: tenantId } }, ({ database, policy }) =>
+						policy.run(database, { kind: 'tenant', tenantId }, work),
+					);
+				},
+			});
 		},
 		() => application.context.dispose(),
 	);

@@ -15,6 +15,20 @@ target generator that provides `upgrade:plan`, then run:
 bunx create-strata@"$target_release" upgrade:plan
 ```
 
+With a target that supports `upgrade:diff`, preview the affected files first.
+
+```sh
+bunx create-strata@"$target_release" upgrade:diff
+```
+
+The command renders the target version with your recorded features in a
+temporary directory. It reports changed or missing files and paths listed
+only in the previous inventory. The report includes your own edits and
+formatting differences. Review each change before applying it. A previous-only
+entry can be a migration that must stay in the app. The command prints paths,
+ignores your runtime `.env`, leaves the app untouched and removes the temporary
+tree. Use `upgrade:plan` for a persistent reference and line-by-line comparisons.
+
 The planner reads `.strata/generator.json` and `strata.layers.json` and prints
 a pinned command to create a reference app under `../strata-reference-<release>/`.
 It leaves the application and its database untouched. Run the printed command

@@ -146,6 +146,10 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 
 	const resource = options.has('resource');
 
+	if (resource && key === 'name') {
+		throw new Error('Resource controllers require a primary key distinct from name.');
+	}
+
 	const migration = options.has('migration');
 
 	const choices = await scaffoldChoices();
@@ -161,13 +165,13 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 	const tenantField = rls ? '\n    tenant_id: field.number(),' : '';
 
 	const attributes = [
-		...(migration && key !== 'name' ? ['name: field.string(),'] : []),
+		...((migration || resource) && key !== 'name' ? ['name: field.string(),'] : []),
 		...(migration ? ['created_at: field.timestamp(),', 'updated_at: field.timestamp(),'] : []),
 	];
 
 	const fillable = [
 		...(keyType === 'string' ? [key] : []),
-		...(migration && key !== 'name' ? ['name'] : []),
+		...((migration || resource) && key !== 'name' ? ['name'] : []),
 	]
 		.map((name) => JSON.stringify(name))
 		.join(', ');
@@ -204,7 +208,7 @@ export { ${className} };
 		const values = [
 			`${key}: ${keyType === 'string' ? 'crypto.randomUUID()' : '0'}`,
 			...(rls ? ['tenant_id: tenantId'] : []),
-			...(migration && key !== 'name' ? [`name: "${className} example"`] : []),
+			...((migration || resource) && key !== 'name' ? [`name: "${className} example"`] : []),
 			...(migration
 				? ['created_at: new Date().toISOString()', 'updated_at: new Date().toISOString()']
 				: []),
@@ -220,7 +224,13 @@ export { ${className} };
 	}
 
 	if (options.has('controller') || resource) {
-		files.push(controllerScaffold(name, resource));
+		files.push(
+			controllerScaffold(name, resource, {
+				parts: classParts,
+				key,
+				stringKey: keyType === 'string',
+			}),
+		);
 	}
 
 	await writeScaffoldFiles(files);
