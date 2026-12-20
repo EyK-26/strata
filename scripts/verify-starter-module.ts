@@ -696,11 +696,16 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 					method !== 'POST',
 				);
 
+				// Create has no record to conceal. Bound writes must reveal neither existence nor data.
 				assert.equal(
 					denied.status,
-					403,
-					`${auth} administrator ${method} ${path}: ${await denied.text()}`,
+					method === 'POST' ? 403 : 404,
+					`${auth} administrator ${method} ${path}: ${await denied.clone().text()}`,
 				);
+
+				if (method !== 'POST') {
+					assert.deepEqual(await denied.json(), { error: 'Not Found' });
+				}
 			}
 
 			await run([grantFile], {

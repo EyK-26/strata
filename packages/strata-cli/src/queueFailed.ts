@@ -92,7 +92,7 @@ function printFailedJob(job: FailedJobDiagnostic, reason = failedJobReason(job.e
 	const id =
 		typeof job.job_id === 'string' && /^[a-zA-Z0-9._:-]{1,128}$/.test(job.job_id)
 			? job.job_id
-			: '[custom]';
+			: 'custom';
 
 	const name = displayLine(job.job_name) || '[unnamed]';
 
