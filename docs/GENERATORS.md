@@ -145,8 +145,13 @@ work outside a tenant. The CLI owns startup and cleanup in both cases.
 
 Use `make:event OrderPlaced` and
 `make:listener SendReceipt --event=order.placed --durable` to generate a shared
-payload guard and a listener under `src/outbox/listeners`. Import the listener into
-`src/outbox/registry.ts`, publish through the application's outbox in your business
+payload guard and a listener factory under `src/outbox/listeners`. Register
+`createListener(async ({ id }, { database, signal }, event) => { … })` in
+`src/outbox/registry.ts` or the module's `durableListeners`. Supply the business
+effect when you register. Use the delivery's database for workspace queries,
+pass the signal to cancellable work, and use `event.id` to deduplicate retries.
+An unlinked event has an unknown payload, so validate it inside the handler.
+Publish through the application's outbox in your business
 transaction using `await publishOrderPlaced(services.outbox, transaction, { id })`
 and run `bun strata outbox:work`. The generated helper and listener share the
 event's payload type and name. Delivery can be retried, so side

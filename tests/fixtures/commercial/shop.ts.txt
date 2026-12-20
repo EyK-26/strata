@@ -26,7 +26,8 @@ import {
 } from '@getstrata/core/validation/rules';
 
 import type { BootstrappedApp } from '../../bootstrap/createApp.ts';
-import { isOrderPlacedPayload, OrderPlaced, publishOrderPlaced } from '../../events/OrderPlaced.ts';
+import { publishOrderPlaced } from '../../events/OrderPlaced.ts';
+import { createListener as prepareReceipt } from '../../outbox/listeners/Shop/PrepareReceipt.ts';
 
 class Category extends defineModel({
 	table: 'categories',
@@ -147,19 +148,12 @@ export default {
 	models: [Category, Product],
 	abilities: { member: ['shop:catalog', 'shop:checkout'] },
 	durableListeners: [
-		{
-			name: 'shop.prepare-receipt',
-			event: OrderPlaced,
-			async handle({ payload }, { database }) {
-				if (!isOrderPlacedPayload(payload)) {
-					throw new TypeError('Expected an order ID in OrderPlaced.');
-				}
-				await database.execute({
-					text: 'UPDATE orders SET placed_at=now() WHERE id=$1 AND placed_at IS NULL',
-					params: [payload.id],
-				});
-			},
-		},
+		prepareReceipt(async ({ id }, { database }) => {
+			await database.execute({
+				text: 'UPDATE orders SET placed_at=now() WHERE id=$1 AND placed_at IS NULL',
+				params: [id],
+			});
+		}),
 	],
 	routes({ apiPrefix = '', cachedJson, kernel, services }) {
 		const manage = { auth: 'verified', ability: 'workspace:manage' } as const;

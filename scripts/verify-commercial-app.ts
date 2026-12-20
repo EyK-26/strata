@@ -145,6 +145,11 @@ try {
 	const strata = ['bun', '--no-env-file', 'node_modules/@getstrata/cli/cli.ts'];
 
 	run(shop, [...strata, 'make:event', 'OrderPlaced'], installEnv);
+	run(
+		shop,
+		[...strata, 'make:listener', 'Shop/PrepareReceipt', '--event=order.placed', '--durable'],
+		installEnv,
+	);
 	for (const [source, target] of Object.entries(sources)) {
 		const destination = join(shop, target);
 

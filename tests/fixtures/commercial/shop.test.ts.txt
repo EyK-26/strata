@@ -386,7 +386,7 @@ test('workspace storefront and account recovery', async () => {
 				await db<{ tenant_id: number; id: number; status: string }[]>`
 			SELECT e.tenant_id::integer AS tenant_id, (e.payload::json->>'id')::integer AS id, delivery.status
 			FROM strata_outbox_event e JOIN strata_outbox_delivery delivery ON delivery.event_id=e.id
-			WHERE e.name=${OrderPlaced} AND delivery.listener_name='shop.prepare-receipt'
+			WHERE e.name=${OrderPlaced} AND delivery.listener_name='shop-prepare-receipt'
 			ORDER BY e.tenant_id
 		`,
 			);

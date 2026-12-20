@@ -99,6 +99,9 @@ changes to your file while retaining its current behavior.
 
 ## Moving from 11.x to 12.x
 
+- New [durable listener scaffolds](GENERATORS.md#durable-listeners) export
+  `createListener`. Supply the handler when registering each listener. Existing
+  application-owned `DurableListener` objects remain valid.
 - Review [conditional requests](NATIVE-HTTP.md#conditional-requests). Bound
   GETs now require an explicit row-only `etag: true` or a response validator.
   Use a representation-specific validator for relations, appends or variants.

@@ -280,23 +280,40 @@ test('generated event listeners bind the declared event and validate its payload
 		expect(localSource).toContain('defineEventListener(OrderPlaced, async (payload) =>');
 		expect(localSource).toContain('if (!isOrderPlacedPayload(payload))');
 
-		const { listener: linked } = await import(
+		const { createListener: connectReceipt } = await import(
 			join(root, 'src/outbox/listeners/Shop/RetryReceipt.ts')
 		);
 
-		const { listener: external } = await import(
+		const { createListener: connectStock } = await import(
 			join(root, 'src/outbox/listeners/ExternalStock.ts')
 		);
 
 		const ports = { signal: new AbortController().signal, database: {} };
 
+		const received: unknown[] = [];
+		const record = async (...args: unknown[]) => {
+			received.push(args);
+		};
+		expect(() => connectReceipt()).toThrow('requires a handler');
+		const linked = connectReceipt(record);
+		const external = connectStock(record);
 		expect(linked.event).toBe('shop.order.placed');
 		await expect(linked.handle({ payload: { id: 'invalid' } }, ports)).rejects.toThrow(
 			'Invalid shop.order.placed payload.',
 		);
-		await expect(linked.handle({ payload: { id: 17 } }, ports)).resolves.toBeUndefined();
+		const event = { id: 'delivery-1', payload: { id: 17 } };
+		await expect(linked.handle(event, { ...ports, signal: AbortSignal.abort() })).rejects.toThrow();
+		expect(received).toEqual([]);
+		await expect(linked.handle(event, ports)).resolves.toBeUndefined();
+		expect(received).toEqual([[event.payload, ports, event]]);
+		const failed = connectReceipt(async () => {
+			throw new Error('receipt unavailable');
+		});
+		await expect(failed.handle(event, ports)).rejects.toThrow('receipt unavailable');
 		expect(external.event).toBe('external.stock');
-		await expect(external.handle({ payload: { sku: 'A-17' } }, ports)).resolves.toBeUndefined();
+		const stock = { payload: { sku: 'A-17' } };
+		await expect(external.handle(stock, ports)).resolves.toBeUndefined();
+		expect(received.at(-1)).toEqual([stock.payload, ports, stock]);
 	}));
 
 test('listener discovery reports ambiguous events and missing lifecycle models before writing', () =>
