@@ -34,10 +34,12 @@ try {
 		const text = await response.text();
 
 		assert.equal(response.status, status, `${method} /api/v1/tickets${suffix}: ${text}`);
+		if (status === 404) {
+			assert.deepEqual(JSON.parse(text), { error: 'Not Found' });
+		}
 		if (status === 200 || status === 201) {
 			assert.equal(response.headers.get('cache-control'), 'private, no-store');
 		}
-
 
 		return text ? JSON.parse(text) : null;
 	}
@@ -46,9 +48,9 @@ try {
 		assert.ok(blocked);
 		assert.equal((await call(first, 403)).error, 'Forbidden');
 		assert.equal((await call(first, 403, 'POST', '', { name: 'Denied by the generated policy' })).error, 'Forbidden');
-		assert.equal((await call(first, 403, 'GET', `/${blocked}`)).error, 'Forbidden');
-		assert.equal((await call(first, 403, 'PATCH', `/${blocked}`, { name: 'Denied' })).error, 'Forbidden');
-		assert.equal((await call(first, 403, 'DELETE', `/${blocked}`)).error, 'Forbidden');
+		await call(first, 404, 'GET', `/${blocked}`);
+		await call(first, 404, 'PATCH', `/${blocked}`, { name: 'Denied' });
+		await call(first, 404, 'DELETE', `/${blocked}`);
 	} else {
 		await call(undefined, 401);
 		await call(ungranted, 403);
