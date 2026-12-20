@@ -24,21 +24,50 @@ By default, `make:model` creates only the model. Combine flags to add files in t
 
 The model bundle refuses to overwrite an existing file. You can group related classes with a name like `Shop/Product`. The table migration stays in the migration directory. Review the primary key and tenant policy, add your columns and the matching model fields, and choose which fields clients can set through `$fillable`. Add the class to `src/models/register.ts` and apply the migration with `bun strata migrate`.
 
+When `-m` and `-s` generate a table with a separate `name` field, the
+seeder uses `firstOrCreate` on that name in the selected database session.
+The example can be run repeatedly in the same workspace. Replace it with a
+business key backed by a unique constraint before running concurrent seeds.
+For custom tables, a key named `name`, or a standalone `make:seeder`, supply
+the model and values yourself. Call the exported seeder explicitly in the
+development seed transaction. Generating a file never changes the seed entrypoint.
+
 For a working example run `bun strata make:model Product -mfsc --resource`.
 The controller paginates products, accepts a validated `name` and returns
 only the primary key and name. The server generates string keys. Review
 those choices for your domain. Keep the primary key distinct from `name`.
 Register the model and policy before exposing the actions.
 
-Use `bun strata make:controller ProductController --resource` on its own
-for an existing model. Pass the constructor a collection with `list`, `create`
-and `present` methods. The first two receive the current database session.
-The presenter chooses the public fields. The controller handles validation,
-pagination, response status and record mutation. Supply authorized records
-to `show`, `update` and `destroy` through `kernel.bindModel` or the appropriate
-key binding. Require a collection policy for `index` and `store`. Standalone
-generators leave route registration to the application. Use `make:module`
-when you want registered routes and policies together.
+For an existing authored model, generate an ordinary resource controller with
+`bun strata make:controller ProductController --resource --model Product`.
+The command resolves `Product` in `src/models/Product.ts`. Pass `Shop/Product`
+for `src/models/Shop/Product.ts`, whose authored class can be exported as
+`ShopProduct`, `Product`, or the default. The controller can live in its own
+namespace. A model with a text field other than `name` can use `--field label`.
+Allow the selected field in the model's mass-assignment settings. The command
+reads the primary key from the model declaration. Numeric keys use the schema's
+default and string keys use a server-generated UUID. For other declarations such
+as a custom cast, supply `--key-type` if the command cannot determine the key
+type. Review the generated validation and key creation against your schema.
+
+Instantiate the controller once. `index` and `store` use the request's database
+session, and a typed presenter selects the key and text field for single records
+and paginated results. The controller file exports `SaveProductRequest` for the
+`openApi: { body: SaveProductRequest }` option on `store` and `update` routes.
+Register a policy for `index` and `store`. Bind authorized
+records for `show`, `update` and `destroy` with `kernel.bindModel` for numeric keys
+or `kernel.bindModelByKey` for string keys. For the generated row-only projection,
+configure the view binding with `{ ...recordPolicy(policies, 'products', 'view'),
+etag: true }`. API clients can then send the current tag as `If-Match` on writes.
+If the presenter uses relationships, computed fields or other inputs, choose a
+validator for the complete representation. RLS routes use the selected workspace's
+database session, and the migration supplies the tenant key from its scope. [Conditional requests](NATIVE-HTTP.md#conditional-requests)
+
+`make:controller ProductController --resource` without a model accepts a
+collection adapter with `list`, `create` and `present` methods. Use that option
+for a controller backed by an application service. Standalone generators leave
+route registration to the application. `make:module` generates routes, policies
+and a reusable resource presenter alongside its controller.
 
 ## Command reference
 
@@ -51,7 +80,7 @@ Prefix each example with `bun strata`. The application generators accept relativ
 | `make:factory Product`                           | `src/db/factories`           | Use Product or ProductFactory. Create the model first and supply defaults and persistence.                                                                                                                                  |
 | `make:seeder Product`                            | `src/db/seeders`             | Call `await ProductSeeder(selected)` inside the development seed transaction in `src/db/seed.ts`. The seed runs in the booted application, so every registered model is available. Use the session argument for all writes. |
 | `make:observer Product`                          | `src/observers`              | Add `static $observers = [ProductObserver]` to the model. Include `ProductObserverService` in a provider's `services`.                                                                                                      |
-| `make:controller Product`                        | `src/http/controllers`       | Bind actions to web or API routes.                                                                                                                                                                                          |
+| `make:controller Product`                        | `src/http/controllers`       | Bind actions to web or API routes. Use `--resource --model Product` for a model-backed resource controller.                                                                                                                 |
 | `make:middleware Trace`                          | `src/http/middleware`        | Add `TraceMiddleware` to the desired middleware chain.                                                                                                                                                                      |
 | `make:request StoreProduct`                      | `src/http/requests`          | Define the validation schema for the action.                                                                                                                                                                                |
 | `make:rule Reference`                            | `src/rules`                  | Include `ReferenceRule` in the field's validation rules.                                                                                                                                                                    |
@@ -155,7 +184,7 @@ const productModule: AppModule = {
 			'products:delete',
 		],
 	},
-	policies: { product: new ProductPolicy() },
+	policies: { products: new ProductPolicy() },
 	// routes, ...
 };
 ```

@@ -97,6 +97,26 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 	};
 }
 
+/** Only a paired migration guarantees a writable display column and the key strategy. */
+function modelSeeder(name: string, model: string, segments: string[], stringKey?: string) {
+	const file = seederScaffold(name);
+	const path = '../'.repeat(file.segments.length - 2) + segments.slice(1).join('/');
+	const fn = file.segments.at(-1)?.slice(0, -3);
+	const values = stringKey ? `, { ${stringKey}: crypto.randomUUID() }` : '';
+
+	return {
+		...file,
+		content: `import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+import { ${model} } from "${path}";
+
+export async function ${fn}(selected: DatabaseSession | TransactionSession): Promise<void> {
+  // Replace the example name with a unique business key for your own data.
+  await selected.model(${model}).firstOrCreate({ name: "${model} example" }${values});
+}
+`,
+	};
+}
+
 async function makeModelCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
@@ -192,13 +212,8 @@ class ${className} extends defineModel({
 export { ${className} };
 `;
 
-	const files = [
-		{
-			segments: ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`],
-			content,
-			label: 'Model',
-		},
-	];
+	const segments = ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`];
+	const files = [{ segments, content, label: 'Model' }];
 
 	if (migration) {
 		files.push(migrationScaffold(table, key, keyType, choices?.tenancy));
@@ -220,15 +235,21 @@ export { ${className} };
 	const name = parts.join('/');
 
 	if (options.has('seeder')) {
-		files.push(seederScaffold(name));
+		const seeder =
+			migration && key !== 'name'
+				? modelSeeder(name, className, segments, keyType === 'string' ? key : undefined)
+				: seederScaffold(name);
+		files.push(seeder);
 	}
 
 	if (options.has('controller') || resource) {
 		files.push(
 			controllerScaffold(name, resource, {
-				parts: classParts,
+				segments,
+				name: className,
 				key,
 				stringKey: keyType === 'string',
+				field: 'name',
 			}),
 		);
 	}
@@ -237,6 +258,12 @@ export { ${className} };
 
 	for (const file of files) {
 		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
+	}
+
+	if (options.has('seeder')) {
+		console.log(
+			'Import the seeder in src/db/seed.ts and call it with the selected session in the seed transaction.',
+		);
 	}
 
 	console.log(

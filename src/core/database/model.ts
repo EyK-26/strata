@@ -880,7 +880,7 @@ export type {
 	ModelField,
 	ModelFields,
 } from './modelAuthoring';
-export { field, modelTable } from './modelAuthoring';
+export { field, isModelClass, modelFieldKind, modelTable } from './modelAuthoring';
 export { createModel, defineModel } from './modelDeclaration.ts';
 export { BoundModelFacade, createBoundModel, modelFacade } from './modelFacade.ts';
 export { runObservers } from './modelObservers.ts';

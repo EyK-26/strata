@@ -39,10 +39,14 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	fromTemplate('make:observer', 'Model lifecycle observer in src/observers'),
 	{
 		name: 'make:controller',
-		description: 'Controller class in src/http/controllers with optional --resource',
+		description:
+			'Controller class in src/http/controllers with optional model-backed resource actions',
 		...NAME,
-		usage: '<Name> [--resource]',
+		usage:
+			'<Name> [--resource [--model <Name|Group/Name> [--field <column>] [--key-type <number|string>]]]',
 		flags: ['--resource'],
+		values: ['--model', '--field', '--key-type'],
+		inline: ['--model', '--field', '--key-type'],
 		mode: 'scaffold',
 		handler: async () => makeControllerCommand,
 	},

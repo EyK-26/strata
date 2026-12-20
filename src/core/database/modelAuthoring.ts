@@ -24,6 +24,8 @@ const fieldBrand: unique symbol = Symbol('database.model.field');
 declare const modelClassType: unique symbol;
 declare const fieldValueType: unique symbol;
 
+type ModelFieldKind = 'number' | 'string';
+
 /** A typed SQL attribute declaration. Migrations still own the database schema. */
 interface ModelField<T> {
 	/** Runtime marker checked by {@link isModelField}; it carries no value. */
@@ -31,14 +33,15 @@ interface ModelField<T> {
 	/** Type-only: the attribute's value type. Never present at runtime. */
 	readonly [fieldValueType]?: T;
 	readonly cast?: CastType;
+	readonly kind?: ModelFieldKind;
 	nullable(): ModelField<T | null>;
 }
 
-function modelField<T>(cast?: CastType): ModelField<T> {
+function modelField<T>(options: { cast?: CastType; kind?: ModelFieldKind } = {}): ModelField<T> {
 	return Object.freeze({
 		[fieldBrand]: undefined,
-		...(cast ? { cast } : {}),
-		nullable: () => modelField<T | null>(cast),
+		...options,
+		nullable: () => modelField<T | null>(options),
 	});
 }
 
@@ -53,13 +56,13 @@ function isModelField(value: unknown): value is ModelField<unknown> {
 }
 
 const field = Object.freeze({
-	string: () => modelField<string>(),
-	number: () => modelField<number>(),
+	string: () => modelField<string>({ kind: 'string' }),
+	number: () => modelField<number>({ kind: 'number' }),
 	boolean: () => modelField<boolean>(),
 	nullable: <T>(value: ModelField<T>): ModelField<T | null> => value.nullable(),
 	timestamp: () => modelField<Date | string>(),
 	date: () => modelField<Date | string>(),
-	json: <T = unknown>() => modelField<T>('json'),
+	json: <T = unknown>() => modelField<T>({ cast: 'json' }),
 	binary: () => modelField<Uint8Array>(),
 });
 
@@ -106,6 +109,7 @@ interface ClassDeclaration {
 	readonly table: TableDefinition<Record<string, unknown>, string>;
 	readonly name?: string;
 	readonly casts: Readonly<Record<string, CastType>>;
+	readonly fieldKinds: Readonly<Partial<Record<string, ModelFieldKind>>>;
 }
 
 const declarations = new WeakMap<object, ClassDeclaration>();
@@ -166,6 +170,7 @@ function defineAuthoredModel<
 	const columns = Object.keys(fields);
 
 	const casts: Record<string, CastType> = Object.create(null);
+	const fieldKinds: Partial<Record<string, ModelFieldKind>> = Object.create(null);
 
 	for (const [name, value] of Object.entries(fields)) {
 		if (!name || !isModelField(value)) {
@@ -176,6 +181,9 @@ function defineAuthoredModel<
 
 		if (cast) {
 			casts[name] = cast;
+		}
+		if (value.kind) {
+			fieldKinds[name] = value.kind;
 		}
 	}
 
@@ -213,6 +221,7 @@ function defineAuthoredModel<
 			table: repository.table,
 			...(name === undefined ? {} : { name }),
 			casts: Object.freeze(casts),
+			fieldKinds: Object.freeze(fieldKinds),
 		}),
 	);
 
@@ -355,6 +364,11 @@ function modelTable<C extends AnyModelClass>(
 	return declaration.table as Readonly<TableDefinition<ClassModelRow<C>, ClassModelKey<C>>>;
 }
 
+/** Read the declared scalar kind for scaffolding. No database or application is needed. */
+function modelFieldKind(model: AnyModelClass, column: string): ModelFieldKind | undefined {
+	return declarationFor(model)?.fieldKinds[column];
+}
+
 export type {
 	AnyModelClass,
 	AuthoredModelClass,
@@ -366,4 +380,11 @@ export type {
 	ModelField,
 	ModelFields,
 };
-export { createClassModelDefinition, defineAuthoredModel, field, isModelClass, modelTable };
+export {
+	createClassModelDefinition,
+	defineAuthoredModel,
+	field,
+	isModelClass,
+	modelFieldKind,
+	modelTable,
+};
