@@ -1,5 +1,9 @@
 # @getstrata/core changelog
 
+## 12.0.0
+
+Strata 12 records migration order, evaluates nested request rules once and protects conditional writes with row locks. It adds model-backed controller scaffolding and typed SDK request bodies. Review validator opt-in, serialization, migration privileges and generated clients in the 11.x to 12.x upgrade guide.
+
 ## 11.1.0
 
 - Use `kernel.bindModelByKey` for slugs and UUIDs. Application commands can use `withDatabase` and `withWorkspace` for scoped database access.
