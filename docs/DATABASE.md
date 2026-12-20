@@ -230,10 +230,11 @@ and transaction. Enforce uniqueness at the database as well to handle concurrent
 
 ## Conditional model requests
 
-A GET through `securedBindRouteModel` can return an `ETag` for the bound model.
-Send that value in `If-Match` for a protected PATCH or DELETE. An outdated value
-returns 412. A conditional GET with a matching `If-None-Match` returns 304.
-The model's attributes determine its version, including timestamps when present.
+A stable row-only GET can opt in to a strong model `ETag` with `etag: true`.
+Send the tag in `If-Match` on PATCH, PUT or DELETE. The framework locks and
+rechecks the loaded row in the owning transaction before running the action.
+A stale tag returns 412. A conditional GET or HEAD with a matching
+`If-None-Match` returns 304. [Conditional requests](NATIVE-HTTP.md#conditional-requests).
 
 ## Soft deletes and scopes
 

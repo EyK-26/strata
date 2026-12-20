@@ -471,10 +471,11 @@ The kernel supplies the scoped binding ports and records a string path
 parameter for OpenAPI. The lower-level `securedBindRouteModelByKey` helper
 is exported from `@getstrata/core/http/securedRouteModelBinding`.
 
-With ETags enabled, send the `ETag` from the
-resource's GET response as `If-Match` on update/delete. A stale tag returns 412.
-A JSON route that requires the precondition also returns 412 when the header is
-missing.
+For a stable row-only view, enable the strong row validator with `etag: true`.
+Send the returned `ETag` as `If-Match` on update or delete. A stale tag returns
+412, as does a missing header on a route that requires it. Composite views can
+supply a validator that covers their complete representation. See [conditional
+requests](NATIVE-HTTP.md#conditional-requests).
 
 Use `parsePaginationQuery(request)` from `@getstrata/core/http/pagination` to
 read `page` (default 1) and `per_page` (default 15, maximum 100). It returns
