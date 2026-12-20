@@ -922,15 +922,33 @@ describe('durable SQL outbox', () => {
 					throw Error('Missing fixture coordinator');
 				}
 
-				const { publish, delivery } = fixture;
+				const { publish, delivery, faults, db } = fixture;
 
 				await publish(outbox);
-				await outbox.processNext();
-				expect((await delivery())[0]?.status).toBe('pending');
+				const deadline = async () => {
+					const [row] = await db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
 
+					return Number(row?.available_at);
+				};
+
+				// Both workers see the same database clock. Exercise the exact retry boundary
+				// without depending on the time needed to open a second connection.
+				const start = await deadline();
+				let now = start;
+				faults.afterExecute = (_policy, { text }, rows) =>
+					text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
+				expect(await outbox.processNext()).toBe(true);
+				expect((await delivery())[0]?.status).toBe('pending');
+				expect(await deadline()).toBe(start + 35);
+
+				now = start + 34;
 				expect(await restarted.processNext()).toBe(false);
-				await Bun.sleep(45);
+				expect((await delivery())[0]?.attempts).toBe(1);
+				now = start + 35;
 				expect(await restarted.processNext()).toBe(true);
+				expect((await delivery())[0]?.status).toBe('completed');
 				expect((await delivery())[0]?.attempts).toBe(2);
 			},
 		);
