@@ -1,3 +1,4 @@
+import type { TransactionSession } from '@getstrata/core/database/session';
 import type { RouteHandler } from '@getstrata/core/http/middleware';
 import type { RouteRequest } from '@getstrata/core/http/route';
 import {
@@ -49,7 +50,7 @@ export function toRouteRequest(request: Request): RouteRequest<Record<string, st
  * Secured route-model binding for string keys (slugs, UUIDs).
  * Public HTML show pages should look up the model in the controller instead.
  * If this wrapper is still used on HTML, a missing model becomes a styled 404
- * and GET ETags are skipped for HTML / composite objects unless `etag: true`.
+ * and a stable row-only view can opt into a model ETag with `etag: true`.
  */
 export function wrapSecuredRouteModelByKey<
 	TParams extends Record<string, string>,
@@ -57,11 +58,16 @@ export function wrapSecuredRouteModelByKey<
 	TParam extends keyof TParams & string,
 >(
 	param: TParam,
-	resolver: (key: string, request: RouteRequest<TParams>) => Promise<TModel>,
+	resolver: (
+		key: string,
+		request: RouteRequest<TParams>,
+		database?: TransactionSession,
+	) => Promise<TModel>,
 	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
 	handler: (
 		request: RouteRequest<TParams>,
 		model: NonNullable<TModel>,
+		database?: TransactionSession,
 	) => Response | Promise<Response>,
 	ports: RouteModelBindingPorts,
 ): RouteHandler {

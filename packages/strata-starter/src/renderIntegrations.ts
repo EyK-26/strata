@@ -256,7 +256,30 @@ ${
 
           return jsonResponse({ received: true, duplicate: !applied, id: event.id, type: event.type });
         }`,
-				)}, { verifiedTenant: ${verifiedTenant}, csrf: "exempt" }),
+				)}, { verifiedTenant: ${verifiedTenant}, csrf: "exempt", openApi: {
+          summary: "Receive a Stripe billing event",
+          parameters: [{ name: "Stripe-Signature", in: "header", required: true, schema: { type: "string" } }],
+          requestBody: { required: true, content: { "application/json": {
+            "x-strata-raw-body": true,
+            schema: {
+              type: "object", required: ["id", "type", "created", "data"], properties: {
+                id: { type: "string", pattern: "^evt_[A-Za-z0-9]+$", maxLength: 255 },
+                type: { type: "string", minLength: 1, maxLength: 255 },
+                created: { type: "integer", minimum: 0, maximum: 253402300799 },
+                data: { type: "object", properties: { object: { type: "object" } }, required: ["object"] },
+              },
+            },
+          } } },
+          responses: {
+            200: { description: "Event accepted, ignored, or already processed", content: { "application/json": { schema: {
+              type: "object", required: ["received"], properties: {
+                received: { const: true }, ignored: { type: "boolean" }, duplicate: { type: "boolean" }, id: { type: "string" }, type: { type: "string" },
+              },
+            } } } },
+            400: { description: "Invalid Stripe event" }, 401: { description: "Missing or invalid Stripe signature" },
+            404: { description: "Billing unavailable" }, 503: { description: "Stripe webhook unavailable" },
+          },
+        } }),
       },
       "/api/v1/billing/subscription": {
         GET: kernel.route(${renderAction(
@@ -274,7 +297,10 @@ ${
 
           return jsonResponse(row ?? { plan: "free", status: "none" });
         }`,
-				)}, { auth: "required" }),
+				)}, { auth: "required", openApi: {
+          summary: "Read the billing subscription",
+          responses: { 200: { description: "Current subscription or free plan", content: { "application/json": { schema: { type: "object" } } } }, 404: { description: "Billing unavailable" } },
+        } }),
       },
     };
   }${actions ? '' : ',\n};\n\nexport default billingModule;'}

@@ -20,12 +20,14 @@ import {
 	throttleUnavailableResponse,
 } from '@getstrata/core/http/throttleMiddleware';
 import type { LogWriter } from '@getstrata/core/logging/logger';
+import type { OpenApiOperation, OpenApiResponse } from '@getstrata/core/openapi/registeredRoute';
 import type { WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
 import type { BootstrapOptions } from '../application';
 import type { resolveHttpResponsePolicy } from '../httpResponsePolicy';
+import { recordRouteContract } from '../routeContract';
 
 import type { ApplicationConfig } from './config';
 
@@ -41,6 +43,56 @@ interface HttpAssemblyOptions {
 	healthProbes: () => HealthProbeRuntime;
 	createMetrics?: () => MetricsRuntime;
 	buildRoutes: (dependencies: AppDependencies) => AppRouteDeclarations;
+}
+
+function probeResponse(description: string, value: string, json = false): OpenApiResponse {
+	return {
+		description,
+		headers: { 'Cache-Control': { schema: { const: 'no-store' } } },
+		content: json
+			? {
+					'application/json': {
+						schema: {
+							type: 'object',
+							properties: { status: { const: value }, checks: { type: 'object' } },
+							required: ['status'],
+						},
+					},
+				}
+			: { 'text/plain': { schema: { const: value } } },
+	};
+}
+
+const probeContracts: Readonly<Record<string, OpenApiOperation>> = {
+	'/live': { responses: { 200: probeResponse('HTTP process is responding', 'ok') } },
+	'/health': {
+		responses: {
+			200: probeResponse('Dependencies are healthy', 'ok'),
+			503: probeResponse('A dependency is unavailable', 'degraded'),
+		},
+	},
+	'/ready': {
+		responses: {
+			200: probeResponse('Dependencies and schema are ready', 'ready', true),
+			503: probeResponse('Service is unavailable', 'not_ready', true),
+		},
+	},
+};
+
+function documentRoutes(
+	kernel: ReturnType<typeof createHttpKernel>,
+	routes: object,
+	contracts: Readonly<Record<string, OpenApiOperation>>,
+) {
+	return Object.fromEntries(
+		Object.entries(routes).map(([path, handler]) => {
+			const route = kernel.document(handler);
+
+			recordRouteContract(route, [], undefined, contracts[path], handler);
+
+			return [path, route];
+		}),
+	);
 }
 
 /** Assemble handlers during provider boot. Acquire the listener only in HTTP mode. */
@@ -82,27 +134,50 @@ export function createHttpAssembly({
 				onCleanup(() => metrics.close(), 'drain');
 			}
 
+			const metricsToken = env.METRICS_TOKEN;
+
 			routes = composeRouteMaps(
-				Object.fromEntries(
-					Object.entries(
-						createHealthRoutes(dependencies, {
-							pingOnHealth: true,
-							healthFormat: 'text',
-							probes: healthProbes(),
-						}),
-					).map(([path, handler]) => [path, kernel.document(handler)]),
+				documentRoutes(
+					kernel,
+					createHealthRoutes(dependencies, {
+						pingOnHealth: true,
+						healthFormat: 'text',
+						probes: healthProbes(),
+					}),
+					probeContracts,
 				),
 				buildRoutes(dependencies),
 				...(metrics
 					? [
-							Object.fromEntries(
-								Object.entries(
-									createMetricsRoutes({
-										...metrics.options,
-										registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
-										authorization: { token: env.METRICS_TOKEN, production },
-									}),
-								).map(([path, handler]) => [path, kernel.document(handler)]),
+							documentRoutes(
+								kernel,
+								createMetricsRoutes({
+									...metrics.options,
+									registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
+									authorization: { token: metricsToken, production },
+								}),
+								{
+									'/metrics': {
+										summary: 'Scrape Prometheus metrics',
+										...(metricsToken ? { security: [{ metricsBearerAuth: [] }] } : {}),
+										responses: {
+											...(metricsToken || !production
+												? {
+														200: {
+															description: 'Prometheus metrics',
+															content: {
+																'text/plain; version=0.0.4': { schema: { type: 'string' } },
+															},
+															headers: { 'Cache-Control': { schema: { const: 'no-store' } } },
+														},
+													}
+												: {}),
+											...(metricsToken || production
+												? { 404: { description: 'Scrape unavailable' } }
+												: {}),
+										},
+									},
+								},
 							),
 						]
 					: []),

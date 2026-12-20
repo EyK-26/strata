@@ -29,6 +29,9 @@ function deny() {
 export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRouteDeclarations {
   const services = dependencies.container.resolve(STARTER_AUTH_SERVICES);
   const origin = new URL(services.config.appUrl).origin;
+  const originParameter = { in: "header", name: "Origin", required: true, description: "The application origin.", schema: { type: "string", format: "uri" } } as const;
+  const denied = { description: "Passkey request denied" };
+  const protocolObject = { type: "object", additionalProperties: true };
 
   async function input(request:Request):Promise<Input|null>{
     if(request.headers.get("origin") !== origin || request.headers.get("content-type")?.split(";")[0] !== "application/json") return null;
@@ -55,7 +58,13 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           if(!keys) return deny();
           return privateJsonResponse({devices:await keys.devices()});
         });
-      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'}}),
+      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'},openApi:{
+        summary:"List enrolled passkeys",
+        credentialSources:[${d.cookie ? '"session"' : '"bearer"'}],
+        responses:{200:{description:"Passkey devices",content:{"application/json":{schema:{
+          type:"object",properties:{devices:{type:"array",items:protocolObject}},required:["devices"],
+        }}}},422:denied},
+      }}),
       POST:kernel.route(async(request,ports)=>{
         const {user,credentialSource} = await ports.auth.resolveWithSource(request);
         if(!user || ${d.cookie ? 'credentialSource !== "session"' : 'credentialSource !== "bearer" || user.tokenId === undefined'}) return deny();
@@ -103,7 +112,24 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
           const result = await services.workflows.authenticatePassword(child,record,password,body.mfa_code,verification);
           return result.ok ? applyMutation(child,record,body) : deny();
         });
-      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'}})
+      },{auth:"required",identity:true,workspace:"account"${d.cookie ? '' : ',token:"identity"'},openApi:{
+        summary:"Manage enrolled passkeys",
+        credentialSources:[${d.cookie ? '"session"' : '"bearer"'}],
+        description:${JSON.stringify(d.cookie ? 'Mutations require a password, or a fresh confirmation for a passwordless session.' : 'Mutations require the current password.')},
+        parameters:[originParameter],
+        requestBody:{required:true,content:{"application/json":{schema:{
+          oneOf:[{type:"object",properties:{action:{const:"options"}},required:["action"]},
+          ...[
+            {action:"register",fields:{registration:protocolObject,name:{type:"string",maxLength:80}},required:["registration","name"]},
+            {action:"rename",fields:{id:{type:"string",pattern:"^[a-zA-Z0-9_-]{1,1364}$"},name:{type:"string",maxLength:80}},required:["id","name"]},
+            {action:"remove",fields:{id:{type:"string",pattern:"^[a-zA-Z0-9_-]{1,1364}$"}},required:["id"]},
+          ].map(command=>({
+            type:"object",properties:{action:{const:command.action},password:{type:"string"},mfa_code:{type:"string"},...command.fields},
+            required:["action",...command.required${d.cookie ? '' : ', "password"'}],
+          }))],
+        }}}},
+        responses:{200:{description:"WebAuthn creation options or updated passkey devices",content:{"application/json":{schema:protocolObject}}},422:denied,429:{description:"Too many confirmation attempts"}},
+      }})
     },
     "/api/v1/auth/passkeys/login":{
       POST:kernel.route(async(request,ports)=>{
@@ -150,7 +176,19 @@ export function passkeyRoutes({kernel,dependencies}: ModuleRouteContext): AppRou
 							: 'return deny();'
 					}
         });
-      },{identity:true,workspace:"account"})
+      },{identity:true,workspace:"account",openApi:{
+        summary:"Start or complete passkey sign-in",
+        description:"Omit the WebAuthn assertion to request authentication options.",
+        parameters:[originParameter],
+        requestBody:{required:true,content:{"application/json":{schema:{
+          type:"object",properties:{
+            email:{type:"string",maxLength:254},
+            mode:{enum:${JSON.stringify([...(d.cookie ? ['session'] : []), ...(d.token ? ['token'] : [])])}},
+            assertion:protocolObject,mfa_code:{type:"string"},
+          },required:["email","mode"],
+        }}}},
+        responses:{200:{description:"WebAuthn authentication options or the issued credential",content:{"application/json":{schema:protocolObject}}},422:denied,429:{description:"Too many authentication attempts"}},
+      }})
     }
   };
 }

@@ -712,9 +712,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		assert.equal(missing.code, 1);
 		assert.match(missing.output, /docs\/openapi\.json is missing/);
 
-		await run([cli, 'openapi:generate'], { env: contractEnv });
+		await run([cli, 'openapi:generate', '--sdk'], { env: contractEnv });
 		await run(['fmt', '--no-script', '--check', 'docs/openapi.json'], { env: contractEnv });
-		await run([cli, 'openapi:check'], {
+		await run([cli, 'openapi:check', '--sdk'], {
 			env: { ...contractEnv, APP_URL: 'https://other.example.test:8443' },
 		});
 		const snapshot = await readFile(join(repoRoot, 'docs/openapi.json'), 'utf8');
@@ -726,8 +726,13 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			snapshot,
 			'Generated API-only OpenAPI differs from the committed snapshot.',
 		);
-		await run([cli, 'openapi:generate'], { env: contractEnv });
+		const sdkPath = join(fixture.app, 'sdk/typescript/client.ts');
+
+		const sdk = await readFile(sdkPath, 'utf8');
+
+		await run([cli, 'openapi:generate', '--sdk'], { env: contractEnv });
 		assert.equal(await readFile(specPath, 'utf8'), actual);
+		assert.equal(await readFile(sdkPath, 'utf8'), sdk);
 
 		if (productionRls) {
 			const listed = await run([cli, 'queue:failed']);
@@ -754,6 +759,41 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await Bun.write(specPath, actual);
 		await run([cli, 'openapi:check'], { env: contractEnv });
 		const spec = JSON.parse(actual);
+
+		for (const [path, method, required] of [
+			['/api/v1/auth/email', 'patch', ['current_password', 'email']],
+			['/api/v1/auth/password', 'patch', ['current_password', 'password']],
+			['/api/v1/auth/credentials', 'post', []],
+			['/api/v1/auth/confirm-password', 'post', ['password']],
+			['/api/v1/auth/mfa', 'post', ['secret', 'proof', 'code']],
+			['/api/v1/auth/mfa/management', 'post', ['action', 'code']],
+			['/api/v1/workspace/memberships', 'post', ['action', 'userId']],
+		] as const) {
+			const body = spec.paths[path][method].requestBody;
+
+			assert.equal(body.required, true, `${method.toUpperCase()} ${path} requires JSON`);
+
+			const schema = body.content['application/json'].schema;
+
+			const fields =
+				schema.required ?? schema.allOf?.[0]?.required ?? schema.oneOf?.[0]?.required ?? [];
+
+			assert.deepEqual(new Set(fields), new Set(required), `Required JSON fields for ${path}`);
+		}
+
+		for (const path of [
+			'/api/v1/auth/logout',
+			'/api/v1/auth/verify-email',
+			'/api/v1/auth/verification-notification',
+			'/api/v1/auth/workspace-invitation',
+		]) {
+			assert.equal(spec.paths[path].post.requestBody, undefined, `${path} accepts no JSON`);
+		}
+
+		assert.ok(spec.paths['/live'].get.responses['200'].content['text/plain']);
+		assert.ok(spec.paths['/health'].get.responses['503'].content['text/plain']);
+		assert.ok(spec.paths['/ready'].get.responses['503'].content['application/json']);
+		assert.deepEqual(spec.paths['/metrics'].get.security, [{ metricsBearerAuth: [] }]);
 
 		const login = spec.paths['/api/v1/auth/login']?.post;
 
@@ -799,6 +839,22 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			sdkSnapshot,
 			'Generated API-only SDK differs from the committed snapshot.',
 		);
+		assert.equal(
+			sdk,
+			sdkSnapshot,
+			'The CLI must emit the same SDK as the installed SDK generator.',
+		);
+
+		await Bun.write(sdkPath, '// stale SDK\n');
+		const sdkDrift = await run([cli, 'openapi:check', '--sdk'], {
+			env: contractEnv,
+			success: false,
+		});
+
+		assert.equal(sdkDrift.code, 1);
+		assert.match(sdkDrift.output, /sdk\/typescript\/client\.ts is missing or differs/);
+		await Bun.write(sdkPath, sdk);
+		await run([cli, 'openapi:check', '--sdk'], { env: contractEnv });
 
 		const htmlPath =
 			/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/)/;

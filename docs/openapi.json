@@ -107,6 +107,77 @@
     },
     "/api/v1/auth/confirm-password": {
       "post": {
+        "summary": "Confirm the current account password",
+        "responses": {
+          "200": {
+            "description": "Password confirmation recorded",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Account changed"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many confirmation attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": ["password"]
+              }
+            }
+          }
+        },
         "security": [
           {
             "basicAuth": []
@@ -131,26 +202,96 @@
           "verified",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/credentials": {
       "post": {
-        "security": [
-          {
-            "basicAuth": []
+        "summary": "List or revoke account credentials",
+        "responses": {
+          "200": {
+            "description": "Available devices and API tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "devices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "tokens": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Unsupported credential or password confirmation required"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many confirmation attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 1024
+                      }
+                    ]
+                  },
+                  "revoke": {
+                    "allOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "pattern": "^(?:device:[a-f0-9]{32}|token:[1-9]\\d{0,9})$"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
           {
             "sessionCookieDevelopment": [],
             "csrfCookieDevelopment": [],
@@ -170,18 +311,7 @@
           "authenticated",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/csrf": {
@@ -213,6 +343,85 @@
     },
     "/api/v1/auth/email": {
       "patch": {
+        "summary": "Change the account email",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Could not confirm the current password"
+          },
+          "409": {
+            "description": "Email address already in use or the account changed"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many confirmation attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "current_password": {
+                        "type": "string"
+                      },
+                      "email": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["current_password", "email"]
+                  },
+                  {
+                    "properties": {
+                      "email": {
+                        "type": "string",
+                        "format": "email"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -239,23 +448,53 @@
           "authenticated",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/forgot-password": {
       "post": {
         "summary": "Request a password reset",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many recovery attempts"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
@@ -303,28 +542,7 @@
           "token:denied",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "400": {
-            "description": "Malformed JSON request"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "422": {
-            "description": "Request validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/login": {
@@ -332,7 +550,28 @@
         "summary": "Sign in with a browser session",
         "responses": {
           "200": {
-            "description": "Session and refreshed CSRF cookies issued"
+            "description": "Session and refreshed CSRF cookies issued",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed JSON request"
@@ -343,6 +582,9 @@
           "403": {
             "description": "Forbidden"
           },
+          "415": {
+            "description": "Unsupported request media type"
+          },
           "422": {
             "description": "Request validation failed",
             "content": {
@@ -352,6 +594,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many authentication attempts"
           }
         },
         "requestBody": {
@@ -426,6 +671,29 @@
     },
     "/api/v1/auth/logout": {
       "post": {
+        "summary": "Sign out the current credential",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -449,15 +717,7 @@
           "token:identity",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/me": {
@@ -556,6 +816,50 @@
     },
     "/api/v1/auth/mfa": {
       "get": {
+        "summary": "Read authenticator setup",
+        "responses": {
+          "200": {
+            "description": "Authenticator state and enrollment proposal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "mfaEnabled",
+                    "recoveryCodesRemaining",
+                    "secret",
+                    "otpauth",
+                    "proof"
+                  ],
+                  "properties": {
+                    "mfaEnabled": {
+                      "type": "boolean"
+                    },
+                    "recoveryCodesRemaining": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "secret": {
+                      "type": "string"
+                    },
+                    "otpauth": {
+                      "type": "string"
+                    },
+                    "proof": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
         "security": [
           {
             "basicAuth": []
@@ -576,20 +880,91 @@
           "verified",
           "identity",
           "workspace:account"
-        ],
+        ]
+      },
+      "post": {
+        "summary": "Enroll an authenticator",
         "responses": {
+          "200": {
+            "description": "Recovery codes and a replacement credential",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["recoveryCodes"],
+                  "properties": {
+                    "recoveryCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "default": {
-            "description": "Response from the handler"
+          "409": {
+            "description": "An authenticator is already enrolled or the account changed"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Password confirmation required"
+          },
+          "429": {
+            "description": "Too many enrollment attempts"
           }
-        }
-      },
-      "post": {
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string"
+                  },
+                  "proof": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": ["secret", "proof", "code"]
+              }
+            }
+          }
+        },
         "security": [
           {
             "basicAuth": []
@@ -615,25 +990,94 @@
           "password-confirm",
           "identity",
           "workspace:account"
-        ],
+        ]
+      }
+    },
+    "/api/v1/auth/mfa/management": {
+      "post": {
+        "summary": "Regenerate recovery codes or disable the authenticator",
         "responses": {
+          "200": {
+            "description": "Updated MFA configuration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["recoveryCodes"],
+                  "properties": {
+                    "recoveryCodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "423": {
-            "description": "Password confirmation required"
+          "409": {
+            "description": "Account changed"
           },
-          "default": {
-            "description": "Response from the handler"
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Confirmation required"
+          },
+          "429": {
+            "description": "Too many confirmation attempts"
           }
-        }
-      }
-    },
-    "/api/v1/auth/mfa/management": {
-      "post": {
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["action", "code"]
+                  },
+                  {
+                    "properties": {
+                      "action": {
+                        "enum": ["regenerate", "disable"]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "basicAuth": []
@@ -658,22 +1102,90 @@
           "verified",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/password": {
       "patch": {
+        "summary": "Change the account password",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Could not confirm the current password"
+          },
+          "409": {
+            "description": "Account changed"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many confirmation attempts"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "current_password": {
+                        "type": "string"
+                      },
+                      "password": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["current_password", "password"]
+                  },
+                  {
+                    "properties": {
+                      "password": {
+                        "maxLength": 256,
+                        "description": "Use at least 8 UTF-16 code units and at most 256 UTF-8 bytes."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -700,18 +1212,7 @@
           "authenticated",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/register": {
@@ -719,13 +1220,33 @@
         "summary": "Register an account",
         "responses": {
           "201": {
-            "description": "Registration request accepted"
+            "description": "Registration request accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "400": {
             "description": "Malformed JSON request"
           },
           "403": {
             "description": "Forbidden"
+          },
+          "404": {
+            "description": "Password registration is unavailable"
+          },
+          "415": {
+            "description": "Unsupported request media type"
           },
           "422": {
             "description": "Request validation failed",
@@ -860,6 +1381,47 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
+          "403": {
+            "description": "Invalid or expired reset link"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many recovery attempts"
+          }
+        },
         "requestBody": {
           "required": true,
           "content": {
@@ -902,28 +1464,7 @@
           "signed",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "400": {
-            "description": "Malformed JSON request"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "422": {
-            "description": "Request validation failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/tokens": {
@@ -958,7 +1499,10 @@
             "description": "Additional authentication required"
           },
           "403": {
-            "description": "Forbidden"
+            "description": "Active workspace membership required"
+          },
+          "415": {
+            "description": "Unsupported request media type"
           },
           "422": {
             "description": "Request validation failed",
@@ -969,6 +1513,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many authentication attempts"
           }
         },
         "requestBody": {
@@ -1082,6 +1629,35 @@
     },
     "/api/v1/auth/verification-notification": {
       "post": {
+        "summary": "Request another verification link",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "429": {
+            "description": "Too many verification requests"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -1108,18 +1684,7 @@
           "authenticated",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/verify-email": {
@@ -1157,6 +1722,28 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Invalid or expired verification link"
+          }
+        },
         "security": [
           {
             "basicAuth": [],
@@ -1181,19 +1768,40 @@
           "signed",
           "identity",
           "workspace:account"
-        ],
-        "responses": {
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/api/v1/auth/workspace-invitation": {
       "post": {
+        "summary": "Accept a workspace invitation",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "No pending invitation"
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -1221,22 +1829,98 @@
           "verified",
           "identity",
           "workspace:account"
-        ],
+        ]
+      }
+    },
+    "/api/v1/workspace/memberships": {
+      "post": {
+        "summary": "Change a workspace membership",
         "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON request"
+          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "default": {
-            "description": "Response from the handler"
+          "404": {
+            "description": "No applicable membership change"
+          },
+          "415": {
+            "description": "Unsupported request media type"
+          },
+          "422": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
-      }
-    },
-    "/api/v1/workspace/memberships": {
-      "post": {
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "enum": ["invite", "remove", "suspend", "resume"]
+                      },
+                      "userId": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["action", "userId"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "const": "role"
+                      },
+                      "userId": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "role": {
+                        "enum": ["admin", "member"]
+                      }
+                    },
+                    "required": ["action", "userId", "role"]
+                  }
+                ]
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -1264,61 +1948,168 @@
           "authenticated",
           "verified",
           "ability:workspace:manage"
-        ],
-        "responses": {
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        ]
       }
     },
     "/auth/saml": {
       "get": {
+        "summary": "Start SAML sign-in",
+        "responses": {
+          "302": {
+            "description": "Redirect to the identity provider",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Provider unavailable for this account"
+          },
+          "503": {
+            "description": "SAML sign-in unavailable"
+          }
+        },
         "x-strata-token-access": "denied",
         "x-strata-workspace": "required",
-        "x-strata-middleware": ["csrf", "token:denied"],
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-middleware": ["csrf", "token:denied"]
       }
     },
     "/auth/saml/acs": {
       "post": {
+        "summary": "Complete SAML sign-in",
+        "description": "The browser must retain the state cookie issued when sign-in started.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "SAMLResponse": {
+                    "type": "string"
+                  },
+                  "RelayState": {
+                    "type": "string"
+                  }
+                },
+                "required": ["SAMLResponse", "RelayState"]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "SAMLResponse": {
+                    "type": "string"
+                  },
+                  "RelayState": {
+                    "type": "string"
+                  }
+                },
+                "required": ["SAMLResponse", "RelayState"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "302": {
+            "description": "Sign-in completed",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider response"
+          },
+          "403": {
+            "description": "Invalid state or account denied"
+          },
+          "404": {
+            "description": "Provider unavailable for this account"
+          }
+        },
         "x-strata-token-access": "denied",
         "x-strata-workspace": "required",
-        "x-strata-middleware": ["csrf-exempt", "token:denied", "identity"],
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-middleware": ["csrf-exempt", "token:denied", "identity"]
       }
     },
     "/auth/saml/metadata": {
       "get": {
+        "summary": "Read SAML service provider metadata",
+        "responses": {
+          "200": {
+            "description": "Service provider metadata",
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Provider unavailable"
+          }
+        },
         "x-strata-token-access": "denied",
         "x-strata-workspace": "required",
-        "x-strata-middleware": ["csrf", "token:denied"],
-        "responses": {
-          "default": {
-            "description": "Response from the handler"
-          }
-        }
+        "x-strata-middleware": ["csrf", "token:denied"]
       }
     },
     "/health": {
       "get": {
         "responses": {
-          "default": {
-            "description": "Response from the handler"
+          "200": {
+            "description": "Dependencies are healthy",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "const": "ok"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency is unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "const": "degraded"
+                }
+              }
+            }
           }
         }
       }
@@ -1326,17 +2117,54 @@
     "/live": {
       "get": {
         "responses": {
-          "default": {
-            "description": "Response from the handler"
+          "200": {
+            "description": "HTTP process is responding",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "const": "ok"
+                }
+              }
+            }
           }
         }
       }
     },
     "/metrics": {
       "get": {
+        "summary": "Scrape Prometheus metrics",
+        "security": [
+          {
+            "metricsBearerAuth": []
+          }
+        ],
         "responses": {
-          "default": {
-            "description": "Response from the handler"
+          "200": {
+            "description": "Prometheus metrics",
+            "content": {
+              "text/plain; version=0.0.4": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Scrape unavailable"
           }
         }
       }
@@ -1344,8 +2172,57 @@
     "/ready": {
       "get": {
         "responses": {
-          "default": {
-            "description": "Response from the handler"
+          "200": {
+            "description": "Dependencies and schema are ready",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ready"
+                    },
+                    "checks": {
+                      "type": "object"
+                    }
+                  },
+                  "required": ["status"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service is unavailable",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "not_ready"
+                    },
+                    "checks": {
+                      "type": "object"
+                    }
+                  },
+                  "required": ["status"]
+                }
+              }
+            }
           }
         }
       }
@@ -3546,6 +4423,11 @@
         "type": "apiKey",
         "in": "query",
         "name": "signature"
+      },
+      "metricsBearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Metrics scrape credential configured by the application."
       },
       "scimBearerAuth": {
         "type": "http",
