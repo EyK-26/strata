@@ -612,6 +612,60 @@ test('every scaffold command reports its output relative to the application root
 		}
 	}));
 
+test('a create migration blocks every maker before it leaves companion files', () =>
+	workspace(async (root, command) => {
+		const directory = join(root, 'src/db/migrations');
+
+		await makeMigrationCommand('CreateCategories');
+		const [name] = await readdir(directory);
+
+		expect(name).toMatch(/^\d{14}_create_categories\.ts$/);
+		const path = join(directory, String(name));
+
+		const original = await readFile(path, 'utf8');
+
+		const before = (await readdir(root, { recursive: true })).sort();
+
+		for (const attempt of [
+			() => command('Category', '-mfsc', '--resource'),
+			() => command('Store/Item', '--table=categories', '-m'),
+			() => makeModuleCommand('Category', '--with-web'),
+			() => makeMigrationCommand('create categories'),
+		]) {
+			await expect(attempt()).rejects.toThrow(String(name));
+			expect((await readdir(root, { recursive: true })).sort()).toEqual(before);
+			expect(await readFile(path, 'utf8')).toBe(original);
+		}
+
+		await command('Category');
+		await makeMigrationCommand('add_status_to_categories');
+		await makeMigrationCommand('create_categories_archive');
+		expect(await readdir(directory)).toHaveLength(3);
+	}));
+
+test('paired and module migrations reserve their table across generators and timestamps', () =>
+	workspace(async (root, command) => {
+		await command('Order', '-m');
+		await expect(makeMigrationCommand('create_orders')).rejects.toThrow('create_orders.ts');
+		await makeModuleCommand('Ticket');
+		await expect(command('Ticket', '-m')).rejects.toThrow('create_tickets.ts');
+		const directory = join(root, 'src/db/migrations');
+
+		await writeFile(join(directory, '0003_create_tags.ts'), 'throw Error("do not import");');
+		await expect(command('Tag', '-m')).rejects.toThrow('0003_create_tags.ts');
+		expect(await readdir(directory)).toHaveLength(3);
+	}));
+
+test('the RLS module table and a same-named ordinary table are independent', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls"};');
+		await makeModuleCommand('Tasks');
+		await command('Task', '-m');
+		await expect(makeMigrationCommand('create_tasks')).rejects.toThrow('create_tasks.ts');
+		expect(await readdir(join(root, 'src/db/migrations'))).toHaveLength(2);
+	}));
+
 test('migrations created within one second run in the order they were created', () =>
 	workspace(async (root, command) => {
 		const directory = join(root, 'src/db/migrations');

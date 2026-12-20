@@ -237,6 +237,8 @@ try {
 		FEATURE_SCIM: 'false',
 		SESSION_SECRET: 'qualification-session-secret-at-least-32-characters',
 		TOKEN_HASH_PEPPER: 'qualification-token-pepper',
+		// Match the in-process server and CLI children even when the generated .env disables encryption.
+		FEATURE_FIELD_ENCRYPTION: 'true',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',

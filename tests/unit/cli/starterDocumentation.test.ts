@@ -8,9 +8,11 @@ import {
 } from '../../../packages/strata-starter/src/renderDocumentation';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
 
-test('the API reference lists the GitHub and OIDC sign-in routes a React app serves', () => {
+test('the API reference lists the selected enterprise sign-in routes a React app serves', () => {
 	const plan = compileStarterFeatures(
-		fixtureLayers(parseFixtureArgs(['--frontend=react', '--oauth-github', '--oidc', '--yes'])),
+		fixtureLayers(
+			parseFixtureArgs(['--frontend=react', '--oauth-github', '--oidc', '--saml', '--yes']),
+		),
 	);
 
 	const docs = renderApiDocs('app', plan);
@@ -20,9 +22,13 @@ test('the API reference lists the GitHub and OIDC sign-in routes a React app ser
 		'`/auth/github/callback`',
 		'`/auth/oidc`',
 		'`/auth/oidc/callback`',
+		'`/auth/saml`',
+		'`/auth/saml/metadata`',
 	]) {
 		expect(docs).toContain(`| \`GET\` | ${route} |`);
 	}
+
+	expect(docs).toContain('| `POST` | `/auth/saml/acs` |');
 });
 
 test('React workspace guidance distinguishes browser verification and cookie rotation from JSON and bearer flows', () => {
@@ -60,6 +66,7 @@ test('bearer-only guidance requires the setup proof and distinguishes MFA enroll
 	expect(docs).toContain('Submit `{ action, code, password }`');
 	expect(docs).toContain('Both actions revoke current credentials without issuing a replacement.');
 	expect(docs).not.toContain('`/api/v1/auth/confirm-password`');
+	expect(docs).not.toContain('/auth/saml');
 	expect(docs).not.toContain('`/api/v1/auth/csrf`');
 	expect(readme).toContain('[generated API guide](docs/API.md)');
 	expect(readme).not.toContain('verification returns you to `/`');

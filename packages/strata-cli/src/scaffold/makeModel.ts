@@ -10,6 +10,7 @@ import {
 	migrationDirectory,
 	nextMigrationTimestamp,
 	scaffoldChoices,
+	tableCreationGuard,
 	toKebabCase,
 	toPascalCase,
 } from './utils';
@@ -83,6 +84,7 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 	const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${table}`;
 
 	return {
+		validate: tableCreationGuard(table, migrationName),
 		segments: ['src', 'db', 'migrations', `${migrationName}.ts`],
 		content: renderTableMigration({
 			name: migrationName,
@@ -128,7 +130,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 		console.log('Creates a model class in src/models; add fields and $fillable values as needed.');
 		console.log('-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.');
 		console.log(
-			'--resource creates a resource controller. Without -m, run bun strata make:migration separately.',
+			'--resource creates a resource controller. Omit -m when reusing an existing migration or running make:migration separately.',
 		);
 
 		return;
@@ -219,8 +221,12 @@ export { ${className} };
 
 	const files = [{ segments, content, label: 'Model' }];
 
-	if (migration) {
-		files.push(migrationScaffold(table, key, keyType, choices?.tenancy));
+	const pairedMigration = migration
+		? migrationScaffold(table, key, keyType, choices?.tenancy)
+		: undefined;
+
+	if (pairedMigration) {
+		files.push(pairedMigration);
 	}
 
 	if (options.has('factory')) {
@@ -260,7 +266,7 @@ export { ${className} };
 		);
 	}
 
-	await writeScaffoldFiles(files);
+	await writeScaffoldFiles(files, pairedMigration?.validate);
 
 	for (const file of files) {
 		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
@@ -278,7 +284,7 @@ export { ${className} };
 	console.log(
 		migration
 			? 'Review the generated schema before bun strata migrate.'
-			: `Next: bun strata make:migration create_${table}; define schema explicitly before bun strata migrate.`,
+			: `For a new table without a migration, run bun strata make:migration create_${table} and define the schema before migrating.`,
 	);
 }
 

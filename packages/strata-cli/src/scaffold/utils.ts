@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -121,6 +121,59 @@ async function scaffoldChoices(): Promise<{ views?: boolean; tenancy?: string } 
 /** Tables with this prefix belong to modules generated for RLS apps. */
 const RLS_MODULE_TABLE_PREFIX = 'module_';
 
+/** Match the generated create convention without importing or executing a migration. */
+function tableCreationGuard(table: string, migrationName: string) {
+	const stem = table.startsWith(RLS_MODULE_TABLE_PREFIX)
+		? table.slice(RLS_MODULE_TABLE_PREFIX.length)
+		: table;
+
+	return () => {
+		const directory = migrationDirectory();
+
+		for (const path of ['src', 'src/db', directory]) {
+			const entry = lstatSync(path, { throwIfNoEntry: false });
+
+			if (!entry) {
+				return;
+			}
+
+			if (entry.isSymbolicLink()) {
+				throw new Error(`Refusing symbolic link in migration directory: ${path}`);
+			}
+		}
+
+		for (const entry of readdirSync(directory, { withFileTypes: true })) {
+			const match = /^\d+_create_(\w+)\.[cm]?[jt]s$/.exec(entry.name);
+
+			if (
+				!match ||
+				entry.name === `${migrationName}.ts` ||
+				(match[1] !== stem && match[1] !== table)
+			) {
+				continue;
+			}
+
+			if (!entry.isFile()) {
+				throw new Error(`Expected a regular migration file: ${entry.name}`);
+			}
+
+			// RLS modules use create_<slug> for module_<slug>. Ordinary tables may share
+			// the slug. Only disambiguate this convention, never infer arbitrary schema changes.
+			const source = readFileSync(join(directory, entry.name), 'utf8');
+
+			const created = /\bschema\.create\(\s*["'](\w+)["']/.exec(source)?.[1];
+
+			const target = created === RLS_MODULE_TABLE_PREFIX + stem ? created : match[1];
+
+			if (target === table) {
+				throw new Error(
+					`A create migration for "${table}" already exists: ${entry.name}. Reuse it or create an alteration migration. Omit -m when generating only the model.`,
+				);
+			}
+		}
+	};
+}
+
 function assertUnreservedTableName(table: string, command: string): void {
 	if (table.toLowerCase().startsWith(RLS_MODULE_TABLE_PREFIX)) {
 		throw new Error(
@@ -140,6 +193,7 @@ export {
 	moduleDirectory,
 	RLS_MODULE_TABLE_PREFIX,
 	scaffoldChoices,
+	tableCreationGuard,
 	nextMigrationTimestamp,
 	timestampForFilename,
 	toCamelCase,

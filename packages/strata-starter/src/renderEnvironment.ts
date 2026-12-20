@@ -129,6 +129,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 			'SAML_IDP_ISSUER=',
 			'# SAML_WANT_ASSERTION_SIGNED=true',
 			'# SAML_WANT_RESPONSE_SIGNED=true',
+			'# SAML_DISABLE_REQUESTED_AUTHN_CONTEXT=false',
 			'# SAML_SUBJECT_ATTRIBUTE=',
 			'# SAML_EMAIL_ATTRIBUTE=',
 			'# SAML_SP_PRIVATE_KEY=',
@@ -165,6 +166,8 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push(
 			'ENTERPRISE_SSO_WORKSPACE_ID=1',
 			'# ENTERPRISE_SSO_REQUIRED=false',
+			'# ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS=3600',
+			'# ENTERPRISE_SSO_SESSION_REVISION=1',
 			'# ENTERPRISE_SSO_WORKSPACES is an alternative JSON configuration keyed by workspace id.',
 		);
 	}

@@ -185,16 +185,22 @@ unnecessary for a simple model query.
 ## Add a feature
 
 ```bash
-bun strata make:model Task
+bun strata make:model Task -m
 bun strata make:controller TaskController
 bun strata make:request StoreTaskRequest
 bun strata make:policy TaskPolicy
-bun strata make:migration create_tasks
 ```
 
-Generators never overwrite existing files or register routes/models automatically.
-They do not apply migrations. `make:module Task` is an optional grouped scaffold;
-run `bun strata help` for the command list and `bun strata <command> --help`
+Choose one maker to create a table. `make:model Task -m` pairs the model with
+its migration. Use `make:model Task` without `-m` if a migration already exists,
+then align the model fields with that schema. For a schema change, run
+`bun strata make:migration add_status_to_tasks` and implement both directions.
+The makers check conventional numbered `create_<table>` migrations before
+writing files. Review custom SQL and migrations with other names separately.
+
+Standalone generators leave registration to the application. They never
+overwrite existing files or apply migrations. `make:module Task` is an optional grouped scaffold.
+Run `bun strata help` for the command list and `bun strata <command> --help`
 for the usage that command supports. Add `--verbose` to any command to print the
 full error, with its causes and stack, when it fails.
 

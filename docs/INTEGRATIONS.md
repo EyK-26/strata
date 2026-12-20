@@ -90,6 +90,41 @@ Use a stable opaque NameID, or configure `SAML_SUBJECT_ATTRIBUTE` with a signed,
 
 The service starts login at `/auth/saml` and correlates the signed ACS response with the request ID stored in PostgreSQL for that ten-minute browser flow. The dedicated HttpOnly cookie uses `SameSite=None; Secure`. Use HTTPS for browser SAML login outside loopback. A browser that accepts Secure cookies on `localhost` can use a loopback HTTP ACS for development. Each browser tab has a separate flow. An atomic request receipt and a separate assertion receipt prevent reuse across workers. The starter supports SP-initiated login. Launch a tile at the application's sign-in URL to begin a correlated flow.
 
+### Configure a provider and verify sign-in
+
+Start with the exact settings published for your application by its identity
+provider. Configure the workspace hostname in `createPublicTenancy` and
+register the callback on that same host. For a dashboard tile, use a link
+to `/auth/oidc` or `/auth/saml` on that host. An unsolicited SAML POST to
+the ACS lacks the browser's request cookie and cannot start a session.
+
+| Provider setup                    | Settings to check                                                                                                                                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entra OIDC                        | Use the tenant-specific issuer and an address claim controlled by the directory. If the tenant verifies that address but omits `email_verified`, explicitly set `OIDC_TRUST_PROVIDER_EMAIL=true`.                                                                    |
+| Okta OIDC                         | Use the exact authorization server issuer. For a confidential client registered with HTTP Basic client authentication, set `OIDC_TOKEN_AUTH_METHOD=client_secret_basic`.                                                                                             |
+| Entra SAML with signed assertions | Keep `SAML_WANT_ASSERTION_SIGNED=true` and set `SAML_WANT_RESPONSE_SIGNED=false`. Map the immutable object ID to `SAML_SUBJECT_ATTRIBUTE=http://schemas.microsoft.com/identity/claims/objectidentifier`. The standard Entra email claim is recognized automatically. |
+| SAML with signed responses only   | Keep `SAML_WANT_RESPONSE_SIGNED=true` and set `SAML_WANT_ASSERTION_SIGNED=false`. Confirm that the provider signs the entire response.                                                                                                                               |
+
+On the workspace host, open `/login` and check the provider link before
+requiring SSO. A required workspace with no matching connection on that
+host returns HTTP 403 with guidance to use its sign-in URL. Check the
+hostname, port, trusted proxy settings and workspace mapping. For SAML,
+compare `/auth/saml/metadata` with the provider's registered ACS and entity ID.
+
+Browser failures return to sign-in. Look up the corresponding `auth.login`
+event by request ID. Use the fixed `reason` field to choose the next check.
+
+| Reason                                        | Next check                                                                                                  |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `browser-state` or `request-correlation`      | Start a new sign-in on the correct host. Confirm that the browser returns the state cookie to the callback. |
+| `provider-profile`                            | Check email ownership, attribute names and the immutable subject mapping.                                   |
+| `provider-signature`                          | Check configured signing keys, algorithm and which SAML elements the provider signs.                        |
+| `provider-claims`                             | Check issuer, audience, destination, timestamps and client settings.                                        |
+| `provider-cancelled`                          | The provider declined or cancelled the flow. Start again if needed.                                         |
+| `provider-unavailable` or `provider-response` | Check provider availability, discovery and the registered token endpoint authentication method.             |
+
+Keep tokens, authorization codes, assertions and provider error bodies out of logs.
+
 ### Enterprise account ownership and workspace configuration
 
 Set `ENTERPRISE_SSO_WORKSPACES` to a JSON object keyed by workspace ID. Each workspace can have an OIDC connection, a SAML connection, or both. Provider objects use the same setting names shown above, with string values. Each provider needs its own complete configuration. An OIDC workspace entry must include `OIDC_REDIRECT_URI` explicitly. A JSON object selects workspace configuration for the whole application. The top-level `OIDC_*` and `SAML_*` settings apply only when the JSON setting is absent. In that case the existing `ENTERPRISE_SSO_WORKSPACE_ID` setting defaults to workspace 1, and `ENTERPRISE_SSO_REQUIRED=true` enables the policy for that workspace.
@@ -129,7 +164,13 @@ To link an existing account, including one created through SCIM, a trusted opera
 
 Certificate and client-secret rotations preserve the identity namespace. A different issuer, client, SP entity ID or subject mapping creates a new namespace. If replacing an identity authority under the same identifiers, set a fresh `OIDC_IDENTITY_NAMESPACE` or `SAML_IDENTITY_NAMESPACE` and establish new verified links before using it. To remove an identity authority, disable its connection and revoke the application credentials issued to its accounts. Workspace enterprise sessions are bound to their connection, including its workspace and callback authority. `sessionMaxAgeSeconds` sets their local absolute lifetime in seconds and defaults to the application's 14-day maximum. The application session stays valid until its local lifetime, idle limit or revocation policy ends it. The starter has no IdP-initiated logout listener or remote session polling.
 
-To end all current SSO sessions for one workspace, increase its positive
+For a single workspace configured without `ENTERPRISE_SSO_WORKSPACES`,
+set `ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS` to a value from 1 to 1209600.
+Increase `ENTERPRISE_SSO_SESSION_REVISION` to revoke local sessions and
+pending sign-ins on the next deployment. These settings apply to both
+providers. Leave them unset when using the JSON workspace map.
+
+To end all current SSO sessions for one workspace in the map, increase its positive
 integer `sessionRevision` in `ENTERPRISE_SSO_WORKSPACES` and deploy that
 configuration to every worker. For example, change `"sessionRevision": 1`
 to `"sessionRevision": 2`. This invalidates local OIDC and SAML sessions,

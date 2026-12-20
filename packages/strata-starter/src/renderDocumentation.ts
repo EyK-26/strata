@@ -171,6 +171,14 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
+	if (plan.decisions.saml) {
+		rows.push(
+			'| `GET` | `/auth/saml` | Start sign-in on the workspace host. Use this URL for the provider tile. |',
+			'| `GET` | `/auth/saml/metadata` | Download the service provider metadata for this workspace. |',
+			'| `POST` | `/auth/saml/acs` | Complete a browser-initiated sign-in with the signed SAML response and matching RelayState. |',
+		);
+	}
+
 	const authNote = plan.decisions.token
 		? `Sign in with \`POST ${tokenPath}\`${plan.decisions.cookie ? ' after fetching the CSRF token' : ''}. Send \`Authorization: Bearer <token>\` on token requests. Tokens are stored hashed in \`api_tokens\`. The response includes \`expires_at\` and \`expires_in_days\` can request a shorter lifetime than \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`).`
 		: `Fetch \`GET /api/v1/auth/csrf\`, then call \`POST /api/v1/auth/login\` with the CSRF cookie and token. A successful response sets the session cookie, rotates the CSRF cookie and returns \`{ ok: true }\`. Fetch a fresh token before your next JSON write.`;
@@ -517,7 +525,7 @@ ${layers.extras.emailVerification ? '- Verify email: open the signed `/email/ver
 The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
 ${plan.decisions.saml ? 'SAML starts at `/auth/saml`, uses PostgreSQL request correlation and a dedicated HttpOnly `SameSite=None; Secure` cookie for each flow, and serves service provider metadata at `/auth/saml/metadata`. Set `FEATURE_SAML=true` after configuring the provider. Use HTTPS for browser testing outside loopback.\n' : ''}
-${plan.decisions.saml || plan.decisions.github || plan.decisions.oidc ? 'Browser state cookies use `__Host-` names in production for issue, verification and clearing. Each provider uses a separate purpose key.\n' : ''}
+${plan.decisions.oidc || plan.decisions.saml ? 'Use the [provider setup and troubleshooting guide](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md#configure-a-provider-and-verify-sign-in) for Entra, Okta and workspace sign-in. For one workspace, `ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS` limits the local session lifetime and increasing `ENTERPRISE_SSO_SESSION_REVISION` revokes local sessions on deployment. For multiple workspaces set `sessionMaxAgeSeconds` and `sessionRevision` per entry in `ENTERPRISE_SSO_WORKSPACES`.\n\n' : ''}${plan.decisions.saml || plan.decisions.github || plan.decisions.oidc ? 'Browser state cookies use `__Host-` names in production for issue, verification and clearing. Each provider uses a separate purpose key.\n' : ''}
 ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifier and ten-minute lifetime.\n' : ''}
 `
 		: ''

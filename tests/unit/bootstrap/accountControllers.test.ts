@@ -77,7 +77,12 @@ const view: NamespacedViewRenderer = {
 
 function fixture(
 	workflows: Partial<AccountFlows> = {},
-	features: { cookie?: boolean; registration?: boolean; required?: boolean } = {},
+	features: {
+		cookie?: boolean;
+		registration?: boolean;
+		required?: boolean;
+		providerAvailable?: boolean;
+	} = {},
 ) {
 	const config = {
 		...createAuthRuntimeConfig(
@@ -91,7 +96,7 @@ function fixture(
 		),
 		registrationEnabled: features.registration ?? true,
 		enterpriseSsoRequired: () => features.required ?? false,
-		enterpriseLoginAllowed: () => true,
+		enterpriseLoginAllowed: () => features.providerAvailable ?? true,
 		oauthEnabled: true,
 		github: {
 			clientId: 'client',
@@ -599,6 +604,31 @@ test('workspace account actions map successful and missing changes', async () =>
 		).toBe(changed ? 200 : 404);
 		expect((await invoke(api.acceptWorkspaceInvitation, page())).status).toBe(changed ? 200 : 404);
 	}
+});
+
+test('required SSO on a host without a matching provider gives guidance and no local fallback', async () => {
+	const { web } = fixture({}, { cookie: true, required: true, providerAvailable: false });
+
+	const result = await invoke(web.showLogin, page('/login'), 'guest', null);
+
+	expect(result.status).toBe(403);
+	expect(await result.json()).toMatchObject({
+		name: 'login',
+		data: {
+			enterpriseSsoRequired: true,
+			oidcLogin: false,
+			samlLogin: false,
+			githubLogin: false,
+			errors: { form: expect.stringContaining('workspace sign-in URL') },
+		},
+	});
+
+	const optional = fixture({}, { cookie: true, providerAvailable: false });
+
+	const local = await invoke(optional.web.showLogin, page('/login'), 'guest', null);
+
+	expect(local.status).toBe(200);
+	expect(await local.json()).toMatchObject({ data: { enterpriseSsoRequired: false, errors: {} } });
 });
 
 test('browser login presents the selected providers and preserves denied, throttled and challenge outcomes', async () => {

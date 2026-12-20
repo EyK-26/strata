@@ -278,7 +278,11 @@ function readSamlEnvOptions(
 		identityNamespace: env.SAML_IDENTITY_NAMESPACE?.trim() || undefined,
 		spPrivateKey: env.SAML_SP_PRIVATE_KEY?.trim() || undefined,
 		spCertificate: env.SAML_SP_CERT?.trim() || undefined,
-		disableRequestedAuthnContext: env.SAML_DISABLE_REQUESTED_AUTHN_CONTEXT === 'true',
+		disableRequestedAuthnContext: samlBoolean(
+			env.SAML_DISABLE_REQUESTED_AUTHN_CONTEXT,
+			'SAML_DISABLE_REQUESTED_AUTHN_CONTEXT',
+			false,
+		),
 	};
 }
 

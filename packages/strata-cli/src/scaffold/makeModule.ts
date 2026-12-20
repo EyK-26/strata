@@ -11,6 +11,7 @@ import {
 	moduleDirectory,
 	nextMigrationTimestamp,
 	scaffoldChoices,
+	tableCreationGuard,
 	toCamelCase,
 	toKebabCase,
 	toPascalCase,
@@ -83,23 +84,26 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	if (withRls) {
 		const migrationName = `${nextMigrationTimestamp(migrationDirectory())}_create_${moduleSlug.replaceAll('-', '_')}`;
 
-		const { files, migration, webFiles, viewFiles, collection } = renderRlsModuleScaffold(
+		const { files, migration, webFiles, viewFiles, collection, table } = renderRlsModuleScaffold(
 			options,
 			migrationName,
 		);
 
 		const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
 
-		await writeScaffoldFiles([
-			...moduleFiles(directory, files),
-			...(withWeb ? moduleFiles(webViewsDirectory(collection), viewFiles, 'Module view') : []),
-			...(withWeb ? moduleFiles(directory, webFiles) : []),
-			{
-				segments: relative(process.cwd(), migrationFile).split(sep),
-				content: migration,
-				label: 'Migration',
-			},
-		]);
+		await writeScaffoldFiles(
+			[
+				...moduleFiles(directory, files),
+				...(withWeb ? moduleFiles(webViewsDirectory(collection), viewFiles, 'Module view') : []),
+				...(withWeb ? moduleFiles(directory, webFiles) : []),
+				{
+					segments: relative(process.cwd(), migrationFile).split(sep),
+					content: migration,
+					label: 'Migration',
+				},
+			],
+			tableCreationGuard(table, migrationName),
+		);
 		console.log(`Created RLS module scaffold in: ${appRelativePath(directory)}/`);
 		console.log(`Created migration: ${appRelativePath(migrationFile)}`);
 		console.log(
@@ -122,22 +126,27 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const migrationFile = join(migrationDirectory(), `${migrationName}.ts`);
 
-	await writeScaffoldFiles([
-		...moduleFiles(directory, files),
-		...(createdViewsDirectory ? moduleFiles(createdViewsDirectory, viewFiles, 'Module view') : []),
-		...(withWeb ? moduleFiles(directory, webFiles) : []),
-		{
-			segments: relative(process.cwd(), migrationFile).split(sep),
-			content: renderTableMigration({
-				name: migrationName,
-				table: tableName,
-				key: 'id',
-				keyType: 'serial',
-				nameColumn: true,
-			}),
-			label: 'Migration',
-		},
-	]);
+	await writeScaffoldFiles(
+		[
+			...moduleFiles(directory, files),
+			...(createdViewsDirectory
+				? moduleFiles(createdViewsDirectory, viewFiles, 'Module view')
+				: []),
+			...(withWeb ? moduleFiles(directory, webFiles) : []),
+			{
+				segments: relative(process.cwd(), migrationFile).split(sep),
+				content: renderTableMigration({
+					name: migrationName,
+					table: tableName,
+					key: 'id',
+					keyType: 'serial',
+					nameColumn: true,
+				}),
+				label: 'Migration',
+			},
+		],
+		tableCreationGuard(tableName, migrationName),
+	);
 	console.log(`Created module scaffold in: ${appRelativePath(directory)}/`);
 
 	if (createdViewsDirectory) {

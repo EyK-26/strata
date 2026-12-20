@@ -1,12 +1,13 @@
 import { join, relative, sep } from 'node:path';
 
 import { renderTableMigration } from './renderTableMigration.ts';
-import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile.ts';
+import { scaffoldArguments, writeScaffoldFiles } from './scaffoldFile.ts';
 import {
 	assertUnreservedTableName,
 	migrationDirectory,
 	nextMigrationTimestamp,
 	scaffoldChoices,
+	tableCreationGuard,
 	toKebabCase,
 } from './utils.ts';
 
@@ -72,7 +73,10 @@ export default defineMigration({
 
 	const segments = relative(process.cwd(), filePath).split(sep);
 
-	await writeScaffoldFile(segments, content, 'Migration');
+	await writeScaffoldFiles(
+		[{ segments, content, label: 'Migration' }],
+		table ? tableCreationGuard(table, fileBaseName) : undefined,
+	);
 	console.log(`Created migration: ${segments.join('/')}`);
 }
 

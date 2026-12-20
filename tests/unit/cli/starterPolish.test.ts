@@ -149,6 +149,9 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(schema).toContain('DROP TABLE IF EXISTS auth_saml_assertions');
 		expect(env).toContain('FEATURE_SAML=false');
 		expect(env).toContain('SAML_IDP_CERT=');
+		expect(env).toContain('# SAML_DISABLE_REQUESTED_AUTHN_CONTEXT=false');
+		expect(env).toContain('# ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS=3600');
+		expect(env).toContain('# ENTERPRISE_SSO_SESSION_REVISION=1');
 		expect(env).toContain('OAUTH_STATE_SECRET=');
 		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
 		const disabled = compileStarterFeatures(

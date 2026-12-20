@@ -229,11 +229,19 @@ async function writeScaffoldFile(
 	);
 }
 
-async function writeScaffoldFiles(outputs: readonly ScaffoldOutput[]): Promise<void> {
+async function writeScaffoldFiles(
+	outputs: readonly ScaffoldOutput[],
+	validate?: () => void,
+): Promise<void> {
+	validate?.();
 	await writeWithRollback(async (files, directories) => {
 		for (const { segments, content, label } of outputs) {
 			await createScaffoldFile(segments, content, label, files, directories);
 		}
+
+		// Another maker can choose a different timestamp while we write the companion files.
+		// Recheck before committing so a conflict rolls back only this invocation's files.
+		validate?.();
 	});
 }
 

@@ -320,6 +320,21 @@ console.log('installed inflection contract passed');
 		);
 		await run([cli, 'make:view', 'contacts/show']);
 		await run([cli, 'make:migration', 'create_native_records']);
+		const beforeDuplicate = (await readdir(join(fixture.app, 'src'), { recursive: true })).sort();
+
+		assert.match(
+			await run([cli, 'make:model', 'Duplicate', '--table=native_records', '-mfsc'], 1),
+			/create_native_records\.ts/,
+		);
+		assert.match(
+			await run([cli, 'make:migration', 'create_shop_products'], 1),
+			/create_shop_products\.ts/,
+		);
+		assert.deepEqual(
+			(await readdir(join(fixture.app, 'src'), { recursive: true })).sort(),
+			beforeDuplicate,
+			'Conflicting migrations must leave no model or companion files.',
+		);
 		const migrationName = (await readdir(migrations)).find((name) =>
 			name.endsWith('_create_native_records.ts'),
 		);
