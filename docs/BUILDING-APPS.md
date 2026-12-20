@@ -310,6 +310,22 @@ export default class StoreTaskRequest extends FormRequest.rules({
 }) {}
 ```
 
+The request class derives its normalized output type and JSON request schema from
+the field rules. Use `await new StoreTaskRequest().validate(request)` in a controller
+and `ReturnType<StoreTaskRequest['validatePayload']>` when you need to name the
+output type. The `openApi.body` route option uses the class's schema for OpenAPI and
+SDK generation.
+
+The generated types describe canonical JSON input. Send JSON numbers and booleans
+as numbers and booleans, and omit absent optional fields. Runtime rules also
+accept supported form strings, apply defaults, trim strings, and strip undeclared
+fields. Validation errors identify nested fields with dot-separated paths such
+as `items.0.quantity`.
+
+Custom callbacks and database rules can enforce constraints that JSON Schema
+cannot describe, such as scoped uniqueness. A custom `FormRequest` can expose
+its own static `schema` when its parser requires an explicit contract.
+
 `FormRequest` reads JSON. Use `WebFormRequest` from
 `@getstrata/core/http/webFormRequest` for HTML forms or JSON. Its optional
 `{ preserveRepeated: true }` retains repeated form fields as arrays. Validate their
@@ -363,6 +379,7 @@ import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
 import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
 import { TaskController } from '../http/controllers/TaskController';
+import StoreTaskRequest from '../http/requests/StoreTaskRequest';
 import { Task } from '../models/Task';
 
 export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
@@ -381,6 +398,7 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
 				auth: 'required',
 				ability: 'tasks:create',
 				policy: { resource: 'tasks', action: 'create' },
+				openApi: { body: StoreTaskRequest },
 			}),
 		},
 		'/api/v1/tasks/:id': {

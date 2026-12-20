@@ -23,14 +23,14 @@ abstract class FormRequest<TOutput> {
 
 	static rules<const TSchema extends ValidationSchema>(
 		schema: TSchema,
-	): FormRequestClass<SchemaFormRequest<TSchema>> {
+	): FormRequestClass<SchemaFormRequest<TSchema>> & { readonly schema: OpenApiSchema } {
 		return FormRequest.schemaRequest(schema, FormRequest.readJsonPayload);
 	}
 
 	protected static schemaRequest<const TSchema extends ValidationSchema>(
 		schema: TSchema,
 		readPayload: (request: Request) => Promise<unknown>,
-	): FormRequestClass<SchemaFormRequest<TSchema>> {
+	): FormRequestClass<SchemaFormRequest<TSchema>> & { readonly schema: OpenApiSchema } {
 		return class extends SchemaFormRequest<TSchema> {
 			static override get schema(): OpenApiSchema {
 				return validationObjectSchema(schema);

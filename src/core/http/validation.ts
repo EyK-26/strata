@@ -218,7 +218,7 @@ function readRequiredPositiveInt(payload: Record<string, unknown>, field: string
 
 	const value = rule.normalize(payload[field]);
 
-	if (value === undefined || rule(field, payload[field], payload) !== undefined) {
+	if (value === undefined) {
 		throw new ValidationError(`"${field}" is required and must be a positive integer.`);
 	}
 

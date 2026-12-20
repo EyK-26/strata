@@ -4,11 +4,44 @@ import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
 type RuleSchema = Exclude<OpenApiSchema, boolean>;
 
+const evaluateRule = Symbol('evaluateRule');
+
+class RuleFailure {
+	constructor(
+		readonly message: string,
+		readonly details?: ReadonlyArray<readonly [string, string[]]>,
+	) {}
+
+	addTo(errors: Array<[string, string[]]>, field: string): void {
+		if (!this.details) {
+			errors.push([field, [this.message]]);
+			return;
+		}
+
+		for (const [path, messages] of this.details) {
+			errors.push([`${field}.${path}`, messages]);
+		}
+	}
+}
+
+type ValueResult<T> = T | undefined | RuleFailure;
+
+type RuleEvaluator<T> = (
+	field: string,
+	value: unknown,
+	payload: Record<string, unknown>,
+) => ValueResult<T>;
+
+type BuiltinEvaluator = RuleEvaluator<unknown> & { readonly rank: number };
+
 type ValidationRule = ((
 	field: string,
 	value: unknown,
 	payload: Record<string, unknown>,
-) => string | undefined) & { readonly schema?: RuleSchema };
+) => string | undefined) & {
+	readonly schema?: RuleSchema;
+	readonly [evaluateRule]?: BuiltinEvaluator;
+};
 
 type FieldRules =
 	readonly ValidationRule[] | Readonly<{ label: string; rules: readonly ValidationRule[] }>;
@@ -32,20 +65,30 @@ type ValueValidationRule<TValue, TKind extends ValueKind> = ValidationRule & {
 	readonly normalize: (value: unknown) => TValue | undefined;
 };
 
-type RuleValue<TRule> = TRule extends { readonly normalize: (value: unknown) => infer TValue }
-	? Exclude<TValue, undefined>
-	: unknown;
+type RuleValue<TRule> = [TRule] extends [never]
+	? unknown
+	: TRule extends { readonly normalize: (value: unknown) => infer TValue }
+		? Exclude<TValue, undefined>
+		: unknown;
+
+type FirstValueRule<
+	TRules extends readonly ValidationRule[],
+	TKind extends ValueKind,
+> = TRules extends readonly [
+	infer TFirst extends ValidationRule,
+	...infer TRest extends readonly ValidationRule[],
+]
+	? TFirst extends { valueKind: TKind }
+		? TFirst
+		: FirstValueRule<TRest, TKind>
+	: Extract<TRules[number], { valueKind: TKind }>;
 
 type FieldValue<TRules extends readonly ValidationRule[]> =
-	Extract<TRules[number], { valueKind: 'enum' }> extends never
-		? Extract<TRules[number], { valueKind: 'integer' }> extends never
-			? Extract<TRules[number], { valueKind: ValueKind }> extends never
-				? Extract<TRules[number], DefaultedValidationRule<unknown>> extends never
-					? unknown
-					: Extract<TRules[number], DefaultedValidationRule<unknown>>['defaultValue']
-				: RuleValue<Extract<TRules[number], { valueKind: ValueKind }>>
-			: RuleValue<Extract<TRules[number], { valueKind: 'integer' }>>
-		: RuleValue<Extract<TRules[number], { valueKind: 'enum' }>>;
+	FirstValueRule<TRules, 'enum'> extends never
+		? FirstValueRule<TRules, 'integer'> extends never
+			? RuleValue<FirstValueRule<TRules, ValueKind>>
+			: RuleValue<FirstValueRule<TRules, 'integer'>>
+		: RuleValue<FirstValueRule<TRules, 'enum'>>;
 
 type RequiredFields<TSchema extends ValidationSchema> = {
 	[TField in keyof TSchema]: Extract<
@@ -64,13 +107,33 @@ type ValidatedObject<TSchema extends ValidationSchema> = {
 	>;
 };
 
+function normalizationRank(kind: ValueKind): number {
+	return kind === 'enum' ? 3 : kind === 'integer' ? 2 : 1;
+}
+
 function valueRule<TValue, TKind extends ValueKind>(
-	rule: ValidationRule,
 	valueKind: TKind,
-	normalize: (value: unknown) => TValue | undefined,
+	evaluate: RuleEvaluator<TValue>,
 	schema: RuleSchema = { type: valueKind },
 ): ValueValidationRule<TValue, TKind> {
-	return Object.assign(rule, { valueKind, normalize, schema });
+	const rule: ValidationRule = (field, value, payload) => {
+		const result = evaluate(field, value, payload);
+
+		return result instanceof RuleFailure ? result.message : undefined;
+	};
+
+	const normalize = (value: unknown): TValue | undefined => {
+		const result = evaluate('value', value, {});
+
+		return result instanceof RuleFailure ? undefined : result;
+	};
+
+	return Object.assign(rule, {
+		valueKind,
+		normalize,
+		schema,
+		[evaluateRule]: Object.assign(evaluate, { rank: normalizationRank(valueKind) }),
+	});
 }
 
 function normalizedString(value: unknown): string | undefined {
@@ -94,24 +157,24 @@ function required(): RequiredValidationRule {
 }
 
 function stringRule(): ValueValidationRule<string, 'string'> {
-	const rule: ValidationRule = (field, value) => {
+	return valueRule('string', (field, value) => {
 		if (value === undefined || value === null) {
 			return undefined;
 		}
 
 		if (typeof value !== 'string') {
-			return `"${field}" must be a string.`;
+			return new RuleFailure(`"${field}" must be a string.`);
 		}
 
-		// PostgreSQL text cannot store U+0000; refuse it here rather than as a database failure.
+		// PostgreSQL text cannot store U+0000.
 		if (value.includes('\0')) {
-			return `"${field}" must not contain a NUL character.`;
+			return new RuleFailure(`"${field}" must not contain a NUL character.`);
 		}
 
-		return value.isWellFormed() ? undefined : `"${field}" must be well-formed Unicode.`;
-	};
-
-	return valueRule(rule, 'string', normalizedString);
+		return value.isWellFormed()
+			? value.trim()
+			: new RuleFailure(`"${field}" must be well-formed Unicode.`);
+	});
 }
 
 function minLength(minimum: number): ValidationRule {
@@ -173,22 +236,22 @@ function enumRule<const TValue extends string>(
 ): ValueValidationRule<TValue, 'enum'> {
 	const allowedValues = [...values];
 
-	const normalize = (value: unknown) =>
-		typeof value === 'string'
-			? allowedValues.find((allowed) => allowed === value.trim())
-			: undefined;
+	return valueRule(
+		'enum',
+		(field, value) => {
+			if (value === undefined || value === null) {
+				return undefined;
+			}
 
-	const rule: ValidationRule = (field, value) => {
-		if (value === undefined || value === null) {
-			return undefined;
-		}
+			const normalized = normalizedString(value);
 
-		return normalize(value) === undefined
-			? `"${field}" must be one of: ${allowedValues.join(', ')}.`
-			: undefined;
-	};
-
-	return valueRule(rule, 'enum', normalize, { type: 'string', enum: allowedValues });
+			return (
+				allowedValues.find((allowed) => allowed === normalized) ??
+				new RuleFailure(`"${field}" must be one of: ${allowedValues.join(', ')}.`)
+			);
+		},
+		{ type: 'string', enum: allowedValues },
+	);
 }
 
 function optional(): ValidationRule & { default<T>(value: T): DefaultedValidationRule<T> } {
@@ -205,9 +268,21 @@ function optional(): ValidationRule & { default<T>(value: T): DefaultedValidatio
 
 /** Replace one validation message without losing the rule's inferred output. */
 function message<TRule extends ValidationRule>(rule: TRule, text: string): TRule {
+	const evaluate = rule[evaluateRule];
+
 	return Object.assign(
 		(...args: Parameters<ValidationRule>) => (rule(...args) === undefined ? undefined : text),
 		rule,
+		evaluate && {
+			[evaluateRule]: Object.assign(
+				(...args: Parameters<ValidationRule>) => {
+					const result = evaluate(...args);
+
+					return result instanceof RuleFailure ? new RuleFailure(text) : result;
+				},
+				{ rank: evaluate.rank },
+			),
+		},
 	);
 }
 
@@ -218,16 +293,24 @@ function isMissing(value: unknown): boolean {
 function parsedRule<T, K extends ValueKind>(
 	kind: K,
 	description: string,
-	normalize: (value: unknown) => T | undefined,
+	parse: (value: unknown, field: string) => ValueResult<T>,
 	schema?: RuleSchema,
 ): ValueValidationRule<T, K> {
 	return valueRule(
-		(field, value) =>
-			isMissing(value) || normalize(value) !== undefined
-				? undefined
-				: `"${field}" must be ${description}.`,
 		kind,
-		normalize,
+		(field, value) => {
+			if (isMissing(value)) {
+				return undefined;
+			}
+
+			const result = parse(value, field);
+
+			if (result instanceof RuleFailure) {
+				return new RuleFailure(`"${field}" must be ${description}.`, result.details);
+			}
+
+			return result ?? new RuleFailure(`"${field}" must be ${description}.`);
+		},
 		schema,
 	);
 }
@@ -311,7 +394,7 @@ function arrayRule(
 	return parsedRule(
 		'array',
 		item ? 'an array of valid values' : 'an array',
-		(value) => {
+		(value, field) => {
 			if (!Array.isArray(value)) {
 				return undefined;
 			}
@@ -320,13 +403,33 @@ function arrayRule(
 				return [...value];
 			}
 
+			const evaluate = item[evaluateRule];
+
 			const normalized: unknown[] = [];
 
-			for (const child of value) {
-				const result = item.normalize(child);
+			for (let index = 0; index < value.length; index += 1) {
+				const child: unknown = value[index];
 
-				if (result === undefined || item('item', child, {}) !== undefined) {
-					return undefined;
+				const label = `${field}.${index}`;
+
+				let result: unknown;
+
+				if (evaluate) {
+					result = evaluate(label, child, {});
+				} else {
+					const error = item(label, child, {});
+
+					result = error === undefined ? item.normalize(child) : new RuleFailure(error);
+				}
+
+				if (result instanceof RuleFailure || result === undefined) {
+					const failure = result ?? new RuleFailure(`"${label}" must be a valid value.`);
+
+					const errors: Array<[string, string[]]> = [];
+
+					failure.addTo(errors, String(index));
+
+					return new RuleFailure(failure.message, errors);
 				}
 
 				normalized.push(result);
@@ -344,17 +447,7 @@ function objectRule<const TSchema extends ValidationSchema>(
 	return parsedRule(
 		'object',
 		'an object with valid fields',
-		(value) => {
-			try {
-				return validateObject(value, schema);
-			} catch (error) {
-				if (!(error instanceof ValidationError)) {
-					throw error;
-				}
-
-				return undefined;
-			}
-		},
+		(value) => evaluateObject(value, schema),
 		validationObjectSchema(schema),
 	);
 }
@@ -385,19 +478,7 @@ function integerValue(value: unknown, options: IntegerValidationOptions): number
 function integerRule(
 	options: IntegerValidationOptions = {},
 ): ValueValidationRule<number, 'integer'> {
-	const rule: ValidationRule = (field, value) => {
-		if (value === undefined || value === null || value === '') {
-			return undefined;
-		}
-
-		if (integerValue(value, options) === undefined) {
-			return `"${field}" must be an integer.`;
-		}
-
-		return undefined;
-	};
-
-	return valueRule(rule, 'integer', (value) => integerValue(value, options), {
+	return parsedRule('integer', 'an integer', (value) => integerValue(value, options), {
 		type: 'integer',
 		minimum: Number.MIN_SAFE_INTEGER,
 		maximum: Number.MAX_SAFE_INTEGER,
@@ -405,25 +486,21 @@ function integerRule(
 }
 
 function emailRule(): ValueValidationRule<string, 'string'> {
-	const rule: ValidationRule = (field, value) => {
-		if (value === undefined || value === null) {
-			return undefined;
-		}
+	return valueRule(
+		'string',
+		(field, value) => {
+			if (value === undefined || value === null) {
+				return undefined;
+			}
 
-		if (typeof value !== 'string') {
-			return `"${field}" must be a valid email address.`;
-		}
+			const normalized = normalizedString(value);
 
-		const normalized = value.trim();
-
-		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
-			return `"${field}" must be a valid email address.`;
-		}
-
-		return undefined;
-	};
-
-	return valueRule(rule, 'string', normalizedString, { type: 'string', format: 'email' });
+			return normalized !== undefined && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+				? normalized
+				: new RuleFailure(`"${field}" must be a valid email address.`);
+		},
+		{ type: 'string', format: 'email' },
+	);
 }
 
 function confirmed(fieldName: string): ValidationRule {
@@ -443,25 +520,16 @@ function confirmed(fieldName: string): ValidationRule {
 function positiveIntegerRule(
 	options: IntegerValidationOptions = {},
 ): ValueValidationRule<number, 'integer'> {
-	const rule: ValidationRule = (field, value) => {
-		if (value === undefined || value === null || value === '') {
-			return undefined;
-		}
+	return parsedRule(
+		'integer',
+		'a positive integer',
+		(value) => {
+			const parsed = integerValue(value, options);
 
-		const parsed = integerValue(value, options);
-
-		if (parsed === undefined || parsed <= 0) {
-			return `"${field}" must be a positive integer.`;
-		}
-
-		return undefined;
-	};
-
-	return valueRule(rule, 'integer', (value) => integerValue(value, options), {
-		type: 'integer',
-		minimum: 1,
-		maximum: Number.MAX_SAFE_INTEGER,
-	});
+			return parsed !== undefined && parsed > 0 ? parsed : undefined;
+		},
+		{ type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+	);
 }
 
 function integerRange(
@@ -473,25 +541,16 @@ function integerRange(
 		throw new TypeError('Integer range bounds must be safe integers in ascending order.');
 	}
 
-	const rule: ValidationRule = (field, value) => {
-		if (value === undefined || value === null || value === '') {
-			return undefined;
-		}
+	return parsedRule(
+		'integer',
+		`an integer between ${minimum} and ${maximum}`,
+		(value) => {
+			const parsed = integerValue(value, options);
 
-		const parsed = integerValue(value, options);
-
-		if (parsed === undefined || parsed < minimum || parsed > maximum) {
-			return `"${field}" must be an integer between ${minimum} and ${maximum}.`;
-		}
-
-		return undefined;
-	};
-
-	return valueRule(rule, 'integer', (value) => integerValue(value, options), {
-		type: 'integer',
-		minimum,
-		maximum,
-	});
+			return parsed !== undefined && parsed >= minimum && parsed <= maximum ? parsed : undefined;
+		},
+		{ type: 'integer', minimum, maximum },
+	);
 }
 
 /** Checks run after decoding and validating a request, using the caller's scoped query. */
@@ -549,75 +608,150 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 	);
 }
 
-/** Strip undeclared fields and return normalized values inferred from the schema. */
-function validateObject<const TSchema extends ValidationSchema>(
+function isValueRule(rule: ValidationRule): rule is ValueValidationRule<unknown, ValueKind> {
+	return 'valueKind' in rule && 'normalize' in rule && typeof rule.normalize === 'function';
+}
+
+function evaluateObject<const TSchema extends ValidationSchema>(
 	payload: unknown,
 	schema: TSchema,
-): ValidatedObject<TSchema> {
+): ValidatedObject<TSchema> | RuleFailure {
 	if (!isJsonObject(payload)) {
-		throw new ValidationError('Request body must be a JSON object.');
+		return new RuleFailure('Request body must be a JSON object.');
 	}
 
-	const body = payload;
+	const errors: Array<[string, string[]]> = [];
 
-	const errors = new Map<string, string[]>();
-
-	const output = new Map<string, unknown>();
+	const output: Array<[string, unknown]> = [];
 
 	for (const [field, definition] of Object.entries(schema)) {
 		const rules = 'rules' in definition ? definition.rules : definition;
 
 		const label = 'rules' in definition ? definition.label : field;
 
-		const supplied = Object.hasOwn(body, field) ? body[field] : undefined;
+		const supplied = Object.hasOwn(payload, field) ? payload[field] : undefined;
 
-		const fallback = rules.find((rule) => 'defaultValue' in rule);
+		const fallback = isMissing(supplied) ? rules.find((rule) => 'defaultValue' in rule) : undefined;
 
-		const rawValue = isMissing(supplied) && fallback ? fallback.defaultValue : supplied;
+		const rawValue = fallback ? fallback.defaultValue : supplied;
 
-		let error: string | undefined;
+		let failure: RuleFailure | undefined;
+
+		let value: unknown;
+
+		let rank = 0;
+
+		let customTransform: ValueValidationRule<unknown, ValueKind> | undefined;
 
 		for (const rule of rules) {
-			error = rule(label, rawValue, body);
+			const evaluate = rule[evaluateRule];
+
+			if (evaluate) {
+				const result = evaluate(label, rawValue, payload);
+
+				if (result instanceof RuleFailure) {
+					failure = result;
+					break;
+				}
+
+				if (evaluate.rank > rank) {
+					rank = evaluate.rank;
+					value = result;
+					customTransform = undefined;
+				}
+
+				continue;
+			}
+
+			const error = rule(label, rawValue, payload);
 
 			if (error !== undefined) {
+				failure = new RuleFailure(error);
 				break;
+			}
+
+			if (isValueRule(rule)) {
+				const next = normalizationRank(rule.valueKind);
+
+				if (next > rank) {
+					rank = next;
+					value = undefined;
+					customTransform = rule;
+				}
 			}
 		}
 
-		if (error !== undefined) {
-			errors.set(field, [error]);
+		if (failure) {
+			failure.addTo(errors, field);
 			continue;
 		}
 
-		if (rawValue !== undefined) {
-			const transforms = rules.filter(
-				(rule): rule is ValueValidationRule<unknown, ValueKind> =>
-					'valueKind' in rule && 'normalize' in rule && typeof rule.normalize === 'function',
-			);
+		if (rank === 0) {
+			value = typeof rawValue === 'string' ? rawValue.trim() : rawValue;
+		} else if (customTransform && rawValue !== undefined) {
+			value = customTransform.normalize(rawValue);
+		}
 
-			const transform =
-				transforms.find((rule) => rule.valueKind === 'enum') ??
-				transforms.find((rule) => rule.valueKind === 'integer') ??
-				transforms[0];
-
-			const value = transform
-				? transform.normalize(rawValue)
-				: typeof rawValue === 'string'
-					? rawValue.trim()
-					: rawValue;
-
-			if (value !== undefined) {
-				output.set(field, value);
-			}
+		if (value !== undefined) {
+			output.push([field, value]);
+		} else if (fallback) {
+			errors.push([field, [`"${label}" must have a valid default value.`]]);
+		} else if (rules.some((rule) => 'required' in rule || 'defaultValue' in rule)) {
+			errors.push([field, [`"${label}" must have a valid value.`]]);
 		}
 	}
 
-	if (errors.size > 0) {
-		throw new ValidationError('The given data was invalid.', Object.fromEntries(errors));
+	if (errors.length > 0) {
+		return new RuleFailure('The given data was invalid.', errors);
 	}
 
 	return Object.fromEntries(output) as ValidatedObject<TSchema>;
+}
+
+/** Strip undeclared fields and return normalized values inferred from the schema. */
+function validateObject<const TSchema extends ValidationSchema>(
+	payload: unknown,
+	schema: TSchema,
+): ValidatedObject<TSchema> {
+	const result = evaluateObject(payload, schema);
+
+	if (result instanceof RuleFailure) {
+		throw new ValidationError(result.message, result.details && Object.fromEntries(result.details));
+	}
+
+	return result;
+}
+
+function jsonDefault(value: unknown, ancestors = new Set<object>()): OpenApiJson | undefined {
+	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+		return value;
+	}
+
+	if (typeof value === 'number') {
+		return Number.isFinite(value) ? value : undefined;
+	}
+
+	if ((!Array.isArray(value) && !isJsonObject(value)) || ancestors.has(value)) {
+		return undefined;
+	}
+
+	ancestors.add(value);
+
+	const entries: Array<[string, OpenApiJson]> = [];
+
+	for (const [key, child] of Array.isArray(value) ? [...value].entries() : Object.entries(value)) {
+		const result = jsonDefault(child, ancestors);
+
+		if (result === undefined) {
+			return undefined;
+		}
+
+		entries.push([String(key), result]);
+	}
+
+	ancestors.delete(value);
+
+	return Array.isArray(value) ? entries.map(([, result]) => result) : Object.fromEntries(entries);
 }
 
 /**
@@ -634,16 +768,19 @@ function validationObjectSchema(schema: ValidationSchema): RuleSchema {
 
 		const constraints = rules.flatMap((rule) => (rule.schema ? [rule.schema] : []));
 
-		if (
-			rules.some((rule) => 'required' in rule && rule.required === true) &&
-			!rules.some((rule) => 'defaultValue' in rule)
-		) {
+		const fallback = rules.find((rule) => 'defaultValue' in rule);
+
+		if (!fallback && rules.some((rule) => 'required' in rule && rule.required === true)) {
 			requiredFields.push(field);
 		}
 
+		const defaultValue = fallback && jsonDefault(fallback.defaultValue);
+
+		const fieldSchema = constraints.length > 1 ? { allOf: constraints } : (constraints[0] ?? {});
+
 		properties.push([
 			field,
-			constraints.length > 1 ? { allOf: constraints } : (constraints[0] ?? {}),
+			defaultValue === undefined ? fieldSchema : { ...fieldSchema, default: defaultValue },
 		]);
 	}
 

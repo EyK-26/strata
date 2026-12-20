@@ -1,6 +1,13 @@
+import { FormRequest } from '@getstrata/core/http/formRequest';
+import type { OpenApiSchema } from '@getstrata/core/openapi/registeredRoute';
 import {
+	arrayRule,
+	booleanRule,
 	enumRule,
 	integerRule,
+	numberRule,
+	objectRule,
+	optional,
 	required,
 	stringRule,
 	validateObject,
@@ -36,3 +43,42 @@ result.unvalidated;
 const unsupportedStatus: 'removed' = result.status;
 
 void [name, count, status, page, retainedString, requiredPage, unsupportedStatus];
+
+class StoreCheckout extends FormRequest.rules({
+	items: [
+		required(),
+		arrayRule(
+			objectRule({
+				quantity: [integerRule(), optional().default(1)],
+				method: [enumRule(['pickup', 'delivery'])],
+				numericFlag: [booleanRule(), numberRule()],
+				note: [optional().default('No note')],
+			}),
+		),
+	],
+}) {}
+
+type Checkout = ReturnType<StoreCheckout['validatePayload']>;
+
+const checkout: Checkout = new StoreCheckout().validatePayload({
+	items: [{ numericFlag: '1' }],
+});
+
+const item = checkout.items[0];
+
+if (item) {
+	const quantity: number = item.quantity;
+
+	const method: 'pickup' | 'delivery' | undefined = item.method;
+
+	const numericFlag: boolean | undefined = item.numericFlag;
+
+	// @ts-expect-error A default alone does not constrain an explicitly supplied value.
+	const note: string = item.note;
+
+	void [quantity, method, numericFlag, note];
+}
+
+const checkoutSchema: OpenApiSchema = StoreCheckout.schema;
+
+void checkoutSchema;
