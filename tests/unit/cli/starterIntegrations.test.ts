@@ -97,7 +97,9 @@ describe('create-strata integration extras', () => {
 
 		expect(auth).toContain('"/auth/github"');
 		expect(auth).toContain('"/auth/github/callback"');
-		expect(auth).toContain('kernel.route(sso.completeGitHub, { identity: true })');
+		expect(auth).toContain(
+			'kernel.route(sso.completeGitHub, { identity: true, openApi: { summary: "Complete GitHub sign-in"',
+		);
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('/auth/github');
@@ -164,7 +166,9 @@ describe('create-strata integration extras', () => {
 
 		expect(auth).toContain('"/auth/oidc"');
 		expect(auth).toContain('"/auth/oidc/callback"');
-		expect(auth).toContain('kernel.route(sso.completeOidc, { identity: true })');
+		expect(auth).toContain(
+			'kernel.route(sso.completeOidc, { identity: true, openApi: { summary: "Complete OIDC sign-in"',
+		);
 		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('data.oidcLogin');
@@ -203,9 +207,11 @@ describe('create-strata integration extras', () => {
 		expect(billing).toContain('/billing/webhooks/stripe');
 		expect(billing).toContain('/api/v1/billing/subscription');
 		expect(billing).toContain('verifyStripeWebhookSignature');
-		expect(billing).toContain('kernel.route(controller.subscription, { auth: "required" })');
 		expect(billing).toContain(
-			'kernel.route(controller.stripeWebhook, { verifiedTenant: controller.verifyStripeTenant, csrf: "exempt" })',
+			'kernel.route(controller.subscription, { auth: "required", openApi: {',
+		);
+		expect(billing).toContain(
+			'kernel.route(controller.stripeWebhook, { verifiedTenant: controller.verifyStripeTenant, csrf: "exempt", openApi: {',
 		);
 		expect(billing).not.toContain('withErrorHandling');
 		expect(billing).toContain('applyStripeWebhook');

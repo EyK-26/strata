@@ -632,10 +632,19 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	}
 
 	if (crud) {
-		const call = (path: string, method = 'GET', body?: object, conditional = false) =>
+		const call = (
+			path: string,
+			method = 'GET',
+			body?: object,
+			conditional: boolean | string = false,
+		) =>
 			request(origin + path, {
 				method,
-				headers: { ...writeHeaders, ...identity, ...(conditional ? { 'if-match': '*' } : {}) },
+				headers: {
+					...writeHeaders,
+					...identity,
+					...(conditional ? { 'if-match': conditional === true ? '*' : conditional } : {}),
+				},
 				body: body ? JSON.stringify(body) : undefined,
 				redirect: 'manual',
 				signal: AbortSignal.timeout(5000),
@@ -667,6 +676,20 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 		assert.equal(read.status, 200, await read.clone().text());
 		assert.deepEqual(await read.json(), record);
+		const originalTag = read.headers.get('etag');
+
+		assert.ok(
+			originalTag && /^".+"$/.test(originalTag),
+			'A row-only view supplies a strong validator.',
+		);
+		const unchanged = await request(origin + detail, {
+			headers: { ...identity, 'if-none-match': originalTag },
+			signal: AbortSignal.timeout(5000),
+		});
+
+		assert.equal(unchanged.status, 304, await unchanged.clone().text());
+		assert.equal(unchanged.headers.get('etag'), originalTag);
+		assert.equal(await unchanged.text(), '');
 
 		if (tokenCrud) {
 			assert.ok(issuedToken);
@@ -749,13 +772,21 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		const precondition = await call(detail, 'PATCH', { name: 'Rejected without condition' });
 
 		assert.equal(precondition.status, 412, await precondition.clone().text());
-		const updated = await call(detail, 'PATCH', { name: 'Updated through ORM' }, true);
+		const updated = await call(detail, 'PATCH', { name: 'Updated through ORM' }, originalTag);
 
 		assert.equal(updated.status, 200, await updated.clone().text());
 		const updatedRecord = await updated.json();
 
 		assert.ok(updatedRecord && typeof updatedRecord === 'object' && 'name' in updatedRecord);
 		assert.equal(updatedRecord.name, 'Updated through ORM');
+		const stale = await call(detail, 'PATCH', { name: 'Stale edit' }, originalTag);
+
+		assert.equal(stale.status, 412, await stale.clone().text());
+		const latest = await call(detail);
+
+		assert.equal(latest.status, 200);
+		assert.notEqual(latest.headers.get('etag'), originalTag);
+		assert.deepEqual(await latest.json(), updatedRecord);
 		await visible('Updated through ORM');
 		const deleted = await call(detail, 'DELETE', undefined, true);
 
