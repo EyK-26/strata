@@ -423,6 +423,16 @@ selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
 `csrf: 'exempt'` for independently authenticated integrations such as signed
 provider callbacks. A module's `order` controls its relative assembly order.
 
+Use `kernel.read` for JSON GET and HEAD endpoints whose handlers need only the
+request, such as a public version endpoint. Declare it under `GET` in the route
+map to get the transport's implicit HEAD response. Use `kernel.route` when the
+endpoint needs database ports or route policies such as `auth` and `ability`.
+Anonymous requests in a non-tenanted app with standard credential resolution
+skip persistence execution. Presented credentials, custom identity resolution,
+RLS tenancy and transport callbacks that receive database ports use owned
+execution. Both declarations apply middleware, admission, request deadlines and
+response policy.
+
 For slugs, UUIDs and other string keys, use `kernel.bindModelByKey` with
 the same policy and handler. The lookup receives a trimmed non-empty string.
 For example, load a task with
@@ -601,7 +611,12 @@ are recorded as failed jobs with `queue:recover-quarantined --force` once it is 
 Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.
 The owner stops admission, drains work and closes resources. Use declared providers
-for shared services and startup work; see [application ownership](APPLICATION-OWNERSHIP.md).
+for shared services and startup work. Use `scope.acquire` for a handle owned by
+one task and its children. The runtime allocates ownership groups when work
+acquires a resource or creates a child. A request that does neither and has no
+execution-scoped resource bindings needs no resource group. Cleanup waits for
+joined children before releasing their parent's handles. See
+[application ownership](APPLICATION-OWNERSHIP.md).
 
 ## Continue
 
