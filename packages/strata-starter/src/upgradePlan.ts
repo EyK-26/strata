@@ -7,7 +7,7 @@ import { compileStarterFeatures } from './featurePlan.ts';
 import { parseInventory, readStarterFile, required } from './installCapability.ts';
 import { layersFromFlags, parseCreateStrataArgs } from './parseArgs.ts';
 import type { StarterLayers } from './types.ts';
-import { MAINTAINED_BASELINE, majorOf, releaseOf } from './version.ts';
+import { inventoryGuidance, MAINTAINED_BASELINE, majorOf, releaseOf } from './version.ts';
 
 const extraFlags = [
 	['scim', 'scim'],
@@ -39,7 +39,9 @@ function readUpgradePlan(root: string) {
 	const sourceVersion = releaseOf(inventory?.starter);
 
 	if (inventory?.version !== 1 || !sourceVersion || sourceVersion !== inventory.starter) {
-		throw new Error('Expected a stable starter version in .strata/generator.json.');
+		throw new Error(
+			`Expected a stable starter version in .strata/generator.json. ${inventoryGuidance}`,
+		);
 	}
 
 	const prototype = majorOf(sourceVersion) < MAINTAINED_BASELINE;

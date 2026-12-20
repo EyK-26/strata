@@ -615,6 +615,13 @@ test('upgrade planning rejects ambiguous inventory, incompatible layers and nest
 		expect(await runCreateStrata(['upgrade:plan', '--force'], app)).toBe(1);
 		expect(await plan()).toBe(0);
 		expect(output.mock.calls.at(-1)?.[0]).toContain('--no-docker');
+		const historical = JSON.stringify({ version: 1, emittedArtifacts: ['src/app.ts'] });
+		await writeFile(inventory, historical);
+		expect(await plan()).toBe(1);
+		expect(error.mock.calls.flat().join(' ')).toContain(
+			'pre-10 prototype, start with a fresh project and database',
+		);
+		expect(await readFile(inventory, 'utf8')).toBe(historical);
 		await writeFile(inventory, JSON.stringify({ version: 1, starter: '^10.0.0' }));
 		expect(await plan()).toBe(1);
 		await writeFile(inventory, JSON.stringify({ version: 1, starter: '9.0.0' }));

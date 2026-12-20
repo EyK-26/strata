@@ -20,7 +20,13 @@ import { formatGeneratedTree } from './copy.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
 import { renderCapabilityMigration } from './renderMigrations.ts';
 import type { GenerateOptions, StarterLayers } from './types.ts';
-import { MAINTAINED_BASELINE, majorOf, releaseOf, STARTER_VERSION } from './version.ts';
+import {
+	inventoryGuidance,
+	MAINTAINED_BASELINE,
+	majorOf,
+	releaseOf,
+	STARTER_VERSION,
+} from './version.ts';
 
 const inventory = '.strata/generator.json';
 
@@ -140,7 +146,7 @@ export function parseInventory(source: string) {
 		!Array.isArray(data.emittedArtifacts) ||
 		!data.emittedArtifacts.every((item) => typeof item === 'string')
 	) {
-		throw new Error('Unsupported generator inventory.');
+		throw new Error(`Unsupported generator inventory. ${inventoryGuidance}`);
 	}
 
 	return data;

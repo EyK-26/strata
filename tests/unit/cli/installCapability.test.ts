@@ -511,6 +511,14 @@ test('installer refuses incomplete projects, unsupported guards and invalid prov
 		writeFileSync(file, original);
 		writeFileSync(join(root, '.strata/generator.json'), '{}');
 		expect(() => install('install:api')).toThrow('Unsupported generator inventory');
+		writeFileSync(
+			join(root, '.strata/generator.json'),
+			JSON.stringify({ version: 1, emittedArtifacts: [] }),
+		);
+		expect(() => install('install:api')).toThrow(
+			'pre-10 prototype, start with a fresh project and database',
+		);
+		expect(read(manifest)).toBe(original);
 		rmSync(file);
 		expect(() => install('install:api')).toThrow('Missing generated file');
 	} finally {
