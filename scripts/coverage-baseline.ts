@@ -13,7 +13,7 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 > = {
 	cli: {
 		'packages/strata-cli/cli.ts': null,
-		'packages/strata-cli/src/applicationCommands.ts': { funcs: 65.52, lines: 87.21 },
+		'packages/strata-cli/src/applicationCommands.ts': { funcs: 70.97, lines: 97.67 },
 		'packages/strata-cli/src/bunChildResource.ts': { funcs: 95.83, lines: 98.92 },
 		'packages/strata-cli/src/initialAdmin.ts': { funcs: 100, lines: 98.48 },
 		'packages/strata-cli/src/outboxWorker.ts': { funcs: 100, lines: 93.24 },
