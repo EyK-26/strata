@@ -71,12 +71,12 @@ APP_ENV=production bun strata secrets:check
 
 `secrets:check` validates the framework settings and applies the production secret rules to the environment it runs with (Bun also loads `.env` from the current directory). It does not boot the application, open connections or print values, and it refuses to run unless that environment counts as production. When `strata.config.ts` names an `application` entry that exports `checkEnvironment` (the generated `src/bootstrap/createApp.ts` does), the check resolves the environment through it: the application's `defineApp` defaults apply exactly as at boot, and the boot's production warnings print. Without that export it checks the environment alone and says so. For a production app with tenancy and no `publicTenancy` or `createPublicTenancy`, boot and the check warn that guests are served only on the `APP_URL` host.
 
-The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `DATABASE_URL`, `TOKEN_HASH_PEPPER` or CSRF key, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. They run before any other production setting is read, and one error lists every problem they find, for example:
+The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing runtime database URL, `TOKEN_HASH_PEPPER` or required signing key, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. They run before any other production setting is read, and one error lists every problem they find, for example:
 
 ```text
 Production startup blocked by 2 problems; fix them all before restarting:
   - set DATABASE_URL (or APP_DATABASE_URL) to the application database.
-  - set CSRF_SECRET (API-only apps) or SESSION_SECRET (apps with browser sessions), 32+ characters. CSRF tokens are signed with it.
+  - set SESSION_SECRET when FRONTEND_MODE=react (32+ characters).
 ```
 
 A single problem is reported on its own, with its own message. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
@@ -85,7 +85,7 @@ A single problem is reported on its own, with its own message. Use `MAIL_DRIVER=
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                  | Runtime database; `APP_DATABASE_URL`, when set, overrides it for application execution.                                             |
 | `SESSION_SECRET`                | Cookie authentication and React browser views; use at least 32 characters. API-only token apps do not require it.                   |
-| `CSRF_SECRET`                   | API-only token apps need a private 32+ character key. React and cookie apps derive CSRF keys from `SESSION_SECRET`.                 |
+| `CSRF_SECRET`                   | For custom CSRF-enabled APIs. Browser apps can use `SESSION_SECRET`. Generated bearer-only APIs need neither key.                   |
 | `SIGNED_URL_SECRET`             | Dedicated signing secret for generated account flows without cookie authentication. Follow the selected app's `.env.example`.       |
 | `TOKEN_HASH_PEPPER`             | Every production boot; use a private key of at least 32 characters for API tokens, account tokens and recovery hashes.              |
 | `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                 |
@@ -117,7 +117,7 @@ For PostgreSQL RLS, the runtime role must be non-owning, `NOSUPERUSER`, and `NOB
 
 RLS boots also require `OPERATIONS_DATABASE_URL` for a different, non-superuser `BYPASSRLS` login. Its host, port and database must match the selected runtime URL (`APP_DATABASE_URL` when supplied, otherwise `DATABASE_URL`). The restricted runtime role must not be able to assume that operations role. Provision both roles and their table/sequence grants before deployment; see [PostgreSQL provisioning](POSTGRES-PROVISIONING.md). The application owns the separate operations pool for system work; ordinary requests retain the restricted runtime identity. Keep both credentials private, and keep migration/provisioning administrator credentials out of HTTP and worker environments. Omit `OPERATIONS_DATABASE_URL` when tenancy is `none`; that combination is rejected.
 
-API-only projects need `CSRF_SECRET` for anonymous writes, `SIGNED_URL_SECRET` for account links, and a positive `API_TOKEN_DEFAULT_EXPIRY_DAYS`. React requires `SESSION_SECRET`. Set a separate `JWT_SECRET` if you explicitly register JWT. Configure working mail delivery and protect the MFA encryption keys and recovery codes. Verify the initial administrator's email and enroll MFA before relying on privileged access. Keep public signup disabled unless the application needs it.
+Generated bearer-only projects do not use cookie CSRF. Set `SIGNED_URL_SECRET` for account links, and a positive `API_TOKEN_DEFAULT_EXPIRY_DAYS`. React requires `SESSION_SECRET`. Set a separate `JWT_SECRET` if you explicitly register JWT. Configure working mail delivery and protect the MFA encryption keys and recovery codes. Verify the initial administrator's email and enroll MFA before relying on privileged access. Keep public signup disabled unless the application needs it.
 
 Managed PostgreSQL services may allow schema migrations while restricting cluster-wide role provisioning. Qualify those operations separately; `CREATEROLE` alone does not authorize every provisioning operation. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md) and [tenancy](TENANCY.md).
 
@@ -137,7 +137,7 @@ HOST=0.0.0.0
 
 With this policy, both request URL authority and the actual `Host` header must match the configured authority, including its port. Backend HTTP or HTTPS is allowed. Host admission runs on safe methods too, before token issuance and existing CSRF exemptions. It applies where that middleware runs; it is not a server-wide virtual-host firewall for health probes, static assets, or preflights.
 
-Mutating cookie/anonymous requests still require a matching signed CSRF cookie/token and a valid browser `Origin` equal to the target. Missing/null/hostile origins and conflicting/missing hosts fail closed. Preserve the public authority at the proxy; forwarding headers cannot approve another origin. Multi-origin or host-rewriting deployments need an explicit application policy.
+On cookie-enabled apps, mutating cookie/anonymous requests still require a matching signed CSRF cookie/token and a valid browser `Origin` equal to the target. Missing/null/hostile origins and conflicting/missing hosts fail closed. Preserve the public authority at the proxy; forwarding headers cannot approve another origin. Multi-origin or host-rewriting deployments need an explicit application policy.
 
 Keep backend access restricted and approve ingress hosts. A direct client with the approved Host/Origin and valid cookie/token can satisfy CSRF; this setting does not authenticate the proxy. Test form GET, cookie/token exchange, and POST through every ingress path, plus invalid tokens, hostile origins, unknown hosts, and direct-backend traffic.
 
@@ -154,7 +154,13 @@ Public reads require deliberate admission. Generated apps default to authenticat
 
 Generated `/health` returns plain `ok` (200) or `degraded` (503). It checks the database, configured Redis, and schema readability using the runtime identity, without authentication, tenant selection, RLS bypass, or application rows in the response. Zero visible rows is healthy.
 
-`/ready` checks dependencies only and can succeed before migrations; `APP_DEBUG=false` keeps detailed diagnostics out of its response. Use `/health` as the deployment readiness gate and a separate process/TCP check for liveness, so dependency outages do not cause restart loops. Apply network restrictions to infrastructure probes when appropriate.
+Use `/health` or the JSON `/ready` endpoint to gate traffic. Both check
+dependencies and the migration inventory captured at HTTP boot. Pending files
+or a changed checksum keep an instance out of rotation. Deploy the migrations
+with the application and restart the HTTP processes after changing the file
+inventory. Use `/live` for liveness so a dependency outage does not cause a
+restart loop. Set `APP_DEBUG=false` to keep diagnostic details private and
+restrict access to infrastructure probes.
 
 HTTP, Redis queue workers, and durable outbox workers are separate processes:
 

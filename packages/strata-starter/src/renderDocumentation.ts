@@ -201,13 +201,13 @@ ${accountSetup(plan)}
 Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and declare readonly arrow-field actions. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
 
 \`\`\`sh
-bun strata make:model Product
-bun strata make:controller ProductController
-bun strata make:request StoreProductRequest
-bun strata make:migration create_products
+bun strata make:model Product -mfs
+bun strata make:controller ProductController --resource --model=Product
+bun strata make:policy ProductPolicy
+bun strata make:test ProductTest
 \`\`\`
 
-Add model fields and fillable attributes, register the model in \`src/models/register.ts\`, and define its table in the migration. Register controller actions through \`context.kernel.route(handler, { auth: "required" })\` in the API route map. This preserves authentication and the selected tenant policy. Use the handler's \`database\` port to bind your model to the current request. Account credential validation and workflows are provided by the framework.
+Review the model, fillable fields and migration. Register Product in \`src/models/register.ts\`, add your policy and run \`bun run db:migrate\`. Call \`ProductSeeder(selected)\` in the development seed transaction if you want example data. The resource controller includes request rules and a response projection. Wire the collection with \`context.kernel.route\` and the detail actions with \`context.kernel.bindModelByKey\`. Register the same request classes as OpenAPI bodies. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) covers the bindings, authorization and conditional writes.
 
 Optional modules in \`src/modules/\` remain available for feature composition. They use the same kernel and execution ports.
 
@@ -282,6 +282,8 @@ bun strata openapi:check
 \`\`\`
 
 Run \`openapi:check\` in CI with the app's normal feature settings. The commands compile the route declarations without a running PostgreSQL or Redis instance. Keep route factories free of queries and other I/O so they can be inspected with the same configuration. The document uses a relative server URL and includes the API prefix in each applicable path. The CLI reports operation and path counts. Declared HEAD operations are included.
+
+Add \`--sdk\` to both commands to generate and check \`sdk/typescript/client.ts\`. The client accepts JSON values under \`body\` and serializes them with the declared content type. Pass documented path, query and header parameters as \`operationPath\`, \`operationQuery\` and \`operationHeaders\`. Standard fetch options such as \`headers\`, \`credentials\` and \`signal\` are also available. Methods return the fetch \`Response\`.
 
 Add \`openApi: { summary, tags, body: StoreRequest, resource: toResource, status: 201 }\` to the options for \`kernel.route\`. Use the same \`FormRequest\` class in the controller to validate the body. Define the JSON projection with \`defineJsonResource\` from \`@getstrata/core/http/resources\` and use the same callable when building the response. Set \`pagination: true\` when the action uses \`parsePaginationQuery\` and returns \`{ data, meta }\`. The generated CRUD module uses these options. \`kernel.bindModel\` documents the record parameter, missing records and the route's enabled ETag behavior. Use operation metadata for custom parameters and responses. TypeScript types disappear at runtime, so the generator uses the rules and resource declarations it can read.
 
@@ -470,7 +472,7 @@ Framework guides: [Building apps](https://github.com/EyK-26/strata/blob/main/doc
 
 ### Database
 
-The app uses the database named in \`DATABASE_URL\` and creates it on first migrate when the migration role may. Set \`APP_DATABASE_URL\` only when the app should use a different runtime URL than \`DATABASE_URL\`.${
+Use separate development databases and roles for independent projects. Changing a shared PostgreSQL login password affects every database on that server.\n\nThe app uses the database named in \`DATABASE_URL\` and creates it on first migrate when the migration role may. Set \`APP_DATABASE_URL\` only when the app should use a different runtime URL than \`DATABASE_URL\`.${
 		usesComposePostgres(plan)
 			? ` \`DATABASE_URL\` uses \`${GENERATED_POSTGRES_APP_ROLE}\` (\`NOSUPERUSER\` \`NOBYPASSRLS\`). Compose runs \`db/ensure-postgres-app-role.sql\` on a fresh volume; to repair roles on an existing volume, run \`docker compose exec -T postgres psql -U postgres -d ${appDatabaseName(projectName)} < db/ensure-postgres-app-role.sql\`. The \`postgres\` superuser is for migrations and Adminer only.`
 			: ''

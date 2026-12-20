@@ -60,8 +60,9 @@ or `kernel.bindModelByKey` for string keys. For the generated row-only projectio
 configure the view binding with `{ ...recordPolicy(policies, 'products', 'view'),
 etag: true }`. API clients can then send the current tag as `If-Match` on writes.
 If the presenter uses relationships, computed fields or other inputs, choose a
-validator for the complete representation. RLS routes use the selected workspace's
-database session, and the migration supplies the tenant key from its scope. [Conditional requests](NATIVE-HTTP.md#conditional-requests)
+validator for the complete representation. In an RLS app, the controller uses the selected workspace's
+database session and returns JSON with `Cache-Control: private, no-store`. The migration supplies
+the tenant key from the database scope. [Conditional requests](NATIVE-HTTP.md#conditional-requests)
 
 `make:controller ProductController --resource` without a model accepts a
 collection adapter with `list`, `create` and `present` methods. Use that option
