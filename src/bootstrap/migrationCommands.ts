@@ -5,7 +5,11 @@ import {
 	migrateDatabase,
 	rollbackDatabase,
 } from '@getstrata/core/database/migrations';
-import type { MigrationDatabase, MigrationStatus } from '@getstrata/core/database/migrations/types';
+import type {
+	Migration,
+	MigrationDatabase,
+	MigrationStatus,
+} from '@getstrata/core/database/migrations/types';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { effectiveAppEnv, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
@@ -18,23 +22,22 @@ import { assertNoPlaceholderSecrets } from './credentialPlaceholders';
 import { withMigrationDatabase, withMigrationStatusDatabase } from './databaseCommands';
 import { sharedPostgresRelations } from './databaseProvisioning';
 import { resolveOperationsDatabase } from './operationsDatabase';
-import { assertRuntimeConnection } from './resolvedDatabase';
+import {
+	assertRuntimeConnection,
+	migrationEnvironmentDefaults,
+	resolveDatabaseEnvironment,
+} from './resolvedDatabase';
 import { assertResolvedTestDatabase, selectedTestDatabase } from './testDatabase';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-/** The development database URLs an application's defaults may supply. */
-const DATABASE_DEFAULTS = [
-	'DATABASE_URL',
-	'MIGRATION_DATABASE_URL',
-	'OPERATIONS_DATABASE_URL',
-] as const;
-
 interface MigrationCommandOptions {
 	/** Absolute path of the directory whose files are the application's migrations. */
 	readonly directory: string;
+	/** The conventional directory is optional when an application has no file migrations. */
+	readonly allowMissingDirectory?: boolean;
 	readonly tenancy: 'none' | 'rls';
-	/** The application's defaults; only the database URLs apply, and only outside production. */
+	/** The application's environment defaults and development database URLs. */
 	readonly defaults: Environment;
 	readonly database: (environment: Environment) => DatabaseConnectionOptions;
 	readonly ensureDatabase?: (options: {
@@ -60,14 +63,14 @@ interface MigrationCommands {
 	/** Provision the roles, then apply pending migrations; returns how many ran. */
 	migrate(environment: Environment, report?: MigrationReport): Promise<number | undefined>;
 	/**
-	 * Roll back the latest batch; returns how many migrations were rolled back. Outside local,
-	 * development and test environments it runs only with `force`.
+	 * Roll back the latest batch or the specified number of migrations in reverse application
+	 * order. Outside local, development and test environments it runs only with `force`.
 	 */
 	rollback(
 		environment: Environment,
 		options?: MigrationReport & { readonly force?: boolean; readonly step?: number },
 	): Promise<number>;
-	/** Applied, pending and missing migrations, without granting runtime privileges. */
+	/** Applied, pending, changed and missing migrations, without granting runtime privileges. */
 	status(environment: Environment): Promise<MigrationStatus[]>;
 	/** Development and test only: replace the public schema and apply the current migration inventory. */
 	fresh(environment: Environment): Promise<void>;
@@ -88,23 +91,13 @@ interface MigrationCommands {
 function composeMigrationCommands(options: MigrationCommandOptions) {
 	const { directory, tenancy, defaults, database, ensureDatabase, runtimeGrants } = options;
 
+	const commandDefaults = migrationEnvironmentDefaults(defaults);
+
 	/** Outside production, a missing runtime URL takes the application's development URLs. */
 	function resolveEnvironment(input: Environment): Environment {
-		const environment: Record<string, string | undefined> = { ...input };
+		const { defaults, supplied } = resolveDatabaseEnvironment(input, commandDefaults);
 
-		if (
-			!isProductionEnv(environment) &&
-			!environment.APP_DATABASE_URL?.trim() &&
-			!environment.DATABASE_URL?.trim()
-		) {
-			for (const name of DATABASE_DEFAULTS) {
-				if (!environment[name]?.trim()) {
-					environment[name] = defaults[name];
-				}
-			}
-		}
-
-		return Object.freeze({ ...environment, TENANCY_DRIVER: tenancy });
+		return Object.freeze({ ...defaults, ...supplied, TENANCY_DRIVER: tenancy });
 	}
 
 	function resolvedConnection(
@@ -157,7 +150,13 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		});
 	}
 
-	const load = () => loadMigrationsFromDirectory(directory);
+	async function load(): Promise<readonly Migration[]> {
+		return Object.freeze(
+			await loadMigrationsFromDirectory(directory, {
+				allowMissing: options.allowMissingDirectory,
+			}),
+		);
+	}
 
 	const print = (report: MigrationReport | undefined) => report?.log ?? console.log;
 
@@ -220,6 +219,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		environment: Environment,
 		report?: MigrationReport,
 		connection?: DatabaseConnectionOptions,
+		loadInventory = load,
 	) {
 		const log = print(report);
 
@@ -229,7 +229,7 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			environment,
 			true,
 			async (db) => {
-				const applied = await migrateDatabase(db, await load(), {
+				const applied = await migrateDatabase(db, await loadInventory(), {
 					onMigration: (name) => log(`Migrating ${name}...`),
 					validate: validator(environment, selected.url),
 				});
@@ -329,10 +329,14 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 		connection: DatabaseConnectionOptions,
 		production: boolean,
 		runMigrate: boolean,
-	): Promise<void> {
-		resolvedConnection(environment, connection);
+		inspectInventory = false,
+	): Promise<readonly Migration[]> {
+		let inventory: readonly Migration[] | undefined;
+
+		const loadInventory = async () => (inventory ??= await load());
 
 		if (!runMigrate || custom) {
+			resolvedConnection(environment, connection);
 			await ensureDatabase?.({ provision: !production && runMigrate, environment });
 		}
 
@@ -340,12 +344,14 @@ function composeMigrationCommands(options: MigrationCommandOptions) {
 			if (custom) {
 				await custom(environment);
 			} else {
-				await apply(environment, undefined, connection);
+				await apply(environment, undefined, connection, loadInventory);
 			}
 		}
+
+		return inspectInventory ? loadInventory() : [];
 	}
 
-	return { commands, migrateFromBoot, load };
+	return { commands, migrateFromBoot };
 }
 
 function createMigrationCommands(options: MigrationCommandOptions): MigrationCommands {

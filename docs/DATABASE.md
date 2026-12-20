@@ -135,7 +135,13 @@ See [application ownership](APPLICATION-OWNERSHIP.md).
 
 `toObject()` returns attributes for internal use. `toArray()`/`toJSON()` apply
 serialization visibility such as `$hidden` and `$visible`, appended accessors and
-loaded relationships. Avoid returning `toObject()` for records containing secrets.
+loaded relationships. A nonempty `$visible` list allows only the named keys. `$hidden`
+takes precedence over this list. `makeVisible(...keys)` reveals those keys on the current
+instance while retaining its other visible keys. `makeHidden(...keys)` hides those keys.
+When both methods affect a key, the last call wins. `append(...keys)` selects accessors for
+serialization and follows the same visibility rules as stored fields and loaded relationships.
+Each nested model applies its own rules. A resource presenter can select public fields directly
+from typed attributes and loaded relationships. Avoid returning `toObject()` for records containing secrets.
 Casts and asynchronous dehydration run on instance writes. Model observers run immediately
 inside the current operation or transaction; an observer can therefore run for a write that
 later rolls back. They are not commit notifications.
@@ -273,8 +279,9 @@ relation counts without loading the related rows. Other builders include
 `hasMany`, `hasOne`, `belongsToMany`, through and polymorphic relationships;
 [relationship reference](ORM-REFERENCE.md#relationship-methods) specifies their keys and pivot options.
 Class-reference relationships preserve the related subclass. `note.loaded('category')`
-returns the related model, `null` when the relation has no matching row, or `undefined`
-when it has no loaded value. Use `ModelQueryResult<Note, 'comments_count'>` to name
+reads the eager-loaded model without querying. It returns `undefined` when there is
+no loaded model, including an eager lookup without a matching row. Use
+`ModelQueryResult<Note, 'comments_count'>` to name
 an eager count result in a function signature. Heterogeneous
 `morphTo` maps retain less specific typing. Eager loads take the relation and
 parent key from a single snapshot when the query runs. Eager child queries do
@@ -340,8 +347,27 @@ Preserve applied files and add a migration for later changes.
 Use `bun strata migrate:status` to inspect applied, pending, changed or missing
 entries. With `--json` it emits JSON. Add `--check` to fail when the inventory
 is incomplete. Use `bun strata migrate --pretend` on an existing history to list
-pending work without running it. HTTP readiness checks the running application's
-migration inventory and dependency access.
+pending work. Preview and apply both refuse changed applied definitions before
+running any pending migrations. Restore the original file and add a migration
+for the change.
+
+`defineApp` discovers `src/db/migrations` when `migrations` is omitted or set to
+`{}`. Applications without file migrations can omit that directory. Set
+`migrations.directory` relative to the application root to use a different,
+required directory. Migration commands load the current inventory for each
+operation. Status and preview inspect an existing history with a login that can
+read it.
+
+HTTP startup captures the file inventory for `/ready` and `/health`. Pending
+files and checksum mismatches return HTTP 503. Probes read history with the
+runtime role. Startup applies migrations when explicitly requested with
+`migrate: true`. An HTTP boot that applies file migrations uses the same inventory
+for execution and readiness. Command and worker startup loads the files when
+asked to apply them. Route inspection skips migration
+inventory and database probes. An application-owned `migrate` callback replaces
+the apply step. File-based status, rollback, fresh and HTTP readiness continue to
+use the configured directory. For a schema managed entirely by the application,
+use the application's `health` callback to check its requirements.
 
 `migrate:fresh` replaces the `public` schema and reapplies the current migration
 files. It works after a branch change and does not execute down methods. Run it
@@ -364,11 +390,16 @@ schema and history changes. Previous successful migrations stay applied.
 `transactional: false` for operations that PostgreSQL requires outside transactions.
 The setting applies to rollback too.
 
-`migrate:rollback` undoes the latest batch by default. Use `--step <count>`
-to select a number of migrations. Restore missing or changed migration files
-before rolling them back. Consecutive transactional downs share a transaction,
-so a failed rollback guard leaves that segment applied. A nontransactional
-migration runs on its own.
+`migrate:rollback` undoes the latest batch by default. Use `--step <count>` to
+select the most recently applied migrations, across batch boundaries when
+needed. Each down runs in reverse application order, including for files added
+between previously applied filenames. New history rows carry an explicit
+application sequence. The first writing migration command upgrades older
+history in batch and filename order, the ordering recorded by the old runner.
+Within legacy batches the exact application order is unavailable. Restore
+missing or changed migration files before rolling them back. Consecutive
+transactional downs share a transaction, so a failed rollback guard leaves that
+segment applied. A nontransactional migration runs on its own.
 
 A fresh reset whose inventory is fully transactional either replaces and reapplies
 the full schema, or preserves the original state when a migration fails. A

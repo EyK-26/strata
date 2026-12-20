@@ -33,29 +33,14 @@ import {
 	type MetricsRuntimeOptions,
 } from '@getstrata/bootstrap/metricsRoutes';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
-import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
-import {
-	type AuditExporter,
-	resolveAuditExportConfig,
-} from '@getstrata/core/audit/exportAuditLogs';
-import {
-	ADMIN_ABILITIES,
-	MEMBER_ABILITIES,
-	resolveAbilitiesForRole,
-} from '@getstrata/core/auth/abilityCatalog';
+import type { AuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { isEmailVerificationRequired } from '@getstrata/core/auth/emailVerification';
 import { apiTokenScheme } from '@getstrata/core/auth/guard';
-import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
-import {
-	composeEnvSchemas,
-	displayableValue,
-	type EnvSchema,
-	validateEnv,
-} from '@getstrata/core/config/envSchema';
+import { composeEnvSchemas, type EnvSchema } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import { createDeferredServices } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
@@ -73,8 +58,8 @@ import {
 	type ServiceToken,
 	serviceTokenName,
 } from '@getstrata/core/contracts/token';
-import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
@@ -85,7 +70,6 @@ import {
 	type SqlOutbox,
 } from '@getstrata/core/events/outbox';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
-import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithLogger } from '@getstrata/core/logging/logger';
 import type { MailDriver, MailSender } from '@getstrata/core/mail/mailer';
@@ -99,20 +83,13 @@ import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { defineProvider, normalizeExecutionEnvelope } from '@getstrata/core/runtime/application';
-import {
-	type FrontendMode,
-	isViewsMode,
-	parseFrontendMode,
-} from '@getstrata/core/runtime/frontendMode';
+import { type FrontendMode, isViewsMode } from '@getstrata/core/runtime/frontendMode';
 import { type AuthEventLogger, AuthEvents } from '@getstrata/core/security/securityEvents';
 import type { PostgresRuntimeGrants } from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
-import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
 import type { PageRenderer } from '@getstrata/core/view';
 import type { Server } from 'bun';
 
@@ -123,17 +100,18 @@ import {
 	rotateAccountEncryption,
 } from './accountCommands';
 import type { InitialAdminInput } from './accountCommands';
+import { createBootAuth } from './application/authentication';
 import {
-	loadApplicationConfig,
+	type loadApplicationConfig,
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import { resolveBootConfiguration, resolveBootEnvironment } from './application/configuration';
 import { createApplicationContext, type InitializedAppContext } from './application/context';
 import {
 	type ApplicationDriverFactories,
 	createApplicationDriverProvider,
 	resolveApplicationDrivers,
-	validateApplicationDriverSettings,
 } from './application/drivers';
 import { createHttpAssembly } from './application/http';
 import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
@@ -149,7 +127,6 @@ import {
 	type ApplicationQueueIdentity,
 	createApplicationProviders,
 	createApplicationServices,
-	resolveApplicationServiceConfig,
 } from './application/services';
 import type { AccountDirectoryDefinition } from './auth/accountDirectory';
 import type { MetadataAuthOptions } from './auth/metadataAuthManager';
@@ -157,20 +134,11 @@ import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
-import { resolveHttpResponsePolicy } from './httpResponsePolicy';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import { composeMigrationCommands, type MigrationCommands } from './migrationCommands';
-import {
-	composeModuleAbilities,
-	composeModuleModels,
-	withModuleAbilities,
-} from './moduleComposition';
+import { composeModuleModels } from './moduleComposition';
 import { APPLICATION_OUTBOX } from './moduleServices';
-import {
-	assertOperationsDatabase,
-	operationsTenantAccessSql,
-	resolveOperationsDatabase,
-} from './operationsDatabase';
+import { assertOperationsDatabase, operationsTenantAccessSql } from './operationsDatabase';
 import type {
 	ApplicationHttpExtensions,
 	HttpPersistenceOptions,
@@ -178,13 +146,8 @@ import type {
 } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { assertRedisServerVersion } from './redisServerVersion';
-import { assertRuntimeConnection } from './resolvedDatabase';
 import { createPrivilegedTenantResolver } from './tenantResolution';
-import {
-	assertResolvedTestDatabase,
-	assertSeparateTestRedis,
-	selectedTestDatabase,
-} from './testDatabase';
+import { selectedTestDatabase } from './testDatabase';
 import { createTestFixtures, type TestFixtures } from './testing/fixtures';
 
 export interface BootstrapOptions {
@@ -392,7 +355,7 @@ export interface AppDefinition<
 	/**
 	 * Where the migrations live and, under RLS, the runtime role's privileges on the
 	 * application's own tables. `directory` is relative to `root`; it defaults to
-	 * `src/db/migrations`.
+	 * `src/db/migrations`, which may be absent in an application without file migrations.
 	 */
 	readonly migrations?: {
 		readonly directory?: string;
@@ -465,221 +428,6 @@ export interface AppDefinition<
 	readonly createContextProviders?: (
 		environment: Readonly<Record<string, string | undefined>>,
 	) => readonly ServiceProvider[];
-}
-
-/**
- * A production tenancy app without its own public tenancy serves guests tenant 1 on the APP_URL
- * host only, so a guest page on any other host answers 403. Say so once per boot or check.
- */
-function warnDefaultPublicTenancy<A extends ApplicationAuthServices>(
-	definition: AppDefinition<A>,
-	env: Readonly<Record<string, string | undefined>>,
-): void {
-	if (definition.tenancy !== 'rls' || definition.publicTenancy || definition.createPublicTenancy) {
-		return;
-	}
-
-	console.warn(
-		`[production] Tenancy is on and defineApp has no publicTenancy: guests get tenant 1 on the APP_URL host (${new URL(env.APP_URL?.trim() ?? '').hostname}) only, and guest requests for any other host answer 403. Pass publicTenancy or createPublicTenancy to defineApp to map hostnames to tenants.`,
-	);
-}
-
-function resolveBootEnvironment<A extends ApplicationAuthServices>(
-	definition: AppDefinition<A>,
-	environment: NonNullable<BootstrapOptions['environment']>,
-) {
-	const defaults = { ...definition.defaults };
-
-	// A missing, undefined or blank variable means unset everywhere, so it falls back to the
-	// application's default rather than overriding it with a value read as the framework's.
-	const supplied: Record<string, string> = Object.fromEntries(
-		Object.entries(environment).filter(
-			(entry): entry is [string, string] => entry[1] !== undefined && entry[1].trim() !== '',
-		),
-	);
-
-	const production = isProductionEnv({ ...defaults, ...supplied });
-
-	if (supplied.APP_DATABASE_URL || supplied.DATABASE_URL) {
-		delete defaults.MIGRATION_DATABASE_URL;
-		delete defaults.OPERATIONS_DATABASE_URL;
-	}
-
-	if (selectedTestDatabase(supplied)) {
-		delete defaults.REDIS_URL;
-	}
-
-	if (production) {
-		delete defaults.APP_DATABASE_URL;
-		delete defaults.DATABASE_URL;
-		delete defaults.MIGRATION_DATABASE_URL;
-		delete defaults.OPERATIONS_DATABASE_URL;
-	}
-
-	// Trimming only decides whether the default is blank; a padded one is validated as written.
-	const frontend =
-		supplied.FRONTEND_MODE ??
-		(defaults.FRONTEND_MODE?.trim() ? defaults.FRONTEND_MODE : definition.frontend);
-
-	const env: Readonly<Record<string, string | undefined>> = Object.freeze({
-		...defaults,
-		...supplied,
-		FRONTEND_MODE: frontend,
-		TENANCY_DRIVER: definition.tenancy,
-	});
-
-	return { env, supplied, production };
-}
-
-function resolveBootConfiguration<A extends ApplicationAuthServices>(
-	definition: AppDefinition<A>,
-	environment: NonNullable<BootstrapOptions['environment']>,
-	schema: EnvSchema,
-) {
-	const { env, supplied, production } = resolveBootEnvironment(definition, environment);
-
-	// Validate the full typed environment before interpreting its production settings.
-	const validated = validateEnv(schema, env);
-
-	if (production) {
-		assertProductionSecrets(env, {
-			declaredSecrets: Object.fromEntries(
-				Object.entries(validated).filter(([name]) => schema[name]?.secret),
-			),
-			csrf: definition.auth.session !== false || env.FRONTEND_MODE === 'react',
-			signedUrls: definition.auth.signedUrls,
-			customMail: definition.mail !== undefined,
-			requireOperations: true,
-		});
-		warnDefaultPublicTenancy(definition, env);
-	}
-
-	const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
-
-	if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
-		const shown = displayableValue(supplied.TENANCY_DRIVER);
-
-		throw new TypeError(
-			`TENANCY_DRIVER${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's schema tenancy "${definition.tenancy}".`,
-		);
-	}
-
-	// Every deterministic setting is resolved here, before provisioning or migrations, and the
-	// services, routes and HTTP transport are built from these values rather than re-reading.
-	const serviceConfig = resolveApplicationServiceConfig(env, definition.root, {
-		tenantScopedCache: definition.tenantScopedCache,
-	});
-
-	const queueRuntime = serviceConfig.runtime;
-
-	const retryPolicy = serviceConfig.retryPolicy;
-
-	const responsePolicy = resolveHttpResponsePolicy(env);
-
-	const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
-
-	const flash = isViewsMode(frontendMode) ? flashSessionOptionsFromEnvironment(env) : undefined;
-
-	// Exporters are created when the application starts; their endpoints are checked now.
-	resolveTracingEndpoint(env);
-	resolveAuditExportConfig(env);
-
-	const config = loadApplicationConfig(env);
-
-	const dbOptions = definition.database(env);
-
-	const testUrl = selectedTestDatabase(env);
-
-	if (testUrl) {
-		assertResolvedTestDatabase(testUrl, dbOptions.url, definition.defaults ?? {}, env);
-
-		if (env.REDIS_URL) {
-			assertSeparateTestRedis(env.REDIS_URL, definition.defaults?.REDIS_URL);
-		}
-	}
-
-	assertRuntimeConnection(env, dbOptions);
-
-	const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
-
-	validateApplicationDriverSettings(env, definition);
-
-	return {
-		dbOptions,
-		privileged,
-		production,
-		env,
-		frontendMode,
-		serviceConfig,
-		queueRuntime,
-		retryPolicy,
-		responsePolicy,
-		intendedUrl,
-		flash,
-		config,
-	};
-}
-
-function createBootAuth<A extends ApplicationAuthServices>(
-	definition: AppDefinition<A>,
-	{
-		modules,
-		env,
-		production,
-		authEvents,
-		credentialAdmission,
-		resolveTenant,
-		dispatchPasswordReset,
-		mail,
-	}: {
-		modules: readonly AppModule[];
-		mail: MailSender;
-		env: NonNullable<BootstrapOptions['environment']>;
-		production: boolean;
-		authEvents: AuthEvents;
-		credentialAdmission: NonNullable<ApplicationAuthOptions['credentialAdmission']>;
-		resolveTenant: ApplicationAuthOptions['resolveTenant'];
-		dispatchPasswordReset: PasswordResetDispatcher;
-	},
-): A {
-	const secret = env.SESSION_SECRET?.trim() ?? '';
-
-	const roleAbilities = definition.auth.roleAbilities ?? resolveAbilitiesForRole;
-
-	// Module grants join the application's; an ability granted twice is refused here, and the
-	// account services refuse a workspace grant the application's workspace grants also hold.
-	const grants = composeModuleAbilities(modules, roleAbilities, definition.tenancy);
-
-	const abilities = Object.freeze({
-		admin: Object.freeze([...ADMIN_ABILITIES, ...grants.member, ...grants.admin]),
-		member: Object.freeze([...MEMBER_ABILITIES, ...grants.member]),
-		resolveForRole: withModuleAbilities(roleAbilities, grants),
-	});
-
-	return definition.auth.create({
-		environment: env,
-		authEvents,
-		apiTokenScheme: definition.auth.apiTokenScheme,
-		credentialAdmission,
-		resolveTenant,
-		dispatchPasswordReset,
-		mail,
-		production,
-		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
-		// apps fail at boot without JWT_SECRET; development uses a per-process key.
-		jwtSecret:
-			env.JWT_SECRET?.trim() ||
-			(production ? '' : requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', env)),
-		sessionSecret: secret,
-		signatureSecret:
-			env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',
-		readSession: () => null,
-		abilities,
-		roleAbilities: abilities.resolveForRole,
-		moduleWorkspaceGrants: grants.workspace,
-		moduleAdminGrants: grants.adminByModule,
-	});
 }
 
 export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
@@ -782,12 +530,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const loadAppModules = moduleDiscovery.load;
 
-	const {
-		commands: migrations,
-		migrateFromBoot,
-		load,
-	} = composeMigrationCommands({
+	const { commands: migrations, migrateFromBoot } = composeMigrationCommands({
 		directory: resolve(definition.root, definition.migrations?.directory ?? 'src/db/migrations'),
+		allowMissingDirectory: definition.migrations?.directory === undefined,
 		tenancy: definition.tenancy,
 		defaults: definition.defaults,
 		database: definition.database,
@@ -816,7 +561,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	async function bootApplication(
 		options: BootstrapOptions,
-		inspectRoutesOnly = false,
+		{
+			inspectRoutesOnly = false,
+			environment = resolveBootEnvironment(definition, options.environment ?? process.env),
+		}: {
+			inspectRoutesOnly?: boolean;
+			environment?: ReturnType<typeof resolveBootEnvironment>;
+		} = {},
 	): Promise<BootstrappedApp> {
 		const profile = bootProfile(options.mode ?? 'command');
 
@@ -833,7 +584,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			intendedUrl,
 			flash,
 			config,
-		} = resolveBootConfiguration(definition, options.environment ?? process.env, schema);
+		} = resolveBootConfiguration(definition, environment, schema);
 
 		if (options.testing && (production || !selectedTestDatabase(env))) {
 			throw new Error(
@@ -965,11 +716,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			mail: drivers.mail,
 		});
 
-		if (definition.auth.session === false && auth.config.sessionEnabled !== false) {
-			throw new TypeError('Expected auth services without a session guard.');
-		}
-
 		const redisUrl = env.REDIS_URL?.trim();
+
+		let expectedMigrations = migrationInventoryCheck([]);
 
 		// An unsupported Redis refuses the boot before any schema side effect.
 		if (!inspectRoutesOnly) {
@@ -978,16 +727,20 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			}
 
 			// The migration path closes its admin connection before runtime starts.
-			await migrateFromBoot(env, dbOptions, production, options.migrate === true);
+			const inventory = await migrateFromBoot(
+				env,
+				dbOptions,
+				production,
+				options.migrate === true,
+				options.mode === 'http',
+			);
+
+			expectedMigrations = migrationInventoryCheck(inventory);
 
 			if (privileged) {
 				await assertOperationsDatabase(privileged, undefined, dbOptions, activeTenantsOnly);
 			}
 		}
-
-		const expectedMigrations = migrationInventoryCheck(
-			definition.migrations && !inspectRoutesOnly ? await load() : [],
-		);
 
 		const inspectTenantSchema = createTenantSchemaCheck(env, definition.migrations?.runtimeGrants);
 
@@ -1425,7 +1178,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function inspectRoutes(environment: NonNullable<BootstrapOptions['environment']>) {
 		const snapshot = Object.freeze({ ...environment });
 
-		const app = await bootApplication({ mode: 'command', environment: snapshot }, true);
+		const app = await bootApplication(
+			{ mode: 'command', environment: snapshot },
+			{ inspectRoutesOnly: true },
+		);
 
 		try {
 			return { inventory: getRouteInventory(app.routes) };
@@ -1447,7 +1203,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	 * the boot would throw; prints the boot's production warnings.
 	 */
 	function checkEnvironment(environment: Readonly<Record<string, string | undefined>>): void {
-		resolveBootConfiguration(definition, environment, schema);
+		resolveBootConfiguration(definition, resolveBootEnvironment(definition, environment), schema);
 	}
 
 	const accounts = definition.auth.accounts;
@@ -1457,18 +1213,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		accountDirectory: AccountDirectoryDefinition,
 		environment: Readonly<Record<string, string | undefined>>,
 	) {
-		const snapshot = Object.freeze({ ...environment });
+		const snapshot = resolveBootEnvironment(definition, environment);
 
 		return {
 			accounts: accountDirectory,
-			environment: resolveBootEnvironment(definition, snapshot).env,
+			environment: snapshot.env,
 			boot: (repositories: NonNullable<DatabaseDefinition['repositories']>) =>
-				bootstrapApp({
-					migrate: false,
-					mode: 'command',
-					environment: snapshot,
-					persistence: { repositories },
-				}),
+				bootApplication(
+					{ migrate: false, mode: 'command', persistence: { repositories } },
+					{ environment: snapshot },
+				),
 		};
 	}
 

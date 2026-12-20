@@ -23,7 +23,10 @@ const defaults: Environment = Object.freeze({
 });
 
 function commands(
-	options: { migrate?: (environment?: Environment) => Promise<void> | Promise<number> } = {},
+	options: {
+		defaults?: Environment;
+		migrate?: (environment?: Environment) => Promise<void> | Promise<number>;
+	} = {},
 ) {
 	const calls: EnsureCall[] = [];
 
@@ -178,6 +181,32 @@ describe('provisioning', () => {
 });
 
 describe('environment resolution', () => {
+	test.each([
+		[{ NODE_ENV: 'production' }, { APP_ENV: 'development' }],
+		[{ APP_ENV: 'production' }, { NODE_ENV: 'development' }],
+	])('retains the application production setting %p with input %p', async (mode, input) => {
+		const { calls, databases, migrations } = commands({ defaults: { ...defaults, ...mode } });
+
+		await expect(migrations.rollback(input)).rejects.toThrow('pass --force to confirm');
+		await expect(migrations.fresh(input)).rejects.toThrow(
+			'only available in development/test environments',
+		);
+		await expect(migrations.migrate(input)).rejects.toBeInstanceOf(Stopped);
+		expect(databases).toEqual([{ ...mode, ...input, TENANCY_DRIVER: 'rls' }]);
+		expect(calls).toEqual([{ provision: false, environment: databases[0] }]);
+	});
+
+	test('a supplied DATABASE_URL displaces a default APP_DATABASE_URL and owner credentials', async () => {
+		const { databases, migrations } = commands({
+			defaults: { ...defaults, APP_DATABASE_URL: 'postgres://app@db/default-application' },
+		});
+
+		const input = { APP_ENV: 'local', DATABASE_URL: 'postgres://runtime@db/selected' };
+
+		await expect(migrations.status(input)).rejects.toBeInstanceOf(Stopped);
+		expect(databases).toEqual([{ ...input, TENANCY_DRIVER: 'rls' }]);
+	});
+
 	test('outside production a missing runtime URL takes only the database defaults', async () => {
 		const { calls, migrations } = commands();
 
