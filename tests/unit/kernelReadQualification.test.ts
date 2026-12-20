@@ -45,6 +45,8 @@ function instrumentedKernel(
 ) {
 	const invocations: unknown[] = [];
 
+	const descriptors: unknown[] = [];
+
 	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
 		production: false,
 		metadata: anonymous,
@@ -55,13 +57,49 @@ function instrumentedKernel(
 		...dependencies,
 		invoke(envelope, work, options) {
 			invocations.push(envelope.metadata?.phase);
+			descriptors.push(envelope.metadata);
 
 			return dependencies.invoke(envelope, work, options);
 		},
 	});
 
-	return { kernel, invocations };
+	return { kernel, invocations, descriptors };
 }
+
+test('anonymous business routes share only a frozen descriptor for the current template', async () => {
+	const { kernel, descriptors } = instrumentedKernel();
+
+	const route = kernel.route(() => new Response(currentRequestMeta().requestId));
+
+	const handle = createInProcessHandler({
+		environment: {},
+		routes: { '/api/first': { GET: route }, '/api/second': { GET: route } },
+	});
+
+	try {
+		for (const [index, path] of ['first', 'first', 'second', 'first'].entries()) {
+			const id = 'request-' + String(index);
+
+			const response = await handle(
+				new Request(origin + '/api/' + path, { headers: { 'x-request-id': id } }),
+			);
+
+			expect(await response.text()).toBe(id);
+			expect(descriptors[index]).toEqual({
+				phase: 'business',
+				routeTemplate: '/api/' + path,
+				credentialSource: null,
+			});
+			expect(Object.isFrozen(descriptors[index])).toBe(true);
+		}
+
+		expect(descriptors[1]).toBe(descriptors[0]);
+		expect(descriptors[2]).not.toBe(descriptors[0]);
+	} finally {
+		await handle.drain();
+		kernel.dispose();
+	}
+});
 
 test('eligible reads retain method, middleware, streaming and telemetry behavior without persistence', async () => {
 	const exporter = new InMemorySpanExporter();

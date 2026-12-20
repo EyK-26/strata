@@ -386,6 +386,175 @@ describe('bodySizeLimitMiddleware', () => {
 		})(valid);
 	});
 
+	test('JSON and validator reads count UTF-8 bytes across chunks and lock the native body once', async () => {
+		const bytes = new TextEncoder().encode('{"a":"é"}');
+
+		for (const method of ['json', 'arrayBuffer'] as const) {
+			for (const max of [bytes.length, bytes.length - 1]) {
+				const chunks = [bytes.slice(0, 7), bytes.slice(7)];
+
+				const request = new Request('http://example.test', {
+					method: 'POST',
+					headers: { 'content-length': '1' },
+					body: new ReadableStream({
+						pull(controller) {
+							const chunk = chunks.shift();
+
+							if (chunk) {
+								controller.enqueue(chunk);
+							} else {
+								controller.close();
+							}
+						},
+					}),
+				});
+
+				const response = await composeMiddleware(
+					createBodySizeLimitMiddleware(100),
+					createBodySizeLimitMiddleware(max),
+				)(async (request) => {
+					expect(request.bodyUsed).toBe(false);
+					const reading = request[method]();
+
+					expect(request.bodyUsed).toBe(true);
+					expect(request.body?.locked).toBe(true);
+					expect(() => request.clone()).toThrow(TypeError);
+					await expect(request.arrayBuffer()).rejects.toBeInstanceOf(TypeError);
+					const value = await reading;
+
+					if (method === 'json') {
+						expect(value).toEqual({ a: 'é' });
+					} else {
+						expect(value).toEqual(bytes.buffer);
+					}
+
+					return Response.json({ ok: true });
+				})(request);
+
+				expect(response.status).toBe(max === bytes.length ? 200 : 413);
+			}
+		}
+	});
+	test('a rejected source cancellation cannot replace a body limit failure', async () => {
+		for (const length of ['1', '100']) {
+			let cancellations = 0;
+
+			const request = new Request('http://example.test', {
+				method: 'POST',
+				headers: { 'content-length': length },
+				body: new ReadableStream({
+					pull(controller) {
+						controller.enqueue(new Uint8Array(20));
+					},
+					cancel() {
+						cancellations++;
+
+						return Promise.reject(new Error('source closed'));
+					},
+				}),
+			});
+
+			const response = await composeMiddleware(createBodySizeLimitMiddleware(8))(async (req) =>
+				Response.json(await req.json()),
+			)(request);
+
+			expect(response.status).toBe(413);
+			expect(cancellations).toBe(1);
+		}
+	});
+
+	test('an interrupted buffered read rejects with the disconnect reason and cancels its source once', async () => {
+		const client = new AbortController();
+
+		const started = Promise.withResolvers<void>();
+
+		const reasons: unknown[] = [];
+
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull() {
+					started.resolve();
+				},
+				cancel(reason) {
+					reasons.push(reason);
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+
+		const request = new Request('http://example.test', {
+			method: 'POST',
+			body,
+			signal: client.signal,
+		});
+
+		await createBodySizeLimitMiddleware(16)(request, async () => {
+			const pending = request.json();
+
+			await started.promise;
+			const reason = new Error('disconnected');
+
+			client.abort(reason);
+			await expect(pending).rejects.toBe(reason);
+			expect(reasons).toEqual([reason]);
+			expect(body.locked).toBe(false);
+
+			return new Response(null, { status: 204 });
+		});
+	});
+	test('unused request bytes are unavailable after dispatch and invalid JSON stays invalid', async () => {
+		const request = new Request('http://example.test', { method: 'POST', body: '{}' });
+
+		await createBodySizeLimitMiddleware(16)(
+			request,
+			async () => new Response(null, { status: 204 }),
+		);
+		await expect(request.json()).rejects.toHaveProperty('name', 'AbortError');
+		const invalid = new Request('http://example.test', { method: 'POST', body: '{' });
+
+		await createBodySizeLimitMiddleware(16)(invalid, async () => {
+			await expect(invalid.json()).rejects.toBeInstanceOf(SyntaxError);
+
+			return new Response(null, { status: 400 });
+		});
+	});
+	test('prior body access and clones keep both JSON readers on the same limited stream', async () => {
+		const request = new Request('http://example.test', { method: 'POST', body: '{"ok":true}' });
+
+		await createBodySizeLimitMiddleware(16)(request, async () => {
+			const params = { id: 'one' };
+
+			Object.defineProperty(request, 'params', { value: params });
+			const copy = request.clone();
+
+			expect(Reflect.get(copy, 'params')).toBe(params);
+
+			expect(await request.json()).toEqual({ ok: true });
+			expect(new TextDecoder().decode(await copy.arrayBuffer())).toBe('{"ok":true}');
+
+			return Response.json({});
+		});
+		const bytes = new Request('http://example.test', { method: 'POST', body: 'ok' });
+
+		await createBodySizeLimitMiddleware(16)(bytes, async () => {
+			expect(bytes.body?.locked).toBe(false);
+			expect(new TextDecoder().decode(await bytes.arrayBuffer())).toBe('ok');
+
+			return new Response(null, { status: 204 });
+		});
+	});
+	test('form data remains available through the bounded streaming fallback', async () => {
+		const req = new Request('http://example.test', {
+			method: 'POST',
+			body: new URLSearchParams({ name: 'one' }),
+		});
+
+		await createBodySizeLimitMiddleware(16)(req, async () => {
+			expect((await req.formData()).get('name')).toBe('one');
+
+			return new Response(null, { status: 204 });
+		});
+	});
 	test('invalid limits fail at construction and malformed environment values are rejected', () => {
 		for (const limit of [0, -1, NaN, Infinity, 1.5]) {
 			expect(() => createBodySizeLimitMiddleware(limit)).toThrow(RangeError);

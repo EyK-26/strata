@@ -13,6 +13,10 @@ import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import {
+	type ApplicationConfig,
+	prepareExecutionMetadata,
+} from '@getstrata/core/runtime/application';
+import {
 	createPublicTenantSelector,
 	publicTenantHostname,
 } from '@getstrata/core/tenant/publicTenantHost';
@@ -163,6 +167,28 @@ export function createHttpPersistence(
 				})
 			: undefined;
 
+	// The route declaration belongs to this kernel. Keep one validated descriptor
+	// per live declaration, even when the same handler serves multiple templates.
+	const businessMetadata = new WeakMap<object, ApplicationConfig>();
+
+	const forAnonymousRoute = (route: object, routeTemplate: string) => {
+		const previous = businessMetadata.get(route);
+
+		if (previous && previous.routeTemplate === routeTemplate) {
+			return previous;
+		}
+
+		const prepared = prepareExecutionMetadata({
+			routeTemplate,
+			phase: 'business',
+			credentialSource: null,
+		});
+
+		businessMetadata.set(route, prepared);
+
+		return prepared;
+	};
+
 	const selectPublic = options.publicTenancy
 		? createPublicTenantSelector(options.publicTenancy)
 		: undefined;
@@ -185,7 +211,7 @@ export function createHttpPersistence(
 			transport.phase = 'metadata';
 		}
 
-		const metadata = { routeTemplate: meta.routeTemplate ?? '', phase: 'metadata' };
+		const routeTemplate = meta.routeTemplate ?? '';
 
 		const readIdentity = () =>
 			invoke(
@@ -193,7 +219,7 @@ export function createHttpPersistence(
 					kind: 'request',
 					externalId,
 					signal: request.signal,
-					metadata,
+					metadata: { routeTemplate, phase: 'metadata' },
 					actor: { kind: 'system', policy: 'http.identity-metadata' },
 				},
 				async (ports) => {
@@ -473,15 +499,18 @@ export function createHttpPersistence(
 				kind: 'request',
 				externalId,
 				signal: request.signal,
-				metadata: {
-					...metadata,
-					phase: verifiedTenant
-						? 'verified-integration'
-						: identity
-							? 'identity-operation'
-							: 'business',
-					credentialSource: established.auth.credentialSource,
-				},
+				metadata:
+					established === anonymous && !identity
+						? forAnonymousRoute(route, routeTemplate)
+						: {
+								routeTemplate,
+								phase: verifiedTenant
+									? 'verified-integration'
+									: identity
+										? 'identity-operation'
+										: 'business',
+								credentialSource: established.auth.credentialSource,
+							},
 				...(verifiedTenant
 					? { actor: { kind: 'system' as const, policy: 'http.verified-integration' } }
 					: scim

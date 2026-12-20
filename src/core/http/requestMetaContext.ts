@@ -65,7 +65,9 @@ type RequestMeta = {
 
 const requestMetaContext = createAsyncContextStore<RequestMeta>('@getstrata/requestMetaContext');
 
-function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T | Promise<T>): T | Promise<T> {
+function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T): T;
+function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T | Promise<T>): T | Promise<T>;
+function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T): T {
 	return requestMetaContext.run(meta, callback);
 }
 

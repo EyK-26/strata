@@ -193,7 +193,7 @@ function unhandledErrorResponse(error: unknown, logger: LogWriter = appLogger): 
 	);
 }
 
-async function enterTransportRequest<T, Result extends Response | undefined>(
+function enterTransportRequest<T, Result extends Response | undefined>(
 	request: Request,
 	server: Server<T> | undefined,
 	track: TrackRequest,
@@ -209,7 +209,7 @@ async function enterTransportRequest<T, Result extends Response | undefined>(
 
 	const requestId = resolveRequestId(request);
 
-	return await runWithRequestMeta(
+	return runWithRequestMeta(
 		{
 			...currentRequestMeta(),
 			...transport.meta(request, server),

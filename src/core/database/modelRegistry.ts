@@ -440,13 +440,14 @@ interface BoundRegistry {
  * caller holding that definition; `get` re-attaches them, and is the cache's one erasure point.
  */
 function createDefinitionCache<D extends object>() {
-	const entries = new Map<D, unknown>();
+	let entries: Map<D, unknown> | undefined;
 
 	return {
 		get<V>(definition: D): V | undefined {
-			return entries.get(definition) as V | undefined;
+			return entries?.get(definition) as V | undefined;
 		},
 		set(definition: D, value: unknown): void {
+			entries ??= new Map();
 			entries.set(definition, value);
 		},
 	};
@@ -477,7 +478,7 @@ function createBoundRegistryFactory(
 
 			const models = createDefinitionCache<AnyModelDefinition>();
 
-			const mutation = createMutationPorts(ownership, authority.assertActive);
+			let mutationPorts: ReturnType<typeof createMutationPorts> | undefined;
 
 			const tenant = context.tenant;
 
@@ -600,6 +601,9 @@ function createBoundRegistryFactory(
 				// The prepared template erases the definition's row and key types; bound
 				// repositories, hooks and reselection all work on the erased row shape.
 				const definition = template.definition as RepoDef;
+
+				mutationPorts ??= createMutationPorts(ownership, authority.assertActive);
+				const mutation = mutationPorts;
 
 				const binding: RepositoryBinding<Row, string> = {
 					session,

@@ -24,15 +24,30 @@ const methods = new Set([
 // Claim the transport receipt so it does not fall back to another writer.
 const skipLog = () => {};
 
+async function logCompletion(
+	next: () => Promise<Response>,
+	log: (status: number, durationMs: number) => void,
+): Promise<Response> {
+	const startedAt = performance.now();
+
+	const response = await next();
+
+	const durationMs = Math.round(performance.now() - startedAt);
+
+	log(response.status, durationMs);
+
+	return response;
+}
+
 function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middleware {
-	return async (request: Request, next: () => Promise<Response>) => {
+	return (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
 
 		const requestId = resolveRequestId(request);
 
 		const logCorrelation = meta.request === request ? (meta.logCorrelation ?? {}) : {};
 
-		const dispatch = async () => {
+		const dispatch = () => {
 			const transport = currentRequestMeta().transport;
 
 			const log = (status: number, durationMs: number, phase?: string) =>
@@ -57,15 +72,7 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 				return next();
 			}
 
-			const startedAt = performance.now();
-
-			const response = await next();
-
-			const durationMs = Math.round(performance.now() - startedAt);
-
-			log(response.status, durationMs);
-
-			return response;
+			return logCompletion(next, log);
 		};
 
 		return runWithLogger(logger, () =>

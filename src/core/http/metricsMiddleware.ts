@@ -6,7 +6,7 @@ import { currentRequestMeta } from './requestMetaContext';
 function createMetricsMiddleware(
 	registry: PrometheusRegistry = new PrometheusRegistry(),
 ): Middleware {
-	return async (request: Request, next: () => Promise<Response>) => {
+	return (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
 
 		const observe = (status: number, durationMs: number) => {
@@ -25,18 +25,25 @@ function createMetricsMiddleware(
 			return next();
 		}
 
-		const startedAt = performance.now();
-
-		let response: Response | undefined;
-
-		try {
-			response = await next();
-
-			return response;
-		} finally {
-			observe(response?.status ?? 500, performance.now() - startedAt);
-		}
+		return observeCompletion(next, observe);
 	};
+}
+
+async function observeCompletion(
+	next: () => Promise<Response>,
+	observe: (status: number, durationMs: number) => void,
+): Promise<Response> {
+	const startedAt = performance.now();
+
+	let response: Response | undefined;
+
+	try {
+		response = await next();
+
+		return response;
+	} finally {
+		observe(response?.status ?? 500, performance.now() - startedAt);
+	}
 }
 
 export { createMetricsMiddleware };

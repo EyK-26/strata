@@ -90,7 +90,7 @@ function createSecurityHeadersMiddleware(
 
 	const defaults = Object.entries(fixed);
 
-	return async (request: Request, next: () => Promise<Response>) => {
+	return (request: Request, next: () => Promise<Response>) => {
 		let nonce: string | undefined;
 
 		const resolveCspNonce = () => (nonce ??= generateCspNonce());
@@ -99,7 +99,7 @@ function createSecurityHeadersMiddleware(
 
 		const presentation = (existing.request === request && existing.presentation) || {};
 
-		return await runWithRequestMeta(
+		return runWithRequestMeta(
 			{
 				...existing,
 				request,

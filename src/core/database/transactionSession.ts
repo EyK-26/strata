@@ -291,7 +291,14 @@ function healthy<T>(business: Business<T>): boolean {
 
 /** One execution-local persistence context; task and resource ownership stay in the kernel. */
 class TransactionRuntime {
-	private readonly storage = new AsyncLocalStorage<Branch | undefined>();
+	// A session with no transaction has no branch to propagate. Each runtime
+	// still owns its own storage from the first transaction onwards.
+	private branches?: AsyncLocalStorage<Branch | undefined>;
+	private get storage(): AsyncLocalStorage<Branch | undefined> {
+		this.branches ??= new AsyncLocalStorage<Branch | undefined>();
+
+		return this.branches;
+	}
 
 	constructor(
 		private readonly context: ExecutionContext,
@@ -308,7 +315,7 @@ class TransactionRuntime {
 	assertOutside(): void {
 		this.operations.assertActive();
 
-		if (this.storage.getStore()) {
+		if (this.branches?.getStore()) {
 			throw scopeError();
 		}
 	}

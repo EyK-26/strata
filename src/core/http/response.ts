@@ -127,24 +127,21 @@ function withJsonErrorHandling<TArgs extends unknown[]>(
 }
 
 function createJsonErrorMiddleware(): Middleware {
-	return async (request, next) =>
-		await runWithRequestMeta(
-			{ ...currentRequestMeta(), request, errorFormat: 'json' },
-			async () => {
-				try {
-					return await next();
-				} catch (error) {
-					return errorResponse(error);
-				}
-			},
-		);
+	return (request, next) =>
+		runWithRequestMeta({ ...currentRequestMeta(), request, errorFormat: 'json' }, async () => {
+			try {
+				return await next();
+			} catch (error) {
+				return errorResponse(error);
+			}
+		});
 }
 
 function createWebErrorMiddleware(options: WebErrorResponseOptions = {}): Middleware {
 	const captured = { ...options };
 
-	return async (request, next) =>
-		await runWithRequestMeta(
+	return (request, next) =>
+		runWithRequestMeta(
 			{
 				...currentRequestMeta(),
 				errorFormat: 'web',

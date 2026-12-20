@@ -69,17 +69,27 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 
 	const now = options.now ?? (() => performance.now());
 
-	const partitions = new Map<
-		string,
-		{ readonly buckets: BoundedThrottleStore; readonly overflow: BoundedThrottleStore }
-	>();
+	type Partition = {
+		readonly buckets: BoundedThrottleStore;
+		readonly overflow: BoundedThrottleStore;
+	};
+
+	const partitions = new Map<string, Partition>();
 
 	let disposed = false;
 
 	let pruned = 0;
 
+	// Avoid serializing a scope/window pair again on every hit. No client,
+	// tenant or credential data belongs to this partition lookup.
+	let recent: { scope: string; decayMs: number; partition: Partition } | undefined;
+
 	const partitionFor = (scope: string, decaySeconds: number) => {
 		const decayMs = decaySeconds * 1000;
+
+		if (recent && recent.scope === scope && recent.decayMs === decayMs) {
+			return recent.partition;
+		}
 
 		const id = JSON.stringify([scope, decayMs]);
 
@@ -100,6 +110,8 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 			};
 			partitions.set(id, partition);
 		}
+
+		recent = { scope, decayMs, partition };
 
 		return partition;
 	};
@@ -147,6 +159,7 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 		},
 		dispose() {
 			disposed = true;
+			recent = undefined;
 			partitions.clear();
 		},
 		stats(): MemoryThrottleStats {

@@ -151,7 +151,23 @@ function actor(input: unknown): ExecutionActor {
 	throw new TypeError('Invalid execution actor.');
 }
 
-/** Normalization always copies metadata (defaulting to an empty record). */
+// Only detached, deeply frozen snapshots created here are reusable. A caller
+// freezing its own input does not establish that the nested graph is immutable.
+const preparedMetadata = new WeakSet<object>();
+
+function prepareExecutionMetadata(input: ApplicationConfig): ApplicationConfig {
+	const snapshot = metadata(input);
+
+	preparedMetadata.add(snapshot);
+
+	return snapshot;
+}
+
+function isPreparedMetadata(input: unknown): input is ApplicationConfig {
+	return typeof input === 'object' && input !== null && preparedMetadata.has(input);
+}
+
+/** Ordinary metadata is copied on every admission. */
 type NormalizedEnvelope<Envelope extends ExecutionEnvelope = ExecutionEnvelope> = Envelope & {
 	readonly metadata: ApplicationConfig;
 };
@@ -194,7 +210,9 @@ function normalizeExecutionEnvelope(input: unknown): NormalizedEnvelope {
 		result.externalId = value.externalId;
 	}
 
-	const copiedMetadata = metadata(value.metadata === undefined ? {} : value.metadata);
+	const copiedMetadata = isPreparedMetadata(value.metadata)
+		? value.metadata
+		: metadata(value.metadata === undefined ? {} : value.metadata);
 
 	// Reserve metadata's position in the field order; the final spread repeats the value.
 	result.metadata = copiedMetadata;
@@ -358,4 +376,9 @@ function ownExecutionContext(
 }
 
 export type { NormalizedEnvelope };
-export { normalizeExecutionEnvelope, ownExecutionContext, readDrainOnStop };
+export {
+	normalizeExecutionEnvelope,
+	ownExecutionContext,
+	prepareExecutionMetadata,
+	readDrainOnStop,
+};
