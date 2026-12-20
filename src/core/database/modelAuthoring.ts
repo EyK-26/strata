@@ -170,6 +170,7 @@ function defineAuthoredModel<
 	const columns = Object.keys(fields);
 
 	const casts: Record<string, CastType> = Object.create(null);
+
 	const fieldKinds: Partial<Record<string, ModelFieldKind>> = Object.create(null);
 
 	for (const [name, value] of Object.entries(fields)) {
@@ -182,6 +183,7 @@ function defineAuthoredModel<
 		if (cast) {
 			casts[name] = cast;
 		}
+
 		if (value.kind) {
 			fieldKinds[name] = value.kind;
 		}

@@ -616,6 +616,7 @@ test('upgrade planning rejects ambiguous inventory, incompatible layers and nest
 		expect(await plan()).toBe(0);
 		expect(output.mock.calls.at(-1)?.[0]).toContain('--no-docker');
 		const historical = JSON.stringify({ version: 1, emittedArtifacts: ['src/app.ts'] });
+
 		await writeFile(inventory, historical);
 		expect(await plan()).toBe(1);
 		expect(error.mock.calls.flat().join(' ')).toContain(

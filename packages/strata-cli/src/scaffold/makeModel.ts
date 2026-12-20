@@ -100,8 +100,11 @@ function migrationScaffold(table: string, key: string, keyType: string, tenancy?
 /** Only a paired migration guarantees a writable display column and the key strategy. */
 function modelSeeder(name: string, model: string, segments: string[], stringKey?: string) {
 	const file = seederScaffold(name);
+
 	const path = '../'.repeat(file.segments.length - 2) + segments.slice(1).join('/');
+
 	const fn = file.segments.at(-1)?.slice(0, -3);
+
 	const values = stringKey ? `, { ${stringKey}: crypto.randomUUID() }` : '';
 
 	return {
@@ -213,6 +216,7 @@ export { ${className} };
 `;
 
 	const segments = ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`];
+
 	const files = [{ segments, content, label: 'Model' }];
 
 	if (migration) {
@@ -239,6 +243,7 @@ export { ${className} };
 			migration && key !== 'name'
 				? modelSeeder(name, className, segments, keyType === 'string' ? key : undefined)
 				: seederScaffold(name);
+
 		files.push(seeder);
 	}
 
@@ -250,6 +255,7 @@ export { ${className} };
 				key,
 				stringKey: keyType === 'string',
 				field: 'name',
+				rls,
 			}),
 		);
 	}

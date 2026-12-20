@@ -174,8 +174,11 @@ describe('class model authoring', () => {
 			async (database) => {
 				await schema(database);
 				const categories = database.model(Category);
+
 				const notes = database.model(Note);
+
 				const category = await categories.create({ name: 'catalog' });
+
 				await notes.create({
 					body: 'first',
 					category_id: category.id,
@@ -194,8 +197,13 @@ describe('class model authoring', () => {
 							: { category: loadedCategory?.displayName() ?? null }),
 					};
 				};
+
 				const unloaded = await notes.where({ body: 'first' }).first();
-				if (!unloaded) throw new Error('Expected the note fixture.');
+
+				if (!unloaded) {
+					throw new Error('Expected the note fixture.');
+				}
+
 				expect(present(unloaded)).toEqual({ body: 'first' });
 
 				statements.length = 0;
@@ -203,6 +211,7 @@ describe('class model authoring', () => {
 					.with('category')
 					.orderBy({ column: 'id', direction: 'ASC' })
 					.get();
+
 				expect(eager.map(present)).toEqual([
 					{ body: 'first', category: 'CATALOG' },
 					{ body: 'second', category: 'CATALOG' },
@@ -214,6 +223,7 @@ describe('class model authoring', () => {
 
 				statements.length = 0;
 				const loaded = await categories.with('notes').findOrFail(category.id);
+
 				expect(
 					loaded
 						.loaded('notes')

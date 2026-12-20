@@ -156,8 +156,11 @@ test('nested model serialization applies visibility and rejects cycles', async (
 
 test('one visibility policy applies to attributes, appends, and loaded relationships', async () => {
 	const visible = ['id', 'label', 'caption'];
+
 	const hidden = ['label', 'caption'];
+
 	let captionReads = 0;
+
 	class Entry extends defineModel({
 		table: 'serializable_entries',
 		fields: { id: field.number(), label: field.string(), detail: field.string() },
@@ -174,6 +177,7 @@ test('one visibility policy applies to attributes, appends, and loaded relations
 			throw new Error('Filtered accessors must not run.');
 		}
 	}
+
 	class Child extends defineModel({
 		table: 'serializable_children',
 		fields: { id: field.number(), confidential: field.string() },
@@ -200,9 +204,13 @@ test('one visibility policy applies to attributes, appends, and loaded relations
 		},
 		async (database) => {
 			const entries = database.model(Entry);
+
 			const values = { id: 1, label: 'one', detail: 'internal' };
+
 			const first = entries.hydrate(values);
+
 			const second = entries.hydrate({ ...values, id: 2 });
+
 			const child = database.model(Child).hydrate({ id: 3, confidential: 'hidden' });
 
 			first.setLoaded('child', child);

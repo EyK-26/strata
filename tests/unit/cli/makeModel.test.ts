@@ -269,6 +269,8 @@ test('make:model honors RLS for a bundled migration and excludes untrusted tenan
 		);
 
 		expect(controller).toContain('readonly destroy');
+		expect(controller).toContain('privateJsonResponse(InvoiceResource(record), { status: 201 })');
+		expect(controller).not.toContain('createdResponse');
 		expect(controller).not.toContain('readonly edit');
 		expect(controller).not.toContain('readonly create');
 	}));
@@ -297,14 +299,17 @@ test('a late controller collision rolls back all new files and preserves applica
 test('model-aware resource generation uses the existing class, its key, and a selected field', () =>
 	workspace(async (root) => {
 		const models = join(root, 'src/models/Sales');
+
 		await mkdir(models, { recursive: true });
 		const path = join(models, 'Product.ts');
+
 		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
 export class Product extends defineModel({
   table: 'catalog_products',
   primaryKey: 'sku',
   fields: { sku: field.string(), label: field.string().nullable(), cost: field.number() },
 }) { static $fillable = ['label'] as const; }`;
+
 		await writeFile(path, source);
 		await makeControllerCommand(
 			'ProductController',
@@ -314,6 +319,7 @@ export class Product extends defineModel({
 			'--field=label',
 		);
 		const controller = join(root, 'src/http/controllers/ProductController.ts');
+
 		const generated = await readFile(controller, 'utf8');
 
 		expect(generated).toContain('from "../../models/Sales/Product.ts"');
@@ -341,7 +347,9 @@ export class Product extends defineModel({
 test('model-aware resource generation refuses invalid requests before writing', () =>
 	workspace(async (root) => {
 		const models = join(root, 'src/models');
+
 		const outside = join(root, 'unrelated');
+
 		await mkdir(models, { recursive: true });
 		await mkdir(outside);
 		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
@@ -349,6 +357,7 @@ export default class Product extends defineModel({
   table: 'catalog_products',
   fields: { id: field.number(), stock: field.number(), label: field.string() },
 }) { static $fillable = ['label'] as const; }`;
+
 		await writeFile(join(models, 'Product.ts'), source);
 		await writeFile(
 			join(models, 'SaveReportRequest.ts'),
@@ -387,6 +396,7 @@ export default class SaveReportRequest extends defineModel({
 		] as const) {
 			await expect(makeControllerCommand('Nested/Product', ...options)).rejects.toThrow(message);
 		}
+
 		await makeControllerCommand('--help');
 		expect(await readdir(join(root, 'src'))).toEqual(['models']);
 		await makeControllerCommand(

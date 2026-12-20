@@ -88,7 +88,9 @@ function serializeModelAttributes(
 	state: SerializationState,
 ): Record<string, unknown> {
 	const hidden = ModelClass.$hidden;
+
 	const visible = state.visible ?? ModelClass.$visible;
+
 	const includes = (key: string) =>
 		!state.hidden.has(key) &&
 		(state.revealed.has(key) ||

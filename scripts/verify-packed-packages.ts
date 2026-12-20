@@ -355,7 +355,9 @@ export class Checkout extends FormRequest.rules({
 			const config = join(consumer, `tsconfig.${profile}.json`);
 
 			const declarations = profile === 'request-declarations';
+
 			const files = [declarations ? 'src/requests.ts' : 'src/all.ts'];
+
 			await writeFile(config, JSON.stringify({ compilerOptions: options, files }));
 			const compiled = await run([join(consumer, 'node_modules/.bin/tsc'), '-p', config], consumer);
 

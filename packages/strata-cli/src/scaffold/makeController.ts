@@ -10,7 +10,7 @@ import {
 	scaffoldNameParts,
 	writeScaffoldFile,
 } from './scaffoldFile';
-import { toPascalCase } from './utils';
+import { scaffoldChoices, toPascalCase } from './utils';
 
 interface ResourceModel {
 	readonly segments: string[];
@@ -19,6 +19,7 @@ interface ResourceModel {
 	readonly key: string;
 	readonly stringKey: boolean;
 	readonly field: string;
+	readonly rls: boolean;
 }
 
 function propertyName(name: string): string {
@@ -29,19 +30,25 @@ function propertyName(name: string): string {
 
 function renderResourceController(className: string, segments: string[], model?: ResourceModel) {
 	const local = model?.name ?? 'Item';
+
 	const request = model ? `Save${className.slice(0, -'Controller'.length)}Request` : 'SaveRequest';
+
 	const record = [className, 'BusinessRouteHandler', 'FormRequest', 'Request', request].includes(
 		local,
 	)
 		? `Resource${local}`
 		: local;
+
 	const field = model?.field ?? 'name';
+
 	const present = model ? `${model.name}Resource` : 'this.present';
+
 	const modelImport =
 		model &&
 		relative(dirname(join(...segments)), join(...model.segments))
 			.split(sep)
 			.join('/');
+
 	const imported =
 		model?.exportedName === 'default'
 			? record
@@ -88,10 +95,20 @@ export function ${present}(record: ${record}) {
 		? `database.model(${record}).create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`
 		: 'this.collection.create(database, values)';
 
+	const json = model?.rls ? 'privateJsonResponse' : 'jsonResponse';
+
+	const responseImports = model?.rls
+		? 'noContentResponse, privateJsonResponse'
+		: 'createdResponse, jsonResponse, noContentResponse';
+
+	const created = model?.rls
+		? `privateJsonResponse(${present}(record), { status: 201 })`
+		: `createdResponse(${present}(record))`;
+
 	return `import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
 import { FormRequest } from "@getstrata/core/http/formRequest";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
-import { createdResponse, jsonResponse, noContentResponse } from "@getstrata/core/http/response";
+import { ${responseImports} } from "@getstrata/core/http/response";
 import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
 ${source}
 
@@ -106,7 +123,7 @@ class ${className}${model ? '' : '<Item extends Editable>'} {${adapter}
 
     const result = await ${list};
 
-    return jsonResponse({ data: result.data.map(${present}), meta: result.meta });
+    return ${json}({ data: result.data.map(${present}), meta: result.meta });
   };
 
   readonly store: BusinessRouteHandler = async (request, { database }) => {
@@ -114,15 +131,15 @@ class ${className}${model ? '' : '<Item extends Editable>'} {${adapter}
 
     const record = await ${create};
 
-    return createdResponse(${present}(record));
+    return ${created};
   };
 
-  readonly show = (_request: Request, record: ${record}) => jsonResponse(${present}(record));
+  readonly show = (_request: Request, record: ${record}) => ${json}(${present}(record));
 
   readonly update = async (request: Request, record: ${record}) => {
     const values = await new ${request}().validate(request);
 
-    return jsonResponse(${present}(await record.update(values)));
+    return ${json}(${present}(await record.update(values)));
   };
 
   readonly destroy = async (_request: Request, record: ${record}) => {
@@ -142,6 +159,7 @@ function controllerScaffold(input: string, resource: boolean, model?: ResourceMo
 	const name = parts.at(-1) ?? '';
 
 	const className = name.endsWith('Controller') ? name : `${name}Controller`;
+
 	const segments = ['src', 'http', 'controllers', ...parts.slice(0, -1), `${className}.ts`];
 
 	const content = resource
@@ -170,13 +188,17 @@ async function loadResourceModel(
 	keyType?: string,
 ): Promise<ResourceModel> {
 	const parts = scaffoldNameParts(modelName, 'make:controller --model').map(toPascalCase);
+
 	const leaf = parts.at(-1) ?? '';
+
 	const segments = ['src', 'models', ...parts.slice(0, -1), `${leaf}.ts`];
+
 	let path = process.cwd();
 
 	for (const [index, segment] of segments.entries()) {
 		path = join(path, segment);
 		const entry = lstatSync(path, { throwIfNoEntry: false });
+
 		if (!entry) {
 			throw new Error(
 				`Model ${modelName} was not found at ${segments.join('/')}. Generate it with make:model or use its relative name under src/models.`,
@@ -191,13 +213,16 @@ async function loadResourceModel(
 	}
 
 	const exports: Record<string, unknown> = await import(pathToFileURL(path).href);
+
 	for (const exportedName of new Set([parts.join(''), leaf, 'default'])) {
 		const model = exports[exportedName];
+
 		if (!isModelClass(model)) {
 			continue;
 		}
 
 		const key = modelTable(model).primaryKey;
+
 		if (key === field) {
 			throw new Error('--field must be distinct from the primary key.');
 		}
@@ -209,6 +234,7 @@ async function loadResourceModel(
 		}
 
 		const declaredType = modelFieldKind(model, key);
+
 		if (keyType && declaredType && keyType !== declaredType) {
 			throw new Error(`--key-type must match the model's declared ${declaredType} primary key.`);
 		}
@@ -224,6 +250,7 @@ async function loadResourceModel(
 			field,
 			key,
 			stringKey: (declaredType ?? keyType) === 'string',
+			rls: (await scaffoldChoices())?.tenancy === 'rls',
 		};
 	}
 
@@ -234,11 +261,16 @@ async function loadResourceModel(
 
 async function makeControllerCommand(...args: string[]): Promise<void> {
 	const help = args.includes('--help') || args.includes('-h');
+
 	const options = new Map<string, string>();
+
 	const positionals: string[] = [];
+
 	for (let index = 0; !help && index < args.length; index++) {
 		const arg = args[index] ?? '';
+
 		const [flag = arg] = arg.split('=', 1);
+
 		if (arg !== '--resource' && !['--model', '--field', '--key-type'].includes(flag)) {
 			positionals.push(arg);
 			continue;
@@ -254,11 +286,13 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 		}
 
 		const value = arg === flag ? args[++index] : arg.slice(flag.length + 1);
+
 		if (!value || value.startsWith('-')) {
 			throw new Error(
 				flag === '--model' ? '--model requires a model name.' : `${flag} requires a value.`,
 			);
 		}
+
 		options.set(flag, value);
 	}
 
@@ -273,16 +307,21 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 	const [input] = parsed;
 
 	const resource = options.has('--resource');
+
 	const modelName = options.get('--model');
+
 	const field = options.get('--field') ?? 'name';
+
 	const keyType = options.get('--key-type');
 
 	if (modelName && !resource) {
 		throw new Error('--model requires --resource.');
 	}
+
 	if (!modelName && (options.has('--field') || keyType)) {
 		throw new Error('--field or --key-type requires --model.');
 	}
+
 	if (keyType !== undefined && keyType !== 'number' && keyType !== 'string') {
 		throw new Error('--key-type must be number or string.');
 	}
