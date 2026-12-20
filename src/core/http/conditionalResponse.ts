@@ -1,4 +1,4 @@
-import { computeEtagFromJson, ifNoneMatchSatisfied, notModifiedResponse } from './etag';
+import { applyConditionalGet, etagFromJsonText } from './etag';
 
 type JsonResponsePolicy = Readonly<{ etagEnabled: boolean }>;
 
@@ -12,13 +12,6 @@ function snapshotJsonResponsePolicy(policy: JsonResponsePolicy): JsonResponsePol
 	return Object.freeze({ etagEnabled: descriptor.value });
 }
 
-function jsonResponse(data: unknown, init: ResponseInit = {}): Response {
-	return Response.json(data, {
-		status: init.status ?? 200,
-		headers: init.headers,
-	});
-}
-
 function conditionalJsonResponse(
 	request: Request | undefined,
 	data: unknown,
@@ -27,30 +20,32 @@ function conditionalJsonResponse(
 ): Response {
 	const { etagEnabled } = snapshotJsonResponsePolicy(policy);
 
-	if (!request || !etagEnabled) {
-		return jsonResponse(data, init);
+	if (
+		!request ||
+		!etagEnabled ||
+		(init.status ?? 200) !== 200 ||
+		!['GET', 'HEAD'].includes(request.method)
+	) {
+		return Response.json(data, init);
 	}
 
-	const etag = computeEtagFromJson(data);
+	const text = JSON.stringify(data);
 
-	if (ifNoneMatchSatisfied(request, etag)) {
-		return notModifiedResponse(etag);
+	if (text === undefined) {
+		throw new TypeError('Value is not JSON serializable.');
 	}
 
-	const response = jsonResponse(data, init);
+	const { headers } = new Response(null, init);
 
-	const headers = new Headers(response.headers);
+	if (!headers.has('content-type')) {
+		headers.set('Content-Type', 'application/json');
+	}
 
-	headers.set('ETag', etag);
-	headers.set('Cache-Control', 'private, must-revalidate');
-	headers.append('Vary', 'Authorization');
-	headers.append('Vary', 'X-Tenant-Id');
-
-	return new Response(response.body, {
-		status: response.status,
-		statusText: response.statusText,
-		headers,
-	});
+	return applyConditionalGet(
+		request,
+		new Response(request.method === 'HEAD' ? null : text, { ...init, headers }),
+		headers.get('etag') ?? etagFromJsonText(text),
+	);
 }
 
 export type { JsonResponsePolicy };

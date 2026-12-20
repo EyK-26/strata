@@ -5,14 +5,25 @@ import {
 	isCheckedRecordPolicy,
 	PolicyDeniedError,
 } from '@getstrata/core/auth/policy';
+import { Model } from '@getstrata/core/database/model';
+import type { TransactionSession } from '@getstrata/core/database/session';
 import {
 	BadRequestError,
 	ForbiddenError,
 	NotFoundError,
+	PreconditionFailedError,
 	ValidationError,
 } from '@getstrata/core/errors/http';
 
-import { applyConditionalGet, assertIfMatch, etagFromModel } from './etag';
+import { isLockedModel, withLockedModel } from '../database/modelPersistence';
+
+import {
+	applyConditionalGet,
+	assertIfMatch,
+	etagFromModel,
+	ifMatchSatisfied,
+	ifNoneMatchSatisfied,
+} from './etag';
 import { currentRequestMeta } from './requestMetaContext';
 import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
@@ -23,7 +34,7 @@ type RouteModelAuthorization<Model = unknown> = (
 	readonly requireIfMatch?: boolean;
 	/** A denied record looks missing by default. Set false to expose a 403. */
 	readonly conceal?: boolean;
-	/** Opt in (`true`) or out (`false`) of GET ETags. HTML and composites are off by default. */
+	/** Opt in to a strong row tag for a stable row-only view, or disable conditional reads. */
 	readonly etag?: boolean;
 };
 
@@ -39,11 +50,7 @@ function checksModelPrecondition(authorization: ModelResponsePolicy, method: str
 }
 
 function mayApplyModelEtag(authorization: ModelResponsePolicy, method: string): boolean {
-	return (
-		authorization.etag !== false &&
-		(authorization.action === 'view' || authorization.etag === true) &&
-		(method === 'GET' || method === 'HEAD')
-	);
+	return authorization.etag === true && (method === 'GET' || method === 'HEAD');
 }
 
 interface RouteModelBindingPorts {
@@ -85,12 +92,26 @@ function enforceWritePrecondition(
 	request: Request,
 	model: unknown,
 	authorization: ModelResponsePolicy,
-): void {
-	if (checksModelPrecondition(authorization, request.method)) {
-		assertIfMatch(request, etagFromModel(model), {
-			required: authorization.requireIfMatch ?? currentRequestMeta().errorFormat !== 'web',
-		});
+): boolean {
+	if (!checksModelPrecondition(authorization, request.method)) {
+		return false;
 	}
+
+	const required = authorization.requireIfMatch ?? currentRequestMeta().errorFormat !== 'web';
+
+	const hasCondition = request.headers.has('if-match') || request.headers.has('if-none-match');
+
+	if (required || hasCondition) {
+		const tag = etagFromModel(model);
+
+		assertIfMatch(request, tag, { required });
+
+		if (ifNoneMatchSatisfied(request, tag)) {
+			throw new PreconditionFailedError('Resource ETag matches If-None-Match.');
+		}
+	}
+
+	return hasCondition;
 }
 
 function modelId(value: string, field: string): number {
@@ -105,40 +126,28 @@ function modelId(value: string, field: string): number {
 	}
 }
 
-function modelHasIdentity(model: unknown): boolean {
-	return (
-		!!model &&
-		typeof model === 'object' &&
-		'id' in model &&
-		model.id !== undefined &&
-		model.id !== null
-	);
-}
-
-function shouldApplyViewEtag(
-	response: Response,
-	model: unknown,
-	authorization: ModelResponsePolicy,
-): boolean {
-	if (authorization.etag === true) {
-		return true;
-	}
-
-	const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
-
-	if (contentType.includes('text/html')) {
-		return false;
-	}
-
-	return modelHasIdentity(model);
-}
-
 function requireResolvedModel<TModel>(model: TModel): NonNullable<TModel> {
 	if (model == null) {
 		throw new NotFoundError();
 	}
 
 	return model;
+}
+
+type BoundHandler<TRequest extends Request, TModel> = (
+	request: TRequest,
+	model: NonNullable<TModel>,
+	database?: TransactionSession,
+) => Response | Promise<Response>;
+
+type BoundLookup<TKey, TRequest extends Request, TModel> = (
+	key: TKey,
+	request: TRequest,
+	database?: TransactionSession,
+) => Promise<TModel>;
+
+function isReboundModel<M extends object>(original: M, rebound: object): rebound is M {
+	return original.constructor === rebound.constructor;
 }
 
 async function authorizeBoundModel(
@@ -169,16 +178,14 @@ function securedBindRouteModel<
 	TParam extends keyof TParams & string,
 >(
 	param: TParam,
-	resolver: (id: number, request: RouteRequest<TParams>) => Promise<TModel>,
+	resolver: BoundLookup<number, RouteRequest<TParams>, TModel>,
 	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
-	handler: (
-		request: RouteRequest<TParams>,
-		model: NonNullable<TModel>,
-	) => Response | Promise<Response>,
+	handler: BoundHandler<RouteRequest<TParams>, TModel>,
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
 	return bindResolvedModel<RouteRequest<TParams>, TModel>(
-		(request) => resolver(modelId(String(request.params[param]), String(param)), request),
+		(request, database) =>
+			resolver(modelId(String(request.params[param]), String(param)), request, database),
 		authorization,
 		handler,
 		ports,
@@ -191,23 +198,20 @@ function securedBindRouteModelByKey<
 	TParam extends keyof TParams & string,
 >(
 	param: TParam,
-	resolver: (key: string, request: RouteRequest<TParams>) => Promise<TModel>,
+	resolver: BoundLookup<string, RouteRequest<TParams>, TModel>,
 	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
-	handler: (
-		request: RouteRequest<TParams>,
-		model: NonNullable<TModel>,
-	) => Response | Promise<Response>,
+	handler: BoundHandler<RouteRequest<TParams>, TModel>,
 	ports: RouteModelBindingPorts,
 ): (request: RouteRequest<TParams>) => Promise<Response> {
 	return bindResolvedModel<RouteRequest<TParams>, TModel>(
-		(request) => {
+		(request, database) => {
 			const key = String(request.params[param] ?? '').trim();
 
 			if (!key) {
 				throw new BadRequestError(`Missing route parameter "${String(param)}".`);
 			}
 
-			return resolver(key, request);
+			return resolver(key, request, database);
 		},
 		authorization,
 		handler,
@@ -229,9 +233,9 @@ function prepareModelAuthorization<TModel>(
 }
 
 function bindResolvedModel<TRequest extends Request, TModel>(
-	resolver: (request: TRequest) => Promise<TModel>,
+	resolver: (request: TRequest, database?: TransactionSession) => Promise<TModel>,
 	authorization: RouteModelAuthorization<NoInfer<NonNullable<TModel>>>,
-	handler: (request: TRequest, model: NonNullable<TModel>) => Response | Promise<Response>,
+	handler: BoundHandler<TRequest, TModel>,
 	ports: RouteModelBindingPorts,
 ) {
 	const selected = snapshotPorts(ports);
@@ -243,20 +247,62 @@ function bindResolvedModel<TRequest extends Request, TModel>(
 
 		await authorizeBoundModel(request, model, authorization, selected);
 
-		if (selected.etagEnabled) {
-			enforceWritePrecondition(request, model, authorization);
+		if (
+			selected.etagEnabled &&
+			enforceWritePrecondition(request, model, authorization) &&
+			model instanceof Model
+		) {
+			const conflict = () => new PreconditionFailedError('Resource changed before the write.');
+
+			return withLockedModel(
+				model,
+				async (locked, database, latest) => {
+					if (latest) {
+						const tag = etagFromModel(latest);
+
+						if (
+							(request.headers.has('if-match') && !ifMatchSatisfied(request, tag)) ||
+							ifNoneMatchSatisfied(request, tag)
+						) {
+							throw conflict();
+						}
+
+						const refreshed = await resolver(request, database);
+
+						if (!(refreshed instanceof Model) || !isLockedModel(locked, refreshed, latest)) {
+							throw conflict();
+						}
+
+						await authorizeBoundModel(request, refreshed, authorization, selected);
+						enforceWritePrecondition(request, refreshed, authorization);
+
+						return handler(request, refreshed, database);
+					}
+
+					if (!isReboundModel(model, locked)) {
+						throw new TypeError('Locked model does not match the authorized model class.');
+					}
+
+					return handler(request, locked, database);
+				},
+				conflict,
+			);
 		}
 
 		const response = await handler(request, model);
 
 		if (
 			selected.etagEnabled &&
-			mayApplyModelEtag(authorization, request.method) &&
-			shouldApplyViewEtag(response, model, authorization)
+			authorization.etag !== false &&
+			response.status === 200 &&
+			(request.method === 'GET' || request.method === 'HEAD')
 		) {
-			return applyConditionalGet(request, response, etagFromModel(model), {
-				etagEnabled: selected.etagEnabled,
-			});
+			const etag =
+				response.headers.get('etag') ?? (authorization.etag === true ? etagFromModel(model) : null);
+
+			if (etag !== null) {
+				return applyConditionalGet(request, response, etag);
+			}
 		}
 
 		return response;

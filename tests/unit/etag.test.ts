@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 
 import { defineModel, field } from '@getstrata/core/database/model';
 import { PreconditionFailedError } from '@getstrata/core/errors/http';
+import { conditionalJsonResponse } from '@getstrata/core/http/conditionalResponse';
 import {
 	applyConditionalGet,
 	assertIfMatch,
 	computeEtagFromJson,
 	etagFromModel,
 	etagFromResource,
+	etagValuesMatch,
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
 	isEtagEnabled,
@@ -29,7 +31,7 @@ class Entry extends defineModel({
 }
 
 describe('etagFromResource', () => {
-	test('uses updated_at when present', () => {
+	test('uses a strong tag that changes with row content', () => {
 		const first = etagFromResource({
 			id: 1,
 			updated_at: '2026-01-01T00:00:00.000Z',
@@ -42,28 +44,24 @@ describe('etagFromResource', () => {
 			created_at: '2025-01-01T00:00:00.000Z',
 		});
 
-		expect(first).toMatch(/^W\/"/);
+		expect(first).toMatch(/^"/);
 		expect(first).not.toBe(second);
 	});
 
-	test('falls back to created_at when updated_at is missing', () => {
-		const etag = etagFromResource({ id: 5, created_at: '2025-06-01T00:00:00.000Z' });
+	test('uses every represented field even without timestamps', () => {
+		const before = { id: 5, title: 'original' };
 
-		expect(etag).toMatch(/^W\/"/);
+		const after = { id: 5, title: 'changed' };
+
+		expect(etagFromResource(before)).not.toBe(etagFromResource(after));
 	});
 });
 
 describe('etagFromModel', () => {
-	test('matches etagFromResource for objects, functions and primitives', () => {
+	test('matches etagFromResource for a plain row', () => {
 		const versioned = { id: 7, updated_at: new Date('2026-01-01T00:00:00.000Z'), name: 'x' };
 
-		const callable = Object.assign(() => undefined, { id: 7, created_at: '2025-01-01' });
-
 		expect(etagFromModel(versioned)).toBe(etagFromResource(versioned));
-		expect(etagFromModel(callable)).toBe(etagFromResource(callable));
-		expect(etagFromModel({})).toBe(etagFromResource({}));
-		expect(etagFromModel('model')).toBe(etagFromResource({}));
-		expect(etagFromModel(42)).toBe(etagFromResource({}));
 	});
 
 	test('versioned Model instances reject stale preconditions and keep stable row versions', async () => {
@@ -183,13 +181,41 @@ describe('ifMatchSatisfied', () => {
 	});
 
 	test('matches one of several etags', () => {
-		const etag = 'W/"match-me"';
+		const etag = '"match,me"';
 
 		const request = new Request('http://example.test/items/1', {
-			headers: { 'if-match': 'W/"other", W/"match-me"' },
+			headers: { 'if-match': ', W/"other",\t"match,me",' },
 		});
 
 		expect(ifMatchSatisfied(request, etag)).toBe(true);
+	});
+
+	test.each([
+		'W/"match"',
+		'w/"match"',
+		'"match", *',
+		'* , "match"',
+		'"match", malformed',
+		'"unterminated',
+		'',
+	])('rejects a weak or invalid comparison %j', (value) => {
+		const request = new Request('https://example.test/items/1', { headers: { 'if-match': value } });
+
+		expect(ifMatchSatisfied(request, '"match"')).toBe(false);
+		expect(() => assertIfMatch(request, '"match"')).toThrow(PreconditionFailedError);
+	});
+
+	test('matches a weak current validator only for If-None-Match and checks wildcard existence', () => {
+		const request = new Request('https://example.test/items/1', {
+			headers: { 'if-match': '"variant"', 'if-none-match': '"variant"' },
+		});
+
+		expect(ifMatchSatisfied(request, 'W/"variant"')).toBe(false);
+		expect(ifNoneMatchSatisfied(request, 'W/"variant"')).toBe(true);
+		const wildcards = new Request(request, { headers: { 'if-match': '*', 'if-none-match': '*' } });
+
+		expect(ifMatchSatisfied(wildcards, null)).toBe(false);
+		expect(ifNoneMatchSatisfied(wildcards, null)).toBe(false);
 	});
 });
 
@@ -218,6 +244,118 @@ describe('assertIfMatch', () => {
 });
 
 describe('applyConditionalGet', () => {
+	test('passes through an invalid application-owned validator without substituting a row tag', () => {
+		const request = new Request('https://example.test/items', {
+			headers: { 'if-none-match': '*' },
+		});
+
+		const response = Response.json({ id: 1 }, { headers: { etag: 'unquoted' } });
+
+		expect(applyConditionalGet(request, response, '"row"')).toBe(response);
+		expect(etagValuesMatch('unquoted', 'unquoted')).toBe(false);
+	});
+
+	test('checks the strong If-Match condition before If-None-Match', () => {
+		const request = new Request('https://example.test/items', {
+			method: 'HEAD',
+			headers: { 'if-match': '"stale"', 'if-none-match': 'W/"current"' },
+		});
+
+		expect(() => applyConditionalGet(request, new Response('body'), '"current"')).toThrow(
+			PreconditionFailedError,
+		);
+	});
+
+	test('keeps a conditional response when a discarded stream fails cancellation', async () => {
+		const response = new Response(
+			new ReadableStream({
+				cancel() {
+					throw new Error('stream is already closed by the application');
+				},
+			}),
+		);
+
+		const request = new Request('https://example.test/items', {
+			headers: { 'if-none-match': '*' },
+		});
+
+		const unchanged = applyConditionalGet(request, response, '"current"');
+
+		expect(unchanged.status).toBe(304);
+		expect(await unchanged.text()).toBe('');
+	});
+
+	test.each([201, 202, 204, 206, 301, 302, 307, 400, 404, 409, 422, 500])(
+		'retains the response for status %s',
+		async (status) => {
+			const request = new Request('https://example.test/items', {
+				headers: { 'if-none-match': '*' },
+			});
+
+			const response = new Response(status === 204 ? null : 'handler body', {
+				status,
+				headers: { location: '/elsewhere', 'cache-control': 'no-store' },
+			});
+
+			expect(applyConditionalGet(request, response, '"row"')).toBe(response);
+			expect(await response.text()).toBe(status === 204 ? '' : 'handler body');
+		},
+	);
+
+	test('preserves application response validators and does not consume streamed content', async () => {
+		let pulls = 0;
+
+		let cancelled = false;
+
+		const stream = () =>
+			new ReadableStream(
+				{
+					pull(controller) {
+						pulls++;
+						controller.enqueue(new TextEncoder().encode('chunk'));
+						controller.close();
+					},
+					cancel() {
+						cancelled = true;
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+
+		const response = () =>
+			new Response(stream(), {
+				headers: { etag: 'W/"application"', 'x-application': 'present', 'set-cookie': 'a=1' },
+			});
+
+		const full = applyConditionalGet(
+			new Request('https://example.test', { headers: { 'if-none-match': '"row"' } }),
+			response(),
+			'"row"',
+		);
+
+		expect(full.status).toBe(200);
+		expect(full.headers.get('etag')).toBe('W/"application"');
+		expect(pulls).toBe(0);
+		expect(await full.text()).toBe('chunk');
+
+		const head = new Request('https://example.test', {
+			method: 'HEAD',
+			headers: { 'if-none-match': '"application"' },
+		});
+
+		const unchanged = applyConditionalGet(head, response(), '"row"');
+
+		expect(unchanged.status).toBe(304);
+		expect(unchanged.body).toBeNull();
+		expect(unchanged.headers.get('x-application')).toBe('present');
+		expect(unchanged.headers.get('set-cookie')).toBe('a=1');
+		expect(cancelled).toBe(true);
+		expect(pulls).toBe(1);
+		expect(
+			applyConditionalGet(new Request(head, { headers: {} }), response(), '"row"').body,
+		).toBeNull();
+	});
+
 	test('carries explicit cache restrictions and HTML type through a conditional response', () => {
 		const tag = 'W/"record"';
 
@@ -280,6 +418,46 @@ describe('applyConditionalGet', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('etag')).toBe(etag);
 	});
+});
+
+test('conditional JSON hashes the serialized representation once and preserves response policy', async () => {
+	let serializations = 0;
+
+	const data = { toJSON: () => ({ value: ++serializations }) };
+
+	const policy = { etagEnabled: true };
+
+	const request = new Request('https://example.test/orders/1');
+
+	const response = conditionalJsonResponse(request, data, policy, {
+		headers: { 'cache-control': 'private, no-store', vary: 'Accept' },
+	});
+
+	expect(await response.json()).toEqual({ value: 1 });
+	expect(serializations).toBe(1);
+	expect(response.headers.get('etag')).toBe(computeEtagFromJson({ value: 1 }));
+	expect(response.headers.get('cache-control')).toBe('private, no-store');
+	expect(response.headers.get('vary')).toBe('Accept, Authorization, X-Tenant-Id');
+
+	const matching = new Request(request, { headers: { 'if-none-match': '*' } });
+
+	const conflict = conditionalJsonResponse(matching, { error: 'conflict' }, policy, {
+		status: 409,
+	});
+
+	expect(conflict.status).toBe(409);
+	expect(await conflict.json()).toEqual({ error: 'conflict' });
+});
+
+test('conditional JSON rejects missing policy and values without a JSON representation', () => {
+	const request = new Request('https://example.test/items/1');
+
+	expect(() => conditionalJsonResponse(request, {}, undefined as never)).toThrow(
+		'explicit etagEnabled boolean',
+	);
+	expect(() => conditionalJsonResponse(request, undefined, { etagEnabled: true })).toThrow(
+		TypeError,
+	);
 });
 
 test('explicit conditional GET policy bypasses later ambient feature changes', () => {

@@ -502,7 +502,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 							return record;
 						},
-						{ resource: 'widget', action },
+						{ resource: 'widget', action, etag: action === 'view' },
 						async (_request, record) => {
 							handlers++;
 
@@ -540,7 +540,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 		a.features.etagEnabled = false;
 		b.features.etagEnabled = true;
 		process.env.FEATURE_ETAG = 'false';
-		const tag = etagFromResource(row);
+		const tag = etagFromResource({ ...row, name: 'app-a' });
 
 		assert.equal((await a.route('view')(request('GET', { 'if-none-match': tag }))).status, 304);
 		process.env.FEATURE_ETAG = 'true';

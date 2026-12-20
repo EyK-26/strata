@@ -1,7 +1,7 @@
 import { Model } from '@getstrata/core/database/model';
 import { PreconditionFailedError } from '@getstrata/core/errors/http';
 
-import { nonCryptographicDigest } from '../crypto/nonCryptographicHash.ts';
+import { inspectModelState } from '../database/modelAccess';
 
 interface EtagVersioned {
 	id?: number | string;
@@ -14,32 +14,20 @@ function isEtagEnabled(value?: string): boolean {
 	return value !== 'false';
 }
 
-function formatWeakEtag(digest: string): string {
-	return `W/"${digest}"`;
+function entityTagDigest(text: string | undefined): string {
+	return `"${Bun.CryptoHasher.hash('sha256', text ?? '', 'base64url')}"`;
+}
+
+/** A weak tag for JSON text that the caller has already serialized. */
+function etagFromJsonText(text: string | undefined): string {
+	return `W/${entityTagDigest(text)}`;
 }
 
 function computeEtagFromJson(data: unknown): string {
-	const digest = nonCryptographicDigest(JSON.stringify(data)).slice(0, 32);
-
-	return formatWeakEtag(digest);
+	return etagFromJsonText(JSON.stringify(data));
 }
 
-function versionedEtag(id: unknown, updatedAt: unknown, createdAt: unknown): string {
-	const version = updatedAt ?? createdAt ?? '';
-
-	const versionText =
-		version instanceof Date ? version.toISOString() : version ? String(version) : '0';
-
-	const digest = nonCryptographicDigest(`${String(id ?? '0')}:${versionText}`).slice(0, 32);
-
-	return formatWeakEtag(digest);
-}
-
-function etagFromResource(resource: EtagVersioned): string {
-	return versionedEtag(resource.id, resource.updated_at, resource.created_at);
-}
-
-/** Sort object keys so database driver property order never changes a model's ETag. */
+/** Sort object keys so database driver property order never changes a row tag. */
 function modelEtagValue(_key: string, value: unknown): unknown {
 	if (typeof value === 'bigint') {
 		return value.toString();
@@ -54,72 +42,113 @@ function modelEtagValue(_key: string, value: unknown): unknown {
 	return value;
 }
 
-/** Model ETags represent the loaded row, including its version fields when present. */
+/** A strong tag for a stable, row-only representation. */
 function etagFromModel(model: unknown): string {
-	if (model instanceof Model) {
-		const data = JSON.stringify([model.id, model.toObject()], modelEtagValue);
+	const row = model instanceof Model ? inspectModelState(model).attributes : model;
 
-		return formatWeakEtag(nonCryptographicDigest(data).slice(0, 32));
+	return entityTagDigest(JSON.stringify(row, modelEtagValue));
+}
+
+function etagFromResource<T extends EtagVersioned>(resource: T): string {
+	return etagFromModel(resource);
+}
+
+// RFC 9110 §§5.6.1 and 8.8.3. Commas and backslashes are legal opaque-tag bytes.
+const ENTITY_TAG = /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/;
+
+function trimOws(value: string): string {
+	return value.replace(/^[ \t]+|[ \t]+$/g, '');
+}
+
+function etagValuesMatch(
+	left: string,
+	right: string,
+	comparison: 'strong' | 'weak' = 'strong',
+): boolean {
+	const a = trimOws(left);
+
+	const b = trimOws(right);
+
+	if (!ENTITY_TAG.test(a) || !ENTITY_TAG.test(b)) {
+		return false;
 	}
 
-	if ((typeof model !== 'object' && typeof model !== 'function') || model === null) {
-		return versionedEtag(undefined, undefined, undefined);
+	if (comparison === 'weak') {
+		return a.replace(/^W\//, '') === b.replace(/^W\//, '');
 	}
 
-	return versionedEtag(
-		'id' in model ? model.id : undefined,
-		'updated_at' in model ? model.updated_at : undefined,
-		'created_at' in model ? model.created_at : undefined,
+	return a.startsWith('"') && a === b;
+}
+
+function parseEtagList(header: string): '*' | string[] {
+	if (trimOws(header) === '*') {
+		return '*';
+	}
+
+	const tags: string[] = [];
+
+	let start = 0;
+
+	let quoted = false;
+
+	for (let index = 0; index <= header.length; index++) {
+		const character = header[index];
+
+		if (character === '"') {
+			quoted = !quoted;
+		} else if (character === undefined || (character === ',' && !quoted)) {
+			const tag = trimOws(header.slice(start, index));
+
+			if (tag) {
+				if (!ENTITY_TAG.test(tag)) {
+					return [];
+				}
+
+				tags.push(tag);
+			}
+
+			start = index + 1;
+		}
+	}
+
+	return tags;
+}
+
+function matchesRequestHeader(
+	request: Request,
+	headerName: 'if-match' | 'if-none-match',
+	etag: string | null,
+): boolean {
+	const header = request.headers.get(headerName);
+
+	if (header === null || etag === null || !ENTITY_TAG.test(trimOws(etag))) {
+		return false;
+	}
+
+	const candidates = parseEtagList(header);
+
+	return (
+		candidates === '*' ||
+		candidates.some((tag) =>
+			etagValuesMatch(tag, etag, headerName === 'if-match' ? 'strong' : 'weak'),
+		)
 	);
 }
 
-function normalizeEtag(value: string): string {
-	return value.trim();
+function ifNoneMatchSatisfied(request: Request, etag: string | null): boolean {
+	return matchesRequestHeader(request, 'if-none-match', etag);
 }
 
-function etagValuesMatch(left: string, right: string): boolean {
-	return normalizeEtag(left) === normalizeEtag(right);
+function ifMatchSatisfied(request: Request, etag: string | null): boolean {
+	return matchesRequestHeader(request, 'if-match', etag);
 }
 
-function parseEtagList(header: string): string[] {
-	return header
-		.split(',')
-		.map((value) => normalizeEtag(value))
-		.filter(Boolean);
-}
-
-function ifNoneMatchSatisfied(request: Request, etag: string): boolean {
-	const header = request.headers.get('if-none-match');
-
-	if (!header) {
-		return false;
-	}
-
-	if (header.trim() === '*') {
-		return true;
-	}
-
-	return parseEtagList(header).some((candidate) => etagValuesMatch(candidate, etag));
-}
-
-function ifMatchSatisfied(request: Request, etag: string): boolean {
-	const header = request.headers.get('if-match');
-
-	if (!header) {
-		return false;
-	}
-
-	if (header.trim() === '*') {
-		return true;
-	}
-
-	return parseEtagList(header).some((candidate) => etagValuesMatch(candidate, etag));
-}
-
-function assertIfMatch(request: Request, etag: string, options: { required?: boolean } = {}): void {
-	const header = request.headers.get('if-match');
-
-	if (!header) {
+function assertIfMatch(
+	request: Request,
+	etag: string | null,
+	options: { required?: boolean } = {},
+): void {
+	if (!request.headers.has('if-match')) {
 		if (options.required) {
 			throw new PreconditionFailedError('If-Match header is required.');
 		}
@@ -164,23 +193,11 @@ function applyEtagHeaders(headers: Headers, etag: string): Headers {
 }
 
 function notModifiedResponse(etag: string, previous = new Headers()): Response {
-	const applied = applyEtagHeaders(previous, etag);
+	const headers = applyEtagHeaders(previous, etag);
 
-	const headers = new Headers();
-
-	const fields = ['Cache-Control', 'Content-Location', 'Date', 'ETag', 'Expires', 'Vary'];
-
-	if (isHtmlResponse(applied)) {
-		// The outer cache middleware uses this metadata to apply its HTML policy to a 304.
-		fields.push('Content-Type');
-	}
-
-	for (const field of fields) {
-		const value = applied.get(field);
-
-		if (value !== null) {
-			headers.set(field, value);
-		}
+	// A 304 has no message content; retain cache, middleware and application response metadata.
+	for (const field of ['Content-Length', 'Content-Range', 'Transfer-Encoding']) {
+		headers.delete(field);
 	}
 
 	return new Response(null, { status: 304, headers });
@@ -198,20 +215,36 @@ function applyConditionalGet(
 		throw new TypeError('Conditional GET requires a boolean ETag policy.');
 	}
 
-	if (!enabled) {
+	if (!enabled || response.status !== 200 || !['GET', 'HEAD'].includes(request.method)) {
 		return response;
 	}
 
-	if (ifNoneMatchSatisfied(request, etag)) {
-		return notModifiedResponse(etag, response.headers);
+	const validator = response.headers.get('etag') ?? etag;
+
+	if (!ENTITY_TAG.test(trimOws(validator))) {
+		return response;
 	}
 
-	const headers = applyEtagHeaders(new Headers(response.headers), etag);
+	const failed = request.headers.has('if-match') && !ifMatchSatisfied(request, validator);
 
-	return new Response(response.body, {
+	const unchanged = !failed && ifNoneMatchSatisfied(request, validator);
+
+	if (failed || unchanged || request.method === 'HEAD') {
+		void response.body?.cancel().catch(() => undefined);
+	}
+
+	if (failed) {
+		throw new PreconditionFailedError('Resource ETag does not match If-Match.');
+	}
+
+	if (unchanged) {
+		return notModifiedResponse(validator, response.headers);
+	}
+
+	return new Response(request.method === 'HEAD' ? null : response.body, {
 		status: response.status,
 		statusText: response.statusText,
-		headers,
+		headers: applyEtagHeaders(response.headers, validator),
 	});
 }
 
@@ -220,6 +253,7 @@ export {
 	applyConditionalGet,
 	assertIfMatch,
 	computeEtagFromJson,
+	etagFromJsonText,
 	etagFromModel,
 	etagFromResource,
 	etagValuesMatch,
