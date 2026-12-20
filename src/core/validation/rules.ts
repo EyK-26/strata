@@ -15,6 +15,7 @@ class RuleFailure {
 	addTo(errors: Array<[string, string[]]>, field: string): void {
 		if (!this.details) {
 			errors.push([field, [this.message]]);
+
 			return;
 		}
 
@@ -40,8 +41,12 @@ type ValidationRule = ((
 	payload: Record<string, unknown>,
 ) => string | undefined) & {
 	readonly schema?: RuleSchema;
-	readonly [evaluateRule]?: BuiltinEvaluator;
 };
+
+/** Keep the single-pass implementation out of exported rule and request declarations. */
+function evaluator(rule: ValidationRule & { readonly [evaluateRule]?: BuiltinEvaluator }) {
+	return rule[evaluateRule];
+}
 
 type FieldRules =
 	readonly ValidationRule[] | Readonly<{ label: string; rules: readonly ValidationRule[] }>;
@@ -268,7 +273,7 @@ function optional(): ValidationRule & { default<T>(value: T): DefaultedValidatio
 
 /** Replace one validation message without losing the rule's inferred output. */
 function message<TRule extends ValidationRule>(rule: TRule, text: string): TRule {
-	const evaluate = rule[evaluateRule];
+	const evaluate = evaluator(rule);
 
 	return Object.assign(
 		(...args: Parameters<ValidationRule>) => (rule(...args) === undefined ? undefined : text),
@@ -403,7 +408,7 @@ function arrayRule(
 				return [...value];
 			}
 
-			const evaluate = item[evaluateRule];
+			const evaluate = evaluator(item);
 
 			const normalized: unknown[] = [];
 
@@ -644,7 +649,7 @@ function evaluateObject<const TSchema extends ValidationSchema>(
 		let customTransform: ValueValidationRule<unknown, ValueKind> | undefined;
 
 		for (const rule of rules) {
-			const evaluate = rule[evaluateRule];
+			const evaluate = evaluator(rule);
 
 			if (evaluate) {
 				const result = evaluate(label, rawValue, payload);
