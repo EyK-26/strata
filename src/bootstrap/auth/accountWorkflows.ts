@@ -34,6 +34,8 @@ export { recordAuthEventAfterCommit } from './authEvents';
 export const PASSWORD_MIN_LENGTH = 8;
 
 export const PASSWORD_MAX_LENGTH = 1024;
+export const ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH = 8;
+export const ACCOUNT_PASSWORD_CHANGE_MAX_BYTES = 256;
 
 const emailField = [required(), stringRule(), maxLength(254), emailRule()] as const;
 

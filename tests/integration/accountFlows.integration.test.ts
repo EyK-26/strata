@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import {
 	type AccountRequestPorts,
@@ -1292,7 +1292,7 @@ test('password logins admit the credential before any account lookup', async () 
 	}
 });
 
-test('every account path denies a stored account whose state is missing or of another type as inactive', async () => {
+describe('account paths deny malformed persisted state as inactive', () => {
 	// Each schema change breaks one column for the accounts made under it; the last statement
 	// restores the schema the other tests use.
 	const states = [
@@ -1337,128 +1337,132 @@ test('every account path denies a stored account whose state is missing or of an
 	];
 
 	for (const state of states) {
-		const account = await createUser();
+		test(state.name, async () => {
+			const account = await createUser();
 
-		// Credentials issued while the account was valid: a bearer token and a browser session.
-		const issued = await run((ports) =>
-			flows.issueToken(ports, request(), {
-				email: account.email,
-				password,
-				tokenName: 'state',
-				abilities: [],
-			}),
-		);
-
-		const signed = await run((ports) =>
-			flows.signInBrowser(ports, request(), { email: account.email, password }),
-		);
-
-		if (issued.status !== 'issued' || signed.status !== 'signed-in') {
-			throw new Error(`Expected credentials before breaking ${state.name}`);
-		}
-
-		const session = signed.response.headers
-			.getSetCookie()
-			.map(cookieOf)
-			.find((cookie) => !cookie.endsWith('='));
-
-		const authenticate = (headers: Record<string, string>, invoker = invoke) =>
-			invoker(
-				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
-				async (ports: ExecutionPersistence) =>
-					(await services.metadata(ports).authenticate(request('/', { headers }))).status,
+			// Credentials issued while the account was valid: a bearer token and a browser session.
+			const issued = await run((ports) =>
+				flows.issueToken(ports, request(), {
+					email: account.email,
+					password,
+					tokenName: 'state',
+					abilities: [],
+				}),
 			);
 
-		expect(await authenticate({ authorization: `Bearer ${issued.token}` })).toBe('authenticated');
-		expect(await authenticate({ cookie: session ?? '' })).toBe('authenticated');
+			const signed = await run((ports) =>
+				flows.signInBrowser(ports, request(), { email: account.email, password }),
+			);
 
-		let fresh: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
-
-		try {
-			for (const statement of state.breakSchema) {
-				await admin.unsafe(statement);
+			if (issued.status !== 'issued' || signed.status !== 'signed-in') {
+				throw new Error(`Expected credentials before breaking ${state.name}`);
 			}
 
-			// A changed column type invalidates the statements the running pool prepared, so the
-			// paths run on a fresh pool, closed before the schema is restored.
-			fresh = await createNativePersistenceApplication({
-				default: 'maintenance',
-				connections: { maintenance: { url: operations.url } },
-				models: [User, ApiToken, AuthOneTimeToken],
-			});
-			const current = createPersistenceInvocation(fresh.application, 'maintenance');
+			const session = signed.response.headers
+				.getSetCookie()
+				.map(cookieOf)
+				.find((cookie) => !cookie.endsWith('='));
 
-			const within = <T>(work: (ports: AccountRequestPorts) => Promise<T>) =>
-				current(
+			const authenticate = (headers: Record<string, string>, invoker = invoke) =>
+				invoker(
 					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
-					(ports: ExecutionPersistence) => work({ ...ports, established: established() }),
+					async (ports: ExecutionPersistence) =>
+						(await services.metadata(ports).authenticate(request('/', { headers }))).status,
 				);
 
-			// Without triggers: a trigger function cached under the original column types would
-			// refuse the changed row before any account path could read it.
-			await admin.begin(async (transaction) => {
-				await transaction.unsafe('SET LOCAL session_replication_role = replica');
-				await transaction.unsafe(state.value, [account.id]);
-			});
+			expect(await authenticate({ authorization: `Bearer ${issued.token}` })).toBe('authenticated');
+			expect(await authenticate({ cookie: session ?? '' })).toBe('authenticated');
 
-			// Token auth and session refresh.
-			expect(await authenticate({ authorization: `Bearer ${issued.token}` }, current)).not.toBe(
-				'authenticated',
-			);
-			expect(await authenticate({ cookie: session ?? '' }, current)).not.toBe('authenticated');
-			// Password sign-in, JSON, token and browser: the typed denial of an inactive account.
-			expect(
-				await within((ports) => flows.signIn(ports, request(), { email: account.email, password })),
-			).toEqual({ status: 'denied', error: 'account_inactive' });
-			expect(
-				await within((ports) =>
-					flows.issueToken(ports, request(), {
-						email: account.email,
-						password,
-						tokenName: 'state',
-						abilities: [],
-					}),
-				),
-			).toEqual({ status: 'denied', error: 'account_inactive' });
-			expect(
-				await within((ports) =>
-					flows.signInBrowser(ports, request(), { email: account.email, password }),
-				),
-			).toEqual({ status: 'denied' });
-			// SSO.
-			expect(
-				await within((ports) =>
-					flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'github'),
-				),
-			).toEqual({ status: 'denied' });
-			// Password reset: the request stays neutral and no link is sent.
-			mails.length = 0;
-			dispatched.length = 0;
-			expect(
-				(
+			let fresh: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
+
+			try {
+				for (const statement of state.breakSchema) {
+					await admin.unsafe(statement);
+				}
+
+				// A changed column type invalidates the statements the running pool prepared, so the
+				// paths run on a fresh pool, closed before the schema is restored.
+				fresh = await createNativePersistenceApplication({
+					default: 'maintenance',
+					connections: { maintenance: { url: operations.url } },
+					models: [User, ApiToken, AuthOneTimeToken],
+				});
+				const current = createPersistenceInvocation(fresh.application, 'maintenance');
+
+				const within = <T>(work: (ports: AccountRequestPorts) => Promise<T>) =>
+					current(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
+						(ports: ExecutionPersistence) => work({ ...ports, established: established() }),
+					);
+
+				// Without triggers: a trigger function cached under the original column types would
+				// refuse the changed row before any account path could read it.
+				await admin.begin(async (transaction) => {
+					await transaction.unsafe('SET LOCAL session_replication_role = replica');
+					await transaction.unsafe(state.value, [account.id]);
+				});
+
+				// Token auth and session refresh.
+				expect(await authenticate({ authorization: `Bearer ${issued.token}` }, current)).not.toBe(
+					'authenticated',
+				);
+				expect(await authenticate({ cookie: session ?? '' }, current)).not.toBe('authenticated');
+				// Password sign-in, JSON, token and browser: the typed denial of an inactive account.
+				expect(
 					await within((ports) =>
-						flows.requestPasswordReset(ports, request(), account.email, { link: '/r' }),
-					)
-				).status,
-			).not.toBe('refused');
-			// The fixture dispatches on the original pool, where a changed column type can fail as a
-			// database error; either way no link is written.
-			await Promise.allSettled(dispatched);
-			expect(mails).toHaveLength(0);
-			// Passkeys and other credential flows read the account through withAccount: they see
-			// an inactive record whose epoch matches no credential.
-			const seen = await within((ports) =>
-				flows.withAccount(ports, account.id, async (record) => record),
-			);
+						flows.signIn(ports, request(), { email: account.email, password }),
+					),
+				).toEqual({ status: 'denied', error: 'account_inactive' });
+				expect(
+					await within((ports) =>
+						flows.issueToken(ports, request(), {
+							email: account.email,
+							password,
+							tokenName: 'state',
+							abilities: [],
+						}),
+					),
+				).toEqual({ status: 'denied', error: 'account_inactive' });
+				expect(
+					await within((ports) =>
+						flows.signInBrowser(ports, request(), { email: account.email, password }),
+					),
+				).toEqual({ status: 'denied' });
+				// SSO.
+				expect(
+					await within((ports) =>
+						flows.completeSsoLogin(ports, request(), { email: account.email, name: 'S' }, 'github'),
+					),
+				).toEqual({ status: 'denied' });
+				// Password reset: the request stays neutral and no link is sent.
+				mails.length = 0;
+				dispatched.length = 0;
+				expect(
+					(
+						await within((ports) =>
+							flows.requestPasswordReset(ports, request(), account.email, { link: '/r' }),
+						)
+					).status,
+				).not.toBe('refused');
+				// The fixture dispatches on the original pool, where a changed column type can fail as a
+				// database error; either way no link is written.
+				await Promise.allSettled(dispatched);
+				expect(mails).toHaveLength(0);
+				// Passkeys and other credential flows read the account through withAccount: they see
+				// an inactive record whose epoch matches no credential.
+				const seen = await within((ports) =>
+					flows.withAccount(ports, account.id, async (record) => record),
+				);
 
-			expect(seen?.is_active).toBe(false);
-			expect(seen?.auth_version).toBe(state.name.endsWith('epoch') ? -1 : 0);
-		} finally {
-			await fresh?.close();
-			for (const statement of state.restore) {
-				await admin.unsafe(statement);
+				expect(seen?.is_active).toBe(false);
+				expect(seen?.auth_version).toBe(state.name.endsWith('epoch') ? -1 : 0);
+			} finally {
+				await fresh?.close();
+				for (const statement of state.restore) {
+					await admin.unsafe(statement);
+				}
 			}
-		}
+		});
 	}
 });
 

@@ -263,6 +263,7 @@ try {
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-oidc-pepper',
+		FEATURE_FIELD_ENCRYPTION: 'true',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify({
 			version: 2,
 			activeKeyId: 'fixture',
