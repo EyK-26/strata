@@ -2,6 +2,8 @@
 
 Use the **HTTP benchmarks** workflow for two independent runs. Select a candidate branch and provide a compatible baseline ref or commit. To request a comparison from a branch push, include `[bench-http]` in the tip commit message and change the benchmark, bootstrap or core. A push compares against the previous branch tip, falling back to the default branch on branch creation. The workflow never publishes packages.
 
+To repeat a comparison against the same code after changing the benchmark, add a `Benchmark-Base: <full commit SHA>` Git trailer to the marked commit. The workflow accepts one lowercase 40-digit hexadecimal commit ID from the same repository.
+
 For a local comparison, use Linux with Python 3.10+, g++ with C++20, taskset, at least two CPUs, and the pinned Bun. Build both checkouts with `bun install --frozen-lockfile` and `bun run build:packages`. Run from the candidate checkout with a new CSV path.
 
 ```sh
@@ -16,8 +18,10 @@ Both builds use the same fixture in separate temporary directories with their ow
 
 Each runner pins the two server processes to one CPU and the load generator to another. One server handles requests at a time. Each workload warms both servers for 1.2 seconds each, then measures six pairs with alternating first position.
 
-- Saturation uses 32 persistent HTTP/1.1 connections for two seconds per build. Compare requests/s and server CPU microseconds per response.
-- Fixed load offers 1,000 requests/s for three seconds with 32 or 256 available connections. Each socket carries one request at a time. Latencies are milliseconds. Scheduled latency includes issuing delay, including any wait for a free socket. `sent95` measures from the actual send and `delay95` measures the time before it. Percentiles cannot be subtracted to decompose latency.
+- Saturation keeps 32 persistent HTTP/1.1 connections busy for two seconds per build. A final test repeats this with 256 active connections for the plain read, business GET and validated POST. Compare requests/s, server CPU microseconds per response and latency under load.
+- Fixed load offers 1,000 requests/s for three seconds with 32 or 256 available connections. Each socket carries one request at a time. Latencies are milliseconds. Scheduled latency includes issuing delay, including any wait for a free socket. `sent95` and `sent99` measure from the actual send. `delay95` and `delay99` measure the time before it. Percentiles cannot be subtracted to decompose latency.
+
+Check `peak` and `mean_busy` for the maximum and time-averaged number of requests in flight. Opening 256 sockets at a fixed request rate can leave most sockets idle.
 
 ## Interpreting a run
 

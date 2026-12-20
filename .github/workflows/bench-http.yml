@@ -42,11 +42,21 @@ jobs:
           path: candidate
           persist-credentials: false
 
+      - name: Read optional baseline for repeated experiments
+        if: github.event_name == 'push'
+        id: comparison
+        run: |
+          base=$(git -C candidate log -1 --format='%(trailers:key=Benchmark-Base,valueonly)')
+          if [[ -n "$base" ]]; then
+            [[ "$base" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            echo "sha=$base" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: baseline
-          ref: ${{ inputs.baseline || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || github.event.repository.default_branch }}
+          ref: ${{ inputs.baseline || steps.comparison.outputs.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Set up Bun

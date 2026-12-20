@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iostream>
 #include <netinet/tcp.h>
+#include <numeric>
 #include <poll.h>
 #include <stdexcept>
 #include <string>
@@ -160,8 +161,12 @@ int main(int argc, char **argv) {
   require(sent > 0 && int(latency.size()) == sent, "missing responses");
   for (auto samples : {&latency, &postSend, &delay})
     sort(samples->begin(), samples->end());
+  // Integrate the count of outstanding requests over the complete timed run.
+  const double busy = accumulate(postSend.begin(), postSend.end(), 0.0) / elapsed;
   cout << "{\"n\":" << sent << ",\"rps\":" << double(sent) * second / elapsed
        << ",\"p50\":" << percentile(latency, .50) << ",\"p95\":" << percentile(latency, .95)
        << ",\"p99\":" << percentile(latency, .99) << ",\"sent95\":" << percentile(postSend, .95)
-       << ",\"delay95\":" << percentile(delay, .95) << ",\"peak\":" << peak << "}\n";
+       << ",\"sent99\":" << percentile(postSend, .99) << ",\"delay95\":" << percentile(delay, .95)
+       << ",\"delay99\":" << percentile(delay, .99) << ",\"peak\":" << peak
+       << ",\"mean_busy\":" << busy << "}\n";
 }

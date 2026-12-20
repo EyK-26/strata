@@ -120,8 +120,11 @@ def compare(builds, client, output, rounds, quick):
         args = [port, path, connections, duration, rate]
         command = ["taskset", "-c", str(client_cpu), client, *map(str, args)]
         result = json.loads(sp.check_output(command, timeout=20))
+        assert 0 < result["mean_busy"] <= result["peak"] <= connections
         if rate:
             assert result["n"] * 1000 == rate * duration
+        else:
+            assert result["peak"] == connections
         return result
 
     with ExitStack() as stack, output.open("x", newline="") as stream:
@@ -130,9 +133,9 @@ def compare(builds, client, output, rounds, quick):
             for name, root in builds.items()
         }
         writer = None
-        for connections, rate in [(32, 0), (32, 1000), (256, 1000)]:
+        for connections, rate in [(32, 0), (32, 1000), (256, 1000), (256, 0)]:
             for path in ROUTES:
-                if rate and ":id" in path:
+                if (rate or connections == 256) and ":id" in path:
                     continue
                 print(path, connections, rate or "saturation", flush=True)
                 for _, port in servers.values():
@@ -178,7 +181,9 @@ def summarize(output):
     )
     print("| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |")
     for (path, sockets, rate), trials in groups.items():
-        fields = ["rps", "cpu_us"] if rate == "0" else ["p95", "sent95", "p99"]
+        fields = (
+            ["rps", "cpu_us", "p95", "p99"] if rate == "0" else ["p95", "sent95", "p99", "sent99"]
+        )
         for field in fields:
             pairs = [
                 (float(r["baseline"][field]), float(r["candidate"][field])) for r in trials.values()
