@@ -70,7 +70,8 @@ const GENERATED_RLS_APP: Readonly<Record<string, string>> = Object.freeze({
 	auth_saml_requests: 'SELECT,INSERT,DELETE | ',
 	auth_scim_profiles: 'SELECT,INSERT,UPDATE,DELETE | ',
 	failed_job: ' | failed_job_id_seq:',
-	framework_migrations: 'SELECT | ',
+	// Runtime readiness reads history. Only the migration owner advances its identity.
+	framework_migrations: 'SELECT | framework_migrations_application_order_seq:',
 	initial_admin_provisioning: ' | ',
 	sessions: 'SELECT,INSERT,UPDATE,DELETE | ',
 	strata_encryption_rotation: ' | ',
