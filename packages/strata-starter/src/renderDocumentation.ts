@@ -319,14 +319,8 @@ function renderReadme(
 
 	const dockerServices = plan.services.docker;
 
-	const neededTools = plan.services.required;
-
 	const dockerLabel =
-		neededTools.length === 0
-			? 'not needed'
-			: dockerServices.length > 0
-				? dockerServices.join(', ')
-				: 'off (local installs)';
+		dockerServices.length > 0 ? dockerServices.join(', ') : 'off (local installs)';
 
 	const image = dockerImageName(projectName);
 

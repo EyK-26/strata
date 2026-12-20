@@ -2311,6 +2311,41 @@ for (const trusted of [false, true]) {
 	});
 }
 
+test('production metrics without a scrape token advertise only the unavailable response', async () => {
+	const { definition, database } = await fixture({ metrics: true });
+
+	const runtime = await restrictedRuntime(database);
+
+	const app = defineApp({ ...definition, database: () => runtime.connection });
+
+	const environment = {
+		...PRODUCTION_BASELINE,
+		APP_ENV: 'production',
+		APP_URL: 'https://app.example.test',
+		DATABASE_URL: UNOPENED_POSTGRES.url,
+		AUTH_DEV_HEADERS: 'false',
+		TENANT_DEV_HEADERS: 'false',
+		SESSION_SECRET: 'production-fixture-session-secret-of-sufficient-length',
+	};
+
+	const { inventory } = await app.inspectRoutes(environment);
+
+	const scrape = inventory.find(({ path, method }) => path === '/metrics' && method === 'GET');
+
+	expect(scrape?.openApi?.responses).toEqual({ 404: { description: 'Scrape unavailable' } });
+	const boot = await app.createAppServer({
+		environment,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	const url = new URL('/metrics', defined(boot.server).url);
+
+	expect((await fetch(url)).status).toBe(404);
+});
+
 test('production entrypoint snapshots host policy and drains HTTP on its installed signal', async () => {
 	const { serveApplication } = await import('../../src/bootstrap/application');
 

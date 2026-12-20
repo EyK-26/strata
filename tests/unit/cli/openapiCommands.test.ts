@@ -9,6 +9,7 @@ import {
 	renderTypeScriptSdk,
 } from '@getstrata/core/openapi/generator';
 
+import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
 import {
 	createOpenApiCheckCommand,
 	registerAppOpenApiRoutes,
@@ -62,6 +63,59 @@ async function withOpenApiWorkspace(
 	process.chdir(tempDirectory);
 	await run();
 }
+
+test('application commands select SDK generation and check drift only with --sdk', async () => {
+	const output = captureConsole();
+
+	const exit = mockProcessExit();
+
+	try {
+		await withOpenApiWorkspace('', async () => {
+			const root = process.cwd();
+
+			const application = join(root, 'application.ts');
+
+			await writeFile(
+				application,
+				`
+export async function inspectRoutes(environment) {
+  if (!Object.isFrozen(environment)) throw new Error("Missing command snapshot");
+  return { inventory: [{ path: "/api/v1/catalog", method: "GET", middleware: [], openApi: { operationId: "catalog" } }] };
+}
+`,
+			);
+
+			const commands = applicationCommands({ root, application });
+
+			const generate = await commands['openapi:generate']?.();
+
+			const check = await commands['openapi:check']?.();
+
+			if (!generate || !check) {
+				throw new Error('Missing application OpenAPI commands.');
+			}
+
+			await generate();
+			const sdk = Bun.file('sdk/typescript/client.ts');
+
+			expect(await sdk.exists()).toBe(false);
+			await check();
+			await generate('--sdk');
+			expect(await sdk.text()).toContain('catalog(');
+			await check('--sdk');
+			await Bun.write(sdk, 'outdated');
+			await check();
+			await expect(check('--sdk')).rejects.toThrow('process.exit');
+		});
+	} finally {
+		exit.restore();
+		output.restore();
+	}
+
+	expect(output.errors).toContain(
+		'sdk/typescript/client.ts is missing or differs from the generated SDK.',
+	);
+});
 
 describe('openapiCheckCommand', () => {
 	test('checks SDK freshness only when requested', async () => {

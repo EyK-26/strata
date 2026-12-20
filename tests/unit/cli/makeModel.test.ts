@@ -200,6 +200,17 @@ test('make:model shares table inflection with ORM relation defaults', () =>
 		);
 	}));
 
+test('make:model with a seeder alone does not assume a migration or a name column', () =>
+	workspace(async (root, command) => {
+		await command('Warehouse', '--seeder');
+		const seeder = await readFile(join(root, 'src/db/seeders/WarehouseSeeder.ts'), 'utf8');
+
+		expect(seeder).toContain('export async function WarehouseSeeder(');
+		expect(seeder).toContain('DatabaseSession | TransactionSession');
+		expect(seeder).not.toContain('firstOrCreate');
+		expect(seeder).not.toContain('models/Warehouse');
+	}));
+
 test('make:model bundles nested companions with an inferred record and matching string key', () =>
 	workspace(async (root, command) => {
 		await command('Shop/Product', '-mfsc', '--primary-key=sku', '--key-type=string');

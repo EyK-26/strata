@@ -33,10 +33,6 @@ function ports(services: readonly DockerServiceName[]): string {
 function renderSupportingToolsReadme(projectName: string, plan: StarterFeaturePlan): string {
 	const needed = plan.services.required;
 
-	if (needed.length === 0) {
-		return '';
-	}
-
 	const dockerOn = plan.services.docker;
 
 	const dockerSet = new Set(dockerOn);

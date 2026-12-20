@@ -267,6 +267,8 @@ return {context:{async dispose(){calls.push('disposed')}},invoke(selection,work)
 
 test('generated jobs require a worker context and respect cancellation before work', () =>
 	inApp(async (root) => {
+		await expect(make('job', 'Job')).rejects.toThrow('make:job requires a specific job name');
+		await expect(readdir('src/jobs')).rejects.toMatchObject({ code: 'ENOENT' });
 		await make('job', 'SendReceipt');
 
 		const { default: SendReceipt } = await import(join(root, 'src/jobs/SendReceiptJob.ts'));
