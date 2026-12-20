@@ -51,9 +51,9 @@ function renderPackageJson(
 				'@getstrata/core': 'workspace:*',
 			}
 		: {
-				'@getstrata/bootstrap': '^10.0.0',
-				'@getstrata/cli': '^10.0.0',
-				'@getstrata/core': '^10.0.0',
+				'@getstrata/bootstrap': '^11.0.0',
+				'@getstrata/cli': '^11.0.0',
+				'@getstrata/core': '^11.0.0',
 			};
 
 	if (options.starterVersion && !options.workspaceDependencies) {

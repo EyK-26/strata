@@ -1,5 +1,12 @@
 # @getstrata/bootstrap changelog
 
+## 11.0.0
+
+- Move generated account HTTP actions into bootstrap controllers. Keep application routes, policies and views in the app. Configure workspace OIDC or SAML connections, require SSO per workspace and bound enterprise session lifetimes.
+- Denied record policies now return 404 by default. Use `conceal: false` for intentional disclosure. Production startup rejects placeholder credentials in custom schema secrets and connection URLs.
+- Generate tenant-scoped modules automatically in RLS applications. Use `create-strata upgrade:plan` to prepare a starter comparison and `bun strata queue:failed <id> --show-reason` for local queue diagnostics.
+- Reduce request overhead by reusing route dispatch, sharing response header work and skipping empty resource cleanup. See [the upgrade guide](https://github.com/EyK-26/strata/blob/v11.0.0/docs/UPGRADING.md) before deploying.
+
 ## 10.0.0
 
 - Use Bun 1.5.0 or later and PostgreSQL 19 or later. Upgrade the Strata runtime packages and CLI together. Package ranges now allow compatible updates within the same major.
