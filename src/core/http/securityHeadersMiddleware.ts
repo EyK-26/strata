@@ -1,14 +1,17 @@
 import type { ContentSecurityPolicyOptions } from '@getstrata/core/http/contentSecurityPolicy';
 import {
 	generateCspNonce,
-	resolveContentSecurityPolicy,
+	resolveHtmlContentSecurityPolicy,
+	strictApiContentSecurityPolicy,
 } from '@getstrata/core/http/contentSecurityPolicy';
 import {
 	currentRequestMeta,
+	type RequestMeta,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
 
+import type { createCsrfResponsePolicy } from './csrfMiddleware';
 import type { Middleware } from './middleware';
 
 function applyBrowserCachePolicy(
@@ -49,7 +52,17 @@ function applyBrowserCachePolicy(
 function createSecurityHeadersMiddleware(
 	options: ContentSecurityPolicyOptions = {},
 	applyResponseHeaders?: (request: Request, headers: Headers) => void,
+	presentationDefaults?: Pick<RequestMeta, 'jsonErrorRenderer' | 'errorFormat'> & {
+		csrf?: ReturnType<typeof createCsrfResponsePolicy>;
+	},
 ): Middleware {
+	// One request-local scope owns error presentation, nonce and token demand.
+	const prepareCsrf = presentationDefaults?.csrf;
+
+	const errorFormat = presentationDefaults?.errorFormat;
+
+	const jsonErrorRenderer = presentationDefaults?.jsonErrorRenderer;
+
 	options = Object.freeze({
 		...options,
 		directives: options.directives
@@ -62,50 +75,102 @@ function createSecurityHeadersMiddleware(
 			: undefined,
 	});
 
-	return async (request: Request, next: () => Promise<Response>) => {
-		const nonce = generateCspNonce();
+	// The native JSON response has a single header. Keep the template private,
+	// then let Response copy it before per-request headers are added.
+	const jsonType = 'application/json;charset=utf-8';
+
+	const fixed = {
+		'X-Content-Type-Options': 'nosniff',
+		'X-Frame-Options': 'DENY',
+		'Referrer-Policy': 'strict-origin-when-cross-origin',
+		'X-XSS-Protection': '0',
+		'Cross-Origin-Opener-Policy': 'same-origin',
+		'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+	};
+
+	const hsts = 'max-age=31536000; includeSubDomains';
+
+	const json = new Headers({
+		...fixed,
+		'Content-Type': jsonType,
+		'Content-Security-Policy': strictApiContentSecurityPolicy(),
+	});
+
+	if (options.production) {
+		json.set('Strict-Transport-Security', hsts);
+	}
+
+	const defaults = Object.entries(fixed);
+
+	return (request: Request, next: () => Promise<Response>) => {
+		let nonce: string | undefined;
+
+		const resolveCspNonce = () => (nonce ??= generateCspNonce());
 
 		const existing = currentRequestMeta();
 
 		const presentation = (existing.request === request && existing.presentation) || {};
 
-		return await runWithRequestMeta(
+		const inherited = existing.request === request ? existing.resolveCsrfToken : undefined;
+
+		const csrf = inherited ? undefined : prepareCsrf?.(request);
+
+		return runWithRequestMeta(
 			{
 				...existing,
 				request,
+				errorFormat: errorFormat ?? existing.errorFormat,
+				jsonErrorRenderer: jsonErrorRenderer ?? existing.jsonErrorRenderer,
 				requestId: resolveRequestId(request),
-				cspNonce: nonce,
+				cspNonce: undefined,
+				resolveCspNonce,
+				resolveCsrfToken: inherited ?? csrf?.demand,
+				csrfToken: existing.request === request ? existing.csrfToken : undefined,
 				presentation,
 			},
 			async () => {
 				const response = await next();
 
+				const source = response.headers;
+
+				const contentType = source.get('Content-Type');
+
+				const cookie = csrf?.cookie(source);
+
+				const plain =
+					!presentation.expiredSession && source.count === 1 && contentType === jsonType;
+
 				const result = new Response(response.body, {
 					status: response.status,
 					statusText: response.statusText,
-					headers: response.headers,
+					headers: plain ? json : source,
 				});
 
 				const headers = result.headers;
 
-				applyBrowserCachePolicy(headers, presentation);
+				if (cookie) {
+					headers.append('Set-Cookie', cookie);
+				}
 
-				headers.set('X-Content-Type-Options', 'nosniff');
-				headers.set('X-Frame-Options', 'DENY');
-				headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-				headers.set('X-XSS-Protection', '0');
-				headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-				headers.set(
-					'Permissions-Policy',
-					'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
-				);
-				headers.set(
-					'Content-Security-Policy',
-					resolveContentSecurityPolicy(response, { ...options, nonce }),
-				);
+				if (!plain || cookie) {
+					applyBrowserCachePolicy(headers, presentation);
+				}
 
-				if (options.production) {
-					headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+				if (!plain) {
+					for (const [key, value] of defaults) {
+						headers.set(key, value);
+					}
+
+					headers.set(
+						'Content-Security-Policy',
+						contentType?.toLowerCase().includes('text/html')
+							? resolveHtmlContentSecurityPolicy({ ...options, nonce: resolveCspNonce() })
+							: strictApiContentSecurityPolicy(),
+					);
+
+					if (options.production) {
+						headers.set('Strict-Transport-Security', hsts);
+					}
 				}
 
 				applyResponseHeaders?.(request, headers);

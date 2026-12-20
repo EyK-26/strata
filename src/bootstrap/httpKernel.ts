@@ -407,8 +407,8 @@ class HttpKernel {
 					: undefined,
 			});
 
-			this.apiAdmission = async (request) =>
-				this.disposed ? throttleUnavailableResponse() : await admit(request);
+			this.apiAdmission = (request) =>
+				this.disposed ? Promise.resolve(throttleUnavailableResponse()) : admit(request);
 		}
 
 		return this.apiAdmission;
@@ -566,7 +566,7 @@ class HttpKernel {
 
 		const route = ownedHttpRoute(
 			compiled.handler,
-			async (request, work) =>
+			(request, work) =>
 				scim
 					? runWithRequestMeta({ ...currentRequestMeta(), scim: true }, () => enter(request, work))
 					: enter(request, work),

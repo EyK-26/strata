@@ -34,6 +34,23 @@ afterEach(async () => {
 	await Promise.all(servers.splice(0).map((server) => server.stop(true)));
 });
 
+test('adding a transport request ID preserves status and distinct cookies without mutating the source', async () => {
+	const source = new Response('created', { status: 201, headers: { 'X-Handler': 'raw' } });
+
+	source.headers.append('Set-Cookie', 'a=one; Path=/');
+	source.headers.append('Set-Cookie', 'b=two; Path=/');
+	const server = serve({ routes: { '/raw': { GET: () => source } } });
+
+	const response = await get(server, '/raw');
+
+	expect(response.status).toBe(201);
+	expect(await response.text()).toBe('created');
+	expect(response.headers.get('x-request-id')).toBeTruthy();
+	expect(response.headers.get('x-handler')).toBe('raw');
+	expect(response.headers.getSetCookie()).toEqual(['a=one; Path=/', 'b=two; Path=/']);
+	expect(source.headers.has('x-request-id')).toBe(false);
+});
+
 describe('fallback handle dispatch', () => {
 	test('owned handle runs onRequest once, and not again after asset admission', async () => {
 		const intercepted: string[] = [];

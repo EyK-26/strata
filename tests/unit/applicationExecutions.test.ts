@@ -11,6 +11,7 @@ import {
 	createApplication,
 	type ExecutionContext,
 	type ExecutionEnvelope,
+	prepareExecutionMetadata,
 } from '@getstrata/core/runtime/application';
 
 import {
@@ -1049,6 +1050,61 @@ test('envelope tenants carry only a positive integer id', async () => {
 			);
 			assert.equal(ran, false);
 		}
+	} finally {
+		await app.stop();
+	}
+});
+
+test('only explicit metadata snapshots are reusable and never carry execution authority', async () => {
+	const app = createApplication({ providers: [] });
+
+	const nested = { label: 'a' };
+
+	const shallow = Object.freeze({ nested });
+
+	const prepared = prepareExecutionMetadata(shallow);
+
+	assert.ok(Object.isFrozen(prepared));
+	assert.ok(Object.isFrozen(prepared.nested));
+	assert.notEqual(prepared.nested, nested);
+	nested.label = 'b';
+	let invoked = false;
+
+	assert.throws(
+		() =>
+			prepareExecutionMetadata({
+				get unsafe() {
+					invoked = true;
+
+					return 'unsafe';
+				},
+			}),
+		/accessors/,
+	);
+	assert.equal(invoked, false);
+	await app.start();
+	try {
+		const [first, second, third] = await Promise.all(
+			[prepared, prepared, shallow].map((metadata, index) =>
+				app.run(
+					{ kind: 'request', metadata, tenant: { id: index + 1 }, externalId: String(index) },
+					(scope) => scope.context,
+				),
+			),
+		);
+
+		assert.ok(first && second && third);
+		assert.equal(first.metadata, prepared);
+		assert.equal(second.metadata, prepared);
+		assert.deepEqual(first.metadata, { nested: { label: 'a' } });
+		assert.deepEqual(third.metadata, { nested: { label: 'b' } });
+		assert.notEqual(third.metadata, shallow);
+		assert.notEqual(first.executionId, second.executionId);
+		assert.notEqual(first.signal, second.signal);
+		assert.equal(first.externalId, '0');
+		assert.equal(second.externalId, '1');
+		assert.equal(first.tenant?.id, 1);
+		assert.equal(second.tenant?.id, 2);
 	} finally {
 		await app.stop();
 	}

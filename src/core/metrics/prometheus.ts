@@ -22,6 +22,8 @@ function emptyHistogram(): DurationHistogram {
 
 class PrometheusRegistry {
 	private readonly seriesLabels = new Map<string, MetricLabels>();
+	// Only retain normalized, admitted labels. Overflow paths never occupy this slot.
+	private recent?: { key: string; labels: MetricLabels };
 
 	constructor(private readonly maxSeries = 4096) {
 		if (!Number.isSafeInteger(maxSeries) || maxSeries < 1) {
@@ -118,6 +120,7 @@ class PrometheusRegistry {
 	}
 
 	resetForTests(): void {
+		this.recent = undefined;
 		this.seriesLabels.clear();
 		this.httpRequestsTotal.clear();
 		this.httpRequestDurationMs.clear();
@@ -173,6 +176,17 @@ class PrometheusRegistry {
 	}
 
 	private series(labels: MetricLabels): { key: string; labels: MetricLabels } {
+		const recent = this.recent;
+
+		if (
+			recent &&
+			recent.labels.method === labels.method &&
+			recent.labels.path === labels.path &&
+			recent.labels.status === labels.status
+		) {
+			return recent;
+		}
+
 		const normalized = {
 			method: /^(GET|HEAD|POST|PUT|PATCH|DELETE|CONNECT|OPTIONS|TRACE)$/.test(labels.method)
 				? labels.method
@@ -192,7 +206,9 @@ class PrometheusRegistry {
 		const known = this.seriesLabels.get(key);
 
 		if (known) {
-			return { key, labels: known };
+			this.recent = { key, labels: known };
+
+			return this.recent;
 		}
 
 		if (this.seriesLabels.size >= this.maxSeries) {
@@ -207,7 +223,9 @@ class PrometheusRegistry {
 
 		this.seriesLabels.set(key, normalized);
 
-		return { key, labels: normalized };
+		this.recent = { key, labels: normalized };
+
+		return this.recent;
 	}
 }
 

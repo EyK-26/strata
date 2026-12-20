@@ -5,13 +5,18 @@ import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { createInProcessHandler, webServerResource } from '@getstrata/bootstrap/web/server';
-import { currentAuthUser } from '@getstrata/core/auth/authContext';
+import {
+	currentAuthUser,
+	currentCredentialSource,
+	runWithAuthContext,
+} from '@getstrata/core/auth/authContext';
 import { absentAuth, authenticatedAuth } from '@getstrata/core/auth/authOutcome';
 import {
 	CORE_HTTP_METRICS_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { ValidationError } from '@getstrata/core/errors/http';
+import { verifyCsrfTokenValue } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -39,11 +44,73 @@ const anonymous = Object.assign(() => metadata(async () => absentAuth), {
 	standardCredentials: true as const,
 });
 
+test('nested transports isolate CSRF demand and apply private caching to plain JSON', async () => {
+	const token = {
+		secret: 'request-owned-token-fixture-at-least-thirty-two-characters',
+		cookieName: 'local_csrf',
+		production: false,
+	};
+
+	const { kernel } = instrumentedKernel({ csrf: { token } });
+
+	const demand = () => {
+		const value = currentRequestMeta().resolveCsrfToken?.();
+
+		if (!value) {
+			throw new Error('Missing CSRF demand');
+		}
+
+		expect(verifyCsrfTokenValue(value, token)).toBe(true);
+
+		return value;
+	};
+
+	const inner = kernel.read(() => Response.json({ token: demand() }));
+
+	const outer = kernel.route(async () => {
+		const value = demand();
+
+		const nested = await handle(new Request(origin + '/inner'));
+
+		const cookie = nested.headers.getSetCookie();
+
+		expect(cookie).toHaveLength(1);
+		expect(cookie[0]).not.toContain(value);
+		expect(nested.headers.get('cache-control')).toBe('private, no-store');
+		expect(await nested.json()).toEqual({ token: cookie[0]?.split(';')[0]?.split('=')[1] });
+		expect(demand()).toBe(value);
+
+		return Response.json({ token: value });
+	});
+
+	const handle = createInProcessHandler({
+		environment: {},
+		routes: { '/outer': { GET: outer }, '/inner': { GET: inner } },
+	});
+
+	try {
+		const response = await handle(new Request(origin + '/outer'));
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('cache-control')).toBe('private, no-store');
+		const cookies = response.headers.getSetCookie();
+
+		expect(cookies).toHaveLength(1);
+		expect(cookies[0]).toStartWith('local_csrf=');
+		expect(await response.json()).toEqual({ token: cookies[0]?.split(';')[0]?.split('=')[1] });
+	} finally {
+		await handle.drain();
+		kernel.dispose();
+	}
+});
+
 function instrumentedKernel(
 	http: Partial<HttpPersistenceOptions> = {},
 	container = new ServiceContainer(),
 ) {
 	const invocations: unknown[] = [];
+
+	const descriptors: unknown[] = [];
 
 	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
 		production: false,
@@ -55,13 +122,49 @@ function instrumentedKernel(
 		...dependencies,
 		invoke(envelope, work, options) {
 			invocations.push(envelope.metadata?.phase);
+			descriptors.push(envelope.metadata);
 
 			return dependencies.invoke(envelope, work, options);
 		},
 	});
 
-	return { kernel, invocations };
+	return { kernel, invocations, descriptors };
 }
+
+test('anonymous business routes share only a frozen descriptor for the current template', async () => {
+	const { kernel, descriptors } = instrumentedKernel();
+
+	const route = kernel.route(() => new Response(currentRequestMeta().requestId));
+
+	const handle = createInProcessHandler({
+		environment: {},
+		routes: { '/api/first': { GET: route }, '/api/second': { GET: route } },
+	});
+
+	try {
+		for (const [index, path] of ['first', 'first', 'second', 'first'].entries()) {
+			const id = 'request-' + String(index);
+
+			const response = await handle(
+				new Request(origin + '/api/' + path, { headers: { 'x-request-id': id } }),
+			);
+
+			expect(await response.text()).toBe(id);
+			expect(descriptors[index]).toEqual({
+				phase: 'business',
+				routeTemplate: '/api/' + path,
+				credentialSource: null,
+			});
+			expect(Object.isFrozen(descriptors[index])).toBe(true);
+		}
+
+		expect(descriptors[1]).toBe(descriptors[0]);
+		expect(descriptors[2]).not.toBe(descriptors[0]);
+	} finally {
+		await handle.drain();
+		kernel.dispose();
+	}
+});
 
 test('eligible reads retain method, middleware, streaming and telemetry behavior without persistence', async () => {
 	const exporter = new InMemorySpanExporter();
@@ -426,5 +529,76 @@ test('read and ordinary admission refuse a throttled request before business ope
 		} finally {
 			kernel.dispose();
 		}
+	}
+});
+
+test('an anonymous route shadows an outer credential without losing browser CSRF protection', async () => {
+	const principal = { id: 21, isActive: true, authVersion: 0 };
+
+	const { kernel } = instrumentedKernel();
+
+	let entered = 0;
+
+	const work = async () => {
+		await Promise.resolve();
+		entered++;
+
+		return Response.json({ user: currentAuthUser(), source: currentCredentialSource() });
+	};
+
+	const read = kernel.read(work);
+
+	const business = kernel.route(work);
+
+	try {
+		await runWithAuthContext(principal, 'bearer', async () => {
+			for (const route of [read, business]) {
+				const result = await route(new Request(origin));
+
+				expect(await result.json()).toEqual({ user: null, source: null });
+				expect(currentAuthUser()).toBe(principal);
+				expect(currentCredentialSource()).toBe('bearer');
+			}
+
+			const post = await business(new Request(origin, { method: 'POST' }));
+
+			expect(post.status).toBe(403);
+			expect(entered).toBe(2);
+			expect(currentCredentialSource()).toBe('bearer');
+		});
+	} finally {
+		kernel.dispose();
+	}
+});
+
+test('nested JSON renderers follow the route and preserve the outer presentation', async () => {
+	const outer = instrumentedKernel({ extensions: { renderError: () => ({ owner: 'outer' }) } });
+
+	const inner = instrumentedKernel({ extensions: { renderError: () => ({ owner: 'inner' }) } });
+
+	const inside = inner.kernel.read(() => {
+		throw new ValidationError('invalid inner');
+	});
+
+	let nested: Response | undefined;
+
+	const outside = outer.kernel.route(async () => {
+		nested = await inside(new Request(origin + '/inner'));
+		throw new ValidationError('invalid outer');
+	});
+
+	try {
+		const result = await outside(
+			new Request(origin + '/outer', { headers: { Accept: 'text/html' } }),
+		);
+
+		expect(result.status).toBe(422);
+		expect(await result.json()).toEqual({ owner: 'outer' });
+		expect(nested?.status).toBe(422);
+		expect(await nested?.json()).toEqual({ owner: 'inner' });
+		expect(nested?.headers.get('x-request-id')).not.toBe(result.headers.get('x-request-id'));
+	} finally {
+		outer.kernel.dispose();
+		inner.kernel.dispose();
 	}
 });

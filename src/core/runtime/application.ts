@@ -91,13 +91,10 @@ class OwnedApplication implements Application {
 	private readonly journal: ResourceJournal;
 	private readonly providerOwners: readonly ProviderOwner[];
 	private readonly transportOwners: readonly ProviderOwner[];
-	private readonly commands = new Map<
-		Promise<unknown>,
-		{ kind: ExecutionEnvelope['kind']; name?: string }
-	>();
+	private readonly commands = new Set<{ kind: ExecutionEnvelope['kind']; name?: string }>();
 	private readonly services = new ServiceContainer();
 	private readonly diagnostics: ApplicationDiagnostic[] = [];
-	private changed = deferred<void>();
+	private changed?: Deferred<void>;
 	private phase: ApplicationPhase = 'constructed';
 	private boot: BootDisposition = 'not-started';
 	private cleanup: CleanupDisposition = 'not-required';
@@ -245,9 +242,6 @@ class OwnedApplication implements Application {
 			} catch (error) {
 				return observed(Promise.reject(error));
 			}
-			const result = deferred<T>();
-
-			observed(result.promise);
 			// Reserve the entire initialization and callback attempt before any user factory runs.
 			const label =
 				envelope.kind === 'request'
@@ -256,19 +250,26 @@ class OwnedApplication implements Application {
 						? envelope.metadata?.jobName
 						: undefined;
 
-			this.commands.set(result.promise, {
+			const reservation = {
 				kind: envelope.kind,
 				...(typeof label === 'string' && /^[a-zA-Z0-9_/:.*-]{1,160}$/.test(label)
 					? { name: label }
 					: {}),
-			});
-			void result.promise.then(
-				() => this.commandSettled(result.promise),
-				() => this.commandSettled(result.promise),
-			);
-			void this.execute(envelope, work, drainOnStop).then(result.resolve, result.reject);
+			};
 
-			return result.promise;
+			// Reserve by identity before execute can reenter stop(). Observe the real
+			// execution promise directly, including rejected and unawaited commands.
+			this.commands.add(reservation);
+			const result = this.execute(envelope, work, drainOnStop);
+
+			const settled = () => {
+				this.commands.delete(reservation);
+				this.publish();
+			};
+
+			void result.then(settled, settled);
+
+			return result;
 		});
 	}
 
@@ -445,7 +446,7 @@ class OwnedApplication implements Application {
 										}),
 									),
 								)
-							: Promise.resolve(EMPTY_RESOURCE_RESULT);
+							: undefined;
 					},
 				});
 			};
@@ -532,62 +533,66 @@ class OwnedApplication implements Application {
 								}
 							};
 
-							const boundary: OwnedBoundary = Object.freeze({
-								finalize: (work: () => undefined): Promise<Joined<void>> => {
-									try {
-										// Exact direct admission remains required even after cancellation.
-										if (identityFrame() !== frame) {
-											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-										}
-
-										return dispatch.finalize(work);
-									} catch (error) {
-										return observed(Promise.reject(error));
-									}
-								},
-								acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
-									try {
-										requireDirect();
-
-										return resources.acquire(spec);
-									} catch (error) {
-										return observed(Promise.reject(error));
-									}
-								},
-								assertWithin: () => {
-									const current = activeFrame();
-
-									// A live descendant remains authorized after this boundary's body lease closes.
-									if (!current.path.includes(dispatch.nodeKey)) {
-										throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-									}
-								},
-								bindNative: <A extends readonly unknown[], R>(work: (...args: A) => Promise<R>) => {
-									requireDirect();
-
-									if (typeof work !== 'function') {
-										throw new TypeError('Native continuation must be a function.');
-									}
-
-									return (...args: A): Promise<R> => {
+							// Only joined tasks expose a boundary. Ordinary request scopes never construct one.
+							const boundary = (): OwnedBoundary =>
+								Object.freeze({
+									finalize: (work: () => undefined): Promise<Joined<void>> => {
 										try {
-											// Explicit native delivery restores this exact live owner, even from
-											// an unrelated delivery frame. It never chooses an ambient owner.
-											if (!lease.active) {
+											// Exact direct admission remains required even after cancellation.
+											if (identityFrame() !== frame) {
 												throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 											}
 
-											return this.taskStorage.run(frame, () => {
-												check();
-
-												return observed(work(...args));
-											});
+											return dispatch.finalize(work);
 										} catch (error) {
 											return observed(Promise.reject(error));
 										}
-									};
-								},
-							});
+									},
+									acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
+										try {
+											requireDirect();
+
+											return resources.acquire(spec);
+										} catch (error) {
+											return observed(Promise.reject(error));
+										}
+									},
+									assertWithin: () => {
+										const current = activeFrame();
+
+										// A live descendant remains authorized after this boundary's body lease closes.
+										if (!current.path.includes(dispatch.nodeKey)) {
+											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+										}
+									},
+									bindNative: <A extends readonly unknown[], R>(
+										work: (...args: A) => Promise<R>,
+									) => {
+										requireDirect();
+
+										if (typeof work !== 'function') {
+											throw new TypeError('Native continuation must be a function.');
+										}
+
+										return (...args: A): Promise<R> => {
+											try {
+												// Explicit native delivery restores this exact live owner, even from
+												// an unrelated delivery frame. It never chooses an ambient owner.
+												if (!lease.active) {
+													throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+												}
+
+												return this.taskStorage.run(frame, () => {
+													check();
+
+													return observed(work(...args));
+												});
+											} catch (error) {
+												return observed(Promise.reject(error));
+											}
+										};
+									},
+								});
 
 							const bodyOperation = leasedOperation(
 								() => body(scope, boundary),
@@ -659,6 +664,10 @@ class OwnedApplication implements Application {
 						failures: [],
 					};
 
+			if (initialization.ok && !executionResources) {
+				return completeExecution(callbacks);
+			}
+
 			const bindings = await this.taskStorage.run(
 				undefined,
 				() =>
@@ -695,11 +704,6 @@ class OwnedApplication implements Application {
 		} finally {
 			owner.dispose();
 		}
-	}
-
-	private commandSettled(promise: Promise<unknown>): void {
-		this.commands.delete(promise);
-		this.publish();
 	}
 
 	private async startProviders(): Promise<void> {
@@ -832,12 +836,18 @@ class OwnedApplication implements Application {
 		return this.stopping.promise;
 	}
 
+	private nextChange(): Promise<void> {
+		this.changed ??= deferred<void>();
+
+		return this.changed.promise;
+	}
+
 	private async finishCleanup(context: CleanupContext): Promise<void> {
 		let unsafe = false;
 
 		// New outcomes from already-reserved acquisitions can still add a producer.
 		for (;;) {
-			const changed = this.changed.promise;
+			const changed = this.nextChange();
 
 			if (!(await this.journal.scanStop(context))) {
 				unsafe = true;
@@ -861,7 +871,7 @@ class OwnedApplication implements Application {
 		}
 
 		while (this.commands.size > 0) {
-			await this.changed.promise;
+			await this.nextChange();
 		}
 
 		if (this.journal.view().unsafe) {
@@ -948,8 +958,8 @@ class OwnedApplication implements Application {
 		this.snapshot = undefined;
 		const changed = this.changed;
 
-		this.changed = deferred<void>();
-		changed.resolve();
+		this.changed = undefined;
+		changed?.resolve();
 	}
 }
 
@@ -970,3 +980,4 @@ export type * from '../contracts/services';
 export { CORE_EXECUTION_CONTEXT_TOKEN, createApplication };
 /** Validated, detached copy of an execution envelope; read a caller's envelope once through it. */
 export { normalizeExecutionEnvelope };
+export { prepareExecutionMetadata } from './executionContext';

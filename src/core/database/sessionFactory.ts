@@ -34,27 +34,55 @@ function createDatabaseSession(
 		manager.configuredPool(pool),
 	);
 
-	const transactions = new TransactionRuntime(
-		context,
-		operations,
-		ownership,
-		(attached, authority) => factory.attach(attached, authority),
-		(pool) => selectPool(pool),
-		(pool) => Object.freeze({ app: prepared.app, configuredPool: manager.configuredPool(pool) }),
-	);
+	type Pool = ReturnType<DatabaseManager['connection']>;
 
-	const cache = new Map<ReturnType<DatabaseManager['connection']>, DatabaseSession>();
+	const primary = manager.connection();
 
-	const selectPool = (pool: ReturnType<DatabaseManager['connection']>): DatabaseSession => {
-		const existing = cache.get(pool);
+	let additional: Map<Pool, DatabaseSession> | undefined;
 
-		if (existing) {
-			return existing;
+	let transactions: TransactionRuntime | undefined;
+
+	// All connections share one branch guard, even when the first transaction
+	// starts on a secondary pool. The execution lease always applies.
+	const assertActive = () => {
+		if (transactions) {
+			transactions.assertOutside();
+		} else {
+			operations.assertActive();
+		}
+	};
+
+	const runtime = () =>
+		(transactions ??= new TransactionRuntime(
+			context,
+			operations,
+			ownership,
+			factory.attach,
+			selectPool,
+			(pool) => Object.freeze({ app: prepared.app, configuredPool: manager.configuredPool(pool) }),
+		));
+
+	function selectPool(pool: Pool): DatabaseSession {
+		if (pool === primary) {
+			return root;
 		}
 
-		let registry: ReturnType<typeof factory.attach>;
+		additional ??= new Map();
+		const cached = additional.get(pool);
 
-		const assertActive = () => transactions.assertOutside();
+		if (cached) {
+			return cached;
+		}
+
+		const selected = createSession(pool);
+
+		additional.set(pool, selected);
+
+		return selected;
+	}
+
+	function createSession(pool: Pool): DatabaseSession {
+		let registry: ReturnType<typeof factory.attach>;
 
 		const run = <T>(work: () => T | Promise<T>): Promise<T> => {
 			try {
@@ -80,11 +108,11 @@ function createDatabaseSession(
 			capabilities: pool.capabilities,
 			execute: <Row>(input: SqlStatement): Promise<readonly Row[]> => {
 				try {
-					transactions.assertOutside();
+					assertActive();
 					const statement = snapshotStatement(input);
 
 					return operations.operation(() => {
-						transactions.assertOutside();
+						assertActive();
 						try {
 							return Promise.resolve(
 								pool.execute<Row>(statement, { signal: context.signal }),
@@ -102,9 +130,9 @@ function createDatabaseSession(
 			transaction: <T>(
 				work: (tx: TransactionSession) => T | Promise<T>,
 				options?: TransactionOptions,
-			) => transactions.run(pool, work, options),
+			) => runtime().run(pool, work, options),
 			connection: (connection: string) => {
-				transactions.assertOutside();
+				assertActive();
 
 				return selectPool(manager.connection(connection));
 			},
@@ -123,14 +151,14 @@ function createDatabaseSession(
 				root: () => session,
 			},
 		);
-		Object.freeze(session);
-		cache.set(pool, session);
 
-		return session;
-	};
+		return Object.freeze(session);
+	}
 
 	// Factories initialize before body admission; selection itself is resource-free.
-	return selectPool(manager.connection());
+	const root = createSession(primary);
+
+	return root;
 }
 
 export { createDatabaseSession };

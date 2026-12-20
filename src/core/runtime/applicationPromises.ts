@@ -5,16 +5,7 @@ type Deferred<T> = {
 };
 
 function deferred<T>(): Deferred<T> {
-	let resolve!: (value: T | PromiseLike<T>) => void;
-
-	let reject!: (error: unknown) => void;
-
-	const promise = new Promise<T>((fulfill, fail) => {
-		resolve = fulfill;
-		reject = fail;
-	});
-
-	return { promise, resolve, reject };
+	return Promise.withResolvers<T>();
 }
 
 /** Observe the original promise; do not replace it or change its rejection semantics. */
@@ -61,7 +52,7 @@ function mayBeThenable(value: unknown): boolean {
 function leasedOperation<T>(work: () => T | Promise<T>, close: () => void) {
 	const result = deferred<T>();
 
-	observed(result.promise);
+	// The rejection handler already observes the original promise.
 	void result.promise.then(close, close);
 
 	return {

@@ -58,12 +58,16 @@ type RequestMeta = {
 	csrfToken?: string;
 	/** Request-owned demand accessor; only a form or token response consumes it. */
 	resolveCsrfToken?: () => string;
+	/** Generated once on demand. Views and the final HTML policy share the same nonce. */
+	resolveCspNonce?: () => string;
 	cspNonce?: string;
 };
 
 const requestMetaContext = createAsyncContextStore<RequestMeta>('@getstrata/requestMetaContext');
 
-function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T | Promise<T>): T | Promise<T> {
+function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T): T;
+function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T | Promise<T>): T | Promise<T>;
+function runWithRequestMeta<T>(meta: RequestMeta, callback: () => T): T {
 	return requestMetaContext.run(meta, callback);
 }
 
@@ -91,10 +95,10 @@ function clientRequestId(request: Request): string | undefined {
 }
 
 function resolveRequestId(request: Request): string {
-	const meta = currentRequestMeta();
+	const meta = requestMetaContext.getStore();
 
 	return (
-		(meta.request === request ? meta.requestId : undefined) ??
+		(meta?.request === request ? meta.requestId : undefined) ??
 		clientRequestId(request) ??
 		crypto.randomUUID()
 	);

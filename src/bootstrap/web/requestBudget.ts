@@ -11,6 +11,7 @@ import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import { renderKernelErrorChrome } from '@getstrata/core/view';
 import type { Server } from 'bun';
 
+import { bindDeadline } from '../requestCancellation';
 import {
 	assertPositiveBodyLimit,
 	assertRequestDeadline,
@@ -164,91 +165,111 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 	};
 }
 
-async function runWithRequestBudget<Result extends Response | undefined>(
+function runWithRequestBudget<Result extends Response | undefined>(
 	request: Request,
 	server: Pick<Server<unknown>, 'timeout'> | undefined,
 	budget: RequestBudget,
 	work: () => Promise<Result>,
 ): Promise<Response | Result> {
-	if (budget.idleTimeoutSeconds !== undefined) {
-		server?.timeout(request, budget.idleTimeoutSeconds);
-	}
+	// The transport still owns the original work through rollback or late stream cleanup.
+	// Settle directly from its observer instead of forwarding through another awaited promise.
+	return new Promise<Response | Result>((resolve, reject) => {
+		if (budget.idleTimeoutSeconds !== undefined) {
+			server?.timeout(request, budget.idleTimeoutSeconds);
+		}
 
-	const { deadlineMs } = budget;
+		const { deadlineMs } = budget;
 
-	const clientSignal = request.signal;
+		const clientSignal = request.signal;
 
-	const transport = currentRequestMeta().transport;
+		const transport = currentRequestMeta().transport;
 
-	const controller = deadlineMs === false ? undefined : new AbortController();
+		const disconnected = () =>
+			new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
 
-	const signal = controller ? AbortSignal.any([clientSignal, controller.signal]) : clientSignal;
-
-	// Keep the native request and its Bun metadata for requestIP, timeout and WebSocket upgrade.
-	if (signal !== clientSignal) {
-		Object.defineProperty(request, 'signal', { value: signal, configurable: true });
-	}
-
-	let timer: ReturnType<typeof setTimeout> | undefined;
-
-	let onDisconnect: (() => void) | undefined;
-
-	const interrupted = new Promise<499 | 504>((resolve) => {
-		onDisconnect = () => {
+		if (clientSignal.aborted) {
 			if (transport) {
-				transport.status ??= 499;
+				transport.status = 499;
 			}
 
-			resolve(499);
-		};
-
-		if (clientSignal.aborted) {
-			onDisconnect();
-		} else {
-			clientSignal.addEventListener('abort', onDisconnect, { once: true });
-		}
-
-		if (controller && deadlineMs !== false && !clientSignal.aborted) {
-			timer = setTimeout(() => {
-				if (transport) {
-					transport.status = 504;
-				}
-
-				resolve(504);
-				controller.abort(new DOMException('Request deadline exceeded.', 'TimeoutError'));
-			}, deadlineMs);
-		}
-	});
-
-	try {
-		if (clientSignal.aborted) {
 			void request.body?.cancel(clientSignal.reason).catch(() => undefined);
 
-			return new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
+			resolve(disconnected());
+
+			return;
 		}
 
-		const pending = work();
+		let timer: ReturnType<typeof setTimeout> | undefined;
 
-		const result = await Promise.race([interrupted, pending]);
+		const deadline = deadlineMs === false ? undefined : bindDeadline(request, clientSignal);
 
-		if (result !== 499 && result !== 504) {
-			return result;
-		}
+		let interruption: { reason: unknown } | undefined;
 
-		// Business work remains tracked until it settles. A stream produced after cancellation
-		// no longer has a client, so give its cancellation hook a chance to release resources.
-		void pending.then((response) => response?.body?.cancel(signal.reason)).catch(() => undefined);
+		const detach = (timeout?: DOMException) => {
+			if (timer !== undefined) {
+				clearTimeout(timer);
+			}
 
-		return result === 504
-			? await budget.deadlineResponse(request)
-			: new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
-	} finally {
-		clearTimeout(timer);
-
-		if (onDisconnect) {
 			clientSignal.removeEventListener('abort', onDisconnect);
+			deadline?.detach(timeout);
+		};
+
+		const onDisconnect = () => {
+			interruption = { reason: clientSignal.reason };
+			detach();
+
+			if (transport) {
+				transport.status = 499;
+			}
+
+			resolve(disconnected());
+		};
+
+		clientSignal.addEventListener('abort', onDisconnect, { once: true });
+		try {
+			if (deadlineMs !== false) {
+				timer = setTimeout(() => {
+					const reason = new DOMException('Request deadline exceeded.', 'TimeoutError');
+
+					interruption = { reason };
+
+					if (transport) {
+						transport.status = 504;
+					}
+
+					detach(reason);
+					// A custom error renderer can throw before returning its promise.
+					resolve(Promise.resolve().then(() => budget.deadlineResponse(request)));
+				}, deadlineMs);
+			}
+
+			void work().then(
+				(response) => {
+					if (interruption) {
+						const { reason } = interruption;
+
+						void Promise.resolve()
+							.then(() => response?.body?.cancel(reason))
+							.catch(() => undefined);
+
+						return;
+					}
+
+					detach();
+					resolve(response);
+				},
+				(error) => {
+					if (!interruption) {
+						detach();
+						reject(error);
+					}
+				},
+			);
+		} catch (error) {
+			detach();
+			reject(error);
 		}
-	}
+	});
 }
 
 export type { RequestBudget };

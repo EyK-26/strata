@@ -13,6 +13,10 @@ import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import {
+	type ApplicationConfig,
+	prepareExecutionMetadata,
+} from '@getstrata/core/runtime/application';
+import {
 	createPublicTenantSelector,
 	publicTenantHostname,
 } from '@getstrata/core/tenant/publicTenantHost';
@@ -35,6 +39,7 @@ import type {
 	MetadataPorts,
 	VerifiedTenantResolver,
 } from './persistenceContracts';
+import { checkRequestActive } from './requestCancellation';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
 
@@ -163,6 +168,28 @@ export function createHttpPersistence(
 				})
 			: undefined;
 
+	// The route declaration belongs to this kernel. Keep one validated descriptor
+	// per live declaration, even when the same handler serves multiple templates.
+	const businessMetadata = new WeakMap<object, ApplicationConfig>();
+
+	const forAnonymousRoute = (route: object, routeTemplate: string) => {
+		const previous = businessMetadata.get(route);
+
+		if (previous && previous.routeTemplate === routeTemplate) {
+			return previous;
+		}
+
+		const prepared = prepareExecutionMetadata({
+			routeTemplate,
+			phase: 'business',
+			credentialSource: null,
+		});
+
+		businessMetadata.set(route, prepared);
+
+		return prepared;
+	};
+
 	const selectPublic = options.publicTenancy
 		? createPublicTenantSelector(options.publicTenancy)
 		: undefined;
@@ -185,7 +212,7 @@ export function createHttpPersistence(
 			transport.phase = 'metadata';
 		}
 
-		const metadata = { routeTemplate: meta.routeTemplate ?? '', phase: 'metadata' };
+		const routeTemplate = meta.routeTemplate ?? '';
 
 		const readIdentity = () =>
 			invoke(
@@ -193,7 +220,7 @@ export function createHttpPersistence(
 					kind: 'request',
 					externalId,
 					signal: request.signal,
-					metadata,
+					metadata: { routeTemplate, phase: 'metadata' },
 					actor: { kind: 'system', policy: 'http.identity-metadata' },
 				},
 				async (ports) => {
@@ -423,7 +450,7 @@ export function createHttpPersistence(
 						return refusal;
 					}
 
-					request.signal.throwIfAborted();
+					checkRequestActive(request);
 
 					if (transport) {
 						transport.phase = 'business';
@@ -446,9 +473,10 @@ export function createHttpPersistence(
 			return refused;
 		}
 
-		const claims: Record<string, string | number | boolean | readonly string[] | null> = {};
+		let claims: Record<string, string | number | boolean | readonly string[] | null> | undefined;
 
 		if (established.auth.user) {
+			claims = {};
 			for (const [key, value] of Object.entries(established.auth.user)) {
 				if (value !== undefined) {
 					if (
@@ -473,22 +501,25 @@ export function createHttpPersistence(
 				kind: 'request',
 				externalId,
 				signal: request.signal,
-				metadata: {
-					...metadata,
-					phase: verifiedTenant
-						? 'verified-integration'
-						: identity
-							? 'identity-operation'
-							: 'business',
-					credentialSource: established.auth.credentialSource,
-				},
+				metadata:
+					established === anonymous && !identity
+						? forAnonymousRoute(route, routeTemplate)
+						: {
+								routeTemplate,
+								phase: verifiedTenant
+									? 'verified-integration'
+									: identity
+										? 'identity-operation'
+										: 'business',
+								credentialSource: established.auth.credentialSource,
+							},
 				...(verifiedTenant
 					? { actor: { kind: 'system' as const, policy: 'http.verified-integration' } }
 					: scim
 						? { actor: { kind: 'system' as const, policy: 'http.scim' } }
 						: identity
 							? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
-							: established.auth.user
+							: claims
 								? { actor: { kind: 'principal' as const, claims } }
 								: {}),
 				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),

@@ -27,7 +27,6 @@ import {
 	type BindingPorts,
 	constructHydratedModel,
 	createMutationPorts,
-	type Session,
 } from '#strata-orm-internal';
 import {
 	BaseRepository,
@@ -459,8 +458,6 @@ function createBoundRegistryFactory(
 	ownership: OwnedExecution,
 	configuredPool: (pool: RawPool) => object,
 ) {
-	const attachments = new WeakMap<Session, BoundRegistry>();
-
 	const execution = Object.freeze({});
 
 	return {
@@ -469,15 +466,13 @@ function createBoundRegistryFactory(
 
 			const transaction = attached.transactional ? attached.session : undefined;
 
-			if (attachments.has(session)) {
-				throw new TypeError('Session already attached.');
-			}
+			// Bind ownership immediately. A query-only session needs neither constructor cache.
+			let repositories:
+				ReturnType<typeof createDefinitionCache<AnyRepositoryDefinition>> | undefined;
 
-			const repositories = createDefinitionCache<AnyRepositoryDefinition>();
+			let models: ReturnType<typeof createDefinitionCache<AnyModelDefinition>> | undefined;
 
-			const models = createDefinitionCache<AnyModelDefinition>();
-
-			const mutation = createMutationPorts(ownership, authority.assertActive);
+			let mutationPorts: ReturnType<typeof createMutationPorts> | undefined;
 
 			const tenant = context.tenant;
 
@@ -497,6 +492,7 @@ function createBoundRegistryFactory(
 						);
 					}
 
+					repositories ??= createDefinitionCache<AnyRepositoryDefinition>();
 					const cached = repositories.get<T>(erased);
 
 					if (cached) {
@@ -563,6 +559,7 @@ function createBoundRegistryFactory(
 					);
 				}
 
+				models ??= createDefinitionCache<AnyModelDefinition>();
 				const cached = models.get<BoundModel<R, K, M>>(erased);
 
 				if (cached) {
@@ -600,6 +597,9 @@ function createBoundRegistryFactory(
 				// The prepared template erases the definition's row and key types; bound
 				// repositories, hooks and reselection all work on the erased row shape.
 				const definition = template.definition as RepoDef;
+
+				mutationPorts ??= createMutationPorts(ownership, authority.assertActive);
+				const mutation = mutationPorts;
 
 				const binding: RepositoryBinding<Row, string> = {
 					session,
@@ -774,7 +774,6 @@ function createBoundRegistryFactory(
 				assertActive: authority.assertActive,
 				run: authority.run,
 			});
-			attachments.set(session, registry);
 
 			return registry;
 		},

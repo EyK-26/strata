@@ -84,6 +84,45 @@ const attempt = async <T>(work: () => T) => {
 };
 
 // These cases use real PostgreSQL databases; synthetic protocol faults are labeled below.
+test('a first transaction on a secondary pool guards all roots and preserves per-execution identity', async () => {
+	const isolated = await isolatedBindings();
+
+	const app = createApplication({ providers: isolated.providers, services: isolated.services });
+
+	try {
+		await startIsolatedPostgresApplication(app, isolated.databases);
+		const captured = await app.run(async (scope) => {
+			const root = scope.resolve(DATABASE_SESSION_TOKEN);
+
+			const secondary = root.connection('other');
+
+			assert.equal(secondary.connection('main'), root);
+			assert.equal(secondary.connection('other'), secondary);
+			assert.notEqual(root, secondary);
+			await secondary.transaction(async (tx) => {
+				await tx.execute(sql('SELECT 1'));
+				for (const session of [root, secondary]) {
+					assert.throws(() => session.connection('main'), { code: 'DATABASE_TRANSACTION_SCOPE' });
+					await assert.rejects(session.execute(sql('SELECT 1')), {
+						code: 'DATABASE_TRANSACTION_SCOPE',
+					});
+				}
+			});
+			assert.equal(root.connection('other'), secondary);
+			await root.execute(sql('SELECT 1'));
+
+			return secondary;
+		});
+
+		await app.run((scope) => {
+			assert.notEqual(scope.resolve(DATABASE_SESSION_TOKEN).connection('other'), captured);
+			assert.throws(() => captured.connection('main'), { code: 'APPLICATION_SCOPE_EXPIRED' });
+		});
+	} finally {
+		assert.equal((await app.stop()).successful, true);
+	}
+});
+
 test('database named bindings copy explicit config and isolate pools between applications', async () => {
 	const databases = await createIsolatedPostgresDatabases(['b3_sessions', 'b3_sessions']);
 

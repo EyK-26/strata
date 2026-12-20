@@ -61,8 +61,8 @@ function bypassCredentials(production: boolean, allowDevelopmentHeaders: boolean
 	);
 }
 
-/** Demand and response-cookie ownership; wrap the error mapper as well as business work. */
-function createCsrfLifecycle(options: CsrfOptions): Middleware {
+/** Prepare the demand accessor and its cookie decision together. No token is minted at entry. */
+function createCsrfResponsePolicy(options: CsrfOptions) {
 	const token = options.token ? Object.freeze({ ...options.token }) : undefined;
 
 	const exempt = options.exempt === true;
@@ -73,31 +73,12 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 
 	const policy = targetOrigin === undefined ? undefined : createCsrfOriginPolicy(targetOrigin);
 
-	return async (request, next) => {
+	return (request: Request) => {
 		if (exempt) {
-			return next();
-		}
-
-		const meta = currentRequestMeta();
-
-		// Nested route wrappers share the outer request's demand and cookie owner.
-		if (meta.request === request && meta.resolveCsrfToken) {
-			return next();
+			return;
 		}
 
 		let resolved: { token: string; cookie?: string } | undefined;
-
-		const scopedMeta =
-			meta.request === request
-				? { ...meta }
-				: {
-						ipAddress: null,
-						userAgent: request.headers.get('user-agent'),
-						errorFormat: meta.errorFormat,
-						webErrorView: meta.webErrorView,
-						viewsEnabled: meta.viewsEnabled,
-						webErrorsProduction: meta.webErrorsProduction,
-					};
 
 		const demand = () => {
 			if (!token) {
@@ -123,20 +104,60 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 			return resolved.token;
 		};
 
+		return {
+			demand,
+			cookie(headers: Headers): string | undefined {
+				if (!token || !resolved?.cookie) {
+					return;
+				}
+
+				const replaced = headers
+					.getSetCookie()
+					.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
+
+				return replaced ? undefined : resolved.cookie;
+			},
+		};
+	};
+}
+
+/** Standalone middleware owns the cookie when no outer response policy does. */
+function createCsrfLifecycle(options: CsrfOptions): Middleware {
+	const prepare = createCsrfResponsePolicy(options);
+
+	return async (request, next) => {
+		const meta = currentRequestMeta();
+
+		if (meta.request === request && meta.resolveCsrfToken) {
+			return next();
+		}
+
+		const state = prepare(request);
+
+		if (!state) {
+			return next();
+		}
+
+		const scopedMeta =
+			meta.request === request
+				? meta
+				: {
+						ipAddress: null,
+						userAgent: request.headers.get('user-agent'),
+						errorFormat: meta.errorFormat,
+						webErrorView: meta.webErrorView,
+						viewsEnabled: meta.viewsEnabled,
+						webErrorsProduction: meta.webErrorsProduction,
+					};
+
 		const response = await runWithRequestMeta(
-			{ ...scopedMeta, request, resolveCsrfToken: demand },
+			{ ...scopedMeta, request, resolveCsrfToken: state.demand },
 			next,
 		);
 
-		if (!token || !resolved?.cookie) {
-			return response;
-		}
+		const cookie = state.cookie(response.headers);
 
-		const replaced = response.headers
-			.getSetCookie()
-			.some((cookie) => cookie.startsWith(`${csrfCookieName(token)}=`));
-
-		return replaced ? response : appendSetCookie(response, resolved.cookie);
+		return cookie ? appendSetCookie(response, cookie) : response;
 	};
 }
 
@@ -169,45 +190,59 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 			? undefined
 			: createCsrfOriginPolicy(options.appOrigin);
 
-	return async (request, next) => {
-		policy?.assertHost(request);
+	const protect: Middleware = async (request, next) => {
+		const submitted = await readSubmittedCsrfTokenFromBody(request);
 
-		if (exempt || bypassCredentials(production, allowDevelopmentHeaders)) {
-			return next();
+		if (!verifyCsrfToken(request, submitted, capturedToken())) {
+			throw new ForbiddenError('Invalid or missing CSRF token.');
 		}
 
-		if (MUTATING_METHODS.has(request.method.toUpperCase())) {
-			const submitted = await readSubmittedCsrfTokenFromBody(request);
+		const originHeader = request.headers.get('origin');
 
-			if (!verifyCsrfToken(request, submitted, capturedToken())) {
-				throw new ForbiddenError('Invalid or missing CSRF token.');
+		let headerOrigin: string | null = null;
+
+		if (!policy && originHeader) {
+			try {
+				headerOrigin = new URL(originHeader).origin;
+			} catch {
+				headerOrigin = null;
 			}
+		}
 
-			const originHeader = request.headers.get('origin');
-
-			let headerOrigin: string | null = null;
-
-			if (!policy && originHeader) {
-				try {
-					headerOrigin = new URL(originHeader).origin;
-				} catch {
-					headerOrigin = null;
-				}
-			}
-
-			if (
-				policy
-					? !policy.acceptsSourceOrigin(originHeader)
-					: (!headerOrigin || headerOrigin !== new URL(request.url).origin) &&
-						!appPolicy?.acceptsSourceOrigin(originHeader)
-			) {
-				throw new ForbiddenError('Cross-site cookie requests are not allowed.');
-			}
+		if (
+			policy
+				? !policy.acceptsSourceOrigin(originHeader)
+				: (!headerOrigin || headerOrigin !== new URL(request.url).origin) &&
+					!appPolicy?.acceptsSourceOrigin(originHeader)
+		) {
+			throw new ForbiddenError('Cross-site cookie requests are not allowed.');
 		}
 
 		return lifecycle(request, next);
 	};
+
+	return (request, next) => {
+		try {
+			policy?.assertHost(request);
+
+			if (exempt || bypassCredentials(production, allowDevelopmentHeaders)) {
+				return next();
+			}
+
+			// Safe methods still join the CSRF lifecycle, including token demand
+			// and host checks. Only body verification needs the asynchronous step.
+			if (MUTATING_METHODS.has(request.method.toUpperCase())) {
+				return protect(request, next);
+			}
+
+			const meta = currentRequestMeta();
+
+			return meta.request === request && meta.resolveCsrfToken ? next() : lifecycle(request, next);
+		} catch (error) {
+			return Promise.reject(error);
+		}
+	};
 }
 
 export type { CsrfOptions };
-export { createCsrfLifecycle, createCsrfMiddleware };
+export { createCsrfLifecycle, createCsrfMiddleware, createCsrfResponsePolicy };
