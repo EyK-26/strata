@@ -57,8 +57,6 @@ function cookieHeader(response: Response, previous = ''): string {
 	return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
-const previousCwd = process.cwd();
-
 const previousEnv = { ...process.env };
 
 let origin = '';
@@ -229,11 +227,11 @@ function idpShapedHeaders(): Record<string, string> {
 
 beforeAll(async () => {
 	fixture = await createGeneratedSecurityApp();
+	// The app resolves paths from its own root. Changing cwd splits Bun’s JUnit file identity.
 	appRoot = fixture.app;
 	process.env.DATABASE_URL = process.env.APP_DATABASE_URL = fixture.runtimeUrl;
 	process.env.MIGRATION_DATABASE_URL = fixture.migrationUrl;
 	process.env.OPERATIONS_DATABASE_URL = fixture.operationsUrl ?? '';
-	process.chdir(appRoot);
 	process.env.APP_ENV = 'local';
 	process.env.APP_DEBUG = 'false';
 	process.env.FRONTEND_MODE = 'react';
@@ -400,11 +398,6 @@ afterAll(async () => {
 	} catch (error) {
 		failures.push(error);
 		ownersClosed = false;
-	}
-	try {
-		process.chdir(previousCwd);
-	} catch (error) {
-		failures.push(error);
 	}
 
 	if (ownersClosed) {
