@@ -1,5 +1,9 @@
 # create-strata changelog
 
+## 12.0.1
+
+Prevent duplicate create-table migrations across generators. Improve workspace sign-in guidance, provider diagnostics and enterprise session controls. Align authentication qualification with generated application settings.
+
 ## 12.0.0
 
 Strata 12 records migration order, evaluates nested request rules once and protects conditional writes with row locks. It adds model-backed controller scaffolding and typed SDK request bodies. Review validator opt-in, serialization, migration privileges and generated clients in the 11.x to 12.x upgrade guide.

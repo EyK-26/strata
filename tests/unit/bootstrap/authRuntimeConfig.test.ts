@@ -643,6 +643,67 @@ test('production workspace authentication refuses unsafe provider URLs, placehol
 	).toThrow('SAML_IDP_SSO_URL must be a valid provider URL');
 });
 
+test('single-workspace session limits and revocation apply to both providers without relinking', () => {
+	const options = { ...enterpriseEnvironment, ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: '900' };
+
+	const before = enterpriseRuntime(options);
+
+	const after = enterpriseRuntime({ ...options, ENTERPRISE_SSO_SESSION_REVISION: '2' });
+
+	for (const mechanism of ['oidc', 'saml'] as const) {
+		const request = new Request(
+			mechanism === 'oidc' ? options.OIDC_REDIRECT_URI : options.SAML_ACS_URL,
+		);
+
+		const original = before.enterpriseConnection(request, 7, mechanism);
+
+		const rotated = after.enterpriseConnection(request, 7, mechanism);
+
+		if (!original || !rotated) {
+			throw new Error('Expected both enterprise providers.');
+		}
+
+		expect(original.sessionMaxAgeSeconds).toBe(900);
+		expect(rotated.sessionMaxAgeSeconds).toBe(900);
+		expect(rotated.identityScope).toBe(original.identityScope);
+		expect(rotated.stateOptions.secret).not.toBe(original.stateOptions.secret);
+		expect(after.enterpriseSession(request, 7, original.sessionScope)).toBeUndefined();
+		expect(after.enterpriseSession(request, 7, rotated.sessionScope)?.mechanism).toBe(mechanism);
+	}
+});
+
+test('single-workspace session policy rejects invalid limits and ambiguous workspace overrides', () => {
+	for (const name of [
+		'ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS',
+		'ENTERPRISE_SSO_SESSION_REVISION',
+	]) {
+		for (const value of ['0', '1.2', '1e2', '9007199254740992']) {
+			expect(() => enterpriseRuntime({ ...enterpriseEnvironment, [name]: value })).toThrow(name);
+		}
+
+		expect(() =>
+			enterpriseRuntime(workspaceEnvironment({ 7: { oidc: workspaceOidc } }, { [name]: '2' })),
+		).toThrow('per workspace');
+	}
+
+	expect(() =>
+		enterpriseRuntime({
+			...enterpriseEnvironment,
+			ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: '1209601',
+		}),
+	).toThrow('ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS');
+	expect(() =>
+		enterpriseRuntime(
+			workspaceEnvironment(
+				{
+					9: { saml: { ...workspaceSaml, SAML_DISABLE_REQUESTED_AUTHN_CONTEXT: 'yes' } },
+				},
+				{ FEATURE_SAML: 'true' },
+			),
+		),
+	).toThrow('SAML_DISABLE_REQUESTED_AUTHN_CONTEXT');
+});
+
 test('workspace session revision and lifetime rotate browser state without orphaning identity links', () => {
 	const request = new Request('https://one.example.test/login');
 

@@ -77,6 +77,7 @@ try {
 		SAML_SP_ENTITY_ID: audience,
 		SAML_IDP_ISSUER: issuer,
 		SAML_WANT_RESPONSE_SIGNED: 'true',
+		ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: '900',
 	});
 	delete process.env.STRATA_SCHEMA;
 	process.chdir(fixture.app);
@@ -131,17 +132,26 @@ try {
 
 	const { bootstrapApp } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
 
-	const boot = await bootstrapApp({
-		migrate: false,
-		mode: 'http',
-		server: { port, native: { hostname: '127.0.0.1' } },
-	});
+	async function startServer() {
+		await stop?.();
+		stop = undefined;
+		const server = await bootstrapApp({
+			migrate: false,
+			mode: 'http',
+			server: { port, native: { hostname: '127.0.0.1' } },
+		});
 
-	stop = async () =>
-		assert.equal(
-			(await boot.application.stop({ reason: 'SAML acceptance complete' })).successful,
-			true,
-		);
+		stop = async () =>
+			assert.equal(
+				(await server.application.stop({ reason: 'SAML acceptance complete' })).successful,
+				true,
+			);
+
+		return server;
+	}
+
+	const boot = await startServer();
+
 	assert.ok(boot.server);
 	assert.equal('operations' in boot, false, 'HTTP boot must not expose command operations');
 	let invokeReadback = boot.invoke;
@@ -235,7 +245,7 @@ try {
 		assert.ok(response.headers.get('content-type')?.includes('application/json'));
 		assert.deepEqual(await response.json(), { error: message });
 		assert.ok(
-			!response.headers.getSetCookie().some((value) => value.startsWith('strata_session=')),
+			!response.headers.getSetCookie().some((value) => value.startsWith(`${prefix}_session=`)),
 		);
 	}
 
@@ -287,6 +297,13 @@ try {
 
 	assert.equal(login.status, 302, await login.text());
 	assert.equal(login.headers.get('location'), '/');
+	assert.ok(
+		login.headers
+			.getSetCookie()
+			.some(
+				(value) => value.startsWith(`${prefix}_session=`) && /; Max-Age=900(?:;|$)/i.test(value),
+			),
+	);
 	const cookie = mergeCookies(login);
 
 	const me = await fetch(`${origin}/api/v1/auth/me`, { headers: { cookie } });
@@ -647,6 +664,82 @@ console.log("SAML_NATIVE_REPLAY_RESULT:"+outcome);
 
 		assert.equal(Number(row?.count), 1);
 	});
+
+	// Revoke a live session on the same host without changing the IdP, account or signing keys.
+	Object.assign(process.env, {
+		APP_URL: origin,
+		FEATURE_SAML: 'true',
+		SAML_ACS_URL: destination,
+		ENTERPRISE_SSO_SESSION_REVISION: '2',
+	});
+	await startServer();
+	const revoked = await fetch(`${origin}/api/v1/auth/me`, {
+		headers: { cookie: mergeCookies(created) },
+	});
+
+	assert.equal(revoked.status, 401);
+	await revoked.text();
+	const renewedState = await relay();
+
+	const renewed = await post(
+		(
+			await assertion(renewedState, {
+				email: 'new.saml@example.test',
+				nameId: 'new-persistent-subject',
+			})
+		).responseB64,
+		renewedState,
+	);
+
+	assert.equal(renewed.status, 302);
+	const renewedMe = await fetch(`${origin}/api/v1/auth/me`, {
+		headers: { cookie: mergeCookies(renewed) },
+	});
+
+	assert.equal(renewedMe.status, 200);
+	assert.match(await renewedMe.text(), /new\.saml@example\.test/);
+
+	// Entra's assertion-only profile supplies a stable object ID separately from the email NameID.
+	const objectId = 'http://schemas.microsoft.com/identity/claims/objectidentifier';
+
+	Object.assign(process.env, {
+		SAML_WANT_RESPONSE_SIGNED: 'false',
+		SAML_WANT_ASSERTION_SIGNED: 'true',
+		SAML_SUBJECT_ATTRIBUTE: objectId,
+		ENTERPRISE_SSO_REQUIRED: 'true',
+	});
+	await startServer();
+	const metadata = await fetch(`${origin}/auth/saml/metadata`);
+
+	assert.equal(metadata.status, 200);
+	assert.ok((await metadata.text()).includes(destination));
+	const signIn = await fetch(`${origin}/login`, { headers: { accept: 'text/html' } });
+
+	assert.equal(signIn.status, 200);
+	const html = await signIn.text();
+
+	assert.match(html, /href="\/auth\/saml"/);
+	assert.doesNotMatch(html, /name="password"|href="\/auth\/oidc"/);
+	const entraState = await relay();
+
+	const entra = await assertion(entraState, {
+		signed: 'assertion',
+		email: 'entra@example.test',
+		emailAttribute: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
+		nameId: 'alias@example.test',
+		nameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+		attributes: { [objectId]: crypto.randomUUID() },
+	});
+
+	const entraLogin = await post(entra.responseB64, entraState);
+
+	assert.equal(entraLogin.status, 302, await entraLogin.text());
+	const entraMe = await fetch(`${origin}/api/v1/auth/me`, {
+		headers: { cookie: mergeCookies(entraLogin) },
+	});
+
+	assert.equal(entraMe.status, 200);
+	assert.match(await entraMe.text(), /entra@example\.test/);
 } catch (error) {
 	failures.push(error);
 } finally {

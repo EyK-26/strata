@@ -14,6 +14,7 @@ import { join } from 'node:path';
 
 import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
 import { writeScaffoldFiles } from '../../../packages/strata-cli/src/scaffold/scaffoldFile';
+import { tableCreationGuard } from '../../../packages/strata-cli/src/scaffold/utils';
 
 import { captureConsole } from './helpers';
 
@@ -140,6 +141,56 @@ test('rollback tolerates removed files, preserves concurrent directory additions
 	expect(await readFile('new/concurrent.txt', 'utf8')).toBe('Concurrent addition');
 	expect(await readFile('new/first.txt', 'utf8')).toBe('Generated');
 });
+
+test('a concurrent create migration rolls back only the losing maker and its model', async () => {
+	await setup();
+	const directory = 'src/db/migrations';
+
+	const name = '29900102030406_create_tasks';
+
+	const check = tableCreationGuard('tasks', name);
+
+	const other = join(directory, '29900102030405_create_tasks.ts');
+
+	await mkdir(directory, { recursive: true });
+	await expect(
+		writeScaffoldFiles(
+			[
+				{ segments: ['src', 'models', 'Task.ts'], content: 'export class Task {}', label: 'Model' },
+				{
+					segments: [...directory.split('/'), `${name}.ts`],
+					content: 'export default {};',
+					label: 'Migration',
+				},
+			],
+			() => {
+				check();
+				// Commit another maker's migration between preflight and this batch's final check.
+				writeFileSync(other, '// Concurrent migration', { flag: 'wx' });
+			},
+		),
+	).rejects.toThrow('29900102030405_create_tasks.ts');
+	expect(await readdir(directory)).toEqual(['29900102030405_create_tasks.ts']);
+	expect(await readFile(other, 'utf8')).toBe('// Concurrent migration');
+	expect(await readdir('src')).toEqual(['db']);
+});
+
+test.skipIf(process.platform === 'win32')(
+	'migration checks refuse symlinked directories and files',
+	async () => {
+		await setup();
+		await mkdir('outside');
+		symlinkSync('outside', 'src');
+		const check = tableCreationGuard('tasks', '29900102030406_create_tasks');
+
+		expect(check).toThrow('symbolic link');
+		unlinkSync('src');
+		await mkdir('src/db/migrations', { recursive: true });
+		symlinkSync(join(workspace, 'collision.txt'), 'src/db/migrations/0003_create_tasks.ts');
+		expect(check).toThrow('regular migration file');
+		expect(await readFile('collision.txt', 'utf8')).toBe('Application-owned collision');
+	},
+);
 
 test('RLS migration failure rolls back only new output, reports no success and permits retry', async () => {
 	await setup();

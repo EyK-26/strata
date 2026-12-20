@@ -78,6 +78,8 @@ try {
 
 	let tokenRequests = 0;
 
+	let expectBasicClient = false;
+
 	let jwksRequests = 0;
 
 	let discoveryRequests = 0;
@@ -145,8 +147,19 @@ try {
 					const body = new URLSearchParams(await request.text());
 
 					assert.equal(body.get('grant_type'), 'authorization_code');
-					assert.equal(body.get('client_id'), 'q01-client');
-					assert.equal(body.get('client_secret'), 'q01-fixture-secret');
+
+					if (expectBasicClient) {
+						const credentials = Buffer.from('q01-client:q01-fixture-secret').toString('base64');
+
+						assert.equal(request.headers.get('authorization'), `Basic ${credentials}`);
+						assert.equal(body.has('client_id'), false);
+						assert.equal(body.has('client_secret'), false);
+					} else {
+						assert.equal(request.headers.has('authorization'), false);
+						assert.equal(body.get('client_id'), 'q01-client');
+						assert.equal(body.get('client_secret'), 'q01-fixture-secret');
+					}
+
 					assert.equal(body.get('redirect_uri'), `${origin}/auth/oidc/callback`);
 					const code = body.get('code') ?? '';
 
@@ -698,12 +711,15 @@ try {
 	}
 
 	assert.equal(tokenRequests, 19);
+	// Exercise an Okta-style confidential client through the generated workspace configuration.
+	expectBasicClient = true;
 	// Select the provider entirely from the workspace map. Keep a second connection
 	// present so the fixture would detect accidental use of the last registration.
 	const workspaceProvider = {
 		OIDC_ISSUER: issuer,
 		OIDC_CLIENT_ID: 'q01-client',
 		OIDC_RP_INITIATED_LOGOUT: 'true',
+		OIDC_TOKEN_AUTH_METHOD: 'client_secret_basic',
 		OIDC_CLIENT_SECRET: 'q01-fixture-secret',
 		OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
 	};
@@ -725,6 +741,7 @@ try {
 				oidc: {
 					...workspaceProvider,
 					OIDC_CLIENT_ID: 'other',
+					OIDC_TOKEN_AUTH_METHOD: 'client_secret_post',
 					OIDC_REDIRECT_URI: 'https://other.example.test/auth/oidc/callback',
 				},
 			},
@@ -738,6 +755,13 @@ try {
 		OIDC_REDIRECT_URI: undefined,
 		ENTERPRISE_SSO_WORKSPACES: enterpriseSettings(''),
 	});
+	const workspacePage = await fetch(`${origin}/login`, { headers: { accept: 'text/html' } });
+
+	assert.equal(workspacePage.status, 200);
+	const html = await workspacePage.text();
+
+	assert.match(html, /href="\/auth\/oidc"/);
+	assert.doesNotMatch(html, /name="password"|href="\/auth\/saml"/);
 	const csrf = await jsonCsrfHeaders(origin);
 
 	const passwordAttempt = await fetch(`${origin}/api/v1/auth/login`, {

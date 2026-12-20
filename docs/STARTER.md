@@ -175,14 +175,15 @@ Start at a route, follow its controller, then the request, policy and model. Rea
 bootstrap code when configuring dependencies or lifecycle, not for ordinary CRUD.
 
 ```sh
-bun strata make:model Product
-bun strata make:migration create_products
+bun strata make:model Product -m
 bun strata make:controller ProductController
 bun strata make:request StoreProductRequest
 bun strata make:policy ProductPolicy
 ```
 
-Declare model fields once, register the class, implement its migration and connect
+The `-m` option writes the create migration. Omit it if you already have
+one, including a migration from `make:migration create_products`.
+Declare model fields once, register the class, review the migration and connect
 controller actions with explicit validation and authorization. Construct each
 controller once with its stable services; its readonly arrow-field actions receive the
 request and that request's ports, and validate bodies with a `FormRequest`. Omit unused

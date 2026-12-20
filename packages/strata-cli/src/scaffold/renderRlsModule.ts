@@ -204,6 +204,7 @@ export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
 
 	return {
 		files,
+		table,
 		migration,
 		...renderModuleWebScaffold(moduleName, collection, withWeb),
 		collection,

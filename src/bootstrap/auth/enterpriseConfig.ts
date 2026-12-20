@@ -9,6 +9,7 @@ import {
 	type readSamlEnvOptions,
 	samlIdentityScope,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { assertSafeOutboundUrl } from '@getstrata/core/security/safeUrl';
 
@@ -19,6 +20,13 @@ import { enterpriseCallbackHost, type EnterpriseMechanism } from './enterpriseId
 type Environment = Readonly<Record<string, string | undefined>>;
 
 type SamlOptions = ReturnType<typeof readSamlEnvOptions>;
+
+const maxSessionSeconds = 14 * 24 * 60 * 60;
+
+export const enterpriseSessionEnvSchema = defineEnvSchema({
+	ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: { integer: true, minimum: 1, maximum: maxSessionSeconds },
+	ENTERPRISE_SSO_SESSION_REVISION: { integer: true, minimum: 1 },
+});
 
 interface WorkspaceSettings {
 	readonly required?: boolean;
@@ -139,7 +147,7 @@ function readWorkspaceEnterpriseSettings(value: string | undefined) {
 			sessionMaxAgeSeconds !== undefined &&
 			(typeof sessionMaxAgeSeconds !== 'number' ||
 				!positiveInteger(sessionMaxAgeSeconds) ||
-				sessionMaxAgeSeconds > 14 * 24 * 60 * 60)
+				sessionMaxAgeSeconds > maxSessionSeconds)
 		) {
 			throw new TypeError(`${label} sessionMaxAgeSeconds must be between 1 and 1209600.`);
 		}
@@ -274,6 +282,11 @@ export function createEnterpriseConfig(
 
 	const required = flag(env, 'ENTERPRISE_SSO_REQUIRED');
 
+	const {
+		ENTERPRISE_SSO_SESSION_MAX_AGE_SECONDS: sessionMaxAgeSeconds,
+		ENTERPRISE_SSO_SESSION_REVISION: sessionRevision,
+	} = resolveEnv(enterpriseSessionEnvSchema, env);
+
 	const oidc = readOidcOptions(
 		!mapped && features.oidc ? env : undefined,
 		`${appUrl}/auth/oidc/callback`,
@@ -289,6 +302,12 @@ export function createEnterpriseConfig(
 		throw new TypeError('Set required per workspace when using ENTERPRISE_SSO_WORKSPACES.');
 	}
 
+	if (mapped && (sessionRevision !== undefined || sessionMaxAgeSeconds !== undefined)) {
+		throw new TypeError(
+			'Set sessionRevision and sessionMaxAgeSeconds per workspace when using ENTERPRISE_SSO_WORKSPACES.',
+		);
+	}
+
 	if (!mapped && (legacyOidcEnabled || saml || required)) {
 		if (!positiveInteger(legacyWorkspaceId)) {
 			throw new TypeError('ENTERPRISE_SSO_WORKSPACE_ID must be a positive workspace id.');
@@ -296,6 +315,8 @@ export function createEnterpriseConfig(
 
 		settings.set(legacyWorkspaceId, {
 			required,
+			sessionMaxAgeSeconds,
+			sessionRevision,
 			oidc: legacyOidcEnabled ? env : undefined,
 			saml: saml ? env : undefined,
 		});
@@ -311,7 +332,7 @@ export function createEnterpriseConfig(
 		callback: string,
 		identityScope: string,
 		options: T,
-		sessionMaxAgeSeconds = 14 * 24 * 60 * 60,
+		sessionMaxAgeSeconds = maxSessionSeconds,
 	): Connection<T> {
 		const host = enterpriseCallbackHost(callback, production);
 
@@ -333,7 +354,7 @@ export function createEnterpriseConfig(
 			mechanism,
 			callback,
 			identityScope,
-			...(revision === undefined && sessionMaxAgeSeconds === 14 * 24 * 60 * 60
+			...(revision === undefined && sessionMaxAgeSeconds === maxSessionSeconds
 				? []
 				: [sessionMaxAgeSeconds, revision]),
 		]);

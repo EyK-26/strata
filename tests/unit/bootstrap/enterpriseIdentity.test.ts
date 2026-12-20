@@ -130,6 +130,22 @@ test('enterprise failure telemetry records only fixed categories for provider er
 			'provider-profile',
 		],
 		['oidc', 'response', 'Audience mismatch', 'denied', 'provider-claims'],
+		['oidc', 'response', 'OIDC ID token authorized party mismatch.', 'denied', 'provider-claims'],
+		['oidc', 'response', 'OIDC ID token access token hash mismatch.', 'denied', 'provider-claims'],
+		[
+			'oidc',
+			'response',
+			'OIDC JWKS document did not include signing keys.',
+			'denied',
+			'provider-signature',
+		],
+		[
+			'saml',
+			'response',
+			'SAML assertion subject qualifier is invalid.',
+			'denied',
+			'provider-claims',
+		],
 		['saml', 'response', 'Bearer recipient invalid', 'denied', 'provider-claims'],
 		['oidc', 'response', 'Unexpected empty response', 'denied', 'provider-response'],
 	] as const;

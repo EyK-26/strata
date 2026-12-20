@@ -93,12 +93,12 @@ export function recordEnterpriseFailure(
 		case 'response':
 			if (/InResponseTo|replay detected/u.test(message)) {
 				reason = 'request-correlation';
-			} else if (/signature|signed user profile|ID token algorithm/iu.test(message)) {
+			} else if (/signature|signed user profile|ID token algorithm|signing keys/iu.test(message)) {
 				reason = 'provider-signature';
 			} else if (/email address|email is not verified|stable subject/u.test(message)) {
 				reason = 'provider-profile';
 			} else if (
-				/issuer|audience|nonce|expired|time is invalid|not yet valid|bearer recipient|destination/iu.test(
+				/issuer|audience|authorized party|access token hash|nonce|expired|time is invalid|not yet valid|bearer recipient|destination|subject qualifier/iu.test(
 					message,
 				)
 			) {

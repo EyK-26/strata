@@ -144,14 +144,26 @@ export class AccountWebController {
 		fields: Record<string, unknown>,
 		status?: number,
 	) {
+		const providers = this.loginProviders(request, tenantId);
+
+		const missingProvider =
+			providers.enterpriseSsoRequired && !providers.oidcLogin && !providers.samlLogin;
+
 		return this.views.render(
 			'login',
 			{
 				layout: { title: 'Sign in' },
 				...fields,
-				...this.loginProviders(request, tenantId),
+				...providers,
+				...(missingProvider
+					? {
+							errors: {
+								form: 'Enterprise sign-in is unavailable at this address. Use your workspace sign-in URL or contact your administrator.',
+							},
+						}
+					: {}),
 			},
-			{ request, status },
+			{ request, status: missingProvider ? 403 : status },
 		);
 	}
 

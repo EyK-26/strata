@@ -19,6 +19,7 @@ import { tracingEnvSchema } from '@getstrata/core/tracing/tracingMiddleware';
 
 import { applicationEnvSchema } from './application/config';
 import { passwordResetEnvSchema } from './auth/accountWorkflows';
+import { enterpriseSessionEnvSchema } from './auth/enterpriseConfig';
 import { rateLimitEnvSchema } from './rateLimit';
 
 /**
@@ -82,6 +83,7 @@ const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	jwtEnvSchema,
 	tokenExpiryEnvSchema,
 	sessionEnvSchema,
+	enterpriseSessionEnvSchema,
 	passwordConfirmEnvSchema,
 	intendedUrlEnvSchema,
 	passwordResetEnvSchema,
