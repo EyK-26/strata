@@ -272,6 +272,7 @@ test('generated jobs require a worker context and respect cancellation before wo
 		const { default: SendReceipt } = await import(join(root, 'src/jobs/SendReceiptJob.ts'));
 
 		const job = new SendReceipt();
+
 		const data = { id: 17 };
 
 		expect(SendReceipt.jobName).toBe('send-receipt');
@@ -310,17 +311,22 @@ test('generated event listeners bind the declared event and validate its payload
 		const ports = { signal: new AbortController().signal, database: {} };
 
 		const received: unknown[] = [];
+
 		const record = async (...args: unknown[]) => {
 			received.push(args);
 		};
+
 		expect(() => connectReceipt()).toThrow('requires a handler');
 		const linked = connectReceipt(record);
+
 		const external = connectStock(record);
+
 		expect(linked.event).toBe('shop.order.placed');
 		await expect(linked.handle({ payload: { id: 'invalid' } }, ports)).rejects.toThrow(
 			'Invalid shop.order.placed payload.',
 		);
 		const event = { id: 'delivery-1', payload: { id: 17 } };
+
 		await expect(linked.handle(event, { ...ports, signal: AbortSignal.abort() })).rejects.toThrow();
 		expect(received).toEqual([]);
 		await expect(linked.handle(event, ports)).resolves.toBeUndefined();
@@ -328,9 +334,11 @@ test('generated event listeners bind the declared event and validate its payload
 		const failed = connectReceipt(async () => {
 			throw new Error('receipt unavailable');
 		});
+
 		await expect(failed.handle(event, ports)).rejects.toThrow('receipt unavailable');
 		expect(external.event).toBe('external.stock');
 		const stock = { payload: { sku: 'A-17' } };
+
 		await expect(external.handle(stock, ports)).resolves.toBeUndefined();
 		expect(received.at(-1)).toEqual([stock.payload, ports, stock]);
 	}));

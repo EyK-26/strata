@@ -936,7 +936,9 @@ describe('durable SQL outbox', () => {
 				// Both workers see the same database clock. Exercise the exact retry boundary
 				// without depending on the time needed to open a second connection.
 				const start = await deadline();
+
 				let now = start;
+
 				faults.afterExecute = (_policy, { text }, rows) =>
 					text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
 				expect(await outbox.processNext()).toBe(true);
