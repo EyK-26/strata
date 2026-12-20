@@ -12,7 +12,7 @@ type Work<T> = (scope: CommandScope) => T | Promise<T>;
 type NodeWork<T> = Work<T> | (() => T | Promise<T>) | ((task: OwnedBoundary) => T | Promise<T>);
 
 /** Each launch adapts its callback to this uniform shape, passing exactly the arguments it takes. */
-type Runner<T> = (scope: CommandScope, task: OwnedBoundary) => T | Promise<T>;
+type Runner<T> = (scope: CommandScope, task: () => OwnedBoundary) => T | Promise<T>;
 
 type Mode = 'strict' | 'operation' | 'joined' | 'bookkeeping';
 
@@ -22,16 +22,18 @@ type TaskResources = {
 	readonly acquire: CommandScope['acquire'];
 	child(): TaskResources;
 	seal(): void;
-	finalize(): Promise<{
-		readonly acquisitionFailures: readonly unknown[];
-		readonly cleanupFailures: readonly unknown[];
-		readonly retained: boolean;
-	}>;
+	finalize():
+		| undefined
+		| Promise<{
+				readonly acquisitionFailures: readonly unknown[];
+				readonly cleanupFailures: readonly unknown[];
+				readonly retained: boolean;
+		  }>;
 };
 
 /** The application supplies its existing body lease and the execution's resolver. */
 type OperationFactory = <T>(
-	work: (scope: CommandScope, task: OwnedBoundary) => T | Promise<T>,
+	work: Runner<T>,
 	spawn: CommandScope['spawn'],
 	resources: TaskResources,
 	dispatch: TaskDispatch,
@@ -119,7 +121,7 @@ function settleExecutionTasks<T>(
 		settlement: Promise<Settlement<T>>;
 		invoke(): void;
 	} => {
-		const children: Promise<Settlement<unknown>>[] = [];
+		let children: Promise<Settlement<unknown>>[] | undefined;
 
 		const nodeKey = Symbol();
 
@@ -148,6 +150,7 @@ function settleExecutionTasks<T>(
 			return blank(() => {
 				const child = node<T>(run, resources.child(), mode, path, enter);
 
+				children ??= [];
 				children.push(child.settlement);
 				// Register ownership before scheduling; user callbacks never run inline.
 				void Promise.resolve().then(child.invoke);
@@ -178,7 +181,7 @@ function settleExecutionTasks<T>(
 			enter?: OwnedInvocation,
 		) => {
 			try {
-				return launch<T>(work, 'joined', (_scope, task) => work(task), enter).settlement.then(
+				return launch<T>(work, 'joined', (_scope, task) => work(task()), enter).settlement.then(
 					joinedOutcome,
 				);
 			} catch (error) {
@@ -232,9 +235,17 @@ function settleExecutionTasks<T>(
 
 		const settlement = own.then(async (result): Promise<Settlement<T>> => {
 			// Actual body settlement closes admission on this node, finalizing its list.
-			const descendants = children.length ? await Promise.all(children) : [];
+			const descendants = children ? await Promise.all(children) : undefined;
 
-			const owned = await resources.finalize();
+			const finalization = resources.finalize();
+
+			// A root without children or acquired resources has no journal to drain.
+			// Its lease was already closed by the body promise before this callback.
+			if (!finalization && !children && result.ok && !entryFailure) {
+				return { invoked, retained: false, body: result, failures: [] };
+			}
+
+			const owned = finalization ? await finalization : undefined;
 
 			const failures: unknown[] = [];
 
@@ -247,23 +258,23 @@ function settleExecutionTasks<T>(
 				failures.push(entryFailure.error);
 			}
 
-			for (const failure of owned.acquisitionFailures) {
+			for (const failure of owned?.acquisitionFailures ?? []) {
 				failures.push(failure);
 			}
 
-			for (const child of descendants) {
+			for (const child of descendants ?? []) {
 				for (const failure of child.failures) {
 					failures.push(failure);
 				}
 			}
 
-			for (const failure of owned.cleanupFailures) {
+			for (const failure of owned?.cleanupFailures ?? []) {
 				failures.push(failure);
 			}
 
 			return {
 				invoked,
-				retained: owned.retained || descendants.some((child) => child.retained),
+				retained: owned?.retained || !!descendants?.some((child) => child.retained),
 				body: result,
 				failures,
 			};

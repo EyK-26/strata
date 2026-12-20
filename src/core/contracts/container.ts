@@ -1,8 +1,7 @@
-import { valueService } from '@getstrata/core/contracts/services';
+import { assertServicePayload } from '@getstrata/core/contracts/services';
 import {
 	type AnyServiceToken,
 	createServiceToken,
-	eraseServiceToken,
 	resolveTokenValue,
 	type ServiceToken,
 	serviceTokenKey,
@@ -31,11 +30,11 @@ function display(key: ServiceKey): string {
 /** One engine for cached values, factories, aliases and eager initialization. */
 class ServiceContainer implements ServiceContainerLike {
 	private readonly services = new Map<Key, unknown>();
-	private readonly singletonFactories = new Map<Key, ServiceFactory<unknown>>();
-	private readonly bindings = new Map<Key, ServiceFactory<unknown>>();
-	private readonly aliases = new Map<Key, ServiceKey>();
-	private readonly initializations = new Map<Key, Promise<unknown>>();
-	private readonly resolutionPath: ServiceKey[] = [];
+	private singletonFactories?: Map<Key, ServiceFactory<unknown>>;
+	private bindings?: Map<Key, ServiceFactory<unknown>>;
+	private aliases?: Map<Key, ServiceKey>;
+	private initializations?: Map<Key, Promise<unknown>>;
+	private resolutionPath?: ServiceKey[];
 	private sealed = false;
 
 	constructor(private readonly parent?: ServiceContainer) {
@@ -52,10 +51,10 @@ class ServiceContainer implements ServiceContainerLike {
 
 	private clearDefinition(key: Key): void {
 		this.services.delete(key);
-		this.singletonFactories.delete(key);
-		this.bindings.delete(key);
-		this.aliases.delete(key);
-		this.initializations.delete(key);
+		this.singletonFactories?.delete(key);
+		this.bindings?.delete(key);
+		this.aliases?.delete(key);
+		this.initializations?.delete(key);
 	}
 
 	set<T>(key: ServiceToken<T>, value: NoInfer<T>): T;
@@ -75,6 +74,7 @@ class ServiceContainer implements ServiceContainerLike {
 		const id = identity(key);
 
 		this.clearDefinition(id);
+		this.singletonFactories ??= new Map();
 		this.singletonFactories.set(id, factory);
 	}
 
@@ -84,6 +84,7 @@ class ServiceContainer implements ServiceContainerLike {
 		const id = identity(key);
 
 		this.clearDefinition(id);
+		this.bindings ??= new Map();
 		this.bindings.set(id, factory);
 	}
 
@@ -96,7 +97,7 @@ class ServiceContainer implements ServiceContainerLike {
 	): Promise<T> {
 		const id = identity(key);
 
-		const existing = this.initializations.get(id);
+		const existing = this.initializations?.get(id);
 
 		if (existing) {
 			// Same erasure as resolveTokenValue; the shared promise identity must be preserved.
@@ -122,7 +123,7 @@ class ServiceContainer implements ServiceContainerLike {
 				}
 
 				// Share the declaration validator; never freeze arbitrary service instances.
-				valueService(eraseServiceToken(key), value);
+				assertServicePayload(value);
 				// Payload reflection may cancel initialization or cross its execution deadline.
 				checkpoint?.();
 
@@ -135,6 +136,7 @@ class ServiceContainer implements ServiceContainerLike {
 				return value;
 			});
 
+		this.initializations ??= new Map();
 		this.initializations.set(id, initializing);
 		void initializing.catch(() => {});
 
@@ -148,6 +150,7 @@ class ServiceContainer implements ServiceContainerLike {
 
 		identity(target);
 		this.clearDefinition(id);
+		this.aliases ??= new Map();
 		this.aliases.set(id, target);
 	}
 
@@ -165,13 +168,13 @@ class ServiceContainer implements ServiceContainerLike {
 			return this.services.get(id);
 		}
 
-		const target = this.aliases.get(id);
+		const target = this.aliases?.get(id);
 
 		if (target !== undefined) {
 			return this.resolveFactory(key, () => this.lookup(target, identity(target)));
 		}
 
-		const singletonFactory = this.singletonFactories.get(id);
+		const singletonFactory = this.singletonFactories?.get(id);
 
 		if (singletonFactory) {
 			const value = this.resolveFactory(key, singletonFactory);
@@ -181,7 +184,7 @@ class ServiceContainer implements ServiceContainerLike {
 			return value;
 		}
 
-		const binding = this.bindings.get(id);
+		const binding = this.bindings?.get(id);
 
 		if (binding) {
 			return this.resolveFactory(key, binding);
@@ -195,17 +198,18 @@ class ServiceContainer implements ServiceContainerLike {
 	}
 
 	private resolveFactory<T>(key: ServiceKey, factory: ServiceFactory<T>): T {
-		if (this.resolutionPath.some((entry) => identity(entry) === identity(key))) {
-			throw new Error(
-				`Circular service dependency: ${[...this.resolutionPath, key].map(display).join(' -> ')}.`,
-			);
+		this.resolutionPath ??= [];
+		const path = this.resolutionPath;
+
+		if (path.some((entry) => identity(entry) === identity(key))) {
+			throw new Error(`Circular service dependency: ${[...path, key].map(display).join(' -> ')}.`);
 		}
 
-		this.resolutionPath.push(key);
+		path.push(key);
 		try {
 			return factory(this);
 		} finally {
-			this.resolutionPath.pop();
+			path.pop();
 		}
 	}
 
@@ -226,9 +230,9 @@ class ServiceContainer implements ServiceContainerLike {
 
 		return (
 			this.services.has(id) ||
-			this.singletonFactories.has(id) ||
-			this.bindings.has(id) ||
-			this.aliases.has(id) ||
+			this.singletonFactories?.has(id) ||
+			this.bindings?.has(id) ||
+			this.aliases?.has(id) ||
 			(this.parent?.has(key) ?? false)
 		);
 	}

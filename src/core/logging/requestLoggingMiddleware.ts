@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { Middleware } from '@getstrata/core/http/middleware';
 import {
 	currentRequestMeta,
@@ -5,7 +7,7 @@ import {
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
 
-import { appLogger, type LogWriter, runWithLogger } from './logger';
+import { appLogger, Logger, type LogWriter, runWithLogger } from './logger';
 
 const methods = new Set([
 	'GET',
@@ -19,6 +21,9 @@ const methods = new Set([
 	'TRACE',
 ]);
 
+// Claim the transport receipt so it does not fall back to another writer.
+const skipLog = () => {};
+
 function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
 		const meta = currentRequestMeta();
@@ -27,48 +32,60 @@ function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middlewa
 
 		const logCorrelation = meta.request === request ? (meta.logCorrelation ?? {}) : {};
 
-		return await runWithLogger(logger, () =>
-			runWithRequestMeta(
-				{
-					...meta,
-					userAgent: request.headers.get('user-agent'),
-					request,
-					requestId,
-					logCorrelation,
-				},
-				async () => {
-					const transport = currentRequestMeta().transport;
+		const dispatch = async () => {
+			const transport = currentRequestMeta().transport;
 
-					const log = (status: number, durationMs: number, phase?: string) =>
-						logger.info('HTTP request completed', {
-							method: methods.has(request.method) ? request.method : '_OTHER',
-							status,
-							durationMs,
-							...(phase ? { phase } : {}),
-						});
+			const log = (status: number, durationMs: number, phase?: string) =>
+				logger.info('HTTP request completed', {
+					method: methods.has(request.method) ? request.method : '_OTHER',
+					status,
+					durationMs,
+					...(phase ? { phase } : {}),
+				});
 
-					if (transport) {
+			if (transport) {
+				if (!transport.log) {
+					if (Logger.suppressesInfo(logger)) {
+						transport.log = skipLog;
+					} else {
 						const resume = AsyncLocalStorage.snapshot();
 
-						transport.log ??= (status, durationMs, phase) => resume(log, status, durationMs, phase);
-
-						return next();
+						transport.log = (status, durationMs, phase) => resume(log, status, durationMs, phase);
 					}
+				}
 
-					const startedAt = performance.now();
+				return next();
+			}
 
-					const response = await next();
+			const startedAt = performance.now();
 
-					const durationMs = Math.round(performance.now() - startedAt);
+			const response = await next();
 
-					log(response.status, durationMs);
+			const durationMs = Math.round(performance.now() - startedAt);
 
-					return response;
-				},
-			),
+			log(response.status, durationMs);
+
+			return response;
+		};
+
+		return runWithLogger(logger, () =>
+			meta.request === request &&
+			meta.logCorrelation &&
+			meta.requestId === requestId &&
+			meta.userAgent === request.headers.get('user-agent')
+				? dispatch()
+				: runWithRequestMeta(
+						{
+							...meta,
+							userAgent: request.headers.get('user-agent'),
+							request,
+							requestId,
+							logCorrelation,
+						},
+						dispatch,
+					),
 		);
 	};
 }
 
 export { createRequestLoggingMiddleware };
-import { AsyncLocalStorage } from 'node:async_hooks';

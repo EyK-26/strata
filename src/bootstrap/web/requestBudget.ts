@@ -189,65 +189,61 @@ async function runWithRequestBudget<Result extends Response | undefined>(
 		Object.defineProperty(request, 'signal', { value: signal, configurable: true });
 	}
 
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	const disconnected = () =>
+		new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
 
-	let onDisconnect: (() => void) | undefined;
-
-	const interrupted = new Promise<499 | 504>((resolve) => {
-		onDisconnect = () => {
-			if (transport) {
-				transport.status ??= 499;
-			}
-
-			resolve(499);
-		};
-
-		if (clientSignal.aborted) {
-			onDisconnect();
-		} else {
-			clientSignal.addEventListener('abort', onDisconnect, { once: true });
+	if (clientSignal.aborted) {
+		if (transport) {
+			transport.status = 499;
 		}
 
-		if (controller && deadlineMs !== false && !clientSignal.aborted) {
+		void request.body?.cancel(clientSignal.reason).catch(() => undefined);
+
+		return disconnected();
+	}
+
+	// One completion promise. The transport still tracks work independently
+	// through disconnect, timeout, rollback and any late response cleanup.
+	const completion = Promise.withResolvers<Result | 499 | 504>();
+
+	const onDisconnect = () => {
+		if (transport) {
+			transport.status ??= 499;
+		}
+
+		completion.resolve(499);
+	};
+
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	clientSignal.addEventListener('abort', onDisconnect, { once: true });
+	try {
+		if (controller && deadlineMs !== false) {
 			timer = setTimeout(() => {
 				if (transport) {
 					transport.status = 504;
 				}
 
-				resolve(504);
+				completion.resolve(504);
 				controller.abort(new DOMException('Request deadline exceeded.', 'TimeoutError'));
 			}, deadlineMs);
-		}
-	});
-
-	try {
-		if (clientSignal.aborted) {
-			void request.body?.cancel(clientSignal.reason).catch(() => undefined);
-
-			return new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
 		}
 
 		const pending = work();
 
-		const result = await Promise.race([interrupted, pending]);
+		void pending.then(completion.resolve, completion.reject);
+		const result = await completion.promise;
 
 		if (result !== 499 && result !== 504) {
 			return result;
 		}
 
-		// Business work remains tracked until it settles. A stream produced after cancellation
-		// no longer has a client, so give its cancellation hook a chance to release resources.
 		void pending.then((response) => response?.body?.cancel(signal.reason)).catch(() => undefined);
 
-		return result === 504
-			? await budget.deadlineResponse(request)
-			: new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
+		return result === 504 ? await budget.deadlineResponse(request) : disconnected();
 	} finally {
 		clearTimeout(timer);
-
-		if (onDisconnect) {
-			clientSignal.removeEventListener('abort', onDisconnect);
-		}
+		clientSignal.removeEventListener('abort', onDisconnect);
 	}
 }
 

@@ -216,6 +216,7 @@ async function enterTransportRequest<T, Result extends Response | undefined>(
 			request,
 			requestId,
 			transport: receipt,
+			logCorrelation: {},
 			routeTemplate: path,
 			scim,
 			transportBodyLimitEnforced: server !== undefined,
@@ -591,13 +592,10 @@ function openWebServer<T>(
 		});
 	};
 
+	// transport.meta already installs the error view. Keep this boundary for
+	// lifecycle ownership and use the same logger scope for the entire handler.
 	const track: TrackRequest = (work) =>
-		trackOwned(
-			async () =>
-				await runWithLogger(options.logger ?? appLogger, () =>
-					runWithRequestMeta({ ...currentRequestMeta(), webErrorView: renderError }, work),
-				),
-		);
+		trackOwned(() => runWithLogger(options.logger ?? appLogger, work));
 
 	const transport: TransportEntry<T> = {
 		validate,

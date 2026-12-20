@@ -89,7 +89,7 @@ function createCsrfLifecycle(options: CsrfOptions): Middleware {
 
 		const scopedMeta =
 			meta.request === request
-				? { ...meta }
+				? meta
 				: {
 						ipAddress: null,
 						userAgent: request.headers.get('user-agent'),

@@ -58,6 +58,8 @@ type RequestMeta = {
 	csrfToken?: string;
 	/** Request-owned demand accessor; only a form or token response consumes it. */
 	resolveCsrfToken?: () => string;
+	/** Generated once on demand. Views and the final HTML policy share the same nonce. */
+	resolveCspNonce?: () => string;
 	cspNonce?: string;
 };
 

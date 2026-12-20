@@ -548,6 +548,12 @@ same-origin scripts and stylesheets, and a `<script nonce={data.cspNonce}>` or
 `<style nonce={data.cspNonce}>` when `data.cspNonce` is narrowed to a string. JSX
 `style={{ ... }}` attributes need an explicit CSP change. Prefer stylesheet classes.
 
+In 13.0, custom HTML renderers that read `currentRequestMeta().cspNonce` directly
+should call `currentRequestMeta().resolveCspNonce?.()` while rendering the request.
+The first call creates the nonce. Later calls and the response policy share it.
+Never cache a nonce between requests. Generated views still receive `data.cspNonce`.
+Ordinary JSON responses do not need a nonce.
+
 The framework uses `errors/not-found` for 404, `errors/forbidden` for 403 and
 `errors/error` for other statuses. The corresponding starter pages are under
 `resources/js/Pages/Errors`. Each receives `status`, `title`, `message`, `errors`

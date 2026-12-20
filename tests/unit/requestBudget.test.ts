@@ -118,3 +118,33 @@ test('an HTML deadline response uses the kernel page without waiting for the app
 	expect(await response.text()).toContain('Request deadline exceeded.');
 	expect(renders).toBe(0);
 });
+
+test('a deadline settles once and cancels late output with the original timeout reason', async () => {
+	const peer = new AbortController();
+
+	const request = new Request('http://app.test/api/work', { signal: peer.signal });
+
+	const transport: NonNullable<RequestMeta['transport']> = {};
+
+	const pending = Promise.withResolvers<Response>();
+
+	const cancelled = Promise.withResolvers<unknown>();
+
+	const response = await runWithRequestMeta({ ipAddress: null, userAgent: null, transport }, () =>
+		runWithRequestBudget(
+			request,
+			undefined,
+			createRequestBudgets({ deadlineMs: 5 }).resolve(),
+			() => pending.promise,
+		),
+	);
+
+	expect(response.status).toBe(504);
+	expect(request.signal.reason.name).toBe('TimeoutError');
+	peer.abort();
+	expect(transport.status).toBe(504);
+	pending.resolve(
+		new Response(new ReadableStream({ cancel: (reason) => cancelled.resolve(reason) })),
+	);
+	expect(await cancelled.promise).toBe(request.signal.reason);
+});

@@ -36,7 +36,9 @@ const levels: Readonly<Record<LogLevel, number>> = { debug: 0, info: 1, warn: 2,
 const loggerContext = createAsyncContextStore<LogWriter>('@getstrata/logger');
 
 function runWithLogger<T>(logger: LogWriter, work: () => T): T {
-	return logger === appLogger ? work() : loggerContext.run(logger, work);
+	return logger === appLogger || loggerContext.getStore() === logger
+		? work()
+		: loggerContext.run(logger, work);
 }
 
 const consoleLogSink: LogSink = Object.freeze({
@@ -244,6 +246,13 @@ class Logger implements LogWriter {
 		return this.failures;
 	}
 
+	/** Only a built-in writer with its original method can prove that info is suppressed. */
+	static suppressesInfo(writer: LogWriter): boolean {
+		return (
+			writer instanceof Logger && writer.info === builtinInfo && levels[writer.level] > levels.info
+		);
+	}
+
 	private write(level: LogLevel, message: string, context: LogContext = {}): void {
 		if (levels[level] < levels[this.level]) {
 			return;
@@ -307,6 +316,8 @@ class Logger implements LogWriter {
 }
 
 const fallbackLogger = new Logger('app');
+
+const builtinInfo = Logger.prototype.info;
 
 const appLogger: LogWriter = {
 	debug: (message: string, context?: LogContext) =>

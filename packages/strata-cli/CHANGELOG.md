@@ -1,5 +1,9 @@
 # @getstrata/cli changelog
 
+## 13.0.0
+
+Reduce HTTP request overhead across execution scopes, transport, JSON responses, throttling and telemetry. Custom renderers can request a CSP nonce on demand. Generated layouts retain their existing nonce and CSRF behavior.
+
 ## 12.0.1
 
 Prevent duplicate create-table migrations across generators. Improve workspace sign-in guidance, provider diagnostics and enterprise session controls. Align authentication qualification with generated application settings.

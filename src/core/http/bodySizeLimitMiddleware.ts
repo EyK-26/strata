@@ -60,15 +60,26 @@ function guardBody(
 		maxBytes,
 		consumed: 0,
 		exceeded: false,
-		dispose(reason = new DOMException('Request body is closed.', 'AbortError'), retainedBody) {
+		dispose(reason, retainedBody) {
+			// A fully consumed body has nothing to abort. Avoid constructing a
+			// DOMException and stack for every successful JSON request.
+			if (stopped && branches.size === 1) {
+				branches.clear();
+
+				return;
+			}
+
+			const cause =
+				reason === undefined ? new DOMException('Request body is closed.', 'AbortError') : reason;
+
 			if (!stopped && !retainedBody) {
-				streamController.error(reason);
-				stopSource(reason);
+				streamController.error(cause);
+				stopSource(cause);
 			}
 
 			for (const branch of branches) {
 				if (branch.body !== retainedBody) {
-					releaseBody(branch.body, reason);
+					releaseBody(branch.body, cause);
 				}
 			}
 
@@ -238,7 +249,7 @@ function createBodySizeLimitMiddleware(
 			}
 
 			// A handler may explicitly pass its bounded stream through as the response body.
-			if (response?.body && response.body === request.body) {
+			if (state && response?.body && response.body === request.body) {
 				retainedBody = response.body;
 			}
 

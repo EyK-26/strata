@@ -97,7 +97,7 @@ class OwnedApplication implements Application {
 	>();
 	private readonly services = new ServiceContainer();
 	private readonly diagnostics: ApplicationDiagnostic[] = [];
-	private changed = deferred<void>();
+	private changed?: Deferred<void>;
 	private phase: ApplicationPhase = 'constructed';
 	private boot: BootDisposition = 'not-started';
 	private cleanup: CleanupDisposition = 'not-required';
@@ -247,7 +247,6 @@ class OwnedApplication implements Application {
 			}
 			const result = deferred<T>();
 
-			observed(result.promise);
 			// Reserve the entire initialization and callback attempt before any user factory runs.
 			const label =
 				envelope.kind === 'request'
@@ -445,7 +444,7 @@ class OwnedApplication implements Application {
 										}),
 									),
 								)
-							: Promise.resolve(EMPTY_RESOURCE_RESULT);
+							: undefined;
 					},
 				});
 			};
@@ -532,62 +531,66 @@ class OwnedApplication implements Application {
 								}
 							};
 
-							const boundary: OwnedBoundary = Object.freeze({
-								finalize: (work: () => undefined): Promise<Joined<void>> => {
-									try {
-										// Exact direct admission remains required even after cancellation.
-										if (identityFrame() !== frame) {
-											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-										}
-
-										return dispatch.finalize(work);
-									} catch (error) {
-										return observed(Promise.reject(error));
-									}
-								},
-								acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
-									try {
-										requireDirect();
-
-										return resources.acquire(spec);
-									} catch (error) {
-										return observed(Promise.reject(error));
-									}
-								},
-								assertWithin: () => {
-									const current = activeFrame();
-
-									// A live descendant remains authorized after this boundary's body lease closes.
-									if (!current.path.includes(dispatch.nodeKey)) {
-										throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
-									}
-								},
-								bindNative: <A extends readonly unknown[], R>(work: (...args: A) => Promise<R>) => {
-									requireDirect();
-
-									if (typeof work !== 'function') {
-										throw new TypeError('Native continuation must be a function.');
-									}
-
-									return (...args: A): Promise<R> => {
+							// Only joined tasks expose a boundary. Ordinary request scopes never construct one.
+							const boundary = (): OwnedBoundary =>
+								Object.freeze({
+									finalize: (work: () => undefined): Promise<Joined<void>> => {
 										try {
-											// Explicit native delivery restores this exact live owner, even from
-											// an unrelated delivery frame. It never chooses an ambient owner.
-											if (!lease.active) {
+											// Exact direct admission remains required even after cancellation.
+											if (identityFrame() !== frame) {
 												throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 											}
 
-											return this.taskStorage.run(frame, () => {
-												check();
-
-												return observed(work(...args));
-											});
+											return dispatch.finalize(work);
 										} catch (error) {
 											return observed(Promise.reject(error));
 										}
-									};
-								},
-							});
+									},
+									acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>): Promise<T> => {
+										try {
+											requireDirect();
+
+											return resources.acquire(spec);
+										} catch (error) {
+											return observed(Promise.reject(error));
+										}
+									},
+									assertWithin: () => {
+										const current = activeFrame();
+
+										// A live descendant remains authorized after this boundary's body lease closes.
+										if (!current.path.includes(dispatch.nodeKey)) {
+											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+										}
+									},
+									bindNative: <A extends readonly unknown[], R>(
+										work: (...args: A) => Promise<R>,
+									) => {
+										requireDirect();
+
+										if (typeof work !== 'function') {
+											throw new TypeError('Native continuation must be a function.');
+										}
+
+										return (...args: A): Promise<R> => {
+											try {
+												// Explicit native delivery restores this exact live owner, even from
+												// an unrelated delivery frame. It never chooses an ambient owner.
+												if (!lease.active) {
+													throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
+												}
+
+												return this.taskStorage.run(frame, () => {
+													check();
+
+													return observed(work(...args));
+												});
+											} catch (error) {
+												return observed(Promise.reject(error));
+											}
+										};
+									},
+								});
 
 							const bodyOperation = leasedOperation(
 								() => body(scope, boundary),
@@ -658,6 +661,10 @@ class OwnedApplication implements Application {
 						body: { ok: false, error: initialization.error },
 						failures: [],
 					};
+
+			if (initialization.ok && !executionResources) {
+				return completeExecution(callbacks);
+			}
 
 			const bindings = await this.taskStorage.run(
 				undefined,
@@ -832,12 +839,18 @@ class OwnedApplication implements Application {
 		return this.stopping.promise;
 	}
 
+	private nextChange(): Promise<void> {
+		this.changed ??= deferred<void>();
+
+		return this.changed.promise;
+	}
+
 	private async finishCleanup(context: CleanupContext): Promise<void> {
 		let unsafe = false;
 
 		// New outcomes from already-reserved acquisitions can still add a producer.
 		for (;;) {
-			const changed = this.changed.promise;
+			const changed = this.nextChange();
 
 			if (!(await this.journal.scanStop(context))) {
 				unsafe = true;
@@ -861,7 +874,7 @@ class OwnedApplication implements Application {
 		}
 
 		while (this.commands.size > 0) {
-			await this.changed.promise;
+			await this.nextChange();
 		}
 
 		if (this.journal.view().unsafe) {
@@ -948,8 +961,8 @@ class OwnedApplication implements Application {
 		this.snapshot = undefined;
 		const changed = this.changed;
 
-		this.changed = deferred<void>();
-		changed.resolve();
+		this.changed = undefined;
+		changed?.resolve();
 	}
 }
 

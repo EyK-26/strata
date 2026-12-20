@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 
@@ -106,7 +104,7 @@ function redisThrottleKey(
 		identity,
 	]);
 
-	return `${namespace}:${prefix}:${createHash('sha256').update(bucket).digest('hex')}`;
+	return `${namespace}:${prefix}:${Bun.SHA256.hash(bucket, 'hex')}`;
 }
 
 function resolveThrottleIdentity(): string {
@@ -228,7 +226,7 @@ function createCredentialAdmission(
 	const limit = (multiplier: number) => Math.min(Number.MAX_SAFE_INTEGER, maxAttempts * multiplier);
 
 	const reserve = (scope: string, identity: string, maxAttempts: number) => {
-		const hash = createHash('sha256').update(identity).digest('hex');
+		const hash = Bun.SHA256.hash(identity, 'hex');
 
 		const key = `${namespace}:${scope}:${hash}`;
 

@@ -147,7 +147,7 @@ async function loadWebLayoutData(
 		workspace: established ? (meta.presentation?.workspace ?? null) : null,
 		csrfToken,
 		flash,
-		cspNonce: established ? (meta.cspNonce ?? '') : '',
+		cspNonce: established ? (meta.resolveCspNonce?.() ?? meta.cspNonce ?? '') : '',
 		...extra,
 	};
 }
