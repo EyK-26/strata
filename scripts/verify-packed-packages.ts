@@ -143,7 +143,10 @@ export function undeclaredImports(
  * specifiers that own a distinct value; any other duplicate is a module bundled twice.
  */
 /** Guides whose TypeScript samples are complete enough to compile against the packages. */
-export const DOCS_SAMPLE_FILES = ['docs/RUNTIME-METRICS.md'] as const;
+export const DOCS_SAMPLE_FILES = [
+	'docs/RUNTIME-METRICS.md',
+	'docs/application-providers.md',
+] as const;
 
 /** Application values that the samples assume, typed as a generated application provides them. */
 export const DOCS_SAMPLE_PRELUDE = `import {
@@ -182,6 +185,10 @@ for (const specifier of specifiers) {
   let module;
   try { module = await import(specifier); } catch (error) { failures.push(specifier + ' failed to import: ' + (error && error.message)); continue; }
   for (const [name, value] of Object.entries(module)) {
+    if (name === 'bindExecutionServices' || name === 'markFrameworkAuthority' ||
+        (name === 'compileHandlerDependencies' && specifier !== '@getstrata/core/contracts/executionOwnership')) {
+      failures.push(specifier + ' unexpectedly exposes ' + name);
+    }
     if (name === 'default') continue;
     if (value === null || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'symbol')) continue;
     const identities = owners.get(name) ?? new Map();
@@ -200,6 +207,54 @@ for (const [name, identities] of owners) {
   if (identities.size > 1) failures.push(name + ' has ' + identities.size + ' identities: ' + [...identities.values()].map((users) => users.join(', ')).join(' | '));
 }
 console.log(JSON.stringify({ checked, failures }));
+`;
+
+// A shared function name alone cannot prove the packaged listener sees the execution's WeakMap.
+const HANDLER_PROBE = `
+import assert from 'node:assert/strict';
+import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import { aliasService, service } from '@getstrata/core/contracts/services';
+import { defineModel, field } from '@getstrata/core/database/model';
+import { createApplication } from '@getstrata/core/runtime/application';
+
+class Invoice extends defineModel({ table: 'invoices', fields: { id: field.number() } }) {}
+const token = createServiceToken('invoice.service');
+const alias = createServiceToken('invoice.alias');
+const observed = [];
+const listener = defineModelListener(Invoice, 'created', {
+  dependencies: { invoice: alias },
+  handle(_row, _context, { invoice }) { observed.push(invoice); },
+});
+const forbidden = defineModelListener(Invoice, 'updated', {
+  dependencies: { ownership: CORE_EXECUTION_OWNERSHIP_TOKEN },
+  handle() { assert.fail('Framework authority reached the listener'); },
+});
+const owner = createApplication({
+  providers: [],
+  services: [
+    service(token, { lifetime: 'execution', dependencies: [], create: () => ({}) }),
+    aliasService(alias, token),
+    ...listener.services,
+    ...forbidden.services,
+  ],
+});
+await owner.start();
+try {
+  for (const id of [1, 2]) {
+    await owner.run(async (scope) => {
+      const notify = scope.resolve(listener.services[0].token);
+      await notify({ id }, { execution: scope.context });
+      assert.equal(observed[id - 1], scope.resolve(token));
+      const notifyForbidden = scope.resolve(forbidden.services[0].token);
+      await assert.rejects(async () => notifyForbidden({ id }, { execution: scope.context }), /framework capability/);
+    });
+  }
+  assert.notEqual(observed[0], observed[1]);
+} finally {
+  await owner.stop();
+}
 `;
 
 const NODE_PROBE = `
@@ -384,6 +439,10 @@ export class Checkout extends FormRequest.rules({
 		for (const document of DOCS_SAMPLE_FILES) {
 			const blocks = typeScriptSamples(await readFile(join(ROOT, document), 'utf8'));
 
+			if (blocks.length === 0) {
+				failures.push(`Missing TypeScript samples in ${document}`);
+			}
+
 			for (const [index, block] of blocks.entries()) {
 				const file = `src/docs/${document.replace(/\W+/g, '_')}_${index + 1}.ts`;
 
@@ -425,10 +484,18 @@ export class Checkout extends FormRequest.rules({
 			failures.push(`Identity probe failed:\n${identity.output}`);
 		} else if (identityResult.failures.length > 0) {
 			failures.push(
-				`Exports with more than one runtime identity:\n${identityResult.failures.map((line) => `- ${line}`).join('\n')}`,
+				`Runtime export or identity violations:\n${identityResult.failures.map((line) => `- ${line}`).join('\n')}`,
 			);
 		} else {
 			console.log(`Runtime identities OK (${identityResult.checked} exported names).`);
+		}
+
+		const handler = await run(['bun', '-e', HANDLER_PROBE], consumer);
+
+		if (handler.exitCode !== 0) {
+			failures.push(`Packed handler services failed:\n${handler.output}`);
+		} else {
+			console.log('Bootstrap listeners share Core execution services across packed entries.');
 		}
 
 		const peerExports = new Map(

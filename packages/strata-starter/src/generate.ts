@@ -11,7 +11,7 @@ import {
 } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
-import { installCapability } from './installCapability.ts';
+import { adoptStarter, installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
@@ -463,14 +463,37 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	try {
 		const [command] = argv;
 
-		if (command === 'upgrade:plan' || command === 'upgrade:diff') {
-			if (argv.length !== 1) {
+		if (command === 'upgrade:plan' || command === 'upgrade:diff' || command === 'upgrade:adopt') {
+			if (command === 'upgrade:adopt') {
+				if (argv.length !== 2 || argv[1] !== '--apply') {
+					throw new Error(
+						'Review upgrade:plan and upgrade:diff, then run upgrade:adopt --apply in the project directory.',
+					);
+				}
+			} else if (argv.length !== 1) {
 				throw new Error(`Run ${command} from the project directory without options.`);
 			}
 
-			const { projectName, sourceVersion, flags, prototype, layers } = readUpgradePlan(cwd);
+			const { projectName, sourceVersion, adoptedStarter, flags, prototype, layers } =
+				readUpgradePlan(cwd);
 
 			assertProjectName(projectName);
+
+			if (command === 'upgrade:adopt') {
+				const changed = adoptStarter(
+					cwd,
+					{ projectName, layers, templateRoot: resolveTemplateRoot() },
+					generateProject,
+				);
+
+				console.log(
+					changed
+						? `Recorded ${STARTER_VERSION} as the capability installer baseline in .strata/generator.json.`
+						: `The capability installer baseline is already ${STARTER_VERSION}.`,
+				);
+
+				return 0;
+			}
 
 			if (command === 'upgrade:diff') {
 				const changes = compareStarter(cwd, (targetDir) =>
@@ -486,7 +509,7 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 			}
 
 			console.log(
-				`Generated with create-strata ${sourceVersion}. Reference starter: ${STARTER_VERSION}.`,
+				`Generated with create-strata ${sourceVersion}. ${adoptedStarter ? `Capability installer baseline: ${adoptedStarter}. ` : ''}Reference starter: ${STARTER_VERSION}.`,
 			);
 			console.log(
 				prototype

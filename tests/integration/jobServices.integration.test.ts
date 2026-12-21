@@ -10,8 +10,13 @@ import {
 	ServiceContainer,
 	type ServiceContainerLike,
 } from '@getstrata/core/contracts/container';
+import {
+	aliasService,
+	resourceService,
+	type ServiceDeclaration,
+} from '@getstrata/core/contracts/services';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
-import { Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
+import { defineJob, Job, type JobContext, type QueueDispatcher } from '@getstrata/core/queue';
 import {
 	createIdentityQueue,
 	createProductionQueue,
@@ -53,8 +58,12 @@ interface Driver {
 	readonly work: () => Promise<void>;
 }
 
-async function driver(kind: (typeof drivers)[number], registry: JobRegistry): Promise<Driver> {
-	const fixture = await createQueuePersistenceFixture();
+async function driver(
+	kind: (typeof drivers)[number],
+	registry: JobRegistry,
+	declarations: readonly ServiceDeclaration[] = [],
+): Promise<Driver> {
+	const fixture = await createQueuePersistenceFixture(declarations);
 
 	cleanups.push(() => fixture.close());
 
@@ -145,6 +154,77 @@ function applicationContainer() {
 }
 
 for (const kind of drivers) {
+	redisTest(
+		`${kind} driver: declared dependencies resolve per attempt within the verified tenant`,
+		async () => {
+			const registry = new JobRegistry();
+
+			const token = createServiceToken<{ id: number }>('fixture.execution-mailer');
+
+			const databaseAlias = createServiceToken<
+				import('@getstrata/core/database/session').DatabaseSession
+			>('fixture.unsafe-database-alias');
+
+			const seen: Array<[number, number | null, string]> = [];
+
+			const closed: number[] = [];
+
+			let opened = 0;
+
+			const { queue, services, work } = await driver(kind, registry, [
+				resourceService(token, {
+					lifetime: 'execution',
+					dependencies: [],
+					create: () => ({
+						name: 'fixture.execution-mailer',
+						open: () => ({ ok: true, value: { id: ++opened } }),
+						close: ({ id }) => {
+							closed.push(id);
+						},
+					}),
+				}),
+				aliasService(databaseAlias, DATABASE_SESSION_TOKEN),
+			]);
+
+			const notify = defineJob({
+				name: 'services.scoped',
+				dependencies: { mailer: token },
+				async handle({ to }: { to: string }, context, { mailer }) {
+					expect(currentTenant()?.id).toBe(context.tenant?.id);
+					expect('services' in context).toBe(false);
+					expect(context.database === undefined).toBe(context.tenant !== undefined);
+					context.signal.throwIfAborted();
+					seen.push([mailer.id, context.tenant?.id ?? null, to]);
+				},
+			});
+
+			const invalid = defineJob({
+				name: 'services.invalid-authority',
+				dependencies: { database: databaseAlias },
+				handle() {
+					throw new Error('Framework authority reached a handler.');
+				},
+			});
+
+			registry.register(notify.jobName, () => new notify());
+			registry.register(invalid.jobName, () => new invalid());
+			await queue.dispatchFor(7, new notify(), { to: 'tenant' });
+			await queue.dispatch(new notify(), { to: 'system' });
+			await queue.dispatchFor(7, new invalid(), {});
+			await work();
+
+			expect(seen.map(([, tenant, to]) => [tenant, to])).toEqual([
+				[7, 'tenant'],
+				[null, 'system'],
+			]);
+			expect(seen[0]?.[0]).not.toBe(seen[1]?.[0]);
+			expect(closed).toEqual(expect.arrayContaining(seen.map(([id]) => id)));
+			expect((await services.listRecent()).map((record) => record.exception)).toEqual([
+				expect.stringContaining('is only available as a framework capability'),
+			]);
+		},
+	);
+
 	redisTest(`${kind} driver: jobs resolve application services in their tenant`, async () => {
 		const registry = new JobRegistry();
 

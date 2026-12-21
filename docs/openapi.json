@@ -170,7 +170,10 @@
                 "type": "object",
                 "properties": {
                   "password": {
-                    "type": "string"
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 1,
+                    "maxLength": 1024
                   }
                 },
                 "required": ["password"]
@@ -267,14 +270,10 @@
                 "type": "object",
                 "properties": {
                   "password": {
-                    "allOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "maxLength": 1024
-                      }
-                    ]
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 1,
+                    "maxLength": 1024
                   },
                   "revoke": {
                     "allOf": [
@@ -401,7 +400,10 @@
                     "type": "object",
                     "properties": {
                       "current_password": {
-                        "type": "string"
+                        "type": "string",
+                        "format": "password",
+                        "minLength": 1,
+                        "maxLength": 1024
                       },
                       "email": {
                         "type": "string"
@@ -621,14 +623,10 @@
                     ]
                   },
                   "password": {
-                    "allOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "maxLength": 1024
-                      }
-                    ]
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 1,
+                    "maxLength": 1024
                   },
                   "mfa_code": {
                     "allOf": [
@@ -1160,28 +1158,24 @@
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "current_password": {
-                        "type": "string"
-                      },
-                      "password": {
-                        "type": "string"
-                      }
-                    },
-                    "required": ["current_password", "password"]
+                "type": "object",
+                "properties": {
+                  "current_password": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 1,
+                    "maxLength": 1024
                   },
-                  {
-                    "properties": {
-                      "password": {
-                        "maxLength": 256,
-                        "description": "Use at least 8 UTF-16 code units and at most 256 UTF-8 bytes."
-                      }
-                    }
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "pattern": "\\S",
+                    "description": "Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character."
                   }
-                ]
+                },
+                "required": ["current_password", "password"]
               }
             }
           }
@@ -1294,17 +1288,12 @@
                     ]
                   },
                   "password": {
-                    "allOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "minLength": 8
-                      },
-                      {
-                        "maxLength": 1024
-                      }
-                    ]
+                    "type": "string",
+                    "format": "password",
+                    "minLength": 8,
+                    "maxLength": 256,
+                    "pattern": "\\S",
+                    "description": "Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character."
                   }
                 },
                 "required": ["name", "email", "password"]
@@ -1431,8 +1420,11 @@
                 "properties": {
                   "password": {
                     "type": "string",
+                    "format": "password",
                     "minLength": 8,
-                    "maxLength": 1024
+                    "maxLength": 256,
+                    "pattern": "\\S",
+                    "description": "Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character."
                   }
                 },
                 "required": ["password"]
@@ -1542,14 +1534,10 @@
                         ]
                       },
                       "password": {
-                        "allOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "maxLength": 1024
-                          }
-                        ]
+                        "type": "string",
+                        "format": "password",
+                        "minLength": 1,
+                        "maxLength": 1024
                       },
                       "mfa_code": {
                         "allOf": [

@@ -34,7 +34,7 @@ const manifest = 'strata.layers.json';
 
 const migrations = 'src/db/migrations';
 
-type Render = (options: GenerateOptions) => StarterFeaturePlan;
+type Render = (options: GenerateOptions, formatter?: 'bun') => StarterFeaturePlan;
 
 interface Change {
 	file: string;
@@ -135,13 +135,22 @@ function migrationName(root: string, command: string): string {
 }
 
 export function parseInventory(source: string) {
-	const data: { version: number; starter: string; formatter?: 'bun'; emittedArtifacts: string[] } =
-		JSON.parse(source);
+	const data: {
+		version: number;
+		starter: string;
+		adoptedStarter?: string;
+		formatter?: 'bun';
+		emittedArtifacts: string[];
+	} = JSON.parse(source);
 
 	if (
-		data.version !== 1 ||
+		data?.version !== 1 ||
 		typeof data.starter !== 'string' ||
 		!/^\d+\.\d+\.\d+$/.test(data.starter) ||
+		(data.adoptedStarter !== undefined &&
+			(releaseOf(data.adoptedStarter) !== data.adoptedStarter ||
+				majorOf(data.starter) < MAINTAINED_BASELINE ||
+				Bun.semver.order(data.adoptedStarter, data.starter) <= 0)) ||
 		(data.formatter !== undefined && data.formatter !== 'bun') ||
 		!Array.isArray(data.emittedArtifacts) ||
 		!data.emittedArtifacts.every((item) => typeof item === 'string')
@@ -195,43 +204,13 @@ function packageAddition(expected: string, content: string, original: string): s
 	return JSON.stringify(current, null, indent) + (original.endsWith('\n') ? '\n' : '');
 }
 
-function changesFor(
+function capabilityFileChanges(
 	root: string,
-	command: string,
 	oldDir: string,
 	newDir: string,
-	before: StarterFeaturePlan,
-	after: StarterFeaturePlan,
-	release: string,
-	previous: string,
+	owned: ReadonlySet<string>,
 ): Change[] {
 	const changes: Change[] = [];
-
-	const { formatter, emittedArtifacts } = parseInventory(previous);
-
-	const owned = new Set(emittedArtifacts);
-
-	// Never change an existing migration, even when it still matches the template.
-	required(root, `${migrations}/0001_starter_schema.ts`);
-	required(root, `${migrations}/0008_auth_credential_indexes.ts`);
-	const migration = renderCapabilityMigration(before, after);
-
-	let migrationFile: string | undefined;
-
-	if (migration) {
-		const name = migrationName(root, command);
-
-		migrationFile = `${migrations}/${name}.ts`;
-
-		writeFileSync(join(newDir, migrationFile), migration(name), { flag: 'wx' });
-		owned.add(migrationFile);
-	}
-
-	// Reproduce the CLI's exact bytes without ever formatting application files in place.
-	if (formatter) {
-		formatGeneratedTree(oldDir);
-		formatGeneratedTree(newDir);
-	}
 
 	// Only the freshly rendered inventory supplies paths to read or write.
 	for (const file of parseInventory(required(newDir, inventory)).emittedArtifacts) {
@@ -264,18 +243,59 @@ function changesFor(
 		}
 
 		changes.push({ file, original, content });
-		owned.add(file);
 	}
+
+	return changes;
+}
+
+function requireStarterMigrations(root: string) {
+	required(root, `${migrations}/0001_starter_schema.ts`);
+	required(root, `${migrations}/0008_auth_credential_indexes.ts`);
+}
+
+function changesFor(
+	root: string,
+	command: string,
+	oldDir: string,
+	newDir: string,
+	before: StarterFeaturePlan,
+	after: StarterFeaturePlan,
+	previous: string,
+): Change[] {
+	const data = parseInventory(previous);
+
+	const owned = new Set(data.emittedArtifacts);
+
+	// Never change an existing migration, even when it still matches the template.
+	requireStarterMigrations(root);
+	const migration = renderCapabilityMigration(before, after);
+
+	let migrationFile: string | undefined;
+
+	if (migration) {
+		const name = migrationName(root, command);
+
+		migrationFile = `${migrations}/${name}.ts`;
+		writeFileSync(join(newDir, migrationFile), migration(name), { flag: 'wx' });
+	}
+
+	// Reproduce the CLI's exact bytes without ever formatting application files in place.
+	if (data.formatter) {
+		formatGeneratedTree(oldDir);
+		formatGeneratedTree(newDir);
+	}
+
+	const changes = capabilityFileChanges(root, oldDir, newDir, owned);
 
 	if (migrationFile) {
 		changes.push({ file: migrationFile, content: required(newDir, migrationFile) });
 	}
 
-	const updated = JSON.stringify(
-		{ version: 1, starter: release, formatter, emittedArtifacts: [...owned].sort() },
-		null,
-		2,
-	);
+	for (const { file } of changes) {
+		owned.add(file);
+	}
+
+	const updated = JSON.stringify({ ...data, emittedArtifacts: [...owned].sort() }, null, 2);
 
 	if (previous !== `${updated}\n`) {
 		changes.push({ file: inventory, original: previous, content: `${updated}\n` });
@@ -526,12 +546,42 @@ export function applyChanges(
 	}
 }
 
-function installedRelease(root: string, command: string, release: string): string {
-	const dependencies: { dependencies?: Record<string, string> } = JSON.parse(
+function frameworkDeclarations(root: string): [string, unknown][] {
+	const pkg: { dependencies?: Record<string, unknown> } | null = JSON.parse(
 		required(root, 'package.json'),
 	);
 
+	return ['@getstrata/core', '@getstrata/bootstrap', '@getstrata/cli'].map((name) => [
+		name,
+		pkg?.dependencies?.[name],
+	]);
+}
+
+function matchesMajor(declaration: unknown, major: number): boolean {
+	const release = releaseOf(declaration);
+
+	return release !== undefined && majorOf(release) === major;
+}
+
+function requireFrameworkMajor(declarations: [string, unknown][], major: number, command: string) {
+	for (const [name, value] of declarations) {
+		if (!matchesMajor(value, major)) {
+			const label =
+				typeof value === 'string' ? value : value === undefined ? '(missing)' : '(invalid)';
+
+			throw new Error(
+				`Cannot run ${command} with ${name}=${label}. Use a stable ${major}.x version, caret or tilde range, then retry.`,
+			);
+		}
+	}
+}
+
+function installedRelease(root: string, command: string, data: ReturnType<typeof parseInventory>) {
+	const release = data.adoptedStarter ?? data.starter;
+
 	const major = majorOf(release);
+
+	const current = majorOf(STARTER_VERSION);
 
 	if (major < MAINTAINED_BASELINE) {
 		throw new Error(
@@ -539,23 +589,122 @@ function installedRelease(root: string, command: string, release: string): strin
 		);
 	}
 
-	if (major === majorOf(STARTER_VERSION)) {
-		for (const name of ['@getstrata/core', '@getstrata/bootstrap', '@getstrata/cli']) {
-			const declared = releaseOf(dependencies.dependencies?.[name]);
+	const declarations = frameworkDeclarations(root);
 
-			if (!declared || majorOf(declared) !== major) {
-				throw new Error(
-					`Cannot install with ${name}=${dependencies.dependencies?.[name] ?? '(missing)'}. Use a stable ${major}.x version, caret or tilde range compatible with this app's generator, then retry ${command}.`,
-				);
-			}
-		}
+	if (major === current) {
+		requireFrameworkMajor(declarations, major, command);
 
 		return release;
 	}
 
+	const baseline = data.adoptedStarter
+		? `This app adopted create-strata ${major}.x`
+		: `This app was generated by create-strata ${major}.x`;
+
+	if (declarations.every(([, value]) => matchesMajor(value, major))) {
+		throw new Error(
+			`${baseline} and this is ${STARTER_VERSION}. Run bunx create-strata@${major} ${command}.`,
+		);
+	}
+
+	if (major < current && declarations.every(([, value]) => matchesMajor(value, current))) {
+		throw new Error(
+			`${baseline}, and its framework dependencies now target ${current}.x. Review bunx create-strata@${STARTER_VERSION} upgrade:diff and run bunx create-strata@${STARTER_VERSION} upgrade:adopt --apply before retrying ${command}.`,
+		);
+	}
+
 	throw new Error(
-		`This app was generated by create-strata ${major}.x and this is ${STARTER_VERSION}. Run bunx create-strata@${major} ${command}.`,
+		`${baseline}. Align @getstrata/core, @getstrata/bootstrap and @getstrata/cli to the release you are qualifying, and review upgrade:plan from its generator.`,
 	);
+}
+
+export function adoptStarter(
+	root: string,
+	base: Omit<GenerateOptions, 'targetDir'>,
+	render: Render,
+) {
+	const previous = required(root, inventory);
+
+	const data = parseInventory(previous);
+
+	const baseline = data.adoptedStarter ?? data.starter;
+
+	if (majorOf(data.starter) < MAINTAINED_BASELINE) {
+		throw new Error(
+			`This app was generated by create-strata ${data.starter}. ${inventoryGuidance}`,
+		);
+	}
+
+	const order = Bun.semver.order(STARTER_VERSION, baseline);
+
+	if (order < 0) {
+		throw new Error(
+			`The installer baseline is already ${baseline}. Use its generator or a later release.`,
+		);
+	}
+
+	requireFrameworkMajor(frameworkDeclarations(root), majorOf(STARTER_VERSION), 'upgrade:adopt');
+
+	if (order === 0) {
+		return false;
+	}
+
+	const scratch = mkdtempSync(join(tmpdir(), 'strata-adopt-'));
+
+	try {
+		const oldDir = join(scratch, 'baseline');
+
+		const options = { ...base, starterVersion: STARTER_VERSION };
+
+		const before = render({ ...options, targetDir: oldDir }, data.formatter);
+
+		if (required(oldDir, manifest) !== required(root, manifest)) {
+			throw new Error(
+				`Cannot adopt with differences in ${manifest}. Compare it with the target reference.`,
+			);
+		}
+
+		requireStarterMigrations(root);
+		const owned = new Set(data.emittedArtifacts);
+
+		for (const command of [
+			'install:api',
+			'install:passkeys',
+			'install:oidc',
+			'install:saml',
+			'install:scim',
+		]) {
+			if (
+				before.layers.frontend === 'api' &&
+				(command === 'install:oidc' || command === 'install:saml')
+			) {
+				continue;
+			}
+
+			const layers = enable(command, before.layers);
+
+			if (!layers) {
+				continue;
+			}
+
+			const newDir = join(scratch, command.slice(8));
+
+			render({ ...options, layers, targetDir: newDir }, data.formatter);
+			capabilityFileChanges(root, oldDir, newDir, owned);
+		}
+
+		applyChanges(root, [
+			{
+				file: inventory,
+				original: previous,
+				content: `${JSON.stringify({ ...data, adoptedStarter: STARTER_VERSION }, null, 2)}\n`,
+			},
+		]);
+
+		return true;
+	} finally {
+		rmSync(scratch, { recursive: true, force: true });
+	}
 }
 
 /** Stage the local secrets in the same private transaction as the capability manifest. */
@@ -600,7 +749,7 @@ export function installCapability(
 
 	const previousInventory = required(root, inventory);
 
-	const release = installedRelease(root, command, parseInventory(previousInventory).starter);
+	const release = installedRelease(root, command, parseInventory(previousInventory));
 
 	const current = compileStarterFeatures(data.layers);
 
@@ -628,16 +777,7 @@ export function installCapability(
 
 		const after = render({ ...base, layers, targetDir: newDir });
 
-		const changes = changesFor(
-			root,
-			command,
-			oldDir,
-			newDir,
-			before,
-			after,
-			release,
-			previousInventory,
-		);
+		const changes = changesFor(root, command, oldDir, newDir, before, after, previousInventory);
 
 		stageSettings(root, changes);
 		changes.push({

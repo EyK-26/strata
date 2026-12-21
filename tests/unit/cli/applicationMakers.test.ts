@@ -299,7 +299,8 @@ test('generated event listeners bind the declared event and validate its payload
 		const localSource = await Bun.file(localFile).text();
 
 		expect(localSource).toContain('from "../../events/Shop/OrderPlaced.ts";');
-		expect(localSource).toContain('defineEventListener(OrderPlaced, async (payload) =>');
+		expect(localSource).toContain('defineEventListener(OrderPlaced, {');
+		expect(localSource).toContain('async handle(payload, { signal })');
 		expect(localSource).toContain('if (!isOrderPlacedPayload(payload))');
 
 		const { createListener: connectReceipt } = await import(

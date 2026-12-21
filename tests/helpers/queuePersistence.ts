@@ -1,3 +1,4 @@
+import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -16,7 +17,7 @@ import {
  * A started application with a `failed_job` table in its own PostgreSQL database. Stopping the
  * application (or `close()`) drops the database.
  */
-async function createQueuePersistenceFixture() {
+async function createQueuePersistenceFixture(declarations: readonly ServiceDeclaration[] = []) {
 	const database = await createIsolatedPostgres('queue');
 
 	let application: ReturnType<typeof createApplication> | undefined;
@@ -24,11 +25,14 @@ async function createQueuePersistenceFixture() {
 	try {
 		const owner = createApplication({
 			providers: [isolatedPostgresProvider(database)],
-			services: createDatabaseBindings({
-				default: 'test',
-				connections: { test: isolatedConnection(database) },
-				repositories: [failedJobRepository],
-			}),
+			services: [
+				...createDatabaseBindings({
+					default: 'test',
+					connections: { test: isolatedConnection(database) },
+					repositories: [failedJobRepository],
+				}),
+				...declarations,
+			],
 		});
 
 		application = owner;
@@ -53,7 +57,7 @@ async function createQueuePersistenceFixture() {
 		) =>
 			owner.run(
 				envelope,
-				(scope) => work({ database: scope.resolve(DATABASE_SESSION_TOKEN) }),
+				(scope) => work({ database: scope.resolve(DATABASE_SESSION_TOKEN) }, scope.context),
 				options,
 			);
 

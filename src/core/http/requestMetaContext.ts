@@ -60,6 +60,7 @@ type RequestMeta = {
 	resolveCsrfToken?: () => string;
 	/** Generated once on demand. Views and the final HTML policy share the same nonce. */
 	resolveCspNonce?: () => string;
+	/** Explicit fallback for a custom view context without a nonce provider. */
 	cspNonce?: string;
 };
 
@@ -78,6 +79,13 @@ function currentRequestMeta(): RequestMeta {
 			userAgent: null,
 		}
 	);
+}
+
+/** Resolve the current HTML policy nonce only when a renderer needs one. */
+export function currentCspNonce(): string | undefined {
+	const meta = currentRequestMeta();
+
+	return meta.resolveCspNonce?.() ?? meta.cspNonce;
 }
 
 /**

@@ -831,3 +831,54 @@ test('invalid cookies preserve both the validation error and a failed body cance
 		await app.stop();
 	}
 });
+
+test('resource writes preserve client identity and control verb and JSON encoding', async () => {
+	const echo = async (request: Request) =>
+		Response.json({
+			method: request.method,
+			type: request.headers.get('content-type'),
+			auth: request.headers.get('authorization'),
+			body: await request.text(),
+		});
+
+	const app = await createTestApp({
+		environment,
+		origin,
+		start: () =>
+			boot({
+				'/products/1': { PUT: echo, PATCH: echo, DELETE: echo },
+			}),
+	});
+
+	try {
+		const buyer = app.client().actingAs({ bearer: 'buyer' });
+
+		for (const [method, write] of [
+			['PUT', buyer.putJson],
+			['PATCH', buyer.patchJson],
+			['DELETE', buyer.deleteJson],
+		] as const) {
+			const response = await write(
+				'/products/1',
+				{ name: 'bag' },
+				{ method: 'GET', headers: { 'content-type': 'text/plain' } },
+			);
+
+			expect(await response.json()).toEqual({
+				method,
+				type: 'application/json',
+				auth: 'Bearer buyer',
+				body: '{"name":"bag"}',
+			});
+		}
+
+		expect(await (await app.deleteJson('/products/1')).json()).toEqual({
+			method: 'DELETE',
+			type: null,
+			auth: null,
+			body: '',
+		});
+	} finally {
+		await app.stop();
+	}
+});

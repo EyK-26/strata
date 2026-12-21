@@ -20,6 +20,7 @@ import {
 	scaffoldCommands,
 } from '@getstrata/cli/scaffold';
 
+import { makeResourceCommand } from '../../../packages/strata-cli/src/scaffold/makeResource';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 
 async function workspace(
@@ -630,6 +631,7 @@ test('a create migration blocks every maker before it leaves companion files', (
 			() => command('Category', '-mfsc', '--resource'),
 			() => command('Store/Item', '--table=categories', '-m'),
 			() => makeModuleCommand('Category', '--with-web'),
+			() => makeResourceCommand('Category', '--crud'),
 			() => makeMigrationCommand('create categories'),
 		]) {
 			await expect(attempt()).rejects.toThrow(String(name));

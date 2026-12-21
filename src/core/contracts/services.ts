@@ -18,6 +18,12 @@ type DependencyValues<D extends readonly AnyServiceToken[]> = {
 	[K in keyof D]: D[K] extends ServiceToken<infer T> ? T : never;
 };
 
+type HandlerDependencies = Readonly<Record<string, AnyServiceToken>>;
+
+type HandlerServices<D extends HandlerDependencies> = {
+	readonly [K in keyof D]: D[K] extends ServiceToken<infer T> ? T : never;
+};
+
 type CallableThenPayload<T> = T extends unknown
 	? 'then' extends keyof T
 		? [Extract<T['then'], (...args: never[]) => unknown>] extends [never]
@@ -226,6 +232,8 @@ export type {
 	AliasServiceDeclaration,
 	DependencyValues,
 	FactoryServiceDeclaration,
+	HandlerDependencies,
+	HandlerServices,
 	NonPromisePayload,
 	ResourceServiceDeclaration,
 	ResourceServiceOptions,

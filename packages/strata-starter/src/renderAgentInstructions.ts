@@ -60,7 +60,11 @@ with each supported credential and keep token scopes narrow.
 
 ## Add a feature
 
-Use the local CLI from this directory; inspect each command's help before guessing flags:
+For coordinated CRUD use bun strata make:resource Product --crud. Review the
+migration, implement the deny-by-default policy and register the model, policy
+and route factory as instructed. Test denied access and conditional writes.
+
+For individual files, use the local CLI from this directory; inspect each command's help before guessing flags:
 
 \`\`\`sh
 bun strata make:model Product -mfs

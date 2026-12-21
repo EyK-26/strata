@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import {
+	parseLoginCredentials,
+	parseTokenCredentials,
+} from '@getstrata/bootstrap/auth/accountWorkflows';
+import {
 	type AccountRequestPorts,
 	type AccountServicesOptions,
 	createAccountServices,
@@ -10,8 +14,9 @@ import {
 import { createHttpPersistence } from '@getstrata/bootstrap/httpPersistence';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runWithAuthContext } from '@getstrata/core/auth/authContext';
-import { hashPassword } from '@getstrata/core/auth/password';
+import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import { ValidationError } from '@getstrata/core/errors/http';
 import type { MailMessage } from '@getstrata/core/mail/mailer';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { AuthEvents } from '@getstrata/core/security/securityEvents';
@@ -198,11 +203,12 @@ async function createUser(
 		mfa: string;
 		is_admin: boolean;
 		membership: 'owner' | 'member' | null;
+		password: string;
 	}> = {},
 ) {
 	const email = `flows-${++sequence}@example.test`;
 
-	const hash = await hashPassword(password);
+	const hash = await hashPassword(values.password ?? password);
 
 	const [row] = await admin.unsafe<{ id: number }[]>(
 		`INSERT INTO users (name, email, email_lookup, password, is_admin, is_active, tenant_id, mfa_enabled, mfa_secret, email_verified_at)
@@ -798,11 +804,16 @@ test('registration stays neutral and sends the verification link after commit', 
 
 	const email = `register-${++sequence}@example.test`;
 
+	const newPassword = ' e\u0301📦📦📦📦 ';
+
+	await expect(
+		run((ports) => flows.register(ports, { name: 'New', email, password: '📦'.repeat(4) })),
+	).rejects.toBeInstanceOf(ValidationError);
 	expect(
 		await run((ports) =>
 			flows.register(
 				ports,
-				{ name: 'New', email, password },
+				{ name: 'New', email, password: newPassword },
 				{ verificationLink: '/email/verify' },
 			),
 		),
@@ -816,7 +827,7 @@ test('registration stays neutral and sends the verification link after commit', 
 	);
 
 	expect(row?.tenant_id).toBe(1);
-	expect(row?.password).not.toBe(password);
+	expect(await verifyPassword(newPassword, String(row?.password))).toBe(true);
 
 	const link = request(new URL(lastLink()).pathname + new URL(lastLink()).search);
 
@@ -918,6 +929,9 @@ test('password reset requests are neutral and a signed link sets one password', 
 		{ email: null, password: 'Replacement!Password123' },
 		{ email: target.email, password: 'short' },
 		{ email: target.email, password: 42 },
+		{ email: target.email, password: '📦'.repeat(4) },
+		{ email: target.email, password: `${'📦'.repeat(64)}a` },
+		{ email: target.email, password: ' \t '.repeat(3) },
 	]) {
 		expect(await run((ports) => flows.resetPassword(ports, signed, input))).toEqual({
 			status: input.email === null ? 'invalid' : 'invalid-password',
@@ -926,15 +940,21 @@ test('password reset requests are neutral and a signed link sets one password', 
 
 	const before = await userRow(target.id);
 
+	const newPassword = ' e\u0301📦📦📦📦 ';
+
 	expect(
 		await run((ports) =>
 			flows.resetPassword(ports, signed, {
 				email: target.email,
-				password: 'Replacement!Password123',
+				password: newPassword,
 			}),
 		),
 	).toEqual({ status: 'reset' });
-	expect(Number((await userRow(target.id)).auth_version)).toBe(Number(before.auth_version) + 1);
+	const after = await userRow(target.id);
+
+	expect(Number(after.auth_version)).toBe(Number(before.auth_version) + 1);
+	expect(await verifyPassword(newPassword, String(after.password))).toBe(true);
+	expect(await verifyPassword(newPassword.normalize('NFC'), String(after.password))).toBe(false);
 	expect(
 		await admin.unsafe('SELECT id FROM auth_passkeys WHERE user_id=$1', [target.id]),
 	).toHaveLength(0);
@@ -954,6 +974,43 @@ test('password reset requests are neutral and a signed link sets one password', 
 			}),
 		),
 	).toEqual({ status: 'invalid' });
+});
+
+test('existing short and long passwords remain valid for exact sign-in and account proofs', async () => {
+	for (const legacyPassword of [' 📦 ', ` ${'📦'.repeat(510)} `]) {
+		const { id, email } = await createUser({ password: legacyPassword });
+
+		const payload = { email, password: legacyPassword };
+
+		const principal = { id, authVersion: 0 };
+
+		const signin = await run((ports) =>
+			flows.signIn(ports, request(), parseLoginCredentials(payload)),
+		);
+
+		if (signin.status !== 'signed-in') {
+			throw new Error('Expected the existing password to start a session.');
+		}
+
+		const confirmRequest = request('/', { headers: { cookie: cookieOf(signin.setCookie) } });
+
+		expect(
+			await run((ports) => flows.issueToken(ports, request(), parseTokenCredentials(payload))),
+		).toMatchObject({ status: 'issued' });
+		expect(
+			await run((ports) => flows.confirmPassword(ports, confirmRequest, principal, legacyPassword)),
+		).toMatchObject({ status: 'confirmed' });
+		expect(
+			await run((ports) =>
+				flows.manageCredentials(ports, request(), principal, { password: legacyPassword }),
+			),
+		).toMatchObject({ status: 'managed' });
+		expect(
+			await run((ports) =>
+				flows.signIn(ports, request(), { email, password: legacyPassword.trim() }),
+			),
+		).toEqual({ status: 'denied', error: 'invalid_credentials' });
+	}
 });
 
 test('verification resend and MFA enrollment act for the signed-in account only', async () => {
@@ -1278,6 +1335,11 @@ test('password logins admit the credential before any account lookup', async () 
 			observed.issueToken(ports, request(), { ...credentials, tokenName: 'api', abilities: [] }),
 		(ports: AccountRequestPorts) => observed.signInBrowser(ports, request(), credentials),
 	];
+
+	expect(
+		await run((ports) => observed.signIn(ports, request(), { ...credentials, password: '' })),
+	).toEqual({ status: 'denied', error: 'invalid_credentials' });
+	expect(order).toEqual([`admission:${member.email}`]);
 
 	for (const login of logins) {
 		order.length = 0;

@@ -187,3 +187,91 @@ Keep the following operation counts visible in ordinary regression tests.
 Check connection acquisition and release totals after the server drains.
 Use a dedicated performance run for latency and memory comparisons. Keep
 the per-change checks focused on counts, ownership and response semantics.
+
+## Generated commerce application
+
+Use a fresh disposable PostgreSQL 19 and Redis pair, with the local ports free.
+The overlay enables `pg_stat_statements` at server startup. This procedure
+creates and drops roles and databases. Use the repository root, an empty output
+path and the pinned Bun version.
+
+```sh
+bun install --frozen-lockfile
+bun run build:packages
+export COMPOSE_FILE=docker-compose.yml:scripts/bench-commerce.yml
+docker compose up -d postgres redis --wait
+scripts/with-host-env.sh bun scripts/bench-commerce.ts shop.jsonl
+python3 scripts/bench-commerce.py shop.jsonl
+docker compose down --volumes
+```
+
+Append `--quick` to the Bun benchmark command to exercise the assertions once
+with four samples. The summary script requires a complete comparison.
+The **Commerce benchmarks** workflow runs manually or on eligible branch pushes
+whose last commit includes `[bench-commerce]`. It retains the runner details,
+candidate SHA and JSONL for 14 days.
+
+The runner installs exact published 12.0.1 and 13.0.0 dependencies with their
+respective generators. The candidate uses the workspace generator and packed
+runtime packages. All three execute the same fixture in separate processes,
+each with a new database, restricted runtime role and Redis namespace. Each
+round rotates which release runs first. Installation, seeding and initial sign-in
+are outside the timed workloads.
+
+Each round includes 120 observations per workload. Four concurrent clients
+exercise the login page, an authenticated React catalog, filtered pagination,
+relationship hydration, alternating authorized workspace identities, cache
+hits and misses, a 64 KiB multipart upload with a checksum, invalid form
+submissions and transactional checkout. The fixture checks denial across
+workspaces, stock isolation and rollback on duplicate orders. Contention
+measures one group of four simultaneous readers per cold key and verifies
+a single fill. Jobs measure sequential Redis dispatch through handler return.
+The outbox starts after checkout. The summary divides delivery count by batch
+drain time and reports enqueue-to-completion latency including backlog wait.
+Do not interpret it as steady-state polling latency.
+
+Times use nearest-rank percentiles within each round. The report takes the
+median of the three results for each metric. CPU includes the loopback client,
+server and measurement work in one Bun process. RSS is a sampled process peak
+within each workload and includes retained memory. Event-loop lag uses a 5 ms
+timer. Active and open connection peaks are sampled around every 20 ms and
+can miss short transactions. SQL counts and execution time exclude the
+observer role. Transaction and settings counts classify common statement
+prefixes. Total SQL time can overlap across connections. Compare changes on
+multiple runners before attributing a small latency delta to the framework.
+
+### 14.0.0 candidate results
+
+[Runner comparison at aa63f8bf](https://github.com/EyK-26/strata/actions/runs/50776344400)
+used Bun 1.5.0. Rates below are operations per second. The last two columns
+show 95th percentile latency in milliseconds on the same runner. The outbox
+row counts deliveries and includes the initial queue wait in its percentiles.
+
+| Workload                |  12.0.1 |  13.0.0 | Candidate | 13 p95 | Candidate p95 |
+| ----------------------- | ------: | ------: | --------: | -----: | ------------: |
+| `public-login-ssr`      |  437.88 |  450.76 |    447.50 |  17.86 |         18.10 |
+| `session-catalog-ssr`   |  225.02 |  228.60 |    222.51 |  23.11 |         24.79 |
+| `products`              |  244.97 |  245.84 |    242.03 |  22.38 |         21.11 |
+| `detail`                |  321.46 |  319.80 |    322.75 |  17.99 |         17.37 |
+| `workspace-alternation` |  318.02 |  330.67 |    325.40 |  15.84 |         18.95 |
+| `cache-hit`             |  355.20 |  370.13 |    379.72 |  14.02 |         13.92 |
+| `cache-miss`            |  301.13 |  303.61 |    307.80 |  17.05 |         16.42 |
+| `cache-contention`      |   27.72 |   27.92 |     28.53 |  39.37 |         39.45 |
+| `multipart-64k`         |  342.96 |  365.25 |    377.52 |  14.74 |         13.90 |
+| `form-invalid`          |  372.98 |  376.81 |    381.94 |  14.48 |         14.05 |
+| `checkout`              |  262.10 |  265.56 |    269.98 |  22.51 |         20.24 |
+| `outbox-drain`          |  176.28 |  178.46 |    180.98 | 724.00 |        715.00 |
+| `redis-job`             | 1176.88 | 1195.03 |   1217.04 |   1.08 |          1.01 |
+
+The [earlier comparison at ecc9461b](https://github.com/EyK-26/strata/actions/runs/50775320053)
+predates the worker signal correction. On both runners, the authenticated SSR
+catalog, filtered listing and alternating workspace reads had slightly lower
+throughput than 13.0.0. The latency delta for alternating workspaces changed
+direction between runs. This sample cannot establish a general speedup or a
+repeatable workspace latency regression.
+
+On both candidates, even a cache hit needed 18 SQL statements, including ten
+transaction-control statements and four settings statements. A listing used 21
+statements. Measure identity resolution, policy setup and connection round trips
+separately before changing transaction scopes. Preserve live membership checks,
+token revocation, per-request tenant selection and rollback semantics.

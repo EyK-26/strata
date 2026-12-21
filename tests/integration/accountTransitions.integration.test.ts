@@ -655,9 +655,9 @@ test('email and password changes require current proof and retire only the affec
 
 		const pending = await resetLink(fixture, changedEmail);
 
-		const newPassword = 'Replacement1!';
+		const newPassword = ' e\u0301📦📦📦📦 ';
 
-		for (const proposed of ['short', 'é'.repeat(129)]) {
+		for (const proposed of ['short', 'é'.repeat(129), '📦'.repeat(4), ' '.repeat(8)]) {
 			await expect(
 				run((ports) =>
 					flows.changePassword(ports, request, current, {
@@ -680,6 +680,7 @@ test('email and password changes require current proof and retire only the affec
 
 		expect(persisted.auth_version).toBe(2);
 		expect(await verifyPassword(newPassword, persisted.password)).toBe(true);
+		expect(await verifyPassword(newPassword.trim(), persisted.password)).toBe(false);
 		expect(await verifyPassword(password, persisted.password)).toBe(false);
 		expect(
 			await run((ports) => browser.metadata(ports).authenticate(renewed.session)),

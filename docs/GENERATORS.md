@@ -2,6 +2,43 @@
 
 Run `bun strata help` in your application to list the installed commands. Each generator has its own `--help`. Generated files belong to your application. Review them before registering routes, running migrations or enabling delivery.
 
+## Generate a CRUD API
+
+```bash
+bun strata make:resource Product --crud
+```
+
+This creates a model, migration, controller, form request, JSON presenter, policy
+and route factory. The generated table has a numeric `id`, a `name` and
+timestamps. The API supports list, create, read, update and delete. The list is
+paginated in ascending `id` order. OpenAPI uses the same request and presenter
+definitions as the controller.
+
+1. Import `Product` from `./Product.ts` into `src/models/register.ts` and add it
+   to `modelDefinitions`.
+2. Import `ProductPolicy` from `./ProductPolicy.ts` into `src/policies/register.ts`
+   and add `products: new ProductPolicy()` to `definePolicies`. Implement the
+   collection and record authorization rules. Every action is denied by default.
+3. Import `createProductRoutes` from `./products.ts` into `src/routes/api.ts` and
+   add `{ name: "products", routes: createProductRoutes(context) }` to
+   `composeRouteMaps`. The collection uses the configured API prefix, for example
+   `/api/v1/products`. The detail routes use `/:id`.
+4. Review the schema and run `bun strata migrate`. The generated API requires
+   authentication. For scoped API tokens, declare the applicable `ability` on each
+   action and grant it through your application's ability configuration.
+
+Clients must include the detail route's current `ETag` as `If-Match` on updates
+and deletes. Update the validator if the presenter starts including data outside the
+record. For RLS applications, the migration scopes the table by workspace and
+the controller uses the request's selected database session.
+[Conditional requests](NATIVE-HTTP.md#conditional-requests)
+
+Use a name like `Shop/Product` to group the files and generate the
+`shop_products` table. Generation leaves the application's registries and entry
+points unchanged. If an output file or a create migration for the table already
+exists, the command refuses the bundle. `make:resource Product` alone still
+creates a standalone presenter.
+
 ## Start a feature
 
 ```bash

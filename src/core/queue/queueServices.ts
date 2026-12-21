@@ -6,7 +6,11 @@ import {
 	type QueueIdentity,
 } from '@getstrata/core/queue/queueHandoff';
 
-import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
+import type {
+	ExecutionContext,
+	ExecutionEnvelope,
+	ExecutionOptions,
+} from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
 import { describeThrownValue } from '../logging/transportErrorCodes';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
@@ -28,10 +32,13 @@ import type { FailedJobId } from './types';
 /** Explicit application runner; never retains an execution's database session. */
 type QueueInvocation = <T>(
 	envelope: ExecutionEnvelope,
-	work: (ports: {
-		readonly database: DatabaseSession;
-		readonly policy?: import('../contracts/persistence').ScopedPolicy;
-	}) => T | Promise<T>,
+	work: (
+		ports: {
+			readonly database: DatabaseSession;
+			readonly policy?: import('../contracts/persistence').ScopedPolicy;
+		},
+		execution?: ExecutionContext,
+	) => T | Promise<T>,
 	options?: ExecutionOptions,
 ) => Promise<T>;
 
@@ -59,7 +66,7 @@ interface QueueServices extends Pick<
 	runAttempt(
 		envelope: QueueJobIdentityFields,
 		context: JobAttemptContext,
-		work: (context: JobAttemptContext) => Promise<void>,
+		work: (context: JobAttemptContext, execution?: ExecutionContext) => Promise<void>,
 	): Promise<void>;
 }
 
@@ -233,18 +240,20 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 		runAttempt: (
 			job: QueueJobIdentityFields,
 			context: JobAttemptContext,
-			work: (context: JobAttemptContext) => Promise<void>,
+			work: (context: JobAttemptContext, execution?: ExecutionContext) => Promise<void>,
 		) => {
 			const envelope = attemptEnvelope(job, context);
 
 			return resolveJobTenant(envelope.tenant, resolveTenant).then((resolved) =>
 				invoke(
 					envelope,
-					({ database, policy }) =>
+					({ database, policy }, execution) =>
 						runInJobTenant(resolved, (tenant) => {
 							const attempt = {
 								jobId: context.jobId,
 								attempt: context.attempt,
+								// The worker owns lease loss, cancellation and terminal retry decisions.
+								// The service scope can drain before the worker settles the reservation.
 								signal: context.signal,
 								deadlineAtMs: context.deadlineAtMs,
 								cache: jobContext.cache,
@@ -253,19 +262,25 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 							};
 
 							if (!tenant) {
-								return work({ ...attempt, database, policy, auditExport: jobContext.auditExport });
+								return work(
+									{ ...attempt, database, policy, auditExport: jobContext.auditExport },
+									execution,
+								);
 							}
 
 							if (!policy) {
-								return work(attempt);
+								return work(attempt, execution);
 							}
 
-							return work({
-								...attempt,
-								policy,
-								withTenantDatabase: (callback) =>
-									runWithTenantDatabase(database, policy, tenant, callback),
-							});
+							return work(
+								{
+									...attempt,
+									policy,
+									withTenantDatabase: (callback) =>
+										runWithTenantDatabase(database, policy, tenant, callback),
+								},
+								execution,
+							);
 						}),
 					{ drainOnStop: true },
 				),

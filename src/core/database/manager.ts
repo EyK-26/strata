@@ -2,6 +2,8 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 
 import type { DatabaseOwnership } from '#strata-orm-internal';
 
+import { markFrameworkAuthority } from '../contracts/handlerScope';
+
 import type { RawPool } from './driverPorts';
 
 /** Resource-free immutable assembly over separately application-owned pools. */
@@ -24,6 +26,11 @@ class DatabaseManager {
 		}
 
 		this.pools = pools;
+		markFrameworkAuthority(this);
+		for (const pool of pools.values()) {
+			markFrameworkAuthority(pool);
+		}
+
 		Object.freeze(this);
 	}
 

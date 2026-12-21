@@ -28,21 +28,21 @@ import {
 	stringRule,
 } from '@getstrata/core/validation/rules';
 
+import { newPasswordRule, optionalPasswordProofRule, passwordProofRule } from './accountPassword';
+
+export {
+	MAX_NEW_PASSWORD_BYTES as ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
+	MAX_PASSWORD_PROOF_CODE_POINTS as PASSWORD_MAX_LENGTH,
+	MIN_NEW_PASSWORD_CODE_POINTS as ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH,
+	MIN_NEW_PASSWORD_CODE_POINTS as PASSWORD_MIN_LENGTH,
+} from './accountPassword';
 export { recordAuthEventAfterCommit } from './authEvents';
-
-export const PASSWORD_MIN_LENGTH = 8;
-
-export const PASSWORD_MAX_LENGTH = 1024;
-
-export const ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH = 8;
-
-export const ACCOUNT_PASSWORD_CHANGE_MAX_BYTES = 256;
 
 const emailField = [required(), stringRule(), maxLength(254), emailRule()] as const;
 
 const loginRules = {
 	email: emailField,
-	password: [required(), stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
+	password: [passwordProofRule],
 	mfa_code: [stringRule(), maxLength(128)],
 } as const;
 
@@ -58,16 +58,15 @@ const maximumTokenAbilities = 64;
 
 const LoginCredentialsRequest = FormRequest.rules(loginRules);
 
+const newPasswordFields = { password: [newPasswordRule] } as const;
+
 const RegisterCredentialsRequest = FormRequest.rules({
 	name: [required(), stringRule(), maxLength(200)],
 	email: emailField,
-	password: [
-		required(),
-		stringRule(),
-		minLength(PASSWORD_MIN_LENGTH),
-		maxLength(PASSWORD_MAX_LENGTH),
-	],
+	...newPasswordFields,
 });
+
+const ResetPasswordRequest = FormRequest.rules(newPasswordFields);
 
 const ForgotPasswordRequest = FormRequest.rules({ email: emailField });
 
@@ -93,16 +92,19 @@ class TokenCredentialsRequest extends TokenRequestBase {
 	}
 }
 
-const credentialRules = {
-	password: [stringRule(), maxLength(PASSWORD_MAX_LENGTH)],
-	revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
-} as const;
+const revokeField = [
+	stringRule(),
+	pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/),
+] as const;
 
-const CookieCredentialRequest = FormRequest.rules(credentialRules);
+const CookieCredentialRequest = FormRequest.rules({
+	password: [optionalPasswordProofRule],
+	revoke: revokeField,
+});
 
 const BearerCredentialRequest = FormRequest.rules({
-	...credentialRules,
-	password: [required(), ...credentialRules.password],
+	password: [passwordProofRule],
+	revoke: revokeField,
 });
 
 type AccountRequest =
@@ -123,20 +125,8 @@ export const accountRequestContracts: Readonly<
 	token: TokenCredentialsRequest,
 	credentialsCookie: CookieCredentialRequest,
 	credentialsBearer: BearerCredentialRequest,
-	// Reset checks password length after admission and records denied attempts in the workflow.
-	resetPassword: {
-		schema: {
-			type: 'object',
-			properties: {
-				password: {
-					type: 'string',
-					minLength: PASSWORD_MIN_LENGTH,
-					maxLength: PASSWORD_MAX_LENGTH,
-				},
-			},
-			required: ['password'],
-		},
-	},
+	// Reset checks the shared policy after admission and records denied attempts in the workflow.
+	resetPassword: ResetPasswordRequest,
 });
 
 export function parseLoginCredentials(payload: unknown) {
@@ -219,7 +209,7 @@ export function parseRegisterCredentials(payload: unknown) {
 	return {
 		name: body.name,
 		email: String(body.email).toLowerCase(),
-		password: String(body.password ?? ''),
+		password: body.password,
 	};
 }
 

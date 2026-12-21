@@ -8,6 +8,7 @@ import type { NamespacedViewRenderer } from '@getstrata/core/view';
 import type { BusinessRouteHandler } from '../persistenceContracts';
 import { parseFormBody } from '../web/forms';
 
+import { newPasswordHelp } from './accountPassword';
 import {
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
@@ -211,7 +212,14 @@ export class AccountWebController {
 
 		return views.render(
 			'register',
-			{ layout: { title: 'Create account' }, errors: {}, name: '', email: '', password: '' },
+			{
+				layout: { title: 'Create account' },
+				errors: {},
+				name: '',
+				email: '',
+				password: '',
+				passwordHelp: newPasswordHelp,
+			},
 			{ request },
 		);
 	};
@@ -238,6 +246,7 @@ export class AccountWebController {
 					errors: input.errors,
 					name: fields.name?.slice(0, 200) ?? '',
 					email: fields.email?.slice(0, 254) ?? '',
+					passwordHelp: newPasswordHelp,
 				},
 				{ request, status: 422 },
 			);
@@ -268,6 +277,7 @@ export class AccountWebController {
 				name: '',
 				email: '',
 				password: '',
+				passwordHelp: newPasswordHelp,
 			},
 			{ request, status: 429 },
 		);
@@ -333,6 +343,7 @@ export class AccountWebController {
 				layout: { title: 'Reset password' },
 				errors,
 				password: '',
+				passwordHelp: newPasswordHelp,
 				email,
 				action: url.pathname + url.search,
 			},
@@ -375,13 +386,7 @@ export class AccountWebController {
 		}
 
 		if (outcome.status === 'invalid-password') {
-			return this.renderResetPassword(
-				request,
-				url,
-				email,
-				{ password: 'Use a password between 8 and 1024 characters.' },
-				422,
-			);
+			return this.renderResetPassword(request, url, email, { password: newPasswordHelp }, 422);
 		}
 
 		return flashResponse(

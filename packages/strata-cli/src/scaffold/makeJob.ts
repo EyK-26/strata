@@ -24,22 +24,22 @@ async function makeJobCommand(...args: string[]): Promise<void> {
 
 	const payloadType = `${baseName}Payload`;
 
-	const content = `import { Job, type JobContext } from "@getstrata/core/queue";
+	const content = `import { defineJob } from "@getstrata/core/queue";
 
 interface ${payloadType} {
   readonly id: number;
 }
 
-class ${jobClass} extends Job<${payloadType}> {
-  static override readonly jobName = "${jobSlug}";
-
-  override async handle(payload: ${payloadType}, context: JobContext): Promise<void> {
-    context.signal.throwIfAborted();
+const ${jobClass} = defineJob({
+  name: "${jobSlug}",
+  dependencies: {},
+  async handle(payload: ${payloadType}, { signal }) {
+    signal.throwIfAborted();
 
     // Replace this example with retry-safe work for payload.id.
     console.log("Processing record", payload.id);
-  }
-}
+  },
+});
 
 export default ${jobClass};
 export type { ${payloadType} };

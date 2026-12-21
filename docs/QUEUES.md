@@ -73,27 +73,43 @@ class Deliver extends Job<{ businessId: string }> {
 
 ### Application services in jobs
 
-The worker provides a context on every attempt. Declare that argument when
-your job needs cancellation or services. Resolve required services directly
-so a missing binding fails the attempt. Dispatch through the queue to create
-the context, including when using the synchronous driver.
-
-A job reaches the application's services through its container, never through `process.env`. `context.services` is that container, read-only (`has` and `resolve`): the one HTTP route factories resolve from `dependencies.container`. It holds what the application's providers and modules bind there, such as `CORE_CACHE_TOKEN`, `CORE_QUEUE_TOKEN` and the auth services token, and every application service-graph token the definition lists in `contextServices`. To send email, resolve the built-in `CORE_MAIL_TOKEN` from `@getstrata/core/contracts/serviceTokens`. It is available on the container by default. The worker also constructs each job with these services: a discovered job class receives them as its constructor argument, and a manifest factory `{ name, create(services) }` receives them as its argument. A producer's `dispatch(new SendWelcome(), payload)` only reads the instance's name and priority, so a constructor that resolves services takes them as an optional parameter.
+Use `defineJob` to declare the services a worker supplies to `handle`. Export
+its return value from `src/jobs` and dispatch an instance. Register `NEWSLETTER`
+as a binding in your [application service graph](application-providers.md#injecting-services-into-handlers).
 
 ```ts
-import { Job, type JobContext } from '@getstrata/core/queue';
+import { defineJob } from '@getstrata/core/queue';
 
 import { NEWSLETTER } from '../services/tokens.ts';
 
-class SendWelcome extends Job<{ email: string }> {
-	static override jobName = 'application.send-welcome';
-	async handle(payload: { email: string }, context: JobContext) {
-		await context.services.resolve(NEWSLETTER).welcome(payload.email, context.signal);
-	}
-}
+const SendWelcome = defineJob({
+	name: 'application.send-welcome',
+	dependencies: { newsletter: NEWSLETTER },
+	async handle(payload: { email: string }, { signal }, { newsletter }) {
+		await newsletter.welcome(payload.email, signal);
+	},
+});
+
+export default SendWelcome;
 ```
 
-Construction and `handle` both run inside the attempt: after its identity is verified and its tenant resolved, inside that tenant's context and under the attempt's cancellation signal. A tenant-aware service, such as the tenant-scoped cache, therefore acts for the job's tenant. The container holds no database session, so database work stays on `context.database`, `context.withTenantDatabase` or `context.tenantDatabase`, with the job's tenant and RLS scope. A factory that throws, including one that resolves a service nothing bound, fails permanently: the failure is recorded once as a failed job and the job is not retried.
+```ts
+await queue.dispatch(new SendWelcome(), { email: user.email });
+```
+
+Both drivers resolve dependencies inside each attempt, after verifying the
+job's identity and establishing its tenant. Application-lifetime services are
+shared within that application. Execution-lifetime services belong to the
+attempt and their owned resources close at settlement. Missing dependencies
+fail the attempt under its configured retry policy. Keep database work on
+`context.database`, `context.withTenantDatabase` or `context.tenantDatabase`
+so the attempt's database policy applies.
+
+Jobs declared with `class extends Job` can continue to use `context.services`
+for the read-only container populated by bootstrap providers and `contextServices`.
+A discovered class constructor or an explicit job factory also receives that
+container. A factory that throws fails permanently and the worker records the
+failure once. Construct producer instances without resolving worker services.
 
 `context.jobId` combines the queue namespace and a generated identity. Both inline and Streams producers use this format. Inline jobs need no Redis connection. The ID survives reclamation, automatic retries and manual replay. Ownership loss or forced close aborts the signal. Handlers must cooperate with cancellation. Graceful stop drains the admitted handler before closing.
 

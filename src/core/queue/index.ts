@@ -1,7 +1,10 @@
 import {
+	type DefinedJob,
+	defineJob,
 	Job,
 	type JobAttemptContext,
 	type JobContext,
+	type JobDefinition,
 	type JobFactory,
 	type JobTenantScope,
 	type QueuePriority,
@@ -76,9 +79,11 @@ interface ApplicationQueue extends QueueDispatcher {
 
 export type {
 	ApplicationQueue,
+	DefinedJob,
 	FailedJobReplayer,
 	JobAttemptContext,
 	JobContext,
+	JobDefinition,
 	JobFactory,
 	JobTenantScope,
 	QueueCapabilities,
@@ -88,4 +93,4 @@ export type {
 	QueueEnqueueOptions,
 	QueuePriority,
 };
-export { Job };
+export { defineJob, Job };

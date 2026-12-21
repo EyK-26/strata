@@ -34,6 +34,7 @@ import type {
 	ResourceSpec,
 	StopResult,
 } from '../contracts/application';
+import { bindExecutionServices, markFrameworkAuthority } from '../contracts/handlerScope';
 import type { ServiceToken } from '../contracts/token';
 
 import { type Definition, normalize } from './applicationDefinition';
@@ -335,6 +336,12 @@ class OwnedApplication implements Application {
 				return frame;
 			};
 
+			bindExecutionServices(context, (token) => {
+				activeFrame();
+
+				return services.resolve(token);
+			});
+
 			const operations: ExecutionOperations = Object.freeze({
 				assertActive: () => {
 					activeFrame();
@@ -348,7 +355,7 @@ class OwnedApplication implements Application {
 				},
 			});
 
-			services.set(CORE_EXECUTION_OPERATIONS_TOKEN, operations);
+			services.set(CORE_EXECUTION_OPERATIONS_TOKEN, markFrameworkAuthority(operations));
 			const ownership: OwnedExecution = Object.freeze({
 				afterCommit: async (work: () => Promise<void>) => {
 					const frame = identityFrame();
@@ -392,7 +399,7 @@ class OwnedApplication implements Application {
 				},
 			});
 
-			services.set(CORE_EXECUTION_OWNERSHIP_TOKEN, ownership);
+			services.set(CORE_EXECUTION_OWNERSHIP_TOKEN, markFrameworkAuthority(ownership));
 			// A task needs a journal group only when it acquires a resource or creates
 			// a child. Keep the parent edge even if the child is the only resource owner.
 			let executionResources: ReturnType<ResourceJournal['createExecutionResources']> | undefined;

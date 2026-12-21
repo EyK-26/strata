@@ -1,5 +1,6 @@
 import type { AuthUser, CredentialSource } from '@getstrata/core/auth/authContext';
 import type { AuthOutcome } from '@getstrata/core/auth/guard';
+import type { ExecutionContext } from '@getstrata/core/contracts/application';
 import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 
@@ -51,6 +52,7 @@ import type { DatabaseSession, TransactionSession } from '@getstrata/core/databa
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 
 export interface BusinessRequestPorts {
+	readonly execution?: ExecutionContext;
 	readonly database: DatabaseSession | TransactionSession;
 	readonly auth: AuthReader;
 	readonly policy: import('@getstrata/core/contracts/persistence').ScopedPolicy;

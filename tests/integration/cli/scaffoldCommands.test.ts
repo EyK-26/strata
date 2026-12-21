@@ -420,7 +420,7 @@ describe('makeJobCommand', () => {
 			const jobSource = await Bun.file(jobPath).text();
 
 			expect(jobSource).toContain('from "@getstrata/core/queue"');
-			expect(jobSource).toContain('static override readonly jobName = "send-invoice"');
+			expect(jobSource).toContain('name: "send-invoice"');
 			expect(output.logs[0]).toBe('Created job in: src/jobs/SendInvoiceJob.ts');
 		});
 	});
@@ -625,8 +625,9 @@ test('job names with a Job suffix do not repeat it', async () => {
 		await makeJobCommand('SendInvoiceJob');
 		const source = await Bun.file(join(workspace, 'src/jobs/SendInvoiceJob.ts')).text();
 
-		expect(source).toContain('class SendInvoiceJob extends Job<SendInvoicePayload>');
-		expect(source).toContain('jobName = "send-invoice"');
+		expect(source).toContain('const SendInvoiceJob = defineJob(');
+		expect(source).toContain('handle(payload: SendInvoicePayload');
+		expect(source).toContain('name: "send-invoice"');
 		expect(source).not.toContain('JobJob');
 	});
 });

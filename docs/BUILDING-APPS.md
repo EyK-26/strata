@@ -269,7 +269,14 @@ out of `$fillable`. Save with `database.model(Task).create(values,
 { tenant_id: established.tenant.id })`, using `established` from the handler's
 execution ports. The second argument is trusted assignment for guarded fields.
 
-For method signatures, column builders and relationship keys, use the
+For related models, define methods on the model class and register both models.
+If `Task` declares a `project_id` field, its `project()` method can return
+`this.belongsTo(() => Project, 'project_id')`. On `Project`, `tasks()` can
+return `this.hasMany(() => Task, 'project_id')`. Inside the request execution,
+`await project.tasks().get()` loads the children. For a list of projects,
+`database.model(Project).query().with('tasks')` eager loads the relation.
+
+For method signatures, column builders and relationship keys, see the
 [ORM reference](ORM-REFERENCE.md) and [public import catalog](API-REFERENCE.md).
 
 ## Constrain rows explicitly
@@ -367,97 +374,138 @@ Pass documented path, query and header parameters in `operationPath`,
 bodies and returns a fetch `Response`. Check its status before reading the
 response body.
 
+For query parameters, the SDK supports scalars, arrays of scalars and flat
+objects with scalar properties or scalar dictionary values. Serialization
+follows each query parameter's OpenAPI metadata.
+
+| Metadata                                    | Value                         | Query string             |
+| ------------------------------------------- | ----------------------------- | ------------------------ |
+| Default `style: 'form'` and `explode: true` | `tags: ['red', 'blue']`       | `tags=red&tags=blue`     |
+| Default `style: 'form'` and `explode: true` | `filters: { color: 'red' }`   | `color=red`              |
+| `style: 'form'` and `explode: false`        | `tags: ['red,blue', 'green']` | `tags=red%2Cblue,green`  |
+| `style: 'form'` and `explode: false`        | `filters: { color: 'red' }`   | `filters=color,red`      |
+| `style: 'deepObject'` and `explode: true`   | `filters: { color: 'red' }`   | `filters%5Bcolor%5D=red` |
+
+Optional empty exploded arrays and objects emit no keys. A required parameter
+must produce at least one query entry, or the client rejects the call before
+sending it. Empty comma-delimited arrays and objects emit an empty value for
+the parameter name. Omitted values and undefined object properties are skipped.
+Explicit empty strings, zero and false are transmitted.
+
+Give query parameters distinct serialized keys. The client rejects requests
+when two parameters would use the same key, including collisions with a
+credential supplied through the query string. SDK generation reports the
+operation and parameter for unsupported contracts, such as nested query values,
+`spaceDelimited` or `pipeDelimited` styles, and `allowReserved: true`.
+
+For `application/x-www-form-urlencoded` request bodies, pass an object with
+declared scalar fields or a scalar-valued dictionary. The client skips
+undefined fields and form-encodes each remaining field. SDK generation
+rejects structured form fields and custom field encoding. For those contracts,
+set `x-strata-raw-body: true` on the media type and pass the body you encoded
+as a fetch `BodyInit`.
+
 ## Write a controller and register routes
 
-Strata generates and documents one controller shape:
-
-- **One instance per application.** Construct the controller once where its routes are
-  declared and give its constructor only stable services. A collection action uses a
-  `BusinessRouteHandler` and it receives the request and that request's ports (`database`,
-  `auth`, `established`), so nothing request-scoped is retained between requests.
-- **Validation in a request class.** Body input goes through a `FormRequest` (or
-  `WebFormRequest`) from `make:request`; route parameters and pagination use their parsers.
-- **Authorization where the decision has its input.** The route options require
-  authentication, the ability and the record-less policy actions (`viewAny`, `create`).
-  A record route loads the record through `kernel.bindModel`, which authorizes it
-  with `view`, `update` or `delete` before the action body runs.
-
-`make:module` follows this shape. Edit `src/http/controllers/TaskController.ts`:
+Construct one controller per application and give its constructor stable services.
+The request and its ports arrive on every call. Validate bodies with the request
+class from `make:request`, and declare the response fields in a resource.
 
 ```ts
-import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
+import { defineJsonResource, paginateResource } from '@getstrata/core/http/resources';
 import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
 
 import { Task } from '../../models/Task';
 import StoreTaskRequest from '../requests/StoreTaskRequest';
 
-export class TaskController {
-	readonly index: BusinessRouteHandler = async (_request, { database }) => {
-		const tasks = await database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
-		return jsonResponse(tasks.map((task) => task.toObject()));
-	};
+export const taskResource = defineJsonResource<Task>()({
+	id: { schema: { type: 'integer' }, read: (task) => task.get('id') },
+	title: { schema: { type: 'string' }, read: (task) => task.get('title') },
+});
 
-	readonly store: BusinessRouteHandler = async (request, { database }) => {
+export class TaskController {
+	index(request: Request, { database }: BusinessRequestPorts) {
+		const tasks = database.model(Task).query().orderBy({ id: 'desc' });
+		return paginateResource(request, tasks, taskResource);
+	}
+
+	async store(request: Request, { database }: BusinessRequestPorts) {
 		const values = await new StoreTaskRequest().validate(request);
 		const task = await database.model(Task).create(values);
-		return createdResponse(task.toObject());
-	};
+		return createdResponse(taskResource(task));
+	}
 
-	readonly show = (_request: Request, task: Task) => jsonResponse(task.toObject());
+	show(_request: Request, task: Task) {
+		return jsonResponse(taskResource(task));
+	}
 }
 ```
 
-Add these entries to the existing route map in `src/routes/api.ts`, keeping its
-other routes and imports:
+Return the resource from `src/routes/api.ts` alongside the application's other routes.
 
 ```ts
 import type { ModuleRouteContext } from '@getstrata/bootstrap/contracts';
-import type { AppRouteDeclarations } from '@getstrata/core/contracts/di';
 
-import { TaskController } from '../http/controllers/TaskController';
+import { TaskController, taskResource } from '../http/controllers/TaskController';
 import StoreTaskRequest from '../http/requests/StoreTaskRequest';
 import { Task } from '../models/Task';
 
-export function apiRoutes(context: ModuleRouteContext): AppRouteDeclarations {
-	const { kernel } = context;
-	const tasks = new TaskController();
-
+export function apiRoutes({ kernel }: ModuleRouteContext) {
 	return {
-		// Keep the application's other route entries here too.
-		'/api/v1/tasks': {
-			GET: kernel.route(tasks.index, {
-				auth: 'required',
-				ability: 'tasks:list',
-				policy: { resource: 'tasks', action: 'viewAny' },
-			}),
-			POST: kernel.route(tasks.store, {
-				auth: 'required',
-				ability: 'tasks:create',
-				policy: { resource: 'tasks', action: 'create' },
-				openApi: { body: StoreTaskRequest },
-			}),
-		},
-		'/api/v1/tasks/:id': {
-			GET: kernel.bindModel(
-				'id',
-				(id, _request, { database }) => database.model(Task).find(id),
-				{ resource: 'tasks', action: 'view' },
-				tasks.show,
-				{ auth: 'required', ability: 'tasks:view' },
-			),
-		},
+		...kernel.resource('/api/v1/tasks', {
+			model: Task,
+			controller: new TaskController(),
+			policy: 'tasks',
+			actions: {
+				index: {
+					ability: 'tasks:list',
+					openApi: { pagination: true, resource: taskResource },
+				},
+				store: {
+					ability: 'tasks:create',
+					openApi: { body: StoreTaskRequest, resource: taskResource, status: 201 },
+				},
+				show: {
+					ability: 'tasks:view',
+					openApi: { resource: taskResource },
+				},
+			},
+		}),
 	};
 }
 ```
 
-Use `auth: 'required'` for authenticated actions, `'verified'` to also require a
-verified email, and `'guest'` for sign-in pages. For a route declared with
-`auth: 'public-read'`, set `FEATURE_PUBLIC_READS=true` to admit anonymous reads.
-The generated default requires sign-in. An account route that handles its
-own proof declares `identity: true`. `surface: 'web'`
-selects HTML behavior, while `surface: 'api'` selects JSON. Reserve
-`csrf: 'exempt'` for independently authenticated integrations such as signed
-provider callbacks. A module's `order` controls its relative assembly order.
+`kernel.resource` registers the actions you select. Use `show: true` to select
+an action with default route options. Each action requires authentication,
+and `auth: 'verified'` also requires a verified email. Use `surface: 'web'`
+for browser routes. Grant abilities explicitly in the app when an action
+declares one.
+
+| Action    | Route                                   | Policy decision      |
+| --------- | --------------------------------------- | -------------------- |
+| `index`   | `GET /tasks`                            | `viewAny(user)`      |
+| `create`  | `GET /tasks/create`                     | `create(user)`       |
+| `store`   | `POST /tasks`                           | `create(user)`       |
+| `show`    | `GET /tasks/:id`                        | `view(user, task)`   |
+| `edit`    | `GET /tasks/:id/edit`                   | `update(user, task)` |
+| `update`  | `PUT /tasks/:id` and `PATCH /tasks/:id` | `update(user, task)` |
+| `destroy` | `DELETE /tasks/:id`                     | `delete(user, task)` |
+
+For each member route, Strata looks up the model through the request's database
+session, then passes it to the policy and the controller. A missing or denied
+record returns 404 by default. To expose denials as 403, set `conceal: false`
+on the action. The declared primary key determines the lookup and its OpenAPI
+type. A numeric key uses a positive integer. A string key accepts a nonempty
+value. Use `key: 'slug'` to select a different declared column and enforce its
+uniqueness in your resource's database scope. The path parameter remains `:id`.
+
+Individual routes declared with `kernel.route` take their own `auth` options.
+Use `'guest'` for sign-in pages. For `'public-read'`, set
+`FEATURE_PUBLIC_READS=true` to admit anonymous reads. An account route that
+handles its own proof declares `identity: true`. Reserve `csrf: 'exempt'` for
+independently authenticated integrations such as signed provider callbacks.
+A module's `order` controls its relative assembly order.
 
 Use `kernel.read` for JSON GET and HEAD endpoints whose handlers need only the
 request, such as a public version endpoint. Declare it under `GET` in the route
@@ -469,8 +517,9 @@ RLS tenancy and transport callbacks that receive database ports use owned
 execution. Both declarations apply middleware, admission, request deadlines and
 response policy.
 
-For slugs, UUIDs and other string keys, use `kernel.bindModelByKey` with
-the same policy and handler. The lookup receives a trimmed non-empty string.
+For a custom route with a lookup callback or a different path parameter, use
+`kernel.bindModel` for numeric keys and `kernel.bindModelByKey` for string
+keys. The string-key lookup receives a trimmed, nonempty string.
 For example, load a task with
 `(slug, _request, { database }) => database.model(Task).query().where({ slug }).first()`.
 The kernel supplies the scoped binding ports and records a string path
@@ -483,10 +532,11 @@ Send the returned `ETag` as `If-Match` on update or delete. A stale tag returns
 supply a validator that covers their complete representation. See [conditional
 requests](NATIVE-HTTP.md#conditional-requests).
 
-Use `parsePaginationQuery(request)` from `@getstrata/core/http/pagination` to
-read `page` (default 1) and `per_page` (default 15, maximum 100). It returns
-`{ page, perPage }` for your model query. Validate any filter and sort parameters
-your controller accepts.
+`paginateResource` reads `page` (default 1) and `per_page` (default 15,
+maximum 100). It paginates the supplied scoped query and returns `{ data, meta }`.
+Use `parsePaginationQuery` from `@getstrata/core/http/pagination` when you need
+the parsed `{ page, perPage }` for a different response, such as a view. Validate
+any filter and sort parameters your controller accepts.
 
 `AppRouteDeclarations` types each value the route compiler accepts: a handler, a
 method map of handlers or static `Response`s, an HTML bundle, a file, a directory
@@ -510,12 +560,12 @@ request those names in `abilities`. Implement and register `TaskPolicy` (from
 `make:policy`) under the `tasks` resource: until it is registered, every policy check
 denies. See [authentication and policies](AUTH.md).
 
-Declare actions as readonly arrow fields so passing an action as a callback keeps
-its controller receiver. Inject stable services through the constructor; omit a
-constructor when there are none. Resource actions use `RouteRequest<{ id: string }>`
-for their route parameters and return native `Response` values. Never store a
-request's session, actor or transaction on the controller. Use transactions for
-multi-write workflows; see [databases](DATABASE.md).
+Resource member actions can accept `RouteRequest<{ id: string }>` as their first
+argument when they need path parameters. The kernel binds controller methods to
+their instance. When passing methods directly to `kernel.route` or
+`kernel.bindModel`, use an arrow field or bind the method. Keep the request's
+session, actor and transaction in the action arguments. Use transactions for
+multi-write workflows. See [databases](DATABASE.md).
 
 ## Views and errors
 

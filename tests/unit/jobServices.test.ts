@@ -11,9 +11,14 @@ import {
 	ServiceContainer,
 	type ServiceContainerLike,
 } from '@getstrata/core/contracts/container';
-import { Job, type JobContext } from '@getstrata/core/queue';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import { valueService } from '@getstrata/core/contracts/services';
+import { defineJob, Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
+import { createApplication } from '@getstrata/core/runtime/application';
+
+import { bindExecutionServices } from '../../src/core/contracts/handlerScope';
 
 const GREETING = createServiceToken<string>('fixture.greeting');
 
@@ -55,6 +60,99 @@ describe('deferred services', () => {
 		expect(Object.isFrozen(deferred.services)).toBe(true);
 		expect(Object.keys(deferred.services).sort()).toEqual(['has', 'resolve']);
 	});
+});
+
+test('named dependency declarations are snapshotted without calling accessors', () => {
+	const dependencies = { greeting: GREETING };
+
+	const { resolve } = compileHandlerDependencies(dependencies);
+
+	dependencies.greeting = createServiceToken<string>('unregistered');
+	expect(resolve(undefined, container())).toEqual({ greeting: 'hello' });
+	expect(() => resolve(undefined)).toThrow('active application execution');
+	expect(() => compileHandlerDependencies({ [Symbol('unnamed')]: GREETING })).toThrow(
+		'named data fields',
+	);
+	expect(() =>
+		compileHandlerDependencies({
+			get greeting(): typeof GREETING {
+				throw new Error('accessed');
+			},
+		}),
+	).toThrow('named data fields');
+	// @ts-expect-error untyped consumers must supply a record
+	expect(() => compileHandlerDependencies(null)).toThrow('named record');
+	// @ts-expect-error an injected service must be an opaque token
+	expect(() => compileHandlerDependencies({ greeting: 'untyped' })).toThrow('opaque service token');
+});
+
+test('the execution resolver expires with the invocation and cannot be rebound', async () => {
+	const owner = createApplication({ providers: [], services: [valueService(GREETING, 'owned')] });
+
+	const { resolve } = compileHandlerDependencies({ greeting: GREETING });
+
+	await owner.start();
+	try {
+		const execution = await owner.run(({ context }) => {
+			expect(resolve(context, container())).toEqual({ greeting: 'owned' });
+			expect(() => bindExecutionServices(context, container().resolve)).toThrow('already owns');
+
+			return context;
+		});
+
+		await owner.run(() => {
+			expect(() => resolve(execution, container())).toThrow('APPLICATION_SCOPE_EXPIRED');
+		});
+	} finally {
+		await owner.stop();
+	}
+});
+
+test('defined job validation and missing services fail before handler code', async () => {
+	const handle = () => {
+		throw new Error('Unexpected handler.');
+	};
+
+	expect(() => defineJob({ name: ' ', dependencies: {}, handle })).toThrow('nonempty name');
+
+	const Notify = defineJob({ name: 'notify', dependencies: { greeting: GREETING }, handle });
+
+	const registry = new JobRegistry();
+
+	registry.attachServices(new ServiceContainer());
+	registry.register(Notify.jobName, () => new Notify());
+	await expect(new Notify().handle({})).rejects.toThrow('queue attempt context');
+
+	const failures: unknown[] = [];
+
+	await expect(
+		runQueueJob(
+			{ name: Notify.jobName, jobId: 'missing', attempts: 0, payload: {} },
+			{
+				runAttempt: (_envelope, context, work) => work(context),
+				recordFailure: async (failure) => {
+					failures.push(failure);
+
+					return {
+						id: 1,
+						job_name: failure.jobName,
+						job_id: failure.jobId,
+						payload: failure.payload,
+						exception: failure.exception,
+						failed_at: new Date(),
+					};
+				},
+			},
+			registry,
+			{ retryPolicy: { maxAttempts: 1, backoffMs: 0 } },
+		),
+	).rejects.toThrow('Service "fixture.greeting" is not registered.');
+	expect(failures).toEqual([
+		expect.objectContaining({
+			jobName: 'notify',
+			exception: expect.stringContaining('Service "fixture.greeting" is not registered.'),
+		}),
+	]);
 });
 
 describe('job registry services', () => {

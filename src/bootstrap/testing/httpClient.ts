@@ -21,6 +21,9 @@ interface TestClient {
 	request(path: string, init?: RequestInit): Promise<Response>;
 	get(path: string, init?: RequestInit): Promise<Response>;
 	postJson(path: string, body: unknown, init?: RequestInit): Promise<Response>;
+	putJson(path: string, body: unknown, init?: RequestInit): Promise<Response>;
+	patchJson(path: string, body: unknown, init?: RequestInit): Promise<Response>;
+	deleteJson(path: string, body?: unknown, init?: RequestInit): Promise<Response>;
 	postForm(path: string, body: Record<string, string>, init?: RequestInit): Promise<Response>;
 	/** Mutates this client only; the application must authenticate the real credential. */
 	actingAs(options: ActingAsOptions): TestClient;
@@ -304,16 +307,25 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 		return running;
 	};
 
+	const sendJson =
+		(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE') =>
+		(path: string, body?: unknown, init?: RequestInit) => {
+			const headers = new Headers(init?.headers);
+
+			if (body !== undefined) {
+				headers.set('content-type', 'application/json');
+			}
+
+			return request(path, { ...init, method, headers, body: JSON.stringify(body) });
+		};
+
 	const client: TestClient = {
 		request,
 		get: (path, init) => request(path, { ...init, method: 'GET' }),
-		postJson(path, body, init) {
-			const headers = new Headers(init?.headers);
-
-			headers.set('content-type', 'application/json');
-
-			return request(path, { ...init, method: 'POST', headers, body: JSON.stringify(body) });
-		},
+		postJson: sendJson('POST'),
+		putJson: sendJson('PUT'),
+		patchJson: sendJson('PATCH'),
+		deleteJson: sendJson('DELETE'),
 		postForm(path, body, init) {
 			const headers = new Headers(init?.headers);
 

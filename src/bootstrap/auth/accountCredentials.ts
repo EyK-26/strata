@@ -23,6 +23,7 @@ import type {
 	AccountSettings,
 	Refused,
 } from './accountFlows';
+import { isPasswordProof } from './accountPassword';
 
 export function createAccountCredentials(
 	context: Pick<AccountFlowContext, 'roleAbilities' | 'session' | 'tokenTenant' | 'workspace'> &
@@ -116,7 +117,11 @@ export function createAccountCredentials(
 						return { status: 'refused', response: refused } as const;
 					}
 
-					if (!record.password || !(await verifyPassword(password, record.password))) {
+					if (
+						!record.password ||
+						!isPasswordProof(password) ||
+						!(await verifyPassword(password, record.password))
+					) {
 						return { status: 'incorrect' } as const;
 					}
 
@@ -186,7 +191,7 @@ export function createAccountCredentials(
 									user.authVersion,
 									config.passwordConfirmation,
 								)) ||
-							(command.password &&
+							(isPasswordProof(command.password) &&
 								(await verifyAccountPassword(command.password, account.password)))
 						)
 					) {

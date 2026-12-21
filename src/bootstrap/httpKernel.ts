@@ -1,5 +1,8 @@
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import type { HandlerDependencies, HandlerServices } from '@getstrata/core/contracts/services';
+import type { AnyModelClass } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
@@ -61,6 +64,12 @@ import {
 } from './config';
 import type { AppDependencies } from './contracts';
 import { createHttpPersistence, HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
+import {
+	type ModelResourceActions,
+	type ModelResourceOptions,
+	type ModelResourceRouteMap,
+	modelResourceRoutes,
+} from './httpResourceRoutes';
 import {
 	createHttpResponseMiddleware,
 	resolveHttpResponseSettings,
@@ -190,6 +199,15 @@ class HttpKernel {
 				authorize.call(gate, ...args, context),
 			etagEnabled: this.etagEnabled,
 		});
+	}
+
+	/** Declare conventional controller routes and resolve members through the selected database. */
+	resource<
+		const P extends string,
+		const C extends AnyModelClass,
+		const A extends ModelResourceActions,
+	>(path: P, options: ModelResourceOptions<C, A>): ModelResourceRouteMap<P, A> {
+		return modelResourceRoutes(this, path, options);
 	}
 
 	/** Declare a record route. Model lookup, policy and the controller receive the same request scope. */
@@ -471,6 +489,24 @@ class HttpKernel {
 		options: HttpRouteOptions<T> = {},
 	): ComposedRouteHandler<T> {
 		return this.composeRoute(handler, options);
+	}
+	/** Resolve named dependencies after request admission, within the business execution. */
+	routeWithServices<T extends Request, const D extends HandlerDependencies>(
+		dependencies: D,
+		handler: (
+			request: T,
+			ports: BusinessRequestPorts,
+			services: HandlerServices<D>,
+		) => Response | Promise<Response>,
+		options: HttpRouteOptions<T> = {},
+	): ComposedRouteHandler<T> {
+		assertHttpHandler(handler);
+		const { resolve } = compileHandlerDependencies(dependencies);
+
+		return this.route(
+			(request, ports) => handler(request, ports, resolve(ports.execution)),
+			options,
+		);
 	}
 	private composeRoute<T extends Request>(
 		handler: BusinessRouteHandler<T>,

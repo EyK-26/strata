@@ -206,7 +206,9 @@ ${accountSetup(plan)}
 
 ## Adding a route
 
-Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and declare readonly arrow-field actions. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
+For a complete CRUD API, run \`bun strata make:resource Product --crud\`. Follow the printed registration steps and implement the policy before enabling access. Include the latest detail response's \`ETag\` as \`If-Match\` when updating or deleting a record.
+
+For individual files, use the commands below. Put HTTP actions in \`src/http/controllers/\` and register their paths and middleware in \`src/routes/api.ts\` or \`src/routes/web.ts\`. The bootstrap loads these route files once. Controllers inject stable dependencies through their constructors and declare readonly arrow-field actions. Actions receive Bun's native \`Request\` and typed execution ports only when needed.
 
 \`\`\`sh
 bun strata make:model Product -mfs

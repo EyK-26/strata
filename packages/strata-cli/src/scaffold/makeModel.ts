@@ -60,10 +60,16 @@ function modelOptions(args: string[]) {
 	return options;
 }
 
-function migrationScaffold(table: string, key: string, keyType: string, tenancy?: string) {
+function migrationScaffold(
+	table: string,
+	key: string,
+	keyType: string,
+	tenancy?: string,
+	command = 'make:model --migration',
+) {
 	if (tenancy !== undefined && tenancy !== 'none' && tenancy !== 'rls') {
 		throw new Error(
-			`make:model --migration does not implement ${tenancy} tenancy. Use make:migration to define the schema explicitly.`,
+			`${command} does not implement ${tenancy} tenancy. Use make:migration to define the schema explicitly.`,
 		);
 	}
 
@@ -122,6 +128,60 @@ export async function ${fn}(selected: DatabaseSession | TransactionSession): Pro
 	};
 }
 
+function defaultModelTable(parts: string[]): string {
+	return pluralize(parts.map(toKebabCase).join('_').replaceAll('-', '_'));
+}
+
+function assertModelName(parts: string[], command: string): void {
+	if (['index', 'register'].includes((parts.at(-1) ?? '').toLowerCase())) {
+		throw new Error(`${command} name is reserved for model discovery orchestration.`);
+	}
+}
+
+function modelScaffold(
+	classParts: string[],
+	table: string,
+	key: string,
+	keyType: 'number' | 'string',
+	{ migration, resource, rls }: { migration: boolean; resource: boolean; rls: boolean },
+) {
+	const name = classParts.join('');
+
+	const tenantField = rls ? '\n    tenant_id: field.number(),' : '';
+
+	const attributes = [
+		...((migration || resource) && key !== 'name' ? ['name: field.string(),'] : []),
+		...(migration ? ['created_at: field.timestamp(),', 'updated_at: field.timestamp(),'] : []),
+	];
+
+	const fillable = [
+		...(keyType === 'string' ? [key] : []),
+		...((migration || resource) && key !== 'name' ? ['name'] : []),
+	]
+		.map((name) => JSON.stringify(name))
+		.join(', ');
+
+	const content = `import { defineModel, field } from "@getstrata/core/database/model";
+
+class ${name} extends defineModel({
+  table: "${table}",
+  primaryKey: "${key}",
+  fields: {
+    ${key}: field.${keyType}(),${tenantField}${attributes.map((line) => `\n    ${line}`).join('')}
+  },
+}) {
+  static $fillable = [${fillable}] as const;
+  static $timestamps = ${migration};
+}
+
+export { ${name} };
+`;
+
+	const segments = ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`];
+
+	return { segments, content, label: 'Model', name };
+}
+
 async function makeModelCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
@@ -146,9 +206,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 
 	const options = modelOptions(args.filter((value) => value.startsWith('-')));
 
-	if (['index', 'register'].includes((parts.at(-1) ?? '').toLowerCase())) {
-		throw new Error('make:model name is reserved for model discovery orchestration.');
-	}
+	assertModelName(parts, 'make:model');
 
 	const classParts = parts.map(toPascalCase);
 
@@ -156,10 +214,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 
 	const key = modelIdentifier(options.get('primary-key') ?? 'id', '--primary-key');
 
-	const table = modelIdentifier(
-		options.get('table') ?? pluralize(parts.map(toKebabCase).join('_').replaceAll('-', '_')),
-		'--table',
-	);
+	const table = modelIdentifier(options.get('table') ?? defaultModelTable(parts), '--table');
 
 	assertUnreservedTableName(table, 'make:model');
 
@@ -187,39 +242,11 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 		);
 	}
 
-	const tenantField = rls ? '\n    tenant_id: field.number(),' : '';
+	const model = modelScaffold(classParts, table, key, keyType, { migration, resource, rls });
 
-	const attributes = [
-		...((migration || resource) && key !== 'name' ? ['name: field.string(),'] : []),
-		...(migration ? ['created_at: field.timestamp(),', 'updated_at: field.timestamp(),'] : []),
-	];
+	const { segments } = model;
 
-	const fillable = [
-		...(keyType === 'string' ? [key] : []),
-		...((migration || resource) && key !== 'name' ? ['name'] : []),
-	]
-		.map((name) => JSON.stringify(name))
-		.join(', ');
-
-	const content = `import { defineModel, field } from "@getstrata/core/database/model";
-
-class ${className} extends defineModel({
-  table: "${table}",
-  primaryKey: "${key}",
-  fields: {
-    ${key}: field.${keyType}(),${tenantField}${attributes.map((line) => `\n    ${line}`).join('')}
-  },
-}) {
-  static $fillable = [${fillable}] as const;
-  static $timestamps = ${migration};
-}
-
-export { ${className} };
-`;
-
-	const segments = ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`];
-
-	const files = [{ segments, content, label: 'Model' }];
+	const files = [{ segments, content: model.content, label: model.label }];
 
 	const pairedMigration = migration
 		? migrationScaffold(table, key, keyType, choices?.tenancy)
@@ -288,4 +315,4 @@ export { ${className} };
 	);
 }
 
-export { makeModelCommand };
+export { assertModelName, defaultModelTable, makeModelCommand, migrationScaffold, modelScaffold };

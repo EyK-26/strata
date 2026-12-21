@@ -1,11 +1,18 @@
 import { join } from 'node:path';
 
 import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
-import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
-import { resourceService, service } from '@getstrata/core/contracts/services';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import {
+	type HandlerDependencies,
+	type HandlerServices,
+	resourceService,
+	service,
+	type ServiceDeclaration,
+} from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type {
+	AfterCommitRepositoryContext,
 	AfterCommitRepositoryListener,
 	ForceDeletedRow,
 	RepositoryAction,
@@ -22,6 +29,7 @@ import type {
 	ClassModelRow,
 	ModelAttributes,
 } from '@getstrata/core/database/model';
+import type { EventListener } from '@getstrata/core/events';
 
 import {
 	importInfrastructure,
@@ -128,36 +136,64 @@ type ModelListenerRow<
 	? ForceDeletedRow<ClassModelRow<C>, ClassModelKey<C>>
 	: ModelAttributes<C['prototype']>;
 
+interface ListenerHandler<P, C, D extends HandlerDependencies> {
+	readonly dependencies: D;
+	readonly handle: (payload: P, context: C, services: HandlerServices<D>) => void | Promise<void>;
+}
+
+type ModelListener<R extends object, D extends HandlerDependencies> =
+	AfterCommitRepositoryListener<R> | ListenerHandler<Readonly<R>, AfterCommitRepositoryContext, D>;
+
+function modelHandler<R extends object, const D extends HandlerDependencies>(
+	listener: ModelListener<R, D>,
+): AfterCommitRepositoryListener<R> {
+	if (typeof listener === 'function') {
+		return listener;
+	}
+
+	const { handle, dependencies } = listener;
+
+	const { resolve } = compileHandlerDependencies(dependencies);
+
+	return (row, context) => {
+		context.execution.signal.throwIfAborted();
+
+		return handle(row, context, resolve(context.execution));
+	};
+}
+
 /**
  * Declare an after-commit listener; its lifetime belongs to the application graph. A
  * `force-deleted` listener receives only `{ id }`: the record is gone and is not re-read.
  */
-export function defineModelListener<C extends AnyModelClass, A extends RepositoryAction>(
-	model: C,
-	action: A,
-	handler: AfterCommitRepositoryListener<ModelListenerRow<C, A>>,
-): ListenerDeclarations;
+export function defineModelListener<
+	C extends AnyModelClass,
+	A extends RepositoryAction,
+	const D extends HandlerDependencies,
+>(model: C, action: A, handler: ModelListener<ModelListenerRow<C, A>, D>): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
 	T extends BaseRepository<R, K>,
 	A extends RepositoryAction,
+	const D extends HandlerDependencies,
 >(
 	repository: RepositoryDefinition<R, K, T>,
 	action: A,
-	handler: AfterCommitRepositoryListener<RepositoryRow<R, K, A>>,
+	handler: ModelListener<RepositoryRow<R, K, A>, D>,
 ): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
 	T extends BaseRepository<R, K>,
+	const D extends HandlerDependencies,
 >(
 	repository: AnyModelClass | RepositoryDefinition<R, K, T>,
-	...[action, handler]:
-		| [RowRepositoryAction, AfterCommitRepositoryListener<R>]
-		| ['force-deleted', AfterCommitRepositoryListener<ForceDeletedRow<R, K>>]
+	...[action, listener]:
+		| [RowRepositoryAction, ModelListener<R, D>]
+		| ['force-deleted', ModelListener<ForceDeletedRow<R, K>, D>]
 ): ListenerDeclarations {
 	const name = `${isListenerModel(repository) ? 'model' : repository.name}.${action}.listener`;
 
@@ -167,6 +203,8 @@ export function defineModelListener<
 
 	// Narrowing on the action ties each branch's handler, and so its token, to its row type.
 	if (action === 'force-deleted') {
+		const handler = modelHandler(listener);
+
 		const token = createServiceToken<typeof handler>(name);
 
 		declaration = service(token, {
@@ -176,6 +214,8 @@ export function defineModelListener<
 		});
 		effect = { action, afterCommit: token };
 	} else {
+		const handler = modelHandler(listener);
+
 		const token = createServiceToken<typeof handler>(name);
 
 		declaration = service(token, {
@@ -198,24 +238,86 @@ export function defineModelListener<
 	});
 }
 
+type EventListenerContext = Readonly<{ signal: AbortSignal }>;
+
+type ApplicationEventListener = (
+	payload: unknown,
+	signal: AbortSignal,
+) => ReturnType<EventListener>;
+
+function prepareEventListener<const D extends HandlerDependencies>(
+	listener: ApplicationEventListener | ListenerHandler<unknown, EventListenerContext, D>,
+) {
+	if (typeof listener === 'function') {
+		return { tokens: [], prepare: () => listener };
+	}
+
+	const { handle, dependencies } = listener;
+
+	const { tokens, fromValues } = compileHandlerDependencies(dependencies);
+
+	return {
+		tokens,
+		prepare: (values: readonly unknown[]) => {
+			const services = fromValues(values);
+
+			return (payload: unknown, signal: AbortSignal) => handle(payload, { signal }, services);
+		},
+	};
+}
+
 /** Subscribe when the application opens and unsubscribe when it stops. */
-export function defineEventListener(
+export function defineEventListener<const D extends HandlerDependencies>(
 	event: string,
-	handler: Parameters<import('@getstrata/core/events').EventBus['listen']>[1],
+	listener: ApplicationEventListener | ListenerHandler<unknown, EventListenerContext, D>,
 ): ListenerDeclarations {
 	const token = createServiceToken<() => void>(`${event}.listener`);
+
+	const { tokens, prepare } = prepareEventListener(listener);
 
 	return Object.freeze({
 		repositoryEffects: Object.freeze([]),
 		services: Object.freeze([
 			resourceService(token, {
 				lifetime: 'application',
-				dependencies: [APPLICATION_EVENT_BUS_TOKEN] as const,
-				create: (bus) => ({
-					name: event,
-					open: () => ({ ok: true, value: bus.listen(event, handler) }),
-					close: (unsubscribe) => unsubscribe(),
-				}),
+				dependencies: [APPLICATION_EVENT_BUS_TOKEN, ...tokens] as const,
+				create: (bus, ...values) => {
+					const handle = prepare(values);
+
+					const active = new Set<Promise<void>>();
+
+					return {
+						name: event,
+						open: (applicationSignal) => ({
+							ok: true,
+							value: bus.listen(event, async (payload, publisherSignal) => {
+								// An earlier dispatch can still hold this listener in its snapshot.
+								applicationSignal.throwIfAborted();
+								const delivery = Promise.resolve().then(() => {
+									const signal = publisherSignal
+										? AbortSignal.any([applicationSignal, publisherSignal])
+										: applicationSignal;
+
+									signal.throwIfAborted();
+
+									return handle(payload, signal);
+								});
+
+								active.add(delivery);
+								try {
+									await delivery;
+								} finally {
+									active.delete(delivery);
+								}
+							}),
+						}),
+						stop: (unsubscribe) => unsubscribe(),
+						drain: async () => {
+							await Promise.allSettled(active);
+						},
+						close: (unsubscribe) => unsubscribe(),
+					};
+				},
 			}),
 		]),
 	});

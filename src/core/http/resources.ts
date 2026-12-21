@@ -1,5 +1,12 @@
 import type { OpenApiJson, OpenApiSchema } from '../openapi/registeredRoute';
 
+import {
+	paginatedResponse,
+	type PaginatedResult,
+	type PaginationQuery,
+	parsePaginationQuery,
+} from './pagination';
+
 type JsonResourceField<T> = Readonly<{
 	schema: OpenApiSchema;
 	read: (source: T) => OpenApiJson;
@@ -220,9 +227,22 @@ function toPaginatedResourceCollection<TInput, TOutput, TMeta extends object>(
 	};
 }
 
+/** Paginate a scoped query using the request and serialize each item into the response. */
+async function paginateResource<T>(
+	request: Request,
+	query: { paginate(options: PaginationQuery): Promise<PaginatedResult<T>> },
+	project: (item: NoInfer<T>) => OpenApiJson,
+	init?: ResponseInit,
+): Promise<Response> {
+	const { data, meta } = await query.paginate(parsePaginationQuery(request));
+
+	return paginatedResponse(toResourceCollection(data, project), meta, init);
+}
+
 export {
 	defineJsonResource,
 	JsonResource,
+	paginateResource,
 	paginatedResourceSchema,
 	ResourceCollection,
 	serializeDate,

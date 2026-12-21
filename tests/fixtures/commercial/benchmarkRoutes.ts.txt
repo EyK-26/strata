@@ -1,0 +1,46 @@
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+
+import { Product, toCatalogProduct } from '../shop/index.ts';
+
+export const fills = new Map<string, number>();
+export default {
+	name: 'benchmark',
+	routes({ kernel, cachedJson }) {
+		const browse = { auth: 'required', ability: 'shop:catalog' } as const;
+		return {
+			'/api/v1/item': {
+				GET: kernel.route(async (request, { database }) => {
+					const item = await database
+						.model(Product)
+						.with('category')
+						.findOrFail(Number(new URL(request.url).searchParams.get('id')));
+					return Response.json(toCatalogProduct(item));
+				}, browse),
+			},
+			'/api/v1/fill': {
+				GET: kernel.route((request, { database }) => {
+					const key = 'item.' + new URL(request.url).searchParams.get('batch');
+					return cachedJson(
+						key,
+						async () => {
+							fills.set(key, (fills.get(key) ?? 0) + 1);
+							return toCatalogProduct(await database.model(Product).with('category').findOrFail(1));
+						},
+						[],
+						request,
+					);
+				}, browse),
+			},
+			'/api/v1/attachment': {
+				POST: kernel.route(
+					async (request) => {
+						const file = (await request.formData()).get('attachment');
+						if (!(file instanceof File)) return new Response(null, { status: 422 });
+						return Response.json({ size: file.size, digest: Bun.hash.crc32(await file.bytes()) });
+					},
+					{ auth: 'required', ability: 'shop:checkout' },
+				),
+			},
+		};
+	},
+} satisfies AppModule;

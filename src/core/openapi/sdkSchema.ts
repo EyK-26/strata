@@ -31,13 +31,8 @@ export function sdkSchemaType(
 
 	const parts: string[] = [];
 
-	if (typeof schema.$ref === 'string' && schema.$ref.startsWith('#/components/schemas/')) {
-		const key = schema.$ref
-			.slice('#/components/schemas/'.length)
-			.replace(/~1/g, '/')
-			.replace(/~0/g, '~');
-
-		parts.push(render(components[key]));
+	if (isLocalSchemaReference(schema.$ref)) {
+		parts.push(render(resolveLocalSchemaReference(schema.$ref, components)));
 	}
 
 	if (isScalar(schema.const)) {
@@ -120,15 +115,141 @@ function intersection(parts: readonly string[]): string {
 	return parts.length > 1 ? parts.map((part) => `(${part})`).join(' & ') : (parts[0] ?? 'unknown');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isLocalSchemaReference(value: unknown): value is string {
+	return typeof value === 'string' && value.startsWith('#/components/schemas/');
+}
+
+export function resolveLocalSchemaReference(
+	reference: string,
+	components: Readonly<Record<string, unknown>>,
+): unknown {
+	const key = reference
+		.slice('#/components/schemas/'.length)
+		.replace(/~1/g, '/')
+		.replace(/~0/g, '~');
+
+	return Object.hasOwn(components, key) ? components[key] : undefined;
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isScalar(value: unknown): value is string | number | boolean | null {
+export function isScalar(value: unknown): value is string | number | boolean | null {
 	return (
 		value === null ||
 		typeof value === 'string' ||
 		typeof value === 'number' ||
 		typeof value === 'boolean'
 	);
+}
+
+const scalarTypes = new Set(['string', 'integer', 'number', 'boolean', 'null']);
+
+type FormShape = 'scalar' | 'array' | 'object';
+
+/** Determine which values can use scalar form serialization without losing structure. */
+export function sdkFormShape(
+	schema: unknown,
+	components: Readonly<Record<string, unknown>>,
+	ancestors = new Set<unknown>(),
+): FormShape | undefined {
+	if (!isRecord(schema) || ancestors.has(schema)) {
+		return undefined;
+	}
+
+	const next = new Set(ancestors).add(schema);
+
+	const shape = (child: unknown) => sdkFormShape(child, components, next);
+
+	const compositions = [schema.allOf, schema.anyOf, schema.oneOf].filter(Array.isArray);
+
+	const siblings = [
+		schema.type,
+		schema.const,
+		schema.enum,
+		schema.properties,
+		schema.items,
+		schema.additionalProperties,
+		...compositions,
+	];
+
+	if (schema.$ref !== undefined) {
+		if (!isLocalSchemaReference(schema.$ref) || siblings.some((value) => value !== undefined)) {
+			return undefined;
+		}
+
+		const referenced = shape(resolveLocalSchemaReference(schema.$ref, components));
+
+		return schema.nullable === true && referenced !== 'scalar' ? undefined : referenced;
+	}
+
+	const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+
+	const typedScalar =
+		types.length > 0 && types.every((type) => typeof type === 'string' && scalarTypes.has(type));
+
+	const scalarEnum =
+		Array.isArray(schema.enum) && schema.enum.length > 0 && schema.enum.every(isScalar);
+
+	const literalScalar = isScalar(schema.const) || scalarEnum;
+
+	const composedScalar =
+		compositions.length > 0 &&
+		compositions.every(
+			(branches) => branches.length > 0 && branches.every((child) => shape(child) === 'scalar'),
+		);
+
+	if (
+		(typedScalar || (schema.type === undefined && (literalScalar || composedScalar))) &&
+		(schema.const === undefined || isScalar(schema.const)) &&
+		(schema.enum === undefined || scalarEnum) &&
+		(!compositions.length || composedScalar)
+	) {
+		return 'scalar';
+	}
+
+	if (
+		schema.nullable === true ||
+		schema.const !== undefined ||
+		schema.enum !== undefined ||
+		compositions.length
+	) {
+		return undefined;
+	}
+
+	const type = types.length === 1 ? types[0] : undefined;
+
+	if (type === 'array' || (schema.type === undefined && schema.items !== undefined)) {
+		return schema.prefixItems === undefined && shape(schema.items) === 'scalar'
+			? 'array'
+			: undefined;
+	}
+
+	if (
+		type === 'object' ||
+		(schema.type === undefined &&
+			(schema.properties !== undefined || schema.additionalProperties !== undefined))
+	) {
+		const properties = isRecord(schema.properties) ? Object.values(schema.properties) : [];
+
+		if (
+			schema.patternProperties !== undefined ||
+			!properties.every((child) => shape(child) === 'scalar')
+		) {
+			return undefined;
+		}
+
+		const extra = schema.additionalProperties;
+
+		if (
+			properties.length
+				? extra === undefined || typeof extra === 'boolean'
+				: extra === false || shape(extra) === 'scalar'
+		) {
+			return 'object';
+		}
+	}
+
+	return undefined;
 }

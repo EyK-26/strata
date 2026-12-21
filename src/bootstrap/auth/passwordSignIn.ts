@@ -11,6 +11,7 @@ import type {
 	PasswordLoginDenial,
 	Refused,
 } from './accountFlows';
+import { isPasswordProof } from './accountPassword';
 import { grantTokenAbilities } from './accountWorkflows';
 import { type createBrowserSessions, redirectTo } from './browserSessions';
 
@@ -80,6 +81,10 @@ export function createPasswordSignIn(
 			identity.recordAuthRefusal(refused, 'password');
 
 			return { status: 'refused', response: refused };
+		}
+
+		if (!isPasswordProof(password)) {
+			return onDenied({ status: 'denied', error: 'invalid_credentials' }, null, ports, refund);
 		}
 
 		return identity.withPasswordAccount(

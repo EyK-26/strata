@@ -97,6 +97,56 @@ apply its new migrations with the application release. If the installer refuses
 a modified path, use a scratch app to compare the capability and apply the relevant
 changes to your file while retaining its current behavior.
 
+## Moving from 13.x to 14.x
+
+- Review `upgrade:diff` and the reference starter before installing new features.
+  After updating all three packages, reconcile the files touched by installers
+  and run `bunx create-strata@14.0.0 upgrade:adopt --apply`. Commit the inventory
+  change separately. [Starter maintenance](STARTER.md#maintaining-a-generated-application)
+  explains how to preserve local edits and applied migrations. Never relabel
+  an old inventory by hand.
+- String length rules count Unicode code points. A supplementary character counts
+  once. A combining sequence can still count more than once. Registration,
+  reset and profile changes require at least eight code points and at most
+  256 UTF-8 bytes for new passwords. Keep password inputs exact, including
+  leading and trailing spaces. Existing password proofs have a separate
+  1–1,024 code point limit. Review client-side validation and refresh OpenAPI
+  documents and generated SDKs. Enforce the byte limit on the server even
+  when a client checks the length.
+- Recheck callers that encode arrays or objects in query strings manually.
+  Generated clients now follow the declared query style and explode setting.
+  A required query parameter must produce a wire entry. For example, an empty
+  exploded array now throws before the request is sent. URL-encoded bodies
+  accept scalar fields and skip undefined properties. For structured fields
+  or custom encoding, use `x-strata-raw-body: true` and supply the encoded body.
+- Both forms of `defineEventListener` now participate in shutdown. Pass the
+  second callback argument (`signal`) or the named handler's `context.signal`
+  to cancellable work. Shutdown waits for admitted deliveries within its budget.
+- Resource controllers and service injection are opt-in. Register each exposed
+  action deliberately. Keep authorization policies in place when replacing
+  individual routes.
+
+## Moving from 12.x to 13.x
+
+Custom HTML renderers that accessed `currentRequestMeta().cspNonce` must
+call `currentRequestMeta().resolveCspNonce?.()` while handling the request.
+The nonce is resolved on demand. Only attach it when available and never
+reuse it across requests. Generated views still receive `data.cspNonce`.
+On 14.x a renderer can use this public helper. It uses the request's resolver
+first. The old field is only a fallback in custom rendering contexts that supply
+a nonce themselves.
+
+```tsx
+import { currentCspNonce } from '@getstrata/core/http/requestMetaContext';
+
+function InlineStyles() {
+	const nonce = currentCspNonce();
+	return nonce ? <style nonce={nonce}>{'body { margin: 0 }'}</style> : null;
+}
+```
+
+Review [request body consumption](NATIVE-HTTP.md) when writing custom readers.
+
 ## Moving from 11.x to 12.x
 
 - New [durable listener scaffolds](GENERATORS.md#durable-listeners) export

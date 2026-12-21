@@ -419,6 +419,7 @@ export type {
 	DurableEvent,
 	DurableListener,
 	DurableListenerContext,
+	DurableListenerDefinition,
 	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
@@ -436,6 +437,7 @@ export {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
+	defineDurableListener,
 	MAX_FAILED_OUTBOX_DELIVERIES,
 	renderOutboxMetrics,
 	SqlOutbox,
@@ -676,13 +678,15 @@ export {
 } from '../core/queue/failedJobMetrics.ts';
 export type {
 	ApplicationQueue,
+	DefinedJob,
 	FailedJobReplayer,
+	JobDefinition,
 	QueueCapabilities,
 	QueueController,
 	QueueDispatcher,
 	QueuePriority,
 } from '../core/queue/index.ts';
-export { Job } from '../core/queue/index.ts';
+export { defineJob, Job } from '../core/queue/index.ts';
 export { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '../core/queue/jobRegistry.ts';
 export {
 	createFailedJobService,

@@ -10,6 +10,7 @@ import { makeModelCommand } from './makeModel.ts';
 import { makeModuleCommand } from './makeModule.ts';
 import { makePolicyCommand } from './makePolicy.ts';
 import { makeRequestCommand } from './makeRequest.ts';
+import { makeResourceCommand } from './makeResource.ts';
 import { makeTaskCommand } from './makeTask.ts';
 import { makeViewCommand } from './makeView.ts';
 
@@ -28,7 +29,15 @@ const SCAFFOLD_DEFINITIONS: readonly ScaffoldDefinition[] = [
 	fromTemplate('make:mail', 'Markdown mail builder in src/mail'),
 	fromTemplate('make:provider', 'Application provider in src/providers'),
 	fromTemplate('make:command', 'CLI command in src/cli/commands'),
-	fromTemplate('make:resource', 'JSON resource in src/http/resources'),
+	{
+		name: 'make:resource',
+		description: 'JSON presenter, or complete model-backed API resource with --crud',
+		...NAME,
+		usage: '<Name|Group/Name> [--crud]',
+		flags: ['--crud'],
+		mode: 'scaffold',
+		handler: async () => makeResourceCommand,
+	},
 	{
 		...fromTemplate('make:test', 'Feature test in tests/feature or --unit for tests/unit'),
 		usage: '<Name> [--unit]',

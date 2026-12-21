@@ -1,4 +1,6 @@
 import { createServiceToken as bootstrapToken } from '@getstrata/bootstrap/contracts';
+import { defineEventListener } from '@getstrata/bootstrap/discoverListeners';
+import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createServiceToken as rootToken } from '@getstrata/core';
 /** Compiled by check; intentionally not executed. */
 import {
@@ -8,6 +10,8 @@ import {
 	type ServiceToken,
 } from '@getstrata/core/contracts/container';
 import { type AppDependencies, resolveService } from '@getstrata/core/contracts/di';
+import { defineDurableListener } from '@getstrata/core/events/outbox';
+import { defineJob, type QueueDispatcher } from '@getstrata/core/queue';
 
 export function serviceTokenContracts(dependencies: AppDependencies): void {
 	const container = new ServiceContainer();
@@ -66,4 +70,55 @@ export function serviceTokenContracts(dependencies: AppDependencies): void {
 	container.has('legacy');
 	// @ts-expect-error Dependency helper requires a typed token.
 	resolveService(dependencies, 'legacy');
+}
+
+export function namedHandlerServices(queue: QueueDispatcher, kernel: HttpKernel) {
+	const role = createServiceToken<{ name: string }>('app.role');
+
+	const Notify = defineJob({
+		name: 'notify',
+		dependencies: { role },
+		handle(payload: { address: string }, context, services) {
+			const label: string = services.role.name;
+
+			const address: string = payload.address;
+
+			context.signal.throwIfAborted();
+			void [label, address];
+			// @ts-expect-error The handler receives its named set of services.
+			void services.other;
+			// @ts-expect-error The handler does not receive a service locator.
+			void context.services;
+		},
+	});
+
+	void queue.dispatch(new Notify(), { address: 'test@example.com' });
+	// @ts-expect-error Payloads are checked at the dispatch site.
+	void queue.dispatch(new Notify(), { address: 123 });
+
+	defineEventListener('order.paid', {
+		dependencies: { role },
+		handle(payload, { signal }, { role }) {
+			const label: string = role.name;
+
+			signal.throwIfAborted();
+			// @ts-expect-error Application event payloads require runtime validation.
+			void payload.id;
+			void label;
+		},
+	});
+
+	defineDurableListener({
+		name: 'notify-role',
+		event: 'order.paid',
+		dependencies: { role },
+		handle(event, context, { role }) {
+			const label: string = role.name;
+
+			context.signal.throwIfAborted();
+			void [label, event.id];
+		},
+	});
+
+	kernel.routeWithServices({ role }, (_request, _ports, { role }) => new Response(role.name));
 }

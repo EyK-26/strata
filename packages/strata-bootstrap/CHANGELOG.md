@@ -1,5 +1,9 @@
 # @getstrata/bootstrap changelog
 
+## 14.0.0
+
+Unify Unicode and password validation, correct SDK query encoding, support reviewed scaffold upgrades, and simplify typed services and resource generation. See the 13.x to 14.x upgrade guide before deploying.
+
 ## 13.0.0
 
 Reduce HTTP request overhead across execution scopes, transport, JSON responses, throttling and telemetry. Custom renderers can request a CSP nonce on demand. Generated layouts retain their existing nonce and CSRF behavior.

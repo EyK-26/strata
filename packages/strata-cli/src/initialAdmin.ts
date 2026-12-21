@@ -111,13 +111,14 @@ async function runInitialAdminCommand(args: string[], options: InitialAdminOptio
 	}
 
 	if (
+		password.trim() === '' ||
 		[...password].length < 16 ||
 		new TextEncoder().encode(password).byteLength > 256 ||
 		/[\p{C}]/u.test(password) ||
 		password === 'StrataDemo!ChangeMe'
 	) {
 		throw new Error(
-			'Use a unique password of at least 16 characters and at most 256 UTF-8 bytes, without control characters or demo defaults.',
+			'Use a unique password of at least 16 Unicode code points and at most 256 UTF-8 bytes, including a non-whitespace character. Control characters and demo defaults are disallowed.',
 		);
 	}
 

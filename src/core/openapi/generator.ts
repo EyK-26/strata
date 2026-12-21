@@ -8,7 +8,8 @@ import type {
 	OpenApiResponse,
 	RegisteredRoute,
 } from './registeredRoute';
-import { sdkProperty, sdkSchemaType } from './sdkSchema';
+import { sdkQueryComponent, sdkQuerySerialization, sdkStructuredQuery } from './sdkQuery';
+import { sdkFormShape, sdkProperty, sdkSchemaType } from './sdkSchema';
 
 interface OpenApiConfig {
 	readonly appName: string;
@@ -44,7 +45,10 @@ interface OperationMetadata {
 		readonly name: string;
 		readonly in: string;
 		readonly required?: boolean;
-		readonly schema?: { readonly type?: string };
+		readonly schema?: unknown;
+		readonly style?: unknown;
+		readonly explode?: unknown;
+		readonly allowReserved?: unknown;
 	}>;
 	readonly requestBody?: OpenApiOperation['requestBody'];
 	readonly operationId?: unknown;
@@ -534,10 +538,12 @@ function toMethodName(method: string, path: string, apiPrefix: string): string {
 	return `${method.toLowerCase()}${segments.join('')}`;
 }
 
-function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
+function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec, operation: string) {
 	const parameters = metadata.parameters?.filter((parameter) => parameter.in === 'query') ?? [];
 
 	const requirements = metadata.security ?? [];
+
+	const authNames = new Set<string>();
 
 	for (const [key, scheme] of Object.entries(spec.components.securitySchemes)) {
 		if (
@@ -547,9 +553,14 @@ function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
 			!('in' in scheme) ||
 			scheme.in !== 'query' ||
 			!('name' in scheme) ||
-			typeof scheme.name !== 'string' ||
-			parameters.some((parameter) => parameter.name === scheme.name)
+			typeof scheme.name !== 'string'
 		) {
+			continue;
+		}
+
+		authNames.add(scheme.name);
+
+		if (parameters.some((parameter) => parameter.name === scheme.name)) {
 			continue;
 		}
 
@@ -561,7 +572,17 @@ function sdkQueryParameters(metadata: OperationMetadata, spec: OpenApiSpec) {
 		});
 	}
 
-	return parameters;
+	return parameters.map((parameter) => {
+		const serialization = sdkQuerySerialization(parameter, spec.components.schemas, operation);
+
+		if (serialization !== 'scalar' && authNames.has(parameter.name)) {
+			throw new Error(
+				`Cannot generate TypeScript SDK for ${operation} query parameter ${JSON.stringify(parameter.name)}: query authentication requires a scalar parameter.`,
+			);
+		}
+
+		return { ...parameter, serialization };
+	});
 }
 
 const sdkMembers = {
@@ -629,7 +650,7 @@ function sdkNames(operations: ReturnType<typeof sdkOperations>): Map<object, str
 	return names;
 }
 
-function sdkBody(metadata: OperationMetadata, spec: OpenApiSpec) {
+function sdkBody(metadata: OperationMetadata, spec: OpenApiSpec, operation: string) {
 	const body = metadata.requestBody;
 
 	const entries = Object.entries(body?.content ?? {});
@@ -643,52 +664,85 @@ function sdkBody(metadata: OperationMetadata, spec: OpenApiSpec) {
 
 	const required = body?.required === true;
 
-	const variants = entries.map(([mediaType, media]) => {
+	const variants = entries.map(([mediaType, mediaContract]) => {
+		const raw = mediaContract['x-strata-raw-body'];
+
+		const json = !raw && isJsonMediaType(mediaType);
+
+		const urlEncoded =
+			!raw &&
+			mediaType.split(';', 1)[0]?.trim().toLowerCase() === 'application/x-www-form-urlencoded';
+
+		if (urlEncoded) {
+			const label = `Cannot generate TypeScript SDK for ${operation} ${mediaType} body`;
+
+			if (Object.keys(mediaContract.encoding ?? {}).length) {
+				throw new Error(`${label}: custom field encoding requires x-strata-raw-body.`);
+			}
+
+			if (sdkFormShape(mediaContract.schema, spec.components.schemas ?? {}) !== 'object') {
+				throw new Error(
+					`${label}: expected an object with scalar fields. Use x-strata-raw-body for caller-encoded bytes.`,
+				);
+			}
+		}
+
 		const type =
-			!media['x-strata-raw-body'] &&
-			(isJsonMediaType(mediaType) || mediaType === 'application/x-www-form-urlencoded')
-				? sdkSchemaType(media.schema, spec.components.schemas)
+			json || urlEncoded
+				? sdkSchemaType(mediaContract.schema, spec.components.schemas)
 				: mediaType === 'multipart/form-data'
 					? 'globalThis.FormData'
 					: 'globalThis.BodyInit';
 
-		return `{ body${required ? '' : '?'}: ${type}; contentType${mediaType === defaultMediaType ? '?' : ''}: ${JSON.stringify(mediaType)} }`;
-	});
-
-	const render = entries.map(([mediaType, mediaContract]) => {
 		const media = JSON.stringify(mediaType);
 
 		const condition = `contentType === ${media}${mediaType === defaultMediaType ? ' || contentType === undefined' : ''}`;
 
-		const encoded = mediaContract['x-strata-raw-body']
-			? 'init.body'
-			: isJsonMediaType(mediaType)
+		const encoded = urlEncoded
+			? 'form'
+			: json
 				? 'globalThis.JSON.stringify(init.body)'
-				: mediaType === 'application/x-www-form-urlencoded'
-					? 'new globalThis.URLSearchParams(globalThis.Object.entries(init.body ?? {}).map(([name, value]) => [name, globalThis.String(value)]))'
-					: 'init.body';
+				: 'init.body';
 
 		const header =
 			mediaType === 'multipart/form-data'
 				? '      headers.delete("Content-Type");'
 				: `      headers.set("Content-Type", ${media});`;
 
-		return [
-			`    if (init.body !== undefined && (${condition})) {`,
-			header,
-			`      return await this.${sdkMembers.request}(path, { ...requestInit, headers, method, body: ${encoded} });`,
-			'    }',
-		];
+		return {
+			type: `{ body${required ? '' : '?'}: ${type}; contentType${mediaType === defaultMediaType ? '?' : ''}: ${media} }`,
+			render: [
+				`    if (init.body !== undefined && (${condition})) {`,
+				header,
+				...(urlEncoded
+					? [
+							'      if (!init.body || typeof init.body !== "object" || globalThis.Array.isArray(init.body)) {',
+							'        throw new globalThis.TypeError("Expected an object for the URL-encoded body");',
+							'      }',
+							'      const form = new globalThis.URLSearchParams();',
+							'      for (const [name, value] of globalThis.Object.entries(init.body)) {',
+							'        if (value === undefined) continue;',
+							'        if (value !== null && typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {',
+							'          throw new globalThis.TypeError("Expected a scalar value in URL-encoded body field " + name);',
+							'        }',
+							'        form.append(name, globalThis.String(value));',
+							'      }',
+						]
+					: []),
+				`      return await this.${sdkMembers.request}(path, { ...requestInit, headers, method, body: ${encoded} });`,
+				'    }',
+			],
+		};
 	});
 
 	return {
 		required,
-		type: `(${variants.join(' | ')})`,
+		type: `(${variants.map(({ type }) => type).join(' | ')})`,
 		render: [
 			...(required
 				? ['    if (body === undefined) throw new globalThis.TypeError("Required operation body");']
 				: []),
-			...render.flat(),
+			...variants.flatMap(({ render }) => render),
 		],
 	};
 }
@@ -737,6 +791,8 @@ function renderTypeScriptSdk(
 		);
 	}
 
+	let hasStructuredQuery = false;
+
 	for (const operation of operations) {
 		const { path, method, metadata } = operation;
 
@@ -744,14 +800,20 @@ function renderTypeScriptSdk(
 
 		const httpMethod = JSON.stringify(method.toUpperCase());
 
+		const label = `${method.toUpperCase()} ${path}`;
+
 		const headers = metadata.parameters?.filter((parameter) => parameter.in === 'header') ?? [];
 
 		const pathParameters =
 			metadata.parameters?.filter((parameter) => parameter.in === 'path') ?? [];
 
-		const queryParameters = sdkQueryParameters(metadata, spec);
+		const queryParameters = sdkQueryParameters(metadata, spec, label);
 
-		const body = sdkBody(metadata, spec);
+		const structuredQuery = queryParameters.some(({ serialization }) => serialization !== 'scalar');
+
+		hasStructuredQuery ||= structuredQuery;
+
+		const body = sdkBody(metadata, spec, label);
 
 		const groups = [
 			{ field: 'operationHeaders', label: 'header', parameters: headers },
@@ -803,6 +865,31 @@ function renderTypeScriptSdk(
 		const hasParameter = (field: string, name: string) =>
 			`init.${field} && globalThis.Object.prototype.hasOwnProperty.call(init.${field}, ${JSON.stringify(name)}) && ${parameter(field, name)} !== undefined`;
 
+		const queryOwners = queryParameters
+			.filter(
+				({ serialization }) => serialization !== 'properties' && serialization !== 'deepObject',
+			)
+			.map(({ name }) => [sdkQueryComponent(name), name]);
+
+		const renderQuery = structuredQuery
+			? [
+					'    const query: string[] = [];',
+					`    const queryOwners = new globalThis.Map<string, string>(${JSON.stringify(queryOwners)});`,
+					...queryParameters.map(
+						({ name, serialization, required }) =>
+							`    if (${hasParameter('operationQuery', name)}) this.#appendQuery(query, queryOwners, ${JSON.stringify(name)}, ${parameter('operationQuery', name)}, ${JSON.stringify(serialization)}, ${required === true});`,
+					),
+					"    if (query.length) path += '?' + query.join('&');",
+				]
+			: [
+					'    const query = new globalThis.URLSearchParams();',
+					...queryParameters.map(
+						({ name }) =>
+							`    if (${hasParameter('operationQuery', name)}) query.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationQuery', name)}));`,
+					),
+					"    if (query.size) path += '?' + query.toString();",
+				];
+
 		lines.push(
 			`  async ${functionName}(init: ${initType}${required ? '' : ' = {}'}): globalThis.Promise<globalThis.Response> {`,
 			'    const headers = new globalThis.Headers(init.headers);',
@@ -823,22 +910,17 @@ function renderTypeScriptSdk(
 				({ name }) =>
 					`    if (${hasParameter('operationPath', name)}) path = path.replaceAll(${JSON.stringify(`{${name}}`)}, globalThis.encodeURIComponent(globalThis.String(${parameter('operationPath', name)})));`,
 			),
-			...(queryParameters.length
-				? [
-						'    const query = new globalThis.URLSearchParams();',
-						...queryParameters.map(
-							({ name }) =>
-								`    if (${hasParameter('operationQuery', name)}) query.set(${JSON.stringify(name)}, globalThis.String(${parameter('operationQuery', name)}));`,
-						),
-						"    if (query.size) path += '?' + query.toString();",
-					]
-				: []),
+			...(queryParameters.length ? renderQuery : []),
 			`    const { ${destructured.join(', ')}, ...requestInit } = init;`,
 			...(body ? [`    const method = ${httpMethod};`, ...body.render] : []),
 			`    return await this.${sdkMembers.request}(path, { ...requestInit, headers, method: ${body ? 'method' : httpMethod} });`,
 			'  }',
 			'',
 		);
+	}
+
+	if (hasStructuredQuery) {
+		lines.push(...sdkStructuredQuery);
 	}
 
 	lines.push('}', '');

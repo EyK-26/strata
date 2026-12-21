@@ -82,6 +82,29 @@ Verify the address before enrolling MFA. Administrator privileges require
 both steps. [Email verification](#email-verification-and-password-confirm)
 [MFA enrollment](#json-cookie-account-lifecycle)
 
+### Password input
+
+Registration, reset and password changes require at least eight Unicode code
+points, at least one non-whitespace character and at most 256 UTF-8 bytes.
+An emoji can be one code point and four bytes. A combining mark counts as a
+separate code point. The server rejects NUL and malformed Unicode. The API
+schemas publish the code-point limits and describe the separate byte limit.
+Generated signup and reset forms display the server policy.
+
+The account routes hash and verify the submitted password exactly, including
+surrounding spaces and combining marks. Sign-in, token issuance, current
+password confirmation, credential revocation and password proofs for MFA
+accept nonempty passwords up to 1024 Unicode code points. Existing passwords
+can still be proved when they fall outside the new-password limits. For
+accounts created through an older form that trimmed input, enter the stored
+trimmed value. If the stored value is unknown, use the normal reset flow.
+Update custom clients to send the user's input verbatim and use the new policy
+when collecting a replacement password.
+
+The initial-admin CLI requires at least 16 Unicode code points and at most
+256 UTF-8 bytes, with at least one non-whitespace character. It also checks for control characters and the demo
+password.
+
 ## Named guards
 
 Choose guards and workspace grants in `src/config/auth.ts`. Connect the app's

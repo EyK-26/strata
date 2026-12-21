@@ -1,0 +1,53 @@
+name: Commerce benchmarks
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'src/**'
+      - 'packages/**'
+      - 'tests/fixtures/commercial/**'
+      - 'scripts/bench-commerce*'
+      - '.github/workflows/bench-commerce.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commerce-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench-commerce]')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      SKIP_FIXTURE_TEST_BOOTSTRAP: '1'
+      COMPOSE_FILE: docker-compose.yml:scripts/bench-commerce.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Start disposable services with SQL counters
+        run: docker compose up -d postgres redis --wait
+      - name: Run three comparisons on this runner
+        run: |
+          mkdir results
+          git rev-parse HEAD > results/candidate.sha
+          bun --revision > results/bun.txt
+          lscpu > results/cpu.txt
+          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/shop.jsonl
+          python3 scripts/bench-commerce.py results/shop.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save raw samples and runner information
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: commerce
+          path: results/
+          retention-days: 14
+      - name: Remove disposable services
+        if: always()
+        run: docker compose down --volumes

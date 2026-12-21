@@ -524,7 +524,7 @@ export function createHttpPersistence(
 								: {}),
 				...(options.tenancy === 'rls' || scim ? { tenant: { id: established.tenant.id } } : {}),
 			},
-			(ports) => {
+			(ports, execution) => {
 				const policy: import('@getstrata/core/contracts/persistence').ScopedPolicy = Object.freeze<
 					import('@getstrata/core/contracts/persistence').ScopedPolicy
 				>({
@@ -562,6 +562,7 @@ export function createHttpPersistence(
 										auth: establishedAuthReader,
 										established,
 										policy,
+										execution,
 									}),
 								);
 

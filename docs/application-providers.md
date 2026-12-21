@@ -63,3 +63,57 @@ export default billing;
 ```
 
 A provider that throws during `register` or `boot` fails the boot before any transport starts, and the resources acquired so far are closed.
+
+## Injecting services into handlers
+
+Register each service once in `defineApp`'s `providers` or the boot's `services`.
+Declare the tokens a handler needs as a named `dependencies` record. TypeScript
+infers the injected values from the tokens. `defineJob`, `defineModelListener`,
+`defineEventListener`, `defineDurableListener` and `kernel.routeWithServices`
+use the same named dependency pattern.
+
+```ts
+import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+import { defineProvider, service } from '@getstrata/core/runtime/application';
+
+export const RECEIPTS = createServiceToken<{ format(id: string): string }>('shop.receipts');
+
+export const receiptProvider = defineProvider({
+	name: 'shop.receipts',
+	services: [
+		service(RECEIPTS, {
+			lifetime: 'application',
+			dependencies: [],
+			create: () => ({ format: (id) => `Receipt ${id}` }),
+		}),
+	],
+});
+
+// The route factory receives the boot's kernel.
+export function receiptRoute(kernel: HttpKernel) {
+	return kernel.routeWithServices(
+		{ receipts: RECEIPTS },
+		(request, _ports, { receipts }) => {
+			const id = new URL(request.url).searchParams.get('id');
+			return id ? new Response(receipts.format(id)) : new Response(null, { status: 400 });
+		},
+		{ auth: 'required' },
+	);
+}
+```
+
+Business routes and workers resolve dependencies in their admitted execution.
+Model listeners resolve them in the post-commit callback and use
+`context.execution.signal` for its cancellation budget. Use the context's
+selected database capability for persistence. The application owns the lifetime
+of every declared service and closes execution-scoped resources after the
+request, attempt or delivery settles.
+
+In-process listeners declared with `defineEventListener` subscribe during
+application startup and accept application-lifetime dependencies. They run in
+the call to `dispatch(event, payload, signal?)`. Their context signal follows
+application shutdown and the optional publisher signal. Use
+`defineDurableListener` with the SQL outbox for deliveries that need their own
+execution, cancellation and retries. Its handler receives the durable event,
+delivery context and typed services.

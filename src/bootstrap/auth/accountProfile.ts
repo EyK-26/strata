@@ -23,11 +23,8 @@ import type {
 	Refused,
 } from './accountFlows';
 import type { createAccountMail } from './accountMail';
-import {
-	ACCOUNT_PASSWORD_CHANGE_MAX_BYTES,
-	ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH,
-	registerAccount,
-} from './accountWorkflows';
+import { assertNewPassword, isPasswordProof } from './accountPassword';
+import { registerAccount } from './accountWorkflows';
 
 const ACCOUNT_PROFILE_RESERVED_COLUMNS = new Set([
 	'id',
@@ -86,7 +83,7 @@ export function createAccountProfile(
 				return { status: 'refused', response: refused };
 			}
 
-			if (!(await verifyAccountPassword(password, record.password))) {
+			if (!isPasswordProof(password) || !(await verifyAccountPassword(password, record.password))) {
 				return { status: 'unconfirmed' };
 			}
 
@@ -133,6 +130,8 @@ export function createAccountProfile(
 			if (options.token && options.outcome !== 'detailed') {
 				throw new TypeError('Registration credentials require a detailed registration outcome.');
 			}
+
+			assertNewPassword(input.password);
 
 			const { email, name } = input;
 
@@ -246,14 +245,7 @@ export function createAccountProfile(
 			user: AccountPrincipal,
 			input: { readonly currentPassword: string; readonly newPassword: string },
 		) {
-			if (
-				input.newPassword.length < ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH ||
-				new TextEncoder().encode(input.newPassword).length > ACCOUNT_PASSWORD_CHANGE_MAX_BYTES
-			) {
-				throw new ValidationError(
-					`The new password must have at least ${ACCOUNT_PASSWORD_CHANGE_MIN_LENGTH} characters and at most ${ACCOUNT_PASSWORD_CHANGE_MAX_BYTES} bytes.`,
-				);
-			}
+			assertNewPassword(input.newPassword);
 
 			return confirmCurrentAccount(
 				ports,

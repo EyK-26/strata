@@ -32,6 +32,30 @@ afterAll(() => {
 	mock.restore();
 });
 
+test('a job keeps its worker signal through reservation settlement after service teardown', async () => {
+	const controller = new AbortController();
+
+	const deadlineAtMs = Date.now() + 60_000;
+
+	let delivered: AbortSignal | undefined;
+
+	await persistence.services.runAttempt(
+		{ name: 'lease.contract', payload: {} },
+		{ jobId: 'reservation', signal: controller.signal, deadlineAtMs },
+		async (attempt, execution) => {
+			expect(execution?.kind).toBe('job');
+			expect(attempt.deadlineAtMs).toBe(deadlineAtMs);
+			expect(attempt.signal).toBe(controller.signal);
+			delivered = attempt.signal;
+		},
+	);
+
+	const reason = new Error('Lease expired during settlement');
+
+	controller.abort(reason);
+	expect(delivered?.reason).toBe(reason);
+});
+
 describe('RedisStreamsWorker lifecycle', () => {
 	const redisUrl = `${process.env.REDIS_URL ?? 'redis://localhost:6379'}/15`;
 
