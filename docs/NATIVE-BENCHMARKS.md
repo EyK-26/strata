@@ -239,3 +239,39 @@ can miss short transactions. SQL counts and execution time exclude the
 observer role. Transaction and settings counts classify common statement
 prefixes. Total SQL time can overlap across connections. Compare changes on
 multiple runners before attributing a small latency delta to the framework.
+
+### 14.0.0 candidate results
+
+[Runner comparison at aa63f8bf](https://github.com/EyK-26/strata/actions/runs/50776344400)
+used Bun 1.5.0. Rates below are operations per second. The last two columns
+show 95th percentile latency in milliseconds on the same runner. The outbox
+row counts deliveries and includes the initial queue wait in its percentiles.
+
+| Workload                |  12.0.1 |  13.0.0 | Candidate | 13 p95 | Candidate p95 |
+| ----------------------- | ------: | ------: | --------: | -----: | ------------: |
+| `public-login-ssr`      |  437.88 |  450.76 |    447.50 |  17.86 |         18.10 |
+| `session-catalog-ssr`   |  225.02 |  228.60 |    222.51 |  23.11 |         24.79 |
+| `products`              |  244.97 |  245.84 |    242.03 |  22.38 |         21.11 |
+| `detail`                |  321.46 |  319.80 |    322.75 |  17.99 |         17.37 |
+| `workspace-alternation` |  318.02 |  330.67 |    325.40 |  15.84 |         18.95 |
+| `cache-hit`             |  355.20 |  370.13 |    379.72 |  14.02 |         13.92 |
+| `cache-miss`            |  301.13 |  303.61 |    307.80 |  17.05 |         16.42 |
+| `cache-contention`      |   27.72 |   27.92 |     28.53 |  39.37 |         39.45 |
+| `multipart-64k`         |  342.96 |  365.25 |    377.52 |  14.74 |         13.90 |
+| `form-invalid`          |  372.98 |  376.81 |    381.94 |  14.48 |         14.05 |
+| `checkout`              |  262.10 |  265.56 |    269.98 |  22.51 |         20.24 |
+| `outbox-drain`          |  176.28 |  178.46 |    180.98 | 724.00 |        715.00 |
+| `redis-job`             | 1176.88 | 1195.03 |   1217.04 |   1.08 |          1.01 |
+
+The [earlier comparison at ecc9461b](https://github.com/EyK-26/strata/actions/runs/50775320053)
+predates the worker signal correction. On both runners, the authenticated SSR
+catalog, filtered listing and alternating workspace reads had slightly lower
+throughput than 13.0.0. The latency delta for alternating workspaces changed
+direction between runs. This sample cannot establish a general speedup or a
+repeatable workspace latency regression.
+
+On both candidates, even a cache hit needed 18 SQL statements, including ten
+transaction-control statements and four settings statements. A listing used 21
+statements. Measure identity resolution, policy setup and connection round trips
+separately before changing transaction scopes. Preserve live membership checks,
+token revocation, per-request tenant selection and rollback semantics.

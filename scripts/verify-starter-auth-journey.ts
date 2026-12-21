@@ -503,7 +503,7 @@ try {
 	const email = `journey-${crypto.randomUUID()}@example.test`;
 
 	const password = 'Original!Password123',
-		replacement = 'Replacement!Password456';
+		replacement = ' Replacement!📦e\u0301Password456 ';
 
 	async function request(
 		path: string,
@@ -990,14 +990,17 @@ try {
 			400,
 			'malformed reset JSON is a client error without consuming proof',
 		);
+		// Four supplementary characters occupy eight UTF-16 units. The other
+		// input passes the character minimum but exceeds the UTF-8 byte budget.
 		const invalidPassword = await status(
-			await request(reset, { password: 'short' }),
+			await request(reset, { password: resetRace ? 'é'.repeat(129) : '📦'.repeat(4) }),
 			422,
 			'invalid reset password does not consume proof',
 		);
 
 		assert.deepEqual(JSON.parse(invalidPassword), {
-			error: 'Use a password between 8 and 1024 characters.',
+			error:
+				'Use a password with at least 8 Unicode code points, at most 256 UTF-8 bytes, and at least one non-whitespace character.',
 		});
 	}
 
@@ -1014,7 +1017,10 @@ try {
 	const freshLogin = await request(loginPath, { email, password: replacement });
 
 	await status(freshLogin, browser ? 302 : 200, 'replacement password login');
-	assert.equal(await Bun.password.verify(replacement, (await readUser()).get('password')), true);
+	const replacementHash = (await readUser()).get('password');
+
+	assert.equal(await Bun.password.verify(replacement, replacementHash), true);
+	assert.equal(await Bun.password.verify(replacement.trim(), replacementHash), false);
 	assert.equal((await readUser()).get('auth_version'), 1);
 
 	if (browser) {
