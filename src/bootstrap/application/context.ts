@@ -19,6 +19,7 @@ import {
 	type ServiceProvider,
 } from '../contracts';
 import { HTTP_PERSISTENCE_OPTIONS } from '../httpPersistence';
+import { withApplicationModelScope } from '../modelInvocation';
 import type { HttpPersistenceOptions, PersistenceInvocation } from '../persistenceContracts';
 import { createPersistenceInvocation } from '../persistenceInvocation';
 
@@ -166,6 +167,11 @@ export function createApplicationContext(
 
 	const dependencies: MutableAppDependencies = { container, invoke };
 
+	// Keep infrastructure invocations unselected. The public application and its
+	// context expose the same command boundary after startup.
+	const invokeCommand =
+		options.http?.tenancy === 'none' ? withApplicationModelScope(invoke) : invoke;
+
 	const context: ProviderContext = {
 		container,
 		config,
@@ -231,7 +237,7 @@ export function createApplicationContext(
 
 	return Object.freeze({
 		application,
-		invoke,
+		invoke: invokeCommand,
 		start: () =>
 			(startup ??= (async () => {
 				await application.start();
@@ -242,7 +248,7 @@ export function createApplicationContext(
 					config,
 					dependencies,
 					application,
-					invoke,
+					invoke: invokeCommand,
 					drain: () => phase('drain'),
 					flush: () => phase('flush'),
 					dispose: async () => {

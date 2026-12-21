@@ -5,6 +5,7 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import { createAppSchedule } from '@getstrata/bootstrap/schedule';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
@@ -166,6 +167,8 @@ test('independent applications suspend caller authority and native delivery rest
 			await app.run(async (scope) => {
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
+				const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
+
 				const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 
 				await database.execute({
@@ -185,6 +188,16 @@ test('independent applications suspend caller authority and native delivery rest
 							const other = nested.resolve(DATABASE_SESSION_TOKEN);
 
 							return DB.run(other, async () => {
+								await expect(database.execute({ text: 'SELECT 1', params: [] })).rejects.toThrow(
+									'APPLICATION_SCOPE_EXPIRED',
+								);
+								await operations.operation(async () => {
+									expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
+									await expect(DB.run(other, () => ScopeFolder.count())).rejects.toThrow(
+										'APPLICATION_SCOPE_EXPIRED',
+									);
+									expect(await DB.run(database, () => ScopeFolder.count())).toBe(0);
+								});
 								expect(await external.runInAsyncScope(continuation)).toBe(0);
 								expect(await continuation()).toBe(0);
 

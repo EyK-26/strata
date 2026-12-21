@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import type { QueueDispatcher } from '@getstrata/core/queue';
@@ -19,6 +21,7 @@ import {
 	type ApplicationQueueIdentity,
 	createApplicationServices,
 } from '../../src/bootstrap/application/services';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 /**
  * `defineApp`'s services build the queue, its failed-job services and the audit exporter from
@@ -100,8 +103,30 @@ function recordingInvoke() {
 		},
 	};
 
-	const invoke = (async (envelope, work) => {
-		const { actor, signal } = envelope as { actor: { policy: string }; signal?: AbortSignal };
+	const invoke: PersistenceInvocation = async (envelope, work, options) => {
+		// A job selects a genuine owned session. Only the audit SQL boundary is recorded.
+		if (envelope.kind === 'job') {
+			const owner = createApplication({
+				providers: [],
+				services: createDatabaseBindings({
+					default: 'main',
+					connections: { main: UNOPENED_POSTGRES },
+				}),
+			});
+
+			await owner.start();
+			try {
+				return await createPersistenceInvocation(owner, 'main')(envelope, work, options);
+			} finally {
+				await owner.stop();
+			}
+		}
+
+		const { actor, signal } = envelope;
+
+		if (actor?.kind !== 'system') {
+			throw new Error('Expected a system command.');
+		}
 
 		return work({
 			database: {
@@ -120,7 +145,7 @@ function recordingInvoke() {
 				},
 			},
 		} as never);
-	}) as PersistenceInvocation;
+	};
 
 	return { calls, invoke };
 }

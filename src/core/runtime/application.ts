@@ -65,7 +65,14 @@ type TaskLifetime = {
 	readonly committed: ReturnType<typeof ownExecutionContext> | undefined;
 };
 
+type CallingApplication = {
+	readonly application: object;
+	readonly resume: ReturnType<typeof AsyncLocalStorage.snapshot>;
+	readonly caller: CallingApplication | undefined;
+};
+
 type TaskFrame = TaskLifetime & {
+	readonly caller: CallingApplication | undefined;
 	readonly application: object;
 	readonly lease: { active: boolean };
 	readonly operation: ExecutionOperations['operation'];
@@ -218,6 +225,19 @@ class OwnedApplication implements Application {
 		callback?: (scope: CommandScope) => T | Promise<T>,
 		options?: ExecutionOptions,
 	): Promise<T> {
+		const current = taskStorage.getStore();
+
+		// Keep a return path for explicitly bound operations only. Never expose the
+		// caller's frame to the nested application or to its session checks.
+		const caller =
+			current && 'lease' in current && current.application !== this
+				? {
+						application: current.application,
+						resume: AsyncLocalStorage.snapshot(),
+						caller: current.caller,
+					}
+				: undefined;
+
 		return this.withoutTask(() => {
 			if (this.phase !== 'ready') {
 				return observed(
@@ -269,7 +289,7 @@ class OwnedApplication implements Application {
 			// Reserve by identity before execute can reenter stop(). Observe the real
 			// execution promise directly, including rejected and unawaited commands.
 			this.commands.add(reservation);
-			const result = this.execute(envelope, work, drainOnStop);
+			const result = this.execute(envelope, work, drainOnStop, caller);
 
 			const settled = () => {
 				this.commands.delete(reservation);
@@ -286,6 +306,7 @@ class OwnedApplication implements Application {
 		envelope: NormalizedEnvelope,
 		work: (scope: CommandScope) => T | Promise<T>,
 		drainOnStop: boolean,
+		caller: CallingApplication | undefined,
 	): Promise<T> {
 		const owner = ownExecutionContext(envelope, this.id, this.cancellation.signal);
 
@@ -356,6 +377,18 @@ class OwnedApplication implements Application {
 				},
 				operation: <T>(work: () => T | Promise<T>): Promise<T> => {
 					try {
+						const current = taskStorage.getStore();
+
+						if (current && 'lease' in current && current.application !== this) {
+							for (let parent = current.caller; parent; parent = parent.caller) {
+								if (parent.application === this) {
+									return parent.resume(() =>
+										withoutModelScope(() => activeFrame().operation(work)),
+									);
+								}
+							}
+						}
+
 						return activeFrame().operation(work);
 					} catch (error) {
 						return observed(Promise.reject(error));
@@ -480,6 +513,7 @@ class OwnedApplication implements Application {
 							const lease = { active: true };
 
 							const frame: TaskFrame = Object.freeze({
+								caller,
 								application: this,
 								context,
 								committed: committed(),

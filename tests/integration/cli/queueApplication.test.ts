@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import type { BootstrapOptions } from '@getstrata/bootstrap/application';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
+import { DB } from '@getstrata/core/database/model';
+import { defineTable } from '@getstrata/core/database/table';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -353,10 +355,21 @@ test('live PostgreSQL queue assembly owns genuine selected failed-job operations
 
 		expect(app.application).toBe(app.context.application);
 		expect(app.invoke).toBe(app.context.invoke);
+		const effects = defineTable<{ id: number }, 'id'>({
+			name: 'queue_effects',
+			primaryKey: 'id',
+			columns: ['id'],
+		});
+
+		expect(() => DB.table(effects)).toThrow('active model scope');
 		expect(app.worker).toBeUndefined();
 		expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
 		expect(app.queueServices).toBe(app.context.container.get(FAILED_JOB_SERVICE_TOKEN));
 		await schema(app);
+		await app.context.invoke({ kind: 'command' }, async () => {
+			expect(await DB.table(effects).count()).toBe(0);
+		});
+		expect(() => DB.table(effects)).toThrow('active model scope');
 		const contexts: JobContext[] = [];
 
 		const CompositionJob = liveJob(`${prefix}.recovery`, contexts, app.registry);

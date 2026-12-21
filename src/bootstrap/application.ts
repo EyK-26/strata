@@ -135,7 +135,6 @@ import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import type { ModuleAdminGrants, ModuleWorkspaceGrants } from './membershipService';
 import { composeMigrationCommands, type MigrationCommands } from './migrationCommands';
-import { withApplicationModelScope } from './modelInvocation';
 import { composeModuleModels } from './moduleComposition';
 import { APPLICATION_OUTBOX } from './moduleServices';
 import { assertOperationsDatabase, operationsTenantAccessSql } from './operationsDatabase';
@@ -1119,7 +1118,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					? {
 							testFixtures: createTestFixtures({
 								environment: env,
-								invoke: handle.invoke,
+								invoke: run,
 								operations: isolated ? operations : undefined,
 								resolveTenant: tenantResolver,
 								accounts: definition.auth.accounts,
@@ -1128,8 +1127,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						}
 					: {}),
 				auditExport,
-				invoke:
-					definition.tenancy === 'none' ? withApplicationModelScope(handle.invoke) : handle.invoke,
+				invoke: context.invoke,
 				outbox: publisher,
 				context,
 				routes: http.routes,
