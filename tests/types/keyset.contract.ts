@@ -54,10 +54,12 @@ async function contracts(database: DatabaseSession) {
 	const model: Post | undefined = models.data[0];
 
 	void model;
-	const repo = database.table(tableDefinition);
+	const tableQuery = database.table(tableDefinition);
 
-	// @ts-expect-error Nullable ordering keys are unsupported.
-	repo.clone().keysetPaginate({ perPage: 10, orderBy: [{ column: 'nullable', direction: 'asc' }] });
+	tableQuery
+		.clone()
+		// @ts-expect-error Nullable ordering keys are unsupported.
+		.keysetPaginate({ perPage: 10, orderBy: [{ column: 'nullable', direction: 'asc' }] });
 	bound
 		.query()
 		// @ts-expect-error JSON ordering keys are unsupported.

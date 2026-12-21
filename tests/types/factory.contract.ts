@@ -124,14 +124,20 @@ function articleFactory(definition: () => Attributes) {
 
 export function checkGeneratedTypes() {
 	const factory = articleFactory(() => ({ slug: 'fixture', title: 'Fixture', related_slug: null }));
+
 	const attributes: Attributes = factory.make();
+
 	const created: Promise<Article> = factory.create();
+
 	const counted: Promise<Article[]> = factory.count(2).state({ title: 'Example' }).create();
+
 	const inferred = createFactory({
 		definition: () => attributes,
 		persist: (values) => Article.create({}, values),
 	});
+
 	const inferredModel: Promise<Article> = inferred.create();
+
 	createFactory<Attributes, Article>({
 		definition: () => attributes,
 		// @ts-expect-error A plain row cannot stand in for the hydrated model result.
@@ -140,6 +146,7 @@ export function checkGeneratedTypes() {
 	factory.has(factory, 'related_slug');
 	factory.afterCreating((created) => {
 		const slug: string = created.id;
+
 		void slug;
 	});
 	// @ts-expect-error Generated fixtures require a complete attribute definition.

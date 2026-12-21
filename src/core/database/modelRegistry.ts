@@ -82,10 +82,12 @@ class ActionListeners<P> {
 		listener: (payload: P) => Promise<void>,
 	): void {
 		let listeners = this.#listeners.get(action);
+
 		if (!listeners) {
 			listeners = new Map();
 			this.#listeners.set(action, listeners);
 		}
+
 		listeners.set(serviceTokenKey(token), listener);
 	}
 

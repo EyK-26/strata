@@ -195,7 +195,7 @@ describe('Model', () => {
 		});
 	});
 
-	test('all maps repository rows to model instances', async () => {
+	test('all maps table rows to model instances', async () => {
 		await withModels(async ({ WidgetModel }) => {
 			const widgets = await WidgetModel.all({ orderBy: { name: 'asc' } });
 

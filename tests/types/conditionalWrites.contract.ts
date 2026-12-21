@@ -8,11 +8,14 @@ const tableDefinition = defineTable<{ id: number; stock: number; owner: string }
 });
 
 export async function writeContracts(database: DatabaseSession): Promise<void> {
-	const repo = database.table(tableDefinition);
+	const tableQuery = database.table(tableDefinition);
 
-	const count: number = await repo.clone().where({ id: 1, owner: 'expected' }).update({ stock: 1 });
+	const count: number = await tableQuery
+		.clone()
+		.where({ id: 1, owner: 'expected' })
+		.update({ stock: 1 });
 
-	const rows: { stock: number }[] = await repo
+	const rows: { stock: number }[] = await tableQuery
 		.clone()
 		.where({ id: 1 })
 		.updateReturning({ stock: 1 }, 'stock');
@@ -20,9 +23,9 @@ export async function writeContracts(database: DatabaseSession): Promise<void> {
 	void count;
 	void rows;
 	// @ts-expect-error Primary keys cannot be updated through conditional writes.
-	repo.clone().where({ id: 1 }).update({ id: 2 });
+	tableQuery.clone().where({ id: 1 }).update({ id: 2 });
 	// @ts-expect-error Values keep their declared types.
-	repo.clone().where({ id: 1 }).update({ stock: 'bad' });
+	tableQuery.clone().where({ id: 1 }).update({ stock: 'bad' });
 	// @ts-expect-error Projections must be declared columns.
-	repo.clone().where({ id: 1 }).updateReturning({ stock: 1 }, 'missing');
+	tableQuery.clone().where({ id: 1 }).updateReturning({ stock: 1 }, 'missing');
 }

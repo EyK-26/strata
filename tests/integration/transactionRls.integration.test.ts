@@ -137,6 +137,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 													invoke(
 														async (database, policy) => {
 															expect(currentTenant()).toBeNull();
+
 															return runWithTenant(tenant, async () => {
 																const check = () => {
 																	expect(currentAuthUser()?.id).toBe(id);

@@ -67,6 +67,7 @@ export class FixturePart extends defineModel({
 		]) {
 			await children.runChild([process.execPath, cli, ...args], fixture.app, 45_000);
 		}
+
 		const target = join(fixture.app, 'src/qualification');
 
 		await mkdir(target);

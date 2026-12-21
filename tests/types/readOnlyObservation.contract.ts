@@ -39,7 +39,7 @@ export async function readOnlyObservationContract(
 }
 
 /** Session execution keeps the same statement contract as the narrow observer. */
-export function repositoryConnectionCompatibility(
+export function sessionStatementCompatibility(
 	root: DatabaseSession,
 	observer: ReadOnlyObservationExecutor,
 	statement: SqlStatement,

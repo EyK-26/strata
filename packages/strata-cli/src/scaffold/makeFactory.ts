@@ -83,6 +83,7 @@ function factoryScaffold(
 	const declaration = defaults
 		? `type ${modelName}Record = ${record};`
 		: `type ${modelName}Attributes = ${attributes};
+
 type Key = ClassModelKey<typeof ${model}>;
 
 type ${modelName}Record = ${modelName}Attributes[Key] extends number

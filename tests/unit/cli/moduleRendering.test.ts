@@ -130,9 +130,9 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 
 	try {
 		const rendered = renderModuleScaffold({
-			moduleSlug: 'invoice',
-			moduleName: 'Invoice',
-			moduleIdentifier: 'invoice',
+			moduleSlug: 'request',
+			moduleName: 'Request',
+			moduleIdentifier: 'request',
 			withWeb: true,
 		});
 
@@ -142,8 +142,13 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 		}
 
 		const rls = renderRlsModuleScaffold(
-			{ moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket', withWeb: true },
-			'0001_create_ticket',
+			{
+				moduleSlug: 'http-kernel',
+				moduleName: 'HttpKernel',
+				moduleIdentifier: 'httpKernel',
+				withWeb: true,
+			},
+			'0001_create_http_kernel',
 		);
 
 		for (const [name, source] of [...rls.files, ...rls.webFiles]) {
@@ -151,22 +156,22 @@ test('emitted module declaration typechecks and carries its genuine typed policy
 			await writeFile(join(directory, 'rls', name), source);
 		}
 
-		const consumer = `import module, { Invoice } from "./index";
+		const consumer = `import module, { Request } from "./index";
 import rlsModule from "./rls/index";
-import { Ticket } from "./rls/models/Ticket";
-if (rlsModule.name !== "ticket") throw new Error("Generated RLS module lost its name.");
-if (module.models?.[0] !== Invoice || rlsModule.models?.[0] !== Ticket) throw new Error("Generated module lost its model.");
+import { HttpKernel } from "./rls/models/HttpKernel";
+if (rlsModule.name !== "http-kernel") throw new Error("Generated RLS module lost its name.");
+if (module.models?.[0] !== Request || rlsModule.models?.[0] !== HttpKernel) throw new Error("Generated module lost its model.");
 if (module.abilities?.admin?.length !== 5 || rlsModule.abilities?.workspace?.admin?.length !== 5) throw new Error("Generated module lost its abilities.");
-import InvoicePolicy from "./policies/InvoicePolicy";
+import RequestPolicy from "./policies/RequestPolicy";
 import { PolicyGate } from "@getstrata/core/auth/policy";
 const gate = new PolicyGate();
-const policy = module.policies?.invoices;
-if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
+const policy = module.policies?.requests;
+if (!(policy instanceof RequestPolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
- if(await gate.allows("invoices","viewAny",user)) throw new Error("Unexpected default collection grant");
+ if(await gate.allows("requests","viewAny",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
-  if(await gate.allows("invoices",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
+  if(await gate.allows("requests",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
 }
 console.log("typed generated policy registered");

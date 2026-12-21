@@ -338,7 +338,7 @@ console.log('installed inflection contract passed');
 				'return composeRouteMaps({ name: "shop-widgets", routes: createShopWidgetRoutes(context) }, ',
 			)}`,
 		);
-		// The application registers classes; their repositories are derived by the bindings.
+		// Register the generated class so the application can bind its table metadata.
 		const modelDeclaration = 'export const modelDefinitions = Object.freeze([';
 
 		assert.equal(registerBefore.split(modelDeclaration).length, 2);
@@ -647,6 +647,7 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedT
 		const tsconfigPath = join(fixture.app, 'tsconfig.json');
 
 		const tsconfig = await Bun.file(tsconfigPath).json();
+
 		tsconfig.include.push('model-contract.ts');
 		await writeFile(tsconfigPath, JSON.stringify(tsconfig));
 		await run(['run', 'check']);

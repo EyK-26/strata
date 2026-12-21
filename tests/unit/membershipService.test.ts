@@ -180,7 +180,7 @@ describe('MembershipService', () => {
 		).resolves.toEqual([5, 6]);
 	});
 
-	test('delegates member management to the repository', async () => {
+	test('delegates member management to the configured membership service', async () => {
 		const service = createService();
 
 		await expect(service.addOwnerOnOrganizationCreate(5, 2)).resolves.toBeUndefined();

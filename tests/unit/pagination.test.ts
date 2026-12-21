@@ -47,7 +47,7 @@ describe('parsePaginationQuery', () => {
 		);
 	});
 
-	test('rejects a page whose offset the repository cannot compute with a 400', () => {
+	test('returns 400 for pages whose offset exceeds the safe integer range', () => {
 		const largest = new Request(
 			`http://example.test/organizations?page=${Number.MAX_SAFE_INTEGER}&per_page=1`,
 		);

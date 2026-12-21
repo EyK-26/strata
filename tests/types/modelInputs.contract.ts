@@ -38,7 +38,7 @@ export async function modelInputContracts(
 	products: BoundModel<Row, 'id', Product>,
 	featured: BoundModel<Row, 'id', Featured>,
 	legacy: BoundModel<Row, 'id', Legacy>,
-	repo: TableQuery<Row, 'id'>,
+	tableQuery: TableQuery<Row, 'id'>,
 ): Promise<void> {
 	// Defaults/generated/timestamp/nullable columns need not be provided on every write.
 	const input: ModelWriteValues<Row> = { title: 'book', price: 10, note: null };
@@ -90,8 +90,8 @@ export async function modelInputContracts(
 		.whereDynamic({ 'products.price': op({ gte: 10 }) })
 		.get();
 
-	await repo.upsert({ title: 'bulk' }, ['id']);
-	await repo
+	await tableQuery.upsert({ title: 'bulk' }, ['id']);
+	await tableQuery
 		.clone()
 		.where({ 'products.price': op({ gte: 10 }) })
 		.project(['id', 'title']);
@@ -156,8 +156,8 @@ export async function modelInputContracts(
 	products.all({ select: [{ kind: 'column', table: 'products', column: 'title' }] });
 	// @ts-expect-error Unknown projection fields are rejected.
 	products.query().select('missing');
-	// @ts-expect-error Repository projections retain selected fields only.
-	(await repo.clone().project(['title']))[0]?.price;
+	// @ts-expect-error Table projections retain selected fields only.
+	(await tableQuery.clone().project(['title']))[0]?.price;
 	// @ts-expect-error Numeric primary keys reject strings.
 	await products.find('wrong-key');
 	// @ts-expect-error Query primary keys retain their type.
