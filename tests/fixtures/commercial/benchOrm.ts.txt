@@ -1,0 +1,390 @@
+import assert from 'node:assert/strict';
+
+import { runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
+import {
+	applyCasts,
+	buildCountQuery,
+	buildSelectQuery,
+	modelTable,
+} from '@getstrata/core/database';
+import { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '@getstrata/core/http/csrfToken';
+import { buildPaginationMeta } from '@getstrata/core/http/pagination';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import {
+	CORE_VIEW_RENDERER_TOKEN,
+	createWebLayoutDataResolver,
+	ViewRenderer,
+} from '@getstrata/core/view';
+
+import { renderPage } from './resources/js/render.tsx';
+import type { BootstrappedApp } from './src/bootstrap/createApp.ts';
+import { type CatalogProduct, Product, toCatalogProduct } from './src/modules/shop/index.ts';
+
+type Measure = (
+	name: string,
+	work: (sample: number) => Promise<void>,
+	concurrency?: number,
+	n?: number,
+) => Promise<{ sqlPerOp: number; ms: number }>;
+
+interface Context {
+	measure: Measure;
+	request: (path: string, status: number, init?: RequestInit) => Promise<Response>;
+	headers: (tenant: number) => HeadersInit;
+	origin: string;
+	environment: NodeJS.ProcessEnv;
+	app: BootstrappedApp;
+	session: HeadersInit;
+	credentials: { email: string };
+	samples: number;
+}
+
+type Row = ReturnType<Product['toObject']>;
+type Values = [number, number, number, number, Uint8Array | null];
+
+const sizes = [1, 20, 100, 1000];
+const orderBy = { id: 'asc' } as const;
+const table = modelTable(Product);
+
+function verifySlice(rows: readonly Pick<Row, 'id'>[], size: number) {
+	assert.equal(rows.length, size);
+	assert.equal(rows[0]?.id, 1);
+	assert.equal(rows.at(-1)?.id, size);
+}
+
+function catalogProduct(id: number): CatalogProduct {
+	return { id, name: id <= 800 ? 'Apparel' : 'Other', stock: 10000, bytes: null };
+}
+
+async function measureSsr(ctx: Context) {
+	const { app, credentials, environment, headers, measure, origin, request, samples, session } =
+		ctx;
+	const scenarios = [
+		{ name: 'public-home', path: '/', witness: /Welcome/, count: 0 },
+		{ name: 'dashboard', path: '/bench/dashboard', witness: /Workspace dashboard/, count: 0 },
+		{ name: 'product-detail', path: '/bench/product?id=801', witness: /Other/, count: 1 },
+		{ name: 'catalog-20', path: '/bench/products', witness: /Catalog page 1 of 40/, count: 20 },
+		{ name: 'catalog-1000', path: '/bench/catalog', witness: /Full catalog/, count: 1000 },
+	];
+	for (const { name, path, witness, count } of scenarios) {
+		const authHeaders = name === 'public-home' ? headers(1) : session;
+		const page: number[] = [];
+		const view: number[] = [];
+		const work = async () => {
+			const result = await request(path, 200, { headers: authHeaders });
+			const html = await result.text();
+			assert.match(html, witness);
+			assert.match(result.headers.get('content-type') ?? '', /^text\/html/);
+			assert.match(result.headers.get('content-security-policy') ?? '', /'nonce-[^']+'/);
+			if (name !== 'public-home') {
+				assert(html.includes(credentials.email));
+				assert.equal(html.match(/in stock/g)?.length ?? 0, count);
+				const timing = result.headers.get('server-timing');
+				const stages = timing?.match(/^page;dur=([\d.e+-]+), view;dur=([\d.e+-]+)$/);
+				assert(stages);
+				page.push(Number(stages[1]));
+				view.push(Number(stages[2]));
+			}
+		};
+		await work();
+		page.length = 0;
+		view.length = 0;
+		const stats = await measure(
+			'ssr-' + name,
+			work,
+			4,
+			count === 1000 ? Math.min(samples, 40) : samples,
+		);
+		if (page.length > 0) {
+			const p50 = (values: number[]) =>
+				values.sort((a, b) => a - b)[Math.ceil(values.length / 2) - 1];
+			Object.assign(stats, { pageP50Ms: p50(page), viewP50Ms: p50(view) });
+		}
+	}
+
+	const container = app.context.container;
+	const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
+	const user = {
+		id: 1,
+		name: 'Buyer',
+		email: credentials.email,
+		role: 'member',
+		abilities: ['shop:catalog'],
+		isActive: true,
+		authVersion: 1,
+	};
+	const renderRequest = new Request(origin + '/bench/dashboard', { headers: session });
+	const csrf = csrfTokenOptionsFromEnvironment(environment);
+	const proof = createCsrfTokenCookie(csrf);
+	const renderMeta = {
+		request: renderRequest,
+		ipAddress: null,
+		userAgent: null,
+		presentation: { user, workspace: { id: 1, slug: 'local', role: null, effectiveRole: null } },
+		resolveCsrfToken: () => proof.token,
+		resolveCspNonce: () => 'bench-nonce',
+		flash: null,
+	};
+	const loadLayout = createWebLayoutDataResolver(container, {
+		csrf,
+		userKey: 'currentUser',
+		loadUser: async () => user,
+		extra: { appName: 'Strata' },
+	});
+	const inViewScope = <T>(work: () => T) =>
+		runWithRequestMeta(renderMeta, () =>
+			runWithEstablishedAuth(renderRequest, { user, credentialSource: 'session' }, work),
+		);
+	await measure(
+		'ssr-layout',
+		async () => {
+			const data = await inViewScope(() => loadLayout(renderRequest));
+			assert.equal(data.currentUser, user);
+			assert.equal(data.cspNonce, 'bench-nonce');
+		},
+		1,
+	);
+
+	for (const size of [1, 20, 1000]) {
+		const name = 'shop/catalog';
+		const products = Array.from({ length: size }, (_, i) => catalogProduct(i + 1));
+		const props = { products };
+		const layout = await inViewScope(() => loadLayout(renderRequest));
+		const data = { ...props, ...layout };
+		const html = renderPage(name, data);
+		const responseOnly = new ViewRenderer({
+			async render() {
+				return html;
+			},
+		});
+		const n = size === 1000 ? Math.min(samples, 40) : samples;
+		assert.equal(html.match(/in stock/g)?.length, size);
+		await measure(
+			`ssr-react-${size}`,
+			async () => {
+				assert.equal(renderPage(name, data).length, html.length);
+			},
+			1,
+			n,
+		);
+		await measure(
+			`ssr-view-${size}`,
+			async () => {
+				const response = await inViewScope(() =>
+					renderer.render(name, props, { request: renderRequest }),
+				);
+				assert.match(response.headers.get('content-type') ?? '', /^text\/html/);
+				await response.text();
+			},
+			1,
+			n,
+		);
+		await measure(
+			`ssr-response-${size}`,
+			async () => {
+				const response = await responseOnly.render(name);
+				assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+				assert.equal((await response.text()).length, html.length);
+			},
+			1,
+			n,
+		);
+		await measure(
+			`ssr-native-response-${size}`,
+			async () => {
+				const response = new Response(html, {
+					headers: { 'content-type': 'text/html; charset=utf-8' },
+				});
+				assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+				assert.equal((await response.text()).length, html.length);
+			},
+			1,
+			n,
+		);
+	}
+}
+
+export async function measureOrm(ctx: Context) {
+	const { app, environment, measure, samples } = ctx;
+	const runtimeUrl = environment.DATABASE_URL;
+	assert(runtimeUrl);
+	await measureSsr(ctx);
+	const native = createBunSqlPool({ url: runtimeUrl, max: 1 });
+
+	try {
+		await app.invoke(
+			{
+				kind: 'command',
+				actor: { kind: 'system', policy: 'shop.bench-orm' },
+				tenant: { id: 1 },
+			},
+			({ database, policy }) =>
+				policy.run(database, { kind: 'tenant', tenantId: 1 }, (tx) =>
+					native.begin(async (sql) => {
+						await sql`SELECT set_config('app.tenant_id', '1', true), set_config('app.bypass_identifier', '', true)`;
+						const model = tx.model(Product);
+						const repo = model.repository();
+						const casts = {
+							shown: 'boolean',
+							quantity: 'integer',
+							updated: 'datetime',
+							info: 'json-text',
+						} as const;
+						for (const size of sizes) {
+							const n = size === 1000 ? Math.min(samples, 40) : samples;
+							const stage = async (label: string, calls: number, work: () => Promise<void>) => {
+								await work();
+								const stats = await measure(`orm-${label}-${size}`, work, 1, n);
+								assert.equal(stats.sqlPerOp, calls, `orm-${label}-${size} SQL queries per sample`);
+							};
+							const compile = () => buildSelectQuery(tx.dialect, table, { orderBy, limit: size });
+							const statement = compile();
+							const countStatement = buildCountQuery(tx.dialect, table);
+							const nativeRows = () => sql.unsafe<Row[]>(statement.text, statement.params);
+							const nativeValues = () =>
+								sql.unsafe<Values[]>(statement.text, statement.params).values();
+							const framework = () => repo.query().orderBy(orderBy).limit(size);
+							const plain = () => model.query().orderBy(orderBy).limit(size);
+							const related = () => model.with('category').orderBy(orderBy).limit(size);
+							const raw = Array.from(await nativeRows());
+							const tuples = await nativeValues();
+							const models = await plain().get();
+							const withRelations = await related().get();
+							const resource = withRelations.map(toCatalogProduct);
+							const projectValues = () =>
+								tuples.map(([id, tenant_id, category_id, stock, thumbnail]) => ({
+									id,
+									tenant_id,
+									category_id,
+									stock,
+									thumbnail,
+								}));
+							const nativeRelated = async () => {
+								const rows = await nativeRows();
+								const keys = [...new Set(rows.map(({ category_id }) => category_id))];
+								const categories = await sql.unsafe<
+									Array<{ id: number; tenant_id: number; name: string }>
+								>(
+									`SELECT id, tenant_id, name FROM categories WHERE id IN (${keys.map((_, i) => '$' + (i + 1)).join(',')})`,
+									keys,
+								);
+								const byId = new Map(categories.map(({ id, name }) => [id, name]));
+								return rows.map((row) => ({
+									id: row.id,
+									name: byId.get(row.category_id) ?? null,
+									stock: row.stock,
+									bytes: row.thumbnail?.byteLength ?? null,
+								}));
+							};
+							const paginate = () =>
+								model.query().orderBy(orderBy).paginate({ page: 1, perPage: size });
+							const nativePaginate = async () => {
+								const [total] = await sql.unsafe<{ count: number | string | bigint }[]>(
+									countStatement.text,
+									countStatement.params,
+								);
+								assert(total);
+								return {
+									data: Array.from(await nativeRows()),
+									meta: buildPaginationMeta({ page: 1, perPage: size, total: Number(total.count) }),
+								};
+							};
+							verifySlice(raw, size);
+							assert(raw.every((row) => row.tenant_id === 1));
+							assert.deepEqual(projectValues(), raw);
+							assert.deepEqual(Array.from(await tx.execute<Row>(statement)), raw);
+							assert.deepEqual(await framework().get(), raw);
+							assert.deepEqual(
+								models.map((row) => row.toObject()),
+								raw,
+							);
+							assert(models.every((row) => row instanceof Product));
+							assert.deepEqual(
+								resource,
+								raw.map(({ id }) => catalogProduct(id)),
+							);
+							assert.deepEqual(await nativeRelated(), resource);
+							const pagination = await paginate();
+							assert.deepEqual(
+								pagination.data.map((row) => row.toObject()),
+								raw,
+							);
+							assert.deepEqual(pagination.meta, {
+								page: 1,
+								per_page: size,
+								total: 1000,
+								last_page: Math.ceil(1000 / size),
+							});
+							assert.deepEqual(await nativePaginate(), { data: raw, meta: pagination.meta });
+
+							await stage('native', 1, async () => verifySlice(await nativeRows(), size));
+							await stage('native-values', 1, async () =>
+								assert.equal((await nativeValues()).length, size),
+							);
+							await stage('session', 1, async () =>
+								verifySlice(await tx.execute<Row>(statement), size),
+							);
+							await stage('builder', 1, async () => verifySlice(await framework().get(), size));
+							await stage('models', 1, async () => verifySlice(await plain().get(), size));
+							await stage('related', 2, async () => {
+								const items = await related().get();
+								verifySlice(items, size);
+								assert.equal(toCatalogProduct(items[size - 1]).name, catalogProduct(size).name);
+							});
+							await stage('native-related-resource', 2, async () =>
+								verifySlice(await nativeRelated(), size),
+							);
+							await stage('related-resource', 2, async () =>
+								verifySlice((await related().get()).map(toCatalogProduct), size),
+							);
+							await stage('native-paginate', 2, async () => {
+								const result = await nativePaginate();
+								verifySlice(result.data, size);
+								assert.equal(result.meta.total, 1000);
+							});
+							await stage('paginate', 2, async () => {
+								const result = await paginate();
+								verifySlice(result.data, size);
+								assert.equal(result.meta.total, 1000);
+							});
+							await stage('construct', 0, async () => assert.ok(framework()));
+							await stage('compile', 0, async () => assert.equal(compile().text, statement.text));
+							await stage('convert', 0, async () => verifySlice(projectValues(), size));
+							await stage('hydrate', 0, async () =>
+								verifySlice(
+									raw.map((row) => model.newFromRecord(row)),
+									size,
+								),
+							);
+							const castRows = raw.map(({ id }) => ({
+								shown: 'true',
+								quantity: String(id),
+								updated: '2026-01-01T00:00:00Z',
+								info: '{"flag":true}',
+							}));
+							await stage('cast', 0, async () => {
+								const cast = castRows.map((row) => applyCasts(row, casts, 'hydrate'));
+								assert.equal(cast.at(-1)?.quantity, size);
+								assert(cast[0]?.updated instanceof Date);
+							});
+							await stage('serialize', 0, async () => {
+								const serialized = withRelations.map((row) => row.toJSON());
+								assert.equal(serialized.length, size);
+								assert.equal(serialized.at(-1)?.id, size);
+								assert.equal(JSON.stringify(serialized).includes('Apparel'), true);
+							});
+							await stage('resource', 0, async () =>
+								verifySlice(withRelations.map(toCatalogProduct), size),
+							);
+						}
+					}),
+				),
+		);
+	} finally {
+		await native.close();
+	}
+}

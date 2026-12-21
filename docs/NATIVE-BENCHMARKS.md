@@ -205,40 +205,81 @@ python3 scripts/bench-commerce.py shop.jsonl
 docker compose down --volumes
 ```
 
-Append `--quick` to the Bun benchmark command to exercise the assertions once
-with four samples. The summary script requires a complete comparison.
+Append `--quick` for a correctness pass with four samples. The full comparison
+uses four pairs in AB, BA, AB, BA order. A is the published 14.0.0 release and
+B is the locally built and packed 14.1.0 release. The runner verifies both CLI
+distributions, the three installed runtime manifests, lock entries and package
+locations. Each set of cases gets a fresh generated app, database, restricted
+runtime login, operations identity and Redis namespace. Installation, seeding
+and initial sign-in happen before measurement. Use the script at the `v14.0.0`
+tag for the historical three-version comparison.
+
 The **Commerce benchmarks** workflow runs manually or on eligible branch pushes
 whose last commit includes `[bench-commerce]`. It retains the runner details,
-candidate SHA and JSONL for 14 days.
+candidate SHA and JSONL for 14 days. After the direct test, run the following
+diagnostics on the same disposable services to hold generated source constant.
+The loopback relay counts completed PostgreSQL protocol cycles and adds zero
+or two milliseconds to server replies. Compare the two releases within each
+mode. Relay overhead makes these times unsuitable as direct server latencies.
 
-The runner installs exact published 12.0.1 and 13.0.0 dependencies with their
-respective generators. The candidate uses the workspace generator and packed
-runtime packages. All three execute the same fixture in separate processes,
-each with a new database, restricted runtime role and Redis namespace. Each
-round rotates which release runs first. Installation, seeding and initial sign-in
-are outside the timed workloads.
+```sh
+for delay in 0 2; do
+  file="wire-$delay.jsonl"
+  scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --fixed-source --wire="$delay"
+  python3 scripts/bench-commerce.py "$file"
+done
+```
 
-Each round includes 120 observations per workload. Four concurrent clients
-exercise the login page, an authenticated React catalog, filtered pagination,
-relationship hydration, alternating authorized workspace identities, cache
-hits and misses, a 64 KiB multipart upload with a checksum, invalid form
-submissions and transactional checkout. The fixture checks denial across
-workspaces, stock isolation and rollback on duplicate orders. Contention
-measures one group of four simultaneous readers per cold key and verifies
-a single fill. Jobs measure sequential Redis dispatch through handler return.
-The outbox starts after checkout. The summary divides delivery count by batch
-drain time and reports enqueue-to-completion latency including backlog wait.
-Do not interpret it as steady-state polling latency.
+### Reading the commerce measurements
 
-Times use nearest-rank percentiles within each round. The report takes the
-median of the three results for each metric. CPU includes the loopback client,
-server and measurement work in one Bun process. RSS is a sampled process peak
-within each workload and includes retained memory. Event-loop lag uses a 5 ms
-timer. Active and open connection peaks are sampled around every 20 ms and
-can miss short transactions. SQL counts and execution time exclude the
-observer role. Transaction and settings counts classify common statement
-prefixes. Total SQL time can overlap across connections. Compare changes on
-multiple runners before attributing a small latency delta to the framework.
+- **Shop** uses 120 samples, normally four concurrent clients. It exercises
+  React SSR, live session and bearer authentication, cross-workspace denial,
+  filtered pagination, cache fills, invalid orders and a single hot stock row.
+  A contended miss is a group of four readers with one loader. Refill includes
+  invalidation. The separate non-tenant app checks public and per-user keys.
+- **Checkout** compares the hot row with a serial run, distributed stock and
+  eight clients in two workspaces. The fixture reconciles all stock, order
+  references and outbox events and verifies rollback on duplicate references.
+  Stock update duration includes time waiting for locks. Sampled waiting
+  sessions do not give an exact per-request lock duration.
+- **Components** measures login and token issuance, one session selecting two
+  memberships, ORM and native SQL over 1–1,000 records, rendering, multipart
+  and storage work. Stages overlap. Do not sum them. Costly password operations
+  use 12 samples, large file cases 24–48 and 1,000-row cases 40.
+- **Workers** measures a 120-delivery checkout backlog separately from two
+  listeners under low-volume, closed-loop publication. Persisted delivery
+  time includes polling. Listener time covers the handler body. Redis job
+  admission ends at handler entry. Bounded job latency ends at handler
+  completion and batch throughput includes final reservation settlement.
+  Redis command counters include server-side script operations. Use a
+  dedicated Redis server.
+- **Soak** uses one warm-up and three mixed HTTP intervals. Scheduled work,
+  queue and outbox runs and repeated boot and drain occur between intervals.
+  Check the resource journal and database sessions after shutdown. RSS can
+  include retained allocator pages. Unavailable process counters are null.
+
+Each direct comparison reports medians of round estimates, plus the median and
+range of paired rate changes. The summary suppresses tails for fewer than 100
+samples. Protocol runs use 20 observations per case. CPU includes the client
+and sampler in the Bun process. Memory and event-loop delay are sampled every
+5 ms. PostgreSQL activity is sampled every 20 ms and can miss short operations.
+HTTP pool counters cover the main application. Releases follow from successful
+acquisitions and the change in outstanding reservations. SQL totals exclude the
+observer role. Execution times on different connections can overlap. A protocol
+cycle ends at ReadyForQuery and can carry several statements. A cold parse may
+add a cycle. Connection startup is counted separately and pipelining can overlap
+cycles. The relay never records query payloads.
+
+### Authenticated reads in 14.1
+
+A warm bearer cache hit uses four separate transaction-local settings calls.
+Token, account, membership and business policy scopes have different authority
+or lifetimes. No product SQL runs on a hit. The built-in workspace lookup runs
+one read on its dedicated operations connection using PostgreSQL's implicit
+statement transaction. Custom resolvers keep an explicit transaction. This
+removes two control statements, leaving eight control statements, four settings
+statements and four reads. The lookup still acquires a connection. A connection
+failure before this read now maps to the standard generic HTTP 503 response.
 
 ### 14.0.0 candidate results
 

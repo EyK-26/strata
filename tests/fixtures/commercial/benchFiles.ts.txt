@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
+import { parseMultipartUploadStream } from '@getstrata/core/http/parseMultipartUpload';
+import { transformImageContents } from '@getstrata/core/media/imageTransform';
+import { LocalStorageDriver } from '@getstrata/core/storage/storage';
+
+type FileWorkloads = {
+	measure(
+		name: string,
+		work: (sample: number) => Promise<void>,
+		concurrency?: number,
+		n?: number,
+	): Promise<unknown>;
+	request(path: string, status: number, init: RequestInit): Promise<Response>;
+	first: NonNullable<RequestInit['headers']>;
+	environment: Record<string, string | undefined>;
+	api: string;
+	samples: number;
+};
+
+const KiB = 1024;
+const MiB = KiB * KiB;
+const png =
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+function chunked(bytes: Uint8Array): ReadableStream<Uint8Array> {
+	let offset = 0;
+	return new ReadableStream(
+		{
+			pull(controller) {
+				if (offset === bytes.byteLength) {
+					controller.close();
+					return;
+				}
+				const next = Math.min(offset + 64 * KiB, bytes.byteLength);
+				controller.enqueue(bytes.subarray(offset, next));
+				offset = next;
+			},
+		},
+		{ highWaterMark: 0 },
+	);
+}
+
+async function streamLength(stream: ReadableStream<Uint8Array> | null): Promise<number> {
+	assert(stream);
+	let length = 0;
+	for await (const chunk of stream) length += chunk.byteLength;
+	return length;
+}
+
+function formBody(contents: Uint8Array<ArrayBuffer>): FormData {
+	const body = new FormData();
+	body.append('attachment', new File([contents], 'example.bin'));
+	return body;
+}
+
+export async function measureFiles({
+	measure,
+	request,
+	first,
+	api,
+	environment,
+	samples,
+}: FileWorkloads) {
+	const limit = Number(environment.MAX_REQUEST_BODY_BYTES);
+	assert(
+		Number.isSafeInteger(limit) && limit >= 4 * MiB + 64 * KiB,
+		'Set MAX_REQUEST_BODY_BYTES to 5242880 for file workloads',
+	);
+	const guard = createBodySizeLimitMiddleware(limit);
+	const url = 'http://benchmark.test/attachment';
+	const upload = async (label: string, size: number, n = samples) => {
+		const file = new Uint8Array(size).fill(38);
+		const digest = Bun.hash.crc32(file);
+		const send = async () => {
+			const body = formBody(file);
+			const response = await request(api + '/attachment', 200, {
+				method: 'POST',
+				headers: first,
+				body,
+			});
+			assert.deepEqual(await response.json(), { size, digest });
+		};
+		await send();
+		await measure(`multipart-${label}`, send, 4, n);
+	};
+
+	// Keep the legacy sample in the same position and verify the same response.
+	await upload('64k', 64 * KiB);
+	await upload('4k', 4 * KiB);
+	await upload('1m', MiB, Math.min(samples, 48));
+	await upload('4m', 4 * MiB, Math.min(samples, 24));
+
+	const directory = await mkdtemp(join(tmpdir(), 'strata-files-'));
+	try {
+		const storage = new LocalStorageDriver(directory);
+		for (const { label, size, n } of [
+			{ label: '64k', size: 64 * KiB, n: samples },
+			{ label: '4m', size: 4 * MiB, n: Math.min(samples, 24) },
+		]) {
+			const contents = new Uint8Array(size).fill(38);
+			const digest = Bun.hash.crc32(contents);
+			const encoded = new Request(url, { method: 'POST', body: formBody(contents) });
+			const headers = new Headers(encoded.headers);
+			const envelope = await encoded.bytes();
+			assert(envelope.byteLength < limit);
+			const incoming = () => new Request(url, { method: 'POST', headers, body: chunked(envelope) });
+			const phase = (name: string, work: (i: number) => Promise<void>) =>
+				measure(`file-${name}-${label}`, work, 4, n);
+
+			const extract = (form: Awaited<ReturnType<Request['formData']>>) => {
+				const file = form.get('attachment');
+				assert(file instanceof File);
+				assert.equal(file.size, size);
+				return file;
+			};
+			if (label === '64k') {
+				await phase('request-stream-setup', async () => {
+					await incoming().body?.cancel();
+				});
+				await phase('guarded-stream-setup', async () => {
+					const req = incoming();
+					await guard(req, async () => {
+						assert(req.body);
+						return undefined;
+					});
+				});
+				await phase('request-stream-read', async () => {
+					assert.equal(await streamLength(incoming().body), envelope.byteLength);
+				});
+				await phase('guarded-stream-read', async () => {
+					const req = incoming();
+					await guard(req, async () => {
+						assert.equal(await streamLength(req.body), envelope.byteLength);
+						return undefined;
+					});
+				});
+				await phase('request-bytes', async () => {
+					assert.equal((await incoming().bytes()).byteLength, envelope.byteLength);
+				});
+				await phase('request-arraybuffer', async () => {
+					assert.equal((await incoming().arrayBuffer()).byteLength, envelope.byteLength);
+				});
+				await phase('request-formdata', async () => {
+					extract(await incoming().formData());
+				});
+			}
+			await phase('guarded-formdata', async () => {
+				const req = incoming();
+				await guard(req, async () => {
+					extract(await req.formData());
+					return undefined;
+				});
+			});
+			const parsed = await incoming().formData();
+			const file = extract(parsed);
+			if (label === '64k') {
+				await phase('extract', async () => {
+					extract(parsed);
+				});
+				await phase('blob-bytes', async () => {
+					assert.equal((await file.bytes()).byteLength, size);
+				});
+				await phase('blob-arraybuffer-view', async () => {
+					assert.equal(new Uint8Array(await file.arrayBuffer()).byteLength, size);
+				});
+			}
+			await phase('streaming-multipart', async () => {
+				const req = incoming();
+				await guard(req, async () => {
+					const policy = { maxBytes: size, allowUnknownMime: true };
+					const upload = await parseMultipartUploadStream(req, 'attachment', policy);
+					assert.equal(upload.fileName, file.name);
+					assert.equal(await streamLength(upload.stream()), size);
+					return undefined;
+				});
+			});
+			const localPath = join(directory, 'input.bin');
+			assert.equal(await Bun.write(localPath, contents), size);
+			await phase('native-write', async (i) => {
+				assert.equal(await Bun.write(join(directory, `native-${i}.bin`), file), size);
+			});
+			await phase('local-write-stream', async (i) => {
+				await storage.writeStream(`stream-${i}.bin`, chunked(contents));
+			});
+			if (label === '64k') {
+				await phase('native-file-read', async () => {
+					assert.equal(await streamLength(Bun.file(localPath).stream()), size);
+				});
+				await phase('local-file-delivery', async () => {
+					const stream = await storage.readStream('input.bin');
+					assert(stream);
+					assert.equal(await streamLength(new Response(stream).body), size);
+				});
+				await phase('digest-and-response', async () => {
+					const response = Response.json({ size, digest: Bun.hash.crc32(contents) });
+					assert.equal(response.status, 200);
+					assert.deepEqual(await response.json(), { size, digest });
+				});
+			}
+		}
+		const pixel = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+		const image = await new Bun.Image(pixel).resize(800, 600, { fit: 'fill' }).png().bytes();
+		await measure(
+			'file-image-thumbnail',
+			async () => {
+				const result = await transformImageContents(image, { width: 200, format: 'webp' });
+				assert.equal(result.width, 200);
+				assert.equal(result.height, 150);
+				assert.equal(result.contentType, 'image/webp');
+			},
+			4,
+			Math.min(samples, 24),
+		);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+}

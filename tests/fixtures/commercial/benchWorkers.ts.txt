@@ -1,0 +1,590 @@
+import assert from 'node:assert/strict';
+
+import { createCacheBindings } from '@getstrata/bootstrap';
+import { CORE_CACHE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import { defineDurableListener } from '@getstrata/core/events/outbox';
+import { defineJob, Job, type JobContext } from '@getstrata/core/queue';
+import { streamQueueKey, streamRetryKey } from '@getstrata/core/queue/redisQueue';
+import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { RedisClient } from 'bun';
+
+import type { BootstrappedApp } from './src/bootstrap/createApp.ts';
+
+type Database = ReturnType<typeof createBunSqlPool>;
+type Environment = Readonly<Record<string, string | undefined>>;
+type DeliveryRow = { status: string; attempts: number | string };
+type Measure = (
+	name: string,
+	work: (i: number) => Promise<void>,
+	concurrency?: number,
+	n?: number,
+) => Promise<{ ms: number }>;
+type Context = {
+	measure: Measure;
+	db: Database;
+	environment: Environment;
+	app: BootstrappedApp;
+	samples: number;
+	apps: BootstrappedApp[];
+	backlog: number;
+};
+
+function workerBindings(environment: Environment) {
+	return createCacheBindings({
+		driver: 'redis',
+		redisUrl: environment.REDIS_URL,
+		namespace: `${environment.APP_KEY_PREFIX}:worker:`,
+		ttlMs: 120000,
+	});
+}
+const parallelism = 4;
+const observerIntervalMs = 20;
+const outboxEvent = 'bench.worker.receipt';
+const listenerTimings: number[] = [];
+let activeListeners = 0;
+let peakListeners = 0;
+const observedListenerEffects = new Set<string>();
+
+export const workerBenchListeners = ['stock', 'catalog'].map((name) =>
+	defineDurableListener({
+		name: 'bench-worker-' + name,
+		event: outboxEvent,
+		dependencies: { cache: CORE_CACHE_TOKEN },
+		async handle(event, { database, signal }, { cache }) {
+			const start = performance.now();
+			peakListeners = Math.max(peakListeners, ++activeListeners);
+			try {
+				assert(event.tenantId === 1 || event.tenantId === 2);
+				const [row] = await database.execute<{ tenant_id: number; stock: number }>({
+					text: 'SELECT tenant_id, stock FROM products WHERE id=$1',
+					params: [3],
+				});
+				assert.deepEqual(row, { tenant_id: event.tenantId, stock: 10000 });
+				const key = `${event.id}:${name}`;
+				await cache.put(key, event.tenantId, 120000);
+				assert.equal(await cache.get(key), event.tenantId);
+				signal.throwIfAborted();
+				assert(!observedListenerEffects.has(key));
+				observedListenerEffects.add(key);
+			} finally {
+				listenerTimings.push(performance.now() - start);
+				activeListeners--;
+			}
+		},
+	}),
+);
+
+async function until(description: string, ready: () => Promise<boolean>) {
+	const deadline = performance.now() + 15000;
+	while (!(await ready())) {
+		assert(performance.now() < deadline, `${description} timed out`);
+		await Bun.sleep(observerIntervalMs);
+	}
+}
+
+async function bounded<T>(description: string, work: Promise<T>): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			work,
+			new Promise<never>((_resolve, reject) => {
+				timer = setTimeout(() => reject(new Error(`${description} timed out`)), 15000);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+function percentiles(values: number[]) {
+	assert(values.length > 0);
+	const sorted = [...values].sort((a, b) => a - b);
+	const at = (q: number) => sorted[Math.ceil(sorted.length * q) - 1];
+	return { p50: at(0.5), p95: at(0.95) };
+}
+
+// Track native statement phases without exporting statement text or counting the observer role.
+async function outboxStatements(db: Database) {
+	const [row] = await db`SELECT
+		coalesce(sum(calls) FILTER (WHERE query ~* '^INSERT INTO strata_outbox_event'),0) AS events,
+		coalesce(sum(calls) FILTER (WHERE query ~* '^INSERT INTO strata_outbox_delivery'),0) AS deliveries,
+		coalesce(sum(calls) FILTER (WHERE query ~* '^SELECT event_id, listener_name, attempts, max_attempts'),0) AS claimProbes,
+		coalesce(sum(calls) FILTER (WHERE query ~* '^UPDATE strata_outbox_delivery SET status.+lease_token.+lease_until ='),0) AS claims,
+		coalesce(sum(calls) FILTER (WHERE query ~* '^UPDATE strata_outbox_delivery SET status.+available_at.+completed_at'),0) AS acknowledgements,
+		coalesce(sum(calls) FILTER (WHERE query ~* 'SELECT lease_until FROM strata_outbox_delivery WHERE event_id.*AND attempts ='),0) AS leaseReads,
+		coalesce(sum(calls) FILTER (WHERE query ~* '^SELECT .+clock_timestamp[(][)].+ AS now_ms'),0) AS standaloneClockReads,
+		coalesce(sum(total_exec_time) FILTER (WHERE query ~* '^INSERT INTO strata_outbox_'),0) AS insertionMs,
+		coalesce(sum(total_exec_time) FILTER (WHERE query ~* '^SELECT event_id, listener_name, attempts, max_attempts|^UPDATE strata_outbox_delivery SET status.+lease_token.+lease_until ='),0) AS claimMs,
+		coalesce(sum(total_exec_time) FILTER (WHERE query ~* '^UPDATE strata_outbox_delivery SET status.+available_at.+completed_at'),0) AS ackMs
+	FROM observer.pg_stat_statements
+	WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
+	AND userid<>(SELECT usesysid FROM pg_user WHERE usename=current_user)`;
+	return new Map(Object.entries(row).map(([field, value]) => [field, Number(value)]));
+}
+
+function statementDelta(before: Map<string, number>, after: Map<string, number>) {
+	return Object.fromEntries(
+		[...after].map(([field, value]) => [field, value - (before.get(field) ?? 0)]),
+	);
+}
+
+async function measureOutbox({ measure, db, environment, apps, app, backlog, samples }: Context) {
+	const { bootstrapApp } = await import('./src/bootstrap/createApp.ts');
+	const outbox = await bootstrapApp({ mode: 'outbox-worker', environment });
+	apps.push(outbox);
+	const completed = async () =>
+		Number((await db`SELECT count(*) AS n FROM orders WHERE placed_at IS NOT NULL`)[0].n);
+	const leaseRows = () => db<DeliveryRow[]>`SELECT status, attempts FROM strata_outbox_delivery`;
+	assert.equal(await completed(), 0);
+	assert.equal((await leaseRows()).length, backlog);
+	const before = await outboxStatements(db);
+	const drain = await measure(
+		'outbox-drain',
+		async () => {
+			const polling = outbox.outboxWorker.start();
+			try {
+				await Promise.race([
+					polling,
+					until('checkout outbox drain', async () => {
+						const [row] =
+							await db`SELECT count(*) FILTER(WHERE status='failed')::int AS failed,count(*) FILTER(WHERE status='completed')::int AS completed FROM strata_outbox_delivery`;
+						assert.equal(row.failed, 0);
+						return row.completed === backlog;
+					}),
+				]);
+			} finally {
+				await outbox.outboxWorker.stop();
+				await polling;
+			}
+		},
+		1,
+		1,
+	);
+	assert.equal(await completed(), backlog);
+	assert((await leaseRows()).every((row) => Number(row.attempts) === 1));
+	const events = await db<{ ms: number | string }[]>`SELECT completed_at-created_at AS ms
+		FROM strata_outbox_event e JOIN strata_outbox_delivery d ON d.event_id=e.id`;
+	assert.equal(events.length, backlog);
+	const backlogDelay = percentiles(events.map(({ ms }) => Number(ms)));
+	Object.assign(drain, {
+		deliveries: backlog,
+		deliveriesPerSecond: (backlog * 1000) / drain.ms,
+		dispatchP50: backlogDelay.p50,
+		dispatchP95: backlogDelay.p95,
+
+		outboxSql: statementDelta(before, await outboxStatements(db)),
+	});
+	assert((await outbox.application.stop()).successful);
+
+	const n = Math.min(samples, 12);
+	const publish = (id: string, tenantId: number, rollback = false) =>
+		app.invoke(
+			{
+				kind: 'command',
+				actor: { kind: 'system', policy: 'bench.outbox' },
+				tenant: { id: tenantId },
+			},
+			({ database, policy }) =>
+				policy.run(database, { kind: 'tenant', tenantId }, async (tx) => {
+					assert.equal(await app.outbox.publish(tx, outboxEvent, { id }, { id }), id);
+					if (rollback) throw new Error('Benchmark requested rollback');
+				}),
+		);
+	await assert.rejects(publish('bench-outbox-rollback', 1, true), /Benchmark requested rollback/);
+	assert.equal(
+		(await db`SELECT id FROM strata_outbox_event WHERE id='bench-outbox-rollback'`).length,
+		0,
+	);
+	const beforePublish = await outboxStatements(db);
+	const publication = await measure(
+		'outbox-publish',
+		(i) => publish('bench-publish-' + i, 1 + (i % 2)),
+		parallelism,
+		n,
+	);
+	Object.assign(publication, {
+		outboxSql: statementDelta(beforePublish, await outboxStatements(db)),
+	});
+
+	const workers = await Promise.all(
+		Array.from({ length: 2 }, async () => {
+			const worker = await bootstrapApp({
+				mode: 'outbox-worker',
+				environment,
+				services: workerBindings(environment),
+			});
+			apps.push(worker);
+			return worker.outboxWorker;
+		}),
+	);
+	const loops: Promise<void>[] = [];
+	const { promise: loopFailure, reject: rejectLoop } = Promise.withResolvers<never>();
+	void loopFailure.catch(() => {});
+	async function observe(id: string) {
+		const rows = await db<
+			DeliveryRow[]
+		>`SELECT status, attempts FROM strata_outbox_delivery WHERE event_id=${id}`;
+		assert.equal(rows.length, workerBenchListeners.length);
+		assert(!rows.some((row) => row.status === 'failed'));
+		return rows.every((row) => row.status === 'completed' && Number(row.attempts) === 1);
+	}
+	try {
+		const beforeChunk = await outboxStatements(db);
+		const chunk = await measure(
+			'outbox-injected-drain',
+			async () => {
+				loops.push(...workers.map((worker) => worker.start()));
+				void Promise.race(loops).then(
+					() => rejectLoop(new Error('Outbox worker stopped early')),
+					rejectLoop,
+				);
+				await Promise.race([
+					loopFailure,
+					until('injected listener backlog', async () => {
+						const rows =
+							await db`SELECT count(*) AS n FROM strata_outbox_delivery WHERE event_id LIKE 'bench-publish-%' AND status='completed' AND attempts=1`;
+						return Number(rows[0].n) === n * workerBenchListeners.length;
+					}),
+				]);
+			},
+			1,
+			1,
+		);
+		Object.assign(chunk, {
+			deliveries: n * workerBenchListeners.length,
+			deliveriesPerSecond: (n * workerBenchListeners.length * 1000) / chunk.ms,
+			outboxSql: statementDelta(beforeChunk, await outboxStatements(db)),
+		});
+		// With the queue empty, both workers return to the standard one-second idle cadence.
+		assert.equal(observedListenerEffects.size, n * workerBenchListeners.length);
+		listenerTimings.length = 0;
+		peakListeners = 0;
+		const beforeSteady = await outboxStatements(db);
+		const steady = await measure(
+			'outbox-steady',
+			async (i) => {
+				const id = 'bench-steady-' + i;
+				await publish(id, 1 + (i % 2));
+				await Promise.race([loopFailure, until(`completion of ${id}`, () => observe(id))]);
+			},
+			parallelism,
+			n,
+		);
+		const rows = await db<
+			(DeliveryRow & { ms: number | string })[]
+		>`SELECT completed_at-created_at AS ms, status, attempts
+			FROM strata_outbox_event e JOIN strata_outbox_delivery d ON d.event_id=e.id
+			WHERE e.id LIKE 'bench-steady-%'`;
+		assert.equal(rows.length, n * workerBenchListeners.length);
+		assert(rows.every((row) => row.status === 'completed' && Number(row.attempts) === 1));
+		assert.equal(observedListenerEffects.size, 2 * n * workerBenchListeners.length);
+		assert.equal(listenerTimings.length, rows.length);
+		Object.assign(steady, {
+			deliveries: rows.length,
+			deliveriesPerSecond: (rows.length * 1000) / steady.ms,
+			persistedEventToAckMs: percentiles(rows.map(({ ms }) => Number(ms))),
+			listenerBodyMs: percentiles(listenerTimings),
+			maxActiveListeners: peakListeners,
+			configuredWorkers: workers.length,
+			outboxSql: statementDelta(beforeSteady, await outboxStatements(db)),
+		});
+		const beforeIdle = await outboxStatements(db);
+		const idle = await measure('outbox-idle', () => Bun.sleep(1100), 1, 1);
+		Object.assign(idle, {
+			configuredWorkers: workers.length,
+			outboxSql: statementDelta(beforeIdle, await outboxStatements(db)),
+		});
+	} finally {
+		await Promise.all(workers.map((worker) => worker.stop()));
+		await Promise.all(loops);
+	}
+}
+
+async function redisStats(redis: RedisClient) {
+	const [info, cpu] = await Promise.all([
+		redis.send('INFO', ['commandstats']),
+		redis.send('INFO', ['CPU']),
+	]);
+	assert.equal(typeof info, 'string');
+	assert.equal(typeof cpu, 'string');
+	const counter = (command: string) =>
+		Number(new RegExp(`^cmdstat_${command}:calls=(\\d+),`, 'm').exec(info)?.[1] ?? 0);
+	const serverCpu = (field: string) =>
+		Number(new RegExp(`^used_cpu_${field}:([\\d.]+)`, 'm').exec(cpu)?.[1] ?? 0);
+	return {
+		cpuUs: (serverCpu('sys') + serverCpu('user')) * 1000000,
+		eval: counter('eval') + counter('evalsha'),
+		xadd: counter('xadd'),
+		xack: counter('xack'),
+		xgroup: counter('xgroup\\|create'),
+		xclaim: counter('xclaim'),
+		xautoclaim: counter('xautoclaim'),
+	};
+}
+
+async function measureQueue({ app, environment, measure, samples, apps, db }: Context) {
+	const { bootstrapApp } = await import('./src/bootstrap/createApp.ts');
+	const url = environment.REDIS_URL;
+	assert(url && environment.APP_KEY_PREFIX);
+	const redis = new RedisClient(url);
+	const keys = ['high', 'default', 'low'].map(
+		(priority) => `${environment.APP_KEY_PREFIX}:queue:${priority}`,
+	);
+	const depth = async () =>
+		(
+			await Promise.all(
+				keys.flatMap((key) => [
+					redis.send('XLEN', [streamQueueKey(key)]),
+					redis.send('ZCARD', [streamRetryKey(key)]),
+				]),
+			)
+		).reduce((total, count) => total + Number(count), 0);
+	const redisMeasure: Measure = async (name, work, concurrency = 1, n = samples) => {
+		const before = await redisStats(redis);
+		const stats = await measure(name, work, concurrency, n);
+		const after = await redisStats(redis);
+		Object.assign(stats, {
+			redisServerCpuUsPerOp: (after.cpuUs - before.cpuUs) / n,
+			redisEvalPerOp: (after.eval - before.eval) / n,
+			redisXaddPerOp: (after.xadd - before.xadd) / n,
+			redisXackPerOp: (after.xack - before.xack) / n,
+			redisGroupCreates: after.xgroup - before.xgroup,
+			redisXclaimPerOp: (after.xclaim - before.xclaim) / n,
+			redisXautoclaimPerOp: (after.xautoclaim - before.xautoclaim) / n,
+		});
+		return stats;
+	};
+	const sealed = new Set<string>();
+	const signals = new Map<string, AbortSignal>();
+	const reached = new Map<string, () => void>();
+	const pendingSince = new Map<string, number>();
+	const queueLatencies: number[] = [];
+	const started = (id: string) => {
+		const since = pendingSince.get(id);
+		if (since !== undefined) {
+			queueLatencies.push(performance.now() - since);
+			pendingSince.delete(id);
+		}
+	};
+	const completed = (id: string, context: { signal: AbortSignal }) => {
+		context.signal.throwIfAborted();
+		assert(!sealed.has(id), 'duplicate successful job: ' + id);
+		sealed.add(id);
+		signals.set(id, context.signal);
+		reached.get(id)?.();
+	};
+	const waitForJob = (id: string) => new Promise<void>((resolve) => reached.set(id, resolve));
+	const shutdownEntered = Promise.withResolvers<void>();
+	const shutdownRelease = Promise.withResolvers<void>();
+	const leaseGroupReady = Promise.withResolvers<void>();
+	const leaseJobs = Math.min(samples, parallelism);
+	class Receipt extends Job<{ id: string }> {
+		static override readonly jobName = 'bench.receipt';
+		async handle({ id }: { id: string }, context?: JobContext) {
+			assert(context);
+			assert.equal(context.attempt, 1);
+			assert.equal(context.tenant, undefined);
+			started(id);
+			if (id === 'shutdown') {
+				shutdownEntered.resolve();
+				await shutdownRelease.promise;
+			}
+			completed(id, context);
+		}
+	}
+	type TenantJob = { id: string; tenantId: number; mode: 'db' | 'retry' | 'lease' };
+	const attempts = new Map<string, { id: string; number: number }[]>();
+	let active = 0;
+	let maxActive = 0;
+	const visibilityMs = 150;
+	const handlerDelayMs = 350;
+	const TenantReceipt = defineJob({
+		name: 'bench.tenant.receipt',
+		dependencies: { cache: CORE_CACHE_TOKEN },
+		maxAttempts: 2,
+		backoffMs: 25,
+		async handle({ id, tenantId, mode }: TenantJob, context, { cache }) {
+			assert.equal(context.tenant?.id, tenantId);
+			started(id);
+			const history = attempts.get(id) ?? [];
+			const number = history.length + 1;
+			assert.equal(context.attempt, number);
+			assert.equal(context.jobId, history[0]?.id ?? context.jobId);
+			history.push({ id: context.jobId, number });
+			attempts.set(id, history);
+			if (mode === 'retry' && number === 1) throw new Error('Benchmark requested retry');
+			maxActive = Math.max(maxActive, ++active);
+			if (mode === 'lease' && active === leaseJobs) leaseGroupReady.resolve();
+			try {
+				assert(context.withTenantDatabase);
+				await context.withTenantDatabase(async (tx) => {
+					const [row] = await tx.execute<{ tenant_id: number; stock: number }>({
+						text: 'SELECT tenant_id, stock FROM products WHERE id=$1',
+						params: [3],
+					});
+					assert.deepEqual(row, { tenant_id: tenantId, stock: 10000 });
+				});
+				await cache.put('bench-queue-' + id, tenantId, 120000);
+				assert.equal(await cache.get('bench-queue-' + id), tenantId);
+				if (mode === 'lease') {
+					await leaseGroupReady.promise;
+					await Bun.sleep(handlerDelayMs);
+				}
+				completed(id, context);
+			} finally {
+				active--;
+			}
+		},
+	});
+	const dispatch = (id: string) => {
+		pendingSince.set(id, performance.now());
+		return app.queue.dispatch(new Receipt(), { id }, { immediate: true });
+	};
+	const enqueue = (payload: TenantJob) =>
+		runWithTenant(
+			{ id: payload.tenantId, slug: payload.tenantId === 1 ? 'default' : 'other' },
+			() => {
+				pendingSince.set(payload.id, performance.now());
+				return app.queue.dispatch(new TenantReceipt(), payload, { immediate: true });
+			},
+		);
+	try {
+		const beforeFailures = Number((await db`SELECT count(*) AS n FROM failed_job`)[0].n);
+		const sequential = await bootstrapApp({ mode: 'worker', environment });
+		apps.push(sequential);
+		for (const target of [sequential, app])
+			target.registry.register(Receipt.jobName, () => new Receipt());
+		app.registry.register(TenantReceipt.jobName, () => new TenantReceipt());
+		// Credentials can enqueue invalidation before the benchmark begins.
+		const unmeasured = await depth();
+		for (let i = 0; i < unmeasured; i++) assert(await sequential.worker.processNext());
+		assert.equal(await depth(), 0);
+		await dispatch('warm');
+		assert(await sequential.worker.processNext());
+		assert(sealed.has('warm'));
+		queueLatencies.length = 0;
+		const sequentialJobs = await redisMeasure('redis-job', async (i) => {
+			const id = 'seq-' + i;
+			await dispatch(id);
+			assert(await sequential.worker.processNext());
+			assert(sealed.has(id));
+		});
+		Object.assign(sequentialJobs, { admissionToHandlerMs: percentiles(queueLatencies.splice(0)) });
+		await redisMeasure('redis-dispatch', (i) => dispatch('backlog-' + i), parallelism);
+		assert.equal(await depth(), samples);
+		const backlogJobs = await redisMeasure('redis-completion', async () => {
+			assert(await sequential.worker.processNext());
+		});
+		for (let i = 0; i < samples; i++) assert(sealed.has('backlog-' + i));
+		Object.assign(backlogJobs, { admissionToHandlerMs: percentiles(queueLatencies.splice(0)) });
+		assert.equal(await depth(), 0);
+		assert((await sequential.application.stop()).successful);
+
+		const worker = await bootstrapApp({
+			mode: 'worker',
+			services: workerBindings(environment),
+			environment: {
+				...environment,
+				QUEUE_CONCURRENCY: String(parallelism),
+				QUEUE_VISIBILITY_MS: String(visibilityMs),
+			},
+		});
+		apps.push(worker);
+		worker.registry.register(Receipt.jobName, () => new Receipt());
+		worker.registry.register(TenantReceipt.jobName, () => new TenantReceipt());
+		const loop = worker.worker.start();
+		const loopFailure = loop.then(() => {
+			throw new Error('Redis worker stopped early');
+		});
+		void loopFailure.catch(() => {});
+		const empty = () => until('Redis reservation settlement', async () => (await depth()) === 0);
+		const wait = (id: string, ready: Promise<void>) =>
+			bounded(id, Promise.race([ready, loopFailure]));
+		// Include the last reservation settlement when reporting each bounded run's throughput.
+		async function runGroup(
+			name: string,
+			n: number,
+			send: (i: number, id: string) => Promise<void>,
+		) {
+			let remaining = n;
+			maxActive = 0;
+			const result = await redisMeasure(
+				name,
+				async (i) => {
+					const id = `${name}-${i}`;
+					const ready = waitForJob(id);
+					await send(i, id);
+					await wait(id, ready);
+					reached.delete(id);
+					if (--remaining === 0) await empty();
+				},
+				parallelism,
+				n,
+			);
+			assert.equal(queueLatencies.length, n);
+			assert(maxActive <= parallelism);
+			Object.assign(result, {
+				workerConcurrency: parallelism,
+				maxActiveTenantHandlers: maxActive,
+				admissionToHandlerMs: percentiles(queueLatencies.splice(0)),
+			});
+			assert.equal(await depth(), 0);
+			return result;
+		}
+		const warm = waitForJob('warm-bounded');
+		await dispatch('warm-bounded');
+		await wait('warm-bounded', warm);
+		await empty();
+		queueLatencies.length = 0;
+		await runGroup('redis-bounded', samples, (_i, id) => dispatch(id));
+		for (const mode of ['db', 'retry', 'lease'] as const) {
+			const n = mode === 'db' ? samples : leaseJobs;
+			const name = mode === 'db' ? 'redis-tenant-db' : `redis-${mode}`;
+			const result = await runGroup(name, n, async (i, id) => {
+				await enqueue({ id, tenantId: 1 + (i % 2), mode });
+			});
+			assert(
+				Array.from({ length: n }, (_value, i) => attempts.get(`${name}-${i}`)?.length).every(
+					(found) => found === (mode === 'retry' ? 2 : 1),
+				),
+			);
+			if (mode === 'lease') {
+				assert.equal(maxActive, n);
+				Object.assign(result, { visibilityMs, injectedSleepMs: handlerDelayMs });
+			}
+		}
+		await dispatch('shutdown');
+		await wait('shutdown job admission', shutdownEntered.promise);
+		await redisMeasure(
+			'redis-shutdown',
+			async () => {
+				const stopped = worker.application.stop();
+				try {
+					await Bun.sleep(observerIntervalMs);
+					assert(!sealed.has('shutdown'));
+				} finally {
+					shutdownRelease.resolve();
+				}
+				assert((await stopped).successful);
+				await loop;
+			},
+			1,
+			1,
+		);
+		assert(sealed.has('shutdown'));
+		assert((await worker.application.stop()).successful);
+		assert([...signals.values()].every((signal) => !signal.aborted));
+		assert.equal(await depth(), 0);
+		assert.equal(Number((await db`SELECT count(*) AS n FROM failed_job`)[0].n), beforeFailures);
+	} finally {
+		leaseGroupReady.resolve();
+		shutdownRelease.resolve();
+		redis.close();
+	}
+}
+
+export async function measureWorkers(context: Context) {
+	await measureOutbox(context);
+	await measureQueue(context);
+}

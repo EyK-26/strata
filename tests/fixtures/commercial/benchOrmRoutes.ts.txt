@@ -1,0 +1,92 @@
+import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
+
+import { Product, toCatalogProduct } from '../shop/index.ts';
+
+async function render(
+	views: ModuleServices['views'],
+	name: string,
+	data: Record<string, unknown>,
+	request: Request,
+	start: number,
+) {
+	const rendering = performance.now();
+	const response = await views.render(name, data, { request });
+	response.headers.set(
+		'server-timing',
+		`page;dur=${rendering - start}, view;dur=${performance.now() - rendering}`,
+	);
+	return response;
+}
+
+export default {
+	name: 'bench-orm',
+	webRoutes({ kernel, services: { views } }) {
+		const browse = { auth: 'required', ability: 'shop:catalog', surface: 'web' } as const;
+		return {
+			'/bench/dashboard': kernel.route(
+				(request) =>
+					render(
+						views,
+						'home',
+						{ layout: { title: 'Workspace dashboard' } },
+						request,
+						performance.now(),
+					),
+				browse,
+			),
+			'/bench/product': kernel.route(async (request, { database }) => {
+				const start = performance.now();
+				const id = Number(new URL(request.url).searchParams.get('id'));
+				const item = await database.model(Product).with('category').findOrFail(id);
+				return render(
+					views,
+					'shop/catalog',
+					{
+						layout: { title: 'Product details' },
+						products: [toCatalogProduct(item)],
+					},
+					request,
+					start,
+				);
+			}, browse),
+			'/bench/products': kernel.route(async (request, { database }) => {
+				const start = performance.now();
+				const { data, meta } = await database
+					.model(Product)
+					.where({ category_id: 1 })
+					.with('category')
+					.orderBy({ id: 'asc' })
+					.paginate({ page: 1, perPage: 20 });
+				return render(
+					views,
+					'shop/catalog',
+					{
+						layout: { title: `Catalog page ${meta.page} of ${meta.last_page}` },
+						products: data.map(toCatalogProduct),
+					},
+					request,
+					start,
+				);
+			}, browse),
+			'/bench/catalog': kernel.route(async (request, { database }) => {
+				const start = performance.now();
+				const products = await database
+					.model(Product)
+					.with('category')
+					.orderBy({ id: 'asc' })
+					.limit(1000)
+					.get();
+				return render(
+					views,
+					'shop/catalog',
+					{
+						layout: { title: 'Full catalog' },
+						products: products.map(toCatalogProduct),
+					},
+					request,
+					start,
+				);
+			}, browse),
+		};
+	},
+} satisfies AppModule;
