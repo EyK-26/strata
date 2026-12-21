@@ -11,8 +11,8 @@ bun strata make:resource Product --crud
 This creates a model, migration, controller, form request, JSON presenter, policy
 and route factory. The generated table has a numeric `id`, a `name` and
 timestamps. The API supports list, create, read, update and delete. The list is
-paginated, and OpenAPI uses the same request and presenter definitions as the
-controller.
+paginated in ascending `id` order. OpenAPI uses the same request and presenter
+definitions as the controller.
 
 1. Import `Product` from `./Product.ts` into `src/models/register.ts` and add it
    to `modelDefinitions`.

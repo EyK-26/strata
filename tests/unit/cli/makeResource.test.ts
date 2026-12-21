@@ -66,6 +66,7 @@ test('grouped resource files agree on model, validation, projection and policy',
 			'toProductResource } from "../../resources/Shop/ProductResource.ts"',
 		);
 		expect(controller).toContain('database.model(ResourceModel).query()');
+		expect(controller).toContain('.orderBy({ id: "asc" })');
 		const request = await readFile('src/http/requests/Shop/SaveProductRequest.ts', 'utf8');
 
 		expect(request).toContain('name: [required(), stringRule(), minLength(1), maxLength(120)]');

@@ -115,7 +115,13 @@ changes to your file while retaining its current behavior.
   when a client checks the length.
 - Recheck callers that encode arrays or objects in query strings manually.
   Generated clients now follow the declared query style and explode setting.
-  Review generation errors for unsupported combinations before deploying.
+  A required query parameter must produce a wire entry. For example, an empty
+  exploded array now throws before the request is sent. URL-encoded bodies
+  accept scalar fields and skip undefined properties. For structured fields
+  or custom encoding, use `x-strata-raw-body: true` and supply the encoded body.
+- Both forms of `defineEventListener` now participate in shutdown. Pass the
+  second callback argument (`signal`) or the named handler's `context.signal`
+  to cancellable work. Shutdown waits for admitted deliveries within its budget.
 - Resource controllers and service injection are opt-in. Register each exposed
   action deliberately. Keep authorization policies in place when replacing
   individual routes.

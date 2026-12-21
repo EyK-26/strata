@@ -386,16 +386,24 @@ follows each query parameter's OpenAPI metadata.
 | `style: 'form'` and `explode: false`        | `filters: { color: 'red' }`   | `filters=color,red`      |
 | `style: 'deepObject'` and `explode: true`   | `filters: { color: 'red' }`   | `filters%5Bcolor%5D=red` |
 
-Empty exploded arrays and objects emit no keys. Empty comma-delimited arrays
-and objects emit an empty value for the parameter name. Omitted values and
-undefined object properties are skipped. Explicit empty strings, zero and
-false are transmitted.
+Optional empty exploded arrays and objects emit no keys. A required parameter
+must produce at least one query entry, or the client rejects the call before
+sending it. Empty comma-delimited arrays and objects emit an empty value for
+the parameter name. Omitted values and undefined object properties are skipped.
+Explicit empty strings, zero and false are transmitted.
 
 Give query parameters distinct serialized keys. The client rejects requests
 when two parameters would use the same key, including collisions with a
 credential supplied through the query string. SDK generation reports the
 operation and parameter for unsupported contracts, such as nested query values,
 `spaceDelimited` or `pipeDelimited` styles, and `allowReserved: true`.
+
+For `application/x-www-form-urlencoded` request bodies, pass an object with
+declared scalar fields or a scalar-valued dictionary. The client skips
+undefined fields and form-encodes each remaining field. SDK generation
+rejects structured form fields and custom field encoding. For those contracts,
+set `x-strata-raw-body: true` on the media type and pass the body you encoded
+as a fetch `BodyInit`.
 
 ## Write a controller and register routes
 

@@ -11,15 +11,14 @@ import {
 	ServiceContainer,
 	type ServiceContainerLike,
 } from '@getstrata/core/contracts/container';
-import {
-	bindExecutionServices,
-	compileHandlerDependencies,
-	valueService,
-} from '@getstrata/core/contracts/services';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import { valueService } from '@getstrata/core/contracts/services';
 import { defineJob, Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import { createApplication } from '@getstrata/core/runtime/application';
+
+import { bindExecutionServices } from '../../src/core/contracts/handlerScope';
 
 const GREETING = createServiceToken<string>('fixture.greeting');
 

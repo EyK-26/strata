@@ -21,6 +21,7 @@ The runner removes its generated projects, database, roles, prefixed Redis keys 
 
 - `scripts/verify-starter-outbox.ts` exercises public event publication, committed delivery, worker interruption and leased recovery against a packed RLS application.
 - `scripts/verify-model-generator.ts` exercises installed model, migration, factory, seeder and resource controller generation.
+- `scripts/verify-rls-resource-generator.ts` exercises generated CRUD, policy checks and workspace isolation using React sessions and API tokens against PostgreSQL.
 - `scripts/verify-starter-pairwise.ts` qualifies React and API-only shapes across tenancy, authentication and driver combinations.
 - `scripts/verify-starter-billing-rollback.ts --tenancy=rls --webhooks` exercises the installed billing and webhook schema boundaries. `tests/unit/bootstrap/outboundWebhooks.test.ts` checks workspace-scoped delivery metadata, and `tests/unit/stripeWebhook.test.ts` checks the inbound signing contract with synthetic fixtures.
 - `tests/e2e/generatedRuntime.test.ts` covers the deployment profile using installed CLI, OpenAPI and HTTP commands. `scripts/verify-starter-readiness.ts` runs the generated onboarding flow with owned services and verifies that dependency failures prevent admission.

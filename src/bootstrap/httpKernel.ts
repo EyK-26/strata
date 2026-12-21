@@ -1,10 +1,7 @@
 import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { AppRouteDeclarations, AppRouteMap } from '@getstrata/core/contracts/di';
-import {
-	compileHandlerDependencies,
-	type HandlerDependencies,
-	type HandlerServices,
-} from '@getstrata/core/contracts/services';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import type { HandlerDependencies, HandlerServices } from '@getstrata/core/contracts/services';
 import type { AnyModelClass } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';

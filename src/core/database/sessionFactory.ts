@@ -1,9 +1,9 @@
-import { markFrameworkAuthority } from '@getstrata/core/contracts/services';
 import { mapDatabaseError } from '@getstrata/core/database/errors';
 
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionOperations } from '../contracts/executionOperations';
 import type { OwnedExecution } from '../contracts/executionOwnership';
+import { markFrameworkAuthority } from '../contracts/handlerScope';
 
 import type { SqlStatement, TransactionOptions } from './driverPorts';
 import type { DatabaseManager } from './manager';

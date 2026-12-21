@@ -231,7 +231,18 @@ export class StrataClient {
     if (body === undefined) throw new globalThis.TypeError("Required operation body");
     if (init.body !== undefined && (contentType === "application/x-www-form-urlencoded" || contentType === undefined)) {
       headers.set("Content-Type", "application/x-www-form-urlencoded");
-      return await this.request(path, { ...requestInit, headers, method, body: new globalThis.URLSearchParams(globalThis.Object.entries(init.body ?? {}).map(([name, value]) => [name, globalThis.String(value)])) });
+      if (!init.body || typeof init.body !== "object" || globalThis.Array.isArray(init.body)) {
+        throw new globalThis.TypeError("Expected an object for the URL-encoded body");
+      }
+      const form = new globalThis.URLSearchParams();
+      for (const [name, value] of globalThis.Object.entries(init.body)) {
+        if (value === undefined) continue;
+        if (value !== null && typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+          throw new globalThis.TypeError("Expected a scalar value in URL-encoded body field " + name);
+        }
+        form.append(name, globalThis.String(value));
+      }
+      return await this.request(path, { ...requestInit, headers, method, body: form });
     }
     if (init.body !== undefined && (contentType === "multipart/form-data")) {
       headers.delete("Content-Type");

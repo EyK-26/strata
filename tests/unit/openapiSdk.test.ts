@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { generateOpenApiSpec, renderTypeScriptSdk } from '@getstrata/core/openapi/generator';
 import type {
+	OpenApiMediaType,
 	OpenApiOperation,
 	OpenApiParameter,
 	RegisteredRoute,
@@ -104,11 +105,49 @@ const spec = generateOpenApiSpec([
 					'application/x-www-form-urlencoded': {
 						schema: {
 							type: 'object',
-							properties: { field: { type: 'string' } },
+							properties: {
+								field: { type: 'string' },
+								'optional &': { type: 'string' },
+								absent: { type: 'string' },
+								count: { type: 'integer' },
+								active: { type: 'boolean' },
+								cleared: { type: ['string', 'null'] },
+							},
 							required: ['field'],
 						},
 					},
 					'multipart/form-data': { schema: { type: 'object' } },
+				},
+			},
+		},
+	},
+	{
+		path: '/raw-form',
+		method: 'POST',
+		middleware: [],
+		openApi: {
+			requestBody: {
+				required: true,
+				content: {
+					'application/x-www-form-urlencoded': {
+						schema: { type: 'object', properties: { tags: tags.schema } },
+						encoding: { tags: { style: 'form', explode: true } },
+						'x-strata-raw-body': true,
+					},
+				},
+			},
+		},
+	},
+	{
+		path: '/form-dictionary',
+		method: 'POST',
+		middleware: [],
+		openApi: {
+			requestBody: {
+				content: {
+					'application/x-www-form-urlencoded; charset=UTF-8': {
+						schema: { $ref: '#/components/schemas/FormFields' },
+					},
 				},
 			},
 		},
@@ -170,9 +209,23 @@ const spec = generateOpenApiSpec([
 		middleware: [],
 		openApi: { parameters: [tags, filters] },
 	},
+	{
+		path: '/api/v1/required-search',
+		method: 'GET',
+		middleware: [],
+		openApi: {
+			parameters: [
+				{ ...tags, name: 'packedTags', required: true, explode: false },
+				{ ...filters, name: 'packedFilters', required: true, explode: false },
+				{ ...filters, required: true },
+				{ ...filters, name: 'selection', style: 'deepObject', required: true, explode: true },
+			],
+		},
+	},
 ]);
 
 spec.components.schemas = {
+	FormFields: { type: 'object', additionalProperties: { type: 'integer' } },
 	'Selection/~': {
 		type: 'object',
 		properties: { mode: { enum: ['all', 'any'] }, count: { type: 'integer', nullable: true } },
@@ -196,7 +249,18 @@ export async function inputs(client: Response) {
   await client.postOptional();
   await client.postOptional({ body: false });
   await client.postProtocol({ body: { field: 'hello world' } });
+  await client.postProtocol({ body: { field: '', 'optional &': '', count: 0, active: false, cleared: null } });
+  // @ts-expect-error a URL-encoded scalar field cannot be an array
+  await client.postProtocol({ body: { field: ['hello'] } });
+  // @ts-expect-error URL-encoded requests require their declared form field
+  await client.postProtocol({ body: { count: 0 } });
   await client.postProtocol({ contentType: 'multipart/form-data', body: new FormData() });
+  await client.postRawForm({ body: 'tags=red&tags=blue' });
+  // @ts-expect-error raw form bodies require a BodyInit
+  await client.postRawForm({ body: { tags: ['red'] } });
+  await client.postFormDictionary({ body: { count: 0 } });
+  // @ts-expect-error form dictionaries retain their declared scalar type
+  await client.postFormDictionary({ body: { count: false } });
   await client.postProvider({ body: '{ "unmodified": true }' });
   const search = { tags: ['red', 'blue'], expires: 20, signature: 'valid' };
   await client.getSearch({ operationQuery: { ...search, filters: { color: 'red' }, columns: ['title', 0], sort: { reversed: false }, selection: { mode: 'all', count: null } } });
@@ -210,12 +274,15 @@ export async function inputs(client: Response) {
   await client.getSearch({ operationQuery: { ...search, selection: { mode: 'none' } } });
   // @ts-expect-error query authentication is still required
   await client.getSearch({ operationQuery: { tags: [], expires: 20 } });
+  await client.getRequiredSearch({ operationQuery: { packedTags: [], packedFilters: {}, filters: { color: '' }, selection: { active: false } } });
 }
 `;
 
 const probe = `import assert from 'node:assert/strict';
 import { Response as Client } from './client.ts';
+let requests = 0;
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', async fetch(request) {
+  requests++;
   const url = new URL(request.url);
   return Response.json({ path: url.pathname, query: url.search, method: request.method, body: await request.text(), match: request.headers.get('If-Match'), media: request.headers.get('Content-Type') });
 } });
@@ -233,6 +300,29 @@ try {
   assert.equal((await (await client.postOptional()).json()).body, '');
   assert.equal((await (await client.postOptional({ body: false })).json()).body, 'false');
   assert.equal((await (await client.postProtocol({ body: { field: 'hello world' } })).json()).body, 'field=hello+world');
+  const formInput = Object.assign(Object.create({ inherited: 'ignore' }), {
+    field: 'x +&=☃',
+    'optional &': '',
+    absent: undefined,
+    count: 0,
+    active: false,
+    cleared: null,
+  });
+  const encoded = await (await client.postProtocol({ body: formInput })).json();
+  assert.equal(encoded.media, 'application/x-www-form-urlencoded');
+  assert.equal(encoded.body, 'field=x+%2B%26%3D%E2%98%83&optional+%26=&count=0&active=false&cleared=null');
+  const requestsBeforeInvalidBody = requests;
+  await assert.rejects(() => client.postProtocol({ body: 'field=x' }), /Expected an object for the URL-encoded body/);
+  await assert.rejects(() => client.postProtocol({ body: { field: { value: 'red' } } }), /Expected a scalar value in URL-encoded body field field/);
+  await assert.rejects(() => client.postProtocol({ body: { field: ['red', 'blue'] } }), /Expected a scalar value in URL-encoded body field field/);
+  assert.equal(requests, requestsBeforeInvalidBody);
+  const rawBody = 'tags=red%20blue&tags=%2B';
+  const raw = await (await client.postRawForm({ body: rawBody })).json();
+  assert.equal(raw.media, 'application/x-www-form-urlencoded');
+  assert.equal(raw.body, rawBody);
+  const dictionary = await (await client.postFormDictionary({ body: { 'record+': 123 } })).json();
+  assert.equal(dictionary.media, 'application/x-www-form-urlencoded; charset=UTF-8');
+  assert.equal(dictionary.body, 'record%2B=123');
   const form = new FormData();
   form.set('field', 'test');
   assert.match((await (await client.postProtocol({ contentType: 'multipart/form-data', body: form })).json()).media, /^multipart\\/form-data; boundary=/);
@@ -255,12 +345,21 @@ try {
   assert.equal(parsed.get('color'), 'red');
   assert.equal(parsed.get('selection[mode]'), 'all');
   assert.equal(parsed.get('signature'), auth.signature);
-  assert.equal((await (await client.getSearch({ operationQuery: { ...auth, tags: [], columns: [], sort: {} } })).json()).query, '?columns=&sort=&expires=20&signature=test%2Bsignature');
+  assert.equal((await (await client.getSearch({ operationQuery: { ...auth, tags: [''], columns: [], sort: {} } })).json()).query, '?tags=&columns=&sort=&expires=20&signature=test%2Bsignature');
   assert.equal((await (await client.getOptionalSearch({ operationQuery: { tags: [], filters: {} } })).json()).query, '');
+  assert.equal((await (await client.getOptionalSearch({ operationQuery: { filters: { color: undefined } } })).json()).query, '');
   assert.equal((await (await client.getOptionalSearch()).json()).query, '');
+  const required = { packedTags: [], packedFilters: {}, filters: { color: '' }, selection: { active: false } };
+  assert.equal((await (await client.getRequiredSearch({ operationQuery: required })).json()).query, '?packedTags=&packedFilters=&color=&selection%5Bactive%5D=false');
+  const requestsBeforeEmptyQuery = requests;
+  await assert.rejects(() => client.getSearch({ operationQuery: { ...auth, tags: [] } }), /Required operation query parameter tags must produce at least one query entry/);
+  await assert.rejects(() => client.getRequiredSearch({ operationQuery: { ...required, filters: {} } }), /Required operation query parameter filters must produce at least one query entry/);
+  await assert.rejects(() => client.getRequiredSearch({ operationQuery: { ...required, filters: { color: undefined } } }), /Required operation query parameter filters must produce at least one query entry/);
+  await assert.rejects(() => client.getRequiredSearch({ operationQuery: { ...required, selection: {} } }), /Required operation query parameter selection must produce at least one query entry/);
+  assert.equal(requests, requestsBeforeEmptyQuery);
   await assert.rejects(() => client.getSearch({ operationQuery: auth }), /Required operation query parameter: tags/);
   await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { signature: 'conflict' } } }), /Query key signature is shared by parameters signature and extras/);
-  await assert.rejects(() => client.getSearch({ operationQuery: { ...auth, tags: [], extras: { term: 'conflict' } } }), /Query key term is shared by parameters term and extras/);
+  await assert.rejects(() => client.getSearch({ operationQuery: { ...auth, tags: [''], extras: { term: 'conflict' } } }), /Query key term is shared by parameters term and extras/);
   await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { color: 'conflict' } } }), /Query key color is shared by parameters filters and extras/);
   await assert.rejects(() => client.getSearch({ operationQuery: { ...search, extras: { 'selection[mode]': 'conflict' } } }), { message: 'Query key selection[mode] is shared by parameters selection and extras' });
   await assert.rejects(() => client.getOptionalSearch({ operationQuery: { tags: 'red' } }), /Expected an array in query parameter tags/);
@@ -444,4 +543,41 @@ test('rejects a structured declaration using the query authentication parameter 
 	expect(() => renderTypeScriptSdk(document)).toThrow(
 		'GET /search query parameter "signature": query authentication requires a scalar parameter.',
 	);
+});
+
+test.each<[OpenApiMediaType, string]>([
+	[{}, 'expected an object with scalar fields'],
+	[{ schema: { type: 'string' } }, 'expected an object with scalar fields'],
+	[
+		{ schema: { type: 'object', properties: { tags: tags.schema } } },
+		'expected an object with scalar fields',
+	],
+	[
+		{ schema: { type: 'object', properties: { filter: filters.schema } } },
+		'expected an object with scalar fields',
+	],
+	[
+		{ schema: { type: 'object', additionalProperties: true } },
+		'expected an object with scalar fields',
+	],
+	[
+		{
+			schema: { type: 'object', properties: { field: { type: 'string' } } },
+			encoding: { field: { contentType: 'application/json' } },
+		},
+		'custom field encoding requires x-strata-raw-body',
+	],
+])('rejects unsupported URL-encoded body %j during SDK generation', (media, reason) => {
+	const mediaType = 'application/x-www-form-urlencoded; charset=UTF-8';
+
+	const document = generateOpenApiSpec([
+		{
+			path: '/submit',
+			method: 'POST',
+			middleware: [],
+			openApi: { requestBody: { content: { [mediaType]: media } } },
+		},
+	]);
+
+	expect(() => renderTypeScriptSdk(document)).toThrow(`POST /submit ${mediaType} body: ${reason}`);
 });

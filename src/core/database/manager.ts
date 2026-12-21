@@ -1,7 +1,8 @@
-import { markFrameworkAuthority } from '@getstrata/core/contracts/services';
 import { PersistenceError } from '@getstrata/core/database/errors';
 
 import type { DatabaseOwnership } from '#strata-orm-internal';
+
+import { markFrameworkAuthority } from '../contracts/handlerScope';
 
 import type { RawPool } from './driverPorts';
 

@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 
 import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/events';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
 import {
-	compileHandlerDependencies,
 	type HandlerDependencies,
 	type HandlerServices,
 	resourceService,
@@ -240,11 +240,16 @@ export function defineModelListener<
 
 type EventListenerContext = Readonly<{ signal: AbortSignal }>;
 
+type ApplicationEventListener = (
+	payload: unknown,
+	signal: AbortSignal,
+) => ReturnType<EventListener>;
+
 function prepareEventListener<const D extends HandlerDependencies>(
-	listener: EventListener | ListenerHandler<unknown, EventListenerContext, D>,
+	listener: ApplicationEventListener | ListenerHandler<unknown, EventListenerContext, D>,
 ) {
 	if (typeof listener === 'function') {
-		return { tokens: [], prepare: () => () => listener };
+		return { tokens: [], prepare: () => listener };
 	}
 
 	const { handle, dependencies } = listener;
@@ -256,16 +261,7 @@ function prepareEventListener<const D extends HandlerDependencies>(
 		prepare: (values: readonly unknown[]) => {
 			const services = fromValues(values);
 
-			return (applicationSignal: AbortSignal): EventListener =>
-				(payload, publisherSignal) => {
-					const signal = publisherSignal
-						? AbortSignal.any([applicationSignal, publisherSignal])
-						: applicationSignal;
-
-					signal.throwIfAborted();
-
-					return handle(payload, { signal }, services);
-				};
+			return (payload: unknown, signal: AbortSignal) => handle(payload, { signal }, services);
 		},
 	};
 }
@@ -273,7 +269,7 @@ function prepareEventListener<const D extends HandlerDependencies>(
 /** Subscribe when the application opens and unsubscribe when it stops. */
 export function defineEventListener<const D extends HandlerDependencies>(
 	event: string,
-	listener: EventListener | ListenerHandler<unknown, EventListenerContext, D>,
+	listener: ApplicationEventListener | ListenerHandler<unknown, EventListenerContext, D>,
 ): ListenerDeclarations {
 	const token = createServiceToken<() => void>(`${event}.listener`);
 
@@ -286,34 +282,35 @@ export function defineEventListener<const D extends HandlerDependencies>(
 				lifetime: 'application',
 				dependencies: [APPLICATION_EVENT_BUS_TOKEN, ...tokens] as const,
 				create: (bus, ...values) => {
-					const subscribe = prepare(values);
+					const handle = prepare(values);
 
 					const active = new Set<Promise<void>>();
 
 					return {
 						name: event,
-						open: (applicationSignal) => {
-							const handler = subscribe(applicationSignal);
+						open: (applicationSignal) => ({
+							ok: true,
+							value: bus.listen(event, async (payload, publisherSignal) => {
+								// An earlier dispatch can still hold this listener in its snapshot.
+								applicationSignal.throwIfAborted();
+								const delivery = Promise.resolve().then(() => {
+									const signal = publisherSignal
+										? AbortSignal.any([applicationSignal, publisherSignal])
+										: applicationSignal;
 
-							if (typeof listener === 'function') {
-								return { ok: true, value: bus.listen(event, handler) };
-							}
+									signal.throwIfAborted();
 
-							return {
-								ok: true,
-								value: bus.listen(event, async (payload, publisherSignal) => {
-									applicationSignal.throwIfAborted();
-									const delivery = Promise.resolve().then(() => handler(payload, publisherSignal));
+									return handle(payload, signal);
+								});
 
-									active.add(delivery);
-									try {
-										await delivery;
-									} finally {
-										active.delete(delivery);
-									}
-								}),
-							};
-						},
+								active.add(delivery);
+								try {
+									await delivery;
+								} finally {
+									active.delete(delivery);
+								}
+							}),
+						}),
 						stop: (unsubscribe) => unsubscribe(),
 						drain: async () => {
 							await Promise.allSettled(active);

@@ -73,6 +73,7 @@ infers the injected values from the tokens. `defineJob`, `defineModelListener`,
 use the same named dependency pattern.
 
 ```ts
+import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineProvider, service } from '@getstrata/core/runtime/application';
 
@@ -88,19 +89,18 @@ export const receiptProvider = defineProvider({
 		}),
 	],
 });
-```
 
-A controller method can receive the values from its route declaration.
-
-```ts
-const receipt = kernel.routeWithServices(
-	{ receipts: RECEIPTS },
-	(request, _ports, { receipts }) => {
-		const id = new URL(request.url).searchParams.get('id');
-		return id ? new Response(receipts.format(id)) : new Response(null, { status: 400 });
-	},
-	{ auth: true },
-);
+// The route factory receives the boot's kernel.
+export function receiptRoute(kernel: HttpKernel) {
+	return kernel.routeWithServices(
+		{ receipts: RECEIPTS },
+		(request, _ports, { receipts }) => {
+			const id = new URL(request.url).searchParams.get('id');
+			return id ? new Response(receipts.format(id)) : new Response(null, { status: 400 });
+		},
+		{ auth: 'required' },
+	);
+}
 ```
 
 Business routes and workers resolve dependencies in their admitted execution.

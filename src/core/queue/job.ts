@@ -1,8 +1,5 @@
-import {
-	compileHandlerDependencies,
-	type HandlerDependencies,
-	type HandlerServices,
-} from '@getstrata/core/contracts/services';
+import { compileHandlerDependencies } from '@getstrata/core/contracts/executionOwnership';
+import type { HandlerDependencies, HandlerServices } from '@getstrata/core/contracts/services';
 
 import type { ExecutionContext } from '../contracts/application';
 

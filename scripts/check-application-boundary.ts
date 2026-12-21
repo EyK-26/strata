@@ -17,6 +17,7 @@ const PATH = (module: string) => posix.normalize(`src/core/${module}.ts`);
 const layerModules: Readonly<Record<string, readonly string[]>> = {
 	token: ['contracts/token'],
 	services: ['contracts/services'],
+	handlerScope: ['contracts/handlerScope'],
 	applicationTypes: ['contracts/application'],
 	persistenceTypes: ['contracts/persistence'],
 	serviceTokens: ['contracts/serviceTokens'],
@@ -164,6 +165,7 @@ const layerDependencies: Readonly<
 	Record<string, { values: readonly string[]; types: readonly string[] }>
 > = {
 	services: { values: ['token'], types: ['applicationTypes'] },
+	handlerScope: { values: ['token'], types: ['applicationTypes', 'services'] },
 	applicationTypes: { values: [], types: ['token', 'services'] },
 	persistenceTypes: { values: [], types: ['applicationTypes', 'persistenceTypesPort'] },
 	serviceTokens: {
@@ -175,6 +177,7 @@ const layerDependencies: Readonly<
 			'container',
 			'provider',
 			'services',
+			'handlerScope',
 			'executionContextToken',
 			'executionOperationsToken',
 			'executionOwnershipToken',
@@ -247,11 +250,11 @@ const layerDependencies: Readonly<
 		types: ['applicationTypes', 'persistenceTypesPort'],
 	},
 	poolManager: {
-		values: ['persistenceErrors', 'services'],
+		values: ['persistenceErrors', 'handlerScope'],
 		types: ['persistenceTypesPort', 'ormIdentity'],
 	},
 	sessionFactory: {
-		values: ['persistenceErrors', 'services', 'transactionSession', 'modelRegistry'],
+		values: ['persistenceErrors', 'handlerScope', 'transactionSession', 'modelRegistry'],
 		types: [
 			'applicationTypes',
 			'executionOperationsToken',
@@ -461,7 +464,10 @@ const layerDependencies: Readonly<
 	container: { values: ['token', 'services'], types: [] },
 	executionContextToken: { values: ['token'], types: ['applicationTypes'] },
 	executionOperationsToken: { values: ['token'], types: [] },
-	executionOwnershipToken: { values: ['token'], types: ['applicationTypes', 'services'] },
+	executionOwnershipToken: {
+		values: ['token', 'handlerScope'],
+		types: ['applicationTypes', 'services'],
+	},
 	transactionSql: { values: [], types: ['persistenceTypesPort'] },
 	relationTypes: {
 		values: [],

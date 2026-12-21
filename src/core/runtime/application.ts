@@ -13,12 +13,7 @@ import {
 	type OwnedExecution,
 	type OwnedInvocation,
 } from '@getstrata/core/contracts/executionOwnership';
-import {
-	assertServicePayload,
-	bindExecutionServices,
-	markFrameworkAuthority,
-	type NonPromisePayload,
-} from '@getstrata/core/contracts/services';
+import { assertServicePayload, type NonPromisePayload } from '@getstrata/core/contracts/services';
 
 import type {
 	Application,
@@ -39,6 +34,7 @@ import type {
 	ResourceSpec,
 	StopResult,
 } from '../contracts/application';
+import { bindExecutionServices, markFrameworkAuthority } from '../contracts/handlerScope';
 import type { ServiceToken } from '../contracts/token';
 
 import { type Definition, normalize } from './applicationDefinition';
