@@ -462,15 +462,16 @@ function createBoundRegistryFactory(
 
 			const registry: BoundRegistry = {
 				table<R extends object, K extends keyof R & string>(table: TableDefinition<R, K>) {
-					authority.assertActive();
-					// Reuse only immutable metadata and its session-owned ports. Every chain starts empty.
-					const metadata = snapshotTable(table);
-
-					tables ??= createDefinitionCache<object>();
-					let binding = tables.get<TableBinding<R, K>>(metadata);
+					// Only immutable snapshots are keys. TableQuery checks the live session on
+					// every construction, including a cache hit. Guard new input before reading it.
+					let binding = tables?.get<TableBinding<R, K>>(table);
 
 					if (!binding) {
+						authority.assertActive();
+						const metadata = snapshotTable(table);
+
 						binding = makeBinding<R, K>({ table: metadata });
+						tables ??= createDefinitionCache<object>();
 						tables.set(metadata, binding);
 					}
 

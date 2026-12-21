@@ -687,16 +687,25 @@ test('a table binding selected on a transaction follows that exact branch and ex
 	await withTables(connection, [crewMemberTable] as const, async ([table], database) => {
 		const source = getTableBinding(table);
 
-		const child = await database.transaction(async (tx) => {
+		const { child, select } = await database.transaction(async (tx) => {
 			const binding = getBindingPorts(source).onSession(tx);
 
 			expect(binding).toBe(getTableBinding(tx.table(crewMemberTable)));
 			expect(binding).not.toBe(source);
 			expect(binding.session).toBe(tx);
 
-			return new TableQuery(binding);
+			const mutable = { ...crewMemberTable };
+
+			const first = tx.table(mutable);
+
+			mutable.name = 'other_crew';
+			expect(tx.table(mutable).getTable().name).toBe('other_crew');
+			expect(first.getTable().name).toBe(crewMemberTable.name);
+
+			return { child: new TableQuery(binding), select: () => tx.table(crewMemberTable) };
 		});
 
+		expect(select).toThrow('Database transaction scope is not active');
 		await expect(child.get()).rejects.toThrow();
 		expect(connection.calls).toEqual([]);
 		expect(await table.get()).toEqual([]);

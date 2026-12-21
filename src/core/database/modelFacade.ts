@@ -167,7 +167,6 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	scopeQuery(): TableQuery<R, K> {
 		const ports = getBindingPorts(this.binding);
 
-		ports.assertActive();
 		let scoped = new TableQuery(this.binding);
 
 		for (const scope of ports.scopes) {
