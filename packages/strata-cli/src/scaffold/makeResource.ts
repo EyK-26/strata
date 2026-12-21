@@ -118,13 +118,13 @@ import ${requestName} from ${importPath(controller, requestFile.segments)};
 import { ${presenterName} } from ${importPath(controller, presenter)};
 
 export class ${controllerName} {
-  readonly index: BusinessRouteHandler = (request, { database }) =>
-    paginateResource(request, database.model(ResourceModel).query().orderBy({ id: "asc" }), ${presenterName}${rls ? ', { headers: { "Cache-Control": "private, no-store" } }' : ''});
+  readonly index: BusinessRouteHandler = (request) =>
+    paginateResource(request, ResourceModel.query().orderBy({ id: "asc" }), ${presenterName}${rls ? ', { headers: { "Cache-Control": "private, no-store" } }' : ''});
 
-  readonly store: BusinessRouteHandler = async (request, { database }) => {
+  readonly store: BusinessRouteHandler = async (request) => {
     const values = await new ${requestName}().validate(request);
 
-    const record = await database.model(ResourceModel).create(values);
+    const record = await ResourceModel.create(values);
 
     return ${created};
   };

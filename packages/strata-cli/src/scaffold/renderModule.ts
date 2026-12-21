@@ -165,17 +165,16 @@ type ${moduleName}RecordRequest = RouteRequest<{ id: string }>;
 
 const ${moduleIdentifier.toUpperCase()}_CACHE_TAG = "${pluralSlug}";
 
-/** One controller per application. Request state arrives in each action's ports. */
 class ${moduleName}Controller {
   constructor(private readonly cachedJson: CachedJson) {}
 
-  readonly index: BusinessRouteHandler = async (request, { database }) => {
+  readonly index: BusinessRouteHandler = async (request) => {
     const page = parsePaginationQuery(request);
 
     return await this.cachedJson(
       buildRequestCacheKey("/${pluralSlug}", request),
       async () => {
-        const result = await database.model(${moduleName}).query().paginate(page);
+        const result = await ${moduleName}.query().paginate(page);
 
         return to${moduleName}PaginatedResourceCollection(result.data.map((record) => record.toObject()), result.meta);
       },
@@ -184,10 +183,10 @@ class ${moduleName}Controller {
     );
   };
 
-  readonly store: BusinessRouteHandler = async (request, { database }) => {
+  readonly store: BusinessRouteHandler = async (request) => {
     const values = await new Store${moduleName}Request().validate(request);
 
-    const record = await database.model(${moduleName}).create(values);
+    const record = await ${moduleName}.create(values);
 
     return createdResponse(to${moduleName}Resource(record.toObject()));
   };
@@ -213,8 +212,7 @@ export default ${moduleName}Controller;
 		],
 		[
 			'routes.ts',
-			`import type { BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
-import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
+			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import { definePolicies, recordPolicy, routePolicy } from "@getstrata/core/auth/policy";
 import type { AppRouteDeclarations, CachedJson } from "@getstrata/core/contracts/di";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller.ts";
@@ -235,8 +233,7 @@ function create${moduleName}Routes(
 
   const apiBase = apiPrefix + "/${pluralSlug}";
 
-  const find = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
-    database.model(${moduleName}).find(id);
+  const find = (id: number) => ${moduleName}.find(id);
 
   return {
     [apiBase]: {
@@ -354,12 +351,11 @@ import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import type { NamespacedViewRenderer } from "@getstrata/core/view";
 import { ${moduleName} } from "../../models/${moduleName}.ts";
 
-/** One controller per application. Request state arrives in each action's ports. */
 class ${moduleName}WebController {
   constructor(private readonly views: NamespacedViewRenderer) {}
 
-  readonly index: BusinessRouteHandler = async (request, { database }) => {
-    const result = await database.model(${moduleName}).query().paginate(parsePaginationQuery(request));
+  readonly index: BusinessRouteHandler = async (request) => {
+    const result = await ${moduleName}.query().paginate(parsePaginationQuery(request));
 
     return this.views.render("index", {
         layout: { title: "${moduleName}s" },

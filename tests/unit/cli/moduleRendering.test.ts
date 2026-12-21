@@ -51,7 +51,9 @@ for (const { profile } of baselines) {
 				'utf8',
 			);
 
-			expect(controller).toContain(`database.model(${className})`);
+			expect(controller).toContain(`${className}.query().paginate(page)`);
+			expect(controller).toContain(`${className}.create(values)`);
+			expect(controller).not.toContain('database.model(');
 			expect(controller).not.toContain('this.database');
 			expect(controller).not.toContain('HttpKernel');
 			expect(controller).toContain(`new Update${className}Request().validate(request)`);
@@ -61,6 +63,8 @@ for (const { profile } of baselines) {
 
 			expect(routes).toContain(`const controller = new ${className}Controller(cachedJson);`);
 			expect(routes).toContain('kernel.route(controller.index, {');
+			expect(routes).toContain(`const find = (id: number) => ${className}.find(id);`);
+			expect(routes).not.toContain('database.model(');
 			// The map is checked against the route compiler's value types and keeps its inferred type.
 			expect(routes).toContain('} satisfies AppRouteDeclarations;');
 			for (const action of ['viewAny', 'create']) {

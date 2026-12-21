@@ -87,12 +87,14 @@ export function ${present}(record: ${record}) {
   private readonly present = (record: Item) => this.collection.present(record);
 `;
 
+	const parameters = model ? 'request' : 'request, { database }';
+
 	const list = model
-		? `database.model(${record}).query().paginate(page)`
+		? `${record}.query().paginate(page)`
 		: 'this.collection.list(database, page)';
 
 	const create = model
-		? `database.model(${record}).create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`
+		? `${record}.create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`
 		: 'this.collection.create(database, values)';
 
 	const json = model?.rls ? 'privateJsonResponse' : 'jsonResponse';
@@ -118,7 +120,7 @@ ${model ? 'export ' : ''}class ${request} extends FormRequest.rules({
 ${resource}
 // Register collection policies on index/store and bind authorized records for the other actions.
 class ${className}${model ? '' : '<Item extends Editable>'} {${adapter}
-  readonly index: BusinessRouteHandler = async (request, { database }) => {
+  readonly index: BusinessRouteHandler = async (${parameters}) => {
     const page = parsePaginationQuery(request);
 
     const result = await ${list};
@@ -126,7 +128,7 @@ class ${className}${model ? '' : '<Item extends Editable>'} {${adapter}
     return ${json}({ data: result.data.map(${present}), meta: result.meta });
   };
 
-  readonly store: BusinessRouteHandler = async (request, { database }) => {
+  readonly store: BusinessRouteHandler = async (${parameters}) => {
     const values = await new ${request}().validate(request);
 
     const record = await ${create};

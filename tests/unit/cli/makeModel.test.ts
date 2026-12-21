@@ -335,10 +335,9 @@ export class Product extends defineModel({
 		const generated = await readFile(controller, 'utf8');
 
 		expect(generated).toContain('from "../../models/Sales/Product.ts"');
-		expect(generated).toContain('database.model(Product).query().paginate(page)');
-		expect(generated).toMatch(
-			/database\s*\.model\(Product\)\s*\.create\(values, \{ sku: crypto.randomUUID\(\) \}\)/,
-		);
+		expect(generated).toContain('Product.query().paginate(page)');
+		expect(generated).toContain('Product.create(values, { sku: crypto.randomUUID() })');
+		expect(generated).not.toContain('database.model(');
 		expect(generated).toContain('ProductResource');
 		expect(generated).toContain('export class SaveProductRequest');
 		expect(generated).toContain('record.get("label")');
@@ -424,7 +423,7 @@ export default class SaveReportRequest extends defineModel({
 		);
 
 		expect(generated).toContain('import Product from "../../../models/Product.ts"');
-		expect(generated).toContain('database.model(Product).create(values)');
+		expect(generated).toContain('Product.create(values)');
 		expect(generated).not.toContain('randomUUID');
 		await makeControllerCommand(
 			'Report',
@@ -457,7 +456,7 @@ for (const views of [true, false]) {
 
 			const bundled = await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8');
 
-			expect(bundled).toContain('database.model(Order).create');
+			expect(bundled).toContain('Order.create(values)');
 			expect(bundled).not.toContain('501');
 			expect(source).not.toContain('501');
 			await writeFile(

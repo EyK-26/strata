@@ -99,7 +99,7 @@ test('starter actions retain injected dependencies when detached or called with 
 	expect(await (await second.show(request)).text()).toBe('second/widgets');
 });
 
-test('resource controllers live for the application and take request state from their ports', async () => {
+test('resource controllers use scoped queries without retaining request state', async () => {
 	const names = { moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' };
 
 	const ordinary = renderModuleScaffold({ ...names, withWeb: true });
@@ -113,9 +113,9 @@ test('resource controllers live for the application and take request state from 
 	]) {
 		expect(source).toBeDefined();
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source ?? '')).not.toThrow();
-		expect(source).toContain(
-			'readonly index: BusinessRouteHandler = async (request, { database }) =>',
-		);
+		expect(source).toContain('readonly index: BusinessRouteHandler = async (request) =>');
+		expect(source).toContain('.query().paginate(');
+		expect(source).not.toContain('database.model(');
 		// Nothing request-scoped is retained by an application-lifetime controller.
 		expect(source).not.toMatch(/private readonly (database|user|tenantId|binding)\b/);
 		expect(source).not.toMatch(/^ {2}async (index|show|store|update|destroy)\(/m);
@@ -180,13 +180,16 @@ test('resource controllers live for the application and take request state from 
 
 	const record = { get: (field: keyof typeof selected) => selected[field] };
 
-	const database = {
-		model(model: unknown) {
-			expect(model).toBe(Ticket);
+	// This class belongs to the disposable generated module. Observe the actual lookup receiver.
+	expect(typeof Ticket.find).toBe('function');
+	Object.defineProperty(Ticket, 'find', {
+		configurable: true,
+		value: async function (this: unknown, id: number) {
+			expect(this).toBe(Ticket);
 
-			return { find: async (id: number) => (id === selected.id ? record : null) };
+			return id === selected.id ? record : null;
 		},
-	};
+	});
 
 	const request = Object.assign(new Request('http://example.test/backend/tickets/17'), {
 		params: { id: '17' },
@@ -197,11 +200,7 @@ test('resource controllers live for the application and take request state from 
 			route: (handler: unknown) => handler,
 			bindModel(
 				name: string,
-				find: (
-					id: number,
-					request: Request,
-					ports: { database: typeof database },
-				) => Promise<typeof record | null>,
+				find: (id: number) => Promise<typeof record | null>,
 				policy: { resource: string; action: string },
 				handler: unknown,
 			) {
@@ -219,8 +218,14 @@ test('resource controllers live for the application and take request state from 
 	const show = read.handler;
 
 	expect(read.action).toBe('view');
-	expect(await read.find(17, request, { database })).toBe(record);
-	expect(await read.find(18, request, { database })).toBeNull();
+
+	try {
+		expect(await read.find(17)).toBe(record);
+		expect(await read.find(18)).toBeNull();
+	} finally {
+		Reflect.deleteProperty(Ticket, 'find');
+	}
+
 	const response = show(request, record);
 
 	expect(response.headers.get('cache-control')).toBe('private, no-store');

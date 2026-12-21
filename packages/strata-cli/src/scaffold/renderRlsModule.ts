@@ -118,18 +118,17 @@ import { Update${moduleName}Request } from "../requests/Update${moduleName}Reque
 
 export type RecordRequest = RouteRequest<{ id: string }>;
 
-/** One controller per application. Request state arrives in each action's ports. */
 export class ${moduleName}Controller {
-  readonly index: BusinessRouteHandler = async (request, { database }) => {
-    const { data, meta } = await database.model(ModuleModel).query().paginate(parsePaginationQuery(request));
+  readonly index: BusinessRouteHandler = async (request) => {
+    const { data, meta } = await ModuleModel.query().paginate(parsePaginationQuery(request));
 
     return privateJsonResponse({ data: data.map(to${moduleName}Resource), meta });
   };
 
-  readonly store: BusinessRouteHandler = async (request, { database }) => {
+  readonly store: BusinessRouteHandler = async (request) => {
     const values = await new Store${moduleName}Request().validate(request);
 
-    const record = await database.model(ModuleModel).create(values);
+    const record = await ModuleModel.create(values);
 
     return privateJsonResponse(to${moduleName}Resource(record), { status: 201 });
   };
@@ -153,8 +152,7 @@ export class ${moduleName}Controller {
 		],
 		[
 			'routes.ts',
-			`import type { BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
-import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
+			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import { definePolicies, recordPolicy, routePolicy } from "@getstrata/core/auth/policy";
 import type { AppRouteDeclarations } from "@getstrata/core/contracts/di";
 import { ${moduleName}Controller } from "./http/controllers/${moduleName}Controller.ts";
@@ -171,8 +169,7 @@ export function create${moduleName}Routes(kernel: HttpKernel, apiPrefix = "") {
 
   const apiBase = apiPrefix + "/${collection}";
 
-  const find = (id: number, _request: Request, { database }: BusinessRequestPorts) =>
-    database.model(${moduleName}).find(id);
+  const find = (id: number) => ${moduleName}.find(id);
 
   // Keep workspace records out of shared caches. Use an If-Match precondition when supplied.
   const recordOptions = { requireIfMatch: false };
