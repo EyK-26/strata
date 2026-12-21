@@ -235,8 +235,9 @@ done
 Select the `redis` input when manually running **Commerce benchmarks** to run only
 the queue comparison. It fixes the generated source at 14.0.0 and compares the
 published release, the packed candidate and a disposable candidate build with
-only `redisStreamsWorker.ts` restored from `v14.0.0`. Each of the six possible
-orders runs once. Each worker warms up on 120 tenant jobs before processing
+only `redisStreamsWorker.ts` restored from `v14.0.0`. When the candidate
+already uses the released worker, this third build is a repeatability check.
+Each of the six possible orders runs once. Each worker warms up on 120 tenant jobs before processing
 1,000 more at concurrency four. The `redis-tenant-sustained` rows in
 `results/redis.jsonl` include CPU, loop lag, admission latency, completion
 latency, retries and final reservation settlement time. The ordinary commerce
