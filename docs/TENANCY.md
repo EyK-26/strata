@@ -285,7 +285,7 @@ class RebuildReport extends Job<{ reportId: number }> {
 
 The generated `webhook.dispatch` job reads its subscription and records the delivery through `context.withTenantDatabase` when a tenant dispatched it, and through the job's owned `context.database` otherwise. A blocked outbound URL is recorded as a failed delivery and retried within the queue's bound; it never fails the write that dispatched it, because dispatch happens after commit.
 
-Owned session transactions defer after-commit repository/model effects until durability. A throw drops those events. Re-entering a same-tenant scope on an active connection uses a SQL savepoint and restores the outer tenant, bypass, and bypass-identifier settings. Switching tenants inside an active transaction is rejected. Await sibling scopes sequentially. An exception converted to an HTTP error response by framework error handling rolls the open transaction or savepoint back; a normal 4xx return does not. See [DATABASE.md](./DATABASE.md) and [INTEGRATIONS.md](./INTEGRATIONS.md#outbound-webhooks).
+Owned session transactions defer after-commit model effects until durability. A throw drops those events. Re-entering a same-tenant scope on an active connection uses a SQL savepoint and restores the outer tenant, bypass, and bypass-identifier settings. Switching tenants inside an active transaction is rejected. Await sibling scopes sequentially. An exception converted to an HTTP error response by framework error handling rolls the open transaction or savepoint back; a normal 4xx return does not. See [DATABASE.md](./DATABASE.md) and [INTEGRATIONS.md](./INTEGRATIONS.md#outbound-webhooks).
 
 ## Tenant context shape
 
@@ -442,7 +442,7 @@ Without an explicit resolver, generated apps keep the production/staging default
 
 Set `defineApp({ resolveTenant })` to customize the trusted tenant lookup used by the built-in HTTP auth adapters, SCIM, jobs and durable outbox delivery in RLS apps. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. A custom HTTP metadata adapter supplies its own tenant lookup. Authentication and membership checks continue to use the restricted runtime connection.
 
-Core tenant and account lookups use typed repositories with bound identifiers. Under RLS, keep tenant-specific work on the database session supplied to the request or job.
+Core tenant and account lookups use typed queries with bound identifiers. Under RLS, keep tenant-specific work on the database session supplied to the request or job.
 
 ### Development identities without account tables
 

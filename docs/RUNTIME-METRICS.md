@@ -262,7 +262,7 @@ runner and closes the collector during shutdown. The lower-level
 `createFailedJobMetricsCollector` from `@getstrata/core/queue/queueMetrics` requires an
 explicit `observeReadOnly` runner.
 
-The collector observes retained records in the framework's **global** `failed_job` table, not pending retries, Redis quarantine, unique logical job IDs, or a cumulative failure counter. It reads only IDs with the official repository projection, ordering by the existing ID primary key and fetching at most `sampleLimit + 1` records. It never calls `listRecent`, loads payloads/exceptions, dispatches a retry, deletes a recovery record, or changes the `collectQueueMetrics()` API. No migration or added index is required for the standard schema.
+The collector observes retained records in the framework's **global** `failed_job` table, not pending retries, Redis quarantine, unique logical job IDs, or a cumulative failure counter. It reads only IDs with the failed-job table projection, ordering by the existing ID primary key and fetching at most `sampleLimit + 1` records. It never calls `listRecent`, loads payloads/exceptions, dispatches a retry, deletes a recovery record, or changes the `collectQueueMetrics()` API. No migration or added index is required for the standard schema.
 
 - `strata_queue_failed_job_collector_success`: 1 on success; 0 on failure/timeout, missing table or incompatible schema. Failed observations are omitted, and HTTP/other successful observations remain available.
 - `strata_queue_failed_jobs_sample`: capped retained-record count; exact when the cap flag is 0, a lower bound when it is 1.

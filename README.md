@@ -84,10 +84,10 @@ export class Note extends defineModel({
 ```
 
 Register the class in `src/models/register.ts` and create its table with a migration.
-Inside an owned database session, use `database.model(Note)` or
-`transaction.model(Note)`. Add relationship methods to the class. Ordinary models
-need no separate repository or repeated row interface. Controllers receive explicit
-capabilities; request sessions and tenant identities stay within their execution.
+In a business handler, `await Note.findOrFail(id)` selects the current session.
+Use `Note.where({ body: 'draft' }).get()` for a collection. In a tenant application
+the workspace policy selects the transaction first. See the [database guide](docs/DATABASE.md)
+for explicit session selection and [upgrading](docs/UPGRADING.md) for breaking changes.
 
 Start with [building an application](docs/BUILDING-APPS.md). Prefer focused package
 imports such as `@getstrata/core/database/model` over the root barrel.

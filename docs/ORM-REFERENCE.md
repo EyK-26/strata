@@ -18,7 +18,8 @@ the workspace policy. Identifier callbacks and post-commit observers do not
 inherit that selection. Outside a model scope, static calls throw. There is no
 fallback connection.
 
-In commands and other explicitly scoped work, use `DB.run(database, work)`
+For the automatic entry points, see [application ownership](APPLICATION-OWNERSHIP.md#persistence-tasks-and-cleanup).
+For explicitly scoped work, use `DB.run(database, work)`
 from `@getstrata/core/database/model` with an existing session. It does not
 establish a tenant. For tenant work, use the established tenant policy callback.
 Use `DB.transaction(async () => { ... })` inside a scope to select the transaction
@@ -71,7 +72,7 @@ count under `comments_count`. Supply a second argument to rename the attribute.
 
 ## Query builder
 
-Obtain a builder with `database.model(Note).query()`. Add filters before a
+Obtain a builder with `Note.query()`. Add filters before a
 terminal operation. Builders are mutable; use separate builders for separate
 plans. Each terminal captures its inputs when called.
 
@@ -96,9 +97,7 @@ other comparisons with `op` from `@getstrata/core/database/model`.
 ```ts
 import { escapeLike, op } from '@getstrata/core/database/model';
 
-const rows = await database
-	.model(Note)
-	.query()
+const rows = await Note.query()
 	.where({ id: op({ in: selectedIds }), priority: op({ gte: 1, lte: 5 }) })
 	.where({ body: op({ ilike: `%${escapeLike(searchText)}%` }) })
 	.get();
@@ -156,7 +155,7 @@ quoting throws `TypeError`. `withSubqueryCount` follows the same rules.
 column names only, and typed model fields such as `field.number()` and
 `field.timestamp()` are TypeScript types with no runtime column type. A model
 filter's declared types reject a Date for a `field.number()` column at compile
-time. A repository filter, a cast, or a JavaScript caller can still pass one,
+time. A table predicate, a cast, or a JavaScript caller can still pass one,
 and PostgreSQL rejects the bound value. The call then fails with
 `PersistenceError` (`code: 'DATABASE_OPERATION_FAILED'`, message
 `Database operation failed.`). Its `cause` is the driver error, for example
@@ -172,7 +171,7 @@ operator operands, array members, sparse arrays and row-comparison values.
 Build optional filters explicitly:
 
 ```ts
-const query = database.model(Note).query();
+const query = Note.query();
 if (categoryId !== undefined) query.where({ category_id: categoryId });
 const rows = await query.get();
 ```
@@ -192,25 +191,30 @@ when the intended predicate is SQL null.
 | `keysetPaginate({ perPage, orderBy, cursor? })` | Compound ordering ending in the unique primary key; non-null scalar keys.    |
 
 The bound model facade also has `cursorPaginate({ perPage, cursor? })` for primary-key
-pages. Repository queries expose `cursorPaginate`, `project(columns, limit?)`,
+pages. Table queries expose `cursorPaginate`, `project(columns, limit?)`,
 `projectKeyset(columns, options)` and `sumBy(groupColumn, valueColumn)`; grouped sums
 return `{ value, sum }` records with sum as database text/null. Reapply explicit
-ownership predicates when choosing a raw repository query.
+ownership predicates when choosing a raw table query.
 
 Model-query updates apply assignment, casts, timestamps and registered query
-scopes. Raw repository writes have a separate contract and bypass model assignment,
+scopes. Raw table writes have a separate contract and bypass model assignment,
 casts and instance observers. Eager-loaded model queries cannot perform conditional
 writes. Explicit projections are not filtered by `$hidden`.
 
 ## Write contract
 
-| Write path                                                               | Model handling                                              | Repository `transformWrite`                 | Row effects |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------- | ----------- |
-| Instance create and save                                                 | Assignment rules at input, casts, timestamps, observers     | Once per written payload                    | Yes         |
-| Model `insertMany` and query `update`                                    | Assignment, casts and timestamps without instance observers | Once per input row or shared update payload | No          |
-| Repository `create` and `updateById`                                     | None                                                        | Once per payload                            | Yes         |
-| Repository `insertMany`, `updateWhere`, `updateWhereReturning`, `upsert` | None                                                        | Once per input row or shared update payload | No          |
-| Conditional delete, pivot membership changes and raw SQL                 | None                                                        | None                                        | No          |
+| Write path                                                   | Model handling                                              | Model `transformWrite`                      | Row effects |
+| ------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------- | ----------- |
+| Instance create and save                                     | Assignment rules at input, casts, timestamps, observers     | Once per written payload                    | Yes         |
+| Model `insertMany` and query `update`                        | Assignment, casts and timestamps without instance observers | Once per input row or shared update payload | No          |
+| Direct table writes (including inserts, updates and upserts) | None                                                        | None                                        | No          |
+| Conditional delete, pivot membership changes and raw SQL     | None                                                        | None                                        | No          |
+
+A nonempty model batch, conditional update or conditional delete rejects before
+SQL if its action has a registered transactional or after-commit row effect.
+This includes automatic cache listeners. Use individual model writes within
+a transaction when those effects must run. A direct table write always leaves
+invalidation and event delivery to its caller.
 
 Every write path rejects a key that is not a declared column of the table with a
 `TypeError` before SQL: create, `insertMany` rows, upsert, update and increment
@@ -218,29 +222,26 @@ values, and the keys a `transformWrite` hook returns. Misspelled and symbol keys
 never dropped silently, so a hook receives only declared columns.
 
 A custom hook receives `(action, values, binding, operation)`. Inserts and upserts
-use `created`, updates use `updated`. The operation names the repository method.
+use `created`, updates use `updated`. The operation identifies the write path.
 Keep the transformation local to the supplied values. If an update needs the
 original row, throw for `updateWhere` and `updateWhereReturning` and apply an
 individual update inside a transaction with the row locked. One shared update
-cannot produce a different value for each row. Repositories declaring this hook
+cannot produce a different value for each row. Models declaring this hook
 reject SQL increments and decrements because the final value depends on stored data.
 
-Instance increments run update observers and publish a row effect. Direct repository
+Instance increments run update observers and publish a row effect. Direct table
 increments skip both. Deletion and restoration manage the deletion marker internally.
-By-id deletes and restores publish effects for affected rows. For writes without row
+Instance deletes and restores publish effects for affected rows. For writes without row
 effects, invalidate cache tags explicitly after commit. Use a transactional outbox
 for durable delivery. See [application caching](BUILDING-APPS.md).
 
 ## Batches and scopes
 
 ```ts
-await database
-	.model(Note)
-	.query()
-	.chunkById(200, async (batch) => {
-		for (const note of batch) await note.update({ body: normalize(note.get('body')) });
-		// Return false to stop; void/true continues.
-	});
+await Note.query().chunkById(200, async (batch) => {
+	for (const note of batch) await note.update({ body: normalize(note.get('body')) });
+	// Return false to stop; void/true continues.
+});
 ```
 
 `chunkById(count, callback)` seeks forward by the primary key. It avoids offset
@@ -262,16 +263,16 @@ function inCategory(query: ModelQuery<Note>, categoryId: number) {
 	return query.where({ category_id: categoryId });
 }
 
-const rows = await inCategory(database.model(Note).query(), categoryId).get();
+const rows = await inCategory(Note.query(), categoryId).get();
 ```
 
 Class authoring ignores Laravel-style `scopeX` methods and rejects static
-`$scopes` during registration. Lower-level `createModel` / model definitions accept explicit
+`$scopes` during registration. Table-backed `defineModel` declarations accept explicit
 `scopes: [query => query.where(...)]`. Those registered predicates compose as
 protected AND groups; later OR conditions cannot escape them. Query scopes are
 not database RLS. A qualified read does not authorize a later instance/by-id write.
 Use predicates on the actual write or lock and mutate the qualified row inside
-one transaction. Direct `repository()` access bypasses model global scopes.
+one transaction. Direct `DB.table(...)` access bypasses model global scopes.
 
 ## Soft deletes
 
@@ -288,7 +289,7 @@ Restore a trashed instance before saving edits. By-id updates on a deleted row
 raise `RecordNotFoundError` through the model. Successful soft deletes update the
 instance marker. A permanent delete clears `$exists`. Rollback restores both. Restore and force-delete hooks
 follow the [model lifecycle](DATABASE.md#select-models-from-the-current-session);
-bulk-query/repository writes do not fire per-instance observers.
+bulk and table writes do not fire per-instance observers.
 
 ## Relationship methods
 
@@ -311,7 +312,7 @@ for a differing schema. Morph type strings must match the configured map.
 Relationship reads support filters/order and remain in the selected execution.
 Missing source keys return empty reads. Use distinct aliases for explicit eager
 loads. On a persisted model, await `associate(parent)` or `dissociate()` to write
-the foreign key immediately. These repository updates preserve pending edits,
+the foreign key immediately. These targeted updates preserve pending edits,
 invalidate loaded relations and skip model timestamps and observers.
 Many-to-many writes include `attach(ids)`, `detach(ids?)`, `toggle(ids)`,
 `sync(ids)` and `withPivotValues(values)` for extra
@@ -379,14 +380,22 @@ changes that depend on the new schema.
 
 ## Factories
 
-`defineFactory` declares construction; `Factory.from(definition, dependencies?)`
-binds it. The starter and maker use the simpler `createFactory({ definition, persist })`
-for factories that only need a record definition and a persistence callback. Builders support `count(n)`, `state(valuesOrFunction)`,
-`sequence(...items)`, `for(parent, foreignKey?)`, `has(childFactory, foreignKey?)`,
-`afterMaking` and `afterCreating`.
+`defineFactory` declares construction. `Factory.from(definition, dependencies?)`
+builds the factory. For a fixture definition with a persistence callback, use
+`createFactory({ definition, persist })`.
 
-`make(overrides?)` performs no persistence; `create(overrides?)` calls the
-provided persistence function and awaits child creation/callbacks. Bind that
-function to the current session. A count builder returns arrays; an uncounted
-builder returns one record. Factory graphs are atomic only when all persistence
-uses the same explicit transaction.
+`make(overrides?)` returns in-memory attributes. `create(overrides?)` returns
+the result of the persistence callback and awaits child creation and
+`afterCreating` callbacks. Generated model factories return hydrated model
+instances from `create()` and resolve the model in the live scope. `count(n)`
+produces arrays for both methods. An uncounted factory returns one result.
+Omit a generated numeric primary key to use the database sequence. Factory
+persistence preserves explicitly supplied keys, including zero.
+
+Builders support `state(valuesOrFunction)`, `sequence(...items)`, `afterMaking`,
+`afterCreating`, `for(parent, foreignKey?)` and `has(childFactory, foreignKey?)`.
+With a model parent, an omitted foreign key uses the parent table convention.
+The parent key comes from the model's declared primary key, including custom
+keys. Supply the exact child column name for a custom foreign key such as
+`product_sku`. Plain records require an `id` value and an explicit foreign key.
+Keep parent and child writes in the same `DB.transaction` for atomicity.

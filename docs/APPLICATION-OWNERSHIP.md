@@ -47,9 +47,26 @@ snapshot. Read environment variables in composition, not on every request.
 
 ## Persistence, tasks and cleanup
 
-Select models through the execution's database session. Use the transaction's own
-session inside a transaction; don't retain it or launch detached work that outlives
-it. After-commit effects and cache invalidation must not fire on rollback. See
+Static model queries use the business database selected for the current execution.
+HTTP business handlers, ordinary `app.invoke` callbacks, scheduled application
+tasks, queue attempts without tenancy, and durable listeners without tenancy get
+this selection automatically. In an RLS application, static tenant queries begin
+once the tenant policy has been applied. This includes HTTP business handlers,
+`schedule.forEachTenant` callbacks, tenant outbox listeners, and the tenant database
+scope of a job.
+
+Use `DB.run(database, work)` to select an active session explicitly, for example on
+a named connection or in a low-level `application.run` callback. When a transaction
+starts on the selected connection, static models follow that transaction and its
+savepoints. An explicit transaction started without a model selection provides
+`tx.model(Product)`; use `DB.run(tx, work)` to select it for static queries.
+
+The selection ends with its callback. A separate persistence invocation starts with
+its own database authority and uses the application-wide cache until it enters a
+tenant scope. An envelope tenant ID alone never imports resolved tenant metadata
+from the caller, even when both IDs match. Identifier policy, operations connections, after-commit callbacks
+and resource disposal receive no implicit business-model selection.
+After-commit effects and cache invalidation must not fire on rollback. See
 [database sessions](DATABASE-SESSIONS.md) and [database usage](DATABASE.md).
 
 Resource acquisition records ownership before opening the resource. Adapters must

@@ -1,6 +1,6 @@
 # Infrastructure discovery
 
-Discovery loads trusted application code at startup. Jobs and listeners now use awaited ESM imports rather than synchronous `require`. Provider startup awaits discovery before admitting HTTP traffic or starting a worker. Listener discovery collects inert service and repository-effect declarations before application construction; it does not run callbacks.
+Discovery loads trusted application code at startup. Jobs and listeners now use awaited ESM imports rather than synchronous `require`. Provider startup awaits discovery before admitting HTTP traffic or starting a worker. Listener discovery collects inert service and model effect declarations before application construction; it does not run callbacks.
 
 ## Files and exports
 
@@ -20,7 +20,7 @@ For ordinary declarations, use `defineModelListener` or `defineEventListener` fr
 `@getstrata/bootstrap/discoverListeners`. These helpers retain explicit ownership
 and accept [named service dependencies](application-providers.md#injecting-services-into-handlers).
 
-Listener files default-export a `ListenerDeclarations` object with own array-valued `services` and `repositoryEffects` fields. Default re-exports and legacy CommonJS wrappers are supported; use an explicit manifest for declarations without a default export. Aliases of the same object are returned once. Discovery freezes copies of the declaration arrays and result array. Registrar callbacks and malformed exports are rejected. Assemble the returned services and repository effects into the application's database bindings before opening runtime resources; discovery itself does not register listeners or own their cleanup.
+Listener files default-export a `ListenerDeclarations` object with own array-valued `services` and `modelEffects` fields. Default re-exports and legacy CommonJS wrappers are supported; use an explicit manifest for declarations without a default export. Aliases of the same object are returned once. On each model, repeated registrations of the same observer token run once. A model effect token runs once per matching mutation and phase, in first-registration order. Separate tokens with the same display name remain independent. Discovery freezes copies of the declaration arrays and result array. Registrar callbacks and malformed exports are rejected. Assemble the returned services and model effects into the application's database bindings before opening runtime resources; discovery itself does not register listeners or own their cleanup.
 
 `defineEventListener(event, (payload, signal) => ...)` supplies an abort signal as the second callback argument. The declaration with named dependencies receives the same signal in `context.signal`. It follows application shutdown and any signal passed to `dispatch(event, payload, signal)`. Shutdown unsubscribes both forms and waits for admitted deliveries to settle within the application shutdown budget. Listeners can pass the signal to cancellable I/O. Dispatch reports listener failures to its caller in an `AggregateError`.
 
@@ -58,7 +58,7 @@ async function assembleQueue(
 
 const declarations = await discoverListeners();
 const listenerServices = declarations.flatMap((entry) => entry.services);
-const listenerEffects = declarations.flatMap((entry) => entry.repositoryEffects);
+const listenerEffects = declarations.flatMap((entry) => entry.modelEffects);
 // Include these in the application's database bindings before runtime construction.
 ```
 
