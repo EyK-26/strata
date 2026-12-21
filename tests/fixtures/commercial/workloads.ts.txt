@@ -339,7 +339,9 @@ try {
 		await request(api + '/products', 403, { headers: { ...first, ...headers(2) } });
 		await Promise.all(Array.from({ length: 4 }, (_, i) => list(i)));
 		await get('/item?id=1', second);
-		if (SHOP_GROUP === 'components') {
+		if (SHOP_GROUP === 'redis') {
+			await (await import('./benchWorkers.ts')).measureQueue(ctx, samples === 4 ? 4 : 1000);
+		} else if (SHOP_GROUP === 'components') {
 			await (await import('./benchFiles.ts')).measureFiles(ctx);
 			await (await import('./benchOrm.ts')).measureOrm(ctx);
 			await (await import('./benchAuth.ts')).measureAuth(ctx);

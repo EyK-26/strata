@@ -72,6 +72,16 @@ export async function measureFiles({
 		'Set MAX_REQUEST_BODY_BYTES to 5242880 for file workloads',
 	);
 	const guard = createBodySizeLimitMiddleware(limit);
+	async function guarded(req: Request, work: () => Promise<void>) {
+		let completed = false;
+		const response = await guard(req, async () => {
+			await work();
+			completed = true;
+			return undefined;
+		});
+		assert.equal(response, undefined, 'Upload middleware returned a rejection');
+		assert(completed, 'Upload middleware skipped the measured operation');
+	}
 	const url = 'http://benchmark.test/attachment';
 	const upload = async (label: string, size: number, n = samples) => {
 		const file = new Uint8Array(size).fill(38);
@@ -124,9 +134,8 @@ export async function measureFiles({
 				});
 				await phase('guarded-stream-setup', async () => {
 					const req = incoming();
-					await guard(req, async () => {
+					await guarded(req, async () => {
 						assert(req.body);
-						return undefined;
 					});
 				});
 				await phase('request-stream-read', async () => {
@@ -134,9 +143,8 @@ export async function measureFiles({
 				});
 				await phase('guarded-stream-read', async () => {
 					const req = incoming();
-					await guard(req, async () => {
+					await guarded(req, async () => {
 						assert.equal(await streamLength(req.body), envelope.byteLength);
-						return undefined;
 					});
 				});
 				await phase('request-bytes', async () => {
@@ -151,9 +159,8 @@ export async function measureFiles({
 			}
 			await phase('guarded-formdata', async () => {
 				const req = incoming();
-				await guard(req, async () => {
+				await guarded(req, async () => {
 					extract(await req.formData());
-					return undefined;
 				});
 			});
 			const parsed = await incoming().formData();
@@ -171,12 +178,11 @@ export async function measureFiles({
 			}
 			await phase('streaming-multipart', async () => {
 				const req = incoming();
-				await guard(req, async () => {
+				await guarded(req, async () => {
 					const policy = { maxBytes: size, allowUnknownMime: true };
 					const upload = await parseMultipartUploadStream(req, 'attachment', policy);
 					assert.equal(upload.fileName, file.name);
 					assert.equal(await streamLength(upload.stream()), size);
-					return undefined;
 				});
 			});
 			const localPath = join(directory, 'input.bin');

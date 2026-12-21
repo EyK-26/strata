@@ -323,7 +323,10 @@ async function redisStats(redis: RedisClient) {
 	};
 }
 
-async function measureQueue({ app, environment, measure, samples, apps, db }: Context) {
+export async function measureQueue(
+	{ app, environment, measure, samples, apps, db }: Context,
+	sustained?: number,
+) {
 	const { bootstrapApp } = await import('./src/bootstrap/createApp.ts');
 	const url = environment.REDIS_URL;
 	assert(url && environment.APP_KEY_PREFIX);
@@ -508,6 +511,7 @@ async function measureQueue({ app, environment, measure, samples, apps, db }: Co
 			send: (i: number, id: string) => Promise<void>,
 		) {
 			let remaining = n;
+			let settlementMs = 0;
 			maxActive = 0;
 			const result = await redisMeasure(
 				name,
@@ -517,7 +521,11 @@ async function measureQueue({ app, environment, measure, samples, apps, db }: Co
 					await send(i, id);
 					await wait(id, ready);
 					reached.delete(id);
-					if (--remaining === 0) await empty();
+					if (--remaining === 0) {
+						const at = performance.now();
+						await empty();
+						settlementMs = performance.now() - at;
+					}
 				},
 				parallelism,
 				n,
@@ -526,6 +534,7 @@ async function measureQueue({ app, environment, measure, samples, apps, db }: Co
 			assert(maxActive <= parallelism);
 			Object.assign(result, {
 				workerConcurrency: parallelism,
+				settlementMs,
 				maxActiveTenantHandlers: maxActive,
 				admissionToHandlerMs: percentiles(queueLatencies.splice(0)),
 			});
@@ -538,22 +547,22 @@ async function measureQueue({ app, environment, measure, samples, apps, db }: Co
 		await empty();
 		queueLatencies.length = 0;
 		await runGroup('redis-bounded', samples, (_i, id) => dispatch(id));
-		for (const mode of ['db', 'retry', 'lease'] as const) {
-			const n = mode === 'db' ? samples : leaseJobs;
-			const name = mode === 'db' ? 'redis-tenant-db' : `redis-${mode}`;
+		async function tenantBatch(name: string, n: number, mode: TenantJob['mode']) {
 			const result = await runGroup(name, n, async (i, id) => {
 				await enqueue({ id, tenantId: 1 + (i % 2), mode });
 			});
-			assert(
-				Array.from({ length: n }, (_value, i) => attempts.get(`${name}-${i}`)?.length).every(
-					(found) => found === (mode === 'retry' ? 2 : 1),
-				),
-			);
+			const counts = Array.from({ length: n }, (_value, i) => attempts.get(`${name}-${i}`)?.length);
+			assert(counts.every((found) => found === (mode === 'retry' ? 2 : 1)));
+			Object.assign(result, { retries: counts.filter((count) => count === 2).length });
 			if (mode === 'lease') {
 				assert.equal(maxActive, n);
 				Object.assign(result, { visibilityMs, injectedSleepMs: handlerDelayMs });
 			}
 		}
+		await tenantBatch('redis-tenant-db', samples, 'db');
+		if (sustained) await tenantBatch('redis-tenant-sustained', sustained, 'db');
+		await tenantBatch('redis-retry', leaseJobs, 'retry');
+		await tenantBatch('redis-lease', leaseJobs, 'lease');
 		await dispatch('shutdown');
 		await wait('shutdown job admission', shutdownEntered.promise);
 		await redisMeasure(

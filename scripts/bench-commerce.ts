@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 
 import { RedisClient } from 'bun';
 
@@ -16,7 +16,12 @@ const versions = ['14.0.0', 'candidate'] as const;
 
 const smoke = process.argv.includes('--quick');
 
-const fixed = process.argv.includes('--fixed-source');
+const redisControl = process.argv
+	.slice(3)
+	.find((arg) => arg.startsWith('--redis-control='))
+	?.slice('--redis-control='.length);
+
+const fixed = Boolean(redisControl) || process.argv.includes('--fixed-source');
 
 const wire = process.argv
 	.slice(3)
@@ -30,15 +35,21 @@ const results = process.argv[2];
 assert(
 	process.argv
 		.slice(3)
-		.every((arg) => ['--quick', '--fixed-source'].includes(arg) || /^--wire=[0-9]+$/.test(arg)),
+		.every(
+			(arg) =>
+				['--quick', '--fixed-source'].includes(arg) ||
+				/^--wire=[0-9]+$/.test(arg) ||
+				/^--redis-control=.+\.tgz$/.test(arg),
+		),
 	'Invalid benchmark option',
 );
 
 assert(
 	results && !results.startsWith('-'),
-	'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl [--quick] [--fixed-source] [--wire=MS]',
+	'Usage: bun scripts/bench-commerce.ts OUTPUT.jsonl [--quick] [--fixed-source] [--wire=MS | --redis-control=CORE.tgz]',
 );
 assert(!(await Bun.file(results).exists()), 'Use a fresh output path');
+assert(!redisControl || wire === undefined, 'Redis and protocol comparisons are separate');
 const redisUrl = process.env.REDIS_URL;
 
 assert(redisUrl, 'A disposable Redis instance is required');
@@ -139,8 +150,9 @@ const stream = Bun.file(results).writer();
 async function measure(
 	version: (typeof versions)[number],
 	round: number,
-	group: 'shop' | 'components' | 'contention' | 'none',
+	group: 'shop' | 'components' | 'contention' | 'none' | 'redis',
 	installedGenerator: string,
+	controlCore?: string,
 ) {
 	const tenancy = group === 'none' ? 'none' : 'rls';
 
@@ -170,8 +182,12 @@ async function measure(
 
 		if (fixed && version === 'candidate') {
 			for (const part of parts) {
-				manifest.dependencies[`@getstrata/${part}`] =
-					`file:${await candidatePackage(part, dirname(app))}`;
+				const archive =
+					part === 'core' && controlCore
+						? resolve(controlCore)
+						: await candidatePackage(part, dirname(app));
+
+				manifest.dependencies[`@getstrata/${part}`] = `file:${archive}`;
 			}
 
 			await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
@@ -283,11 +299,34 @@ async function measure(
 		const rows = await Bun.file(join(app, 'measurements.json')).json();
 
 		assert(Array.isArray(rows) && rows.length > 0);
+
+		if (group === 'redis') {
+			const batches = rows.filter((row) => row.name === 'redis-tenant-sustained');
+
+			assert.equal(batches.length, 1);
+			assert.equal(batches[0].n, smoke ? 4 : 1000);
+			assert.equal(batches[0].concurrency, 4);
+			assert.equal(batches[0].retries, 0);
+			assert.equal(batches[0].redisXackPerOp, 1);
+			for (const value of [
+				batches[0].perSecond,
+				batches[0].cpuUsPerOp,
+				batches[0].p95,
+				batches[0].maxLagMs,
+				batches[0].admissionToHandlerMs.p95,
+				batches[0].settlementMs,
+			]) {
+				assert(Number.isFinite(value) && value >= 0);
+			}
+		}
+
+		const label = controlCore ? 'control' : version;
+
 		for (const row of rows) {
 			stream.write(
 				`${JSON.stringify({
 					...row,
-					version,
+					version: label,
 					installed,
 					round,
 					group,
@@ -300,7 +339,7 @@ async function measure(
 		}
 
 		await stream.flush();
-		console.log(`Round ${round} · ${version}/${group} · ${rows.length} workloads`);
+		console.log(`Round ${round} · ${label}/${group} · ${rows.length} workloads`);
 	} finally {
 		try {
 			let cursor = '0';
@@ -321,8 +360,44 @@ async function measure(
 	}
 }
 
-try {
+async function compareRedis(generator: string, control: string) {
+	// Each package set runs twice in each position and precedes each peer equally often.
+	const builds = ['14.0.0', 'candidate', 'control'] as const;
+
+	const orders = [
+		[0, 1, 2],
+		[2, 1, 0],
+		[1, 2, 0],
+		[0, 2, 1],
+		[2, 0, 1],
+		[1, 0, 2],
+	] as const;
+
+	for (const [round, order] of orders.entries()) {
+		for (const position of order) {
+			const build = builds[position];
+
+			await measure(
+				build === 'control' ? 'candidate' : build,
+				round + 1,
+				'redis',
+				generator,
+				build === 'control' ? control : undefined,
+			);
+		}
+
+		if (smoke) {
+			break;
+		}
+	}
+}
+
+async function compare() {
 	const baseline = await generators('14.0.0');
+
+	if (redisControl) {
+		return compareRedis(baseline, redisControl);
+	}
 
 	const candidate = fixed ? baseline : await generators('candidate');
 
@@ -339,6 +414,10 @@ try {
 			}
 		}
 	}
+}
+
+try {
+	await compare();
 } finally {
 	await stream.end();
 	await rm(generatorRoot, { recursive: true, force: true });

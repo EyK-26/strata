@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 type Step = {
+	shell?: string;
 	name?: string;
 	run?: string;
 	uses?: string;
@@ -85,6 +86,38 @@ test.each(['ci.yml', 'release.yml'])(
 		expect(dedupeSteps).toBeGreaterThan(0);
 	},
 );
+
+test('commerce summaries propagate validator failures through tee', async () => {
+	const workflow = Bun.YAML.parse(await workflowSource('bench-commerce.yml')) as Workflow;
+
+	const steps =
+		workflow.jobs.compare?.steps.filter((step) =>
+			step.run?.includes('python3 scripts/bench-commerce.py'),
+		) ?? [];
+
+	expect(steps).toHaveLength(2);
+	for (const step of steps) {
+		expect(step.shell).toBe('bash');
+		expect(step['continue-on-error']).not.toBe(true);
+		const lines = step.run?.trim().split('\n') ?? [];
+
+		const pipeline = lines.find((line) => line.includes('python3 scripts/bench-commerce.py'));
+
+		expect(pipeline).toBeDefined();
+		expect(lines[0]).toBe('set -euo pipefail');
+		// Exercise the real pipeline on empty input, without booting the shops or writing a summary.
+		const result = Bun.spawnSync(
+			['bash', '-e', '-c', `${lines[0]}\n${pipeline?.replace('results/shop.jsonl', '/dev/null')}`],
+			{
+				cwd: join(import.meta.dir, '../..'),
+				env: { PATH: process.env.PATH, file: '/dev/null', GITHUB_STEP_SUMMARY: '/dev/null' },
+			},
+		);
+
+		expect(result.stderr.toString()).toContain('Invalid or incomplete comparison at empty input');
+		expect(result.exitCode).toBe(1);
+	}
+});
 
 describe('ci.yml quality gate', () => {
 	test('the host wrapper, which CI uses too, defaults to the SCIM fixture', async () => {

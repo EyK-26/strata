@@ -230,6 +230,22 @@ for delay in 0 2; do
 done
 ```
 
+### Isolating Redis worker costs
+
+Select the `redis` input when manually running **Commerce benchmarks** to run only
+the queue comparison. It fixes the generated source at 14.0.0 and compares the
+published release, the packed candidate and a disposable candidate build with
+only `redisStreamsWorker.ts` restored from `v14.0.0`. Each of the six possible
+orders runs once. Each worker warms up on 120 tenant jobs before processing
+1,000 more at concurrency four. The `redis-tenant-sustained` rows in
+`results/redis.jsonl` include CPU, loop lag, admission latency, completion
+latency, retries and final reservation settlement time. The ordinary commerce
+summary expects a two-way comparison and does not consume this file.
+
+To run this comparison locally, supply the rebuilt core archive to
+`scripts/with-host-env.sh bun scripts/bench-commerce.ts redis.jsonl --redis-control=/absolute/path/control.tgz`.
+Use `--quick` for a single correctness round only.
+
 ### Reading the commerce measurements
 
 - **Shop** uses 120 samples, normally four concurrent clients. It exercises
@@ -246,6 +262,11 @@ done
   memberships, ORM and native SQL over 1–1,000 records, rendering, multipart
   and storage work. Stages overlap. Do not sum them. Costly password operations
   use 12 samples, large file cases 24–48 and 1,000-row cases 40.
+  `orm-models-1000` queries and materializes models. `orm-hydrate-1000`
+  starts with existing rows and `orm-serialize-1000` serializes loaded models.
+  `multipart-64k` includes authentication, database work and Bun's
+  `request.formData()`. Use `file-streaming-multipart-64k` for the separate
+  guarded streaming parser.
 - **Workers** measures a 120-delivery checkout backlog separately from two
   listeners under low-volume, closed-loop publication. Persisted delivery
   time includes polling. Listener time covers the handler body. Redis job
