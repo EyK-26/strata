@@ -11,6 +11,12 @@ const HEADER_LIMIT = 16 * 1024;
 
 const ENVELOPE_LIMIT = 64 * 1024;
 
+const CR = 0x0d;
+
+const LF = 0x0a;
+
+const DASH = 0x2d;
+
 const CRLF = Buffer.from('\r\n');
 
 const HEADER_END = Buffer.from('\r\n\r\n');
@@ -282,14 +288,15 @@ class MultipartReader {
 					await this.fill();
 				}
 
-				const next = this.buffer.subarray(suffix, suffix + 2).toString();
+				const nextPart = this.buffer[suffix] === CR && this.buffer[suffix + 1] === LF;
 
 				const final =
-					next === '--' &&
+					this.buffer[suffix] === DASH &&
+					this.buffer[suffix + 1] === DASH &&
 					((this.buffer.length === suffix + 2 && this.ended) ||
-						this.buffer.subarray(suffix + 2, suffix + 4).equals(CRLF));
+						(this.buffer[suffix + 2] === CR && this.buffer[suffix + 3] === LF));
 
-				if (next === '\r\n' || final) {
+				if (nextPart || final) {
 					const body = this.buffer.subarray(0, index);
 
 					this.buffer = this.buffer.subarray(suffix + 2);
