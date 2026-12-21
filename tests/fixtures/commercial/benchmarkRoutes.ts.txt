@@ -1,13 +1,24 @@
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 
+import { workerBenchListeners } from '../../../benchWorkers.ts';
 import { Product, toCatalogProduct } from '../shop/index.ts';
 
 export const fills = new Map<string, number>();
 export default {
 	name: 'benchmark',
-	routes({ kernel, cachedJson }) {
+	durableListeners: [...workerBenchListeners],
+	routes({ kernel, cachedJson, dependencies }) {
 		const browse = { auth: 'required', ability: 'shop:catalog' } as const;
 		return {
+			'/api/v1/auth-probe': {
+				GET: kernel.route(() => new Response(null, { status: 204 }), browse),
+			},
+			'/api/v1/invalidate': {
+				POST: kernel.route(async () => {
+					await dependencies.cache.forget('item.0');
+					return new Response(null, { status: 204 });
+				}, browse),
+			},
 			'/api/v1/item': {
 				GET: kernel.route(async (request, { database }) => {
 					const item = await database

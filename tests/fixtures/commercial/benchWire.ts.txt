@@ -1,0 +1,179 @@
+// Generated commercial benchmark only. Forward a disposable PostgreSQL connection unchanged
+// while counting completed protocol cycles. Never retain message payloads for observation.
+import { createConnection, createServer, type Socket } from 'node:net';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+const loopback = '127.0.0.1';
+const authenticationRequest = 'R'.charCodeAt(0);
+const errorResponse = 'E'.charCodeAt(0);
+const readyForQuery = 'Z'.charCodeAt(0);
+
+function localPostgres(value: string) {
+	const url = URL.parse(value);
+	const local = url && [loopback, 'localhost', '[::1]'].includes(url.hostname);
+	const postgres = url && ['postgres:', 'postgresql:'].includes(url.protocol);
+	if (!url || !local || !postgres) {
+		throw new Error('The benchmark wire diagnostic requires loopback PostgreSQL URLs');
+	}
+	if (url.searchParams.getAll('sslmode').some((value) => value !== 'disable')) {
+		throw new Error('The benchmark wire diagnostic requires cleartext loopback connections');
+	}
+	for (const name of url.searchParams.keys()) {
+		if (['host', 'hostaddr', 'port', 'ssl'].includes(name.toLowerCase())) {
+			throw new Error('The benchmark wire diagnostic requires an explicit URL authority');
+		}
+	}
+	return url;
+}
+
+/** A message can begin and end in different socket reads, and a read can hold multiple messages. */
+function readyObserver(ready: () => void) {
+	const header = Buffer.alloc(5);
+	let headerBytes = 0;
+	let payloadBytes = 0;
+	let readyMessage = false;
+	let firstMessage = true;
+	return (chunk: Buffer) => {
+		let offset = 0;
+		while (offset < chunk.length) {
+			if (payloadBytes === 0) {
+				const size = Math.min(header.length - headerBytes, chunk.length - offset);
+				chunk.copy(header, headerBytes, offset, offset + size);
+				headerBytes += size;
+				offset += size;
+				if (headerBytes < header.length) return;
+				headerBytes = 0;
+				const type = header[0];
+				const length = header.readUInt32BE(1);
+				readyMessage = type === readyForQuery;
+				if (
+					length < 4 ||
+					(readyMessage && length !== 5) ||
+					(firstMessage && type !== authenticationRequest && type !== errorResponse)
+				) {
+					throw new Error('Unexpected PostgreSQL framing in the benchmark wire diagnostic');
+				}
+				firstMessage = false;
+				payloadBytes = length - 4;
+			}
+			const size = Math.min(payloadBytes, chunk.length - offset);
+			payloadBytes -= size;
+			offset += size;
+			if (payloadBytes === 0 && readyMessage) ready();
+		}
+	};
+}
+
+interface TimedChunk {
+	chunk: Buffer;
+	forwardAt: number;
+}
+
+function proxyUrl(url: URL, port: number) {
+	url.hostname = loopback;
+	url.port = String(port);
+	url.searchParams.set('sslmode', 'disable');
+	return url.href;
+}
+
+/** One ReadyForQuery follows a simple query or extended-protocol Sync, excluding startup.
+ * It may cover multiple statements, and pipelined cycles may overlap. The separate connection
+ * counter records successful startups. Delay shifts replies toward the client. */
+export async function startPostgresWire(options: {
+	runtimeUrl: string;
+	operationsUrl: string;
+	delayMs?: number;
+}) {
+	const delayMs = options.delayMs ?? 0;
+	if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 1000) {
+		throw new Error('The benchmark wire diagnostic delay must be between 0 and 1000 ms');
+	}
+	const runtime = localPostgres(options.runtimeUrl);
+	const operations = localPostgres(options.operationsUrl);
+	const host = runtime.hostname === '[::1]' ? '::1' : loopback;
+	const port = Number(runtime.port || 5432);
+	if (
+		runtime.hostname !== operations.hostname ||
+		port !== Number(operations.port || 5432) ||
+		runtime.pathname !== operations.pathname
+	) {
+		throw new Error('The benchmark wire diagnostic requires a shared database target');
+	}
+	// Use one listener so generated apps still validate both role URLs as the same database.
+	const connections = new Set<Socket>();
+	let opened = 0;
+	let exchanges = 0;
+	let framingError: unknown;
+	const server = createServer((client) => {
+		const upstream = createConnection({ host, port });
+		connections.add(client);
+		client.once('close', () => {
+			connections.delete(client);
+			upstream.destroy();
+		});
+		client.setNoDelay(true);
+		upstream.setNoDelay(true);
+
+		let startup = true;
+		const observe = readyObserver(() => {
+			if (startup) {
+				startup = false;
+				opened++;
+			} else {
+				exchanges++;
+			}
+		});
+		const arrival = new Transform({
+			readableObjectMode: true,
+			transform(chunk: Buffer, _encoding, callback) {
+				callback(null, { chunk, forwardAt: performance.now() + delayMs });
+			},
+		});
+		// Use absolute times so a response fragmented across reads does not pay delay per chunk.
+		async function* deliver(source: AsyncIterable<TimedChunk>) {
+			for await (const { chunk, forwardAt } of source) {
+				const wait = forwardAt - performance.now();
+				if (wait > 0) await Bun.sleep(wait);
+				try {
+					observe(chunk);
+				} catch (error) {
+					framingError ??= error;
+					throw error;
+				}
+				yield chunk;
+			}
+		}
+		void pipeline(upstream, arrival, deliver, client).catch(() => {
+			// Socket errors also close the app connection, so the benchmark cannot retain it.
+			upstream.destroy();
+			client.destroy();
+		});
+		client.pipe(upstream);
+	});
+
+	await new Promise<void>((resolve, reject) => {
+		server.once('error', reject);
+		server.listen(0, loopback, () => {
+			server.off('error', reject);
+			resolve();
+		});
+	});
+	const address = server.address();
+	if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+	let closed: Promise<void> | undefined;
+	return {
+		runtimeUrl: proxyUrl(runtime, address.port),
+		operationsUrl: proxyUrl(operations, address.port),
+		snapshot() {
+			if (framingError) throw framingError;
+			return { exchanges, connections: opened };
+		},
+		close() {
+			return (closed ??= new Promise<void>((resolve, reject) => {
+				server.close((error) => (error ? reject(error) : resolve()));
+				for (const client of connections) client.destroy();
+			}));
+		},
+	};
+}

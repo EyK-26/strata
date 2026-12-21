@@ -10,6 +10,11 @@ on:
       - 'scripts/bench-commerce*'
       - '.github/workflows/bench-commerce.yml'
   workflow_dispatch:
+    inputs:
+      redis:
+        description: Compare Redis tenant jobs with the released worker as a third control
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,17 +35,55 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.redis && '0' || '1' }}
       - uses: ./.github/actions/setup
       - name: Start disposable services with SQL counters
         run: docker compose up -d postgres redis --wait
-      - name: Run three comparisons on this runner
+      - name: Record benchmark environment
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir results
           git rev-parse HEAD > results/candidate.sha
           bun --revision > results/bun.txt
           lscpu > results/cpu.txt
+          free -b > results/memory.txt
+          docker compose images > results/services.txt
+      - name: Compare sustained Redis tenant jobs in six balanced rounds
+        if: inputs.redis
+        shell: bash
+        run: |
+          set -euo pipefail
+          control=$(mktemp -d)
+          git archive HEAD | tar -x -C "$control"
+          worker=src/core/queue/redisStreamsWorker.ts
+          git show "v14.0.0:$worker" > "$control/$worker"
+          (
+            cd "$control"
+            bun install --frozen-lockfile --ignore-scripts
+            bun run build:framework
+            cd packages/strata-core
+            archive=$(npm pack --silent)
+            mv "$archive" "$control/redis-control.tgz"
+          )
+          scripts/with-host-env.sh bun scripts/bench-commerce.ts results/redis.jsonl --redis-control="$control/redis-control.tgz"
+      - name: Compare generated shops in four balanced rounds
+        if: ${{ !inputs.redis }}
+        shell: bash
+        run: |
+          set -euo pipefail
           scripts/with-host-env.sh bun scripts/bench-commerce.ts results/shop.jsonl
           python3 scripts/bench-commerce.py results/shop.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Count protocol cycles on identical generated source with and without added delay
+        if: ${{ !inputs.redis }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for delay in 0 2; do
+            file="results/wire-$delay.jsonl"
+            scripts/with-host-env.sh bun scripts/bench-commerce.ts "$file" --fixed-source --wire="$delay"
+            python3 scripts/bench-commerce.py "$file" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Save raw samples and runner information
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

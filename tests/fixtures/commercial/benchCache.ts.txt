@@ -1,0 +1,32 @@
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+
+export const loads = { public: 0, private: 0 };
+export default {
+	name: 'bench-cache',
+	abilities: { member: ['bench:read'] },
+	routes({ kernel, cachedJson }) {
+		return {
+			'/api/v1/public-cache': {
+				GET: kernel.route(
+					(request) =>
+						cachedJson('welcome', async () => ({ welcome: ++loads.public }), [], request),
+					{ auth: 'public-read', allowAnonymous: true },
+				),
+			},
+			'/api/v1/private-cache': {
+				GET: kernel.route(
+					async (request, { auth }) => {
+						const user = await auth.requireUser(request);
+						return cachedJson(
+							'user.' + user.id,
+							async () => ({ id: user.id, count: ++loads.private }),
+							[],
+							request,
+						);
+					},
+					{ auth: 'required', ability: 'bench:read' },
+				),
+			},
+		};
+	},
+} satisfies AppModule;

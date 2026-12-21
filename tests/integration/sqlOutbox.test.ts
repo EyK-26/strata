@@ -730,7 +730,9 @@ describe('durable SQL outbox', () => {
 					// Keep the database deadline independent of the heartbeat clock. A late
 					// renewal failure must remain observable even after local expiry.
 					fixture.faults.afterExecute = (_policy, { text }, rows) =>
-						text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
+						text.includes('AS now_ms')
+							? rows.map((row) => Object.assign({}, row, { now_ms: now }))
+							: rows;
 					jest.useFakeTimers();
 					let elapsed = 0;
 
@@ -940,7 +942,9 @@ describe('durable SQL outbox', () => {
 				let now = start;
 
 				faults.afterExecute = (_policy, { text }, rows) =>
-					text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
+					text.includes('AS now_ms')
+						? rows.map((row) => Object.assign({}, row, { now_ms: now }))
+						: rows;
 				expect(await outbox.processNext()).toBe(true);
 				expect((await delivery())[0]?.status).toBe('pending');
 				expect(await deadline()).toBe(start + 35);
@@ -1039,7 +1043,9 @@ describe('durable SQL outbox', () => {
 							}
 						}
 
-						return text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
+						return text.includes('AS now_ms')
+							? rows.map((row) => Object.assign({}, row, { now_ms: now }))
+							: rows;
 					};
 					const running = owner.processNext();
 
@@ -1732,7 +1738,7 @@ describe('durable SQL outbox', () => {
 
 						const now = policy === 'outbox.finish' ? leaseMs - (expires ? 0 : 1) : elapsed;
 
-						return [{ now_ms: start + now }];
+						return rows.map((row) => Object.assign({}, row, { now_ms: start + now }));
 					};
 					jest.useFakeTimers();
 					const clock = spyOn(performance, 'now').mockImplementation(() => elapsed);

@@ -518,8 +518,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 	const tenantAccessSql = operationsTenantAccessSql(activeTenantsOnly);
 
+	const customTenantResolver = definition.resolveTenant;
+
 	const tenantResolver: NonNullable<AppDefinition<A>['resolveTenant']> =
-		definition.resolveTenant ??
+		customTenantResolver ??
 		((database, id) => resolveTenant(database, id, { activeOnly: activeTenantsOnly }));
 
 	const moduleDiscovery = createModuleDiscovery({
@@ -655,7 +657,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			: undefined;
 
 		const requestTenantResolver = isolated
-			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
+			? createPrivilegedTenantResolver(
+					invokeRequestTenancy,
+					customTenantResolver ?? { activeOnly: activeTenantsOnly },
+				)
 			: undefined;
 
 		const assembleMode = profile.prepare(env);

@@ -13,18 +13,21 @@ type ModelCasts = Partial<Record<string, CastType>>;
 /** Clones each own attribute, so the snapshot keeps the input record's keys and value types. */
 function snapshotAttributes<T extends object>(values: T): T;
 function snapshotAttributes(values: object): LoadedAttributes {
-	return Object.fromEntries(
-		Object.entries(values).map(([key, value]) => [
-			key,
-			Buffer.isBuffer(value)
+	const entries: [string, unknown][] = Object.entries(values);
+
+	for (const entry of entries) {
+		const value = entry[1];
+
+		if (value !== null && (typeof value === 'object' || typeof value === 'function')) {
+			entry[1] = Buffer.isBuffer(value)
 				? Buffer.from(value)
 				: value instanceof Date
 					? new Date(Date.prototype.getTime.call(value))
-					: value !== null && (typeof value === 'object' || typeof value === 'function')
-						? structuredClone(value)
-						: value,
-		]),
-	);
+					: structuredClone(value);
+		}
+	}
+
+	return Object.fromEntries(entries);
 }
 
 function changedAttributes(values: object, original: object): LoadedAttributes {

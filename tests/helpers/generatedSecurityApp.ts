@@ -34,13 +34,15 @@ export async function createGeneratedSecurityApp(
 	extraFlags: readonly string[] = [],
 	options: {
 		publishedVersion?: string;
+		/** Installed public CLI, with its templates beside it, for commerce comparisons. */
+		installedGenerator?: string;
 		parentDirectory?: string;
 		reference?: 'work-tracker';
 		publicProfile?: boolean;
 		runtimeRole?: 'dedicated';
 	} = {},
 ) {
-	if (options.publishedVersion && options.reference) {
+	if ((options.publishedVersion || options.installedGenerator) && options.reference) {
 		throw new Error(
 			'Reference selection requires the candidate generator; the published CLI has no reference option.',
 		);
@@ -129,23 +131,34 @@ export async function createGeneratedSecurityApp(
 
 		owner.postgres = control;
 
+		if (options.installedGenerator) {
+			await owner.runChild(
+				['bun', options.installedGenerator, 'app', ...publishedStarterArgs(flags)],
+				root,
+				60000,
+			);
+		}
+
 		if (options.publishedVersion) {
 			if (!/^\d+\.\d+\.\d+$/.test(options.publishedVersion)) {
 				throw new Error('Exact published version required.');
 			}
 
-			await owner.runChild(
-				[
-					'bun',
-					'x',
-					'--bun',
-					`create-strata@${options.publishedVersion}`,
-					'app',
-					...publishedStarterArgs(flags),
-				],
-				root,
-				60000,
-			);
+			if (!options.installedGenerator) {
+				await owner.runChild(
+					[
+						'bun',
+						'x',
+						'--bun',
+						`create-strata@${options.publishedVersion}`,
+						'app',
+						...publishedStarterArgs(flags),
+					],
+					root,
+					60000,
+				);
+			}
+
 			// Registry qualification pins the requested release rather than allowing
 			// an older generator's caret ranges to install a newer runtime silently.
 			owner.admit();
@@ -171,17 +184,20 @@ export async function createGeneratedSecurityApp(
 			}
 		} else {
 			owner.admit();
-			const generation = {
-				projectName: 'security-acceptance',
-				targetDir: app,
-				layers,
-				templateRoot: resolveTemplateRoot(),
-			};
 
-			if (options.reference === 'work-tracker') {
-				generateWorkTrackerProject(generation);
-			} else {
-				generateProject(generation);
+			if (!options.installedGenerator) {
+				const generation = {
+					projectName: 'security-acceptance',
+					targetDir: app,
+					layers,
+					templateRoot: resolveTemplateRoot(),
+				};
+
+				if (options.reference === 'work-tracker') {
+					generateWorkTrackerProject(generation);
+				} else {
+					generateProject(generation);
+				}
 			}
 
 			owner.admit();
@@ -189,12 +205,15 @@ export async function createGeneratedSecurityApp(
 
 			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 
-			const samlPeer = JSON.parse(
-				await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
-			);
+			if (!options.installedGenerator) {
+				const samlPeer = JSON.parse(
+					await readFile(join(repoRoot, 'node_modules/@node-saml/node-saml/package.json'), 'utf8'),
+				);
 
-			// This suite enables SAML at runtime; an external app must install its optional peer.
-			manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
+				// This suite enables SAML at runtime; an external app must install its optional peer.
+				manifest.dependencies['@node-saml/node-saml'] = samlPeer.version;
+			}
+
 			for (const part of ['core', 'bootstrap', 'cli'] as const) {
 				owner.admit();
 				manifest.dependencies[`@getstrata/${part}`] = `file:${await candidatePackage(part, root)}`;

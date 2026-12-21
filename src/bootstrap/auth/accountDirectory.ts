@@ -205,10 +205,8 @@ export function defineAccountDirectory({
 	}
 
 	/** The predicate that finds an account by email. */
-	function emailWhere(email: string, emails: AccountEmailCodec) {
-		return emailLookup
-			? { email_lookup: emails.emailLookupForQuery(email) }
-			: { email: normalizeAccountEmail(email) };
+	function emailWhere(identifier: string) {
+		return emailLookup ? { email_lookup: identifier } : { email: identifier };
 	}
 
 	/** The RLS bypass identifier that pins an account by email. */
@@ -234,8 +232,10 @@ export function defineAccountDirectory({
 		}
 
 		async function findUserByEmail(email: string) {
-			return await withAuthIdentifier(ports, emailIdentifier(email, emails), async (database) => {
-				const user = await database.model(User).where(emailWhere(email, emails)).first();
+			const identifier = emailIdentifier(email, emails);
+
+			return await withAuthIdentifier(ports, identifier, async (database) => {
+				const user = await database.model(User).where(emailWhere(identifier)).first();
 
 				return user ? mapUserRow(user, emails) : null;
 			});
@@ -265,10 +265,12 @@ export function defineAccountDirectory({
 
 				const user_id = Number(tokenRow.get('user_id'));
 
-				const user = await withAuthIdentifier(ports, user_id, async (database) => {
+				const record = await withAuthIdentifier(ports, user_id, async (database) => {
 					const account = await database.model(User).find(user_id);
 
-					if (!account || !mapUserRow(account, emails).is_active) {
+					const current = account ? mapUserRow(account, emails) : null;
+
+					if (!current?.is_active) {
 						return null;
 					}
 
@@ -292,14 +294,12 @@ export function defineAccountDirectory({
 							);
 					}
 
-					return account;
+					return current;
 				});
 
-				if (!user) {
+				if (!record) {
 					return null;
 				}
-
-				const record = mapUserRow(user, emails);
 
 				return {
 					id: user_id,
@@ -309,7 +309,7 @@ export function defineAccountDirectory({
 					mfaEnabled: record.mfa_enabled === true,
 					abilities: credential.abilities,
 					tokenId: Number(tokenRow.get('id')),
-					emailVerifiedAt: asTimestamp(user.get('email_verified_at')),
+					emailVerifiedAt: record.email_verified_at ?? null,
 				};
 			},
 
@@ -369,7 +369,7 @@ export function defineAccountDirectory({
 			/** Values for the email columns of a users insert or update. */
 			emailColumns: (email: string) => emailColumns(email, emails),
 			/** A `where` predicate that finds an account by email. */
-			emailWhere: (email: string) => emailWhere(email, emails),
+			emailWhere: (email: string) => emailWhere(emailIdentifier(email, emails)),
 			/** The `withAuthIdentifier` identifier that pins an account by email under RLS. */
 			emailIdentifier: (email: string) => emailIdentifier(email, emails),
 			/** The plaintext address of a stored email value. */

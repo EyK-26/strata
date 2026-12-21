@@ -1,0 +1,354 @@
+import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
+
+import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import { Job } from '@getstrata/core/queue';
+import { createApplication } from '@getstrata/core/runtime/application';
+import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
+import { RedisClient } from 'bun';
+
+import { bootstrapApp, type BootstrappedApp } from './src/bootstrap/createApp.ts';
+import { fills } from './src/modules/benchmark/index.ts';
+
+type SoakContext = {
+	measure(
+		name: string,
+		work: (i: number) => Promise<void>,
+		concurrency: number,
+		n: number,
+	): Promise<object>;
+	request(path: string, status: number, init?: RequestInit): Promise<Response>;
+	api: string;
+	db: ReturnType<typeof createBunSqlPool>;
+	environment: Record<string, string | undefined>;
+	app: BootstrappedApp;
+	apps: BootstrappedApp[];
+	first: HeadersInit;
+	second: HeadersInit;
+	session: HeadersInit;
+	samples: number;
+};
+
+async function stopClean(owner: BootstrappedApp['application']) {
+	const { successful, timedOut, snapshot } = await owner.stop();
+	assert(successful && !timedOut);
+	assert.equal(snapshot.cleanup, 'clean');
+	assert.deepEqual(snapshot.pendingAcquisitions, []);
+	assert.deepEqual(snapshot.retainedResources, []);
+}
+
+async function until(check: () => boolean | Promise<boolean>, failure: string) {
+	const deadline = performance.now() + 5000;
+	while (!(await check())) {
+		assert(performance.now() < deadline, failure);
+		await Bun.sleep(10);
+	}
+}
+
+async function cancelledUpload(ctx: SoakContext) {
+	const { app } = ctx;
+	assert(app.mode === 'http');
+	assert.equal(app.server.pendingRequests, 0);
+	const abort = new AbortController();
+	const headers = new Headers(ctx.first);
+	headers.set('content-type', 'multipart/form-data; boundary=soak');
+	const pending = fetch(new URL(ctx.api + '/attachment', ctx.environment.APP_URL), {
+		method: 'POST',
+		headers,
+		signal: abort.signal,
+		body: new ReadableStream({
+			start(controller) {
+				controller.enqueue(
+					new TextEncoder().encode(
+						'--soak\r\nContent-Disposition: form-data; name="attachment"; filename="example.bin"\r\n\r\npartial',
+					),
+				);
+			},
+		}),
+	}).then(
+		(response) => response.status,
+		(error: Error) => error.name,
+	);
+	try {
+		await until(() => app.server.pendingRequests === 1, 'Server did not admit the partial upload');
+	} finally {
+		abort.abort();
+	}
+	assert.equal(await pending, 'AbortError');
+	await until(() => app.server.pendingRequests === 0, 'Aborted HTTP request did not drain');
+}
+
+async function failedStartup(redisUrl: string) {
+	let closed = 0;
+	let bootReached = false;
+	const owner = createApplication({
+		providers: [
+			{
+				name: 'soak-startup',
+				async setup(scope) {
+					const client = await scope.acquire({
+						name: 'soak.redis',
+						open: () => ({ ok: true, value: new RedisClient(redisUrl) }),
+						close(client) {
+							client.close();
+							closed++;
+						},
+					});
+					await client.ping();
+				},
+				boot() {
+					bootReached = true;
+					throw new Error('injected boot failure');
+				},
+			},
+		],
+	});
+	try {
+		await assert.rejects(owner.start());
+	} finally {
+		await stopClean(owner);
+	}
+	assert(bootReached);
+	assert.equal(owner.state.boot, 'failed');
+	assert.equal(closed, 1);
+}
+
+async function scheduledCommand(environment: SoakContext['environment'], interval: number) {
+	const command = await bootstrapApp({ mode: 'command', environment });
+	try {
+		const tenantId = 1 + (interval % 2);
+		const execution = { kind: 'command', tenant: { id: tenantId } } as const;
+		const tenant = { kind: 'tenant', tenantId } as const;
+		const schedule = new Schedule().command('* * * * *', 'stock-count', async (task) => {
+			await task.assertOwnership();
+			await command.invoke({ ...execution, signal: task.signal }, ({ database, policy }) =>
+				policy.run(database, tenant, async (tx) => {
+					const [row] = await tx.execute<{ count: number }>({
+						text: 'SELECT count(*)::int AS count FROM products',
+						params: [],
+					});
+					assert.equal(row?.count, 1000);
+				}),
+			);
+		});
+		const now = new Date(Date.UTC(2025, 0, 1, 0, interval));
+		const options = { coordination: 'single-runner', namespace: 'soak.stock' } as const;
+		assert.equal(await runDueScheduledTasks(schedule, now, options), 1);
+		assert.equal(await runDueScheduledTasks(schedule, now, options), 0);
+
+		// Abort after a successful query on the owned pin. The second query must lose admission.
+		const cancel = new AbortController();
+		let entered = false;
+		let continued = false;
+		await assert.rejects(
+			command.invoke({ ...execution, signal: cancel.signal }, ({ database, policy }) =>
+				policy.run(database, tenant, async (tx) => {
+					await tx.execute({ text: 'SELECT 1', params: [] });
+					entered = true;
+					cancel.abort();
+					await tx.execute({ text: 'SELECT 2', params: [] });
+					continued = true;
+				}),
+			),
+		);
+		assert(entered && !continued);
+	} finally {
+		await stopClean(command.application);
+	}
+}
+
+// Exercise both transports between HTTP intervals so the cost of
+// an idle poll is not attributed to the latency of a catalog request.
+async function background(ctx: SoakContext, interval: number) {
+	const { environment, app, request, api, first, db } = ctx;
+	const reference = 'soak-' + interval;
+	const response = await request(api + '/orders', 201, {
+		method: 'POST',
+		headers: { ...first, 'Content-Type': 'application/json' },
+		body: JSON.stringify({ reference, product: 900 }),
+	});
+	assert((await response.json()).id);
+	const owner = await bootstrapApp({ mode: 'outbox-worker', environment });
+	try {
+		const loop = owner.outboxWorker.start();
+		try {
+			await Promise.race([
+				loop,
+				until(async () => {
+					const [row] =
+						await db`SELECT placed_at, NOT EXISTS (SELECT 1 FROM strata_outbox_delivery WHERE status <> 'completed') AS settled FROM orders WHERE reference=${reference}`;
+					return Boolean(row?.placed_at && row.settled);
+				}, 'Missing soak receipt'),
+			]);
+		} finally {
+			await owner.outboxWorker.stop();
+			await loop;
+		}
+		assert.equal(
+			(
+				await db`SELECT count(*)::int AS n FROM strata_outbox_delivery WHERE status<>'completed' OR attempts<>1`
+			)[0].n,
+			0,
+		);
+	} finally {
+		await stopClean(owner.application);
+	}
+	const worker = await bootstrapApp({ mode: 'worker', environment });
+	try {
+		let executed = 0;
+		class Sample extends Job<{ reference: string }> {
+			static override readonly jobName = 'bench.soak.' + interval;
+			async handle(data: { reference: string }) {
+				assert.equal(data.reference, reference);
+				executed++;
+			}
+		}
+		for (const target of [worker, app])
+			target.registry.register(Sample.jobName, () => new Sample());
+		await app.queue.dispatch(new Sample(), { reference }, { immediate: true });
+		assert(await worker.worker.processNext());
+		assert.equal(executed, 1);
+	} finally {
+		await stopClean(worker.application);
+	}
+}
+
+export async function measureSoak(ctx: SoakContext) {
+	const { measure, request, api, db, environment, apps, first, second, session } = ctx;
+	assert(ctx.app.mode === 'http' && environment.REDIS_URL);
+	const redis = new RedisClient(environment.REDIS_URL);
+	const connections = async () => {
+		const [row] = await db`SELECT count(*)::int AS total,
+			count(*) FILTER (WHERE state='active')::int AS active,
+			count(*) FILTER (WHERE state='idle')::int AS idle,
+			count(*) FILTER (WHERE state LIKE 'idle in transaction%')::int AS "idleInTransaction"
+			FROM pg_stat_activity WHERE datname=current_database() AND usename<>current_user`;
+		return row;
+	};
+	const snapshot = async () => {
+		const postgres = await connections();
+		const info = await redis.send('INFO', ['clients']);
+		const connected = /^connected_clients:(\d+)\r?$/m.exec(String(info));
+		assert(connected);
+		const resources = process.getActiveResourcesInfo();
+		const descriptors = process.platform === 'linux' ? await readdir('/proc/self/fd') : null;
+		const { rss, heapUsed, external, arrayBuffers } = process.memoryUsage();
+		return {
+			rss,
+			heapUsed,
+			external,
+			arrayBuffers,
+			postgres,
+			redisServerClientsIncludingObserver: Number(connected[1]),
+			// Bun 1.5 may supply an empty compatibility array even with an active server.
+			activeHandles: resources.length || null,
+			openFileDescriptors: descriptors?.length ?? null,
+			timers: resources.length ? resources.filter((name) => name === 'Timeout').length : null,
+			owners: apps.map(({ mode, application: { state } }) => ({
+				mode,
+				phase: state.phase,
+				cleanup: state.cleanup,
+				errors: state.errors.length,
+				pendingAcquisitions: state.pendingAcquisitions.length,
+				retainedResources: state.retainedResources.length,
+			})),
+		};
+	};
+	const file = new Uint8Array(64 * 1024).fill(38);
+	const digest = Bun.hash.crc32(file);
+	const get = async (path: string, headers: HeadersInit) =>
+		(await request(api + path, 200, { headers })).json();
+	const n = Math.min(ctx.samples, 120);
+	const cached = async () => assert.equal((await get('/fill?batch=soak', first)).name, 'Apparel');
+	const cases = [
+		async () =>
+			assert.match(await (await request('/catalog', 200, { headers: session })).text(), /Apparel/),
+		async (i: number) => {
+			const page = 1 + (i % 20);
+			const { data, meta } = await get('/products?category=1&per_page=20&page=' + page, first);
+			assert.equal(meta.total, 800);
+			assert.equal(data.length, 20);
+			assert.equal(data[0].id, 1 + (page - 1) * 20);
+			assert(data.every((item: { name: string }) => item.name === 'Apparel'));
+		},
+		cached,
+		async () => assert.equal((await get('/item?id=1', second)).name, 'Kitchen'),
+		async () => {
+			const body = new FormData();
+			body.append('attachment', new File([file], 'example.bin'));
+			const response = await request(api + '/attachment', 200, {
+				method: 'POST',
+				headers: first,
+				body,
+			});
+			assert.deepEqual(await response.json(), { size: file.length, digest });
+		},
+		async () => {
+			const headers = new Headers(first);
+			headers.set('x-tenant-id', '2');
+			await (await request(api + '/products', 403, { headers })).arrayBuffer();
+		},
+	];
+	let last: object | undefined;
+	try {
+		try {
+			await failedStartup(environment.REDIS_URL);
+			await cancelledUpload(ctx);
+			await cached();
+			assert.equal(fills.get('item.soak'), 1);
+			const names = ['soak-warmup', 'soak-interval-1', 'soak-interval-2', 'soak-interval-3'];
+			for (const [interval, name] of names.entries()) {
+				const before = await snapshot();
+				const stats = await measure(
+					name,
+					(i) => cases[(interval * n + i) % cases.length]!(i),
+					4,
+					n,
+				);
+				await scheduledCommand(environment, interval);
+				await background(ctx, interval);
+				const after = await snapshot();
+				assert.equal(after.postgres.idleInTransaction, 0);
+				assert(after.owners.every((owner) => owner.pendingAcquisitions === 0));
+				assert.equal(fills.get('item.soak'), 1);
+				assert.equal(ctx.app.server.pendingRequests, 0);
+				Object.assign(stats, {
+					beforeInterval: before,
+					afterInterval: after,
+					completedHttpRequests: n,
+					completedScheduledTasks: 1,
+					completedQueueJobs: 1,
+					completedDeliveries: 1,
+					stoppedWorkerApps: 2,
+					cancelledTransactions: 1,
+					stoppedCommandApps: 1,
+					pendingHttpRequests: ctx.app.server.pendingRequests,
+				});
+				last = stats;
+			}
+		} finally {
+			const failures: unknown[] = [];
+			for (const target of [...apps].reverse()) {
+				try {
+					await stopClean(target.application);
+				} catch (error) {
+					failures.push(error);
+				}
+			}
+			if (failures.length) throw new AggregateError(failures, 'Application shutdown failed');
+		}
+		assert(last);
+		// The server may not yet have processed the socket close acknowledged by the client.
+		await until(
+			async () => (await connections()).total === 0,
+			'Application connections survived shutdown',
+		);
+		Object.assign(last, {
+			afterDrain: await snapshot(),
+			failedBootsCleaned: 1,
+			cancelledHttpRequestsDrained: 1,
+		});
+	} finally {
+		redis.close();
+	}
+}

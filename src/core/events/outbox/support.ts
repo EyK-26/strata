@@ -49,7 +49,11 @@ async function clock(selected: SelectedSession): Promise<number> {
 		`SELECT ${selected.dialect.epochMillisecondsExpression()} AS now_ms`,
 	);
 
-	const now = Number(row?.now_ms);
+	return clockMilliseconds(row?.now_ms);
+}
+
+function clockMilliseconds(value: unknown): number {
+	const now = Number(value);
 
 	if (!Number.isSafeInteger(now)) {
 		throw new Error('Database did not return a valid outbox clock.');
@@ -183,6 +187,7 @@ function databaseUnavailable(error: unknown): boolean {
 
 export {
 	clock,
+	clockMilliseconds,
 	databaseUnavailable,
 	identifier,
 	listenerSnapshot,

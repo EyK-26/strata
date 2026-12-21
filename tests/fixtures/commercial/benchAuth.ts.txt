@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import { issuedApiToken } from '@getstrata/bootstrap/auth/accountApiController';
+import type { AccountRequestPorts } from '@getstrata/bootstrap/auth/accounts';
+import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
+import type { createBunSqlPool } from '@getstrata/core/database/bunSql';
+import { privateJsonResponse } from '@getstrata/core/http/response';
+
+import { STARTER_AUTH_SERVICES } from './src/bootstrap/auth.ts';
+
+type RequestHeaders = NonNullable<RequestInit['headers']>;
+
+type AuthBenchContext = {
+	measure: (
+		name: string,
+		work: (i: number) => Promise<void>,
+		concurrency?: number,
+		n?: number,
+	) => Promise<unknown>;
+	request: (path: string, status: number, init?: RequestInit) => Promise<Response>;
+	headers: (tenant: number) => Record<string, string>;
+	origin: string;
+	api: string;
+	db: ReturnType<typeof createBunSqlPool>;
+	app: BootstrappedApp;
+	first: RequestHeaders;
+	session: RequestHeaders;
+	credentials: { email: string; password: string };
+	samples: number;
+};
+
+const abilities = ['shop:catalog', 'shop:checkout'];
+const cookies = (response: Response) =>
+	response.headers
+		.getSetCookie()
+		.map((value) => value.split(';')[0])
+		.join('; ');
+
+export async function measureAuth(ctx: AuthBenchContext) {
+	const { measure, request, headers, origin, api, db, app, first, session, credentials, samples } =
+		ctx;
+	const passwordSamples = Math.min(samples, 12);
+	const services = app.context.container.resolve(STARTER_AUTH_SERVICES);
+	const { workflows } = services;
+	const [row] = await db`SELECT password FROM users WHERE id = 1`;
+	const storedHash = row?.password;
+	assert(typeof storedHash === 'string');
+
+	const form = await request('/login', 200, { headers: headers(1) });
+	const formToken = /name="_token" value="([^"]+)"/.exec(await form.text())?.[1];
+	assert(formToken);
+	const browserHeaders = { ...headers(1), origin, cookie: cookies(form) };
+	const browserSignIn = async (email: string) => {
+		const response = await request('/login', 302, {
+			method: 'POST',
+			headers: browserHeaders,
+			body: new URLSearchParams({ ...credentials, email, _token: formToken }),
+		});
+		assert.equal(response.headers.get('location'), '/');
+		await response.arrayBuffer();
+		const cookie = cookies(response);
+		assert(cookie.includes(services.config.sessionCookie.cookieName + '='));
+		return cookie;
+	};
+
+	const csrf = await request(api + '/auth/csrf', 200, { headers: headers(1) });
+	const proof = await csrf.json();
+	assert(proof && typeof proof === 'object' && 'token' in proof && typeof proof.token === 'string');
+	const tokenHeaders = {
+		...headers(1),
+		origin,
+		cookie: cookies(csrf),
+		'content-type': 'application/json',
+		'x-csrf-token': proof.token,
+	};
+	const issueToken = async () => {
+		const response = await request(api + '/auth/tokens', 200, {
+			method: 'POST',
+			headers: tokenHeaders,
+			body: JSON.stringify({ ...credentials, token_name: 'benchmark', abilities }),
+		});
+		const payload = await response.json();
+		assert(payload && typeof payload === 'object' && 'token' in payload && 'expires_at' in payload);
+		assert(typeof payload.token === 'string' && typeof payload.expires_at === 'string');
+		const expiresAt = new Date(payload.expires_at);
+		assert(Number.isFinite(expiresAt.valueOf()));
+		return { token: payload.token, expiresAt };
+	};
+
+	const me = async (credential: RequestHeaders) => {
+		const payload = await (await request(api + '/auth/me', 200, { headers: credential })).json();
+		assert(payload && typeof payload === 'object' && 'id' in payload);
+		return payload;
+	};
+	const sampleToken = await issueToken();
+	assert.equal((await me({ ...headers(1), authorization: `Bearer ${sampleToken.token}` })).id, 1);
+	assert.equal((await me({ ...headers(1), cookie: await browserSignIn(credentials.email) })).id, 1);
+	await measure(
+		'browser-password-sign-in',
+		async () => {
+			await browserSignIn(credentials.email);
+		},
+		2,
+		passwordSamples,
+	);
+	await measure(
+		'api-password-token-issuance',
+		async () => {
+			await issueToken();
+		},
+		2,
+		passwordSamples,
+	);
+	await measure('established-browser-authentication', async () => {
+		assert.equal((await me(session)).id, 1);
+	});
+	await measure('established-api-authentication', async () => {
+		assert.equal((await me(first)).id, 1);
+	});
+	await measure('authenticated-request-admission', async () => {
+		await (await request(api + '/auth-probe', 204, { headers: first })).arrayBuffer();
+	});
+
+	const multiWorkspaceEmail = 'multi-workspace@example.test';
+	const { email, email_lookup } = services.accounts.emailColumns(multiWorkspaceEmail);
+	await db`INSERT INTO users (id,name,email,email_lookup,password,tenant_id,email_verified_at)
+		VALUES (3,'Multi-workspace buyer',${email},${email_lookup},${storedHash},1,now())`;
+	await db`INSERT INTO workspace_memberships (tenant_id,user_id,role,status)
+		VALUES (1,3,'member','active'),(2,3,'admin','active')`;
+	const cookie = await browserSignIn(multiWorkspaceEmail);
+	const selectWorkspace = async (tenant: number) => {
+		const account = await me({ ...headers(tenant), cookie });
+		assert.equal(account.id, 3);
+		assert('email' in account && 'workspace' in account);
+		assert.equal(account.email, multiWorkspaceEmail);
+		const { workspace } = account;
+		assert(
+			workspace &&
+				typeof workspace === 'object' &&
+				'id' in workspace &&
+				'role' in workspace &&
+				'effectiveRole' in workspace,
+		);
+		assert.equal(workspace.id, tenant);
+		assert.equal(workspace.role, tenant === 1 ? 'member' : 'admin');
+		assert.equal(workspace.effectiveRole, 'member');
+	};
+	await selectWorkspace(1);
+	await selectWorkspace(2);
+	// The generated development profile selects a workspace on each request. The session itself
+	// stays the same as the account moves between its two live memberships.
+	await measure('workspace-selection', (i) => selectWorkspace(1 + (i % 2)), 1);
+
+	// Isolate components with the generated account services and selected runtime connection.
+	// These are standalone workloads with overlapping work, so their times are not additive.
+	const actorContext = {
+		kind: 'command',
+		actor: { kind: 'system', policy: 'benchmark.authentication' },
+	} satisfies Parameters<typeof app.invoke>[0];
+	const invoke = <T>(work: (ports: AccountRequestPorts) => Promise<T>) =>
+		app.invoke(actorContext, (ports) =>
+			work({
+				...ports,
+				established: {
+					auth: { user: null, credentialSource: null },
+					tenant: { id: 1, slug: 'default' },
+					memberships: [],
+				},
+			}),
+		);
+	const account = await invoke((ports) => services.accounts.directory(ports).findByIdOrThrow(1));
+	const memberRequest = new Request(origin + api + '/auth/me', {
+		headers: { ...headers(1), cookie },
+	});
+	const member = (
+		await app.invoke(actorContext, (ports) => services.metadata(ports).authenticate(memberRequest))
+	).user;
+	assert(member?.id === 3);
+	const sessionRequest = new Request(origin + '/login', { method: 'POST' });
+	await measure(
+		'native-password-hash',
+		async () => {
+			assert((await hashPassword(credentials.password)).startsWith('$argon2id$'));
+		},
+		2,
+		passwordSamples,
+	);
+	await measure(
+		'native-password-verify',
+		async () => {
+			assert(await verifyPassword(credentials.password, storedHash));
+		},
+		2,
+		passwordSamples,
+	);
+	await measure('auth-account-lookup', async () => {
+		assert.equal(
+			(await invoke((ports) => services.accounts.directory(ports).findByEmail(credentials.email)))
+				?.id,
+			1,
+		);
+	});
+	await measure('auth-workspace-membership', async () => {
+		const memberships = await app.invoke(actorContext, (ports) =>
+			services.metadata(ports).memberships(member),
+		);
+		assert.equal(memberships.length, 2);
+	});
+	await measure(
+		'auth-password-workflow',
+		async () => {
+			await invoke((ports) =>
+				workflows.withPasswordAccount(
+					ports,
+					credentials.email,
+					credentials.password,
+					async (record, child, verification) => {
+						const result = await workflows.authenticatePassword(
+							child,
+							record,
+							credentials.password,
+							undefined,
+							verification,
+						);
+						assert(result.ok);
+					},
+				),
+			);
+		},
+		2,
+		passwordSamples,
+	);
+	await measure('auth-session-establishment', async () => {
+		assert(await invoke((ports) => workflows.startSession(ports, sessionRequest, account)));
+	});
+	await measure('auth-token-persistence', async () => {
+		const issued = await invoke((ports) =>
+			workflows.createApiToken(ports, account, {
+				name: 'benchmark-persistence',
+				abilities,
+			}),
+		);
+		assert(issued.token);
+	});
+	await measure('auth-response-construction', async () => {
+		const response = privateJsonResponse(issuedApiToken(sampleToken));
+		assert.equal(response.status, 200);
+	});
+}
