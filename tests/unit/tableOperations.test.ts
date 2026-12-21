@@ -12,8 +12,13 @@ import { NotFoundError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
+import {
+	delegateOrmTerminal,
+	getBindingPorts,
+	ormTerminalRun,
+} from '../../src/core/database/ormInternal';
 import { pluckNumbers } from '../../src/core/database/tableAggregates';
-import { getTableBinding } from '../../src/core/database/tableQuery';
+import { getTableBinding, TableQuery } from '../../src/core/database/tableQuery';
 import { withBoundDatabase, withTables } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
@@ -644,4 +649,80 @@ test('chunk scans recognize explicit primary-key orders without using offsets', 
 			expect(connection.calls[1]?.params).toContain(10);
 		});
 	}
+});
+
+test('initial table predicates survive keyed reads, cursor boundaries and scope grouping', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [crewMemberTable] as const, async ([table]) => {
+		const query = new TableQuery(getTableBinding(table), { squad_id: 7 });
+
+		await query.findById(23);
+		expect(connection.calls[0]?.params).toEqual([23, 7]);
+		expect(connection.calls[0]?.query).toContain('"crew_member"."id" = $1 AND');
+		await query.cursorPaginate({ perPage: 2, cursor: 15 });
+		expect(connection.calls[1]?.query).toContain('"crew_member"."squad_id" = $1');
+		expect(connection.calls[1]?.params.slice(0, 2)).toEqual([7, 15]);
+		await query.clone().protectWhere().where({ id: 5 }).orWhere({ id: 8 }).get();
+		expect(connection.calls[2]?.params).toEqual([7, 5, 8]);
+		expect(connection.calls[2]?.query).toContain(' AND (');
+		await expect(query.updateById(1, { name: 'unsafe' })).rejects.toThrow('fresh table query');
+		expect(connection.calls).toHaveLength(3);
+	});
+});
+
+test('scalar aggregates reject grouped and locked plans before SQL', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [crewMemberTable] as const, async ([table]) => {
+		await expect(table.clone().groupBy(['squad_id']).sum('id')).rejects.toThrow('ungrouped rows');
+		await expect(table.lockForUpdate().max('id')).rejects.toThrow('row locks');
+		expect(connection.calls).toEqual([]);
+	});
+});
+
+test('a table binding selected on a transaction follows that exact branch and expires with it', async () => {
+	const connection = new FakeConnection();
+
+	await withTables(connection, [crewMemberTable] as const, async ([table], database) => {
+		const source = getTableBinding(table);
+
+		const child = await database.transaction(async (tx) => {
+			const binding = getBindingPorts(source).onSession(tx);
+
+			expect(binding).toBe(getTableBinding(tx.table(crewMemberTable)));
+			expect(binding).not.toBe(source);
+			expect(binding.session).toBe(tx);
+
+			return new TableQuery(binding);
+		});
+
+		await expect(child.get()).rejects.toThrow();
+		expect(connection.calls).toEqual([]);
+		expect(await table.get()).toEqual([]);
+		expect(connection.calls).toHaveLength(1);
+	});
+});
+
+test('an overridden query terminal must enter its execution owner instead of consuming an internal delegation', async () => {
+	const owner = {};
+
+	let admissions = 0;
+
+	const run = async <T>(work: () => T | Promise<T>) => {
+		admissions++;
+
+		return await work();
+	};
+
+	function override(this: object, value: string) {
+		expect(this).toBe(owner);
+
+		return ormTerminalRun(this, run, () => {
+			throw new Error('unexpected shortcut');
+		})(() => value);
+	}
+
+	expect(await delegateOrmTerminal(owner, override, TableQuery.prototype.get, 'row')).toBe('row');
+	expect(admissions).toBe(1);
 });

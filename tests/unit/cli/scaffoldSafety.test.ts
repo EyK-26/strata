@@ -15,6 +15,7 @@ import {
 	makeRequestCommand,
 	scaffoldCommands,
 } from '../../../packages/strata-cli/src/scaffold';
+import { factoryScaffold } from '../../../packages/strata-cli/src/scaffold/makeFactory';
 import { writeScaffoldFile } from '../../../packages/strata-cli/src/scaffold/scaffoldFile';
 
 import { captureConsole } from './helpers';
@@ -382,4 +383,13 @@ test('scaffold output is formatted, and a formatter failure names the file and w
 
 test('request generation refuses names that shadow the imported form base', async () => {
 	await expect(makeRequestCommand('FormRequest')).rejects.toThrow('specific request name');
+});
+
+test('factory aliases type-name collisions and imports a colocated model via a relative path', async () => {
+	await setup();
+	const source = factoryScaffold(['Key'], join(workspace, 'src/db/factories/Key.ts')).content;
+
+	expect(source).toContain('import { Key as FactoryModel } from "./Key.ts"');
+	expect(source).toContain('ClassModelKey<typeof FactoryModel>');
+	expect(source).toContain('FactoryModel.create({}, values)');
 });

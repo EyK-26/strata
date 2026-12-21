@@ -176,7 +176,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 
 	constructor(
 		binding: TableBinding<TEntity, PrimaryKey>,
-		private whereClause: QueryWhere<TEntity> = {},
+		private whereClause?: QueryWhere<TEntity>,
 		private queryOptions: Omit<QueryOptions<TEntity>, 'where' | 'whereNodes'> = {},
 	) {
 		this.#binding = binding;
@@ -248,7 +248,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	protectWhere(): this {
 		const nodes: WhereNode<TEntity>[] = [];
 
-		if (Object.keys(this.whereClause).length > 0) {
+		if (this.whereClause && Object.keys(this.whereClause).length > 0) {
 			nodes.push({ kind: 'and', where: this.whereClause });
 		}
 
@@ -258,7 +258,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			this.protectedWhere.push({ kind: 'and', group: nodes });
 		}
 
-		this.whereClause = {};
+		this.whereClause = undefined;
 		this.whereNodes.length = 0;
 
 		return this;
@@ -791,7 +791,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 			assertRestrictedWrite(
 				this.#binding.dialect,
 				this.#binding.table.name,
-				this.whereClause,
+				this.whereClause ?? {},
 				this.whereNodes,
 			);
 		}
@@ -1265,7 +1265,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	private snapshot(): TableQuery<TEntity, PrimaryKey> {
 		const plan = new TableQuery(
 			this.#binding,
-			snapshotQueryPlan(this.whereClause),
+			this.whereClause && snapshotQueryPlan(this.whereClause),
 			snapshotQueryPlan(this.queryOptions),
 		);
 
@@ -1285,7 +1285,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 	): Promise<V> {
 		return this.runInputs(args, work, () => {
 			if (
-				Object.keys(this.whereClause).length ||
+				(this.whereClause && Object.keys(this.whereClause).length) ||
 				this.whereNodes.length ||
 				this.protectedWhere.length ||
 				Object.keys(this.queryOptions).length ||
@@ -1343,7 +1343,7 @@ class TableQuery<TEntity extends object, PrimaryKey extends keyof TEntity & stri
 		if (this.protectedWhere.length === 0) {
 			return {
 				...this.queryOptions,
-				where: this.whereClause,
+				where: this.whereClause ?? {},
 				whereNodes: this.whereNodes,
 			};
 		}
