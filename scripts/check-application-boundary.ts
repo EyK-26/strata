@@ -22,6 +22,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	persistenceTypes: ['contracts/persistence'],
 	serviceTokens: ['contracts/serviceTokens'],
 	applicationOwner: ['runtime/application'],
+	modelScope: ['runtime/modelScope'],
 	applicationDefinition: ['runtime/applicationDefinition'],
 	serviceGraph: ['runtime/serviceGraph'],
 	lifecycle: ['runtime/applicationPromises', 'runtime/resourceJournal', 'runtime/executionTasks'],
@@ -66,6 +67,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	authReader: ['auth/authReader'],
 	authGuards: ['auth/guard', 'auth/guardResolution'],
 	authDirectory: ['contracts/authUserDirectory'],
+	definitionSnapshot: ['database/definitionSnapshot'],
 	ormDefinitions: ['database/definitions'],
 	modelRegistry: ['database/modelRegistry'],
 	scopedPolicy: ['tenant/scopedDatabasePolicy'],
@@ -172,8 +174,10 @@ const layerDependencies: Readonly<
 		values: ['token', 'cacheToken'],
 		types: ['servicePorts', 'authReader', 'authPolicy', 'eventBus', 'authDirectory', 'container'],
 	},
+	modelScope: { values: [], types: ['persistenceTypes'] },
 	applicationOwner: {
 		values: [
+			'modelScope',
 			'container',
 			'provider',
 			'services',
@@ -316,8 +320,9 @@ const layerDependencies: Readonly<
 		types: ['authDirectory'],
 	},
 	authDirectory: { values: [], types: ['authContext'] },
+	definitionSnapshot: { values: [], types: ['sqlTypes'] },
 	ormDefinitions: {
-		values: ['token'],
+		values: ['token', 'definitionSnapshot'],
 		types: [
 			'applicationTypes',
 			'persistenceTypes',
@@ -363,7 +368,7 @@ const layerDependencies: Readonly<
 		],
 	},
 	ormIdentity: {
-		values: ['hydration', 'token', 'persistenceErrors'],
+		values: ['hydration', 'token', 'persistenceErrors', 'modelScope'],
 		types: [
 			'executionOwnershipToken',
 			'repositoryOperations',
@@ -379,7 +384,7 @@ const layerDependencies: Readonly<
 		types: ['relationTypes'],
 	},
 	modelAuthoring: {
-		values: ['ormDefinitions', 'ormRuntime'],
+		values: ['ormDefinitions', 'ormRuntime', 'definitionSnapshot'],
 		types: ['token', 'repositoryOperations', 'modelAttributes', 'sqlTypes', 'modelClass'],
 	},
 	modelTypes: {
@@ -458,7 +463,13 @@ const layerDependencies: Readonly<
 			'querySnapshot',
 			'relationFacade',
 		],
-		types: ['repositoryOperations', 'relationTypes', 'modelLeaves', 'sqlTypes'],
+		types: [
+			'repositoryOperations',
+			'relationTypes',
+			'modelLeaves',
+			'sqlTypes',
+			'persistenceTypesPort',
+		],
 	},
 	relationFacade: { values: ['relations'], types: [] },
 	container: { values: ['token', 'services'], types: [] },
@@ -729,11 +740,14 @@ function resolveEdge(file: string, edge: string): string | undefined {
 }
 
 function allows(file: string, edge: DependencyEdge): boolean {
-	// Existing execution owners propagate context; the private ORM lineage is rejection-only.
+	// Only the execution owners and their private scope stores propagate context.
 	if (
-		[RUNTIME_PATH, PATH('database/transactionSession'), PATH('database/ormInternal')].includes(
-			file,
-		) &&
+		[
+			RUNTIME_PATH,
+			PATH('runtime/modelScope'),
+			PATH('database/transactionSession'),
+			PATH('database/ormInternal'),
+		].includes(file) &&
 		edge.path === 'node:async_hooks'
 	) {
 		return true;

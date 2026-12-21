@@ -8,8 +8,25 @@ for other import paths. The installed declarations provide precise generic types
 
 ## Models and writes
 
-Select a registered class with `database.model(Note)` or `tx.model(Note)`.
-The selected facade, its models and its queries belong to that execution.
+In a business HTTP handler, use a registered model class directly. For example,
+`await Note.where({ body: 'draft' }).get()` returns instances of `Note`. The class
+also exposes `query()`, `with()`, `find()`, `findOrFail()`, `create()`, `all()`
+and `count()`. Each call starts from the session selected for this execution.
+
+With PostgreSQL RLS, the framework selects the tenant transaction after applying
+the workspace policy. Identifier callbacks and post-commit observers do not
+inherit that selection. Outside a model scope, static calls throw. There is no
+fallback connection.
+
+In commands and other explicitly scoped work, use `DB.run(database, work)`
+from `@getstrata/core/database/model` with an existing session. It does not
+establish a tenant. For tenant work, use the established tenant policy callback.
+Use `DB.transaction(async () => { ... })` inside a scope to select the transaction
+or savepoint for new static queries. Finish queries inside the callback.
+
+You can also select a registered class explicitly with `database.model(Note)`
+or `tx.model(Note)`. Models and query builders stay bound to the session that
+created them. The table below describes the full bound model and instance API.
 
 | Operation                                                        | Contract                                                                                                                 |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |

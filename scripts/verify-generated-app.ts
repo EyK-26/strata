@@ -679,6 +679,16 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
           const entry=await selected.model(PackedEntry).create({category_id:category.id,body:"authoring proof"});
           if (!(entry instanceof PackedEntry) || entry.upperBody() !== "AUTHORING PROOF") throw new Error("Packed class methods were not hydrated");
           if ((await entry.category().first())?.get("name") !== "packed") throw new Error("Packed belongsTo class relationship failed");
+          await models.DB.run(selected, async () => {
+            const found=await PackedEntry.findOrFail(entry.id);
+            if (!(found instanceof PackedEntry) || found.upperBody() !== "AUTHORING PROOF") throw new Error("Static model hydration differs");
+            await models.DB.transaction(async tx => {
+              await PackedEntry.create({category_id:category.id,body:"temporary"});
+              if (await PackedEntry.count() !== 2) throw new Error("Static model transaction visibility differs");
+              tx.requestRollback();
+            });
+            if (await PackedEntry.count() !== 1) throw new Error("Static model rollback failed");
+          });
           const related=await category.entries().get();
           if (related.length !== 1 || !(related[0] instanceof PackedEntry) || related[0].upperBody() !== "AUTHORING PROOF") throw new Error("Packed hasMany class relationship failed");
           if (!((await selected.model(PackedEntry).with("category").findOrFail(entry.id)).loaded("category") instanceof PackedCategory)) throw new Error("Packed eager class relationship failed");

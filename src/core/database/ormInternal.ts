@@ -5,6 +5,7 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 
 /** Source-private ORM capability transport. Never re-export from a package. */
 import type { OwnedBoundary, OwnedExecution } from '../contracts/executionOwnership';
+import { selectedModelSession, withModelScope, withoutModelScope } from '../runtime/modelScope';
 
 import type { BaseRepository } from './baseRepository';
 import type {
@@ -215,12 +216,7 @@ function attachSessionIdentity(session: Session, identity: Omit<SessionIdentity,
 	sessionIdentities.set(session, Object.freeze({ ...identity, self: session }));
 }
 
-/** Validate the selected facade and return whether it owns transaction authority. */
-function assertSameSessionSelection(
-	expected: Session,
-	selected: Session,
-	checkActive = false,
-): boolean {
+function matchingSession(expected: Session, selected: Session): SessionIdentity | undefined {
 	const owner = sessionIdentities.get(expected);
 
 	const candidate = sessionIdentities.get(selected);
@@ -234,6 +230,21 @@ function assertSameSessionSelection(
 		owner.execution !== candidate.execution ||
 		owner.pool !== candidate.pool
 	) {
+		return undefined;
+	}
+
+	return candidate;
+}
+
+/** Validate the selected facade and return whether it owns transaction authority. */
+function assertSameSessionSelection(
+	expected: Session,
+	selected: Session,
+	checkActive = false,
+): boolean {
+	const candidate = matchingSession(expected, selected);
+
+	if (!candidate) {
 		throw new TypeError(
 			'Database policy selection belongs to a different application, execution or pool.',
 		);
@@ -247,6 +258,37 @@ function assertSameSessionSelection(
 }
 
 export { assertSameSessionSelection, attachSessionIdentity };
+
+export { withModelScope, withoutModelScope };
+
+export function currentModelSession(): Session {
+	const session = selectedModelSession();
+
+	if (!session || !sessionIdentities.has(session)) {
+		throw new Error('Queries require an active model scope. Use DB.run(database, work).');
+	}
+
+	// model() and transaction() check the actual execution and transaction branch on every call.
+	return session;
+}
+
+/** Never silently redirect a model query to another connection inside a transaction. */
+export function runTransactionModels<T>(
+	child: TransactionSession,
+	work: (tx: TransactionSession) => T | Promise<T>,
+): T | Promise<T> {
+	const parent = selectedModelSession();
+
+	if (!parent) {
+		return work(child);
+	}
+
+	if (!matchingSession(parent, child)) {
+		return withoutModelScope(() => work(child));
+	}
+
+	return withModelScope(child, () => work(child));
+}
 
 interface SessionOwnerIdentity {
 	readonly app: object;

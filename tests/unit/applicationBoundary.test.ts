@@ -604,6 +604,8 @@ describe('M3b2 exact ORM closure', () => {
 			'import { runWithTransactionLineage } from "#strata-orm-internal";',
 		],
 		['src/core/database/ormInternal.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
+		['src/core/runtime/modelScope.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
+		['src/core/database/ormInternal.ts', 'import { withModelScope } from "../runtime/modelScope";'],
 		['src/core/database/ormRuntime.ts', 'import { BaseRepository } from "./baseRepository";'],
 		['src/core/database/modelRegistry.ts', 'import { runtime } from "#strata-orm-runtime";'],
 		['src/core/database/modelQuery.ts', 'type Builder = import("./whereBuilder.ts").WhereBuilder;'],
@@ -615,6 +617,8 @@ describe('M3b2 exact ORM closure', () => {
 	test.each([
 		['src/core/database/baseRepository.ts', 'import { runtime } from "./ormInternal";'],
 		['src/core/database/modelRegistry.ts', 'import { runtime } from "./ormRuntime";'],
+		['src/core/database/modelQuery.ts', 'import { withModelScope } from "../runtime/modelScope";'],
+		['src/core/runtime/modelScope.ts', 'import { Model } from "../database/model";'],
 		['src/core/database/query.ts', 'import { runtime } from "#strata-orm-internal";'],
 		['src/core/database/modelRegistry.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
 		[

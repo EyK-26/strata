@@ -51,6 +51,7 @@ import {
 	type Settlement,
 	type TaskResources,
 } from './executionTasks';
+import { withoutModelScope } from './modelScope';
 import { EMPTY_RESOURCE_RESULT, type ResourceGroup, ResourceJournal } from './resourceJournal';
 
 /** A provider or transport together with the resource group that owns its acquisitions. */
@@ -188,13 +189,17 @@ class OwnedApplication implements Application {
 		this.startupRunning = true;
 		this.publish();
 		// The promise and state already exist when synchronous or reentrant user work runs.
-		void Promise.resolve().then(() => this.taskStorage.run(undefined, () => this.startProviders()));
+		void Promise.resolve().then(() => this.withoutTask(() => this.startProviders()));
 
 		return this.startup.promise;
 	}
 
+	private withoutTask<T>(work: () => T): T {
+		return withoutModelScope(() => this.taskStorage.run(undefined, work));
+	}
+
 	stop(options: { readonly reason?: string } = {}): Promise<StopResult> {
-		return this.taskStorage.run(undefined, () =>
+		return this.withoutTask(() =>
 			this.beginStop(options.reason ?? 'shutdown', this.definition.shutdownTimeoutMs),
 		);
 	}
@@ -210,7 +215,7 @@ class OwnedApplication implements Application {
 		callback?: (scope: CommandScope) => T | Promise<T>,
 		options?: ExecutionOptions,
 	): Promise<T> {
-		return this.taskStorage.run(undefined, () => {
+		return this.withoutTask(() => {
 			if (this.phase !== 'ready') {
 				return observed(
 					Promise.reject(new ApplicationStateError('APPLICATION_NOT_READY', this.id)),
@@ -381,7 +386,9 @@ class OwnedApplication implements Application {
 					);
 
 					try {
-						await this.taskStorage.run({ ...frame, committed: lifetime }, work);
+						await this.taskStorage.run({ ...frame, committed: lifetime }, () =>
+							withoutModelScope(work),
+						);
 					} finally {
 						lifetime.refreshDeadline();
 						lifetime.dispose();
@@ -444,7 +451,7 @@ class OwnedApplication implements Application {
 						const acquired = current;
 
 						return acquired
-							? this.taskStorage.run(undefined, () =>
+							? this.withoutTask(() =>
 									this.journal.finalizeGroup(
 										acquired,
 										Object.freeze({
@@ -836,7 +843,7 @@ class OwnedApplication implements Application {
 		}, timeoutMs);
 		// Cache stop and schedule its owner before abort listeners can reenter the handle.
 		void Promise.resolve().then(() =>
-			this.taskStorage.run(undefined, () => this.finishCleanup(context)),
+			this.withoutTask(() => this.finishCleanup(context)),
 		);
 		this.cancellation.abort(this.cancelled);
 

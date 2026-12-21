@@ -2,11 +2,17 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type {
 	AnyModelDefinition,
+	BoundModel,
 	ModelBinding,
 	ModelState,
 } from '@getstrata/core/database/definitions';
 
-import { getBindingPorts, takeHydrationState } from '#strata-orm-internal';
+import {
+	currentModelSession,
+	getBindingPorts,
+	takeHydrationState,
+	withModelScope,
+} from '#strata-orm-internal';
 
 import type BaseRepository from './baseRepository.ts';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
@@ -84,6 +90,7 @@ import type {
 	HasManyRelation,
 	HasOneRelation,
 } from './relationships.ts';
+import type { DatabaseSession, TransactionSession } from './session';
 import type { QueryJsonValue, QueryOptions } from './types.ts';
 
 /*
@@ -101,7 +108,73 @@ type NumericColumn<TEntity> = {
 			: never;
 }[keyof TEntity & string];
 
+type ClassBinding<C extends AnyModelClass> = BoundModel<
+	ClassModelRow<C>,
+	ClassModelKey<C>,
+	ClassModelInstance<C>
+>;
+
+/** Select an existing execution-owned session, never a process-wide connection. */
+export const DB = Object.freeze({
+	run<T>(session: DatabaseSession | TransactionSession, work: () => T | Promise<T>): Promise<T> {
+		return withModelScope(session, work);
+	},
+	transaction<T>(work: (tx: TransactionSession) => T | Promise<T>): Promise<T> {
+		return currentModelSession().transaction(work);
+	},
+});
+
 class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
+	static query<C extends AnyModelClass>(this: C) {
+		return currentModelSession().model(this).query();
+	}
+
+	static where<C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['where']>
+	) {
+		return currentModelSession().model(this).where(...args);
+	}
+
+	static with<C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['with']>
+	) {
+		return currentModelSession().model(this).with(...args);
+	}
+
+	static find<C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['find']>
+	) {
+		return currentModelSession().model(this).find(...args);
+	}
+
+	static findOrFail<C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['findOrFail']>
+	) {
+		return currentModelSession().model(this).findOrFail(...args);
+	}
+
+	static create<C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['create']>
+	) {
+		return currentModelSession().model(this).create(...args);
+	}
+
+	static all<C extends AnyModelClass>(
+		this: C,
+		...args: Parameters<ClassBinding<NoInfer<C>>['all']>
+	) {
+		return currentModelSession().model(this).all(...args);
+	}
+
+	static count<C extends AnyModelClass>(this: C) {
+		return currentModelSession().model(this).count();
+	}
+
 	#attributes: TEntity;
 	#originalAttributes: Partial<TEntity>;
 	#exists: boolean;

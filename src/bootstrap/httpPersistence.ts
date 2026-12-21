@@ -3,6 +3,7 @@ import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { absentAuth, type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { DB } from '@getstrata/core/database/model';
 import {
 	BadRequestError,
 	ForbiddenError,
@@ -566,7 +567,10 @@ export function createHttpPersistence(
 									}),
 								);
 
-							return runWithTenant(established.tenant, execute);
+							// RLS selection belongs to the policy callback after SET LOCAL.
+						return runWithTenant(established.tenant, () =>
+							!identity && options.tenancy !== 'rls' ? DB.run(database, execute) : execute(),
+						);
 						}),
 					);
 

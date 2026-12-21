@@ -2,7 +2,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { mapDatabaseError, PersistenceError } from '@getstrata/core/database/errors';
 
-import { runWithTransactionLineage, type SessionOwnerIdentity } from '#strata-orm-internal';
+import {
+	runTransactionModels,
+	runWithTransactionLineage,
+	type SessionOwnerIdentity,
+} from '#strata-orm-internal';
 
 import type { ExecutionContext } from '../contracts/application';
 import type { ExecutionOperations } from '../contracts/executionOperations';
@@ -495,7 +499,7 @@ class TransactionRuntime {
 
 								session.afterCommit(effect);
 							},
-							() => work(session),
+							() => runTransactionModels(session, work),
 						);
 					} finally {
 						branch.phase = 'joining';

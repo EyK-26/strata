@@ -108,14 +108,12 @@ apply. Use a request validator before writing untrusted data.
 
 ## Select models from the current session
 
-Inside a controller, command invocation or other owned execution:
+In a business controller, query the registered model directly. The request
+selects its session. Under RLS, this happens inside the tenant transaction.
 
 ```ts
-import { op } from '@getstrata/core/database/model';
-
-const notes = database.model(Note);
-const note = await notes.create({ body: 'First note', category_id: categoryId });
-const found = await notes.findOrFail(note.id);
+const note = await Note.create({ body: 'First note', category_id: categoryId });
+const found = await Note.findOrFail(note.id);
 await found.update({ body: 'Edited note' });
 const label = found.preview();
 await found.delete();
@@ -126,8 +124,13 @@ models retain subclass methods and their selected database/transaction binding.
 Use `get("body")` for attributes, `fill(values)` plus `save()` for deferred edits,
 and `update(values)` for an immediate write.
 
-A model class is a declaration, not a global database handle. Use
-`database.model(Note).query()`, not an unbound `Note.query()`. Do not retain a
+Use `Note.query()` for a fresh builder. Outside a business handler or tenant
+policy callback, select the session explicitly with `database.model(Note)`
+or use `DB.run(database, work)` from `@getstrata/core/database/model`. A static
+call without a scope throws. [Model scopes](ORM-REFERENCE.md#models-and-writes)
+also explain how transactions and savepoints affect new queries.
+
+Do not retain a
 session, bound facade, query, model or persistence-backed factory after its
 execution ends. Expired capabilities reject instead of selecting another pool.
 Application-lifetime services receive the current session as an argument.
@@ -163,6 +166,8 @@ remain inside the explicit transaction, before the model's after observer.
 ## Query and project
 
 ```ts
+import { op } from '@getstrata/core/database/model';
+
 const notes = database.model(Note);
 const page = await notes
 	.query()

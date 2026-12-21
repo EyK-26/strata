@@ -115,7 +115,7 @@ export function boundPersistenceContracts(
 	tx.model(note).bind(foreign);
 	// @ts-expect-error Canonical repositories require an explicit live binding.
 	new BaseRepository<NoteRow, 'id'>();
-	// @ts-expect-error Model static CRUD is removed; the session-bound facade owns it.
+	// @ts-expect-error A bare entity subclass lacks the table declaration required by static queries.
 	Note.find(1);
 	// @ts-expect-error A transaction cannot select a different pool.
 	tx.connection('other');

@@ -1,5 +1,6 @@
 /** Compiled against source and packed declarations; never executed. */
 import {
+	DB,
 	defineModel,
 	field,
 	type ModelAttributes,
@@ -52,6 +53,30 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 	};
 
 	const notes = database.model(Note);
+
+	await DB.run(database, async () => {
+		const rows: Note[] = await Note.query().where({ pinned: true }).get();
+
+		const result: Note | null = await Note.find(1);
+
+		const label: string = (await Note.findOrFail(1)).upperBody();
+
+		const loaded: Note[] = await Note.with('category').get();
+
+		const created: Note = await DB.transaction(() => Note.create({ body: 'typed' }));
+
+		// @ts-expect-error A number primary key cannot be queried with a string.
+		await Note.find('1');
+		// @ts-expect-error Writes retain the concrete field types.
+		await Note.create({ body: 42 });
+		// @ts-expect-error Plain JSON objects are not query operators.
+		Note.where({ id: { gt: 1 } });
+		// @ts-expect-error Only declared relationships may be eager loaded.
+		Note.with('categry');
+		// @ts-expect-error A model class does not expose a repository.
+		Note.repository();
+		void [rows, result, label, loaded, created];
+	});
 
 	const note: Note = await notes.create({ body: row.body });
 
