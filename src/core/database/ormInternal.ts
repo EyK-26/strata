@@ -53,6 +53,7 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 			| AnyModelClass
 			| string,
 	) => BoundModel<A, B, M>;
+	readonly publishBulk: (action: MutationAction, affected: number) => Promise<void> | void;
 	readonly assertMutation: (action: MutationAction, kind?: 'bulk') => void;
 	readonly mutation: <V>(
 		action: MutationAction,

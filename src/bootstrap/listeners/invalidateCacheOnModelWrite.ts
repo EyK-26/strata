@@ -67,8 +67,11 @@ export function createModelCacheInvalidationEffects<
 
 			const name = `cache.${table.name}.${action}`;
 
-			const invalidate = (cache: C, queue: Q) => ({
-				register(_row: Readonly<object>, schedule: AfterCommitModelScheduler) {
+			const invalidate = (cache: C, queue: Q) => {
+				function invalidateTags(
+					_mutation: Readonly<object> | number,
+					schedule: AfterCommitModelScheduler,
+				) {
 					const scope = resolveTenantCacheScope();
 
 					let collected: Map<string | null, Set<string>>;
@@ -140,8 +143,10 @@ export function createModelCacheInvalidationEffects<
 							},
 						},
 					);
-				},
-			});
+				}
+
+				return { register: invalidateTags, registerBulk: invalidateTags };
+			};
 
 			const dependencies = [tokens.cache, tokens.queue] as const;
 

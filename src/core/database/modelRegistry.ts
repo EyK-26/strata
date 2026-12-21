@@ -91,6 +91,10 @@ class ActionListeners<P> {
 		listeners.set(serviceTokenKey(token), listener);
 	}
 
+	size(action: MutationAction): number {
+		return this.#listeners.get(action)?.size ?? 0;
+	}
+
 	has(action: MutationAction): boolean {
 		return this.#listeners.has(action);
 	}
@@ -102,7 +106,10 @@ class ActionListeners<P> {
 	}
 }
 
+type BulkPublication = Readonly<{ affected: number; schedule: AfterCommitModelScheduler }>;
+
 interface PreparedModel {
+	readonly bulk: ActionListeners<BulkPublication>;
 	readonly transactional: ActionListeners<TransactionalPublication>;
 	readonly afterCommit: ActionListeners<AfterCommitPublication>;
 	readonly definition: AnyModelDefinition;
@@ -295,6 +302,8 @@ function prepareRegistry(
 
 		const afterCommit = new ActionListeners<AfterCommitPublication>();
 
+		const bulk = new ActionListeners<BulkPublication>();
+
 		for (const effect of [
 			...definition.effects,
 			...snapshot.modelEffects
@@ -333,6 +342,14 @@ function prepareRegistry(
 				) {
 					const register = listener.register.bind(listener);
 
+					if ('registerBulk' in listener && typeof listener.registerBulk === 'function') {
+						const registerBulk = listener.registerBulk.bind(listener);
+
+						bulk.add(effect.action, effect.afterCommit, async ({ affected, schedule }) => {
+							await registerBulk(affected, schedule);
+						});
+					}
+
 					afterCommit.add(effect.action, effect.afterCommit, async ({ row, schedule }) => {
 						await register(row, schedule);
 					});
@@ -349,6 +366,7 @@ function prepareRegistry(
 				dependencies: Object.freeze(definition.dependencies.map(resolve)),
 				transactional,
 				afterCommit,
+				bulk,
 				observers: Object.freeze(
 					definition.observers.map(resolve),
 				) as readonly ModelObserver<unknown>[],
@@ -430,6 +448,17 @@ function createBoundRegistryFactory(
 			let mutationPorts: ReturnType<typeof createMutationPorts> | undefined;
 
 			const tenant = context.tenant;
+
+			const schedule: AfterCommitModelScheduler = async (work, batch) => {
+				if (transaction) {
+					transaction.afterCommit(work, batch);
+				} else {
+					batch?.collect(Object.freeze({}));
+					await ownership.afterCommit(async () => {
+						await work();
+					});
+				}
+			};
 
 			const registry: BoundRegistry = {
 				table<R extends object, K extends keyof R & string>(table: TableDefinition<R, K>) {
@@ -576,7 +605,9 @@ function createBoundRegistryFactory(
 						// Set-based operations cannot provide the individual records these listeners require.
 						if (
 							kind === 'bulk' &&
-							(model?.transactional.has(action) || model?.afterCommit.has(action))
+							model &&
+							(model.transactional.has(action) ||
+								model.afterCommit.size(action) !== model.bulk.size(action))
 						) {
 							throw new TypeError(
 								`Bulk writes cannot deliver ${action} row effects. Use individual model writes in a transaction.`,
@@ -598,6 +629,11 @@ function createBoundRegistryFactory(
 						}
 
 						return session.transaction((child) => work(ports.onSession(child)));
+					},
+					publishBulk: (action, affected) => {
+						if (affected > 0 && model?.bulk.has(action)) {
+							return model.bulk.dispatch(action, { affected, schedule });
+						}
 					},
 					publish: async (action, row) => {
 						authority.assertActive();
@@ -645,16 +681,7 @@ function createBoundRegistryFactory(
 
 								return publicationContext;
 							},
-							schedule: async (work, batch) => {
-								if (transaction) {
-									transaction.afterCommit(work, batch);
-								} else {
-									batch?.collect(Object.freeze({}));
-									await ownership.afterCommit(async () => {
-										await work();
-									});
-								}
-							},
+							schedule,
 						});
 					},
 					registerRestore: authority.registerRestore,

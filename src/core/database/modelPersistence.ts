@@ -413,7 +413,11 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 			rows.push(writePayload<R>(await facade.dehydrateAttributes(initialized), facade.$casts));
 		}
 
-		return insertRows(facade.binding, rows);
+		const affected = await insertRows(facade.binding, rows);
+
+		await getBindingPorts(facade.binding).publishBulk('created', affected);
+
+		return affected;
 	});
 }
 

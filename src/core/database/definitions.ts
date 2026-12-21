@@ -162,6 +162,8 @@ type AfterCommitModelScheduler = (
  */
 interface AfterCommitModelRegistration<R extends object> {
 	register(row: Readonly<R>, schedule: AfterCommitModelScheduler): void | Promise<void>;
+	/** Opt in only when the affected count is sufficient without individual records. */
+	registerBulk?(affected: number, schedule: AfterCommitModelScheduler): void | Promise<void>;
 }
 
 interface ModelEffect {

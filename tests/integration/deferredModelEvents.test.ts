@@ -5,6 +5,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	type AfterCommitModelListener,
+	type AfterCommitModelRegistration,
 	modelEffects,
 	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
@@ -261,6 +262,8 @@ test('set-based writes cannot skip required row publications, even inside a tran
 
 	const created = createServiceToken<AfterCommitModelListener<Item>>('required.create');
 
+	const bulk = createServiceToken<AfterCommitModelRegistration<Item>>('bulk.create');
+
 	const updated = createServiceToken<TransactionalModelListener<Item, 'id'>>('required.update');
 
 	const removed = createServiceToken<AfterCommitModelListener<{ id: number }>>('required.delete');
@@ -278,6 +281,7 @@ test('set-based writes cannot skip required row publications, even inside a tran
 				models: [Order],
 				modelEffects: [
 					modelEffects(Order, [
+						{ action: 'created', afterCommit: bulk },
 						{ action: 'created', afterCommit: created },
 						{ action: 'updated', transactional: updated },
 						{ action: 'force-deleted', afterCommit: removed },
@@ -285,6 +289,7 @@ test('set-based writes cannot skip required row publications, even inside a tran
 				],
 			},
 			services: [
+				valueService(bulk, { register: unexpected, registerBulk: unexpected }),
 				valueService(created, unexpected),
 				valueService(updated, unexpected),
 				valueService(removed, unexpected),

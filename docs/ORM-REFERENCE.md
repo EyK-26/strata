@@ -211,9 +211,12 @@ writes. Explicit projections are not filtered by `$hidden`.
 | Conditional delete, pivot membership changes and raw SQL     | None                                                        | None                                        | No          |
 
 A nonempty model batch, conditional update or conditional delete rejects before
-SQL if its action has a registered transactional or after-commit row effect.
-This includes automatic cache listeners. Use individual model writes within
-a transaction when those effects must run. A direct table write always leaves
+SQL when its action requires a transactional listener or an after-commit
+listener that needs individual records. Use instance writes within a transaction
+for those effects. A registration that can operate on a count may opt in with
+`registerBulk(affected, schedule)`. Automatic cache invalidation uses this path.
+It schedules one invalidation per changed batch, honors tenant partitions and
+discards rolled-back work. Failed and zero-row operations schedule nothing. A direct table write always leaves
 invalidation and event delivery to its caller.
 
 Every write path rejects a key that is not a declared column of the table with a
@@ -231,8 +234,8 @@ reject SQL increments and decrements because the final value depends on stored d
 
 Instance increments run update observers and publish a row effect. Direct table
 increments skip both. Deletion and restoration manage the deletion marker internally.
-Instance deletes and restores publish effects for affected rows. For writes without row
-effects, invalidate cache tags explicitly after commit. Use a transactional outbox
+Instance deletes and restores publish effects for affected rows. For writes without automatic
+invalidation, clear affected cache tags after commit. Use a transactional outbox
 for durable delivery. See [application caching](BUILDING-APPS.md).
 
 ## Batches and scopes

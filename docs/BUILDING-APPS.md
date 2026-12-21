@@ -73,7 +73,7 @@ By default, `defineApp` invalidates configured cache tags after a registered
 model publishes a row effect. Bulk inserts, conditional updates
 and deletes, pivot writes, raw SQL, table upserts and direct table
 increments do not publish row effects. Set-based model writes reject when their
-action requires a row effect. Invalidate affected tenant tags after
+action requires a row effect. Automatic cache invalidation also handles bulk model writes. For raw writes, invalidate affected tenant tags after
 commit or record an outbox event with the write. See the
 [write contract](ORM-REFERENCE.md#write-contract). If
 your application already owns cache invalidation, for example through a durable

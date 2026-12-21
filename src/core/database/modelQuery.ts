@@ -649,23 +649,31 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 			const payload = await prepareModelUpdate(modelStatics(plan.modelClass), values);
 
-			return plan.#query.update(payload);
+			const affected = await plan.#query.update(payload);
+
+			await getBindingPorts(modelStatics(plan.modelClass).binding).publishBulk('updated', affected);
+
+			return affected;
 		}, changes);
 	}
 
 	/** Set-based delete applies the query scopes and the table's soft-delete policy. */
 	delete(): Promise<number> {
-		return this.terminal((plan) => {
+		return this.terminal(async (plan) => {
 			plan.assertNoWriteEagerLoads();
 
 			const { binding } = modelStatics(plan.modelClass);
 
-			getBindingPorts(binding).assertMutation(
-				resolveSoftDeleteColumn(binding.table) ? 'deleted' : 'force-deleted',
-				'bulk',
-			);
+			const ports = getBindingPorts(binding);
 
-			return plan.#query.delete();
+			const action = resolveSoftDeleteColumn(binding.table) ? 'deleted' : 'force-deleted';
+
+			ports.assertMutation(action, 'bulk');
+			const affected = await plan.#query.delete();
+
+			await ports.publishBulk(action, affected);
+
+			return affected;
 		});
 	}
 
