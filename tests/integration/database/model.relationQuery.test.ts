@@ -995,6 +995,18 @@ describe('immutable-alias shop-shaped eager loads', () => {
 		}
 	}
 
+	test('nested eager loading stops when there are no cart items', async () => {
+		const connection = new FakeConnection();
+
+		await withShop(connection, async ({ ShopCartItemModel }) => {
+			connection.queue([]);
+			const items = await ShopCartItemModel.with('product.category').get();
+
+			expect(items).toEqual([]);
+			expect(connection.calls).toHaveLength(1);
+		});
+	});
+
 	test('with(category) and with(product) hydrate string-registered belongsTo/hasMany', async () => {
 		const connection = new FakeConnection();
 
