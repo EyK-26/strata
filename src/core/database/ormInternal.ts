@@ -5,7 +5,13 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 
 /** Source-private ORM capability transport. Never re-export from a package. */
 import type { OwnedBoundary, OwnedExecution } from '../contracts/executionOwnership';
-import { selectedModelSession, withModelScope, withoutModelScope } from '../runtime/modelScope';
+import {
+	modelScopeSuppressed,
+	selectedModelSession,
+	suppressModelScope,
+	withModelScope,
+	withoutModelScope,
+} from '../runtime/modelScope';
 
 import type { BaseRepository } from './baseRepository';
 import type {
@@ -190,6 +196,7 @@ interface SessionIdentity {
 	readonly self: Session;
 	readonly configuredPool: object;
 	readonly transactional: boolean;
+	readonly modelSelection: boolean;
 	readonly tenant: ExecutionTenantRef | undefined;
 	readonly signal: AbortSignal;
 	readonly assertActive: () => void;
@@ -259,16 +266,48 @@ function assertSameSessionSelection(
 
 export { assertSameSessionSelection, attachSessionIdentity };
 
-export { withModelScope, withoutModelScope };
+export { suppressModelScope };
+
+/** Explicit selections require a genuine facade owned by the current execution and branch. */
+export async function runSelectedModelSession<T>(
+	session: Session,
+	work: () => T | Promise<T>,
+): Promise<T> {
+	const identity = sessionIdentities.get(session);
+
+	if (!identity?.modelSelection || identity.self !== session || modelScopeSuppressed()) {
+		throw new PersistenceError('DATABASE_TRANSACTION_SCOPE');
+	}
+
+	identity.assertActive();
+
+	if (typeof work !== 'function') {
+		throw new TypeError('Model scope callback must be a function.');
+	}
+
+	return withModelScope(session, work);
+}
+
+/** An established policy may use explicit operations authority without selecting business models. */
+export function runTenantModelScope<T>(session: TransactionSession, work: () => T | Promise<T>) {
+	if (!sessionIdentities.get(session)?.modelSelection || modelScopeSuppressed()) {
+		return suppressModelScope(work);
+	}
+
+	return runSelectedModelSession(session, work);
+}
 
 export function currentModelSession(): Session {
 	const session = selectedModelSession();
 
-	if (!session || !sessionIdentities.has(session)) {
+	const identity = session && sessionIdentities.get(session);
+
+	if (!session || !identity) {
 		throw new Error('Queries require an active model scope. Use DB.run(database, work).');
 	}
 
-	// model() and transaction() check the actual execution and transaction branch on every call.
+	identity.assertActive();
+
 	return session;
 }
 

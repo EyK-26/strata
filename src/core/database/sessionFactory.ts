@@ -30,9 +30,14 @@ function createDatabaseSession(
 	operations: ExecutionOperations,
 	ownership: OwnedExecution,
 	prepared: PreparedRegistry,
+	modelSelection = true,
 ): DatabaseSession {
-	const factory = createBoundRegistryFactory(prepared, context, ownership, (pool) =>
-		manager.configuredPool(pool),
+	const factory = createBoundRegistryFactory(
+		prepared,
+		context,
+		ownership,
+		(pool) => manager.configuredPool(pool),
+		modelSelection,
 	);
 
 	type Pool = ReturnType<DatabaseManager['connection']>;

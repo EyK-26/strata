@@ -1,7 +1,7 @@
 import {
 	assertSameSessionSelection,
-	withModelScope,
-	withoutModelScope,
+	runTenantModelScope,
+	suppressModelScope,
 } from '#strata-orm-internal';
 
 import type { ExecutionContext } from '../contracts/application';
@@ -121,8 +121,8 @@ export function createScopedPolicy(
 
 				const observation = await ownership.joined(() =>
 					applied.kind === 'tenant'
-						? withModelScope(child, () => work(child))
-						: withoutModelScope(() => work(child)),
+						? runTenantModelScope(child, () => work(child))
+						: suppressModelScope(() => work(child)),
 				);
 
 				if (!observation.body.ok) {

@@ -361,6 +361,7 @@ test('a session identity attaches once and cannot be replaced', async () => {
 						pool: {},
 						configuredPool: {},
 						transactional: false,
+						modelSelection: true,
 						tenant: undefined,
 						signal: new AbortController().signal,
 						assertActive: () => {},

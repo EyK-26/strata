@@ -568,9 +568,9 @@ export function createHttpPersistence(
 								);
 
 							// RLS selection belongs to the policy callback after SET LOCAL.
-						return runWithTenant(established.tenant, () =>
-							!identity && options.tenancy !== 'rls' ? DB.run(database, execute) : execute(),
-						);
+							return runWithTenant(established.tenant, () =>
+								!identity && options.tenancy !== 'rls' ? DB.run(database, execute) : execute(),
+							);
 						}),
 					);
 

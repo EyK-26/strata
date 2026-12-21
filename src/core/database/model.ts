@@ -10,8 +10,8 @@ import type {
 import {
 	currentModelSession,
 	getBindingPorts,
+	runSelectedModelSession,
 	takeHydrationState,
-	withModelScope,
 } from '#strata-orm-internal';
 
 import type BaseRepository from './baseRepository.ts';
@@ -117,63 +117,75 @@ type ClassBinding<C extends AnyModelClass> = BoundModel<
 /** Select an existing execution-owned session, never a process-wide connection. */
 export const DB = Object.freeze({
 	run<T>(session: DatabaseSession | TransactionSession, work: () => T | Promise<T>): Promise<T> {
-		return withModelScope(session, work);
+		return runSelectedModelSession(session, work);
 	},
-	transaction<T>(work: (tx: TransactionSession) => T | Promise<T>): Promise<T> {
+	async transaction<T>(work: (tx: TransactionSession) => T | Promise<T>): Promise<T> {
 		return currentModelSession().transaction(work);
 	},
 });
 
 class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
-	static query<C extends AnyModelClass>(this: C) {
+	static readonly query = function <C extends AnyModelClass>(this: C) {
 		return currentModelSession().model(this).query();
-	}
+	};
 
-	static where<C extends AnyModelClass>(
+	static readonly where = function <C extends AnyModelClass>(
 		this: C,
 		...args: Parameters<ClassBinding<NoInfer<C>>['where']>
 	) {
-		return currentModelSession().model(this).where(...args);
-	}
+		return currentModelSession()
+			.model(this)
+			.where(...args);
+	};
 
-	static with<C extends AnyModelClass>(
+	static readonly with = function <C extends AnyModelClass>(
 		this: C,
 		...args: Parameters<ClassBinding<NoInfer<C>>['with']>
 	) {
-		return currentModelSession().model(this).with(...args);
-	}
+		return currentModelSession()
+			.model(this)
+			.with(...args);
+	};
 
-	static find<C extends AnyModelClass>(
+	static readonly find = function <C extends AnyModelClass>(
 		this: C,
 		...args: Parameters<ClassBinding<NoInfer<C>>['find']>
 	) {
-		return currentModelSession().model(this).find(...args);
-	}
+		return currentModelSession()
+			.model(this)
+			.find(...args);
+	};
 
-	static findOrFail<C extends AnyModelClass>(
+	static readonly findOrFail = function <C extends AnyModelClass>(
 		this: C,
 		...args: Parameters<ClassBinding<NoInfer<C>>['findOrFail']>
 	) {
-		return currentModelSession().model(this).findOrFail(...args);
-	}
+		return currentModelSession()
+			.model(this)
+			.findOrFail(...args);
+	};
 
-	static create<C extends AnyModelClass>(
+	static readonly create = function <C extends AnyModelClass>(
 		this: C,
 		...args: Parameters<ClassBinding<NoInfer<C>>['create']>
 	) {
-		return currentModelSession().model(this).create(...args);
-	}
+		return currentModelSession()
+			.model(this)
+			.create(...args);
+	};
 
-	static all<C extends AnyModelClass>(
+	static readonly all = function <C extends AnyModelClass>(
 		this: C,
 		...args: Parameters<ClassBinding<NoInfer<C>>['all']>
 	) {
-		return currentModelSession().model(this).all(...args);
-	}
+		return currentModelSession()
+			.model(this)
+			.all(...args);
+	};
 
-	static count<C extends AnyModelClass>(this: C) {
+	static readonly count = function <C extends AnyModelClass>(this: C) {
 		return currentModelSession().model(this).count();
-	}
+	};
 
 	#attributes: TEntity;
 	#originalAttributes: Partial<TEntity>;

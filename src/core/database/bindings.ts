@@ -365,7 +365,7 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 					CORE_EXECUTION_OWNERSHIP_TOKEN,
 				] as const,
 				create: (manager, prepared, context, operations, ownership) =>
-					createDatabaseSession(manager, context, operations, ownership, prepared),
+					createDatabaseSession(manager, context, operations, ownership, prepared, false),
 			}),
 		);
 	}

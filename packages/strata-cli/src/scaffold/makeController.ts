@@ -89,9 +89,7 @@ export function ${present}(record: ${record}) {
 
 	const parameters = model ? 'request' : 'request, { database }';
 
-	const list = model
-		? `${record}.query().paginate(page)`
-		: 'this.collection.list(database, page)';
+	const list = model ? `${record}.query().paginate(page)` : 'this.collection.list(database, page)';
 
 	const create = model
 		? `${record}.create(values${model.stringKey ? `, { ${propertyName(model.key)}: crypto.randomUUID() }` : ''})`

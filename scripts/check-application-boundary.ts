@@ -174,7 +174,7 @@ const layerDependencies: Readonly<
 		values: ['token', 'cacheToken'],
 		types: ['servicePorts', 'authReader', 'authPolicy', 'eventBus', 'authDirectory', 'container'],
 	},
-	modelScope: { values: [], types: ['persistenceTypes'] },
+	modelScope: { values: ['lifecycle'], types: ['persistenceTypes'] },
 	applicationOwner: {
 		values: [
 			'modelScope',

@@ -457,6 +457,7 @@ function createBoundRegistryFactory(
 	context: ExecutionContext,
 	ownership: OwnedExecution,
 	configuredPool: (pool: RawPool) => object,
+	modelSelection = true,
 ) {
 	const execution = Object.freeze({});
 
@@ -769,6 +770,7 @@ function createBoundRegistryFactory(
 				pool: authority.pool,
 				configuredPool: configuredPool(authority.pool),
 				transactional,
+				modelSelection,
 				tenant: context.tenant,
 				signal: context.signal,
 				assertActive: authority.assertActive,
