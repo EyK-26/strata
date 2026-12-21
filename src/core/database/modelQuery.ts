@@ -6,7 +6,7 @@ import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagi
 
 import type BaseRepository from './baseRepository.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
-import { BoundModelFacade, getModelBinding, type Model, runObservers } from './model.ts';
+import { BoundModelFacade, type Model, runObservers } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
 import { prepareModelUpdate } from './modelPersistence.ts';
 import {
@@ -766,53 +766,64 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): Promise<ModelQueryResult<TModel, TCounts>[]> {
 		const statics = modelStatics(this.modelClass);
 
+		const ports = getBindingPorts(statics.binding);
+
+		const hasObservers = ports.observers.length > 0;
+
 		const models: AnyModel[] = [];
 
 		const knownAbsentMorphRoots = new Map<object, Set<string>>();
 
-		const nested = eager.filter((item) => item.path.includes('.')).map((item) => item.path);
+		const nested: string[] = [];
 
-		const nestedRoots = new Set(
-			eager.filter((item) => item.path.includes('.')).map((item) => item.name),
-		);
+		const nestedRoots = new Set<string>();
+
+		for (const { name, path } of eager) {
+			if (path.includes('.')) {
+				nested.push(path);
+				nestedRoots.add(name);
+			}
+		}
 
 		for (const row of rows) {
 			const model = statics.newFromRecord(row, true);
 
-			const absentMorphRoots = new Set<string>();
+			let absentMorphRoots: Set<string> | undefined;
 
 			for (const { name, relationQuery } of eager) {
-				const value = relationQuery.hydrateEager(row, name, nestedRoots.has(name));
+				const traverse = nestedRoots.has(name);
+
+				const value = relationQuery.hydrateEager(row, name, traverse);
 
 				model.setLoaded(name, value);
 
-				if (relationQuery.kind === 'morphTo' && value === undefined) {
+				// Observers may invalidate a loaded relation before nested traversal.
+				if (traverse && !hasObservers && relationQuery.kind === 'morphTo' && value === undefined) {
+					absentMorphRoots ??= new Set();
 					absentMorphRoots.add(name);
 				} else {
-					absentMorphRoots.delete(name);
+					absentMorphRoots?.delete(name);
 				}
 			}
 
-			if (absentMorphRoots.size > 0) {
+			if (absentMorphRoots?.size) {
 				knownAbsentMorphRoots.set(model, absentMorphRoots);
 			}
 
 			models.push(model);
 		}
 
-		await Promise.all(
-			models.map((model) => {
-				// Observer objects may expose callback getters. Inspect only the owned
-				// list, leaving user callbacks to runObservers and preserving reloads.
-				if (getBindingPorts(getModelBinding(model)).observers.length) {
-					knownAbsentMorphRoots.delete(model);
-				}
+		// The prepared constructor verifies that every model uses this binding. An
+		// empty observer list only needs the post-construction authority check once.
+		if (hasObservers) {
+			await Promise.all(models.map((model) => runObservers(model, 'retrieved')));
+		} else if (models.length > 0) {
+			ports.assertActive();
+		}
 
-				return runObservers(model, 'retrieved');
-			}),
-		);
-
-		await eagerLoadOnModels(models.filter(isLoadableModel), nested, knownAbsentMorphRoots);
+		if (nested.length > 0) {
+			await eagerLoadOnModels(models.filter(isLoadableModel), nested, knownAbsentMorphRoots);
+		}
 
 		// Existential recovery: modelClass is erased to `object`, and TModel/TCounts are fixed by
 		// whoever created this query for that class and added each withCount alias to its select.

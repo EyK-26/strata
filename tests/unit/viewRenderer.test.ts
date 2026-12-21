@@ -43,6 +43,20 @@ test('native HTML responses preserve rendered output, status and copied headers'
 	expect(await response.text()).toBe('<p>Rendered by the app</p>');
 });
 
+test('default HTML headers are owned by each response', async () => {
+	const renderer = new ViewRenderer(engine());
+
+	const first = await renderer.render('page');
+
+	first.headers.set('Content-Type', 'text/plain');
+	first.headers.append('Set-Cookie', 'example=1');
+
+	const second = await renderer.render('page');
+
+	expect(second.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+	expect(second.headers.getSetCookie()).toEqual([]);
+});
+
 test('template failures propagate instead of producing a successful blank page', async () => {
 	const renderer = new ViewRenderer(engine());
 

@@ -98,21 +98,27 @@ function serializeModelAttributes(
 
 	const data: Record<string, unknown> = { ...state.attributes() };
 
-	for (const key of Object.keys(data)) {
-		if (!includes(key)) {
-			delete data[key];
+	if (state.hidden.size || hidden?.length || visible?.length) {
+		for (const key of Object.keys(data)) {
+			if (!includes(key)) {
+				delete data[key];
+			}
 		}
 	}
 
-	for (const key of new Set([...(ModelClass.$appends ?? []), ...state.appended])) {
-		if (!includes(key)) {
-			continue;
-		}
+	const appends = ModelClass.$appends;
 
-		const accessor: unknown = Reflect.get(model, accessorName(key));
+	if (appends?.length || state.appended.length) {
+		for (const key of new Set([...(appends ?? []), ...state.appended])) {
+			if (!includes(key)) {
+				continue;
+			}
 
-		if (typeof accessor === 'function') {
-			data[key] = accessor.call(model);
+			const accessor: unknown = Reflect.get(model, accessorName(key));
+
+			if (typeof accessor === 'function') {
+				data[key] = accessor.call(model);
+			}
 		}
 	}
 

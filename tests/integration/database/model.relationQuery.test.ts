@@ -291,6 +291,47 @@ async function withModels(
 }
 
 describe('Eloquent-style model relations', () => {
+	test('eager retrieval batches child queries and invokes each owner observer once', async () => {
+		const connection = new FakeConnection();
+
+		const observed: Array<[number, number[] | undefined]> = [];
+
+		let observerReads = 0;
+
+		await withModels(
+			connection,
+			async ({ UserModel }) => {
+				connection.queue([
+					{ id: 1, name: 'Ada' },
+					{ id: 2, name: 'Lin' },
+				]);
+				connection.queue([{ id: 10, user_id: 1, position_id: 4, status_id: 1 }]);
+
+				const users = await UserModel.with('applications').orderBy({ id: 'asc' }).get();
+
+				expect(users.map((user) => user.id)).toEqual([1, 2]);
+				expect(observed).toEqual([
+					[1, [10]],
+					[2, []],
+				]);
+				expect(observerReads).toBe(2);
+				expect(connection.calls).toHaveLength(2);
+			},
+			{
+				get retrieved() {
+					observerReads++;
+
+					return (user: UserEntity) => {
+						observed.push([
+							user.id,
+							user.loaded<ApplicationEntity[]>('applications')?.map((row) => row.id),
+						]);
+					};
+				},
+			},
+		);
+	});
+
 	test('hasMany get/where/count/create/createMany use the inferred foreign key', async () => {
 		const connection = new FakeConnection();
 

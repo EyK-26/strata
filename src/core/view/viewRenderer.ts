@@ -43,6 +43,10 @@ interface NamespacedViewRenderer<Pages = ViewPages> {
 	): Promise<Response>;
 }
 
+const HTML_TYPE = 'text/html; charset=utf-8';
+
+const htmlHeaders = new Headers({ 'Content-Type': HTML_TYPE });
+
 function validateRelativeViewName(name: string): void {
 	if (
 		!/^[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*$/.test(name) ||
@@ -79,6 +83,10 @@ class ViewRenderer<Pages = ViewPages> {
 
 		const responseHeaders = (headers?: ConstructorParameters<typeof Headers>[0]): Headers => {
 			const merged = new Headers(defaultHeaders);
+
+			if (headers === undefined) {
+				return merged;
+			}
 
 			const overrides = new Headers(headers);
 
@@ -128,9 +136,16 @@ class ViewRenderer<Pages = ViewPages> {
 			layout: options.layout ?? this.defaultLayout,
 		});
 
-		const headers = new Headers(options.headers);
+		const overrides = options.headers;
 
-		headers.set('Content-Type', 'text/html; charset=utf-8');
+		let headers = htmlHeaders;
+
+		if (overrides !== undefined) {
+			const supplied = new Headers(overrides);
+
+			supplied.set('Content-Type', HTML_TYPE);
+			headers = supplied;
+		}
 
 		return new Response(html, {
 			status: options.status ?? 200,
