@@ -108,11 +108,11 @@ class WorkPolicy extends Policy {
 function gate(db:SelectedSession){return new PolicyGate({work:new WorkPolicy(db)});}
 
 function projectResource(project: WorkProject) {
-  return { id: project.id, organization_id: project.get("organization_id"), name: project.get("name") };
+  return { id: project.id, tenant_id: project.get("tenant_id"), organization_id: project.get("organization_id"), name: project.get("name") };
 }
 
 function taskResource(task: WorkTask) {
-  return { id: task.id, organization_id: task.get("organization_id"), project_id: task.get("project_id"), title: task.get("title"), status: task.get("status") };
+  return { id: task.id, tenant_id: task.get("tenant_id"), organization_id: task.get("organization_id"), project_id: task.get("project_id"), title: task.get("title"), status: task.get("status") };
 }
 
 /** Same domain service for HTTP, commands and workers; it accepts established identity only. */
