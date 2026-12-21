@@ -18,6 +18,7 @@ import {
 } from '@getstrata/core/queue/createAppQueue';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
+import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
@@ -174,6 +175,19 @@ test('independent applications suspend caller authority and native delivery rest
 				await database.execute({
 					text: 'CREATE TABLE scope_folders (id INTEGER PRIMARY KEY, name TEXT)',
 					params: [],
+				});
+
+				const policy = createScopedPolicy(ownership, scope.context, database);
+
+				await policy.run(database, { kind: 'identifier', identifier: 41 }, async (identifier) => {
+					await independent.run(async () => {
+						await operations.operation(async () => {
+							expect(() => ScopeFolder.query()).toThrow(NO_SCOPE);
+							await expect(DB.run(identifier, () => ScopeFolder.count())).rejects.toThrow(
+								'scope is not active',
+							);
+						});
+					});
 				});
 
 				await DB.run(database, async () => {

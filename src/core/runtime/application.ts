@@ -51,7 +51,7 @@ import {
 	type Settlement,
 	type TaskResources,
 } from './executionTasks';
-import { bindModelScope, withoutModelScope } from './modelScope';
+import { bindModelScope, modelScopeSuppressed, withoutModelScope } from './modelScope';
 import { EMPTY_RESOURCE_RESULT, type ResourceGroup, ResourceJournal } from './resourceJournal';
 
 /** A provider or transport together with the resource group that owns its acquisitions. */
@@ -66,6 +66,7 @@ type TaskLifetime = {
 };
 
 type CallingApplication = {
+	readonly lease: { readonly active: boolean };
 	readonly application: object;
 	readonly resume: ReturnType<typeof AsyncLocalStorage.snapshot>;
 	readonly caller: CallingApplication | undefined;
@@ -233,6 +234,7 @@ class OwnedApplication implements Application {
 			current && 'lease' in current && current.application !== this
 				? {
 						application: current.application,
+						lease: current.lease,
 						resume: AsyncLocalStorage.snapshot(),
 						caller: current.caller,
 					}
@@ -379,12 +381,20 @@ class OwnedApplication implements Application {
 					try {
 						const current = taskStorage.getStore();
 
-						if (current && 'lease' in current && current.application !== this) {
-							for (let parent = current.caller; parent; parent = parent.caller) {
+						if (
+							current &&
+							'lease' in current &&
+							current.lease.active &&
+							current.application !== this
+						) {
+							for (let parent = current.caller; parent?.lease.active; parent = parent.caller) {
 								if (parent.application === this) {
-									return parent.resume(() =>
-										withoutModelScope(() => activeFrame().operation(work)),
-									);
+									return parent.resume(() => {
+										const enter = () => activeFrame().operation(work);
+
+										// Discard implicit selection without lifting an identifier policy.
+										return modelScopeSuppressed() ? enter() : withoutModelScope(enter);
+									});
 								}
 							}
 						}
