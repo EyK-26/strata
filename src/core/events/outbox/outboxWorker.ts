@@ -22,6 +22,7 @@ import {
 import type { OutboxContext } from './outboxContext';
 import {
 	clock,
+	clockMilliseconds,
 	databaseUnavailable,
 	placeholders,
 	positiveInteger,
@@ -701,11 +702,13 @@ class OutboxWorker {
 	private async lockLiveLease(db: TransactionSession, claim: Claim): Promise<number | null> {
 		const p = placeholders(db, 4);
 
-		const [owner] = await sql<{ lease_until: number | string | null }>(
+		const [owner] = await sql<{ lease_until: number | string | null; now_ms: number | string }>(
 			db,
-			`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = ${p[0]}
+			`WITH locked AS MATERIALIZED (
+        SELECT lease_until FROM strata_outbox_delivery WHERE event_id = ${p[0]}
         AND listener_name = ${p[1]} AND lease_token = ${p[2]} AND attempts = ${p[3]}
-        AND status = 'processing'${db.dialect.rowLockClause()}`,
+        AND status = 'processing'${db.dialect.rowLockClause()}
+      ) SELECT lease_until, ${db.dialect.epochMillisecondsExpression()} AS now_ms FROM locked`,
 			[claim.id, claim.listener_name, claim.lease_token, claim.attempts],
 		);
 
@@ -713,7 +716,7 @@ class OutboxWorker {
 			return null;
 		}
 
-		const now = await clock(db);
+		const now = clockMilliseconds(owner.now_ms);
 
 		return Number(owner.lease_until) > now ? now : null;
 	}

@@ -1305,6 +1305,8 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 			const finishSql: Array<{ ok: boolean; error?: unknown }> = [];
 
+			const finishReads: string[] = [];
+
 			const finishDisposals: Array<{ operation: string; ok: boolean }> = [];
 
 			const errors: unknown[] = [];
@@ -1441,13 +1443,19 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 																	'UPDATE strata_outbox_delivery SET status =',
 																) && statement.text.includes('completed_at');
 
-															if (
-																isFinish ||
-																(statement.text.startsWith(
+															const locksLease =
+																statement.text.includes(
 																	'SELECT lease_until FROM strata_outbox_delivery',
-																) &&
-																	statement.text.includes('AND attempts ='))
+																) && statement.text.includes('AND attempts =');
+
+															if (
+																locksLease ||
+																(finishing && statement.text.includes('AS now_ms'))
 															) {
+																finishReads.push(statement.text);
+															}
+
+															if (isFinish || locksLease) {
 																finishing = true;
 															}
 
@@ -1628,7 +1636,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 							name,
 							operationsRole,
 							expires
-								? 'SELECT lease_until FROM strata_outbox_delivery%AND attempts =%FOR UPDATE'
+								? '%SELECT lease_until FROM strata_outbox_delivery%AND attempts =%FOR UPDATE%'
 								: 'UPDATE strata_outbox_delivery SET status =%completed_at%',
 						],
 					);
@@ -1765,6 +1773,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 					),
 				).toBe(true);
 				expect(finishDisposals).toEqual([{ operation: 'release', ok: true }]);
+				expect(finishReads).toHaveLength(1);
 				expect(finishSql).toHaveLength(expires ? 0 : 1);
 				observations.native = {
 					terminals: finishTerminals.map((terminal) => ({

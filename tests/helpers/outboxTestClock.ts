@@ -9,14 +9,14 @@ import type { SQL } from 'bun';
 
 import { postgresDialect } from '../../src/core/database/sqlDialects';
 
-const databaseClock = `SELECT ${postgresDialect.epochMillisecondsExpression()} AS now_ms`;
+const clockProjection = `${postgresDialect.epochMillisecondsExpression()} AS now_ms`;
 
 /** Freeze both lease clocks while exercising native SQL and listener scope checks. */
 function createOutboxTestClock() {
 	let now: number | undefined;
 
 	async function hold<T>(admin: SQL, work: () => Promise<T>): Promise<T> {
-		const [row] = await admin.unsafe<{ now_ms: string | number }[]>(databaseClock);
+		const [row] = await admin.unsafe<{ now_ms: string | number }[]>(`SELECT ${clockProjection}`);
 
 		assert.ok(row, 'Expected PostgreSQL wall time');
 		now = Number(row.now_ms);
@@ -49,11 +49,16 @@ function createOutboxTestClock() {
 					observation.statements++;
 				}
 
-				return raw.execute<Row>(
-					now !== undefined && statement.text === databaseClock
-						? { text: 'SELECT $1::bigint AS now_ms', params: [now] }
-						: statement,
-				);
+				if (now === undefined || !statement.text.includes(clockProjection)) {
+					return raw.execute<Row>(statement);
+				}
+
+				const bind = postgresDialect.placeholder(statement.params.length + 1);
+
+				return raw.execute<Row>({
+					text: statement.text.replace(clockProjection, `${bind}::bigint AS now_ms`),
+					params: [...statement.params, now],
+				});
 			},
 			savepoint: (work) => raw.savepoint((child) => work(observeTransaction(child))),
 		});

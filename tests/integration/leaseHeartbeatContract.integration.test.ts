@@ -391,7 +391,7 @@ const outbox: HeartbeatUser = {
 						};
 						fixture.faults.afterExecute = (policy, { text }, rows) => {
 							if (text.includes('AS now_ms')) {
-								return [{ now_ms: start + elapsed }];
+								return rows.map((row) => Object.assign({}, row, { now_ms: start + elapsed }));
 							}
 
 							if (policy === 'outbox.renew' && text.includes('RETURNING lease_until')) {

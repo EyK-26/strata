@@ -45,6 +45,16 @@ function isRedisConnectionClosed(error: unknown): boolean {
 	);
 }
 
+function jobCancelled(): Error {
+	return Object.assign(new Error('Streams job cancelled'), { name: 'QueueJobCancelledError' });
+}
+
+function jobDeadlineExceeded(): Error {
+	return Object.assign(new Error('Streams job deadline exceeded'), {
+		name: 'QueueJobDeadlineError',
+	});
+}
+
 type StreamWorkerServices = Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> &
 	Partial<Pick<QueueServices, 'assertStorageReady'>>;
 
@@ -286,15 +296,6 @@ class RedisStreamsWorker {
 			}
 		}
 
-		// Named so failure logs can tell a cancellation from an expiry without the message.
-		const cancellationError = Object.assign(new Error('Streams job cancelled'), {
-			name: 'QueueJobCancelledError',
-		});
-
-		const deadlineError = Object.assign(new Error('Streams job deadline exceeded'), {
-			name: 'QueueJobDeadlineError',
-		});
-
 		let cancellationRequested =
 			controlKey !== undefined && (await readStreamCancellation(this.client, controlKey));
 
@@ -319,6 +320,10 @@ class RedisStreamsWorker {
 		let ownershipLost = false;
 
 		let deadlineExpired = remainingMs !== undefined && remainingMs <= 0;
+
+		let cancellationError: Error | undefined;
+
+		let deadlineError: Error | undefined;
 
 		let failureRecorded = false;
 
@@ -345,6 +350,7 @@ class RedisStreamsWorker {
 						remainingMs,
 						() => {
 							deadlineExpired = true;
+							deadlineError ??= jobDeadlineExceeded();
 							controller.abort(deadlineError);
 						},
 						loseOwnership,
@@ -372,6 +378,7 @@ class RedisStreamsWorker {
 					(await readStreamCancellation(this.client, controlKey))
 				) {
 					cancellationRequested = true;
+					cancellationError ??= jobCancelled();
 					controller.abort(cancellationError);
 				}
 
@@ -525,12 +532,22 @@ class RedisStreamsWorker {
 					(await fenceFailure()) &&
 					heartbeat.check()
 				) {
+					let error: Error;
+
+					if (cancelled) {
+						cancellationError ??= jobCancelled();
+						error = cancellationError;
+					} else {
+						deadlineError ??= jobDeadlineExceeded();
+						error = deadlineError;
+					}
+
 					appLogger.error('Queue job failed', {
 						jobName: envelope.name,
 						jobId,
 						attempt: envelope.attempts + 1,
 						nextDelayMs: null,
-						...failureDiagnostics(cancelled ? cancellationError : deadlineError),
+						...failureDiagnostics(error),
 					});
 					try {
 						await recordFailure({
@@ -538,7 +555,7 @@ class RedisStreamsWorker {
 							jobId,
 							...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
 							payload: envelope.payload,
-							exception: cancelled ? cancellationError.message : deadlineError.message,
+							exception: error.message,
 						});
 						acknowledge = true;
 					} catch (error) {
