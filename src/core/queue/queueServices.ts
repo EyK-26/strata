@@ -252,8 +252,10 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 							const attempt = {
 								jobId: context.jobId,
 								attempt: context.attempt,
-								signal: execution?.signal ?? context.signal,
-								deadlineAtMs: execution?.deadlineAtMs ?? context.deadlineAtMs,
+								// The worker owns lease loss, cancellation and terminal retry decisions.
+								// The service scope can drain before the worker settles the reservation.
+								signal: context.signal,
+								deadlineAtMs: context.deadlineAtMs,
 								cache: jobContext.cache,
 								actor: envelope.actor,
 								tenant,

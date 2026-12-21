@@ -1330,3 +1330,9 @@ test('API adoption uses the last reviewed baseline, verifies layers and skips un
 		cleanup();
 	}
 });
+
+test('adoption consent is never accepted as a project generation option', () => {
+	expect(() => parseCreateStrataArgs(['shop', '--yes', '--apply'])).toThrow(
+		'Use --apply only with upgrade:adopt',
+	);
+});

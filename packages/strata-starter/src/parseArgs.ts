@@ -176,6 +176,10 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			seen.set(key, flag);
 		}
 
+		if (arg === '--apply') {
+			throw new Error('Use --apply only with upgrade:adopt, after reviewing upgrade:diff.');
+		}
+
 		if (arg === '--version') {
 			flags.version = true;
 			continue;
