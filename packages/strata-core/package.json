@@ -349,11 +349,6 @@
 			"import": "./dist/entries/database/acquisitionMetrics.js",
 			"default": "./dist/entries/database/acquisitionMetrics.js"
 		},
-		"./database/baseRepository": {
-			"types": "./dist/entries/database/baseRepository.d.ts",
-			"import": "./dist/entries/database/baseRepository.js",
-			"default": "./dist/entries/database/baseRepository.js"
-		},
 		"./database/bindings": {
 			"types": "./dist/core/database/bindings.d.ts",
 			"import": "./dist/entries/database/bindings.js",
@@ -439,10 +434,10 @@
 			"import": "./dist/entries/database/relationships.js",
 			"default": "./dist/entries/database/relationships.js"
 		},
-		"./database/repositoryQuery": {
-			"types": "./dist/entries/database/repositoryQuery.d.ts",
-			"import": "./dist/entries/database/repositoryQuery.js",
-			"default": "./dist/entries/database/repositoryQuery.js"
+		"./database/tableQuery": {
+			"types": "./dist/entries/database/tableQuery.d.ts",
+			"import": "./dist/entries/database/tableQuery.js",
+			"default": "./dist/entries/database/tableQuery.js"
 		},
 		"./database/seeders": {
 			"types": "./dist/core/database/seeders/runner.d.ts",
@@ -823,11 +818,6 @@
 			"types": "./dist/core/queue/createAppQueue.d.ts",
 			"import": "./dist/entries/queue/createAppQueue.js",
 			"default": "./dist/entries/queue/createAppQueue.js"
-		},
-		"./queue/failedJobRepository": {
-			"types": "./dist/core/queue/failedJobRepository.d.ts",
-			"import": "./dist/entries/queue/failedJobRepository.js",
-			"default": "./dist/entries/queue/failedJobRepository.js"
 		},
 		"./queue/failedJobService": {
 			"types": "./dist/core/queue/failedJobService.d.ts",

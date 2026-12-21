@@ -1,5 +1,3 @@
-import FailedJobRepository from '@getstrata/core/queue/failedJobRepository';
-
 import { deferUntilCommit } from '../database/transactionSession';
 
 import FailedJobService from './failedJobService.ts';
@@ -124,7 +122,6 @@ export {
 	createQueueWorker,
 	createSystemQueueServices,
 	createTrackedJob,
-	FailedJobRepository,
 	FailedJobService,
 	RedisStreamsQueue,
 	RedisStreamsWorker,

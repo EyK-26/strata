@@ -40,7 +40,7 @@ const seederScaffold = template(
 		`import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 
 export async function ${name}(_selected: DatabaseSession | TransactionSession): Promise<void> {
-  // Insert repeatable fixtures using the seed command's selected session.
+  // Add repeatable writes. Use the model selected by this session, or DB.run for class queries.
 }
 `,
 );

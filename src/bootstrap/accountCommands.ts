@@ -7,13 +7,9 @@ import {
 } from '@getstrata/core/crypto/fieldEncryption';
 import {
 	type FieldEncryptionRotationOptions,
-	fieldEncryptionRotationRepository,
 	runFieldEncryptionRotationBatch,
 } from '@getstrata/core/crypto/fieldEncryptionRotation';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
@@ -37,10 +33,8 @@ interface AccountCommandOptions {
 	readonly accounts: AccountDirectoryDefinition;
 	/** The environment the boot resolves, with the application's defaults. */
 	readonly environment: Environment;
-	/** Boots the application in command mode, with extra repositories for the command. */
-	readonly boot: (
-		repositories: NonNullable<DatabaseDefinition['repositories']>,
-	) => Promise<AccountCommandApp>;
+	/** Boots the application in command mode. */
+	readonly boot: () => Promise<AccountCommandApp>;
 }
 
 interface InitialAdminInput {
@@ -144,7 +138,7 @@ async function provisionInitialAdmin(
 		values.push(['mfa_enabled', true], ['mfa_secret', localMfa], ['email_verified_at', new Date()]);
 	}
 
-	const app = await boot([]);
+	const app = await boot();
 
 	try {
 		const invoke = commandInvocation(app, accounts.rls, 'initial-admin provisioning');
@@ -226,7 +220,7 @@ async function provisionInitialAdmin(
 
 /** Create a workspace explicitly through the already validated operations role. */
 async function createWorkspace({ accounts, boot }: AccountCommandOptions, slug: string) {
-	const app = await boot([]);
+	const app = await boot();
 
 	try {
 		const invoke = commandInvocation(app, accounts.rls, 'workspace creation');
@@ -251,7 +245,7 @@ async function resetAccountMfa(
 
 	const lookup = accounts.bindEmails(createFieldEncryptionCodec(environment));
 
-	const app = await boot([]);
+	const app = await boot();
 
 	try {
 		const invoke = commandInvocation(app, accounts.rls, 'MFA recovery');
@@ -295,15 +289,10 @@ type EncryptedUserColumns = {
 };
 
 /** Only the encrypted account columns and their lookup; rotation reads and writes nothing else. */
-const encryptedUsers = defineRepository({
-	name: 'bootstrap.encryptedAccounts',
-	table: defineTable<EncryptedUserColumns, 'id'>({
-		name: 'users',
-		primaryKey: 'id',
-		columns: ['id', 'email', 'email_lookup', 'mfa_secret'],
-	}),
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+const encryptedUsers = defineTable<EncryptedUserColumns, 'id'>({
+	name: 'users',
+	primaryKey: 'id',
+	columns: ['id', 'email', 'email_lookup', 'mfa_secret'],
 });
 
 type RotatedFields = FieldEncryptionRotationOptions<EncryptedUserColumns, 'id'>['fields'];
@@ -351,7 +340,7 @@ async function rotateAccountEncryption({
 	// Distinct per invocation; a rerun starts a fresh pass that skips rows already current.
 	const run = Date.now().toString(36);
 
-	const app = await boot([fieldEncryptionRotationRepository, encryptedUsers]);
+	const app = await boot();
 
 	try {
 		const invoke = commandInvocation(app, accounts.rls, 'encryption rotation');
@@ -367,7 +356,7 @@ async function rotateAccountEncryption({
 							return await runFieldEncryptionRotationBatch({
 								session: database,
 								tenantId: null,
-								repository: encryptedUsers,
+								table: encryptedUsers,
 								runId: `users-${mode}-${run}`,
 								scopeId: 'users',
 								maintenanceMode: true,

@@ -84,7 +84,6 @@ async function withInvalidation(
 	};
 
 	const effects = createModelCacheInvalidationEffects(
-		[],
 		[
 			{ name: 'organizations', tableName: 'organization', cacheTags: ['organizations'] },
 			{ name: 'reports', tableName: 'report', cacheTags: ['reports'] },
@@ -106,7 +105,7 @@ async function withInvalidation(
 				default: 'main',
 				connections: { main: isolatedConnection(isolated) },
 				models: [Organization, Report],
-				repositoryEffects: effects.repositoryEffects,
+				modelEffects: effects.modelEffects,
 			}),
 		],
 	});
@@ -421,7 +420,6 @@ test('collector failures retain the committed outcome and original cause', async
 test('cache effects declare post-commit work without requiring transactional preflight', () => {
 	const effects = createModelCacheInvalidationEffects(
 		[],
-		[],
 		{
 			cache: createServiceToken<CacheRepository>('postcommit-cache'),
 			queue: createServiceToken<QueueDispatcher>('postcommit-queue'),
@@ -429,8 +427,8 @@ test('cache effects declare post-commit work without requiring transactional pre
 		[Organization],
 	);
 
-	expect(effects.repositoryEffects.flatMap((declaration) => declaration.effects)).toHaveLength(5);
-	for (const declaration of effects.repositoryEffects) {
+	expect(effects.modelEffects.flatMap((declaration) => declaration.effects)).toHaveLength(5);
+	for (const declaration of effects.modelEffects) {
 		for (const effect of declaration.effects) {
 			expect(effect.afterCommit).toBeDefined();
 			expect(effect.transactional).toBeUndefined();

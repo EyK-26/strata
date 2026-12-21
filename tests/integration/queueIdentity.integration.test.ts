@@ -5,7 +5,6 @@ import { RedisClient } from 'bun';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createDatabaseBindings } from '../../src/core/database/bindings';
-import { failedJobRepository } from '../../src/core/queue/failedJobRepository';
 import { Job, type JobContext } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { createIdentityQueue, createQueueHandoff } from '../../src/core/queue/queueHandoff';
@@ -48,7 +47,6 @@ integration(
 				services: createDatabaseBindings({
 					default: 'queue',
 					connections: { queue: { url: url.href, max: 2 } },
-					repositories: [failedJobRepository],
 				}),
 			});
 

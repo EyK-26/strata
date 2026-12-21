@@ -174,7 +174,7 @@ describe('checkImportRules', () => {
 
 	test('flags each rejected import form in .ts and .tsx files', async () => {
 		const base = await tree({
-			'src/root.ts': "import { BaseRepository } from '@getstrata/core';\nvoid BaseRepository;\n",
+			'src/root.ts': "import { TableQuery } from '@getstrata/core';\nvoid TableQuery;\n",
 			'src/rootType.ts': "export type { Application } from '@getstrata/core';\n",
 			'src/barrel.ts':
 				"import type { Model } from '@getstrata/core/database';\nexport type { Model };\n",

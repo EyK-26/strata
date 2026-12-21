@@ -7,7 +7,7 @@ import {
 } from '@getstrata/bootstrap/discoverListeners';
 
 const legacyMessage = (location: string) =>
-	`Listener ${location} must export services and repositoryEffects declarations; registrar callbacks are no longer supported.`;
+	`Listener ${location} must export services and modelEffects declarations; registrar callbacks are no longer supported.`;
 
 describe('discoverListeners manifest validation', () => {
 	test('rejects legacy registrar-callback listener objects', async () => {
@@ -21,12 +21,12 @@ describe('discoverListeners manifest validation', () => {
 	test('rejects declarations whose fields are accessors or non-arrays, naming the entry', async () => {
 		const valid = defineEventListener('fixture.event', () => {});
 
-		const accessor = Object.defineProperty({ repositoryEffects: [] }, 'services', {
+		const accessor = Object.defineProperty({ modelEffects: [] }, 'services', {
 			get: () => [],
 			enumerable: true,
 		}) as unknown as ListenerDeclarations;
 
-		const nonArray = { services: [], repositoryEffects: {} } as unknown as ListenerDeclarations;
+		const nonArray = { services: [], modelEffects: {} } as unknown as ListenerDeclarations;
 
 		await expect(discoverListeners({ manifest: [valid, accessor] })).rejects.toThrow(
 			new TypeError(legacyMessage('manifest[1]')),

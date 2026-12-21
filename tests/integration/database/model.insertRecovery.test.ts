@@ -2,12 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelObserver } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -15,7 +10,7 @@ import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import type { TransactionSession } from '../../../src/core/database/transactionSession';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { createIsolatedPostgres, isolatedConnection } from '../../helpers/isolatedPostgres';
 
 type Row = {
@@ -30,20 +25,15 @@ class Entry extends Model<Row, 'id'> {}
 
 const Observer = createServiceToken<ModelObserver<Entry>>('insert-recovery.observer');
 
-const repository = defineRepository({
+const entryTable = defineTable<Row, 'id'>({
 	name: 'insert_entries',
-	table: defineTable<Row, 'id'>({
-		name: 'insert_entries',
-		primaryKey: 'id',
-		columns: ['id', 'code', 'title', 'admin', 'note'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+	primaryKey: 'id',
+	columns: ['id', 'code', 'title', 'admin', 'note'],
 });
 
 const definition = defineModel({
 	name: 'InsertEntry',
-	repository,
+	table: entryTable,
 	dependencies: [],
 	attributes: { fillable: ['code', 'title'], timestamps: false },
 	observers: [Observer],
@@ -67,7 +57,7 @@ async function fixture(
 				definition: {
 					default: 'main',
 					connections: { main: isolatedConnection(database) },
-					repositories: [repository],
+
 					models: [definition],
 				},
 				services: [

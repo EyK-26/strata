@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { spawn } from 'bun';
 
 import { createIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
-import { verifyModelRepositoryRejections } from '../tests/helpers/modelRepositoryTypeContract';
+import { verifyModelPersistenceRejections } from '../tests/helpers/modelPersistenceTypeContract';
 
 const ROOT = join(import.meta.dir, '..');
 
@@ -364,15 +364,13 @@ async function typecheckApp(testCase: (typeof CASES)[number], appDir: string): P
 	const checked = await run(['bun', 'run', 'check'], appDir);
 
 	if (checked.exitCode === 0) {
-		if (testCase === CASES[0]) {
+		if (testCase === CASES[0] || selectedCase) {
 			try {
-				await verifyModelRepositoryRejections(appDir);
-				console.log(
-					`ok   inferred/explicit repository negative contracts (TS ${TYPESCRIPT_VERSION})`,
-				);
+				await verifyModelPersistenceRejections(appDir);
+				console.log(`ok   model/table type rejection contracts (TS ${TYPESCRIPT_VERSION})`);
 			} catch (error) {
 				failures.push(
-					`${testCase.name} (TS ${TYPESCRIPT_VERSION}): repository negative contracts failed\n${error}`,
+					`${testCase.name} (TS ${TYPESCRIPT_VERSION}): model/table type rejection contracts failed\n${error}`,
 				);
 			}
 		}
@@ -518,8 +516,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			await readFile(join(ROOT, 'tests/types/modelDefinition.contract.ts'), 'utf8'),
 		);
 		await writeFile(
-			join(appDir, 'src/model-repository.contract.ts'),
-			await readFile(join(ROOT, 'tests/types/modelRepository.contract.ts'), 'utf8'),
+			join(appDir, 'src/model-persistence.contract.ts'),
+			await readFile(join(ROOT, 'tests/types/modelPersistence.contract.ts'), 'utf8'),
 		);
 		await writeFile(
 			join(appDir, 'src/transaction-acquisition.contract.ts'),
@@ -617,7 +615,9 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const database = await import("@getstrata/core/database");
       if (core.Model !== models.Model || database.Model !== models.Model) throw new Error("Model import identity differs");
       if (core.defineModel !== models.defineModel || database.defineModel !== models.defineModel) throw new Error("Model definition factories differ");
-      if ("createModel" in core || typeof models.createModel !== "function" || database.createModel !== models.createModel) throw new Error("Advanced model factory must be available only through matching database subpaths");
+      for (const entry of [core, models, database]) {
+        if ("createModel" in entry || "defineRepository" in entry || "BaseRepository" in entry) throw new Error("Removed persistence exports remain available");
+      }
       if (core.field !== models.field || database.field !== models.field) throw new Error("Typed model field import identity differs");
       if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
       const { createApplication } = await import("@getstrata/core/runtime/application");
@@ -672,7 +672,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
           const bound=selected.model(AuthoringProbe);
           const entity=bound.newRecord({id:1});
           if (Object.getPrototypeOf(entity) !== AuthoringProbe.prototype || !(entity instanceof AuthoringProbe) || !(entity instanceof core.Model)) throw new Error("Generated model binding/constructor identity differs");
-          if (bound.repository().getTable().name !== "authoring_probes") throw new Error("Missing selected default model repository");
+          if (models.modelTable(AuthoringProbe).name !== "authoring_probes") throw new Error("Packed model table declaration differs");
           await selected.execute({text:"CREATE TABLE packed_categories(id SERIAL PRIMARY KEY,name TEXT NOT NULL)",params:[]});
           await selected.execute({text:"CREATE TABLE packed_entries(id SERIAL PRIMARY KEY,category_id INTEGER NOT NULL,body TEXT NOT NULL)",params:[]});
           const category=await selected.model(PackedCategory).create({name:"packed"});

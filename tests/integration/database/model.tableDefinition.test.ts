@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { createModel, Model } from '../../../src/core/database/model';
+import { defineModel, Model } from '../../../src/core/database/model';
 import { defineTable } from '../../../src/core/database/table';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -12,7 +12,7 @@ const table = defineTable<Row, 'sku'>({
 	columns: ['sku', 'title', 'secret'],
 });
 
-const Product = createModel({
+const Product = defineModel({
 	name: 'SimpleProduct',
 	table,
 	attributes: { fillable: ['sku', 'title'], hidden: ['secret'] },
@@ -26,7 +26,7 @@ test('ordinary declarations use canonical entities with explicit session and tra
 		{
 			definition: {
 				default: 'main',
-				repositories: [Product.repository],
+
 				models: [Product],
 			},
 		},
@@ -69,14 +69,14 @@ test('ordinary declarations use canonical entities with explicit session and tra
 test('declaration metadata remains snapshotted and rejects accessors without evaluating them', () => {
 	const fillable: (keyof Row)[] = ['title'];
 
-	const declaration = createModel({ name: 'Snapshot', table, attributes: { fillable } });
+	const declaration = defineModel({ name: 'Snapshot', table, attributes: { fillable } });
 
 	fillable.push('secret');
 	expect(declaration.attributes.fillable).toEqual(['title']);
 	let evaluated = false;
 
 	expect(() =>
-		createModel({
+		defineModel({
 			name: 'Invalid',
 			table,
 			attributes: {
@@ -90,7 +90,7 @@ test('declaration metadata remains snapshotted and rejects accessors without eva
 	).toThrow();
 	expect(evaluated).toBe(false);
 	expect(() =>
-		createModel({ name: 'Invalid', table, attributes: { unsafe: true } } as never),
+		defineModel({ name: 'Invalid', table, attributes: { unsafe: true } } as never),
 	).toThrow();
 });
 
@@ -105,6 +105,6 @@ test('model names cannot invoke coercion hooks before validation', () => {
 		},
 	} as unknown as string;
 
-	expect(() => createModel({ name, table, attributes: {} })).toThrow('Model names');
+	expect(() => defineModel({ name, table, attributes: {} })).toThrow('Model names');
 	expect(calls).toBe(0);
 });

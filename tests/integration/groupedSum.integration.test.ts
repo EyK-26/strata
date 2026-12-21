@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
@@ -47,22 +45,16 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 			a.pathname = r.pathname = `/${name}`;
 			admin = new SQL(postgresUrlOptions(a.href));
-			const repository = defineRepository({
-				name: 'lines.repository',
-				table: defineTable<Line, 'id'>({
-					name: 'lines',
-					primaryKey: 'id',
-					columns,
-					softDeletes: true,
-				}),
-				dependencies: [] as const,
-				create: (binding) => new BaseRepository(binding),
+			const records = defineTable<Line, 'id'>({
+				name: 'lines',
+				primaryKey: 'id',
+				columns,
+				softDeletes: true,
 			});
 
 			native = await createNativePersistenceApplication({
 				default: 'test',
 				connections: { test: { url: r.href } },
-				repositories: [repository],
 			});
 			const [role] = await native.run((database) =>
 				database.execute<{ role: string; rolsuper: boolean; rolbypassrls: boolean }>({
@@ -84,18 +76,14 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				'INSERT INTO lines VALUES(1,101,11,3,NULL),(2,101,11,4,NULL),(3,102,11,100,NULL),(4,101,11,100,NOW()),(5,101,12,NULL,NULL),(7,101,13,9007199254740992,NULL),(8,101,13,1,NULL)',
 			);
 			expect(
-				await native.tenant(101, (tx) =>
-					tx.repository(repository).query().sumBy('product_id', 'quantity'),
-				),
+				await native.tenant(101, (tx) => tx.table(records).sumBy('product_id', 'quantity')),
 			).toEqual([
 				{ value: 11, sum: '7' },
 				{ value: 12, sum: null },
 				{ value: 13, sum: '9007199254740993' },
 			]);
 			expect(
-				await native.tenant(102, (tx) =>
-					tx.repository(repository).query().sumBy('product_id', 'quantity'),
-				),
+				await native.tenant(102, (tx) => tx.table(records).sumBy('product_id', 'quantity')),
 			).toEqual([{ value: 11, sum: '100' }]);
 			await expect(
 				native.tenant(101, async (tx) => {
@@ -104,22 +92,14 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 						params: [6, 101, 11, 2],
 					});
 					expect(
-						await tx
-							.repository(repository)
-							.query()
-							.where({ product_id: 11 })
-							.sumBy('product_id', 'quantity'),
+						await tx.table(records).where({ product_id: 11 }).sumBy('product_id', 'quantity'),
 					).toEqual([{ value: 11, sum: '9' }]);
 					throw Error('business rollback');
 				}),
 			).rejects.toThrow('business rollback');
 			expect(
 				await native.tenant(101, (tx) =>
-					tx
-						.repository(repository)
-						.query()
-						.where({ product_id: 11 })
-						.sumBy('product_id', 'quantity'),
+					tx.table(records).where({ product_id: 11 }).sumBy('product_id', 'quantity'),
 				),
 			).toEqual([{ value: 11, sum: '7' }]);
 		} finally {

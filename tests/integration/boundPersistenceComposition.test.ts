@@ -1,10 +1,13 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { CacheRepository } from '@getstrata/core/cache/repository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
+import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { DatabaseManager } from '../../src/core/database/manager';
@@ -23,6 +26,46 @@ const compositionDatabaseLabels = [
 	'b3_composition',
 	'b3_composition',
 ] as const;
+
+test('a nested persistence invocation uses its own tenant cache authority', async () => {
+	const tenant = { id: 7, slug: 'fixture' };
+
+	const app = createApplication({
+		providers: [],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: UNOPENED_POSTGRES },
+		}),
+	});
+
+	const cache = new CacheRepository(
+		createCacheStore({ driver: 'array', ttlMs: 60_000, maxEntries: 10 }),
+	);
+
+	await app.start();
+	try {
+		const invoke = createPersistenceInvocation(app, 'main');
+
+		await runWithTenant(tenant, async () => {
+			await cache.put('scope', 'tenant value');
+			await invoke({ kind: 'command' }, async () => {
+				assert.equal(currentTenant(), null);
+				assert.equal(await cache.get('scope'), undefined);
+				await cache.put('scope', 'command value');
+			});
+			await invoke({ kind: 'command', tenant: { id: tenant.id } }, async () => {
+				assert.equal(currentTenant(), null);
+				assert.equal(await cache.get('scope'), 'command value');
+			});
+			assert.equal(currentTenant(), tenant);
+			assert.equal(await cache.get('scope'), 'tenant value');
+		});
+		assert.equal(await cache.get('scope'), 'command value');
+	} finally {
+		await cache.close();
+		assert.equal((await app.stop()).successful, true);
+	}
+});
 
 test('persistence bindings reject malformed connection and preparation metadata before startup', () => {
 	const definition = {
@@ -269,8 +312,7 @@ test('configured connections cannot alias one physical pool into two persistence
 	}
 });
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -351,25 +393,20 @@ test('published managers accept only their genuine configured pools and keep bot
 	}
 });
 
-test('eager model loads and related repository reads reject foreign app, pool and live branch before native SQL', async () => {
+test('eager model loads and related table reads reject foreign app, pool and live branch before native SQL', async () => {
 	type Row = { id: number; title: string };
 
 	class Entry extends Model<Row, 'id'> {}
 
-	const entries = defineRepository({
-		name: 'CompositionEntries',
-		table: defineTable<Row, 'id'>({
-			name: 'composition_entries',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+	const entries = defineTable<Row, 'id'>({
+		name: 'composition_entries',
+		primaryKey: 'id',
+		columns: ['id', 'title'],
 	});
 
 	const entry = defineModel({
 		name: 'CompositionEntry',
-		repository: entries,
+		table: entries,
 		dependencies: [],
 		attributes: { timestamps: false },
 		construct: (state, binding) => new Entry(state, binding),
@@ -381,7 +418,6 @@ test('eager model loads and related repository reads reject foreign app, pool an
 
 	const definition = (index: number) => ({
 		default: 'main',
-		repositories: [entries],
 		models: [entry],
 		connections: {
 			main: isolatedConnection(present(databases[index * 2])),
@@ -447,24 +483,21 @@ test('eager model loads and related repository reads reject foreign app, pool an
 		}
 
 		await a.run(async (db) => {
-			const repository = db.repository(entries);
+			const table = db.table(entries);
 
 			const model = db.model(entry).hydrate({ id: 1, title: 'original' });
 
 			const deny = async (
-				foreign: BaseRepository<Row, 'id'>,
+				foreign: ReturnType<typeof db.table<Row, 'id'>>,
 				expected: RegExp = /exact same live session/,
 			) => {
 				const before = sql;
 
 				await assert.rejects(
-					repository.loadBelongsToForParents([{ id: 1, title: 'child' }], belongs, foreign),
+					table.loadBelongsToForParents([{ id: 1, title: 'child' }], belongs, foreign),
 					expected,
 				);
-				await assert.rejects(
-					model.loadHasMany('children', many, foreign),
-					expected.source === 'exact same live session' ? /exact active session/ : expected,
-				);
+				await assert.rejects(model.loadHasMany('children', many, foreign), expected);
 				assert.equal(
 					sql,
 					before,
@@ -473,22 +506,14 @@ test('eager model loads and related repository reads reject foreign app, pool an
 				assert.equal(model.loaded('children'), undefined);
 			};
 
-			await deny(db.connection('other').repository(entries));
-			await b.run((foreign) => deny(foreign.repository(entries)));
-			await a.run((otherBranch) =>
-				deny(otherBranch.repository(entries), /APPLICATION_SCOPE_EXPIRED/),
-			);
+			await deny(db.connection('other').table(entries));
+			await b.run((foreign) => deny(foreign.table(entries), /APPLICATION_SCOPE_EXPIRED/));
+			await a.run((otherBranch) => deny(otherBranch.table(entries), /APPLICATION_SCOPE_EXPIRED/));
 			assert.deepEqual(
-				[
-					...(await repository.loadBelongsToForParents(
-						[{ id: 1, title: 'child' }],
-						belongs,
-						repository,
-					)),
-				],
+				[...(await table.loadBelongsToForParents([{ id: 1, title: 'child' }], belongs, table))],
 				[[1, { id: 1, title: 'original' }]],
 			);
-			const loaded = await model.loadHasMany('children', many, repository);
+			const loaded = await model.loadHasMany('children', many, table);
 
 			assert.deepEqual(loaded.children, [{ id: 1, title: 'original' }]);
 			assert.deepEqual(

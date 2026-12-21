@@ -64,7 +64,8 @@ test('make:model generates a concise model class without companion files or migr
 		expect(code).toContain('class Invoice extends defineModel({');
 		expect(code).toContain('table: "invoices"');
 		expect(code).toContain('id: field.number()');
-		expect(code).toContain('export { Invoice }');
+		expect(code).toContain('export class Invoice');
+		expect(code).not.toContain('primaryKey:');
 		expect(code).not.toContain('defineTable');
 		expect(code).not.toContain('Repository');
 		expect(code).not.toContain('registerModelClass');
@@ -220,10 +221,8 @@ test('make:model bundles nested companions with an inferred record and matching 
 		expect(await read('models/Shop/Product.ts')).toContain('static $fillable = ["sku", "name"]');
 		const factory = await read('db/factories/Shop/ProductFactory.ts');
 
-		expect(factory).toContain(
-			'ShopProduct as FactoryModel } from "../../../models/Shop/Product.ts"',
-		);
-		expect(factory).toContain('type ShopProductRecord = ModelAttributes<FactoryModel>');
+		expect(factory).toContain('ShopProduct } from "../../../models/Shop/Product.ts"');
+		expect(factory).toContain('type ShopProductRecord = ModelAttributes<ShopProduct>');
 		expect(await read('db/seeders/Shop/ProductSeeder.ts')).toContain('function ProductSeeder(');
 		const controller = await read('http/controllers/Shop/ProductController.ts');
 
@@ -366,8 +365,12 @@ test('model-aware resource generation refuses invalid requests before writing', 
 		const source = `import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
 export default class Product extends defineModel({
   table: 'catalog_products',
-  fields: { id: field.number(), stock: field.number(), label: field.string() },
-}) { static $fillable = ['label'] as const; }`;
+  fields: { id: field.number(), stock: field.number(), label: field.string(), secret: field.string(), notes: field.string() },
+}) {
+  static $fillable = ['label'] as const;
+  static $hidden = ['secret'] as const;
+  static $visible = ['id', 'label'] as const;
+}`;
 
 		await writeFile(join(models, 'Product.ts'), source);
 		await writeFile(
@@ -395,6 +398,8 @@ export default class SaveReportRequest extends defineModel({
 			[['--resource', '--model=Product'], 'choose a text field with --field'],
 			[['--resource', '--model=Product', '--field=stock'], 'choose a text field with --field'],
 			[['--resource', '--model=Product', '--field=id'], 'distinct from the primary key'],
+			[['--resource', '--model=Product', '--field=secret'], 'require public model fields'],
+			[['--resource', '--model=Product', '--field=notes'], 'require public model fields'],
 			[
 				['--resource', '--model=Product', '--key-type=boolean'],
 				'--key-type must be number or string',
@@ -438,10 +443,30 @@ export default class SaveReportRequest extends defineModel({
 			'import ResourceSaveReportRequest from "../../models/SaveReportRequest.ts"',
 		);
 		expect(report).toContain('record.get("display-name")');
+
+		await mkdir(join(root, 'src/config'));
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls"};');
+		await writeFile(
+			join(models, 'WorkspaceItem.ts'),
+			`import { defineModel, field } from ${JSON.stringify(import.meta.resolve('@getstrata/core/database/model'))};
+export class WorkspaceItem extends defineModel({
+  table: 'workspace_items',
+  fields: { id: field.number(), tenant_id: field.string() },
+}) {}`,
+		);
+		await expect(
+			makeControllerCommand(
+				'WorkspaceItem',
+				'--resource',
+				'--model=WorkspaceItem',
+				'--field=tenant_id',
+			),
+		).rejects.toThrow('Workspace ownership cannot be edited');
+		expect(existsSync(join(root, 'src/http/controllers/WorkspaceItemController.ts'))).toBe(false);
 	}));
 
 for (const views of [true, false]) {
-	test(`resource controller validates input and accepts authorized records for views=${views}`, () =>
+	test(`resource scaffold supports model actions and custom domain stubs for views=${views}`, () =>
 		workspace(async (root, command) => {
 			await mkdir(join(root, 'src/config'), { recursive: true });
 			await writeFile(join(root, 'src/config/app.ts'), `export default {views:${views}};`);
@@ -458,56 +483,21 @@ for (const views of [true, false]) {
 
 			expect(bundled).toContain('Order.create(values)');
 			expect(bundled).not.toContain('501');
-			expect(source).not.toContain('501');
-			await writeFile(
-				path,
-				source.replace(/"(@getstrata\/core\/[^"]+)"/g, (_, name) =>
-					JSON.stringify(import.meta.resolve(name)),
-				),
-			);
+			expect(source).not.toContain('interface');
+			expect(source).not.toContain('constructor(');
+			await writeFile(path, new Bun.Transpiler({ loader: 'ts' }).transformSync(source));
 			const { ProductController } = await import(path);
 
-			const changes: unknown[] = [];
+			const controller = new ProductController();
 
-			const record = {
-				name: 'one',
-				async update(values: { name: string }) {
-					changes.push(values);
-					this.name = values.name;
+			const request = new Request('https://example.com/products');
 
-					return this;
-				},
-				async delete() {
-					changes.push('deleted');
-				},
-			};
+			for (const name of ['index', 'store', 'show', 'update', 'destroy'] as const) {
+				const action = controller[name];
 
-			const controller = new ProductController({
-				list: async () => ({ data: [record], meta: { total: 1 } }),
-				create: async (_database: unknown, values: unknown) => {
-					changes.push(values);
+				expect((await action(request)).status).toBe(501);
+			}
 
-					return record;
-				},
-				present: () => ({ name: record.name }),
-			});
-
-			const request = (name: string) =>
-				new Request('https://example.com', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ name, tenant_id: 999, is_admin: true }),
-				});
-
-			const ports = { database: {} };
-
-			expect((await controller.index(new Request('https://example.com'), ports)).status).toBe(200);
-			await expect(controller.store(request(''), ports)).rejects.toThrow();
-			expect((await controller.store(request('one'), ports)).status).toBe(201);
-			expect((await controller.show(request('one'), record)).status).toBe(200);
-			expect((await controller.update(request('two'), record)).status).toBe(200);
-			expect((await controller.destroy(request('two'), record)).status).toBe(204);
-			expect(changes).toEqual([{ name: 'one' }, { name: 'two' }, 'deleted']);
 			await expect(command('Invalid', '--resource', '--primary-key=name')).rejects.toThrow(
 				'distinct from name',
 			);

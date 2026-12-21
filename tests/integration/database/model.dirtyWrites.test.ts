@@ -2,12 +2,10 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
+	type AfterCommitModelListener,
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
@@ -36,19 +34,12 @@ class Entity extends Model<Row, 'id'> {}
 
 const Observer = createServiceToken<ModelObserver<Entity>>('dirty-observer');
 
-const Updated = createServiceToken<AfterCommitRepositoryListener<Row>>('dirty-updated');
-
-const repository = defineRepository({
-	name: 'dirty_items',
-	table,
-	dependencies: [],
-	effects: [{ action: 'updated', afterCommit: Updated }],
-	create: (binding) => new BaseRepository(binding),
-});
+const Updated = createServiceToken<AfterCommitModelListener<Row>>('dirty-updated');
 
 const definition = defineModel({
 	name: 'Item',
-	repository,
+	table,
+	effects: [{ action: 'updated', afterCommit: Updated }],
 	dependencies: [],
 	attributes: { guarded: [], timestamps: false, casts: { meta: 'json-text', password: 'hashed' } },
 	observers: [Observer],
@@ -62,7 +53,7 @@ async function withDirty(
 		writes: string[];
 		events: unknown[];
 	}) => Promise<void>,
-	options: { observer?: ModelObserver<Entity>; listener?: AfterCommitRepositoryListener<Row> } = {},
+	options: { observer?: ModelObserver<Entity>; listener?: AfterCommitModelListener<Row> } = {},
 ) {
 	const writes: string[] = [];
 
@@ -73,7 +64,7 @@ async function withDirty(
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
+
 				models: [definition],
 			},
 			services: [
@@ -395,7 +386,7 @@ describe('changed-field model writes', () => {
 			expect((await Item.findOrFail(2)).get('title')).toBe('new');
 		});
 	});
-	test('direct atomic repository writes remain independent of a loaded instance', async () => {
+	test('direct atomic table writes remain independent of a loaded instance', async () => {
 		await withDirty(async ({ Item, db }) => {
 			const item = await Item.findOrFail(1);
 

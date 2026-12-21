@@ -36,7 +36,7 @@ function copyPlanValue(
 
 	const kind = Object.getOwnPropertyDescriptor(value, 'kind')?.value;
 
-	if (kind === 'repository' || kind === 'model') {
+	if (kind === 'model') {
 		try {
 			assertDefinition(value, kind);
 

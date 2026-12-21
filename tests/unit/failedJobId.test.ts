@@ -44,16 +44,18 @@ test('invalid queue identities fail before lookup, deletion, admission or CLI bo
 	let admissions = 0;
 
 	const service = new FailedJobService({
-		findByIdOrThrow: async () => {
-			reads++;
-			throw new Error('unexpected lookup');
-		},
-		deleteById: async () => {
-			deletes++;
+		table: () => ({
+			findById: async () => {
+				reads++;
+				throw new Error('unexpected lookup');
+			},
+			deleteById: async () => {
+				deletes++;
 
-			return true;
-		},
-		findAll: async () => [{ id: '9223372036854775808' }],
+				return true;
+			},
+			get: async () => [{ id: '9223372036854775808' }],
+		}),
 	} as never);
 
 	for (const id of [0, Number.MAX_SAFE_INTEGER + 1, '01', '9223372036854775808']) {

@@ -1,11 +1,12 @@
 /** Public Factory composition and sync callback contracts; no runtime work. */
 import { defineFactory as defineRootFactory, Factory as RootFactory } from '@getstrata/core';
 import {
+	createFactory,
 	defineFactory,
 	Factory,
-	type FactoryDefinition,
 	type FactoryPersist,
 } from '@getstrata/core/database/factory';
+import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
 
 interface Row {
 	id: number;
@@ -105,35 +106,47 @@ export function checkFactoryTypes(dependencies: Dependencies) {
 	void [one, many, created, createdMany, crossRoot, crossInferred, wrongCount, wrongSingle];
 }
 
-// Same dependency boundary emitted by make:factory; actual renderer is also
-// exercised through an installed generated consumer by package acceptance.
-interface GeneratedDependencies {
-	definition: () => Row;
-	persist?: FactoryPersist<Row>;
+// A generated model factory has different fixture and persistence results.
+class Article extends defineModel({
+	table: 'articles',
+	primaryKey: 'slug',
+	fields: { slug: field.string(), title: field.string(), related_slug: field.string().nullable() },
+}) {}
+
+type Attributes = ModelAttributes<Article>;
+
+function articleFactory(definition: () => Attributes) {
+	return createFactory<Attributes, Article>({
+		definition,
+		persist: (values) => Article.create({}, values),
+	});
 }
 
-export const GeneratedFactory: FactoryDefinition<Row, GeneratedDependencies> = defineFactory<
-	Row,
-	GeneratedDependencies
->({
-	construct: (dependencies) => ({
-		definition: () => dependencies.definition(),
-		persist: dependencies.persist,
-	}),
-});
-
 export function checkGeneratedTypes() {
-	const valid = Factory.from(GeneratedFactory, { definition: () => ({ id: 0, name: 'complete' }) });
-
-	// @ts-expect-error generated complete definition dependency is required
-	Factory.from(GeneratedFactory, {});
-	// @ts-expect-error generated definition must return all required fields
-	Factory.from(GeneratedFactory, { definition: () => ({ id: 0 }) });
-	Factory.from(GeneratedFactory, {
-		definition: () => ({ id: 0, name: 'x' }),
-		// @ts-expect-error generated persistence must return complete rows
-		persist: async () => ({ id: 1 }),
+	const factory = articleFactory(() => ({ slug: 'fixture', title: 'Fixture', related_slug: null }));
+	const attributes: Attributes = factory.make();
+	const created: Promise<Article> = factory.create();
+	const counted: Promise<Article[]> = factory.count(2).state({ title: 'Example' }).create();
+	const inferred = createFactory({
+		definition: () => attributes,
+		persist: (values) => Article.create({}, values),
 	});
-
-	return valid.make();
+	const inferredModel: Promise<Article> = inferred.create();
+	createFactory<Attributes, Article>({
+		definition: () => attributes,
+		// @ts-expect-error A plain row cannot stand in for the hydrated model result.
+		persist: async () => attributes,
+	});
+	factory.has(factory, 'related_slug');
+	factory.afterCreating((created) => {
+		const slug: string = created.id;
+		void slug;
+	});
+	// @ts-expect-error Generated fixtures require a complete attribute definition.
+	articleFactory(() => ({ slug: 'incomplete' }));
+	// @ts-expect-error In-memory fixture attributes have no hydrated model methods.
+	attributes.get('title');
+	// @ts-expect-error Factory relationships use a declared child column name.
+	factory.has(factory, 'related');
+	void [created, counted, inferredModel];
 }

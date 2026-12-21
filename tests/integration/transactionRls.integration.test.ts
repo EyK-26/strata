@@ -10,10 +10,8 @@ import {
 } from '@getstrata/core/auth/authContext';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
 import type { DatabaseDefinition } from '@getstrata/core/database/driverPorts';
-import { Model } from '@getstrata/core/database/model';
+import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import {
@@ -26,6 +24,7 @@ import {
 } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
+	currentTenant,
 	currentTenantId,
 	runWithTenant,
 	type TenantContext,
@@ -33,7 +32,7 @@ import {
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
-import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundTableHarness';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createMockDependencies, defaultTestTenant } from '../unit/testHelpers';
 
@@ -41,7 +40,7 @@ const rlsUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL
 
 async function withRls(
 	work: (invoke: DatabaseInvocation) => Promise<void>,
-	registry: Pick<DatabaseDefinition, 'repositories' | 'models'> = {},
+	registry: Pick<DatabaseDefinition, 'models'> = {},
 	max = 5,
 ) {
 	if (!rlsUrl) {
@@ -137,51 +136,57 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 												appContext.run(`app-${id}`, () =>
 													invoke(
 														async (database, policy) => {
-															const check = () => {
-																expect(currentAuthUser()?.id).toBe(id);
-																expect(currentCredentialSource()).toBe('bearer');
-																expect(currentTenantId()).toBe(id);
-																expect(currentRequestMeta().userAgent).toBe(`caller-${id}`);
-																expect(currentRequestMeta().cspNonce).toBe(`nonce-${id}`);
-																expect(appContext.getStore()).toBe(`app-${id}`);
-															};
+															expect(currentTenant()).toBeNull();
+															return runWithTenant(tenant, async () => {
+																const check = () => {
+																	expect(currentAuthUser()?.id).toBe(id);
+																	expect(currentCredentialSource()).toBe('bearer');
+																	expect(currentTenantId()).toBe(id);
+																	expect(currentRequestMeta().userAgent).toBe(`caller-${id}`);
+																	expect(currentRequestMeta().cspNonce).toBe(`nonce-${id}`);
+																	expect(appContext.getStore()).toBe(`app-${id}`);
+																};
 
-															const work = async (child: TransactionSession) => {
-																check();
-																await child.execute({ text: 'SELECT pg_sleep(0.005)', params: [] });
-																check();
-																await child.transaction(async () => {
+																const work = async (child: TransactionSession) => {
 																	check();
-																});
-																await expect(
-																	child.transaction(async () => {
+																	await child.execute({
+																		text: 'SELECT pg_sleep(0.005)',
+																		params: [],
+																	});
+																	check();
+																	await child.transaction(async () => {
 																		check();
-																		throw new Error('Nested caller failure');
-																	}),
-																).rejects.toThrow('Nested caller failure');
+																	});
+																	await expect(
+																		child.transaction(async () => {
+																			check();
+																			throw new Error('Nested caller failure');
+																		}),
+																	).rejects.toThrow('Nested caller failure');
+																	check();
+
+																	return id;
+																};
+
+																const result =
+																	mode === 'reserved'
+																		? await database.transaction(work, {
+																				acquisitionSignal: new AbortController().signal,
+																			})
+																		: mode === 'transaction'
+																			? await database.transaction(work)
+																			: await policy.run(
+																					database,
+																					mode === 'tenant'
+																						? { kind: 'tenant', tenantId: id }
+																						: { kind: 'identifier', identifier: id },
+																					work,
+																				);
+
 																check();
 
-																return id;
-															};
-
-															const result =
-																mode === 'reserved'
-																	? await database.transaction(work, {
-																			acquisitionSignal: new AbortController().signal,
-																		})
-																	: mode === 'transaction'
-																		? await database.transaction(work)
-																		: await policy.run(
-																				database,
-																				mode === 'tenant'
-																					? { kind: 'tenant', tenantId: id }
-																					: { kind: 'identifier', identifier: id },
-																				work,
-																			);
-
-															check();
-
-															return result;
+																return result;
+															});
 														},
 														{
 															kind: 'command',
@@ -520,7 +525,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 			);
 		});
 	});
-	test('declarative repositories preserve concurrent restricted-role RLS and savepoint rollback', async () => {
+	test('registered models preserve concurrent restricted-role RLS and savepoint rollback', async () => {
 		const table = defineTable<{ id: number; tenant_id: number; value: number }, 'id'>({
 			name: 'composition_models',
 			primaryKey: 'id',
@@ -532,16 +537,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 			'id'
 		> {}
 
-		const CompositionModelRepository = defineRepository({
-			name: 'CompositionModelRepository',
-			table: table,
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
-		});
-
 		const CompositionModelDefinition = defineModel({
 			name: 'CompositionModel',
-			repository: CompositionModelRepository,
+			table: table,
 			dependencies: [],
 			attributes: { guarded: [], timestamps: false },
 			construct: (state, binding) => new CompositionModelEntity(state, binding),
@@ -584,7 +582,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					),
 				);
 			},
-			{ repositories: [CompositionModelRepository], models: [CompositionModelDefinition] },
+			{ models: [CompositionModelDefinition] },
 		);
 	});
 	test('scoped cursor and chunk reads preserve concurrent restricted-role tenancy', async () => {
@@ -598,16 +596,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 
 		class ScopedEntity extends Model<Row, 'id'> {}
 
-		const ScopedRepository = defineRepository({
-			name: 'ScopedRepository',
-			table: table,
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
-		});
-
 		const ScopedDefinition = defineModel({
 			name: 'Scoped',
-			repository: ScopedRepository,
+			table: table,
 			dependencies: [],
 			attributes: { guarded: [], timestamps: false },
 			scopes: [(query) => query.where({ active: 1 })],
@@ -648,13 +639,13 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 								values.push(...rows.map((row) => row.get('tenant_id')));
 							});
 							expect(values).toEqual([id]);
-							expect(await Scoped.repository().count()).toBe(2);
+							expect(await selected.table(table).count()).toBe(2);
 							expect((await settings(selected)).tenant).toBe(String(id));
 						}),
 					),
 				);
 			},
-			{ repositories: [ScopedRepository], models: [ScopedDefinition] },
+			{ models: [ScopedDefinition] },
 		);
 	});
 	test('related model scopes preserve concurrent restricted-role connections', async () => {
@@ -676,16 +667,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 
 		class ChildEntity extends Model<ChildRow, 'id'> {}
 
-		const ChildRepository = defineRepository({
-			name: 'ChildRepository',
-			table: childTable,
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
-		});
-
 		const ChildDefinition = defineModel({
 			name: 'Child',
-			repository: ChildRepository,
+			table: childTable,
 			dependencies: [],
 			attributes: { guarded: [], timestamps: false },
 			scopes: [(query) => query.where({ active: 1 })],
@@ -701,16 +685,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 			}
 		}
 
-		const ParentRepository = defineRepository({
-			name: 'ParentRepository',
-			table: parentTable,
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
-		});
-
 		const ParentDefinition = defineModel({
 			name: 'Parent',
-			repository: ParentRepository,
+			table: parentTable,
 			dependencies: [],
 			attributes: { guarded: [], timestamps: false },
 			construct: (state, binding) => new ParentEntity(state, binding),
@@ -775,7 +752,6 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 				);
 			},
 			{
-				repositories: [ChildRepository, ParentRepository],
 				models: [ChildDefinition, ParentDefinition],
 			},
 		);
@@ -809,16 +785,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 
 		class ItemEntity extends Model<Row, 'id'> {}
 
-		const ItemRepository = defineRepository({
-			name: 'ItemRepository',
-			table: table,
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
-		});
-
 		const ItemDefinition = defineModel({
 			name: 'Item',
-			repository: ItemRepository,
+			table: table,
 			dependencies: [],
 			attributes: {
 				guarded: [],
@@ -886,7 +855,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					),
 				);
 			},
-			{ repositories: [ItemRepository], models: [ItemDefinition] },
+			{ models: [ItemDefinition] },
 		);
 	});
 });

@@ -10,11 +10,8 @@ import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type AfterCommitRepositoryListener,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { type AfterCommitModelListener, defineModel } from '@getstrata/core/database/definitions';
+import { Model } from '@getstrata/core/database/model';
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { appLogger } from '@getstrata/core/logging/logger';
@@ -22,7 +19,7 @@ import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -129,12 +126,13 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 				let deliveries = 0;
 
+				class RecordModel extends Model<Row, 'value'> {}
+
 				type Row = { tenant_id: number; value: number };
 
-				const listener =
-					createServiceToken<AfterCommitRepositoryListener<Row>>('post-commit-listener');
+				const listener = createServiceToken<AfterCommitModelListener<Row>>('post-commit-listener');
 
-				const definition = defineRepository({
+				const definition = defineModel({
 					name: 'PostCommitRows',
 					table: defineTable<Row, 'value'>({
 						name: table,
@@ -142,7 +140,8 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 						columns: ['tenant_id', 'value'],
 					}),
 					dependencies: [],
-					create: (binding) => new BaseRepository(binding),
+					attributes: { guarded: [], timestamps: false },
+					construct: (state, binding) => new RecordModel(state, binding),
 					effects: [{ action: 'created', afterCommit: listener }],
 				});
 
@@ -151,7 +150,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 						definition: {
 							default: 'main',
 							connections: { main: { url: runtimeDatabaseUrl, max: 5 } },
-							repositories: [definition],
+							models: [definition],
 						},
 						services: [
 							valueService(listener, async () => {
@@ -207,10 +206,10 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 						prometheusRegistry.resetForTests();
 						const effect = async (_request: Request, ports: BusinessRequestPorts) => {
-							await ports.database.repository(definition).create({ tenant_id: 1, value: 1 });
+							await ports.database.model(definition).create({ tenant_id: 1, value: 1 });
 
 							if (failure === 'commit') {
-								await ports.database.repository(definition).create({ tenant_id: 1, value: 1 });
+								await ports.database.model(definition).create({ tenant_id: 1, value: 1 });
 							}
 
 							return format === 'api'

@@ -39,11 +39,10 @@ type DatabaseDefinition = Readonly<{
 	connections: Readonly<Record<string, DatabaseConnectionOptions>>;
 	/** Private execution capability; this pool is excluded from ordinary named selection. */
 	isolated?: Readonly<{ connection: string; token: ServiceToken<DatabaseSession> }>;
-	repositories?: readonly import('./definitions').AnyRepositoryDefinition[];
 	models?: readonly (
 		import('./definitions').AnyModelDefinition | import('./modelAuthoring').AnyModelClass
 	)[];
-	repositoryEffects?: readonly import('./definitions').RepositoryEffectsDeclaration[];
+	modelEffects?: readonly import('./definitions').ModelEffectsDeclaration[];
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];
 }>;
 

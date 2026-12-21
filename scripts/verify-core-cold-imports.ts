@@ -39,7 +39,7 @@ const scenarios = [
 	['model-bindings', ['@getstrata/core/database/model', '@getstrata/core/database/bindings']],
 	['root-first', ['@getstrata/core']],
 	['errors-first', ['@getstrata/core/errors/http']],
-	['queue-first', ['@getstrata/core/queue/failedJobRepository']],
+	['queue-first', ['@getstrata/core/queue/failedJobService']],
 	['scheduler-first', ['@getstrata/core/scheduler/schedule']],
 ] as const;
 
@@ -115,9 +115,9 @@ assert.throws(()=>createRequire(import.meta.url).resolve('@node-saml/node-saml')
 // These are the FIRST framework imports in this fresh process.
 for(const specifier of ${JSON.stringify(imports)})await import(specifier);
 const [root,base,model,definitions,errors,jobs]=await Promise.all([
- import('@getstrata/core'),import('@getstrata/core/database/baseRepository'),
+ import('@getstrata/core'),import('@getstrata/core/database/tableQuery'),
  import('@getstrata/core/database/model'),import('@getstrata/core/database/definitions'),
- import('@getstrata/core/errors/http'),import('@getstrata/core/queue/failedJobRepository'),
+ import('@getstrata/core/errors/http'),import('@getstrata/core/queue/failedJobService'),
 ]);
 const tracing=await import('@getstrata/core/tracing/tracingMiddleware');
 assert.equal(tracing.createTracingRuntimeIfEnabled({env:{OTEL_SDK_DISABLED:'true'}}),undefined);
@@ -241,8 +241,8 @@ for (const [ErrorType, status] of [[authOutcome.AuthenticationRequiredError,401]
  assert.equal(errors.toHttpError(failure).status,status);
  assert.equal(errors.toHttpError(failure).message,'neutral failure');
 }
-assert.strictEqual(root.BaseRepository,base.BaseRepository);
-assert.strictEqual(base.default,base.BaseRepository);
+assert.strictEqual(root.TableQuery,base.TableQuery);
+assert.equal('getTableBinding' in base,false);
 assert.strictEqual(root.Model,model.Model);
 assert.strictEqual(model.defineModel,root.defineModel);
 const tokens = await import('@getstrata/core/contracts/token');
@@ -256,8 +256,14 @@ assert.strictEqual(definitions.defineModel,root.defineModel);
 const bindings = await import('@getstrata/core/database/bindings');
 class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.field.number(),body:model.field.string()}}) {}
 assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened'}},models:[ColdModel]}));
-assert.strictEqual(model.defineRepository,definitions.defineRepository);
-assert.ok(jobs.FailedJobRepository.prototype instanceof base.BaseRepository);
+assert.strictEqual(model.modelEffects,definitions.modelEffects);
+assert.strictEqual(jobs.FailedJobService,root.FailedJobService);
+for(const removed of ['BaseRepository','RepositoryQuery','defineRepository','repositoryEffects','createModel']){
+ for(const entry of [model,root,definitions]) assert.equal(removed in entry,false);
+}
+for(const path of ['database/baseRepository','database/repositoryQuery','queue/failedJobRepository']){
+ await assert.rejects(import('@getstrata/core/'+path));
+}
 // Queue services and job runners ship in separate bundles; the runner classifies the services'
 // tenant failures by identity, so every public pairing must share one QueueJobTenantError.
 const tenantErrors=await import('@getstrata/core/queue/jobTenantError');

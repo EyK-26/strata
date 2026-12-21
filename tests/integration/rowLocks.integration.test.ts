@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -26,16 +24,11 @@ const table = defineTable<{ id: number; tenant_id: number; stock: number }, 'id'
 
 class StockModel extends Model<{ id: number; tenant_id: number; stock: number }, 'id'> {}
 
-const repositoryDefinition = defineRepository({
-	name: 'stock.repository',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
+const tableDefinition = table;
 
 const stockDefinition = defineModel({
 	name: 'Stock',
-	repository: repositoryDefinition,
+	table: tableDefinition,
 	dependencies: [] as const,
 	attributes: { timestamps: false, fillable: ['stock'] },
 	construct: (state, binding) => new StockModel(state, binding),
@@ -65,7 +58,7 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: { test: { url: defined(url), max: 5 } },
-			repositories: [repositoryDefinition],
+
 			models: [stockDefinition],
 		});
 		const [role] = await native.run((database) =>

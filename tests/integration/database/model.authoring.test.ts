@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { AfterCommitRepositoryListener } from '@getstrata/core/database/definitions';
+import type { AfterCommitModelListener } from '@getstrata/core/database/definitions';
 import {
 	DB,
 	defineModel,
@@ -66,7 +66,7 @@ class Keyed extends defineModel({
 }
 
 const Created =
-	createServiceToken<AfterCommitRepositoryListener<ModelAttributes<Note>>>('authoring.created');
+	createServiceToken<AfterCommitModelListener<ModelAttributes<Note>>>('authoring.created');
 
 const settings = {
 	default: 'main',
@@ -149,9 +149,9 @@ function typeContract(database: DatabaseSession) {
 			// @ts-expect-error Class relationship writes reject unknown columns.
 			category.notes().create({ missing: 'column' });
 		});
-	void notes.repository().create({ body: 'typed' });
-	// @ts-expect-error Inferred internal repository keeps write safety.
-	void notes.repository().create({ body: false });
+	void database.table(modelTable(Note)).create({ body: 'typed' });
+	// @ts-expect-error Inferred table fields retain write safety.
+	void database.table(modelTable(Note)).create({ body: false });
 	// @ts-expect-error Custom key is required when there is no id field.
 	defineModel({ table: 'missing_key', fields: { code: field.string() } });
 }
@@ -376,7 +376,7 @@ describe('class model authoring', () => {
 		);
 	});
 
-	test('infers an internal repository and hydrates subclass methods and class relationships', async () => {
+	test('hydrates subclass methods and class relationships from inferred table metadata', async () => {
 		const events: ModelAttributes<Note>[] = [];
 
 		await withIsolatedBoundDatabase(
@@ -384,7 +384,7 @@ describe('class model authoring', () => {
 			{
 				definition: {
 					...settings,
-					repositoryEffects: [modelEffects(Note, [{ action: 'created', afterCommit: Created }])],
+					modelEffects: [modelEffects(Note, [{ action: 'created', afterCommit: Created }])],
 				},
 				services: [
 					valueService(Created, (row) => {

@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 
@@ -40,7 +39,6 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 	const fixture = await createNativePersistenceApplication({
 		default: 'generated',
 		connections: { generated: { url: isolated.url } },
-		repositories: [failedJobRepository],
 	});
 
 	const handoff = createQueueHandoff({
@@ -63,7 +61,7 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 					params: [],
 				}),
 			).rejects.toMatchObject({ code: 'DATABASE_NOT_NULL_CONSTRAINT' });
-			const service = new FailedJobService(database.repository(failedJobRepository));
+			const service = new FailedJobService(database);
 
 			const unsigned = await service.recordFailure({
 				jobName: 'system-job',

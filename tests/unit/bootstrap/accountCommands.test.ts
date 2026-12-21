@@ -122,8 +122,8 @@ function fakeBoot(
 			} as never);
 		};
 
-	const boot = async (repositories: readonly unknown[]): Promise<AccountCommandApp> => {
-		booted.push(repositories);
+	const boot = async (): Promise<AccountCommandApp> => {
+		booted.push(true);
 
 		return {
 			invoke: authority('runtime'),
@@ -192,7 +192,7 @@ describe('initial admin provisioning', () => {
 			admin,
 		);
 
-		expect(fake.booted).toEqual([[]]);
+		expect(fake.booted).toEqual([true]);
 		expect(fake.authorities).toEqual([
 			{
 				authority: 'runtime',
@@ -394,7 +394,7 @@ describe('workspace commands and application fixtures', () => {
 			fake,
 			setup: async () =>
 				createTestFixtures({
-					...(await fake.boot([])),
+					...(await fake.boot()),
 					environment,
 					accounts: directory({ rls, mfa: true, tenantColumn: rls }),
 					resolveTenant: async () => workspace,
@@ -465,7 +465,7 @@ describe('workspace commands and application fixtures', () => {
 			'Invalid account fixture role',
 		);
 		const disabled = createTestFixtures({
-			...(await fake.boot([])),
+			...(await fake.boot()),
 			environment: { ...environment, FEATURE_MFA: 'false' },
 			accounts: directory({ rls: false, mfa: true }),
 			resolveTenant: async () => null,

@@ -1,8 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
@@ -195,15 +193,10 @@ test.skipIf(!url)(
 
 		const table = `owned_pool_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const definition = defineRepository({
-			name: 'owned.pool.records',
-			table: defineTable<{ id: number; slug: string; quantity: number }, 'id'>({
-				name: table,
-				primaryKey: 'id',
-				columns: ['id', 'slug', 'quantity'],
-			}),
-			dependencies: [] as const,
-			create: (binding) => new BaseRepository(binding),
+		const definition = defineTable<{ id: number; slug: string; quantity: number }, 'id'>({
+			name: table,
+			primaryKey: 'id',
+			columns: ['id', 'slug', 'quantity'],
 		});
 
 		const app = createApplication({
@@ -214,7 +207,6 @@ test.skipIf(!url)(
 					main: { url, max: 2 },
 					unrelated: { url, max: 1 },
 				},
-				repositories: [definition],
 			}),
 		});
 
@@ -229,12 +221,12 @@ test.skipIf(!url)(
 				});
 				try {
 					await database.transaction(async (transaction) => {
-						const scoped = transaction.repository(definition);
+						const scoped = transaction.table(definition);
 
 						const row = await scoped.create({ slug: 'owned' });
 
 						expect(
-							await scoped.query().where({ id: row.id }).lockForUpdate().first(),
+							await scoped.clone().where({ id: row.id }).lockForUpdate().first(),
 						).toMatchObject({ slug: 'owned' });
 						expect(await scoped.updateById(row.id, { quantity: 12 })).toMatchObject({
 							quantity: 12,
@@ -243,11 +235,11 @@ test.skipIf(!url)(
 							(async () =>
 								database
 									.connection('unrelated')
-									.repository(definition)
+									.table(definition)
 									.create({ slug: 'wrong-pool' }))(),
 						).rejects.toThrow('transaction scope is not active');
 					});
-					expect(await database.repository(definition).findAll()).toMatchObject([
+					expect(await database.table(definition).get()).toMatchObject([
 						{ slug: 'owned', quantity: 12 },
 					]);
 				} finally {

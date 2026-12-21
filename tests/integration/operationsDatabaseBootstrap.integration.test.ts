@@ -295,7 +295,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			frontend: 'api',
 			tenancy: 'rls',
 			models: [],
-			repositories: [],
+
 			database: (environment) => {
 				ok(environment.APP_DATABASE_URL);
 

@@ -1,3 +1,4 @@
+import { snapshotTable } from './definitionSnapshot';
 import type { QueryOrder } from './types.ts';
 
 interface TableDefinition<
@@ -14,7 +15,7 @@ interface TableDefinition<
 function defineTable<TEntity, PrimaryKey extends keyof TEntity & string = keyof TEntity & string>(
 	definition: TableDefinition<TEntity, PrimaryKey>,
 ): TableDefinition<TEntity, PrimaryKey> {
-	return definition;
+	return snapshotTable(definition);
 }
 
 export type { TableDefinition };

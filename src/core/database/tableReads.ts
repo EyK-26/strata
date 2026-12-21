@@ -8,20 +8,21 @@ import {
 } from '../pagination/index.ts';
 
 import { safeAggregateCount } from './aggregateValues';
+import type { TableBinding } from './definitions.ts';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import { normalizeOrderBy } from './queryClauses.ts';
-import { membership, op } from './queryExpression.ts';
+import { assertIdentifierValue, membership, op } from './queryExpression.ts';
+import type { TableDefinition } from './table.ts';
+import { countRowsWhere } from './tableAggregates.ts';
 import {
 	type ErrorFactory,
-	type ExtendedQueryOptions,
+	hydrateRow,
 	keyWhere,
 	openRow,
 	RELATION_WINDOW,
 	type RelationWindowOptions,
-	type RepositoryPorts,
-} from './repositoryPorts.ts';
-import type { TableDefinition } from './table.ts';
+} from './tablePorts.ts';
 import type { QueryOptions, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
@@ -29,7 +30,7 @@ import type { WhereNode } from './whereBuilder.ts';
 
 function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	table: TableDefinition<TEntity, PrimaryKey>,
-	options: ExtendedQueryOptions<TEntity>,
+	options: QueryOptions<TEntity>,
 ): 'asc' | 'desc' | null {
 	if (
 		options.joins?.length ||
@@ -58,25 +59,27 @@ export async function findRowByIdOrThrow<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	id: TEntity[PrimaryKey],
 	errorFactory: ErrorFactory<TEntity[PrimaryKey]> | undefined,
+	options: QueryOptions<TEntity>,
 ): Promise<TEntity> {
-	const record = await ports.findById(id);
+	const record = await findRowById(binding, id, options);
 
 	if (record) {
 		return record;
 	}
 
-	throw errorFactory?.(id) ?? new Error(`${ports.table.name} ${String(id)} was not found.`);
+	throw errorFactory?.(id) ?? new Error(`${binding.table.name} ${String(id)} was not found.`);
 }
 
 export async function findRowsByIds<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	ids: readonly TEntity[PrimaryKey][],
+	options: QueryOptions<TEntity>,
 ): Promise<TEntity[]> {
 	const uniqueIds = [...new Set(ids)];
 
@@ -84,27 +87,58 @@ export async function findRowsByIds<
 		return [];
 	}
 
-	return await ports.findWhere(
-		keyWhere<TEntity>({ [ports.table.primaryKey]: membership(uniqueIds) }),
+	return findAllRows(
+		binding,
+		restrictRows(options, keyWhere<TEntity>({ [binding.table.primaryKey]: membership(uniqueIds) })),
 	);
 }
 
-export async function firstRowOrNull<
-	TEntity extends object,
-	PrimaryKey extends keyof TEntity & string,
->(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	where: QueryWhere<TEntity>,
-	options: Omit<QueryOptions<TEntity>, 'where' | 'limit'>,
-): Promise<TEntity | null> {
-	const [record] = await ports.findAll({ ...options, where, limit: 1 });
+export async function findRowById<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+	id: R[K],
+	options: QueryOptions<R>,
+): Promise<R | null> {
+	assertIdentifierValue(id);
+	const [record] = await findAllRows(binding, {
+		...restrictRows(options, keyWhere<R>({ [binding.table.primaryKey]: id })),
+		limit: 1,
+	});
 
 	return record ?? null;
 }
 
+function restrictRows<R extends object>(
+	options: QueryOptions<R>,
+	keyFilter: QueryWhere<R>,
+): QueryOptions<R> {
+	const { where, whereNodes = [], ...rest } = options;
+
+	const filters: WhereNode<R>[] = [];
+
+	if (where && Object.keys(where).length) {
+		filters.push({ kind: 'and', where });
+	}
+
+	filters.push(...whereNodes);
+
+	return {
+		...rest,
+		where: keyFilter,
+		whereNodes: [{ kind: 'and', group: filters }],
+	};
+}
+
+export function findRowsWhere<R extends object, K extends keyof R & string>(
+	binding: TableBinding<R, K>,
+	where: QueryWhere<R>,
+	options: Omit<QueryOptions<R>, 'where'>,
+): Promise<R[]> {
+	return findAllRows(binding, restrictRows(options, where));
+}
+
 export async function countRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	options: ExtendedQueryOptions<TEntity>,
+	binding: TableBinding<TEntity, PrimaryKey>,
+	options: QueryOptions<TEntity>,
 ): Promise<number> {
 	if (options.lock) {
 		throw new Error('Row locks require a row selection, not count().');
@@ -112,18 +146,15 @@ export async function countRows<TEntity extends object, PrimaryKey extends keyof
 
 	const { whereNodes, where, ...rest } = options;
 
-	return await ports.countWhere(where ?? {}, rest, whereNodes ?? []);
+	return await countRowsWhere(binding, where ?? {}, rest, whereNodes ?? []);
 }
 
 export async function findAllRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
->(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	options: ExtendedQueryOptions<TEntity>,
-): Promise<TEntity[]> {
+>(binding: TableBinding<TEntity, PrimaryKey>, options: QueryOptions<TEntity>): Promise<TEntity[]> {
 	return await withDatabaseErrorHandling(async () => {
-		if (options.lock && !ports.inTransaction()) {
+		if (options.lock && !('requestRollback' in binding.session)) {
 			throw new Error('Row locks require an explicit transaction session.');
 		}
 
@@ -132,18 +163,18 @@ export async function findAllRows<
 
 		const { whereNodes, [RELATION_WINDOW]: relationWindow, ...queryOptions } = windowed;
 
-		const dialect = ports.dialect;
+		const dialect = binding.dialect;
 
-		const { text, params } = relationWindow
+		const statement = relationWindow
 			? buildLimitedHasManyQuery(
 					dialect,
-					ports.table,
+					binding.table,
 					{ ...queryOptions, whereNodes },
 					relationWindow,
 				)
-			: buildSelectQuery(dialect, ports.table, queryOptions, whereNodes ?? []);
+			: buildSelectQuery(dialect, binding.table, queryOptions, whereNodes ?? []);
 
-		const rows = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
+		const rows = await binding.session.execute<TEntity & Record<string, unknown>>(statement);
 
 		if (relationWindow) {
 			for (const row of rows) {
@@ -160,7 +191,7 @@ export async function findAllRows<
 				projected[as] = safeAggregateCount(projected[as]);
 			}
 
-			return ports.hydrateRow(row);
+			return hydrateRow(binding, row);
 		});
 	});
 }
@@ -187,11 +218,11 @@ export async function paginateRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	options: {
 		page: number;
 		perPage: number;
-	} & Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+	} & Omit<QueryOptions<TEntity>, 'limit' | 'offset'>,
 ): Promise<PaginatedResult<TEntity>> {
 	const { whereNodes, where = {}, page, perPage, ...queryOptions } = options;
 
@@ -205,7 +236,7 @@ export async function paginateRows<
 		having: options.having,
 	};
 
-	const total = await ports.countWhere(where, countOptions, whereNodes);
+	const total = await countRowsWhere(binding, where, countOptions, whereNodes ?? []);
 
 	const meta = buildPaginationMeta({ page, perPage, total });
 
@@ -213,7 +244,7 @@ export async function paginateRows<
 		return { data: [], meta };
 	}
 
-	const data = await ports.findAll({
+	const data = await findAllRows(binding, {
 		...queryOptions,
 		where,
 		whereNodes,
@@ -230,8 +261,8 @@ export async function paginateRows<
 /** Capture a stable ordering without mutating the caller's explicit query plan. */
 function chunkOptions<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	table: TableDefinition<TEntity, PrimaryKey>,
-	options: ExtendedQueryOptions<TEntity>,
-): ExtendedQueryOptions<TEntity> {
+	options: QueryOptions<TEntity>,
+): QueryOptions<TEntity> {
 	const orderBy = [
 		...normalizeOrderBy(options.orderBy ?? (options.groupBy ? undefined : table.defaultOrderBy)),
 	];
@@ -276,13 +307,12 @@ export async function* iterateRowChunks<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	table: TableDefinition<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	count: number,
-	options: ExtendedQueryOptions<TEntity>,
-	findAll: (options: ExtendedQueryOptions<TEntity>) => Promise<TEntity[]>,
+	options: QueryOptions<TEntity>,
 ): AsyncGenerator<TEntity[]> {
 	validateChunkBounds(count, options);
-	const ordered = chunkOptions(table, options);
+	const ordered = chunkOptions(binding.table, options);
 
 	let remaining = options.limit ?? Infinity;
 
@@ -291,7 +321,7 @@ export async function* iterateRowChunks<
 	while (remaining > 0) {
 		const limit = Math.min(count, remaining);
 
-		const rows = await findAll({ ...ordered, limit, offset });
+		const rows = await findAllRows(binding, { ...ordered, limit, offset });
 
 		if (rows.length === 0) {
 			return;
@@ -308,21 +338,22 @@ export async function* iterateRowChunks<
 }
 
 export async function chunkRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	count: number,
 	// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to keep going.
 	callback: (rows: TEntity[]) => Promise<boolean | void>,
-	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+	options: Omit<QueryOptions<TEntity>, 'limit' | 'offset'>,
 ): Promise<void> {
-	const ordered = chunkOptions(ports.table, options);
+	const ordered = chunkOptions(binding.table, options);
 
 	validateChunkBounds(count, ordered);
 
-	if (primaryKeySeekDirection(ports.table, ordered) === 'asc') {
+	if (primaryKeySeekDirection(binding.table, ordered) === 'asc') {
 		const seekOptions = { ...ordered };
 
 		delete seekOptions.orderBy;
-		await ports.chunkById(
+		await chunkRowsById(
+			binding,
 			count,
 			async (rows) => ((await callback(rows)) === false ? false : undefined),
 			seekOptions,
@@ -331,7 +362,7 @@ export async function chunkRows<TEntity extends object, PrimaryKey extends keyof
 		return;
 	}
 
-	for await (const rows of iterateRowChunks(ports.table, count, ordered, ports.findAll)) {
+	for await (const rows of iterateRowChunks(binding, count, ordered)) {
 		if ((await callback(rows)) === false) {
 			return;
 		}
@@ -342,15 +373,12 @@ export async function chunkRowsById<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	count: number,
 	callback: (rows: TEntity[]) => Promise<boolean | undefined>,
-	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset' | 'orderBy'>,
+	options: QueryOptions<TEntity>,
 ): Promise<void> {
-	// Fluent queries can carry bounds even though the direct repository API omits them.
-	const bounded: ExtendedQueryOptions<TEntity> = options;
-
-	validateChunkBounds(count, bounded);
+	validateChunkBounds(count, options);
 
 	if (options.groupBy || options.having) {
 		throw new TypeError('chunkById requires ungrouped rows with their primary key.');
@@ -361,9 +389,9 @@ export async function chunkRowsById<
 		!options.select.some(
 			(item) =>
 				item.kind === 'column' &&
-				item.column === ports.table.primaryKey &&
-				item.table === ports.table.name &&
-				(!item.as || item.as === ports.table.primaryKey),
+				item.column === binding.table.primaryKey &&
+				item.table === binding.table.name &&
+				(!item.as || item.as === binding.table.primaryKey),
 		)
 	) {
 		throw new TypeError('chunkById requires the selected primary key.');
@@ -371,19 +399,19 @@ export async function chunkRowsById<
 
 	let cursor: TEntity[PrimaryKey] | undefined;
 
-	let remaining = bounded.limit ?? Infinity;
+	let remaining = options.limit ?? Infinity;
 
 	while (remaining > 0) {
 		const perPage = Math.min(count, remaining);
 
 		const pageOptions = {
 			...options,
-			offset: cursor === undefined ? bounded.offset : undefined,
+			offset: cursor === undefined ? options.offset : undefined,
 			perPage,
 			...(cursor === undefined ? {} : { cursor }),
 		};
 
-		const { data, meta } = await ports.cursorPaginate(pageOptions);
+		const { data, meta } = await cursorPaginateRows(binding, pageOptions);
 
 		if (data.length === 0) {
 			return;
@@ -407,18 +435,18 @@ export async function cursorPaginateRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	binding: TableBinding<TEntity, PrimaryKey>,
 	options: {
 		perPage: number;
 		cursor?: TEntity[PrimaryKey];
 		cursorColumn?: PrimaryKey;
 		direction?: 'asc' | 'desc';
-	} & Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+	} & Omit<QueryOptions<TEntity>, 'limit' | 'offset'>,
 ): Promise<CursorPaginatedResult<TEntity, TEntity[PrimaryKey]>> {
 	const {
 		perPage,
 		cursor,
-		cursorColumn = ports.table.primaryKey,
+		cursorColumn = binding.table.primaryKey,
 		direction = 'asc',
 		where = {},
 		whereNodes,
@@ -459,7 +487,7 @@ export async function cursorPaginateRows<
 
 	orderBy[cursorColumn] = direction;
 
-	const rows = await ports.findAll({
+	const rows = await findAllRows(binding, {
 		...queryOptions,
 		where: {},
 		whereNodes: cursorFilters,
@@ -490,11 +518,10 @@ export async function keysetPaginateRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	options: KeysetOptions<TEntity> &
-		Omit<ExtendedQueryOptions<TEntity>, 'orderBy' | 'limit' | 'offset'>,
+	binding: TableBinding<TEntity, PrimaryKey>,
+	options: KeysetOptions<TEntity> & Omit<QueryOptions<TEntity>, 'orderBy' | 'limit' | 'offset'>,
 ): Promise<CursorPaginatedResult<TEntity, KeysetCursor>> {
-	const order = validateKeyset(ports.table, options);
+	const order = validateKeyset(binding.table, options);
 
 	if (
 		options.joins?.length ||
@@ -516,7 +543,7 @@ export async function keysetPaginateRows<
 		filters.push({ kind: 'and', where: options.where });
 	}
 
-	const rows = await ports.findAll({
+	const rows = await findAllRows(binding, {
 		...options,
 		where: {},
 		whereNodes: [
@@ -528,14 +555,14 @@ export async function keysetPaginateRows<
 		select: [
 			...(options.select?.length
 				? options.select
-				: ports.table.columns.map((column) => ({
+				: binding.table.columns.map((column) => ({
 						kind: 'column' as const,
-						table: ports.table.name,
+						table: binding.table.name,
 						column,
 					}))),
 			...order.map((item, i) => ({
 				kind: 'textColumn' as const,
-				table: ports.table.name,
+				table: binding.table.name,
 				column: item.column,
 				as: `${KEYSET_ALIAS_PREFIX}${i}`,
 			})),

@@ -86,7 +86,7 @@ for (const [frontend, auth] of [
 			'outbox: { listeners, token: WORK_TRACKER_OUTBOX }',
 		);
 		expect(read('src/models/register.ts')).toContain(
-			'workTrackerRepositories as repositoryDefinitions',
+			'modelDefinitions = Object.freeze([WorkProject, WorkTask,',
 		);
 		expect(read('src/outbox/registry.ts')).toContain('[workTrackerListener]');
 		for (const [kind, name] of [
@@ -102,6 +102,16 @@ for (const [frontend, auth] of [
 			'await gate(tx).authorize("work","mutateTask",principal,organizationId)',
 		);
 		expect(read('src/domain/workTracker.ts')).toContain('publisher.publish(tx,"work.changed"');
+		expect(read('src/domain/workTracker.ts')).toContain(
+			'DB.run(database, () => DB.transaction(work))',
+		);
+		expect(read('src/domain/workTracker.ts')).toContain(
+			'WorkTask.where({ id: taskId, ...organizationScope(organizationId) }).lockForUpdate().first()',
+		);
+		expect(read('src/domain/workTracker.ts')).toContain('await task.update({ status: "done" });');
+		expect(read('src/models/workTracker.ts')).toContain(
+			'this.hasMany(() => WorkTask, "project_id")',
+		);
 		expect(read('src/http/controllers/WorkTrackerController.ts')).toContain(
 			'ports.established.tenant.id',
 		);

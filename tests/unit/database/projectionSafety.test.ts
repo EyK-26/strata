@@ -17,7 +17,7 @@ const invoiceTable = defineTable<Invoice, 'id'>({
 });
 
 describe('projection expression safety', () => {
-	test('PostgreSQL accepts the aggregates the repository compiles for it', () => {
+	test('PostgreSQL accepts the aggregates compiled by the query builder', () => {
 		const dialect = postgresDialect;
 
 		const column = qualifyColumn(dialect, invoiceTable.name, 'amount');

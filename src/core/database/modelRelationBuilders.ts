@@ -6,7 +6,7 @@ import { foreignKeyFromTable, pivotTableName } from './inflection.ts';
 import { Model } from './model.ts';
 import { getModelBinding } from './modelAccess.ts';
 import type { AnyModelClass } from './modelAuthoring';
-import { morphClassOf, resolveRelated } from './modelFacade.ts';
+import { modelStatics, morphClassOf, resolveRelated } from './modelFacade.ts';
 import type { RelatedRef } from './modelRelationTypes';
 import { resolveSoftDeleteColumn } from './query.ts';
 import type { RelatedModelClass } from './relationQuery.ts';
@@ -35,7 +35,7 @@ import type { TableDefinition } from './table';
 
 /*
  * Relation-builder implementations behind Model's public relation methods. Model keeps the
- * overload signatures and passes its own table (read through the overridable `repository`).
+ * overload signatures and passes its bound table metadata.
  */
 
 function buildHasMany<
@@ -57,7 +57,7 @@ function buildHasMany<
 		owner,
 		relatedClass,
 		hasMany({
-			name: relatedClass.repository().getTable().name,
+			name: relatedClass.binding.table.name,
 			localKey: localKey ?? table.primaryKey,
 			foreignKey: foreignKey ?? runtimeColumn<TRelated>(foreignKeyFromTable(table.name)),
 		}),
@@ -83,7 +83,7 @@ function buildHasOne<
 		owner,
 		relatedClass,
 		hasOne({
-			name: relatedClass.repository().getTable().name,
+			name: relatedClass.binding.table.name,
 			localKey: localKey ?? table.primaryKey,
 			foreignKey: foreignKey ?? runtimeColumn<TRelated>(foreignKeyFromTable(table.name)),
 		}),
@@ -104,7 +104,7 @@ function buildBelongsTo<
 ): BelongsToRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
 	const relatedClass = resolveRelated(owner, related);
 
-	const relatedTable = relatedClass.repository().getTable();
+	const relatedTable = relatedClass.binding.table;
 
 	return new BelongsToRelationQuery(
 		owner,
@@ -140,13 +140,13 @@ function buildHasManyThrough<
 
 	const throughClass = resolveRelated(owner, through);
 
-	const throughTable = throughClass.repository().getTable();
+	const throughTable = throughClass.binding.table;
 
 	return new HasManyThroughRelationQuery(
 		owner,
 		relatedClass,
 		hasManyThrough({
-			name: relatedClass.repository().getTable().name,
+			name: relatedClass.binding.table.name,
 			throughTable: throughTable.name,
 			throughDeletedAt: resolveSoftDeleteColumn(throughTable) ?? undefined,
 			localKey: localKey ?? table.primaryKey,
@@ -174,7 +174,7 @@ function buildBelongsToMany<
 ): BelongsToManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey, Pivot> {
 	const relatedClass = resolveRelated(owner, related);
 
-	const relatedTable = relatedClass.repository().getTable();
+	const relatedTable = relatedClass.binding.table;
 
 	return new BelongsToManyRelationQuery(
 		owner,
@@ -279,11 +279,13 @@ function buildMorphTo<TEntity extends object, PrimaryKey extends keyof TEntity &
 	> = Object.fromEntries(
 		Object.entries(relatedByType).map(([type, related]) => [
 			type,
-			getBindingPorts(getModelBinding(owner)).model<
-				Record<string, unknown>,
-				'id',
-				Model<Record<string, unknown>, 'id'>
-			>(typeof related === 'function' && isMorphThunk(related) ? related() : related),
+			modelStatics(
+				getBindingPorts(getModelBinding(owner)).model<
+					Record<string, unknown>,
+					'id',
+					Model<Record<string, unknown>, 'id'>
+				>(typeof related === 'function' && isMorphThunk(related) ? related() : related),
+			),
 		]),
 	);
 

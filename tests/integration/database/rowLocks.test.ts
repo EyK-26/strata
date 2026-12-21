@@ -1,14 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { postgresDialect } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { repositoryPlan } from '../../../src/core/database/modelQuery';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { tablePlan } from '../../../src/core/database/modelQuery';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
@@ -20,16 +18,9 @@ const table = defineTable<{ id: number; stock: number }, 'id'>({
 
 class Stock extends Model<{ id: number; stock: number }, 'id'> {}
 
-const repositoryDefinition = defineRepository({
-	name: 'stock.repo',
-	table,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
-});
-
 const stockDefinition = defineModel({
 	name: 'Stock',
-	repository: repositoryDefinition,
+	table: table,
 	dependencies: [] as const,
 	attributes: {},
 	construct: (state, binding) => new Stock(state, binding),
@@ -37,7 +28,7 @@ const stockDefinition = defineModel({
 
 const definition = {
 	default: 'test',
-	repositories: [repositoryDefinition],
+
 	models: [stockDefinition],
 };
 
@@ -117,8 +108,8 @@ describe('typed row locks', () => {
 			const query = bound.query().lockForUpdate({ of });
 
 			of[0] = 'bad';
-			expect(repositoryPlan(query).getOptions().lock).toEqual({ mode: 'update', of: ['stock'] });
-			expect(repositoryPlan(bound.query().sharedLock()).getOptions().lock?.mode).toBe('share');
+			expect(tablePlan(query).getOptions().lock).toEqual({ mode: 'update', of: ['stock'] });
+			expect(tablePlan(bound.query().sharedLock()).getOptions().lock?.mode).toBe('share');
 			await expect(query.count()).rejects.toThrow('row selection');
 			await expect(query.select('id').first()).rejects.toThrow('explicit transaction');
 		}));
@@ -145,9 +136,9 @@ describe('typed row locks', () => {
 			{ definition: { ...definition, connections: { test: UNOPENED_POSTGRES } } },
 			(database) => {
 				expect(buildSelectQuery(database.dialect, table).text).not.toInclude(' FOR ');
-				const repository = database.repository(repositoryDefinition);
+				const stockQuery = database.table(table);
 
-				expect(repository.query().lockForUpdate().getOptions().lock?.mode).toBe('update');
+				expect(stockQuery.clone().lockForUpdate().getOptions().lock?.mode).toBe('update');
 			},
 		));
 });

@@ -5,7 +5,7 @@ test('installed Model query facade keeps subclass, projection and cursor contrac
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--model-query-contracts',
 		],
 		{

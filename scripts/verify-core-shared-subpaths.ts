@@ -35,7 +35,7 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 	'metrics/prometheus': ['PrometheusRegistry', 'HTTP_DURATION_BUCKETS_MS'],
 	'queue/queueMetrics': ['createFailedJobMetricsCollector', 'renderFailedJobMetrics'],
 	'tracing/tracingMiddleware': ['createTracingRuntime', 'renderTracingMetrics'],
-	'database/model': ['Model', 'ModelQuery', 'defineModel', 'defineRepository', 'repositoryEffects'],
+	'database/model': ['Model', 'ModelQuery', 'defineModel', 'DB', 'modelEffects'],
 	'scheduler/schedule': [
 		'Schedule',
 		'runDueScheduledTasks',

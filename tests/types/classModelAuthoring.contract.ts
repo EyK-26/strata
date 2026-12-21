@@ -8,6 +8,7 @@ import {
 	op,
 } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
+import { defineTable } from '@getstrata/core/database/table';
 
 class Category extends defineModel({
 	table: 'authoring_contract_categories',
@@ -43,6 +44,18 @@ class Note extends defineModel({
 	}
 }
 
+class CatalogItem extends defineModel({
+	table: 'authoring_contract_catalog_items',
+	fields: { sku: field.string(), active: field.boolean() },
+	primaryKey: 'sku',
+}) {}
+
+const catalogItems = defineTable<{ sku: string; active: boolean }, 'sku'>({
+	name: 'authoring_contract_catalog_items',
+	primaryKey: 'sku',
+	columns: ['sku', 'active'],
+});
+
 export async function classModelContract(database: DatabaseSession): Promise<void> {
 	const row: ModelAttributes<Note> = {
 		id: 1,
@@ -65,6 +78,41 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 
 		const created: Note = await DB.transaction(() => Note.create({ body: 'typed' }));
 
+		const first: Note | null = await Note.firstWhere({ category_id: null });
+
+		const pending: Note = await Note.firstOrNew({ body: 'draft' }, { pinned: false });
+
+		const stored: Note = await Note.firstOrCreate({ body: 'draft' }, { category_id: null });
+
+		const updated: Note = await Note.updateOrCreate({ body: 'draft' }, { pinned: true });
+
+		const counted = await Note.withCount('category', 'categories').first();
+
+		const categories: number | undefined = counted?.data.categories;
+
+		const relatedNotes: Note[] = await Note.whereHas('category', (query) =>
+			query.where({ name: 'catalog' }),
+		).get();
+
+		const found: boolean = await Note.exists();
+
+		const inserted: number = await Note.insertMany([{ body: 'typed', category_id: null }]);
+
+		const archived: Note[] = await Note.onlyTrashed().get();
+
+		const withArchived: Note[] = await Note.withTrashed().get();
+
+		const keyed: CatalogItem | null = await CatalogItem.find('SKU-1');
+
+		const rawItem = await DB.table(catalogItems).where({ active: true }).findById('SKU-1');
+
+		const sku: string | undefined = rawItem?.sku;
+
+		const readOnly = await DB.transaction(() => CatalogItem.find('SKU-1'), {
+			isolation: 'repeatable read',
+			readOnly: true,
+		});
+
 		// @ts-expect-error A number primary key cannot be queried with a string.
 		await Note.find('1');
 		// @ts-expect-error Writes retain the concrete field types.
@@ -75,7 +123,42 @@ export async function classModelContract(database: DatabaseSession): Promise<voi
 		Note.with('categry');
 		// @ts-expect-error A model class does not expose a repository.
 		Note.repository();
-		void [rows, result, label, loaded, created];
+		// @ts-expect-error First-or-create preserves value types.
+		await Note.firstOrCreate({ body: 'draft' }, { pinned: 1 });
+		// @ts-expect-error Batch insertion preserves field nullability and scalar types.
+		await Note.insertMany([{ body: null }]);
+		// @ts-expect-error A relation count requires a declared relation.
+		Note.withCount('categry');
+		// @ts-expect-error Relation constraints preserve the related row's field types.
+		Note.whereHas('category', (query) => query.where({ name: 42 }));
+		// @ts-expect-error A custom string primary key rejects numbers.
+		await CatalogItem.find(1);
+		// @ts-expect-error Raw table lookups use the declared primary key.
+		await DB.table(catalogItems).findById(1);
+		// @ts-expect-error Raw table predicates use the raw row's declared field types.
+		DB.table(catalogItems).where({ active: 'true' });
+		// @ts-expect-error Transaction isolation is one of PostgreSQL's supported levels.
+		await DB.transaction(() => undefined, { isolation: 'snapshot' });
+		void [
+			rows,
+			result,
+			label,
+			loaded,
+			created,
+			first,
+			pending,
+			stored,
+			updated,
+			categories,
+			relatedNotes,
+			found,
+			inserted,
+			archived,
+			withArchived,
+			keyed,
+			sku,
+			readOnly,
+		];
 	});
 
 	const note: Note = await notes.create({ body: row.body });

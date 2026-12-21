@@ -1,8 +1,8 @@
-/** Compiled against source and packed public declarations; never executed. */
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import type { BoundModel, RepositoryBinding } from '@getstrata/core/database/definitions';
+import type { BoundModel } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
+/** Compiled against source and packed public declarations; never executed. */
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 import type { ModelWhere, ModelWriteValues } from '@getstrata/core/database/types';
 
 type Row = {
@@ -32,19 +32,13 @@ class Featured extends Product {
 	}
 }
 
-class CustomRepository extends BaseRepository<Row, 'id'> {
-	custom(): boolean {
-		return true;
-	}
-}
-
 class Legacy extends Model<Row, 'id'> {}
 
 export async function modelInputContracts(
 	products: BoundModel<Row, 'id', Product>,
 	featured: BoundModel<Row, 'id', Featured>,
 	legacy: BoundModel<Row, 'id', Legacy>,
-	binding: RepositoryBinding<Row, 'id'>,
+	repo: TableQuery<Row, 'id'>,
 ): Promise<void> {
 	// Defaults/generated/timestamp/nullable columns need not be provided on every write.
 	const input: ModelWriteValues<Row> = { title: 'book', price: 10, note: null };
@@ -95,12 +89,10 @@ export async function modelInputContracts(
 		.query()
 		.whereDynamic({ 'products.price': op({ gte: 10 }) })
 		.get();
-	const repo = new CustomRepository(binding);
 
-	repo.custom();
 	await repo.upsert({ title: 'bulk' }, ['id']);
 	await repo
-		.query()
+		.clone()
 		.where({ 'products.price': op({ gte: 10 }) })
 		.project(['id', 'title']);
 	const projection = products.query().where({ active: true }).select('title', 'price');
@@ -165,7 +157,7 @@ export async function modelInputContracts(
 	// @ts-expect-error Unknown projection fields are rejected.
 	products.query().select('missing');
 	// @ts-expect-error Repository projections retain selected fields only.
-	(await repo.query().project(['title']))[0]?.price;
+	(await repo.clone().project(['title']))[0]?.price;
 	// @ts-expect-error Numeric primary keys reject strings.
 	await products.find('wrong-key');
 	// @ts-expect-error Query primary keys retain their type.

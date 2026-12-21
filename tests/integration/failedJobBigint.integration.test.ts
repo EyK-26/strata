@@ -6,9 +6,9 @@ import {
 	queueRetryCommand,
 } from '@getstrata/cli/queueFailed';
 import { Job } from '@getstrata/core/queue';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
+import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 const firstId = '9007199254740992';
@@ -50,7 +50,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 		expect(first.failed_at).toBeInstanceOf(Date);
 		expect(Number.isFinite(first.failed_at.getTime())).toBe(true);
 		await fixture.run(async (database) => {
-			const repository = database.repository(failedJobRepository);
+			const table = () => database.table(failedJobTable);
 
 			const [raw] = await database.execute<{ id: string; failed_at: Date; type: string }>({
 				text: 'SELECT id,failed_at,pg_typeof(failed_at)::text AS type FROM failed_job WHERE id=$1',
@@ -60,14 +60,16 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			expect(raw?.id).toBe(firstId);
 			expect(raw?.type).toBe('timestamp with time zone');
 			expect(raw?.failed_at).toBeInstanceOf(Date);
-			expect((await repository.findByIdOrThrow(firstId)).payload).toEqual({ marker: 'first' });
-			expect((await repository.updateById(secondId, { exception: 'updated' }))?.id).toBe(secondId);
+			expect((await table().findById(firstId))?.payload).toEqual({ marker: 'first' });
+			expect((await table().updateById(secondId, { exception: 'updated' }))?.id).toBe(secondId);
 			expect(
 				(
-					await repository.findAll({
-						select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-						orderBy: { id: 'ASC' },
-					})
+					await table()
+						.withOptions({
+							select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
+							orderBy: { id: 'ASC' },
+						})
+						.get()
 				).map((row) => row.id),
 			).toEqual([firstId, secondId]);
 		});
@@ -98,7 +100,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 		const maximum = '9223372036854775807';
 
 		const boundary = await fixture.run((database) =>
-			database.repository(failedJobRepository).create({
+			database.table(failedJobTable).create({
 				id: maximum,
 				job_name: 'large.maximum',
 				job_id: 'large-maximum',

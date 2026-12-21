@@ -117,12 +117,13 @@ function modelSeeder(name: string, model: string, segments: string[], stringKey?
 
 	return {
 		...file,
-		content: `import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+		content: `import { DB } from "@getstrata/core/database/model";
+import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { ${model} } from "${path}";
 
 export async function ${fn}(selected: DatabaseSession | TransactionSession): Promise<void> {
   // Replace the example name with a unique business key for your own data.
-  await selected.model(${model}).firstOrCreate({ name: "${model} example" }${values});
+  await DB.run(selected, () => ${model}.firstOrCreate({ name: "${model} example" }${values}));
 }
 `,
 	};
@@ -163,9 +164,8 @@ function modelScaffold(
 
 	const content = `import { defineModel, field } from "@getstrata/core/database/model";
 
-class ${name} extends defineModel({
-  table: "${table}",
-  primaryKey: "${key}",
+export class ${name} extends defineModel({
+  table: "${table}",${key === 'id' ? '' : `\n  primaryKey: "${key}",`}
   fields: {
     ${key}: field.${keyType}(),${tenantField}${attributes.map((line) => `\n    ${line}`).join('')}
   },
@@ -173,8 +173,6 @@ class ${name} extends defineModel({
   static $fillable = [${fillable}] as const;
   static $timestamps = ${migration};
 }
-
-export { ${name} };
 `;
 
 	const segments = ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`];
@@ -258,7 +256,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 
 	if (options.has('factory')) {
 		const values = [
-			`${key}: ${keyType === 'string' ? 'crypto.randomUUID()' : '0'}`,
+			...(keyType === 'string' ? [`${key}: crypto.randomUUID()`] : []),
 			...(rls ? ['tenant_id: tenantId'] : []),
 			...((migration || resource) && key !== 'name' ? [`name: "${className} example"`] : []),
 			...(migration
@@ -266,7 +264,13 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 				: []),
 		];
 
-		files.push(factoryScaffold(classParts, undefined, true, { values, rls }));
+		files.push(
+			factoryScaffold(classParts, undefined, {
+				values,
+				rls,
+				...(keyType === 'number' && { generatedKey: key }),
+			}),
+		);
 	}
 
 	const name = parts.join('/');

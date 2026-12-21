@@ -1,4 +1,3 @@
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import {
 	type QueueHandoff,
@@ -157,7 +156,7 @@ function runInJobTenant<T>(
 }
 
 function createFailedJobService(database: DatabaseSession): FailedJobService {
-	return new LiveFailedJobService(database.repository(failedJobRepository));
+	return new LiveFailedJobService(database);
 }
 
 function createQueueServices(config: QueueInvocationConfig): QueueServices {

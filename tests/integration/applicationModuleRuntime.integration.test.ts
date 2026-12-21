@@ -13,6 +13,7 @@ import { createMailRecorder, runTestSchedule, testEnvironment } from '@getstrata
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { DB, defineModel, field } from '@getstrata/core/database/model';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
@@ -68,12 +69,22 @@ test('command boot runs module jobs and due schedules through its owned services
 
 		const receiptToken = createServiceToken<string>('fixture.module-receipt');
 
+		class ModuleReceipt extends defineModel({
+			table: 'module_receipts',
+			primaryKey: 'task_name',
+			fields: { task_name: field.string() },
+		}) {
+			static $fillable = ['task_name'] as const;
+			static $timestamps = false;
+		}
+
 		class SendReceipt extends Job {
 			static override readonly jobName = 'module.receipt';
 
 			async handle(_payload: object, context?: JobContext) {
 				ok(context);
 				deliveries.push(context.services.resolve(receiptToken));
+				await ModuleReceipt.create({ task_name: 'receipts.sent' });
 			}
 		}
 
@@ -89,11 +100,8 @@ test('command boot runs module jobs and due schedules through its owned services
 				},
 			],
 			schedule(schedule) {
-				schedule.task('17 * * * *', `${this.name}.due`, async ({ database, taskName }) => {
-					await database.execute({
-						text: 'INSERT INTO module_receipts VALUES ($1)',
-						params: [taskName],
-					});
+				schedule.task('17 * * * *', `${this.name}.due`, async ({ taskName }) => {
+					await ModuleReceipt.create({ task_name: taskName });
 				});
 			},
 		};
@@ -102,6 +110,7 @@ test('command boot runs module jobs and due schedules through its owned services
 
 		const app = defineApp(
 			guestDefinition({
+				models: [ModuleReceipt],
 				queueIdentity: {
 					handoff: createQueueHandoff({
 						key: crypto.getRandomValues(new Uint8Array(32)),
@@ -124,11 +133,6 @@ test('command boot runs module jobs and due schedules through its owned services
 		const boot = await app.createApp({ environment });
 
 		try {
-			const receipt = boot.registry.create(SendReceipt.jobName);
-
-			ok(receipt instanceof SendReceipt);
-			await boot.queue.dispatch(receipt, {});
-			expect(deliveries).toEqual(['owned receipt']);
 			expect(boot.testFixtures).toBeUndefined();
 			expect(Object.isFrozen(boot.moduleSchedules)).toBe(true);
 			expect(boot.moduleSchedules).toHaveLength(1);
@@ -151,14 +155,26 @@ test('command boot runs module jobs and due schedules through its owned services
 					params: [],
 				}),
 			);
+			const receipt = boot.registry.create(SendReceipt.jobName);
+
+			ok(receipt instanceof SendReceipt);
+			await boot.invoke(command, () =>
+				DB.transaction(async () => {
+					await boot.queue.dispatch(receipt, {});
+					expect(await ModuleReceipt.count()).toBe(0);
+				}),
+			);
+			expect(deliveries).toEqual(['owned receipt']);
 			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 16))).toBe(0);
 			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 17))).toBe(1);
 			expect(await runTestSchedule(schedule, new Date(2026, 11, 19, 22, 17))).toBe(0);
-			expect(
-				await boot.invoke(command, ({ database }) =>
-					database.execute({ text: 'SELECT task_name FROM module_receipts', params: [] }),
-				),
-			).toEqual([{ task_name: 'receipts.due' }]);
+			const receipts = await boot.invoke(command, () => ModuleReceipt.all());
+
+			expect(receipts.map((receipt) => receipt.id).sort()).toEqual([
+				'receipts.due',
+				'receipts.sent',
+			]);
+			expect(() => ModuleReceipt.query()).toThrow('active model scope');
 		} finally {
 			expect((await boot.application.stop()).successful).toBe(true);
 		}

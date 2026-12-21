@@ -107,7 +107,8 @@ try {
 		assert.equal(/^SESSION_SECRET=.+/m.test(env), frontend === 'react');
 		assert.match(env, /^TOKEN_HASH_PEPPER=.+/m);
 		assert.ok(agents.includes('src/models/register.ts'));
-		assert.ok(agents.includes('database.model(Product)'));
+		assert.ok(agents.includes('Product.where({ name:'));
+		assert.ok(agents.includes('DB.transaction(() => Product.create(values))'));
 		assert.ok(!agents.includes('validate:host'));
 		assert.ok(!agents.includes('bun run frontend:build'));
 

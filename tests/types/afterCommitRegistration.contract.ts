@@ -1,32 +1,36 @@
 /** Compiled against source and packed package exports; not executed. */
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import { Model } from '@getstrata/core/database/model';
+
+class Note extends Model<Row, 'id'> {}
+
 import {
-	type AfterCommitRepositoryListener,
-	type AfterCommitRepositoryRegistration,
-	defineRepository,
-	repositoryEffects,
+	type AfterCommitModelListener,
+	type AfterCommitModelRegistration,
+	defineModel,
+	modelEffects,
 } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 
 type Row = { id: number };
 
 export function afterCommitRegistrationContract(): void {
-	const repository = defineRepository({
+	const note = defineModel({
 		name: 'after-commit-contract',
 		table: defineTable<Row, 'id'>({ name: 'notes', primaryKey: 'id', columns: ['id'] }),
 		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
+		attributes: {},
+		construct: (state, binding) => new Note(state, binding),
 	});
 
-	const listener = createServiceToken<AfterCommitRepositoryListener<Row>>('ordinary-after-commit');
+	const listener = createServiceToken<AfterCommitModelListener<Row>>('ordinary-after-commit');
 
 	const registration =
-		createServiceToken<AfterCommitRepositoryRegistration<Row>>('prepared-after-commit');
+		createServiceToken<AfterCommitModelRegistration<Row>>('prepared-after-commit');
 
 	const key = Object.freeze({});
 
-	const prepared: AfterCommitRepositoryRegistration<Row> = {
+	const prepared: AfterCommitModelRegistration<Row> = {
 		register(row, schedule) {
 			const id: number = row.id;
 
@@ -46,11 +50,11 @@ export function afterCommitRegistrationContract(): void {
 		},
 	};
 
-	repositoryEffects(repository, [
+	modelEffects(note, [
 		{ action: 'created', afterCommit: listener },
 		{ action: 'updated', afterCommit: registration },
 	]);
 	// @ts-expect-error Post-commit registrations are not transactional listeners.
-	repositoryEffects(repository, [{ action: 'created', transactional: registration }]);
+	modelEffects(note, [{ action: 'created', transactional: registration }]);
 	void prepared;
 }

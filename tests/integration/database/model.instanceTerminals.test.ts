@@ -2,19 +2,13 @@ import { describe, expect, test } from 'bun:test';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-} from '@getstrata/core/database/definitions';
-import { createModel, Model } from '@getstrata/core/database/model';
+import type { BoundModel, ModelObserver } from '@getstrata/core/database/definitions';
+import { defineModel, Model } from '@getstrata/core/database/model';
 import { belongsToMany, hasOne } from '@getstrata/core/database/relationships';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { createBoundModel, getRepositoryBinding } from '../../../src/core/database/ormRuntime';
+import { createBoundModel, getTableBinding } from '../../../src/core/database/ormRuntime';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Post = { id: number; title: string; subject_type: string | null; subject_id: number | null };
@@ -64,39 +58,19 @@ class PostEntity extends Model<Post, 'id'> {
 
 class ShelfEntity extends Model<Shelf, 'id'> {}
 
-const posts = defineRepository({
-	name: 'posts',
-	table: postTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const posts = postTable;
 
-const profiles = defineRepository({
-	name: 'profiles',
-	table: profileTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const profiles = profileTable;
 
-const tags = defineRepository({
-	name: 'tags',
-	table: tagTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const tags = tagTable;
 
-const shelves = defineRepository({
-	name: 'shelves',
-	table: shelfTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const shelves = shelfTable;
 
 const PostObserver = createServiceToken<ModelObserver<PostEntity>>('instance-terminal-post');
 
 const PostDefinition = defineModel({
 	name: 'Post',
-	repository: posts,
+	table: posts,
 	dependencies: [],
 	attributes: { fillable: ['title'], timestamps: false },
 	observers: [PostObserver],
@@ -105,7 +79,7 @@ const PostDefinition = defineModel({
 
 const ShelfDefinition = defineModel({
 	name: 'Shelf',
-	repository: shelves,
+	table: shelves,
 	dependencies: [],
 	attributes: { fillable: ['label'], timestamps: false },
 	construct: (state, binding) => new ShelfEntity(state, binding),
@@ -132,7 +106,7 @@ async function fixture(
 		{
 			definition: {
 				default: 'main',
-				repositories: [posts, profiles, tags, shelves],
+
 				models: [PostDefinition, ShelfDefinition],
 			},
 			services: [valueService(PostObserver, observer)],
@@ -174,13 +148,13 @@ describe('instance relation loaders', () => {
 
 			const first = await (
 				await findPost(Posts, 1)
-			).loadHasOne('profile', relation, db.repository(profiles), { orderBy: { id: 'desc' } });
+			).loadHasOne('profile', relation, db.table(profiles), { orderBy: { id: 'desc' } });
 
 			expect(first.profile).toEqual({ id: 11, post_id: 1, bio: 'two' });
 
 			const third = await (
 				await findPost(Posts, 3)
-			).loadHasOne('profile', relation, db.repository(profiles));
+			).loadHasOne('profile', relation, db.table(profiles));
 
 			expect(third.profile).toBeUndefined();
 		});
@@ -199,7 +173,7 @@ describe('instance relation loaders', () => {
 
 			const tagged = await (
 				await findPost(Posts, 1)
-			).loadBelongsToMany('tags', relation as never, db.repository(tags), {
+			).loadBelongsToMany('tags', relation as never, db.table(tags), {
 				orderBy: { id: 'asc' },
 			});
 
@@ -207,7 +181,7 @@ describe('instance relation loaders', () => {
 
 			const untagged = await (
 				await findPost(Posts, 3)
-			).loadBelongsToMany('tags', relation as never, db.repository(tags));
+			).loadBelongsToMany('tags', relation as never, db.table(tags));
 
 			expect(untagged.tags).toEqual([]);
 		});
@@ -408,9 +382,9 @@ describe('static query facades', () => {
 });
 
 describe('prepared constructor guard', () => {
-	test('a facade over a plain repository binding refuses to construct or bind entities', async () => {
+	test('a facade over a plain table binding refuses to construct or bind entities', async () => {
 		await fixture(async (db) => {
-			const binding = getRepositoryBinding(db.repository(posts));
+			const binding = getTableBinding(db.table(posts));
 
 			const facade = createBoundModel(binding as never) as unknown as {
 				readonly name: string;
@@ -440,18 +414,18 @@ describe('prepared constructor guard', () => {
 	});
 });
 
-describe('createModel metadata validation', () => {
+describe('defineModel metadata validation', () => {
 	test('rejects non-plain metadata and unknown or accessor fields', () => {
 		const options = { name: 'Thing', table: postTable, attributes: {} };
 
-		expect(() => createModel(Object.assign(Object.create({}), options))).toThrow(
+		expect(() => defineModel(Object.assign(Object.create({}), options))).toThrow(
 			'Metadata must be a plain record.',
 		);
-		expect(() => createModel({ ...options, extra: true } as never)).toThrow(
+		expect(() => defineModel({ ...options, extra: true } as never)).toThrow(
 			'Invalid model declaration field.',
 		);
 		expect(() =>
-			createModel(
+			defineModel(
 				Object.defineProperty({ ...options }, 'aliases', { get: () => [], enumerable: true }),
 			),
 		).toThrow('Invalid model declaration field.');

@@ -10,23 +10,23 @@ import {
 	type ServiceDeclaration,
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type {
-	AfterCommitRepositoryContext,
-	AfterCommitRepositoryListener,
+	AfterCommitModelContext,
+	AfterCommitModelListener,
 	ForceDeletedRow,
-	RepositoryAction,
-	RepositoryDefinition,
-	RepositoryEffectsDeclaration,
-	RepositoryRow,
-	RowRepositoryAction,
-	TypedRepositoryEffect,
+	ModelDefinition,
+	ModelEffectsDeclaration,
+	MutationAction,
+	MutationRow,
+	RowMutationAction,
+	TypedModelEffect,
 } from '@getstrata/core/database/definitions';
-import { modelEffects, repositoryEffects } from '@getstrata/core/database/definitions';
+import { modelEffects } from '@getstrata/core/database/definitions';
 import type {
 	AnyModelClass,
 	ClassModelKey,
 	ClassModelRow,
+	Model,
 	ModelAttributes,
 } from '@getstrata/core/database/model';
 import type { EventListener } from '@getstrata/core/events';
@@ -41,7 +41,7 @@ import {
 /** Inert graph declarations, collected before application construction and pool effects. */
 export interface ListenerDeclarations {
 	readonly services: readonly ServiceDeclaration[];
-	readonly repositoryEffects: readonly RepositoryEffectsDeclaration[];
+	readonly modelEffects: readonly ModelEffectsDeclaration[];
 }
 
 export type DiscoverListenersOptions = InfrastructureDiscoveryOptions<ListenerDeclarations>;
@@ -54,24 +54,24 @@ function snapshot(value: unknown, location: string): ListenerDeclarations {
 	const fields = Object.getOwnPropertyDescriptors(value);
 
 	const services = fields.services?.value,
-		effects = fields.repositoryEffects?.value;
+		effects = fields.modelEffects?.value;
 
 	if (
 		!fields.services ||
 		!('value' in fields.services) ||
 		!Array.isArray(services) ||
-		!fields.repositoryEffects ||
-		!('value' in fields.repositoryEffects) ||
+		!fields.modelEffects ||
+		!('value' in fields.modelEffects) ||
 		!Array.isArray(effects)
 	) {
 		throw new TypeError(
-			`Listener ${location} must export services and repositoryEffects declarations; registrar callbacks are no longer supported.`,
+			`Listener ${location} must export services and modelEffects declarations; registrar callbacks are no longer supported.`,
 		);
 	}
 
 	return Object.freeze({
 		services: Object.freeze([...services]),
-		repositoryEffects: Object.freeze([...effects]),
+		modelEffects: Object.freeze([...effects]),
 	});
 }
 
@@ -129,10 +129,7 @@ function isListenerModel(value: unknown): value is AnyModelClass {
 }
 
 /** The row a listener for `action` on model class `C` receives. */
-type ModelListenerRow<
-	C extends AnyModelClass,
-	A extends RepositoryAction,
-> = A extends 'force-deleted'
+type ModelListenerRow<C extends AnyModelClass, A extends MutationAction> = A extends 'force-deleted'
 	? ForceDeletedRow<ClassModelRow<C>, ClassModelKey<C>>
 	: ModelAttributes<C['prototype']>;
 
@@ -142,11 +139,11 @@ interface ListenerHandler<P, C, D extends HandlerDependencies> {
 }
 
 type ModelListener<R extends object, D extends HandlerDependencies> =
-	AfterCommitRepositoryListener<R> | ListenerHandler<Readonly<R>, AfterCommitRepositoryContext, D>;
+	AfterCommitModelListener<R> | ListenerHandler<Readonly<R>, AfterCommitModelContext, D>;
 
 function modelHandler<R extends object, const D extends HandlerDependencies>(
 	listener: ModelListener<R, D>,
-): AfterCommitRepositoryListener<R> {
+): AfterCommitModelListener<R> {
 	if (typeof listener === 'function') {
 		return listener;
 	}
@@ -168,38 +165,38 @@ function modelHandler<R extends object, const D extends HandlerDependencies>(
  */
 export function defineModelListener<
 	C extends AnyModelClass,
-	A extends RepositoryAction,
+	A extends MutationAction,
 	const D extends HandlerDependencies,
 >(model: C, action: A, handler: ModelListener<ModelListenerRow<C, A>, D>): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
-	T extends BaseRepository<R, K>,
-	A extends RepositoryAction,
+	T extends Model<R, K>,
+	A extends MutationAction,
 	const D extends HandlerDependencies,
 >(
-	repository: RepositoryDefinition<R, K, T>,
+	model: ModelDefinition<R, K, T>,
 	action: A,
-	handler: ModelListener<RepositoryRow<R, K, A>, D>,
+	handler: ModelListener<MutationRow<R, K, A>, D>,
 ): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
-	T extends BaseRepository<R, K>,
+	T extends Model<R, K>,
 	const D extends HandlerDependencies,
 >(
-	repository: AnyModelClass | RepositoryDefinition<R, K, T>,
+	model: AnyModelClass | ModelDefinition<R, K, T>,
 	...[action, listener]:
-		| [RowRepositoryAction, ModelListener<R, D>]
+		| [RowMutationAction, ModelListener<R, D>]
 		| ['force-deleted', ModelListener<ForceDeletedRow<R, K>, D>]
 ): ListenerDeclarations {
-	const name = `${isListenerModel(repository) ? 'model' : repository.name}.${action}.listener`;
+	const name = `${isListenerModel(model) ? 'model' : model.name}.${action}.listener`;
 
 	let declaration: ServiceDeclaration;
 
-	let effect: TypedRepositoryEffect<R, K>;
+	let effect: TypedModelEffect<R, K>;
 
 	// Narrowing on the action ties each branch's handler, and so its token, to its row type.
 	if (action === 'force-deleted') {
@@ -228,12 +225,12 @@ export function defineModelListener<
 
 	return Object.freeze({
 		services: Object.freeze([declaration]),
-		repositoryEffects: Object.freeze([
-			isListenerModel(repository)
+		modelEffects: Object.freeze([
+			isListenerModel(model)
 				? // The model overload ties the handler's row type to this model; the implementation
 					// signature cannot express that link, so it is erased here.
-					modelEffects(repository, [effect as TypedRepositoryEffect<object, never>])
-				: repositoryEffects(repository, [effect]),
+					modelEffects(model, [effect as TypedModelEffect<object, never>])
+				: modelEffects(model, [effect]),
 		]),
 	});
 }
@@ -276,7 +273,7 @@ export function defineEventListener<const D extends HandlerDependencies>(
 	const { tokens, prepare } = prepareEventListener(listener);
 
 	return Object.freeze({
-		repositoryEffects: Object.freeze([]),
+		modelEffects: Object.freeze([]),
 		services: Object.freeze([
 			resourceService(token, {
 				lifetime: 'application',

@@ -8,7 +8,7 @@ import {
 	hydrateValue,
 } from '@getstrata/core/database/model';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 test('public model casts preserve nullish values, date identity and JSON values', () => {

@@ -1,8 +1,7 @@
 /** Installed native consumer: definitions are composed before the owning app starts. */
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -19,21 +18,15 @@ export function createModelWriteHookFixture() {
 	const fixtures = [false, true].map((asynchronous) => {
 		const inputs: Attributes[] = [];
 		let fail = false;
-		const repository = defineRepository({
-			name: asynchronous ? 'hook-async' : 'hook-sync',
+		const model = defineModel({
+			name: asynchronous ? 'AsyncHookItem' : 'SyncHookItem',
 			table,
-			dependencies: [],
 			hooks: {
 				hydrateRow: (row) =>
 					typeof row.label === 'string' && row.label.startsWith('stored:')
 						? { ...row, label: row.label.slice('stored:'.length) }
 						: { ...row },
 			},
-			create: (binding) => new BaseRepository(binding),
-		});
-		const model = defineModel({
-			name: asynchronous ? 'AsyncHookItem' : 'SyncHookItem',
-			repository,
 			dependencies: [],
 			attributes: {
 				guarded: [],
@@ -57,7 +50,6 @@ export function createModelWriteHookFixture() {
 		return {
 			asynchronous,
 			inputs,
-			repository,
 			model,
 			failNextWrite() {
 				fail = true;
@@ -65,7 +57,6 @@ export function createModelWriteHookFixture() {
 		};
 	});
 	return {
-		repositories: fixtures.map((fixture) => fixture.repository),
 		models: fixtures.map((fixture) => fixture.model),
 		async verify(database: DatabaseSession): Promise<void> {
 			const placeholder = database.dialect.placeholder;

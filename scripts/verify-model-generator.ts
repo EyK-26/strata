@@ -470,6 +470,8 @@ export default {
 import {routeHandler} from '@getstrata/bootstrap/testing';
 import type {Application} from '@getstrata/core/contracts/application';
 import {PersistenceError} from '@getstrata/core/database/errors';
+import {DB,modelTable} from '@getstrata/core/database/model';
+import {defineTable} from '@getstrata/core/database/table';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
@@ -578,14 +580,12 @@ try{
  assert.equal(Product.name,'Product');
  assert.equal(createProductFactory(()=>({id:23})).make().id,23);
  await app.invoke(envelope,async({database})=>{
-  const leads=database.model(NativeLead);const repository=leads.repository();
-  assert.strictEqual(leads,database.model(NativeLead));
-  assert.strictEqual(repository,database.repository(leads.definition.repository));
-  assert.strictEqual(leads.repository(),repository);
-  assert.equal(repository.getTable().name,'native_records');
-  const leadFactory=createNativeLeadFactory(()=>({id}),async values=>(await leads.create(values)).toObject());
-  assert.equal((await leadFactory.create()).id,id);
-  assert.equal((await leads.find(id))?.toObject().id,id);
+  assert.equal(modelTable(NativeLead).name,'native_records');
+  await DB.run(database,async()=>{
+   const leadFactory=createNativeLeadFactory(()=>({id}));
+   assert.equal((await leadFactory.create()).id,id);
+   assert.equal((await NativeLead.find(id))?.get("id"),id);
+  });
  });
  // Expected native duplicate failure ends its invocation; unrelated workflow gets a new one.
  await assert.rejects(()=>app.invoke(envelope,({database})=>database.model(NativeLead).create({id})),nativeDuplicate);
@@ -612,24 +612,24 @@ try{
   await database.transaction(tx=>StockItemSeeder(tx));
   assert.equal(await items.where({name:'StockItem example'}).count(),1);
   assert.equal((await items.find(seededSku))?.get('name'),'StockItem example');
-  const stock=createStockItemFactory(async values=>(await items.create(values)).toObject());
-  const item=await stock.state({sku:'blue-001'}).create();
-  assert.equal(item.sku,'blue-001');
-  assert.equal((await items.find(item.sku))?.toObject().sku,'blue-001');
-  const counters=database.model(Counter);const repository=counters.repository();
-  assert.strictEqual(counters.repository(),repository);assert.equal(repository.getTable().name,'counters');
-  await repository.create({id:17});assert.equal((await counters.find(17))?.toObject().id,17);
-  // The id-only repository requires column values; native default insertion proves generated IDs.
+  const item=await DB.run(database,()=>createStockItemFactory().state({sku:'blue-001'}).create());
+  assert.ok(item instanceof StockItem);
+  assert.equal(item.id,'blue-001');
+  assert.equal((await items.find(item.id))?.get('sku'),'blue-001');
+  const counters=database.model(Counter);
+  const table=database.table(defineTable<{id:number},'id'>({name:'counters',primaryKey:'id',columns:['id']}));
+  assert.equal(modelTable(Counter).name,'counters');
+  await table.create({id:17});assert.equal((await counters.find(17))?.get('id'),17);
   await database.execute({text:'INSERT INTO counters DEFAULT VALUES',params:[]});
-  const numericRows=await repository.findAll();assert.equal(numericRows.length,2);
+  const numericRows=await table.get();assert.equal(numericRows.length,2);
   const generated=numericRows.find(row=>row.id!==17);assert.ok(generated);
   assert.ok(Number.isSafeInteger(generated.id)&&generated.id>0);
   const assigned=await counters.find(generated.id);assert.ok(assigned);
   assigned.fill({id:9999});assert.equal(assigned.toObject().id,generated.id);
   assert.equal(await counters.find(9999),null);
   const contacts=database.model(Contact);
-  const contactFactory=createContactFactory(()=>({id:crypto.randomUUID(),name:'Příliš žluťoučký'}),async values=>(await contacts.create(values)).toObject());
-  const made=await contactFactory.create();
+  const contactFactory=createContactFactory(()=>({id:crypto.randomUUID(),name:'Příliš žluťoučký'}));
+  const made=await DB.run(database,()=>contactFactory.create());
   const person=await contacts.findOrFail(made.id);
   assert.equal((await contacts.find(person.toObject().id))?.toObject().name,'Příliš žluťoučký');
   await person.update({name:'Updated <contact>'});
@@ -641,20 +641,26 @@ try{
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Generated model contract complete'});if(!stopped.successful)throw new Error('Generated model owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Generated model contract and cleanup failed.');
-console.log(JSON.stringify({installedModel:true,explicitRegistration:true,selectedRepository:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true,modelAwareResourceRoutes:true}));
+console.log(JSON.stringify({installedModel:true,explicitRegistration:true,typedTable:true,uuidWrite:true,modelFactoryModuleMigrationViewWorkflow:true,modelAwareResourceRoutes:true}));
 `,
 		);
+		const tsconfigPath = join(fixture.app, 'tsconfig.json');
+
+		const tsconfig = await Bun.file(tsconfigPath).json();
+		tsconfig.include.push('model-contract.ts');
+		await writeFile(tsconfigPath, JSON.stringify(tsconfig));
+		await run(['run', 'check']);
 		assert.match(await run(['model-contract.ts']), /"modelAwareResourceRoutes":true/);
 		// GENERATORS.md: a seeder that writes an application model runs from the demo seed.
 		await run([cli, 'make:seeder', 'Catalog']);
 		await writeFile(
 			join(fixture.app, 'src/db/seeders/CatalogSeeder.ts'),
-			`import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
+			`import { DB } from "@getstrata/core/database/model";
+import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { StockItem } from "../../models/StockItem.ts";
 
 export async function CatalogSeeder(selected: DatabaseSession | TransactionSession): Promise<void> {
-  const items = selected.model(StockItem);
-  if ((await items.find("seeded-001")) === null) await items.create({ sku: "seeded-001", name: "Seeded stock item" });
+  await DB.run(selected, () => StockItem.firstOrCreate({ sku: "seeded-001" }, { name: "Seeded stock item" }));
 }
 `,
 		);
@@ -839,7 +845,7 @@ console.log(
 		installedModelGenerator: true,
 		installedResourceGenerator: true,
 		dialects: passed,
-		derivedRepositories: true,
+		scopedModels: true,
 		noImplicitMigration: true,
 	}),
 );

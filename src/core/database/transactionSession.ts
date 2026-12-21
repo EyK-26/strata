@@ -357,7 +357,7 @@ class TransactionRuntime {
 		};
 
 		const session: TransactionSession = {
-			repository: (definition) => registry.repository(definition),
+			table: (definition) => registry.table(definition),
 			get model() {
 				return registry.model;
 			},

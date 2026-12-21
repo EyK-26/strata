@@ -29,12 +29,8 @@ const privateSources: Readonly<Record<string, string>> = {
 export function ormEntry(subpath: string, module: string, definitions: string): string | undefined {
 	const source = JSON.stringify(module);
 
-	if (subpath === 'database/baseRepository') {
-		return 'export { BaseRepository, default } from ' + source + ';\n';
-	}
-
-	if (subpath === 'database/repositoryQuery') {
-		return 'export { RepositoryQuery, projectPluck, uniqueColumnSelect } from ' + source + ';\n';
+	if (subpath === 'database/tableQuery') {
+		return 'export { TableQuery, projectPluck, uniqueColumnSelect } from ' + source + ';\n';
 	}
 
 	// Both public model factories delegate to the same advanced definition builder.
@@ -50,7 +46,7 @@ export function ormEntry(subpath: string, module: string, definitions: string): 
 	}
 
 	return [
-		'export { DB, Model, ModelQuery, createModel, defineModel, field, isModelClass, modelFieldKind, modelTable,',
+		'export { DB, Model, ModelQuery, defineModel, field, isModelClass, modelFieldKind, modelTable,',
 		'BelongsToManyRelationQuery, BelongsToRelationQuery, HasManyRelationQuery,',
 		'HasManyThroughRelationQuery, HasOneRelationQuery, MorphManyRelationQuery,',
 		'MorphOneRelationQuery, MorphToRelationQuery, applyCasts, dehydrateValue,',
@@ -60,9 +56,7 @@ export function ormEntry(subpath: string, module: string, definitions: string): 
 		'CastType, ModelAttributes, ModelProjection, ModelQueryResult, QueryExpression, QueryJsonValue } from ' +
 			source +
 			';',
-		'export { defineRepository, modelEffects, repositoryEffects } from ' +
-			JSON.stringify(definitions) +
-			';',
+		'export { modelEffects } from ' + JSON.stringify(definitions) + ';',
 		'',
 	].join('\n');
 }
@@ -100,11 +94,7 @@ export async function buildCorePackage(
 		for (const [key, entry] of Object.entries(manifest.exports)) {
 			const subpath = key.slice(2);
 
-			const special = [
-				'database/baseRepository',
-				'database/model',
-				'database/repositoryQuery',
-			].includes(subpath);
+			const special = ['database/model', 'database/tableQuery'].includes(subpath);
 
 			const source = special
 				? join(repository, 'src/core', subpath + '.ts')

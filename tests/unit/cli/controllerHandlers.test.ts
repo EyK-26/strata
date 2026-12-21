@@ -136,20 +136,17 @@ test('resource controllers use scoped queries without retaining request state', 
 	}
 
 	for (const routes of [ordinary.files.get('routes.ts'), rls.files.get('routes.ts')]) {
-		for (const name of ['index', 'store']) {
-			expect(routes).toContain(`kernel.route(controller.${name}, {`);
-		}
-
-		for (const [action, name] of [
-			['view', 'show'],
+		expect(routes).toContain('return kernel.resource(apiPrefix + "/tickets", {');
+		expect(routes).toContain('model: Ticket');
+		expect(routes).toContain('policy: "tickets"');
+		for (const [action, ability] of [
+			['index', 'list'],
+			['store', 'create'],
+			['show', 'view'],
 			['update', 'update'],
-			['delete', 'destroy'],
+			['destroy', 'delete'],
 		]) {
-			expect(routes).toMatch(
-				new RegExp(
-					`kernel\\.bindModel\\("id", find, [^\\n]*recordPolicy\\(policies, "tickets", "${action}"\\)[^\\n]*controller\\.${name}`,
-				),
-			);
+			expect(routes).toContain(`${action}: { ability: "tickets:${ability}"`);
 		}
 	}
 
@@ -180,51 +177,32 @@ test('resource controllers use scoped queries without retaining request state', 
 
 	const record = { get: (field: keyof typeof selected) => selected[field] };
 
-	// This class belongs to the disposable generated module. Observe the actual lookup receiver.
-	expect(typeof Ticket.find).toBe('function');
-	Object.defineProperty(Ticket, 'find', {
-		configurable: true,
-		value: async function (this: unknown, id: number) {
-			expect(this).toBe(Ticket);
+	const request = new Request('http://example.test/backend/tickets/17');
 
-			return id === selected.id ? record : null;
-		},
-	});
-
-	const request = Object.assign(new Request('http://example.test/backend/tickets/17'), {
-		params: { id: '17' },
-	});
-
-	const routes = createTicketRoutes(
+	const resource = createTicketRoutes(
 		{
-			route: (handler: unknown) => handler,
-			bindModel(
-				name: string,
-				find: (id: number) => Promise<typeof record | null>,
-				policy: { resource: string; action: string },
-				handler: unknown,
+			resource(
+				path: string,
+				options: {
+					model: unknown;
+					policy: string;
+					controller: typeof controller;
+					actions: Record<string, unknown>;
+				},
 			) {
-				expect(name).toBe('id');
-				expect(policy.resource).toBe('tickets');
+				expect(path).toBe('/backend/tickets');
+				expect(options.model).toBe(Ticket);
+				expect(options.policy).toBe('tickets');
+				expect(options.actions.show).toMatchObject({ etag: true });
+				expect(options.actions.update).toMatchObject({ requireIfMatch: false });
 
-				return { find, handler, action: policy.action };
+				return options;
 			},
 		},
 		'/backend',
 	);
 
-	const read = routes['/backend/tickets/:id'].GET;
-
-	const show = read.handler;
-
-	expect(read.action).toBe('view');
-
-	try {
-		expect(await read.find(17)).toBe(record);
-		expect(await read.find(18)).toBeNull();
-	} finally {
-		Reflect.deleteProperty(Ticket, 'find');
-	}
+	const show = resource.controller.show;
 
 	const response = show(request, record);
 

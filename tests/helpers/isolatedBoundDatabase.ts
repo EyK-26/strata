@@ -6,7 +6,7 @@ import {
 	type BoundDatabaseFixture,
 	type DatabaseInvocation,
 	withBoundDatabase,
-} from './boundRepositoryHarness';
+} from './boundTableHarness';
 import { defined } from './defined';
 import {
 	cleanupIsolatedPostgres,

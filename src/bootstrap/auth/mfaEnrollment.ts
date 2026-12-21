@@ -181,21 +181,16 @@ export function createMfaEnrollment(
 				const recoveryCodes = generateRecoveryCodes();
 
 				const changed = await child.database
-					.model(User)
-					.repository()
-					.updateWhere(
-						{
-							mfa_secret: context.mfaSecrets.protectMfaSecret(secret),
-							mfa_last_totp_step: String(step),
-							mfa_enabled: true,
-							mfa_recovery_codes: JSON.stringify(
-								recoveryCodes.map((item) => hashRecoveryCode(item, pepper)),
-							),
-						},
-						{
-							where: { id, is_active: true, auth_version: record.auth_version, mfa_enabled: false },
-						},
-					);
+					.table(child.database.model(User).definition.table)
+					.where({ id, is_active: true, auth_version: record.auth_version, mfa_enabled: false })
+					.update({
+						mfa_secret: context.mfaSecrets.protectMfaSecret(secret),
+						mfa_last_totp_step: String(step),
+						mfa_enabled: true,
+						mfa_recovery_codes: JSON.stringify(
+							recoveryCodes.map((item) => hashRecoveryCode(item, pepper)),
+						),
+					});
 
 				if (changed !== 1) {
 					throw new ConflictError('MFA configuration changed. Reload and confirm again.');

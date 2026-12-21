@@ -92,7 +92,7 @@ test('module uses configured directory and ordinary model without pass-through s
 	const routes = await Bun.file(join(workspace, 'app/features/product/routes.ts')).text();
 
 	expect(routes).toMatch(/definePolicies\(\{\s*products: new ProductPolicy\(\)/);
-	expect(routes).toContain('recordPolicy(policies, "products", "view")');
+	expect(routes).toMatch(/show:\s*\{\s*ability: "products:view",\s*etag: true,/);
 });
 
 test('a migration write failure rolls back the module and web views and allows retry', async () => {
@@ -318,17 +318,15 @@ test('factory resolves configured module records and prefers standalone models',
 	);
 });
 
-test('factory accepts module model record exports without a legacy types file', async () => {
+test('factory requires an authored model file before creating a scaffold', async () => {
 	await setup();
 	await mkdir(join(workspace, 'src/modules/widget'), { recursive: true });
 	await writeFile(
-		join(workspace, 'src/modules/widget/model.ts'),
+		join(workspace, 'src/modules/widget/types.ts'),
 		'export interface WidgetRecord { id: number; }',
 	);
-	await makeFactoryCommand('Widget');
-	expect(await Bun.file(join(workspace, 'src/db/factories/WidgetFactory.ts')).text()).toContain(
-		'from "../../modules/widget/model.ts"',
-	);
+	await expect(makeFactoryCommand('Widget')).rejects.toThrow('Model Widget was not found');
+	expect(await Bun.file(join(workspace, 'src/db/factories/WidgetFactory.ts')).exists()).toBe(false);
 });
 
 test('controller, request and policy use conventional nested names and preserve app routes', async () => {

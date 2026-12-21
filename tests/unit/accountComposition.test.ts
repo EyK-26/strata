@@ -217,6 +217,15 @@ function fixture(rls = true, emailLookup = false) {
 
 			return [{ id: 7, slug: 'selected' }];
 		},
+		table: (selected: unknown) => {
+			expect(selected).toBe(tokenModel);
+
+			return {
+				where: (where: unknown) => ({
+					update: (values: unknown) => writes.push({ values, filter: { where } }),
+				}),
+			};
+		},
 		model: (type: unknown) => {
 			expect(type === model || type === tokenModel).toBe(true);
 			const row = type === model ? account : token;
@@ -238,9 +247,7 @@ function fixture(rls = true, emailLookup = false) {
 						},
 					};
 				},
-				repository: () => ({
-					updateWhere: (values: unknown, filter: unknown) => writes.push({ values, filter }),
-				}),
+				definition: { table: type },
 			};
 		},
 	};
@@ -883,9 +890,13 @@ test('only built-in credential-free single-workspace requests skip the metadata 
 	const phases: string[] = [];
 
 	const invoke: PersistenceInvocation = async (envelope, work) => {
-		phases.push(String(envelope.metadata?.phase));
+		const phase = envelope.metadata?.phase;
 
-		return work(ports);
+		phases.push(String(phase));
+
+		return phase === 'business'
+			? withPolicyPersistence({ unsafe: async () => [] }, work, { envelope })
+			: work(ports);
 	};
 
 	const make = (metadata: MetadataFactory, tenancy: 'none' | 'rls' = 'none') =>

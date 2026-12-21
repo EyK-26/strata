@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
@@ -251,20 +250,15 @@ export async function observePostgresRuntimeGrants(
 
 		class NoteEntity extends Model<NoteRecord, 'id'> {}
 
-		const noteRepository = defineRepository({
-			name: 'RuntimeNotes',
-			table: defineTable<NoteRecord, 'id'>({
-				name: 'notes',
-				primaryKey: 'id',
-				columns: ['id', 'tenant_id', 'body'],
-			}),
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
+		const noteTable = defineTable<NoteRecord, 'id'>({
+			name: 'notes',
+			primaryKey: 'id',
+			columns: ['id', 'tenant_id', 'body'],
 		});
 
 		const noteDefinition = defineModel({
 			name: 'RuntimeNote',
-			repository: noteRepository,
+			table: noteTable,
 			dependencies: [],
 			attributes: { fillable: ['tenant_id', 'body'], timestamps: false },
 			construct: (state, binding) => new NoteEntity(state, binding),
@@ -273,7 +267,7 @@ export async function observePostgresRuntimeGrants(
 		const persistence = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: { url: target.href, max: 1 } },
-			repositories: [noteRepository],
+
 			models: [noteDefinition],
 		});
 

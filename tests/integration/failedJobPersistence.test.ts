@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import FailedJobService from '@getstrata/core/queue/failedJobService';
 
+import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 test('PostgreSQL stores and replays the declared JSON payload and failure timestamp', async () => {
@@ -10,9 +10,9 @@ test('PostgreSQL stores and replays the declared JSON payload and failure timest
 
 	try {
 		await fixture.run(async (database) => {
-			const repository = database.repository(failedJobRepository);
+			const table = () => database.table(failedJobTable);
 
-			const service = new FailedJobService(repository);
+			const service = new FailedJobService(database);
 
 			const payload = { event: 'orders.created', nested: { message: 'Préparation', count: 3 } };
 
@@ -29,19 +29,23 @@ test('PostgreSQL stores and replays the declared JSON payload and failure timest
 
 			expect(listed).toHaveLength(1);
 			expect(listed[0]?.payload).toEqual(payload);
-			const projected = await repository.findAll({
-				select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-			});
+			const projected = await table()
+				.withOptions({
+					select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
+				})
+				.get();
 
 			expect(projected.map((row) => ({ keys: Object.keys(row).sort(), id: row.id }))).toEqual([
 				{ keys: ['id'], id: record.id },
 			]);
-			const aliases = await repository.findAll({
-				select: [
-					{ kind: 'literalText', value: 'not JSON', as: 'payload' },
-					{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
-				],
-			});
+			const aliases = await table()
+				.withOptions({
+					select: [
+						{ kind: 'literalText', value: 'not JSON', as: 'payload' },
+						{ kind: 'literalText', value: 'not a date', as: 'failed_at' },
+					],
+				})
+				.get();
 
 			expect(JSON.stringify(aliases)).toBe(
 				JSON.stringify([{ payload: 'not JSON', failed_at: 'not a date' }]),

@@ -52,7 +52,7 @@ describe('Factory', () => {
 		expect(observed).toBe(original);
 	});
 
-	test('create() persists make() and strips a placeholder id', async () => {
+	test('create() keeps explicitly assigned ids and omits null ids', async () => {
 		const inserted: Array<Partial<{ id?: number | null; name: string }>> = [];
 
 		const PersistFactory = () =>
@@ -76,8 +76,8 @@ describe('Factory', () => {
 
 		const created = await factory.create({ name: 'Custom' });
 
-		expect(created).toEqual({ id: 42, name: 'Custom' });
-		expect(inserted[0]).toEqual({ name: 'Custom' });
+		expect(created).toEqual({ id: 0, name: 'Custom' });
+		expect(inserted[0]).toEqual({ id: 0, name: 'Custom' });
 		expect(await factory.create({ id: null, name: 'NoId' })).toEqual({ id: 42, name: 'NoId' });
 		expect(inserted[1]).toEqual({ name: 'NoId' });
 		expect(await factory.create({ id: 7, name: 'Kept' })).toEqual({ id: 7, name: 'Kept' });
@@ -252,7 +252,7 @@ function deferred<T>() {
 }
 
 test('real private behavior and explicit nonzero state survive every independent builder branch', async () => {
-	type Row = { id: number; name: string; serial: number; sequence?: number; parent_id?: number };
+	type Row = { id?: number; name: string; serial: number; sequence?: number; parent_id?: number };
 
 	type State = { serial: number };
 
@@ -270,7 +270,7 @@ test('real private behavior and explicit nonzero state survive every independent
 		definition(): Row {
 			const serial = this.#state.serial++;
 
-			return { id: 0, name: `${this.#dependencies.prefix}${serial}`, serial };
+			return { name: `${this.#dependencies.prefix}${serial}`, serial };
 		}
 		async persist(values: Partial<Row>): Promise<Row> {
 			this.#dependencies.writes.push(values);
@@ -287,7 +287,7 @@ test('real private behavior and explicit nonzero state survive every independent
 
 	const base = Factory.from(definition, dependencies).sequence((index) => ({ sequence: index }));
 
-	expect(base.make()).toEqual({ id: 0, name: 'owned-0', serial: 0, sequence: 0 });
+	expect(base.make()).toEqual({ name: 'owned-0', serial: 0, sequence: 0 });
 	const child = WidgetFactory();
 
 	const branches = [
@@ -312,7 +312,7 @@ test('real private behavior and explicit nonzero state survive every independent
 		expect(row?.sequence).toBe(index === 2 ? 99 : 1);
 	}
 
-	expect(base.make()).toEqual({ id: 0, name: 'owned-1', serial: 1, sequence: 1 });
+	expect(base.make()).toEqual({ name: 'owned-1', serial: 1, sequence: 1 });
 	const created = await base.state({ name: 'persisted' }).create();
 
 	expect(created).toEqual({ id: 17, name: 'persisted', serial: 2, sequence: 2 });
@@ -360,22 +360,26 @@ test('literal patches and parent ids are snapshotted and merge precedence is del
 	expect(() => base.for({ id: 1 })).toThrow('requires a foreign key or a parent Model');
 });
 
-test('for() completes a relation-name foreign key with the _id suffix', () => {
+test('for() uses the exact declared foreign key, including a key without an _id suffix', () => {
 	const comments = Factory.from(
-		defineFactory<{ id: number; body: string; post_id: number }>({
-			construct: () => ({ definition: () => ({ id: 0, body: 'First', post_id: 0 }) }),
+		defineFactory<{ id: number; body: string; post_id: number; post_slug: string }>({
+			construct: () => ({
+				definition: () => ({ id: 0, body: 'First', post_id: 0, post_slug: '' }),
+			}),
 		}),
 	);
 
-	expect(comments.for({ id: 12 }, 'post' as never).make()).toEqual({
-		id: 0,
-		body: 'First',
-		post_id: 12,
-	});
 	expect(comments.for({ id: 12 }, 'post_id').make()).toEqual({
 		id: 0,
 		body: 'First',
 		post_id: 12,
+		post_slug: '',
+	});
+	expect(comments.for({ id: 'release-notes' }, 'post_slug').make()).toEqual({
+		id: 0,
+		body: 'First',
+		post_id: 0,
+		post_slug: 'release-notes',
 	});
 });
 

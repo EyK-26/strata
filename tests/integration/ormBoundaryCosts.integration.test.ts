@@ -5,18 +5,11 @@ import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/execu
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken, eraseServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import {
-	defineModel,
-	defineRepository,
-	type ModelObserver,
-	type ModelState,
-} from '@getstrata/core/database/definitions';
-import { createModel, getModelBinding, Model } from '@getstrata/core/database/model';
+import type { ModelObserver, ModelState } from '@getstrata/core/database/definitions';
+import { defineModel, getModelBinding, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
-import type { QueryOptions } from '@getstrata/core/database/types';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
@@ -51,16 +44,16 @@ function declarations(retained: ModelState<Row>[]) {
 
 	const SlowObserver = createServiceToken<ModelObserver<Model<Row, 'id'>>>('slow.retrieved');
 
-	const builtin = createModel<Row, 'id'>({ name: 'Builtin', table, attributes });
+	const builtin = defineModel<Row, 'id'>({ name: 'Builtin', table, attributes });
 
-	const observed = createModel<Row, 'id'>({
+	const observed = defineModel<Row, 'id'>({
 		name: 'Observed',
 		table,
 		attributes,
 		observers: [RootObserver],
 	});
 
-	const slow = createModel<Row, 'id'>({
+	const slow = defineModel<Row, 'id'>({
 		name: 'Slow',
 		table,
 		attributes,
@@ -69,7 +62,7 @@ function declarations(retained: ModelState<Row>[]) {
 
 	const custom = defineModel({
 		name: 'Custom',
-		repository: builtin.repository,
+		table: builtin.table,
 		dependencies: [],
 		attributes,
 		construct: (state, binding) => {
@@ -80,35 +73,27 @@ function declarations(retained: ModelState<Row>[]) {
 		},
 	});
 
-	let overridden = 0;
+	let calls = 0;
 
-	class CustomRepository extends BaseRepository<Row, 'id'> {
-		override async findAll(options: QueryOptions<Row> = {}) {
-			overridden++;
-			const rows = await super.findAll(options);
+	// An application-owned query can perform asynchronous work without an extra ORM admission.
+	async function allRows(session: DatabaseSession) {
+		calls++;
+		const rows = await session.table(builtin.table).get();
 
-			await Promise.resolve();
+		await Promise.resolve();
 
-			return rows;
-		}
+		return rows;
 	}
-
-	const customRepository = defineRepository({
-		name: 'custom.repository',
-		table,
-		dependencies: [],
-		create: (binding) => new CustomRepository(binding),
-	});
 
 	return {
 		builtin,
 		observed,
 		slow,
 		custom,
-		customRepository,
+		allRows,
 		RootObserver,
 		SlowObserver,
-		overrides: () => overridden,
+		calls: () => calls,
 	};
 }
 
@@ -156,15 +141,12 @@ async function fixture(
 			],
 		});
 
-		const snapshot = snapshotRegistry(
-			[
-				definitions.builtin.repository,
-				definitions.observed.repository,
-				definitions.slow.repository,
-				definitions.customRepository,
-			],
-			[definitions.builtin, definitions.custom, definitions.observed, definitions.slow],
-		);
+		const snapshot = snapshotRegistry([
+			definitions.builtin,
+			definitions.custom,
+			definitions.observed,
+			definitions.slow,
+		]);
 
 		const identity = Object.freeze({});
 
@@ -225,15 +207,15 @@ test('native read terminals admit one ORM operation plus the real SQL operation'
 		await run(async (db) => {
 			const Item = db.model(definitions.builtin);
 
-			const repository = db.repository(definitions.builtin.repository);
+			const records = db.table(definitions.builtin.table);
 
 			for (const read of [
 				() => Item.findOrFail(1),
 				() => Item.query().findOrFail(1),
 				() => Item.all(),
 				() => Item.count(),
-				() => repository.findByIdOrThrow(1),
-				() => repository.query().first(),
+				() => records.findByIdOrThrow(1),
+				() => records.first(),
 			]) {
 				reset();
 				await read();
@@ -249,9 +231,9 @@ test('native read terminals admit one ORM operation plus the real SQL operation'
 			expect(rows.map((row) => row.id)).toEqual([1, 2]);
 			expect(count()).toBe(4);
 			reset();
-			expect(await db.repository(definitions.customRepository).query().get()).toHaveLength(2);
-			expect(definitions.overrides()).toBe(1);
-			expect(count()).toBe(3);
+			expect(await definitions.allRows(db)).toHaveLength(2);
+			expect(definitions.calls()).toBe(1);
+			expect(count()).toBe(2);
 		});
 	});
 });

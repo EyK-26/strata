@@ -12,20 +12,17 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import * as Core from '@getstrata/core';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
 	defineModel,
-	defineRepository,
 	type ModelBinding,
 	type ModelState,
-	type RepositoryBinding,
 } from '@getstrata/core/database/definitions';
 import * as Models from '@getstrata/core/database/model';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
+import { TableQuery } from '@getstrata/core/database/tableQuery';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
-import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import {
 	createIdentityQueue,
@@ -46,19 +43,9 @@ import { RedisClient, SQL } from 'bun';
 
 type Row = { id: number; title: string };
 const Label = createServiceToken<string>('installed.bound.label');
-class Notes extends BaseRepository<Row, 'id'> {
-	#label: string;
-	constructor(binding: RepositoryBinding<Row, 'id'>, label: string) {
-		super(binding);
-		this.#label = label;
-	}
-	label(): string {
-		return this.#label;
-	}
-}
 class Note extends Model<Row, 'id'> {
 	#memo: string;
-	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id', Notes>, source?: Note) {
+	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, source?: Note) {
 		super(state, binding);
 		this.#memo = source ? source.#memo : 'private-constructor-state';
 	}
@@ -66,19 +53,14 @@ class Note extends Model<Row, 'id'> {
 		return this.#memo;
 	}
 }
-const notes = defineRepository<Row, 'id', Notes, readonly [typeof Label]>({
-	name: 'InstalledBoundNotes',
-	table: defineTable<Row, 'id'>({
-		name: 'installed_bound_notes',
-		primaryKey: 'id',
-		columns: ['id', 'title'],
-	}),
-	dependencies: [Label],
-	create: (binding, label) => new Notes(binding, label),
+const notes = defineTable<Row, 'id'>({
+	name: 'installed_bound_notes',
+	primaryKey: 'id',
+	columns: ['id', 'title'],
 });
-const note = defineModel<Row, 'id', Note, Notes, readonly []>({
+const note = defineModel<Row, 'id', Note, readonly []>({
 	name: 'InstalledBoundNote',
-	repository: notes,
+	table: notes,
 	dependencies: [],
 	attributes: { fillable: ['title'], timestamps: false },
 	construct: (state, binding, source) => new Note(state, binding, source),
@@ -88,20 +70,18 @@ const note = defineModel<Row, 'id', Note, Notes, readonly []>({
 function excludedPublicAuthority() {
 	// @ts-expect-error Internal native binding inspectors are not root public API.
 	Core.getModelBinding;
-	// @ts-expect-error No implicit no-argument repository constructor remains.
-	new BaseRepository<Row, 'id'>();
-	// @ts-expect-error Static Model CRUD is removed.
-	Note.find(1);
+	// @ts-expect-error The model base requires an explicit execution scope and definition.
+	Model.find(1);
 }
 void excludedPublicAuthority;
-assert.equal(Core.BaseRepository, BaseRepository);
 assert.equal(Core.Model, Model);
+assert.equal(Core.TableQuery, TableQuery);
 assert.equal('getModelBinding' in Core, false);
 assert.equal('createBoundModel' in Models, false);
 for (const name of [
 	'snapshotModelQuery',
-	'snapshotRepositoryQuery',
-	'getRepositoryBinding',
+	'BaseRepository',
+	'RepositoryQuery',
 	'getModelBinding',
 	'modelFacade',
 ]) {
@@ -114,6 +94,7 @@ for (const specifier of [
 	'@getstrata/core/database/ormInternal',
 	'@getstrata/core/database/modelRegistry',
 	'@getstrata/core/database/modelQuery',
+	'@getstrata/core/database/baseRepository',
 	'@getstrata/core/dist/ormRuntime.js',
 ]) {
 	await assert.rejects(
@@ -198,7 +179,6 @@ try {
 			root,
 			database: () => ({ url: runtime, max: 2 }),
 			models: [note],
-			repositories: [notes],
 			migrate: async () => {},
 			outbox: { listeners: [] },
 			tenancy: 'rls',
@@ -256,23 +236,23 @@ try {
 		);
 	}
 	const kernels = booted.map((app) => createHttpKernel(app.context.dependencies));
+	const labels = await Promise.all(
+		booted.map((app) => app.application.run((scope) => scope.resolve(Label))),
+	);
 	try {
 		const sources = await Promise.all(
-			booted.map((context) =>
+			booted.map((context, index) =>
 				context.invoke({ kind: 'command' }, async ({ database }) => {
 					assert.equal(database.connection('main'), database);
-					assert.equal(database.repository(notes), database.repository(notes));
-					assert.ok(database.repository(failedJobRepository) instanceof BaseRepository);
+
 					assert.deepEqual(
 						await createFailedJobService(database).listRecent(),
 						[],
-						'Installed queue service must use the same original failed-job definition registered by its public artifact',
+						'Installed queue service must use the selected application database',
 					);
-					const entity = await database
-						.model(note)
-						.create({ title: `${database.repository(notes).label()}:command` });
+					const entity = await database.model(note).create({ title: `${labels[index]}:command` });
 					assert.ok(entity instanceof Model);
-					assert.ok(database.repository(notes) instanceof BaseRepository);
+
 					entity.setLoaded('old', { forbidden: 'loaded source authority' });
 					return entity;
 				}),
@@ -286,8 +266,8 @@ try {
 					const rebound = child.model(note).bind(source);
 					assert.equal(rebound.memo(), 'private-constructor-state');
 					assert.equal(rebound.loaded('old'), undefined);
-					assert.equal(child.repository(notes), child.repository(notes));
-					await rebound.update({ title: `${child.repository(notes).label()}:rebound` });
+
+					await rebound.update({ title: `${labels[index]}:rebound` });
 				}),
 			);
 			const foreignSource = sources[1 - index];
@@ -300,11 +280,9 @@ try {
 			const response = await kernel.route(
 				async (_request, ports) => {
 					assert.ok(currentRequestMeta().resolveCsrfToken?.());
-					const repository = ports.database.repository(notes);
-					const entity = await ports.database
-						.model(note)
-						.create({ title: `${repository.label()}:http` });
-					return Response.json({ label: repository.label(), memo: entity.memo() });
+					const label = labels[index];
+					const entity = await ports.database.model(note).create({ title: `${label}:http` });
+					return Response.json({ label, memo: entity.memo() });
 				},
 				{ auth: 'required' },
 			)(new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }));
@@ -322,7 +300,7 @@ try {
 				memo: 'private-constructor-state',
 			});
 			const rows = await context.invoke({ kind: 'command' }, ({ database }) =>
-				database.repository(notes).findAll({ orderBy: { column: 'id', direction: 'asc' } }),
+				database.table(notes).orderBy({ column: 'id', direction: 'asc' }).get(),
 			);
 			const label = index === 0 ? 'one' : 'two';
 			assert.deepEqual(
@@ -351,8 +329,8 @@ try {
 						own.resolve();
 						await other.promise;
 						return Response.json({
-							label: ports.database.repository(notes).label(),
-							titles: (await ports.database.repository(notes).findAll()).map((row) => row.title),
+							label: labels[index],
+							titles: (await ports.database.table(notes).get()).map((row) => row.title),
 						});
 					},
 					{ signed: true },
@@ -389,6 +367,7 @@ try {
 		assert.equal((Core as Record<string, unknown>).QueueHandoffError, QueueHandoffError);
 		const queueApp = booted[0];
 		assert.ok(queueApp);
+		const queueLabel = labels[0];
 		const redis = new RedisClient(redisUrl);
 		try {
 			for (const [Producer, Worker] of [
@@ -417,7 +396,8 @@ try {
 						assert.equal(context?.database, undefined);
 						assert.ok(context?.withTenantDatabase);
 						await context.withTenantDatabase(async (database) => {
-							assert.equal(database.repository(notes).label(), 'one');
+							assert.equal(queueLabel, 'one');
+
 							const [scope] = await database.execute<{ tenant: string }>({
 								text: "SELECT current_setting('app.tenant_id') AS tenant",
 								params: [],
@@ -513,7 +493,7 @@ try {
 				paths: [
 					import.meta.resolve('@getstrata/core'),
 					import.meta.resolve('@getstrata/core/database/model'),
-					import.meta.resolve('@getstrata/core/database/baseRepository'),
+					import.meta.resolve('@getstrata/core/database/tableQuery'),
 					import.meta.resolve('@getstrata/core/database/definitions'),
 					import.meta.resolve('@getstrata/bootstrap/application'),
 					import.meta.resolve('@getstrata/bootstrap/httpKernel'),

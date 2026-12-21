@@ -2,11 +2,11 @@ import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
+import { updateRowById } from '../tableWrites.ts';
 import type { QueryOptions, QueryWhere, UpdateValues } from '../types.ts';
 
 import {
@@ -19,6 +19,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	type RelationKind,
@@ -64,7 +65,7 @@ class BelongsToRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey>;
 
@@ -95,11 +96,11 @@ class BelongsToRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TChild, ChildKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TChild, ChildKey>, alias: string): void {
 		query.withBelongsTo(
 			alias,
 			this.relation,
-			this.related.repository(),
+			new TableQuery(this.related.binding),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -114,9 +115,9 @@ class BelongsToRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
-		const relatedTable = this.related.repository().getTable().name;
+		const relatedTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -172,7 +173,7 @@ class BelongsToRelationQuery<
 		);
 	}
 
-	private relatedQuery(): RepositoryQuery<TParent, ParentKey> | null {
+	private relatedQuery(): TableQuery<TParent, ParentKey> | null {
 		const foreign = this.parent.get(this.relation.foreignKey);
 
 		if (foreign === null || foreign === undefined) {
@@ -181,7 +182,7 @@ class BelongsToRelationQuery<
 
 		return relatedRead(
 			this.related,
-			getRepositoryBinding(this.parent.getRepository()).session,
+			relationBinding(this.parent),
 			asWhere<TParent>({ [this.relation.ownerKey]: foreign }),
 			this.extraWhere,
 			this.extraOptions,
@@ -208,18 +209,19 @@ class BelongsToRelationQuery<
 	associate(owner: { id?: unknown } | RelatedRecord): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
-				const row = await plan.parent
-					.getRepository()
-					.updateById(
-						requireRelationKey(plan.parent.id),
-						plan.foreignKeyChange(ownerId(_input.owner, plan.relation.ownerKey)),
-					);
+				const row = await updateRowById(
+					relationBinding(plan.parent),
+					requireRelationKey(plan.parent.id),
+					plan.foreignKeyChange(ownerId(_input.owner, plan.relation.ownerKey)),
+				);
 
 				if (!row) {
 					throw new RecordNotFoundError();
 				}
 
-				plan.parent.acceptRelatedWrite?.(row, plan.relation.foreignKey);
+				if ('acceptRelatedWrite' in plan.parent) {
+					plan.parent.acceptRelatedWrite?.(row, plan.relation.foreignKey);
+				}
 			},
 			{ owner },
 		);
@@ -227,15 +229,19 @@ class BelongsToRelationQuery<
 
 	dissociate(): Promise<void> {
 		return this.terminal(async (plan, _input) => {
-			const row = await plan.parent
-				.getRepository()
-				.updateById(requireRelationKey(plan.parent.id), plan.foreignKeyChange(null));
+			const row = await updateRowById(
+				relationBinding(plan.parent),
+				requireRelationKey(plan.parent.id),
+				plan.foreignKeyChange(null),
+			);
 
 			if (!row) {
 				throw new RecordNotFoundError();
 			}
 
-			plan.parent.acceptRelatedWrite?.(row, plan.relation.foreignKey);
+			if ('acceptRelatedWrite' in plan.parent) {
+				plan.parent.acceptRelatedWrite?.(row, plan.relation.foreignKey);
+			}
 		}, {});
 	}
 }

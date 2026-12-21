@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 
 import { resourceService } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 import type {
 	Decision,
 	RawPin,
@@ -36,20 +35,15 @@ class Note extends Model<Row, 'id'> {
 	}
 }
 
-const notes = defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>({
-	name: 'HistoryNotes',
-	table: defineTable<Row, 'id'>({
-		name: 'history_notes',
-		primaryKey: 'id',
-		columns: ['id', 'title'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+const notes = defineTable<Row, 'id'>({
+	name: 'history_notes',
+	primaryKey: 'id',
+	columns: ['id', 'title'],
 });
 
-const note = defineModel<Row, 'id', Note, BaseRepository<Row, 'id'>, readonly []>({
+const note = defineModel<Row, 'id', Note, readonly []>({
 	name: 'HistoryNote',
-	repository: notes,
+	table: notes,
 	dependencies: [],
 	attributes: { fillable: ['title'], timestamps: false },
 	construct: (state, binding) => new Note(state, binding),
@@ -181,7 +175,6 @@ function fixture(
 
 	const bindings = createDatabaseBindings({
 		default: 'test',
-		repositories: [notes],
 		models: [note],
 		connections: { test: UNOPENED_POSTGRES },
 	});

@@ -6,13 +6,13 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
-	defineRepository,
-	repositoryEffects,
-	type TransactionalRepositoryListener,
+	type AfterCommitModelListener,
+	defineModel,
+	modelEffects,
+	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
+import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { withJsonErrorHandling } from '@getstrata/core/http/response';
@@ -25,9 +25,11 @@ import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { withOutboxes } from '../helpers/outboxApplication';
 
+class RecordModel extends Model<Organization, 'id'> {}
+
 type Organization = { id: number; name: string; tenant_id: number };
 
-const organization = defineRepository({
+const organization = defineModel({
 	name: 'rls.cache.organization',
 	table: defineTable<Organization, 'id'>({
 		name: 'organization',
@@ -35,14 +37,15 @@ const organization = defineRepository({
 		columns: ['id', 'name', 'tenant_id'],
 	}),
 	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+	attributes: { guarded: [], timestamps: false },
+	construct: (state, binding) => new RecordModel(state, binding),
 });
 
 const intent =
-	createServiceToken<TransactionalRepositoryListener<Organization, 'id'>>('test.rls.cache.intent');
+	createServiceToken<TransactionalModelListener<Organization, 'id'>>('test.rls.cache.intent');
 
 const observed =
-	createServiceToken<AfterCommitRepositoryListener<Organization>>('test.rls.cache.observed');
+	createServiceToken<AfterCommitModelListener<Organization>>('test.rls.cache.observed');
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
@@ -153,7 +156,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 							return fixture.transaction(async (selected) => {
 								await selected
-									.repository(organization)
+									.model(organization)
 									.create({ id, name: 'fixture', tenant_id: tenant.id });
 
 								if (url.searchParams.has('fail')) {
@@ -242,9 +245,9 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 						}
 
 						return {
-							repositories: [organization],
-							repositoryEffects: [
-								repositoryEffects(organization, [
+							models: [organization],
+							modelEffects: [
+								modelEffects(organization, [
 									{ action: 'created', transactional: intent, afterCommit: observed },
 								]),
 							],

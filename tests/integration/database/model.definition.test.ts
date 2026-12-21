@@ -1,12 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import {
-	defineModel,
-	defineRepository,
-	type ModelDefinition,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
@@ -33,13 +28,6 @@ const table = defineTable<Row, 'sku'>({
 	columns: ['sku', 'title'],
 });
 
-const repository = defineRepository({
-	name: 'products',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 class Product extends Model<Row, 'sku'> {
 	label() {
 		return this.get('title');
@@ -48,7 +36,7 @@ class Product extends Model<Row, 'sku'> {
 
 const ProductDefinition = defineModel({
 	name: 'Product',
-	repository,
+	table,
 	dependencies: [],
 	attributes: { fillable: ['sku', 'title'], timestamps: false },
 	construct: (state, binding) => new Product(state, binding),
@@ -57,7 +45,7 @@ const ProductDefinition = defineModel({
 const config = {
 	default: 'main',
 	connections: { main: UNOPENED_POSTGRES },
-	repositories: [repository],
+
 	models: [ProductDefinition],
 };
 
@@ -83,7 +71,7 @@ async function schema(db: DatabaseSession) {
 	});
 }
 
-describe('declarative model repositories', () => {
+describe('table-backed model declarations', () => {
 	test('immutable definitions do not construct entities before a live facade is selected', async () => {
 		let constructors = 0;
 
@@ -96,7 +84,7 @@ describe('declarative model repositories', () => {
 
 		const FeaturedDefinition = defineModel({
 			name: 'Featured',
-			repository,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['title'] },
 			construct: (state, binding) => {
@@ -114,7 +102,7 @@ describe('declarative model repositories', () => {
 			async (db) => {
 				const model = db.model(ProductDefinition);
 
-				expect(model.repository().getTable()).toEqual(table);
+				expect(model.definition.table).toEqual(table);
 				expect(db.model(ProductDefinition)).toBe(model);
 				expect(db.model(FeaturedDefinition)).not.toBe(model);
 				expect(constructors).toBe(0);
@@ -193,42 +181,35 @@ describe('declarative model repositories', () => {
 			}
 		});
 	});
-	test('custom repository constructors are selected by exact immutable definitions', async () => {
-		class CustomRepository extends BaseRepository<Row, 'sku'> {
+	test('custom model constructors are selected by exact immutable definitions', async () => {
+		class CustomProduct extends Product {
 			#label = 'custom';
-			label() {
+			override label() {
 				return this.#label;
 			}
 		}
 
-		const custom = defineRepository({
-			name: 'custom',
-			table,
-			dependencies: [],
-			create: (binding) => new CustomRepository(binding),
-		});
-
 		const customModel = defineModel({
 			name: 'CustomProduct',
-			repository: custom,
+			table,
 			dependencies: [],
 			attributes: {},
-			construct: (state, binding) => new Product(state, binding),
+			construct: (state, binding) => new CustomProduct(state, binding),
 		});
 
 		await withIsolatedBoundDatabase(
 			'b1_modeldef',
-			{
-				definition: {
-					...config,
-					repositories: [repository, custom],
-					models: [ProductDefinition, customModel],
-				},
-			},
+			{ definition: { ...config, models: [ProductDefinition, customModel] } },
 			async (db) => {
-				expect(db.repository(custom).label()).toBe('custom');
-				expect(db.model(customModel).repository()).toBe(db.repository(custom));
-				expect(db.model(ProductDefinition).repository()).not.toBe(db.repository(custom));
+				const custom = db.model(customModel);
+
+				const plain = db.model(ProductDefinition);
+
+				expect(custom.newRecord({}).label()).toBe('custom');
+				expect(plain.newRecord({ title: 'plain' }).label()).toBe('plain');
+				expect(custom.definition.table).toEqual(plain.definition.table);
+				expect(custom).not.toBe(plain);
+				expect(db.model(customModel)).toBe(custom);
 			},
 		);
 	});
@@ -236,7 +217,7 @@ describe('declarative model repositories', () => {
 		const child = defineModel({
 			name: 'DefinitionChild',
 			aliases: ['definition-child'],
-			repository,
+			table,
 			dependencies: [],
 			attributes: {},
 			construct: (state, binding) => new Product(state, binding),
@@ -250,7 +231,7 @@ describe('declarative model repositories', () => {
 
 		const parent = defineModel({
 			name: 'DefinitionParent',
-			repository,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['sku', 'title'] },
 			construct: (state, binding) => new Parent(state, binding),
@@ -274,7 +255,7 @@ describe('declarative model repositories', () => {
 			defineModel({
 				name,
 				aliases: ['duplicate'],
-				repository,
+				table,
 				dependencies: [],
 				attributes: {},
 				construct: (state, binding) => {
@@ -292,7 +273,7 @@ describe('declarative model repositories', () => {
 	test('unregistered definitions reject before constructing a model', async () => {
 		const missing: ModelDefinition<Row, 'sku', Product> = defineModel({
 			name: 'Missing',
-			repository,
+			table,
 			dependencies: [],
 			attributes: {},
 			construct: (state, binding) => new Product(state, binding),
@@ -300,7 +281,7 @@ describe('declarative model repositories', () => {
 
 		await withIsolatedBoundDatabase('b1_modeldef', { definition: config }, async (db) => {
 			expect(() => db.model(missing)).toThrow();
-			expect(db.model(ProductDefinition).repository().getTable()).toEqual(table);
+			expect(db.model(ProductDefinition).definition.table).toEqual(table);
 		});
 	});
 });

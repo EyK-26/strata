@@ -277,21 +277,16 @@ export function defineAccountDirectory({
 					// Coalesce writes during bursts. A concurrent touch must never move the timestamp backwards.
 					if (credential.touch) {
 						await database
-							.model(ApiToken)
-							.repository()
-							.updateWhere(
-								{
-									last_used_at: database.dialect.timestampValue(new Date()),
-								},
-								{
-									where: {
-										id: tokenRow.get('id'),
-										user_id,
-										token_hash: hashed,
-										last_used_at: tokenRow.get('last_used_at'),
-									},
-								},
-							);
+							.table(database.model(ApiToken).definition.table)
+							.where({
+								id: tokenRow.get('id'),
+								user_id,
+								token_hash: hashed,
+								last_used_at: tokenRow.get('last_used_at'),
+							})
+							.update({
+								last_used_at: database.dialect.timestampValue(new Date()),
+							});
 					}
 
 					return current;

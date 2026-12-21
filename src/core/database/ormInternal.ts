@@ -13,20 +13,17 @@ import {
 	withoutModelScope,
 } from '../runtime/modelScope';
 
-import type { BaseRepository } from './baseRepository';
 import type {
 	AnyModelDefinition,
-	AnyRepositoryDefinition,
 	BoundModel,
 	ForceDeletedRow,
 	ModelBinding,
 	ModelDefinition,
+	ModelHooks,
 	ModelObserver,
 	ModelState,
-	RepositoryAction,
-	RepositoryBinding,
-	RepositoryDefinition,
-	RepositoryHooks,
+	MutationAction,
+	TableBinding,
 } from './definitions';
 import type { DatabaseConnectionOptions } from './driverPorts';
 import type { Model } from './model';
@@ -44,17 +41,9 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly pool: object;
 	readonly branch: object;
 	readonly tenant: ExecutionTenantRef | undefined;
-	/** The definition this binding was created from; see {@link getBindingPorts}. */
-	readonly definition: RepositoryDefinition<R, K, BaseRepository<R, K>>;
-	readonly hooks: RepositoryHooks<R, K> | undefined;
+	readonly onSession: (session: Session) => TableBinding<R, K>;
+	readonly hooks: ModelHooks<R, K> | undefined;
 	readonly assertActive: () => void;
-	readonly repository: <
-		A extends object,
-		B extends keyof A & string,
-		T extends BaseRepository<A, B>,
-	>(
-		definition: RepositoryDefinition<A, B, T>,
-	) => T;
 	/** Erased definitions and classes (morph maps) resolve with caller-supplied types, like names. */
 	readonly model: <A extends object, B extends keyof A & string, M extends Model<A, B>>(
 		definition:
@@ -64,14 +53,14 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 			| AnyModelClass
 			| string,
 	) => BoundModel<A, B, M>;
-	readonly assertMutation: (action: RepositoryAction) => void;
+	readonly assertMutation: (action: MutationAction, kind?: 'bulk') => void;
 	readonly mutation: <V>(
-		action: RepositoryAction,
-		work: (repository: BaseRepository<R, K>) => V | Promise<V>,
+		action: MutationAction,
+		work: (binding: TableBinding<R, K>) => V | Promise<V>,
 	) => Promise<V>;
 	/** Force-deleted publications carry only the deleted key; every other action the full row. */
 	readonly publish: (
-		action: RepositoryAction,
+		action: MutationAction,
 		row: Readonly<R> | ForceDeletedRow<R, K>,
 	) => Promise<void>;
 	readonly registerRestore: (restore: () => undefined) => void;
@@ -93,7 +82,7 @@ const portsKey: unique symbol = Symbol('database.binding.ports');
 function attachBindingPorts<
 	R extends object,
 	K extends keyof R & string,
-	B extends RepositoryBinding<R, K>,
+	B extends TableBinding<R, K>,
 >(binding: B, ports: BindingPorts<R, K>): B {
 	Object.defineProperty(binding, portsKey, { value: ports });
 
@@ -101,7 +90,7 @@ function attachBindingPorts<
 }
 
 function getBindingPorts<R extends object, K extends keyof R & string>(
-	binding: RepositoryBinding<R, K>,
+	binding: TableBinding<R, K>,
 ): BindingPorts<R, K> {
 	const ports = Object.getOwnPropertyDescriptor(binding, portsKey)?.value as
 		BindingPorts<R, K> | undefined;
@@ -111,19 +100,6 @@ function getBindingPorts<R extends object, K extends keyof R & string>(
 	}
 
 	return ports;
-}
-
-/**
- * Re-attaches the row types that `BindingPorts.definition` erases. Invariant: callers pass
- * a definition read from the ports of a binding for `R`/`K` (ports are only attached from
- * that binding's own registered definition), so the narrowing restores the original type.
- * The registry erases rows to `Record<string, unknown>`; the definition carries no runtime
- * evidence of `R`, so this downcast is the single checked-by-construction boundary.
- */
-function typedRepositoryDefinition<R extends object, K extends keyof R & string>(
-	definition: AnyRepositoryDefinition,
-): RepositoryDefinition<R, K, BaseRepository<R, K>> {
-	return definition as RepositoryDefinition<R, K, BaseRepository<R, K>>;
 }
 
 /** Per-attached-binding state, not a mutable per-class or app-global association. */
@@ -190,7 +166,7 @@ function createMutationPorts(ownership: OwnedExecution, assertActive: () => void
 }
 
 export type { BindingPorts, ModelBinding, Session };
-export { attachBindingPorts, createMutationPorts, getBindingPorts, typedRepositoryDefinition };
+export { attachBindingPorts, createMutationPorts, getBindingPorts };
 
 interface SessionIdentity {
 	readonly self: Session;

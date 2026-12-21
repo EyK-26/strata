@@ -415,7 +415,7 @@ import { User } from "../models/User.ts";
       return false;
     }
 
-    const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}async values => (await users.create({}, values)).toObject(), emailColumns);
+    const factory = await createUserFactory("StrataDemo!ChangeMe", ${plan.decisions.schemaTenants ? 'homeTenant.id, ' : ''}values => users.create({}, values), emailColumns);
 
     ${rlsOn ? 'const demo = ' : ''}await factory.create({ name: "Demo User", email, is_admin: false${verifyOn ? ', email_verified_at: selected.dialect.timestampValue(new Date())' : ''} });${
 			rlsOn
@@ -430,8 +430,7 @@ import { User } from "../models/User.ts";
 
     return true;`;
 
-	// Seeders run in the application itself: every registered model, repository and provider
-	// service (model observers included) is available to them.
+	// Seeders use the application’s registered models, including their observers.
 	const applicationImports = rlsOn
 		? `import { bootstrapApp } from "../bootstrap/createApp.ts";
 import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";

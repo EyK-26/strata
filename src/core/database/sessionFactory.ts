@@ -105,7 +105,7 @@ function createDatabaseSession(
 		};
 
 		const session: DatabaseSession = {
-			repository: (definition) => registry.repository(definition),
+			table: (definition) => registry.table(definition),
 			get model() {
 				return registry.model;
 			},

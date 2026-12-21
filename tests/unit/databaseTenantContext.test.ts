@@ -5,7 +5,7 @@ import {
 	runWithScopedTenantTransaction,
 } from '@getstrata/core/tenant/databaseTenantContext';
 
-import type { SqlFixture } from '../helpers/boundRepositoryHarness';
+import type { SqlFixture } from '../helpers/boundTableHarness';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 function sqlFixture(

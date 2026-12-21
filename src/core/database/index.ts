@@ -1,27 +1,22 @@
 export type {
-	AfterCommitRepositoryContext,
-	AfterCommitRepositoryListener,
+	AfterCommitModelContext,
+	AfterCommitModelListener,
 	BoundModel,
 	ForceDeletedRow,
 	ModelBinding,
 	ModelDefinition,
 	ModelObserver,
 	ModelState,
-	RepositoryAction,
-	RepositoryBinding,
-	RepositoryDefinition,
-	RepositoryEffectsDeclaration,
-	RepositoryHooks,
-	RepositoryPublication,
-	RepositoryRow,
-	TransactionalRepositoryListener,
-	TypedRepositoryEffect,
+	MutationAction,
+	TableBinding,
+	ModelEffectsDeclaration,
+	ModelHooks,
+	ModelPublication,
+	MutationRow,
+	TransactionalModelListener,
+	TypedModelEffect,
 } from '@getstrata/core/database/definitions';
-export {
-	defineRepository,
-	modelEffects,
-	repositoryEffects,
-} from '@getstrata/core/database/definitions';
+export { modelEffects } from '@getstrata/core/database/definitions';
 export {
 	mapDatabaseError,
 	QueryInputError,
@@ -47,10 +42,8 @@ export type {
 	ModelFields,
 } from '@getstrata/core/database/model';
 export {
-	BaseRepository,
 	BelongsToManyRelationQuery,
 	BelongsToRelationQuery,
-	createModel,
 	defineModel,
 	field,
 	HasManyRelationQuery,
@@ -62,7 +55,7 @@ export {
 	MorphOneRelationQuery,
 	MorphToRelationQuery,
 	modelTable,
-	RepositoryQuery,
+	TableQuery,
 } from '#strata-orm-runtime';
 export { createDatabaseConnection } from './connection.ts';
 export type { ActiveDatabaseHandle } from './connectionContext.ts';

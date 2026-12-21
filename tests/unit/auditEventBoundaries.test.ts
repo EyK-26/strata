@@ -31,8 +31,8 @@ function rejectingSession(onExecute: (statement: SqlStatement) => never): Databa
 		model() {
 			throw new Error('Unexpected model lookup.');
 		},
-		repository() {
-			throw new Error('Unexpected repository lookup.');
+		table() {
+			throw new Error('Unexpected table lookup.');
 		},
 	};
 }

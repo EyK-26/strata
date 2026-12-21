@@ -1,17 +1,14 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineRepository, type RepositoryBinding } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import type { QueryOptions } from '@getstrata/core/database/types';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { snapshotQueryPlan } from '../../src/core/database/queryPlanSnapshot';
+import type { TableQuery } from '../../src/core/database/tableQuery';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,
@@ -40,59 +37,21 @@ test('query plans detach binary parameters and do not touch hidden metadata', ()
 
 type Row = { id: number; title: string };
 
-type Gate = {
-	entered: ReturnType<typeof deferred<void>>;
-	release: ReturnType<typeof deferred<void>>;
-};
-
-class GatedNotes extends BaseRepository<Row, 'id'> {
-	#binding: RepositoryBinding<Row, 'id'>;
-	#gate: Gate;
-	constructor(binding: RepositoryBinding<Row, 'id'>, gate: Gate) {
-		super(binding);
-		this.#binding = binding;
-		this.#gate = gate;
-	}
-	override findAll(
-		options: Parameters<BaseRepository<Row, 'id'>['findAll']>[0] = {},
-	): Promise<Row[]> {
-		return this.#binding.run(async () => {
-			this.#gate.entered.resolve();
-			await this.#gate.release.promise;
-
-			return super.findAll(options);
-		});
-	}
-}
-
-test('BP4 pagination snapshots nested filters, projection, joins and ordering before gated readback', async () => {
-	const GateToken = createServiceToken<Gate>('bound.query.gate');
-
-	const gate = { entered: deferred(), release: deferred() };
-
-	const notes = defineRepository<Row, 'id', GatedNotes, readonly [typeof GateToken]>({
-		name: 'GatedNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'snapshot_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [GateToken],
-		create: (binding, dependency) => new GatedNotes(binding, dependency),
+test('BP4 pagination snapshots nested filters, projection, joins and ordering before SQL admission', async () => {
+	const notes = defineTable<Row, 'id'>({
+		name: 'snapshot_notes',
+		primaryKey: 'id',
+		columns: ['id', 'title'],
 	});
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
-		services: [
-			valueService(GateToken, gate),
-			...createDatabaseBindings({
-				default: 'main',
-				repositories: [notes],
-				connections: { main: isolatedConnection(database) },
-			}),
-		],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: isolatedConnection(database) },
+		}),
 	});
 
 	try {
@@ -145,28 +104,23 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 				],
 			};
 
-			const result = db.repository(notes).paginate(options);
+			const result = db.table(notes).withOptions(options).paginate(options);
 
-			try {
-				await bounded(gate.entered.promise, 'pagination readback override entry');
-				present(options.where).title = 'drop';
-				present(options.whereNodes).splice(0);
-				options.page = 3;
-				options.perPage = 9;
+			present(options.where).title = 'drop';
+			present(options.whereNodes).splice(0);
+			options.page = 3;
+			options.perPage = 9;
 
-				if (Array.isArray(options.orderBy)) {
-					present(options.orderBy[0]).direction = 'desc';
-				}
-
-				present(options.select).splice(0, 2, {
-					kind: 'literalText',
-					value: 'mutated',
-					as: 'title',
-				});
-				present(present(present(options.joins)[0]).on[0]).right.column = 'alternate';
-			} finally {
-				gate.release.resolve();
+			if (Array.isArray(options.orderBy)) {
+				present(options.orderBy[0]).direction = 'desc';
 			}
+
+			present(options.select).splice(0, 2, {
+				kind: 'literalText',
+				value: 'mutated',
+				as: 'title',
+			});
+			present(present(present(options.joins)[0]).on[0]).right.column = 'alternate';
 			const page = await bounded(result);
 
 			assert.deepEqual(page.data, [{ id: 1, title: 'keep' }]);
@@ -175,7 +129,6 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 			assert.equal(page.meta.page, 1);
 		});
 	} finally {
-		gate.release.resolve();
 		await app.stop();
 	}
 });
@@ -196,23 +149,18 @@ import { Model } from '@getstrata/core/database/model';
 
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-test('malformed repository and model query snapshots are owned rejections without executing accessors', async () => {
+test('malformed table and model query snapshots are owned rejections without executing accessors', async () => {
 	class Note extends Model<Row, 'id'> {}
 
-	const notes = defineRepository({
-		name: 'InvalidSnapshotNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'invalid_snapshot_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+	const notes = defineTable<Row, 'id'>({
+		name: 'invalid_snapshot_notes',
+		primaryKey: 'id',
+		columns: ['id', 'title'],
 	});
 
 	const note = defineModel({
 		name: 'InvalidSnapshotNote',
-		repository: notes,
+		table: notes,
 		dependencies: [],
 		attributes: { timestamps: false },
 		construct: (state, binding) => new Note(state, binding),
@@ -228,7 +176,6 @@ test('malformed repository and model query snapshots are owned rejections withou
 		createNativePersistenceApplication(
 			{
 				default: 'main',
-				repositories: [notes],
 				models: [note],
 				connections: { main: isolatedConnection(database) },
 			},
@@ -239,7 +186,7 @@ test('malformed repository and model query snapshots are owned rejections withou
 	);
 
 	try {
-		for (const kind of ['repository', 'model query'] as const) {
+		for (const kind of ['table query', 'model query'] as const) {
 			let operation: Promise<unknown> | undefined;
 
 			const malformed = Object.defineProperty({}, 'title', {
@@ -258,8 +205,8 @@ test('malformed repository and model query snapshots are owned rejections withou
 				app.run((db) => {
 					assert.doesNotThrow(() => {
 						operation =
-							kind === 'repository'
-								? db.repository(notes).findAll({ where: malformed })
+							kind === 'table query'
+								? db.table(notes).withOptions({ where: malformed }).get()
 								: db
 										.model(note)
 										.query()
@@ -301,7 +248,7 @@ test('unbranded definition-looking write data is detached ordinary data before a
 
 	let captured: Partial<Values> | undefined;
 
-	const notes = defineRepository({
+	const notes = defineModel({
 		name: 'OrdinarySnapshotNotes',
 		table: defineTable<Values, 'id'>({
 			name: 'ordinary_snapshot_notes',
@@ -310,7 +257,8 @@ test('unbranded definition-looking write data is detached ordinary data before a
 			columns: ['id', 'title', 'kind', 'metadata'],
 		}),
 		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		attributes: { guarded: [], timestamps: false },
+		construct: (state, binding) => new Model(state, binding),
 		hooks: {
 			async transformWrite(_action, values) {
 				captured = values;
@@ -327,7 +275,7 @@ test('unbranded definition-looking write data is detached ordinary data before a
 	const app = await withIsolatedPostgresSetup([database], () =>
 		createNativePersistenceApplication({
 			default: 'main',
-			repositories: [notes],
+			models: [notes],
 			connections: { main: isolatedConnection(database) },
 		}),
 	);
@@ -338,11 +286,11 @@ test('unbranded definition-looking write data is detached ordinary data before a
 				text: 'CREATE TABLE ordinary_snapshot_notes (id SERIAL PRIMARY KEY, title TEXT, kind TEXT, metadata JSONB)',
 				params: [],
 			});
-			for (const kind of ['model', 'repository']) {
+			for (const kind of ['model', 'table']) {
 				gate = { entered: deferred(), release: deferred() };
 				const input = { kind, metadata: { label: 'original' }, title: 'source' };
 
-				const saved = db.repository(notes).create(input);
+				const saved = db.model(notes).create(input);
 
 				await bounded(gate.entered.promise);
 				try {
@@ -354,7 +302,7 @@ test('unbranded definition-looking write data is detached ordinary data before a
 				} finally {
 					gate.release.resolve();
 				}
-				assert.equal((await saved).title, 'original');
+				assert.equal((await saved).data.title, 'original');
 			}
 
 			assert.deepEqual(
@@ -374,23 +322,18 @@ test('unbranded definition-looking write data is detached ordinary data before a
 	}
 });
 
-test('genuine RepositoryQuery exposes detached options and owns malformed snapshots and expired waiter denial', async () => {
-	const notes = defineRepository({
-		name: 'RepositorySnapshotNotes',
-		table: defineTable<Row, 'id'>({
-			name: 'repository_snapshot_notes',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+test('genuine table query exposes detached options and owns malformed snapshots and expired waiter denial', async () => {
+	const notes = defineTable<Row, 'id'>({
+		name: 'table_snapshot_notes',
+		primaryKey: 'id',
+		columns: ['id', 'title'],
 	});
 
 	let sql = 0;
 
 	let getters = 0;
 
-	let expired: ReturnType<BaseRepository<Row, 'id'>['query']> | undefined;
+	let expired: TableQuery<Row, 'id'> | undefined;
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
@@ -398,7 +341,6 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 		createNativePersistenceApplication(
 			{
 				default: 'main',
-				repositories: [notes],
 				connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
 			},
 			() => {
@@ -410,14 +352,14 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 	try {
 		await app.run(async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE repository_snapshot_notes (id INTEGER PRIMARY KEY, title TEXT)',
+				text: 'CREATE TABLE table_snapshot_notes (id INTEGER PRIMARY KEY, title TEXT)',
 				params: [],
 			});
 			await db.execute({
-				text: "INSERT INTO repository_snapshot_notes VALUES (1,'original'),(2,'other')",
+				text: "INSERT INTO table_snapshot_notes VALUES (1,'original'),(2,'other')",
 				params: [],
 			});
-			const query = db.repository(notes).query().whereIn('id', [1]).orderBy({ id: 'asc' });
+			const query = db.table(notes).whereIn('id', [1]).orderBy({ id: 'asc' });
 
 			const first = query.getOptions();
 
@@ -447,11 +389,8 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 
 			assert.throws(
 				() =>
-					db
-						.repository(notes)
-						.query()
-						.withHasMany('children', relation, db.connection('other').repository(notes)),
-				/Eager repositories must belong to the exact same live session/,
+					db.table(notes).withHasMany('children', relation, db.connection('other').table(notes)),
+				/Related tables must belong to the exact same live session/,
 			);
 			assert.equal(
 				sql,
@@ -460,10 +399,9 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 			);
 			assert.deepEqual(
 				await db
-					.repository(notes)
-					.query()
+					.table(notes)
 					.where({ id: 1 })
-					.withHasMany('children', relation, db.repository(notes))
+					.withHasMany('children', relation, db.table(notes))
 					.get(),
 				[{ id: 1, title: 'original', children: [{ id: 1, title: 'original' }] }],
 			);
@@ -482,10 +420,9 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 			};
 
 			const eager = db
-				.repository(notes)
-				.query()
+				.table(notes)
 				.where({ id: 1 })
-				.withHasMany('children', mutable, db.repository(notes));
+				.withHasMany('children', mutable, db.table(notes));
 
 			mutable.localKey = 'id';
 			mutable.foreignKey = 'id';
@@ -516,7 +453,7 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 			app.run((db) => {
 				// orWhere retains a caller-provided condition as public query metadata;
 				// its terminal snapshot must reject it without reading an accessor.
-				const query = db.repository(notes).query().orWhere(malformed);
+				const query = db.table(notes).orWhere(malformed);
 
 				assert.doesNotThrow(() => {
 					waiter = query.get();
@@ -549,7 +486,7 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 		);
 		assert.equal(sql, before);
 		await app.run(async (db) => {
-			assert.deepEqual(await db.repository(notes).query().orderBy({ id: 'asc' }).get(), [
+			assert.deepEqual(await db.table(notes).orderBy({ id: 'asc' }).get(), [
 				{ id: 1, title: 'original' },
 				{ id: 2, title: 'other' },
 			]);

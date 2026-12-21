@@ -1,10 +1,9 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import type { Model } from '../model.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasOneRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import type { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import { HasManyRelationQuery } from './hasMany.ts';
@@ -12,6 +11,7 @@ import {
 	type ExistsClause,
 	type RelatedModelClass,
 	type RelatedRecord,
+	relationBinding,
 	type RelationHost,
 	type RelationKind,
 	snapshotHost,
@@ -56,7 +56,7 @@ class HasOneRelationQuery<
 		work: (plan: HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey>, input: A) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
@@ -87,7 +87,7 @@ class HasOneRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		this.inner.snapshot().limit(1).applyEagerLoad(query, alias);
 	}
 

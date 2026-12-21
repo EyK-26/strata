@@ -2,8 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository, type ModelObserver } from '@getstrata/core/database/definitions';
+import type { ModelObserver } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
 import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseSession } from '@getstrata/core/database/session';
@@ -103,48 +102,27 @@ function declarations(restrictVisibility: boolean, enableObservers: boolean) {
 
 	const commentObserver = createServiceToken<ModelObserver<CommentModel>>('Comment.observer');
 
-	const articleownerRepository = defineRepository({
-		name: 'ArticleOwner.repo',
-		table: articleOwners,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const articleownerDefinition = defineModel({
 		name: 'ArticleOwner',
-		repository: articleownerRepository,
+		table: articleOwners,
 		dependencies: [] as const,
 		attributes: {},
 		scopes: restrictVisibility ? [(query) => query.where({ id: 1 })] : [],
 		construct: (state, binding) => new ArticleOwner(state, binding),
 	});
 
-	const videoownerRepository = defineRepository({
-		name: 'VideoOwner.repo',
-		table: videoOwners,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const videoownerDefinition = defineModel({
 		name: 'VideoOwner',
-		repository: videoownerRepository,
+		table: videoOwners,
 		dependencies: [] as const,
 		attributes: {},
 		scopes: restrictVisibility ? [(query) => query.where({ id: 2 })] : [],
 		construct: (state, binding) => new VideoOwner(state, binding),
 	});
 
-	const articleRepository = defineRepository({
-		name: 'Article.repo',
-		table: articles,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const articleDefinition = defineModel({
 		name: 'Article',
-		repository: articleRepository,
+		table: articles,
 		dependencies: [] as const,
 		attributes: {},
 		observers: enableObservers ? [articleObserver] : [],
@@ -152,62 +130,34 @@ function declarations(restrictVisibility: boolean, enableObservers: boolean) {
 		construct: (state, binding) => new Article(state, binding),
 	});
 
-	const videoRepository = defineRepository({
-		name: 'Video.repo',
-		table: videos,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const videoDefinition = defineModel({
 		name: 'Video',
-		repository: videoRepository,
+		table: videos,
 		dependencies: [] as const,
 		attributes: {},
 		construct: (state, binding) => new Video(state, binding),
 	});
 
-	const videowithoutownerRepository = defineRepository({
-		name: 'VideoWithoutOwner.repo',
-		table: videos,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const videowithoutownerDefinition = defineModel({
 		name: 'VideoWithoutOwner',
-		repository: videowithoutownerRepository,
+		table: videos,
 		dependencies: [] as const,
 		attributes: {},
 		construct: (state, binding) => new VideoWithoutOwner(state, binding),
 	});
 
-	const commentmodelRepository = defineRepository({
-		name: 'CommentModel.repo',
-		table: comments,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const commentmodelDefinition = defineModel({
 		name: 'CommentModel',
-		repository: commentmodelRepository,
+		table: comments,
 		dependencies: [] as const,
 		attributes: {},
 		observers: enableObservers ? [commentObserver] : [],
 		construct: (state, binding) => new CommentModel(state, binding),
 	});
 
-	const commentwithmissingrelationRepository = defineRepository({
-		name: 'CommentWithMissingRelation.repo',
-		table: comments,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
 	const commentwithmissingrelationDefinition = defineModel({
 		name: 'CommentWithMissingRelation',
-		repository: commentwithmissingrelationRepository,
+		table: comments,
 		dependencies: [] as const,
 		attributes: {},
 		construct: (state, binding) => new CommentWithMissingRelation(state, binding),
@@ -235,15 +185,7 @@ function declarations(restrictVisibility: boolean, enableObservers: boolean) {
 				}),
 			}),
 		],
-		repositories: [
-			articleownerRepository,
-			videoownerRepository,
-			articleRepository,
-			videoRepository,
-			videowithoutownerRepository,
-			commentmodelRepository,
-			commentwithmissingrelationRepository,
-		],
+
 		models: [
 			articleownerDefinition,
 			videoownerDefinition,
@@ -291,7 +233,9 @@ function bindGraph(database: DatabaseSession, graph: ReturnType<typeof declarati
 }
 
 async function fixture<T>(
-	work: (graph: ReturnType<typeof bindGraph> & { queries: string[] }) => T | Promise<T>,
+	work: (
+		graph: ReturnType<typeof bindGraph> & { queries: string[]; database: DatabaseSession },
+	) => T | Promise<T>,
 	restrictVisibility = false,
 	enableObservers = false,
 ) {
@@ -304,7 +248,7 @@ async function fixture<T>(
 		{
 			definition: {
 				default: 'test',
-				repositories: graph.repositories,
+
 				models: graph.models,
 			},
 			services: graph.services,
@@ -341,16 +285,16 @@ async function fixture<T>(
 			const f = bindGraph(database, graph);
 
 			for (const id of [1, 2]) {
-				await f.ArticleOwner.repository().create({ id, name: `article-${id}` });
-				await f.VideoOwner.repository().create({ id, name: `video-${id}` });
-				await f.Article.repository().create({ id, owner_id: id });
-				await f.Video.repository().create({ id, owner_id: id });
-				await f.CommentModel.repository().create({
+				await database.table(f.ArticleOwner.definition.table).create({ id, name: `article-${id}` });
+				await database.table(f.VideoOwner.definition.table).create({ id, name: `video-${id}` });
+				await database.table(f.Article.definition.table).create({ id, owner_id: id });
+				await database.table(f.Video.definition.table).create({ id, owner_id: id });
+				await database.table(f.CommentModel.definition.table).create({
 					id: id * 2 - 1,
 					subject_type: 'article',
 					subject_id: id,
 				});
-				await f.CommentModel.repository().create({
+				await database.table(f.CommentModel.definition.table).create({
 					id: id * 2,
 					subject_type: 'video',
 					subject_id: id,
@@ -359,7 +303,7 @@ async function fixture<T>(
 
 			queries.length = 0;
 
-			return work({ ...f, queries });
+			return work({ ...f, database, queries });
 		},
 	);
 }
@@ -541,7 +485,7 @@ test('an already eager flat morph record can load a nested owner without refresh
 		}
 
 		expect(row.loaded<Record<string, unknown>>('subject')).toEqual({ id: 1, owner_id: 1 });
-		await f.Article.repository().updateById(1, { owner_id: 2 });
+		await f.database.table(f.Article.definition.table).updateById(1, { owner_id: 2 });
 		f.queries.length = 0;
 		await row.load('subject.owner');
 		const subject = row.loaded<InstanceType<typeof f.ArticleClass>>('subject');
@@ -616,11 +560,11 @@ test('retrieved observers can invalidate a present morph target before nested tr
 test('retrieved observers can materialize an initially absent morph target', async () => {
 	await fixture(
 		async (f) => {
-			await f.Article.repository().deleteById(2);
+			await f.database.table(f.Article.definition.table).deleteById(2);
 			f.observers.CommentModel = {
 				async retrieved(model) {
 					if (Number(model.id) === 3) {
-						await f.Article.repository().create({ id: 2, owner_id: 2 });
+						await f.database.table(f.Article.definition.table).create({ id: 2, owner_id: 2 });
 						model.setLoaded('subject', undefined);
 					}
 				},

@@ -1,4 +1,3 @@
-import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type { ModelQuery } from '@getstrata/core/database/model';
 import {
 	belongsTo,
@@ -9,6 +8,7 @@ import {
 	morphOne,
 	morphTo,
 } from '@getstrata/core/database/relationships';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 import type { QueryOptions } from '@getstrata/core/database/types';
 
 type Parent = { id: number; parent_id: number; owner_type: string; owner_id: number };
@@ -18,8 +18,8 @@ type Child = { id: number; parent_id: number; owner_type: string; owner_id: numb
 type Pivot = { parent_id: number; child_id: number };
 
 declare const query: ModelQuery<{ toObject(): Parent }>;
-declare const children: BaseRepository<Child, 'id'>;
-declare const parents: BaseRepository<Parent, 'id'>;
+declare const children: TableQuery<Child, 'id'>;
+declare const parents: TableQuery<Parent, 'id'>;
 
 function contracts() {
 	const many = hasMany<Parent, Child>({
@@ -70,7 +70,7 @@ function contracts() {
 		new Map<string, QueryOptions<Child>>([['child', { orderBy: { label: 'asc' } }]]),
 	);
 	same.withHasManyThrough('far', through, children, { orderBy: { label: 'desc' } });
-	// @ts-expect-error A related repository remains required.
+	// @ts-expect-error A related records remains required.
 	query.withHasMany('children', many);
 	// @ts-expect-error Related ordering belongs to Child, not an arbitrary record.
 	query.withHasMany('children', many, children, { orderBy: { missing: 'asc' } });
@@ -81,7 +81,7 @@ function contracts() {
 			foreignKey: 'parent_id',
 			ownerKey: 'slug',
 		}),
-		// @ts-expect-error A string key is not the numeric child repository's primary key.
+		// @ts-expect-error A string key is not the numeric child records's primary key.
 		children,
 	);
 	query.withMorphTo(

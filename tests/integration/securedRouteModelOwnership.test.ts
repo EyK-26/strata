@@ -11,9 +11,7 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { ServiceContainer } from '@getstrata/core/contracts/container';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import { etagFromResource } from '@getstrata/core/http/etag';
@@ -340,15 +338,10 @@ for (const kind of ['numeric', 'key'] as const) {
 	});
 }
 
-const widgets = defineRepository({
-	name: 'OwnershipWidgets',
-	table: defineTable<Row, 'id'>({
-		name: 'widgets',
-		primaryKey: 'id',
-		columns: ['id', 'tenant_id', 'name', 'updated_at'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+const widgets = defineTable<Row, 'id'>({
+	name: 'widgets',
+	primaryKey: 'id',
+	columns: ['id', 'tenant_id', 'name', 'updated_at'],
 });
 
 test('two actual composed applications retain their own gate, selected tenant and captured ETag flags', async () => {
@@ -370,7 +363,6 @@ test('two actual composed applications retain their own gate, selected tenant an
 			services: createDatabaseBindings({
 				default: 'main',
 				connections: { main: isolatedConnection(isolated) },
-				repositories: [widgets],
 			}),
 		});
 
@@ -411,7 +403,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 				text: 'CREATE TABLE widgets(id INTEGER PRIMARY KEY,tenant_id INTEGER,name TEXT,updated_at TEXT)',
 				params: [],
 			});
-			await database.repository(widgets).create({ ...row, tenant_id: tenantId, name });
+			await database.table(widgets).create({ ...row, tenant_id: tenantId, name });
 		});
 		let controlled: ReturnType<typeof deferred> | undefined,
 			entered: ReturnType<typeof deferred> | undefined;
@@ -489,13 +481,13 @@ test('two actual composed applications retain their own gate, selected tenant an
 		const route = (action: 'view' | 'update') =>
 			selectedKernel.route<RouteRequest<Params>>(
 				async (req, ports) => {
-					const repository = ports.database.repository(widgets);
+					const records = ports.database.table(widgets);
 
 					return securedBindRouteModel(
 						'id',
 						async (id) => {
 							const record = (
-								await repository.findAll({ where: { id, tenant_id: ports.established.tenant.id } })
+								await records.clone().where({ id, tenant_id: ports.established.tenant.id }).get()
 							)[0];
 
 							assert.ok(record);
@@ -507,7 +499,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 							handlers++;
 
 							if (action === 'update') {
-								await repository.updateById(record.id, { name: `${name} updated` });
+								await records.updateById(record.id, { name: `${name} updated` });
 							}
 
 							return Response.json(record);
@@ -529,7 +521,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 				return { entered, decision: controlled };
 			},
 			stored: () =>
-				invoke({ kind: 'command' }, ({ database }) => database.repository(widgets).findById(1)),
+				invoke({ kind: 'command' }, ({ database }) => database.table(widgets).findById(1)),
 		};
 	}
 

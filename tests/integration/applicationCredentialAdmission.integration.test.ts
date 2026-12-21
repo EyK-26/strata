@@ -46,7 +46,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			root,
 			database: () => isolatedConnection(database),
 			models: [],
-			repositories: [],
+
 			outbox: { listeners: [] },
 			tenancy: 'none',
 			frontend: 'api',

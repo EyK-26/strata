@@ -1,9 +1,7 @@
-import type { ModelBinding, RepositoryDefinition } from '@getstrata/core/database/definitions';
+import type { TableBinding } from '@getstrata/core/database/definitions';
 
 import { getBindingPorts } from '#strata-orm-internal';
 
-import type BaseRepository from './baseRepository.ts';
-import { getRepositoryBinding } from './baseRepository.ts';
 import type { Model } from './model.ts';
 import type { ModelPort } from './modelAccess.ts';
 import { snapshotAttributes } from './modelAttributes.ts';
@@ -23,10 +21,13 @@ import type {
 	HasOneRelation,
 } from './relationships.ts';
 import { getByRelationKey } from './relationships.ts';
+import { assertRelatedTable } from './tablePorts.ts';
+import { getTableBinding, type TableQuery } from './tableQuery.ts';
+import { loadBelongsTo, loadBelongsToMany, loadHasMany } from './tableRelationLoaders.ts';
 import type { QueryOptions } from './types.ts';
 
 /*
- * Repository-backed eager loaders behind Model.loadHasMany/loadHasOne/loadBelongsTo/
+ * Eager loaders behind Model.loadHasMany/loadHasOne/loadBelongsTo/
  * loadBelongsToMany. Each reads a snapshot of the owner's attributes inside its binding.
  */
 
@@ -77,21 +78,17 @@ function assignRelation<Self extends object, Alias extends string, V>(
 	return Object.assign(owner, { [as]: loaded }) as Self & Record<Alias, V>;
 }
 
-function relatedRepositoryDefinition<R extends object, K extends keyof R & string>(
-	repository: BaseRepository<R, K>,
-	session: ModelBinding<R, K, BaseRepository<R, K>>['session'],
-): RepositoryDefinition<R, K, BaseRepository<R, K>> {
-	const binding = getRepositoryBinding(repository);
+function relatedBinding<
+	R extends object,
+	K extends keyof R & string,
+	A extends object,
+	B extends keyof A & string,
+>(query: TableQuery<R, K>, owner: TableBinding<A, B>): TableBinding<R, K> {
+	const binding = getTableBinding(query);
 
-	const ports = getBindingPorts(binding);
+	assertRelatedTable(owner, binding);
 
-	ports.assertActive();
-
-	if (binding.session !== session) {
-		throw new TypeError('Related repository requires the exact active session.');
-	}
-
-	return ports.definition;
+	return binding;
 }
 
 function loadHasManyInto<
@@ -99,6 +96,7 @@ function loadHasManyInto<
 	PrimaryKey extends keyof TEntity & string,
 	Self extends Model<TEntity, PrimaryKey>,
 	TChild extends object,
+	ChildKey extends keyof TChild & string,
 	LocalKey extends keyof TEntity & string,
 	ForeignKey extends keyof TChild & string,
 	Alias extends string,
@@ -107,7 +105,7 @@ function loadHasManyInto<
 	port: ModelPort<TEntity, PrimaryKey>,
 	as: Alias,
 	relation: HasManyRelation<TEntity, TChild, LocalKey, ForeignKey>,
-	childRepository: BaseRepository<TChild, keyof TChild & string>,
+	child: TableQuery<TChild, ChildKey>,
 	options: Omit<QueryOptions<TChild>, 'where'>,
 ): Promise<Self & Record<Alias, TChild[]>> {
 	return readTerminal(
@@ -116,13 +114,11 @@ function loadHasManyInto<
 		() => ({
 			as,
 			relation,
-			definition: relatedRepositoryDefinition(childRepository, port.binding.session),
 			options,
 		}),
 		async (attributes, plan) => {
-			const repository = port.binding.session.repository(plan.definition);
-
-			const grouped = await repository.loadHasManyForParents(
+			const grouped = await loadHasMany(
+				relatedBinding(child, port.binding),
 				[attributes],
 				plan.relation,
 				plan.options,
@@ -140,6 +136,7 @@ function loadHasOneInto<
 	PrimaryKey extends keyof TEntity & string,
 	Self extends Model<TEntity, PrimaryKey>,
 	TChild extends object,
+	ChildKey extends keyof TChild & string,
 	LocalKey extends keyof TEntity & string,
 	ForeignKey extends keyof TChild & string,
 	Alias extends string,
@@ -148,7 +145,7 @@ function loadHasOneInto<
 	port: ModelPort<TEntity, PrimaryKey>,
 	as: Alias,
 	relation: HasOneRelation<TEntity, TChild, LocalKey, ForeignKey>,
-	childRepository: BaseRepository<TChild, keyof TChild & string>,
+	child: TableQuery<TChild, ChildKey>,
 	options: Omit<QueryOptions<TChild>, 'where'>,
 ): Promise<Self & Record<Alias, TChild | undefined>> {
 	return readTerminal(
@@ -157,13 +154,11 @@ function loadHasOneInto<
 		() => ({
 			as,
 			relation,
-			definition: relatedRepositoryDefinition(childRepository, port.binding.session),
 			options: { ...options, limit: 1 },
 		}),
 		async (attributes, plan) => {
-			const repository = port.binding.session.repository(plan.definition);
-
-			const grouped = await repository.loadHasManyForParents(
+			const grouped = await loadHasMany(
+				relatedBinding(child, port.binding),
 				[attributes],
 				// A has-one loads exactly like a has-many and keeps the first match.
 				{ ...plan.relation, type: 'hasMany' },
@@ -190,7 +185,7 @@ function loadBelongsToInto<
 	port: ModelPort<TEntity, PrimaryKey>,
 	as: Alias,
 	relation: BelongsToRelation<TEntity, TParent, ForeignKey, OwnerKey>,
-	parentRepository: BaseRepository<TParent, OwnerKey>,
+	parent: TableQuery<TParent, OwnerKey>,
 	options: Omit<QueryOptions<TParent>, 'where'>,
 ): Promise<Self & Record<Alias, TParent | undefined>> {
 	return readTerminal(
@@ -199,14 +194,14 @@ function loadBelongsToInto<
 		() => ({
 			as,
 			relation,
-			definition: relatedRepositoryDefinition(parentRepository, port.binding.session),
 			options,
 		}),
 		async (attributes, plan) => {
-			const grouped = await port.binding.repository.loadBelongsToForParents(
+			const grouped = await loadBelongsTo(
+				port.binding,
 				[attributes],
 				plan.relation,
-				port.binding.session.repository(plan.definition),
+				getTableBinding(parent),
 				plan.options,
 			);
 
@@ -241,7 +236,7 @@ function loadBelongsToManyInto<
 		ForeignPivotKey,
 		RelatedPivotKey
 	>,
-	relatedRepository: BaseRepository<TRelated, RelatedKey>,
+	related: TableQuery<TRelated, RelatedKey>,
 	options: Omit<QueryOptions<TRelated>, 'where'>,
 ): Promise<Self & Record<Alias, TRelated[]>> {
 	return readTerminal(
@@ -250,14 +245,14 @@ function loadBelongsToManyInto<
 		() => ({
 			as,
 			relation,
-			definition: relatedRepositoryDefinition(relatedRepository, port.binding.session),
 			options,
 		}),
 		async (attributes, plan) => {
-			const grouped = await port.binding.repository.loadBelongsToManyForParents(
+			const grouped = await loadBelongsToMany(
+				port.binding,
 				[attributes],
 				plan.relation,
-				port.binding.session.repository(plan.definition),
+				getTableBinding(related),
 				plan.options,
 			);
 

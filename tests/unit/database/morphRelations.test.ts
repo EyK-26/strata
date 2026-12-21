@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import {
 	indexMorphManyRelation,
 	indexMorphOneRelation,
@@ -11,9 +9,10 @@ import {
 	morphTo,
 } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
-import { withRepositories } from '../../helpers/boundRepositoryHarness';
+import { withTables } from '../../helpers/boundTableHarness';
 
 type Thread = { id: number; title: string };
 
@@ -31,15 +30,6 @@ const reactionTable = defineTable<Reaction, 'id'>({
 	name: 'reactions',
 	primaryKey: 'id',
 	columns: ['id', 'user_id', 'reactable_type', 'reactable_id', 'kind'],
-});
-
-class ReactionRepository extends BaseRepository<Reaction, 'id'> {}
-
-const ReactionRepositoryDefinition = defineRepository({
-	name: 'ReactionRepository',
-	table: reactionTable,
-	dependencies: [],
-	create: (binding) => new ReactionRepository(binding),
 });
 
 const threadHasReactions = morphMany<Thread, Reaction, 'id', 'reactable_type', 'reactable_id'>({
@@ -158,74 +148,62 @@ describe('morph relation eager loading', () => {
 	test('loadMorphManyForParents filters by morph type', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[ReactionRepositoryDefinition] as const,
-			async ([reactions]) => {
-				connection.queue([
-					{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-					{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-				]);
+		await withTables(connection, [reactionTable] as const, async ([reactions]) => {
+			connection.queue([
+				{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
+				{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
+			]);
 
-				const grouped = await reactions.loadMorphManyForParents(
-					[{ id: 1, title: 'Thread' }],
-					threadHasReactions,
-				);
+			const grouped = await reactions.loadMorphManyForParents(
+				[{ id: 1, title: 'Thread' }],
+				threadHasReactions,
+			);
 
-				expect(grouped.get(1)).toHaveLength(2);
-				expect(connection.calls[0]?.params).toContain('forum_thread');
-			},
-		);
+			expect(grouped.get(1)).toHaveLength(2);
+			expect(connection.calls[0]?.params).toContain('forum_thread');
+		});
 	});
 
 	test('loadMorphManyForParents returns empty groups for no parents', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[ReactionRepositoryDefinition] as const,
-			async ([reactions]) => {
-				const grouped = await reactions.loadMorphManyForParents([], threadHasReactions);
+		await withTables(connection, [reactionTable] as const, async ([reactions]) => {
+			const grouped = await reactions.loadMorphManyForParents([], threadHasReactions);
 
-				expect(grouped.size).toBe(0);
-				expect(connection.calls).toHaveLength(0);
-			},
-		);
+			expect(grouped.size).toBe(0);
+			expect(connection.calls).toHaveLength(0);
+		});
 	});
 
 	test('loadMorphOneForParents returns the first matching child', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[ReactionRepositoryDefinition] as const,
-			async ([reactions]) => {
-				const relation = morphOne<Thread, Reaction, 'id', 'reactable_type', 'reactable_id'>({
-					name: 'featured_reaction',
-					localKey: 'id',
-					morphTypeKey: 'reactable_type',
-					morphIdKey: 'reactable_id',
-					morphType: 'forum_thread',
-				});
+		await withTables(connection, [reactionTable] as const, async ([reactions]) => {
+			const relation = morphOne<Thread, Reaction, 'id', 'reactable_type', 'reactable_id'>({
+				name: 'featured_reaction',
+				localKey: 'id',
+				morphTypeKey: 'reactable_type',
+				morphIdKey: 'reactable_id',
+				morphType: 'forum_thread',
+			});
 
-				connection.queue([
-					{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-					{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
-					{ id: 12, user_id: 3, reactable_type: 'forum_thread', reactable_id: 2, kind: 'like' },
-				]);
+			connection.queue([
+				{ id: 10, user_id: 1, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
+				{ id: 11, user_id: 2, reactable_type: 'forum_thread', reactable_id: 1, kind: 'like' },
+				{ id: 12, user_id: 3, reactable_type: 'forum_thread', reactable_id: 2, kind: 'like' },
+			]);
 
-				const grouped = await reactions.loadMorphOneForParents(
-					[
-						{ id: 1, title: 'Thread' },
-						{ id: 2, title: 'Other' },
-					],
-					relation,
-				);
+			const grouped = await reactions.loadMorphOneForParents(
+				[
+					{ id: 1, title: 'Thread' },
+					{ id: 2, title: 'Other' },
+				],
+				relation,
+			);
 
-				expect(grouped.get(1)?.id).toBe(10);
-				expect(grouped.get(2)?.id).toBe(12);
-			},
-		);
+			expect(grouped.get(1)?.id).toBe(10);
+			expect(grouped.get(2)?.id).toBe(12);
+		});
 	});
 
 	test('withMorphMany attaches reactions on parent query', async () => {
@@ -237,18 +215,9 @@ describe('morph relation eager loading', () => {
 			columns: ['id', 'title'],
 		});
 
-		class ThreadRepository extends BaseRepository<Thread, 'id'> {}
-
-		const ThreadRepositoryDefinition = defineRepository({
-			name: 'ThreadRepository',
-			table: threadTable,
-			dependencies: [],
-			create: (binding) => new ThreadRepository(binding),
-		});
-
-		await withRepositories(
+		await withTables(
 			connection,
-			[ReactionRepositoryDefinition, ThreadRepositoryDefinition] as const,
+			[reactionTable, threadTable] as const,
 			async ([reactions, threads]) => {
 				connection.queue([{ id: 1, title: 'Thread' }]);
 				connection.queue([
@@ -256,7 +225,7 @@ describe('morph relation eager loading', () => {
 				]);
 
 				const rows = await threads
-					.query()
+					.clone()
 					.withMorphMany('reactions', threadHasReactions, reactions)
 					.get();
 
@@ -282,18 +251,9 @@ describe('morph relation eager loading', () => {
 			columns: ['id', 'title'],
 		});
 
-		class ThreadRepository extends BaseRepository<Thread, 'id'> {}
-
-		const ThreadRepositoryDefinition = defineRepository({
-			name: 'ThreadRepository',
-			table: threadTable,
-			dependencies: [],
-			create: (binding) => new ThreadRepository(binding),
-		});
-
-		await withRepositories(
+		await withTables(
 			connection,
-			[ReactionRepositoryDefinition, ThreadRepositoryDefinition] as const,
+			[reactionTable, threadTable] as const,
 			async ([reactions, threads]) => {
 				connection.queue([{ id: 1, title: 'Thread' }]);
 				connection.queue([
@@ -302,7 +262,7 @@ describe('morph relation eager loading', () => {
 				]);
 
 				const rows = await threads
-					.query()
+					.clone()
 					.withMorphOne('featured_reaction', relation, reactions)
 					.get();
 
@@ -332,31 +292,9 @@ describe('morph relation eager loading', () => {
 			columns: ['id', 'title'],
 		});
 
-		class ThreadRepository extends BaseRepository<Thread, 'id'> {}
-
-		const ThreadRepositoryDefinition = defineRepository({
-			name: 'ThreadRepository',
-			table: threadTable,
-			dependencies: [],
-			create: (binding) => new ThreadRepository(binding),
-		});
-
-		class EpisodeRepository extends BaseRepository<Episode, 'id'> {}
-
-		const EpisodeRepositoryDefinition = defineRepository({
-			name: 'EpisodeRepository',
-			table: episodeTable,
-			dependencies: [],
-			create: (binding) => new EpisodeRepository(binding),
-		});
-
-		await withRepositories(
+		await withTables(
 			connection,
-			[
-				ReactionRepositoryDefinition,
-				ThreadRepositoryDefinition,
-				EpisodeRepositoryDefinition,
-			] as const,
+			[reactionTable, threadTable, episodeTable] as const,
 			async ([reactions, threads, episodes]) => {
 				const unknown = {
 					id: 11,
@@ -373,11 +311,11 @@ describe('morph relation eager loading', () => {
 				connection.queue([{ id: 1, title: 'Thread' }]);
 
 				const rows = await reactions
-					.query()
+					.clone()
 					.withMorphTo(
 						'reactable',
 						reactionMorphTo,
-						new Map<string, BaseRepository<Thread | Episode, 'id'>>([
+						new Map<string, TableQuery<Thread | Episode, 'id'>>([
 							['forum_thread', threads],
 							['learn_episode', episodes],
 						]),
@@ -419,17 +357,13 @@ test('orphaned and unknown morph rows cannot attach to supplied parents', async 
 		},
 	};
 
-	await withRepositories(
-		connection,
-		[ReactionRepositoryDefinition] as const,
-		async ([repository]) => {
-			expect(await repository.loadMorphToForChildren([], reactionMorphTo, new Map())).toEqual(
-				new Map(),
-			);
-			expect(
-				await repository.loadMorphToForChildren([unknown], reactionMorphTo, new Map()),
-			).toEqual(new Map());
-			expect(calls).toBe(0);
-		},
-	);
+	await withTables(connection, [reactionTable] as const, async ([reactionQuery]) => {
+		expect(await reactionQuery.loadMorphToForChildren([], reactionMorphTo, new Map())).toEqual(
+			new Map(),
+		);
+		expect(
+			await reactionQuery.loadMorphToForChildren([unknown], reactionMorphTo, new Map()),
+		).toEqual(new Map());
+		expect(calls).toBe(0);
+	});
 });

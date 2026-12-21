@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
+import type { TableQuery } from '@getstrata/core/database/tableQuery';
 import type { QueryOptions } from '@getstrata/core/database/types';
 
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
@@ -32,76 +31,33 @@ const pivotTable = defineTable<Pivot, 'id'>({
 
 async function fixture(
 	check: (f: {
-		children: BaseRepository<Child, 'id'>;
+		children: TableQuery<Child, 'id'>;
 		queries: string[];
-		reads: { count: number };
 		visible: (options: QueryOptions<Child>) => QueryOptions<Child>;
 	}) => Promise<void>,
 ) {
-	const queries: string[] = [],
-		reads = { count: 0 };
-
-	class VisibleChildren extends BaseRepository<Child, 'id'> {
-		#visible = 'keep';
-		applyScope(options: QueryOptions<Child>): QueryOptions<Child> {
-			return {
-				...options,
-				whereNodes: [
-					...(options.whereNodes ?? []),
-					{ kind: 'and', where: { kind: this.#visible } },
-				],
-			};
-		}
-
-		override findAll(options: QueryOptions<Child> = {}): Promise<Child[]> {
-			reads.count++;
-
-			return super.findAll(options);
-		}
-	}
-
-	const plain = defineRepository({
-		name: 'PlainChildren',
-		table: childTable,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
-
-	const pivots = defineRepository({
-		name: 'Pivots',
-		table: pivotTable,
-		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
-	});
-
-	const visible = defineRepository({
-		name: 'VisibleChildren',
-		table: childTable,
-		dependencies: [],
-		create: (binding) => new VisibleChildren(binding),
-	});
+	const queries: string[] = [];
 
 	await withIsolatedBoundDatabase(
 		'b1_limitedeager',
 		{
 			definition: {
 				default: 'main',
-				repositories: [plain, pivots, visible],
 			},
 			observe: (statement) => queries.push(statement.text),
 		},
 		async (database) => {
 			const execute = (text: string) => database.execute({ text, params: [] });
 
-			// Schema-only fixtures; rows and relationship reads use public repositories.
+			// Schema-only fixtures; rows and relationship reads use typed table queries.
 			await execute(
 				'CREATE TABLE limited_children(id INTEGER PRIMARY KEY,owner_id INTEGER,kind TEXT,score INTEGER,deleted_at TEXT)',
 			);
 			await execute(
 				'CREATE TABLE limited_pivot(id INTEGER PRIMARY KEY,owner_id INTEGER,child_id INTEGER)',
 			);
-			const children = database.repository(plain),
-				pivot = database.repository(pivots);
+			const children = database.table(childTable),
+				pivot = database.table(pivotTable);
 
 			for (let id = 1; id <= 7; id++) {
 				const owner_id = id <= 3 || id === 7 ? 1 : 2;
@@ -117,13 +73,17 @@ async function fixture(
 			}
 
 			queries.length = 0;
-			const selected = database.repository(visible);
 
 			await check({
-				children: selected,
+				children,
 				queries,
-				reads,
-				visible: (options) => selected.applyScope(options),
+				visible: (options) =>
+					database
+						.table(childTable)
+						.where({ kind: 'keep' })
+						.protectWhere()
+						.withOptions(options)
+						.getOptions(),
 			});
 		},
 	);
@@ -133,7 +93,7 @@ const parents = [{ id: 1 }, { id: 2 }, { id: 3 }];
 
 for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 	test(`${relation} eager bounds are per owner, scoped, stable and database-bounded`, async () => {
-		await fixture(async ({ children, queries, reads, visible }) => {
+		await fixture(async ({ children, queries, visible }) => {
 			const options = visible({
 				limit: 1,
 				offset: 1,
@@ -206,9 +166,7 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 			expect(queries).toHaveLength(relation === 'pivot' ? 2 : 1);
 			expect(queries.at(-1)).toContain('ROW_NUMBER()');
 
-			if (relation !== 'through') {
-				expect(reads.count).toBe(1);
-			}
+			expect(queries.filter((query) => query.includes('"limited_children"'))).toHaveLength(1);
 
 			for (const rows of result.values()) {
 				for (const row of rows) {
@@ -224,7 +182,7 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 }
 
 test('limited relation applies an explicitly selected qualified predicate', async () => {
-	await fixture(async ({ children, reads, visible }) => {
+	await fixture(async ({ children, queries, visible }) => {
 		const result = await children.loadHasManyForParents(
 			parents,
 			{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
@@ -236,7 +194,7 @@ test('limited relation applies an explicitly selected qualified predicate', asyn
 			['keep', 'keep'],
 			[],
 		]);
-		expect(reads.count).toBe(1);
+		expect(queries).toHaveLength(1);
 	});
 });
 

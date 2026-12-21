@@ -89,11 +89,12 @@ async function withOutboxes<T>(
 		additionalConnections?: Readonly<Record<string, DatabaseConnectionOptions>>;
 		tenancy?: 'none' | 'rls';
 		migrate?: boolean;
+		models?: DatabaseDefinition['models'];
 		services?: readonly ServiceDeclaration[];
 		prepare?: (bindings: readonly ReturnType<typeof createSqlOutboxBindings>[]) => {
 			services?: readonly ServiceDeclaration[];
-			repositories?: DatabaseDefinition['repositories'];
-			repositoryEffects?: DatabaseDefinition['repositoryEffects'];
+			models?: DatabaseDefinition['models'];
+			modelEffects?: DatabaseDefinition['modelEffects'];
 		};
 	} = {},
 ): Promise<T> {
@@ -163,8 +164,8 @@ async function withOutboxes<T>(
 			},
 			...(operations ? { isolated: { connection: 'operations', token: operationsSession } } : {}),
 			preparation: bindings.map((binding) => binding.token),
-			...(prepared?.repositories ? { repositories: prepared.repositories } : {}),
-			...(prepared?.repositoryEffects ? { repositoryEffects: prepared.repositoryEffects } : {}),
+			models: [...(configuration.models ?? []), ...(prepared?.models ?? [])],
+			...(prepared?.modelEffects ? { modelEffects: prepared.modelEffects } : {}),
 		});
 
 		const resources = database

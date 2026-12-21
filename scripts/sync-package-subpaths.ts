@@ -74,7 +74,7 @@ const CORE_SUBPATHS = [
 	'crypto/mfaSecret',
 	'database',
 	'database/acquisitionMetrics',
-	'database/baseRepository',
+
 	'database/bindings',
 	'database/definitions',
 	'database/ownedReadOnlyObservation',
@@ -92,7 +92,7 @@ const CORE_SUBPATHS = [
 	'database/model',
 	'database/query',
 	'database/relationships',
-	'database/repositoryQuery',
+	'database/tableQuery',
 	'database/seeders',
 	'database/seeders/types',
 	'database/schema',
@@ -169,7 +169,7 @@ const CORE_SUBPATHS = [
 	'pagination',
 	'queue',
 	'queue/createAppQueue',
-	'queue/failedJobRepository',
+
 	'queue/failedJobService',
 	'queue/jobRegistry',
 	'queue/jobRunner',
@@ -222,8 +222,11 @@ const CORE_SUBPATHS = [
 
 const BOOTSTRAP_SUBPATHS = [
 	'application',
+	'auth/accountApiController',
+	'auth/accountWebController',
 	'auth/accountWorkflows',
 	'auth/accounts',
+	'auth/enterpriseHttp',
 	'auth/passkeys',
 	'auth/runtimeConfig',
 	'databaseCommands',
@@ -261,7 +264,7 @@ const BOOTSTRAP_SUBPATHS = [
 ] as const;
 
 function resolveCoreTypesPath(subpath: string): string {
-	if (['database/baseRepository', 'database/model', 'database/repositoryQuery'].includes(subpath)) {
+	if (['database/model', 'database/tableQuery'].includes(subpath)) {
 		return `./dist/entries/${subpath}.d.ts`;
 	}
 

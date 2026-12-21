@@ -1,16 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { defineRepository, type RepositoryDefinition } from '@getstrata/core/database/definitions';
-
-import { BaseRepository } from '#strata-orm-runtime';
-
+import { snapshotTable } from '../database/definitionSnapshot';
 import { migrationFactoryOptions } from '../database/migrations/factoryOptions';
 import { guardMigrationRollback } from '../database/migrations/rollbackGuard';
 import type { Migration } from '../database/migrations/types';
 import { op } from '../database/queryExpression.ts';
 import { Schema } from '../database/schema';
 import type { DatabaseSession, TransactionSession } from '../database/session';
-import { defineTable } from '../database/table';
+import { defineTable, type TableDefinition } from '../database/table';
 import type { QueryWhere, UpdateValues } from '../database/types';
 import { enableTenantRlsSql } from '../tenant/enableTenantRls';
 
@@ -40,13 +37,6 @@ const checkpointTable = defineTable<RotationCheckpoint, 'run_id'>({
 		'claim_token',
 		'completed',
 	],
-});
-
-const fieldEncryptionRotationRepository = defineRepository({
-	name: 'core.fieldEncryptionRotation',
-	table: checkpointTable,
-	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
 });
 
 interface FieldEncryptionRotationMigrationOptions {
@@ -102,10 +92,9 @@ class RotationFailure extends Error {}
 interface FieldEncryptionRotationOptions<
 	TEntity extends object,
 	PK extends keyof TEntity & string,
-	TRepository extends BaseRepository<TEntity, PK> = BaseRepository<TEntity, PK>,
 > {
 	session: DatabaseSession | TransactionSession;
-	repository: RepositoryDefinition<TEntity, PK, TRepository>;
+	table: TableDefinition<TEntity, PK>;
 	/** Established tenant scope; caller supplies the selected session with its policy applied. */
 	tenantId: number | null;
 	/** A distinct durable run identity per table, tenant/filter scope and audit pass. */
@@ -140,11 +129,8 @@ interface FieldEncryptionRotationBatch {
 async function runFieldEncryptionRotationBatch<
 	TEntity extends object,
 	PK extends keyof TEntity & string,
-	TRepository extends BaseRepository<TEntity, PK>,
->(
-	options: FieldEncryptionRotationOptions<TEntity, PK, TRepository>,
-): Promise<FieldEncryptionRotationBatch> {
-	const table = options.repository.table;
+>(options: FieldEncryptionRotationOptions<TEntity, PK>): Promise<FieldEncryptionRotationBatch> {
+	const table = snapshotTable(options.table);
 
 	const batchSize = options.batchSize ?? 100;
 
@@ -211,7 +197,7 @@ async function runFieldEncryptionRotationBatch<
 		options.signal?.throwIfAborted();
 
 		return await options.session.transaction(async (transaction) => {
-			const checkpoints = transaction.repository(fieldEncryptionRotationRepository);
+			const checkpoints = transaction.table(checkpointTable);
 
 			await checkpoints.upsert(
 				{
@@ -227,7 +213,7 @@ async function runFieldEncryptionRotationBatch<
 				['run_id'],
 				[],
 			);
-			const checkpoint = await checkpoints.firstOrNull({ run_id: options.runId });
+			const checkpoint = await checkpoints.findById(options.runId);
 
 			if (
 				!checkpoint ||
@@ -256,15 +242,15 @@ async function runFieldEncryptionRotationBatch<
 			const claim = randomUUID();
 
 			if (
-				(await checkpoints.updateWhere(
-					{ claim_token: claim },
-					{ where: { run_id: options.runId, claim_token: checkpoint.claim_token } },
-				)) !== 1
+				(await transaction
+					.table(checkpointTable)
+					.where({ run_id: options.runId, claim_token: checkpoint.claim_token })
+					.update({ claim_token: claim })) !== 1
 			) {
 				throw new RotationFailure('Checkpoint ownership changed');
 			}
 
-			const repository = transaction.repository(options.repository);
+			const selected = () => transaction.table(table).withTrashed();
 
 			const where: QueryWhere<TEntity> = {};
 
@@ -274,9 +260,8 @@ async function runFieldEncryptionRotationBatch<
 
 			const columns = Array.from(new Set([table.primaryKey, ...writable]));
 
-			const rows = await repository
-				.query(where)
-				.withTrashed()
+			const rows = await selected()
+				.withOptions({ where })
 				.orderBy({ column: table.primaryKey, direction: 'ASC' })
 				.project(columns, batchSize + 1);
 
@@ -375,13 +360,9 @@ async function runFieldEncryptionRotationBatch<
 
 				if (changes.size) {
 					// Fields and string/null storage values were validated above; bulk writes bypass model casts/hooks.
-					const count = await repository.updateWhere(
-						Object.fromEntries(changes) as UpdateValues<TEntity, PK>,
-						{
-							where: predicates,
-							withTrashed: true,
-						},
-					);
+					const count = await selected()
+						.withOptions({ where: predicates })
+						.update(Object.fromEntries(changes) as UpdateValues<TEntity, PK>);
 
 					if (count !== 1) {
 						throw new RotationFailure('Record changed concurrently');
@@ -390,9 +371,8 @@ async function runFieldEncryptionRotationBatch<
 					const identity: QueryWhere<TEntity> = {};
 
 					Object.assign(identity, { [table.primaryKey]: id });
-					const persisted = await repository
-						.query(identity)
-						.withTrashed()
+					const persisted = await selected()
+						.withOptions({ where: identity })
 						.project([...changes.keys()], 2);
 
 					if (
@@ -412,10 +392,10 @@ async function runFieldEncryptionRotationBatch<
 			const completed = rows.length <= batchSize;
 
 			if (
-				(await checkpoints.updateWhere(
-					{ cursor_id: cursor === null ? null : String(cursor), completed },
-					{ where: { run_id: options.runId, claim_token: claim } },
-				)) !== 1
+				(await transaction
+					.table(checkpointTable)
+					.where({ run_id: options.runId, claim_token: claim })
+					.update({ cursor_id: cursor === null ? null : String(cursor), completed })) !== 1
 			) {
 				throw new RotationFailure('Checkpoint ownership lost');
 			}
@@ -439,8 +419,4 @@ export type {
 	FieldEncryptionRotationMigrationOptions,
 	FieldEncryptionRotationOptions,
 };
-export {
-	createFieldEncryptionRotationMigration,
-	fieldEncryptionRotationRepository,
-	runFieldEncryptionRotationBatch,
-};
+export { createFieldEncryptionRotationMigration, runFieldEncryptionRotationBatch };

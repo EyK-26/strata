@@ -6,22 +6,24 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
-	defineRepository,
-	repositoryEffects,
-	type TransactionalRepositoryListener,
+	type AfterCommitModelListener,
+	defineModel,
+	modelEffects,
+	type TransactionalModelListener,
 } from '@getstrata/core/database/definitions';
+import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { withJsonErrorHandling } from '@getstrata/core/http/response';
 
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
 
+class RecordModel extends Model<Organization, 'id'> {}
+
 type Organization = { id: number; name: string };
 
-const organization = defineRepository({
+const organization = defineModel({
 	name: 'cache.organizations',
 	table: defineTable<Organization, 'id'>({
 		name: 'organization',
@@ -29,14 +31,14 @@ const organization = defineRepository({
 		columns: ['id', 'name'],
 	}),
 	dependencies: [] as const,
-	create: (binding) => new BaseRepository(binding),
+	attributes: { guarded: [], timestamps: false },
+	construct: (state, binding) => new RecordModel(state, binding),
 });
 
 const intent =
-	createServiceToken<TransactionalRepositoryListener<Organization, 'id'>>('test.cache.intent');
+	createServiceToken<TransactionalModelListener<Organization, 'id'>>('test.cache.intent');
 
-const observed =
-	createServiceToken<AfterCommitRepositoryListener<Organization>>('test.cache.observed');
+const observed = createServiceToken<AfterCommitModelListener<Organization>>('test.cache.observed');
 
 const cache = () => new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
 
@@ -73,9 +75,9 @@ async function withCacheOutbox<T>(
 				}
 
 				return {
-					repositories: [organization],
-					repositoryEffects: [
-						repositoryEffects(organization, [
+					models: [organization],
+					modelEffects: [
+						modelEffects(organization, [
 							{ action: 'created', transactional: intent, afterCommit: observed },
 						]),
 					],
@@ -148,7 +150,7 @@ test('real HTTP commit persists recovery before worker cache outage, rollback is
 				port: 0,
 				fetch: withJsonErrorHandling(async (request) =>
 					fixture.transaction(async (selected) => {
-						await selected.repository(organization).create({ name: 'committed' });
+						await selected.model(organization).create({ name: 'committed' });
 
 						if (new URL(request.url).searchParams.has('fail')) {
 							throw Error('Injected business failure');
@@ -202,9 +204,7 @@ test('real HTTP commit persists recovery before worker cache outage, rollback is
 test('missing listener and standalone or unrelated-connection writes fail before mutation', async () => {
 	await withCacheOutbox({ cache: cache(), listeners: false }, async (fixture) => {
 		await expect(
-			fixture.transaction((selected) =>
-				selected.repository(organization).create({ name: 'missing' }),
-			),
+			fixture.transaction((selected) => selected.model(organization).create({ name: 'missing' })),
 		).rejects.toThrow('No durable listeners');
 		expect(await fixture.db.unsafe('SELECT * FROM organization')).toEqual([]);
 	});
@@ -250,7 +250,7 @@ test('catching a failed cache publication cannot commit a row without its intent
 		async (fixture) => {
 			await fixture.transaction(async (selected) => {
 				await expect(
-					selected.repository(organization).create({ name: 'must roll back' }),
+					selected.model(organization).create({ name: 'must roll back' }),
 				).rejects.toThrow('Publication failure fixture');
 				expect(
 					(
@@ -259,7 +259,7 @@ test('catching a failed cache publication cannot commit a row without its intent
 						)
 					)[0]?.count,
 				).toBe(0);
-				await selected.repository(organization).create({ name: 'valid' });
+				await selected.model(organization).create({ name: 'valid' });
 			});
 			expect(
 				(

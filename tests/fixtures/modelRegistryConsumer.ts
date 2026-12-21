@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	defineModel,
-	defineRepository,
 	type ModelBinding,
 	type ModelObserver,
 	type ModelState,
@@ -25,29 +23,22 @@ const table = defineTable<Row, 'id'>({
 });
 const hooks: string[] = [];
 class FirstEntity extends Model<Row, 'id'> {
-	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id', BaseRepository<Row, 'id'>>) {
+	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>) {
 		super(state, binding);
 		hooks.push('first-construct');
 	}
 }
 class ChildEntity extends FirstEntity {}
-class RetriedEntity extends Model<Row, 'id'> {}
-const firstRepo = defineRepository({
-	name: 'FirstRepo',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-const childRepo = defineRepository({
-	name: 'ChildRepo',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+class RetriedEntity extends Model<Row, 'id'> {
+	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>) {
+		super(state, binding);
+		if (++attempts === 1) throw new Error('qualification constructor failure');
+	}
+}
 const First = defineModel({
 	name: 'First',
 	aliases: ['qualification-shared'],
-	repository: firstRepo,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new FirstEntity(state, binding),
@@ -55,7 +46,7 @@ const First = defineModel({
 const Second = defineModel({
 	name: 'Second',
 	aliases: ['qualification-shared'],
-	repository: childRepo,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new ChildEntity(state, binding),
@@ -71,41 +62,32 @@ assert.throws(
 	() =>
 		createDatabaseBindings({
 			...config,
-			repositories: [firstRepo, childRepo],
+
 			models: [First, Second],
 		}),
 	/Duplicate model alias/,
 );
 assert.deepEqual(hooks.slice(), []);
 assert.throws(
-	() => createDatabaseBindings({ ...config, repositories: [firstRepo], models: [First, First] }),
+	() => createDatabaseBindings({ ...config, models: [First, First] }),
 	/Duplicate model/,
 );
 const Child = defineModel({
 	name: 'Child',
 	aliases: ['qualification-child'],
-	repository: childRepo,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false },
 	construct: (state, binding) => new ChildEntity(state, binding),
 });
 let attempts = 0;
-const retriedRepo = defineRepository({
-	name: 'RetriedRepo',
-	table,
-	dependencies: [],
-	create: (binding) => {
-		if (++attempts === 1) throw new Error('qualification constructor failure');
-		return new BaseRepository(binding);
-	},
-});
 const before = createServiceToken<ModelObserver<RetriedEntity>>('before');
 const attempt = createServiceToken<ModelObserver<RetriedEntity>>('attempt');
 const cancel = createServiceToken<ModelObserver<RetriedEntity>>('cancel');
 const after = createServiceToken<ModelObserver<RetriedEntity>>('after');
 const Retried = defineModel({
 	name: 'Retried',
-	repository: retriedRepo,
+	table,
 	dependencies: [],
 	attributes: { fillable: ['id', 'label'], timestamps: false },
 	observers: [before, attempt, cancel, after],
@@ -138,7 +120,7 @@ const app = createApplication({
 		}),
 		...createDatabaseBindings({
 			...config,
-			repositories: [firstRepo, childRepo, retriedRepo],
+
 			models: [First, Child, Retried],
 		}),
 	],
@@ -152,10 +134,13 @@ try {
 		assert.throws(() => first.newRecord({ id: 1 }), /Mass assignment is not configured/);
 		first.newRecord({});
 		assert.deepEqual(hooks, ['first-construct']);
-		assert.notEqual(first.repository(), child.repository());
-		assert.equal(child.repository(), database.model(Child).repository());
-		assert.throws(() => database.model(Retried), /qualification constructor failure/);
+		assert.notEqual(first, child);
+		assert.equal(child, database.model(Child));
 		const retried = database.model(Retried);
+		assert.throws(
+			() => retried.newRecord({ id: 1, label: 'retry' }),
+			/qualification constructor failure/,
+		);
 		assert.equal(database.model(Retried), retried);
 		hooks.length = 0;
 		await assert.rejects(

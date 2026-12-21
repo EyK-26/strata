@@ -4,10 +4,11 @@ import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from '#strata-or
 
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
-import type BaseRepository from './baseRepository.ts';
 import type { FullTextColumn, FullTextOptions } from './fullText.ts';
-import { BoundModelFacade, type Model, runObservers } from './model.ts';
+import type { Model } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
+import { modelStatics } from './modelFacade.ts';
+import { runObservers } from './modelObservers.ts';
 import { prepareModelUpdate } from './modelPersistence.ts';
 import {
 	eagerLoadOnModels,
@@ -23,6 +24,7 @@ import type {
 	ModelRelationInput,
 	ModelRelationName,
 } from './modelRelationTypes.ts';
+import { resolveSoftDeleteColumn } from './query.ts';
 import { assertIdentifierValue } from './queryExpression.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { AnyRelationQuery } from './relationQuery.ts';
@@ -35,7 +37,7 @@ import type {
 	MorphOneRelation,
 	MorphToRelation,
 } from './relationships.ts';
-import { RepositoryQuery, snapshotRepositoryQuery } from './repositoryQuery.ts';
+import { snapshotTableQuery, TableQuery } from './tableQuery.ts';
 import type {
 	ModelWhere,
 	ModelWriteValues,
@@ -44,19 +46,10 @@ import type {
 	QueryWhere,
 } from './types.ts';
 
-/** The facade a query was built from, checked at use; row and key types are erased. */
-function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
-	if (!(model instanceof BoundModelFacade)) {
-		throw new TypeError('Expected a bound model facade.');
-	}
-
-	return model;
-}
-
 type AnyModel = Model<Record<string, unknown>, 'id'>;
 
-/** What the erased repository query's where/orWhere accept. */
-type ErasedWhereInput = Parameters<RepositoryQuery<Record<string, unknown>, 'id'>['where']>[0];
+/** What the erased table query's where/orWhere accept. */
+type ErasedWhereInput = Parameters<TableQuery<Record<string, unknown>, 'id'>['where']>[0];
 
 type ModelWhereInput<TAttributes extends object> =
 	| ModelWhere<TAttributes>
@@ -65,7 +58,7 @@ type ModelWhereInput<TAttributes extends object> =
 	  ) => void);
 
 /**
- * Hands a typed model filter (or builder callback) to the erased repository query. Typed filters
+ * Hands a typed model filter (or builder callback) to the erased table query. Typed filters
  * are narrower at runtime, but TS cannot relate ModelWhere<ModelAttributes<TModel>> to the erased
  * input while TModel is generic; where() and orWhere() share this one widening.
  */
@@ -76,9 +69,9 @@ function erasedWhere<TAttributes extends object>(
 }
 
 /**
- * Hands typed keyset options to the erased repository query. KeysetColumn of the erased row
+ * Hands typed keyset options to the erased table query. KeysetColumn of the erased row
  * type is `never` (no `unknown` column is provably orderable), so no typed options fit it; the
- * repository query still validates the columns at runtime. select() and keysetPaginate() share it.
+ * table query still validates the columns at runtime. select() and keysetPaginate() share it.
  */
 function erasedKeysetOptions<TAttributes>(
 	options: KeysetOptions<TAttributes>,
@@ -106,7 +99,7 @@ type ModelQueryResult<TModel, TCounts extends string = never> = [TCounts] extend
 
 /**
  * Filters on the primary key, whose column name is only known at runtime. The identifier is
- * whatever the caller passed to find(); the repository query validates filter values when it
+ * whatever the caller passed to find(); the table query validates filter values when it
  * compiles them. Model and query find() share this one claim.
  */
 function primaryKeyWhere(primaryKey: string, id: unknown): QueryWhere<object> {
@@ -141,9 +134,9 @@ class ModelProjection<TEntity extends object, K extends keyof TEntity & string> 
 	}
 }
 
-type RawModelQuery = RepositoryQuery<Record<string, unknown>, 'id'>;
+type RawModelQuery = TableQuery<Record<string, unknown>, 'id'>;
 
-let repositoryPlan: <M extends object, C extends string>(query: ModelQuery<M, C>) => RawModelQuery;
+let tablePlan: <M extends object, C extends string>(query: ModelQuery<M, C>) => RawModelQuery;
 
 let snapshotModelQuery: <M extends object, C extends string>(
 	query: ModelQuery<M, C>,
@@ -162,15 +155,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	static {
-		repositoryPlan = (query) => query.#query;
+		tablePlan = (query) => query.#query;
 		snapshotModelQuery = (query) => query.snapshot();
 	}
 	private snapshot(): ModelQuery<TModel, TCounts> {
 		getBindingPorts(modelStatics(this.modelClass).binding).assertActive();
-		const plan = new ModelQuery<TModel, TCounts>(
-			this.modelClass,
-			snapshotRepositoryQuery(this.#query),
-		);
+		const plan = new ModelQuery<TModel, TCounts>(this.modelClass, snapshotTableQuery(this.#query));
 
 		plan.eager.push(
 			...this.eager.map((item) => ({ ...item, relationQuery: item.relationQuery.snapshot() })),
@@ -289,7 +279,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 						const rows = await delegateOrmTerminal(
 							plan.#query,
 							plan.#query.project,
-							RepositoryQuery.prototype.project,
+							TableQuery.prototype.project,
 							captured.columns,
 							captured.limit,
 						);
@@ -304,7 +294,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 						const page = await delegateOrmTerminal(
 							plan.#query,
 							plan.#query.projectKeyset,
-							RepositoryQuery.prototype.projectKeyset,
+							TableQuery.prototype.projectKeyset,
 							captured.columns,
 							erasedKeysetOptions(captured.options),
 						);
@@ -323,7 +313,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 							await delegateOrmTerminal(
 								plan.#query,
 								plan.#query.project,
-								RepositoryQuery.prototype.project,
+								TableQuery.prototype.project,
 								captured.columns,
 								1,
 							)
@@ -422,7 +412,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	paginate(options: { page: number; perPage: number }): Promise<{
 		data: ModelQueryResult<TModel, TCounts>[];
-		meta: Awaited<ReturnType<RepositoryQuery<Record<string, unknown>, 'id'>['paginate']>>['meta'];
+		meta: Awaited<ReturnType<TableQuery<Record<string, unknown>, 'id'>['paginate']>>['meta'];
 	}> {
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
@@ -430,7 +420,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const { data, meta } = await delegateOrmTerminal(
 				plan.#query,
 				plan.#query.paginate,
-				RepositoryQuery.prototype.paginate,
+				TableQuery.prototype.paginate,
 				captured,
 			);
 
@@ -481,11 +471,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		LocalKey extends keyof Record<string, unknown> & string,
 		ForeignKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		...args: [
 			as: Alias,
 			relation: HasManyRelation<Record<string, unknown>, TChild, LocalKey, ForeignKey>,
-			childRepository: BaseRepository<TChild, keyof TChild & string>,
+			childTable: TableQuery<TChild, ChildKey>,
 			options?: Omit<QueryOptions<TChild>, 'where'>,
 		]
 	): this {
@@ -503,7 +494,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		...args: [
 			as: Alias,
 			relation: BelongsToRelation<Record<string, unknown>, TParent, ForeignKey, OwnerKey>,
-			parentRepository: BaseRepository<TParent, OwnerKey>,
+			parentTable: TableQuery<TParent, OwnerKey>,
 			options?: Omit<QueryOptions<TParent>, 'where'>,
 		]
 	): this {
@@ -532,7 +523,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				ForeignPivotKey,
 				RelatedPivotKey
 			>,
-			relatedRepository: BaseRepository<TRelated, RelatedKey>,
+			relatedTable: TableQuery<TRelated, RelatedKey>,
 			options?: Omit<QueryOptions<TRelated>, 'where'>,
 		]
 	): this {
@@ -547,6 +538,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		MorphTypeKey extends keyof TChild & string,
 		MorphIdKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		...args: [
 			as: Alias,
@@ -557,7 +549,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				MorphTypeKey,
 				MorphIdKey
 			>,
-			childRepository: BaseRepository<TChild, keyof TChild & string>,
+			childTable: TableQuery<TChild, ChildKey>,
 			options?: Omit<QueryOptions<TChild>, 'where'>,
 		]
 	): this {
@@ -572,6 +564,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		MorphTypeKey extends keyof TChild & string,
 		MorphIdKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		...args: [
 			as: Alias,
@@ -582,7 +575,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				MorphTypeKey,
 				MorphIdKey
 			>,
-			childRepository: BaseRepository<TChild, keyof TChild & string>,
+			childTable: TableQuery<TChild, ChildKey>,
 			options?: Omit<QueryOptions<TChild>, 'where'>,
 		]
 	): this {
@@ -596,11 +589,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		MorphTypeKey extends keyof Record<string, unknown> & string,
 		MorphIdKey extends keyof Record<string, unknown> & string,
 		Alias extends string,
+		ParentKey extends keyof TParent & string = keyof TParent & string,
 	>(
 		...args: [
 			as: Alias,
 			relation: MorphToRelation<Record<string, unknown>, MorphTypeKey, MorphIdKey>,
-			repositoriesByType: ReadonlyMap<string, BaseRepository<TParent, keyof TParent & string>>,
+			tablesByType: ReadonlyMap<string, TableQuery<TParent, ParentKey>>,
 			options?: Omit<QueryOptions<TParent>, 'where'>,
 			optionsByType?: ReadonlyMap<string, QueryOptions<TParent>>,
 		]
@@ -615,6 +609,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		LocalKey extends keyof Record<string, unknown> & string,
 		SecondKey extends keyof TFar & string,
 		Alias extends string,
+		FarKey extends keyof TFar & string = keyof TFar & string,
 	>(
 		...args: [
 			as: Alias,
@@ -626,7 +621,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				string,
 				SecondKey
 			>,
-			farRepository: BaseRepository<TFar, keyof TFar & string>,
+			farTable: TableQuery<TFar, FarKey>,
 			options?: Omit<QueryOptions<TFar>, 'where'>,
 		]
 	): this {
@@ -663,6 +658,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal((plan) => {
 			plan.assertNoWriteEagerLoads();
 
+			const { binding } = modelStatics(plan.modelClass);
+
+			getBindingPorts(binding).assertMutation(
+				resolveSoftDeleteColumn(binding.table) ? 'deleted' : 'force-deleted',
+				'bulk',
+			);
+
 			return plan.#query.delete();
 		});
 	}
@@ -678,7 +680,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const eager = [...plan.eager];
 
 			return await plan.hydrateRows(
-				await delegateOrmTerminal(plan.#query, plan.#query.get, RepositoryQuery.prototype.get),
+				await delegateOrmTerminal(plan.#query, plan.#query.get, TableQuery.prototype.get),
 				eager,
 			);
 		});
@@ -695,7 +697,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			delegateOrmTerminal(
 				plan.#query,
 				plan.#query.chunk,
-				RepositoryQuery.prototype.chunk,
+				TableQuery.prototype.chunk,
 				count,
 				async (rows) => callback(await plan.hydrateRows(rows)),
 			),
@@ -713,7 +715,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			delegateOrmTerminal(
 				plan.#query,
 				plan.#query.chunkById,
-				RepositoryQuery.prototype.chunkById,
+				TableQuery.prototype.chunkById,
 				count,
 				async (rows) => callback(await plan.hydrateRows(rows)),
 			),
@@ -752,7 +754,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const page = await delegateOrmTerminal(
 				plan.#query,
 				plan.#query.keysetPaginate,
-				RepositoryQuery.prototype.keysetPaginate,
+				TableQuery.prototype.keysetPaginate,
 				erasedKeysetOptions(captured),
 			);
 
@@ -841,8 +843,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
-			return delegateOrmTerminal(plan.#query, plan.#query.count, RepositoryQuery.prototype.count);
+			return delegateOrmTerminal(plan.#query, plan.#query.count, TableQuery.prototype.count);
 		});
+	}
+
+	exists(): Promise<boolean> {
+		return this.terminal((plan) => plan.#query.exists());
 	}
 
 	async pluck(column: string): Promise<unknown[]>;
@@ -875,7 +881,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const value = await delegateOrmTerminal(
 				plan.#query,
 				plan.#query.value,
-				RepositoryQuery.prototype.value,
+				TableQuery.prototype.value,
 				column,
 			);
 
@@ -885,8 +891,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	find(id: ModelIdentifier<TModel>): Promise<ModelQueryResult<TModel, TCounts> | null> {
 		return this.terminal(async (plan, captured) => {
-			const primaryKey = modelStatics(plan.modelClass).repository().getTable().primaryKey;
+			const primaryKey = modelStatics(plan.modelClass).binding.table.primaryKey;
 
+			// A key narrows the entire predicate, including all earlier OR branches.
+			plan.#query.protectWhere();
 			plan.whereDynamic(primaryKeyWhere(primaryKey, captured));
 
 			return delegateOrmTerminal(plan, plan.first, ModelQuery.prototype.first);
@@ -942,11 +950,9 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			throw new TypeError('withCount aliases must retain their numeric representation.');
 		}
 
-		const repository = modelStatics(this.modelClass).repository();
-
 		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
-		const exists = relationQuery.toExistsClause(repository.getTable().name);
+		const exists = relationQuery.toExistsClause(statics.binding.table.name);
 
 		if (!exists.sql.startsWith('SELECT 1 ')) {
 			throw new Error(`Cannot count relation ${name}: unexpected subquery shape.`);
@@ -973,15 +979,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): this {
 		const statics = modelStatics(this.modelClass);
 
-		const repository = modelStatics(this.modelClass).repository();
-
 		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
 		if (constrain) {
 			Reflect.apply(constrain, undefined, [relationQuery]);
 		}
 
-		const exists = relationQuery.toExistsClause(repository.getTable().name);
+		const exists = relationQuery.toExistsClause(statics.binding.table.name);
 
 		return not
 			? this.whereNotExists(exists.sql, exists.params)
@@ -1007,6 +1011,6 @@ export {
 	ModelQuery,
 	primaryKeyWhere,
 	resolveModelRelation,
-	repositoryPlan,
+	tablePlan,
 	snapshotModelQuery,
 };

@@ -5,7 +5,7 @@ test('installed Postgres write hooks protect serialization, failure and retry', 
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--model-write-hooks',
 		],
 		{

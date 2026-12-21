@@ -218,13 +218,10 @@ export default migration;
 		await grantPlatformRebindingAccess();
 	}
 
-	const consumer = join(fixture.app, 'src/qualification/repositoryRebinding.ts');
+	const consumer = join(fixture.app, 'src/qualification/modelSessions.ts');
 
 	await mkdir(join(fixture.app, 'src/qualification'));
-	await copyFile(
-		join(import.meta.dir, '../tests/fixtures/repositoryRebindingConsumer.ts'),
-		consumer,
-	);
+	await copyFile(join(import.meta.dir, '../tests/fixtures/modelSessionConsumer.ts'), consumer);
 	const phaseConsumer = join(fixture.app, 'src/qualification/providerPhases.ts');
 
 	if (phaseAdmission) {

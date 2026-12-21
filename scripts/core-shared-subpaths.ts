@@ -19,7 +19,7 @@ export const CORE_STANDALONE_SUBPATHS = [
 	'http/parseMultipartUpload',
 	'database/definitions',
 	'database/factory',
-	'queue/failedJobRepository',
+
 	'queue/queueConfig',
 	'queue/queueHandoff',
 	'queue/jobTenantError',
@@ -40,9 +40,9 @@ export const CORE_SHARED_SUBPATHS = [
 	'crypto/fieldEncryptionRotation',
 	'database',
 	'database/dialect',
-	'database/baseRepository',
+
 	'database/model',
-	'database/repositoryQuery',
+	'database/tableQuery',
 	'database/bunSql',
 	'database/connection',
 	'database/connectionContext',

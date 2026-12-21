@@ -1,15 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface SoftArticle {
@@ -44,16 +39,9 @@ class FakeConnection {
 
 class SoftArticleModelForTest extends Model<SoftArticle, 'id'> {}
 
-const repository = defineRepository({
-	name: 'articles',
-	table: softTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const definition = defineModel({
 	name: 'SoftArticle',
-	repository,
+	table: softTable,
 	dependencies: [],
 	attributes: { fillable: ['title'] },
 	construct: (state, binding) => new SoftArticleModelForTest(state, binding),
@@ -68,7 +56,7 @@ async function fixture(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [repository],
+
 				models: [definition],
 			},
 			connection,

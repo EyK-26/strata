@@ -1,11 +1,10 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { projectPluck } from '../pluck.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasManyThroughRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import {
@@ -14,6 +13,7 @@ import {
 	type RelatedModelClass,
 	relatedOptions,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	type RelationKind,
@@ -65,7 +65,7 @@ class HasManyThroughRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey>;
 
@@ -102,11 +102,11 @@ class HasManyThroughRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		query.withHasManyThrough(
 			alias,
 			this.relation,
-			this.related.repository(),
+			new TableQuery(this.related.binding),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -121,9 +121,9 @@ class HasManyThroughRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
-		const farTable = this.related.repository().getTable().name;
+		const farTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -202,12 +202,11 @@ class HasManyThroughRelationQuery<
 			return [];
 		}
 
-		return this.related
-			.repository()
-
-			.findHasManyThrough(key, this.relation, {
-				...relatedOptions(this.related, this.extraWhere, this.extraOptions),
-			});
+		return new TableQuery(this.related.binding).findHasManyThrough(
+			key,
+			this.relation,
+			relatedOptions(this.related, this.extraWhere, this.extraOptions),
+		);
 	}
 
 	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await department.applications()`).

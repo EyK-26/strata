@@ -4,11 +4,9 @@ import assert from 'node:assert/strict';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	defineModel,
-	defineRepository,
 	type ModelBinding,
 	type ModelObserver,
 	type ModelState,
@@ -19,6 +17,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { getTableBinding } from '../../src/core/database/tableQuery';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,
@@ -33,11 +32,7 @@ type Row = { id: number; title: string; stamp?: Date; payload?: Buffer };
 
 class Note extends Model<Row, 'id'> {
 	#memo: string;
-	constructor(
-		state: ModelState<Row>,
-		binding: ModelBinding<Row, 'id', BaseRepository<Row, 'id'>>,
-		source?: Note,
-	) {
+	constructor(state: ModelState<Row>, binding: ModelBinding<Row, 'id'>, source?: Note) {
 		super(state, binding);
 		this.#memo = source ? source.#memo : 'native-private-memo';
 	}
@@ -52,19 +47,12 @@ const table = defineTable<Row, 'id'>({
 	columns: ['id', 'title', 'stamp', 'payload'],
 });
 
-const notes = defineRepository<Row, 'id', BaseRepository<Row, 'id'>, readonly []>({
-	name: 'BoundNotes',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 function model(
 	observers: readonly ReturnType<typeof createServiceToken<ModelObserver<Note>>>[] = [],
 ) {
-	return defineModel<Row, 'id', Note, BaseRepository<Row, 'id'>, readonly []>({
+	return defineModel<Row, 'id', Note, readonly []>({
 		name: 'BoundNote',
-		repository: notes,
+		table,
 		dependencies: [],
 		attributes: { fillable: ['title'], timestamps: false },
 		observers,
@@ -82,7 +70,6 @@ function declarations(
 ) {
 	return createDatabaseBindings({
 		default: 'main',
-		repositories: [notes],
 		models: [note, ...extra],
 		connections,
 	});
@@ -113,15 +100,9 @@ function rowsOf<T>(rows: Promise<readonly T[]>): Promise<T[]> {
 test('BP2 private-state binding copies expired source snapshots and clears loaded relations', async () => {
 	const note = model();
 
-	const sameClassOtherDefinition = defineModel<
-		Row,
-		'id',
-		Note,
-		BaseRepository<Row, 'id'>,
-		readonly []
-	>({
+	const sameClassOtherDefinition = defineModel<Row, 'id', Note, readonly []>({
 		name: 'OtherBoundNote',
-		repository: notes,
+		table,
 		dependencies: [],
 		attributes: {},
 		construct: (state, binding, source) => new Note(state, binding, source),
@@ -544,9 +525,9 @@ test('model factories cannot substitute another selected model binding or a plai
 	let constructors = 0;
 
 	const bad = ['wrong-binding', 'plain-object'].map((kind) =>
-		defineModel<Row, 'id', Note, BaseRepository<Row, 'id'>, readonly []>({
+		defineModel<Row, 'id', Note, readonly []>({
 			name: `FactoryFailure-${kind}`,
-			repository: notes,
+			table,
 			dependencies: [],
 			attributes: { fillable: ['title'], timestamps: false },
 			construct() {
@@ -585,23 +566,12 @@ test('model factories cannot substitute another selected model binding or a plai
 });
 
 test('public root and transaction bindings always return rejected Promises after admission expires', async () => {
-	type Binding = import('@getstrata/core/database/definitions').RepositoryBinding<Row, 'id'>;
+	type Binding = import('@getstrata/core/database/definitions').TableBinding<Row, 'id'>;
 
-	const bindings: Binding[] = [];
-
-	const definition = defineRepository({
-		name: 'PromiseAdmission',
-		table: defineTable<Row, 'id'>({
-			name: 'promise_admission',
-			primaryKey: 'id',
-			columns: ['id', 'title'],
-		}),
-		dependencies: [],
-		create: (binding) => {
-			bindings.push(binding);
-
-			return new BaseRepository(binding);
-		},
+	const definition = defineTable<Row, 'id'>({
+		name: 'promise_admission',
+		primaryKey: 'id',
+		columns: ['id', 'title'],
 	});
 
 	const database = await createIsolatedPostgres('b3_models');
@@ -611,7 +581,6 @@ test('public root and transaction bindings always return rejected Promises after
 		services: createDatabaseBindings({
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
-			repositories: [definition],
 		}),
 	});
 
@@ -626,7 +595,7 @@ test('public root and transaction bindings always return rejected Promises after
 
 		assert.doesNotThrow(() => {
 			promise = invoke();
-		}, 'RepositoryBinding.run promises failure rather than throwing synchronously');
+		}, 'TableBinding.run promises failure rather than throwing synchronously');
 		assert.ok(promise instanceof Promise);
 
 		return promise;
@@ -641,8 +610,7 @@ test('public root and transaction bindings always return rejected Promises after
 				text: 'CREATE TABLE promise_admission(id INTEGER PRIMARY KEY,title TEXT)',
 				params: [],
 			});
-			database.repository(definition);
-			root = present(bindings.at(-1));
+			root = getTableBinding(database.table(definition));
 			const active = returned(() =>
 				present(root).run(() => {
 					work++;
@@ -654,8 +622,7 @@ test('public root and transaction bindings always return rejected Promises after
 			assert.equal(work, 0, 'Valid operation bodies are not invoked inline');
 			assert.equal(await active, 'root body');
 			await database.transaction(async (child) => {
-				child.repository(definition);
-				transaction = present(bindings.at(-1));
+				transaction = getTableBinding(child.table(definition));
 				const activeChild = returned(() =>
 					present(transaction).run(() => {
 						work++;

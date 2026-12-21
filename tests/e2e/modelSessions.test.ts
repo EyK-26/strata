@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed private-state repository postgres: binding and native transactions', async () => {
+test('installed model sessions preserve private state and native transactions', async () => {
 	const child = Bun.spawn(
-		[process.execPath, join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts')],
+		[process.execPath, join(import.meta.dir, '../../scripts/verify-model-sessions.ts')],
 		{
 			cwd: join(import.meta.dir, '../..'),
 			env: process.env,

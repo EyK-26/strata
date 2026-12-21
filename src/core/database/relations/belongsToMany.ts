@@ -1,13 +1,12 @@
 import { getBindingPorts } from '#strata-orm-internal';
 import type { Session } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { buildInClause } from '../queryMembership.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertExactParameter } from '../querySql.ts';
 import type { BelongsToManyRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 import {
@@ -20,6 +19,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	type RelationKind,
@@ -125,7 +125,7 @@ class BelongsToManyRelationQuery<
 		) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot>;
 
@@ -156,11 +156,11 @@ class BelongsToManyRelationQuery<
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+	applyEagerLoad(query: TableQuery<TParent, ParentKey>, alias: string): void {
 		query.withBelongsToMany(
 			alias,
 			this.relation,
-			this.related.repository(),
+			new TableQuery(this.related.binding),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -181,9 +181,9 @@ class BelongsToManyRelationQuery<
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
-		const relatedTable = this.related.repository().getTable().name;
+		const relatedTable = this.related.binding.table.name;
 
 		const extra = relatedConditions(
 			dialect,
@@ -200,7 +200,7 @@ class BelongsToManyRelationQuery<
 	}
 
 	private connection(): Session {
-		return getRepositoryBinding(this.parent.getRepository()).session;
+		return relationBinding(this.parent).session;
 	}
 
 	private atomically(work: (session: Session) => Promise<void>): Promise<void> {
@@ -255,7 +255,7 @@ class BelongsToManyRelationQuery<
 		);
 	}
 
-	private async relatedQuery(): Promise<RepositoryQuery<TRelated, RelatedKey> | null> {
+	private async relatedQuery(): Promise<TableQuery<TRelated, RelatedKey> | null> {
 		const filters = this.extraWhere.map((where) => ({ ...where }));
 
 		const options = { ...this.extraOptions };
@@ -266,17 +266,17 @@ class BelongsToManyRelationQuery<
 			return null;
 		}
 
-		const relatedTable = this.related.repository().getTable().name;
+		const relatedTable = this.related.binding.table.name;
 
 		const query = relatedRead(
 			this.related,
-			this.connection(),
+			relationBinding(this.parent),
 			asWhere<TRelated>({}),
 			filters,
 			options,
 		);
 
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
 		const alias =
 			relatedTable === 'strata_relation_pivot' ? 'strata_pivot_link' : 'strata_relation_pivot';
@@ -327,7 +327,7 @@ class BelongsToManyRelationQuery<
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
-				const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
+				const dialect = relationBinding(plan.parent).dialect;
 
 				const list = exactPivotIds(Array.isArray(_input.ids) ? _input.ids : [_input.ids]);
 
@@ -385,7 +385,7 @@ class BelongsToManyRelationQuery<
 		return this.terminal(
 			async (plan, _input) => {
 				plan.requireParentKey();
-				const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
+				const dialect = relationBinding(plan.parent).dialect;
 
 				const parentId = plan.parent.get(plan.relation.parentKey);
 
@@ -412,7 +412,7 @@ class BelongsToManyRelationQuery<
 	}
 
 	private async toggleOne(connection: Session, id: unknown): Promise<void> {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
 		const parentId = this.parent.get(this.relation.parentKey);
 
@@ -430,7 +430,7 @@ class BelongsToManyRelationQuery<
 	}
 
 	private async insertPivotRows(connection: Session, list: readonly unknown[]): Promise<void> {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
 		const parentId = this.parent.get(this.relation.parentKey);
 
@@ -485,7 +485,7 @@ class BelongsToManyRelationQuery<
 	}
 
 	private async deletePivotRows(connection: Session, list: readonly unknown[]): Promise<void> {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
 		const parentId = this.parent.get(this.relation.parentKey);
 
@@ -518,7 +518,7 @@ class BelongsToManyRelationQuery<
 				plan.requireParentKey();
 				exactPivotIds(_input.ids);
 				await plan.atomically(async (connection) => {
-					const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
+					const dialect = relationBinding(plan.parent).dialect;
 
 					const parentId = plan.parent.get(plan.relation.parentKey);
 

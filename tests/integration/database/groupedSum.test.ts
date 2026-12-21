@@ -1,13 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { buildGroupedSumQuery } from '@getstrata/core/database/query';
 import { hasMany } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withRepositories } from '../../helpers/boundRepositoryHarness';
+import { withTables } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Line = {
@@ -25,28 +23,23 @@ const table = defineTable<Line, 'id'>({
 	softDeletes: true,
 });
 
-const definition = defineRepository({
-	name: 'Lines',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const definition = table;
 
 test('grouped sums bind predicates, validate columns and quote identifiers on PostgreSQL', async () => {
-	await withRepositories(
+	await withTables(
 		{
 			async unsafe<T>() {
 				return [] as T[];
 			},
 		},
 		[definition] as const,
-		async ([repo]) => {
+		async ([lines]) => {
 			const built = buildGroupedSumQuery(currentSqlDialect(), table, 'product_id', 'quantity', {
 				where: { deleted_at: "malicious'; DROP TABLE lines;--" },
 			});
 
-			const scoped = repo
-				.query()
+			const scoped = lines
+				.clone()
 				.where({ tenant_id: 1 })
 				.protectWhere()
 				.where({ product_id: 11 })
@@ -97,7 +90,7 @@ test('unsupported aggregate transformations and eager loading reject before SQL'
 		},
 	};
 
-	await withRepositories(connection, [definition] as const, async ([repo]) => {
+	await withTables(connection, [definition] as const, async ([lines]) => {
 		for (const options of [
 			{ joins: [] },
 			{ select: [] },
@@ -109,7 +102,10 @@ test('unsupported aggregate transformations and eager loading reject before SQL'
 			{ lock: { mode: 'update' } },
 		]) {
 			await expect(
-				repo.sumBy('product_id', 'quantity', JSON.parse(JSON.stringify(options))),
+				lines
+					.clone()
+					.withOptions(JSON.parse(JSON.stringify(options)))
+					.sumBy('product_id', 'quantity'),
 			).rejects.toThrow('do not support');
 		}
 
@@ -120,7 +116,7 @@ test('unsupported aggregate transformations and eager loading reject before SQL'
 		});
 
 		await expect(
-			repo.query().withHasMany('children', relation, repo).sumBy('product_id', 'quantity'),
+			lines.clone().withHasMany('children', relation, lines).sumBy('product_id', 'quantity'),
 		).rejects.toThrow('eager loading');
 		expect(calls).toBe(0);
 	});
@@ -131,11 +127,10 @@ test('grouped sums on PostgreSQL preserve repeated groups, nulls, scope and exac
 		{
 			definition: {
 				default: 'main',
-				repositories: [definition],
 			},
 		},
 		async (database) => {
-			const repo = database.repository(definition);
+			const lines = database.table(definition);
 
 			const execute = (text: string) => database.execute({ text, params: [] });
 
@@ -146,7 +141,7 @@ test('grouped sums on PostgreSQL preserve repeated groups, nulls, scope and exac
 				"INSERT INTO lines VALUES (1,1,11,3,NULL),(2,1,11,4,NULL),(3,2,11,100,NULL),(4,1,11,100,'deleted'),(5,1,12,NULL,NULL),(6,1,NULL,9,NULL),(7,1,13,9007199254740992,NULL),(8,1,13,1,NULL)",
 			);
 
-			const rows = await repo.query().where({ tenant_id: 1 }).sumBy('product_id', 'quantity');
+			const rows = await lines.clone().where({ tenant_id: 1 }).sumBy('product_id', 'quantity');
 
 			expect(new Map(rows.map((row) => [row.value, row.sum]))).toEqual(
 				new Map([
@@ -157,8 +152,8 @@ test('grouped sums on PostgreSQL preserve repeated groups, nulls, scope and exac
 				]),
 			);
 			expect(
-				await repo
-					.query()
+				await lines
+					.clone()
 					.where({ tenant_id: 1 })
 					.protectWhere()
 					.where({ product_id: 11 })
@@ -166,25 +161,30 @@ test('grouped sums on PostgreSQL preserve repeated groups, nulls, scope and exac
 					.sumBy('product_id', 'quantity'),
 			).toEqual([{ value: 11, sum: '7' }]);
 			expect(
-				await repo
-					.query()
+				await lines
+					.clone()
 					.where({ tenant_id: 1, product_id: 11 })
 					.withTrashed()
 					.sumBy('product_id', 'quantity'),
 			).toEqual([{ value: 11, sum: '107' }]);
 			expect(
-				await repo
-					.query()
+				await lines
+					.clone()
 					.where({ tenant_id: 1, product_id: 11 })
 					.onlyTrashed()
 					.sumBy('product_id', 'quantity'),
 			).toEqual([{ value: 11, sum: '100' }]);
-			expect(await repo.sumBy('product_id', 'quantity', { where: { tenant_id: 999 } })).toEqual([]);
+			expect(
+				await lines
+					.clone()
+					.withOptions({ where: { tenant_id: 999 } })
+					.sumBy('product_id', 'quantity'),
+			).toEqual([]);
 			await execute('INSERT INTO lines VALUES (9,1,14,9223372036854775807,NULL),(10,1,14,1,NULL)');
 			// SUM over BIGINT is NUMERIC on PostgreSQL: a total past the 64-bit range stays exact.
-			expect(await repo.query().where({ product_id: 14 }).sumBy('product_id', 'quantity')).toEqual([
-				{ value: 14, sum: '9223372036854775808' },
-			]);
+			expect(await lines.clone().where({ product_id: 14 }).sumBy('product_id', 'quantity')).toEqual(
+				[{ value: 14, sum: '9223372036854775808' }],
+			);
 		},
 	);
 });

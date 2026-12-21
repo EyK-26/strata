@@ -48,7 +48,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			frontend: 'api',
 			tenancy: 'none',
 			models: [],
-			repositories: [],
+
 			database: () => {
 				databaseReads++;
 

@@ -62,18 +62,13 @@ for (const { profile } of baselines) {
 			const routes = await readFile(join(modulePath, 'routes.ts'), 'utf8');
 
 			expect(routes).toContain(`const controller = new ${className}Controller(cachedJson);`);
-			expect(routes).toContain('kernel.route(controller.index, {');
-			expect(routes).toContain(`const find = (id: number) => ${className}.find(id);`);
-			expect(routes).not.toContain('database.model(');
-			// The map is checked against the route compiler's value types and keeps its inferred type.
-			expect(routes).toContain('} satisfies AppRouteDeclarations;');
-			for (const action of ['viewAny', 'create']) {
-				expect(routes).toContain(
-					`policy: routePolicy(policies, "${pluralize(profile.name.replaceAll(' ', '-'))}", "${action}")`,
-				);
-			}
+			const collection = pluralize(profile.name.replaceAll(' ', '-'));
 
-			expect(routes).toMatch(/kernel\.bindModel\(\s*"id",\s*find,\s*recordPolicy\(/);
+			expect(routes).toContain(`return kernel.resource(apiPrefix + "/${collection}", {`);
+			expect(routes).toContain(`model: ${className}`);
+			expect(routes).toContain(`policy: "${collection}"`);
+			expect(routes).toMatch(/show:\s*\{\s*ability: "[^"\n]+:view",\s*etag: true,/);
+
 			for (const request of ['Store', 'Update']) {
 				const source = await readFile(
 					join(modulePath, `http/requests/${request}${className}Request.ts`),
@@ -261,7 +256,7 @@ test('module tables use plural snake case and collections retain URL slugs', () 
 		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
 		expect(rls.migration).toContain('.defaultRaw("app_current_tenant_id()")');
 		expect(rls.files.get(`http/controllers/${moduleName}Controller.ts`)).not.toContain('tenant_id');
-		expect(rls.files.get('routes.ts')).toContain('} satisfies AppRouteDeclarations;');
+		expect(rls.files.get('routes.ts')).toContain('return kernel.resource(');
 		expect(rls.files.get('index.ts')).toContain(`models: [${moduleName}],`);
 		expect(rls.files.get('index.ts')).toContain(
 			`workspace: {\n      admin: [${granted('        ')}\n      ],\n    },`,

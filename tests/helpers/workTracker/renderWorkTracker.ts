@@ -6,23 +6,43 @@ import {
 import type { StarterFeaturePlan } from '../../../packages/strata-starter/src/featurePlan.ts';
 
 export function renderWorkTrackerModels(): string {
-	return `import { BaseRepository } from "@getstrata/core/database/baseRepository";
-import { defineRepository } from "@getstrata/core/database/definitions";
-import { defineTable } from "@getstrata/core/database/table";
+	return `import { defineModel, field } from "@getstrata/core/database/model";
 
-export interface ProjectRecord { id:string; tenant_id:number; organization_id:string; name:string; }
+export class WorkProject extends defineModel({
+  table: "work_projects",
+  fields: {
+    id: field.string(),
+    tenant_id: field.number(),
+    organization_id: field.string(),
+    name: field.string(),
+  },
+}) {
+  static $fillable = ["name"] as const;
+  static $timestamps = false;
 
-export interface TaskRecord { id:string; tenant_id:number; organization_id:string; project_id:string; title:string; status:"open"|"done"; }
+  tasks() {
+    return this.hasMany(() => WorkTask, "project_id");
+  }
+}
 
-const projects=defineTable<ProjectRecord,"id">({name:"work_projects",primaryKey:"id",columns:["id","tenant_id","organization_id","name"]});
+export class WorkTask extends defineModel({
+  table: "work_tasks",
+  fields: {
+    id: field.string(),
+    tenant_id: field.number(),
+    organization_id: field.string(),
+    project_id: field.string(),
+    title: field.string(),
+    status: field.string(),
+  },
+}) {
+  static $fillable = ["title", "status"] as const;
+  static $timestamps = false;
 
-const tasks=defineTable<TaskRecord,"id">({name:"work_tasks",primaryKey:"id",columns:["id","tenant_id","organization_id","project_id","title","status"]});
-
-export const ProjectRepository=defineRepository<ProjectRecord,"id",BaseRepository<ProjectRecord,"id">,readonly []>({name:"WorkProject",table:projects,dependencies:[],create:binding=>new BaseRepository(binding)});
-
-export const TaskRepository=defineRepository<TaskRecord,"id",BaseRepository<TaskRecord,"id">,readonly []>({name:"WorkTask",table:tasks,dependencies:[],create:binding=>new BaseRepository(binding)});
-
-export const workTrackerRepositories=Object.freeze([ProjectRepository,TaskRepository]);
+  project() {
+    return this.belongsTo(WorkProject, "project_id");
+  }
+}
 `;
 }
 
@@ -30,9 +50,10 @@ export function renderWorkTrackerDomain(): string {
 	return `import { Policy, PolicyGate } from "@getstrata/core/auth/policy";
 import { createServiceToken } from "@getstrata/core/contracts/token";
 import type { SelectedSession } from "@getstrata/core/contracts/persistence";
+import { DB } from "@getstrata/core/database/model";
 import type { TransactionSession } from "@getstrata/core/database/session";
 import type { DurableListener, SqlOutbox } from "@getstrata/core/events/outbox";
-import { ProjectRepository, TaskRepository } from "../models/workTracker.ts";
+import { WorkProject, WorkTask } from "../models/workTracker.ts";
 
 export class WorkValidationError extends Error {}
 
@@ -86,9 +107,25 @@ class WorkPolicy extends Policy {
 
 function gate(db:SelectedSession){return new PolicyGate({work:new WorkPolicy(db)});}
 
+function projectResource(project: WorkProject) {
+  return { id: project.id, organization_id: project.get("organization_id"), name: project.get("name") };
+}
+
+function taskResource(task: WorkTask) {
+  return { id: task.id, organization_id: task.get("organization_id"), project_id: task.get("project_id"), title: task.get("title"), status: task.get("status") };
+}
+
 /** Same domain service for HTTP, commands and workers; it accepts established identity only. */
 export function createWorkTracker(database:SelectedSession,publisher:WorkPublisher,identity:WorkActor){
   const principal=actor(identity);
+
+  function transaction<T>(work: (tx: TransactionSession) => Promise<T>): Promise<T> {
+    return DB.run(database, () => DB.transaction(work));
+  }
+
+  function organizationScope(organizationId: string) {
+    return { tenant_id: principal.tenantId, organization_id: organizationId };
+  }
 
   async function record(tx:TransactionSession,organizationId:string,action:string,entityId:string):Promise<void>{
     const id=crypto.randomUUID();
@@ -99,12 +136,12 @@ export function createWorkTracker(database:SelectedSession,publisher:WorkPublish
 
   return Object.freeze({
     async organizations(){
-      return database.transaction(tx=>sql<{id:string;name:string}>(tx,"SELECT o.id,o.name FROM work_organizations o JOIN work_members m ON m.organization_id=o.id AND m.tenant_id=o.tenant_id WHERE m.tenant_id=? AND m.user_id=? ORDER BY o.name",[principal.tenantId,principal.userId]));
+      return transaction(tx=>sql<{id:string;name:string}>(tx,"SELECT o.id,o.name FROM work_organizations o JOIN work_members m ON m.organization_id=o.id AND m.tenant_id=o.tenant_id WHERE m.tenant_id=? AND m.user_id=? ORDER BY o.name",[principal.tenantId,principal.userId]));
     },
     async createOrganization(name:string){
       const title=text(name);
 
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         const id=crypto.randomUUID();
 
         await sql(tx,"INSERT INTO work_organizations (id,tenant_id,name) VALUES (?,?,?)",[id,principal.tenantId,title]);
@@ -119,7 +156,7 @@ export function createWorkTracker(database:SelectedSession,publisher:WorkPublish
         throw new WorkValidationError("Invalid member.");
       }
 
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         await gate(tx).authorize("work","manage",principal,organizationId);
         const [user]=await sql<{id:number}>(tx,"SELECT id FROM users WHERE id=? AND tenant_id=?",[userId,principal.tenantId]);
 
@@ -134,56 +171,57 @@ export function createWorkTracker(database:SelectedSession,publisher:WorkPublish
     async createProject(organizationId:string,name:string){
       const title=text(name);
 
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         await gate(tx).authorize("work","manage",principal,organizationId);
-        const project=await tx.repository(ProjectRepository).create({id:crypto.randomUUID(),tenant_id:principal.tenantId,organization_id:organizationId,name:title});
+        const project=await WorkProject.create({ name: title }, { id: crypto.randomUUID(), ...organizationScope(organizationId) });
 
         await record(tx,organizationId,"project.created",project.id);
 
-        return project;
+        return projectResource(project);
       });
     },
     async projects(organizationId:string){
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         await gate(tx).authorize("work","view",principal,organizationId);
 
-        return tx.repository(ProjectRepository).query({tenant_id:principal.tenantId,organization_id:organizationId}).get();
+        return (await WorkProject.where(organizationScope(organizationId)).get()).map(projectResource);
       });
     },
     async createTask(organizationId:string,projectId:string,title:string){
       const name=text(title);
 
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         await gate(tx).authorize("work","mutateTask",principal,organizationId);
-        const project=await tx.repository(ProjectRepository).query({id:projectId,tenant_id:principal.tenantId,organization_id:organizationId}).first();
+        const project=await WorkProject.firstWhere({ id: projectId, ...organizationScope(organizationId) });
 
         if (!project) {
           throw new WorkNotFoundError("Project not found in this organization.");
         }
 
-        const task=await tx.repository(TaskRepository).create({id:crypto.randomUUID(),tenant_id:principal.tenantId,organization_id:organizationId,project_id:project.id,title:name,status:"open"});
+        const task=await WorkTask.create({ title: name, status: "open" }, { id: crypto.randomUUID(), project_id: project.id, ...organizationScope(organizationId) });
 
         await record(tx,organizationId,"task.created",task.id);
 
-        return task;
+        return taskResource(task);
       });
     },
     async tasks(organizationId:string){
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         await gate(tx).authorize("work","view",principal,organizationId);
 
-        return tx.repository(TaskRepository).query({tenant_id:principal.tenantId,organization_id:organizationId}).get();
+        return (await WorkTask.where(organizationScope(organizationId)).get()).map(taskResource);
       });
     },
     async completeTask(organizationId:string,taskId:string){
-      return database.transaction(async tx=>{
+      return transaction(async tx=>{
         await gate(tx).authorize("work","mutateTask",principal,organizationId);
-        const count=await tx.repository(TaskRepository).query({id:taskId,tenant_id:principal.tenantId,organization_id:organizationId}).update({status:"done"});
+        const task=await WorkTask.where({ id: taskId, ...organizationScope(organizationId) }).lockForUpdate().first();
 
-        if (count!==1) {
+        if (!task) {
           throw new WorkNotFoundError("Task not found in this organization.");
         }
 
+        await task.update({ status: "done" });
         await record(tx,organizationId,"task.completed",taskId);
       });
     },
@@ -249,7 +287,7 @@ export default migration;
 function renderWorkTrackerParts(actions?: ControllerActions) {
 	const support = `import type { AppModule, ModuleRouteContext, BusinessRequestPorts } from "@getstrata/bootstrap/contracts";
 import { BadRequestError, NotFoundError, UnauthorizedError } from "@getstrata/core/errors/http";
-import { jsonResponse } from "@getstrata/core/http/response";
+import { privateJsonResponse } from "@getstrata/core/http/response";
 import { currentRequestMeta } from "@getstrata/core/http/requestMetaContext";
 import { createWorkTracker, WORK_TRACKER_OUTBOX, WorkValidationError, WorkNotFoundError, type WorkPublisher } from "../../domain/workTracker.ts";
 
@@ -340,10 +378,10 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         const organization=new URL(request.url).searchParams.get("organization");
 
-        return jsonResponse(organization?await service.tasks(organization):await service.organizations());
+        return privateJsonResponse(organization?await service.tasks(organization):await service.organizations());
       }`,
 			)}, { auth: "required", ability: "work:access" }),
-      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required", ability: "work:access" }),
+      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>privateJsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required", ability: "work:access" }),
     }};
   }${actions ? '' : ','}
 `;
@@ -467,7 +505,7 @@ work_notifications records each event once even when the listener receives it ag
 If audit or outbox persistence fails, the organization/project/task mutation rolls back.
 
 PostgreSQL/RLS uses a restricted runtime role and adds RLS policies to every work table.
-Tenant-aware models preserve automatic ownership; explicit organization predicates and composite foreign keys also enforce membership boundaries.
+WorkProject and WorkTask share the owned transaction selected by DB.transaction. A model relation such as project.tasks() keeps reads on that transaction. Organization predicates and composite foreign keys enforce membership boundaries.
 Schema commands use the migration connection; keep privileged credentials out of the runtime.
 `;
 }

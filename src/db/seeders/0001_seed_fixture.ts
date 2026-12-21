@@ -72,7 +72,7 @@ const seeder: Seeder = {
       VALUES
         (1, 1, 1, 'Registry supports provider boot phases.'),
         (2, 1, 1, 'Auto-registration added to make:module.'),
-        (3, 2, 1, 'BaseRepository covers CRUD and eager loads.'),
+        (3, 2, 1, 'Table queries cover CRUD and eager loads.'),
         (4, 4, 1, 'Needs collision detection at 30m.')
       ON CONFLICT (id) DO NOTHING
     `,

@@ -5,7 +5,7 @@ test("installed route aliases retain the winning handler's metadata and existing
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--route-collision-contracts',
 		],
 		{

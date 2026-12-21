@@ -81,17 +81,15 @@ async function successful(args: string[], options: Parameters<typeof run>[1] = {
 
 const probe = `import assert from 'node:assert/strict';
 import type {Application} from '@getstrata/core/contracts/application';
-import {BaseRepository} from '@getstrata/core/database/baseRepository';
-import {defineRepository} from '@getstrata/core/database/definitions';
 import {defineTable} from '@getstrata/core/database/table';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {User} from './src/models/User.ts';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const claims=defineRepository({name:'FixtureAdminClaims',table:defineTable<{id:number;email:string;provisioned_at:Date|string},'id'>({name:'initial_admin_provisioning',primaryKey:'id',columns:['id','email','provisioned_at']}),dependencies:[],create:binding=>new BaseRepository(binding)});
-const tenants=defineRepository({name:'FixtureAdminTenants',table:defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']}),dependencies:[],create:binding=>new BaseRepository(binding)});
+const claims=defineTable<{id:number;email:string;provisioned_at:Date|string},'id'>({name:'initial_admin_provisioning',primaryKey:'id',columns:['id','email','provisioned_at']});
+const tenants=defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']});
 let owner:Application|undefined;const errors:unknown[]=[];let result:unknown;
 try{
- const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[claims${tenancy === 'none' ? '' : ',tenants'}]},onConstructed:application=>{owner=application;return undefined;}});
+ const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
  const [mainRole]=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.main-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));
  assert.deepEqual(mainRole,{rolsuper:false,rolbypassrls:false});
  const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
@@ -99,13 +97,13 @@ try{
  result=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database})=>{
   const inspect=async(selected:import('@getstrata/core/contracts/persistence').SelectedSession)=>{
    if(process.argv[2]==='prepare'){
-    const tenant=await selected.repository(tenants).findById(1);assert.equal(tenant?.slug,'default');return null;
+    const tenant=await selected.table(tenants).findById(1);assert.equal(tenant?.slug,'default');return null;
    }
    assert.equal(process.argv[2],'counts');
-   const users=selected.model(User);const claimRepository=selected.repository(claims);
-   const userCount=await users.query().count();const claimCount=await claimRepository.count();
+   const users=selected.model(User);const claimTable=selected.table(claims);
+   const userCount=await users.query().count();const claimCount=await claimTable.count();
    if(claimCount===1){
-    const claim=await claimRepository.findById(1);assert.ok(claim);
+    const claim=await claimTable.findById(1);assert.ok(claim);
     assert.equal(await users.where({email:claim.email${tenancy === 'none' ? '' : ',tenant_id:1'}}).count(),1,'The completed claim must identify its single scoped account.');
    }
    return {users:userCount,claims:claimCount};

@@ -1,11 +1,9 @@
-/** Canonical ORM classes and private construction accessors; package-private entry. */
-export { default as BaseRepository, getRepositoryBinding } from './baseRepository';
 export {
 	BelongsToManyRelationQuery,
 	BelongsToRelationQuery,
 	BoundModelFacade,
 	createBoundModel,
-	createModel,
+	DB,
 	defineModel,
 	getModelBinding,
 	HasManyRelationQuery,
@@ -17,6 +15,7 @@ export {
 	MorphOneRelationQuery,
 	MorphToRelationQuery,
 	modelFacade,
+	modelStatics,
 	runObservers,
 } from './model';
 export {
@@ -26,4 +25,4 @@ export {
 	isModelClass,
 	modelTable,
 } from './modelAuthoring';
-export { RepositoryQuery, snapshotRepositoryQuery } from './repositoryQuery';
+export { TableQuery, snapshotTableQuery, getTableBinding } from './tableQuery';

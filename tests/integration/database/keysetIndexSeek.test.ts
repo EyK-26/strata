@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository } from '@getstrata/core/database/definitions';
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { defineTable } from '@getstrata/core/database/table';
@@ -84,13 +82,8 @@ test('malformed row comparisons fail before execution', () => {
 	}
 });
 
-test('bound PostgreSQL repository continues a keyset page with a parameterized row comparison', async () => {
-	const definition = defineRepository({
-		name: 'seek.pg.repository',
-		table,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
+test('bound PostgreSQL table query continues a keyset page with a parameterized row comparison', async () => {
+	const definition = table;
 
 	const statements: { text: string; params: readonly unknown[] }[] = [];
 
@@ -99,7 +92,6 @@ test('bound PostgreSQL repository continues a keyset page with a parameterized r
 		{
 			definition: {
 				default: 'test',
-				repositories: [definition],
 			},
 			observe: (statement) => statements.push(statement),
 		},
@@ -112,10 +104,10 @@ test('bound PostgreSQL repository continues a keyset page with a parameterized r
 				text: "INSERT INTO seek_rows VALUES (5,'2030-01-02',7),(4,'2030-01-01',7),(3,'2030-01-01',7),(2,'2029-12-31',7),(1,'2029-12-30',8)",
 				params: [],
 			});
-			const repo = database.repository(definition);
+			const tableQuery = database.table(definition);
 
-			const first = await repo
-				.query()
+			const first = await tableQuery
+				.clone()
 				.where({ tenant_id: 7 })
 				.keysetPaginate({ perPage: 2, orderBy: seekOrder });
 
@@ -128,8 +120,8 @@ test('bound PostgreSQL repository continues a keyset page with a parameterized r
 			statements.length = 0;
 			const continuation = first.meta.next_cursor;
 
-			const second = await repo
-				.query()
+			const second = await tableQuery
+				.clone()
 				.where({ tenant_id: 7 })
 				.keysetPaginate({ perPage: 2, orderBy: seekOrder, cursor: continuation });
 
@@ -137,7 +129,7 @@ test('bound PostgreSQL repository continues a keyset page with a parameterized r
 			const statement = statements.find((item) => item.text.startsWith('SELECT'));
 
 			if (!statement) {
-				throw new Error('Expected observed repository continuation SQL');
+				throw new Error('Expected observed table continuation SQL');
 			}
 
 			expect(statement.text).toContain('("seek_rows"."stamp", "seek_rows"."id") < ($2, $3)');

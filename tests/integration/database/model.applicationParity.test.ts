@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
 	type BoundModel,
 	defineModel,
-	defineRepository,
 	type ModelDefinition,
 } from '@getstrata/core/database/definitions';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
@@ -12,7 +10,7 @@ import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { JsonResource } from '@getstrata/core/http/resources';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface User {
@@ -114,38 +112,18 @@ class NotificationEntity extends Model<Notification, 'id'> {
 	}
 }
 
-const users = defineRepository({
-	name: 'users',
-	table: userTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const users = userTable;
 
-const positions = defineRepository({
-	name: 'positions',
-	table: positionTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const positions = positionTable;
 
-const applications = defineRepository({
-	name: 'applications',
-	table: applicationTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const applications = applicationTable;
 
-const notifications = defineRepository({
-	name: 'notifications',
-	table: notificationTable,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const notifications = notificationTable;
 
 const UserDefinition: ModelDefinition<User, 'id', UserEntity> = defineModel({
 	name: 'App\\Models\\User',
 	aliases: ['UserModel'],
-	repository: users,
+	table: users,
 	dependencies: [],
 	attributes: { timestamps: false, casts: { role_id: 'integer' }, fillable: ['name', 'role_id'] },
 	construct: (state, binding) => new UserEntity(state, binding),
@@ -153,7 +131,7 @@ const UserDefinition: ModelDefinition<User, 'id', UserEntity> = defineModel({
 
 const PositionDefinition: ModelDefinition<Position, 'id', PositionEntity> = defineModel({
 	name: 'PositionModel',
-	repository: positions,
+	table: positions,
 	dependencies: [],
 	attributes: { timestamps: false, fillable: ['name', 'hiring', 'user_id'] },
 	construct: (state, binding) => new PositionEntity(state, binding),
@@ -161,7 +139,7 @@ const PositionDefinition: ModelDefinition<Position, 'id', PositionEntity> = defi
 
 const ApplicationDefinition: ModelDefinition<Application, 'id', ApplicationEntity> = defineModel({
 	name: 'ApplicationModel',
-	repository: applications,
+	table: applications,
 	dependencies: [],
 	attributes: { timestamps: false, fillable: ['user_id', 'position_id'] },
 	construct: (state, binding) => new ApplicationEntity(state, binding),
@@ -170,7 +148,7 @@ const ApplicationDefinition: ModelDefinition<Application, 'id', ApplicationEntit
 const NotificationDefinition: ModelDefinition<Notification, 'id', NotificationEntity> = defineModel(
 	{
 		name: 'NotificationModel',
-		repository: notifications,
+		table: notifications,
 		dependencies: [],
 		attributes: {
 			timestamps: false,
@@ -195,7 +173,7 @@ async function withGraph(
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [users, positions, applications, notifications],
+
 				models: [UserDefinition, PositionDefinition, ApplicationDefinition, NotificationDefinition],
 			},
 			connection,

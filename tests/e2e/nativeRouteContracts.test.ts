@@ -5,7 +5,7 @@ test('installed native route values retain request admission and lifecycle contr
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
+			join(import.meta.dir, '../../scripts/verify-model-sessions.ts'),
 			'--native-route-contracts',
 		],
 		{

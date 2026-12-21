@@ -15,7 +15,7 @@ describe('@getstrata/core/database barrel', () => {
 		const exported = new Map<string, unknown>(Object.entries(databaseBarrel));
 
 		for (const name of [
-			'BaseRepository',
+			'TableQuery',
 			'Model',
 			'ModelQuery',
 			'Factory',
@@ -34,7 +34,7 @@ describe('@getstrata/core/database barrel', () => {
 	test('keeps constructor and Factory namespace exports callable', () => {
 		const exported = new Map<string, unknown>(Object.entries(databaseBarrel));
 
-		for (const name of ['BaseRepository', 'Model', 'Factory']) {
+		for (const name of ['TableQuery', 'Model', 'Factory']) {
 			expect(typeof exported.get(name)).toBe('function');
 		}
 	});

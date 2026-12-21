@@ -175,7 +175,7 @@ function definition(root: string): AppDefinition<ApplicationAuthServices> {
 		database: () => UNOPENED_POSTGRES,
 		auth: { create: () => auth, token: createServiceToken('fixture.auth.services') },
 		models: [],
-		repositories: [],
+
 		async migrate() {},
 		routes: () => ({}),
 		outbox: { listeners: [] },

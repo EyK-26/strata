@@ -1,11 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	type BoundModel,
-	defineModel,
-	defineRepository,
-} from '@getstrata/core/database/definitions';
+import { type BoundModel, defineModel } from '@getstrata/core/database/definitions';
 import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -39,16 +34,9 @@ class FeaturedEntity extends ProductEntity {
 	}
 }
 
-const repository = defineRepository({
-	name: 'products',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
-
 const ProductDefinition = defineModel({
 	name: 'Product',
-	repository,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false, guarded: [], casts: { active: 'boolean', meta: 'json' } },
 	scopes: [(query) => query.where({ tenant_id: 1 })],
@@ -57,7 +45,7 @@ const ProductDefinition = defineModel({
 
 const FeaturedDefinition = defineModel({
 	name: 'Featured',
-	repository,
+	table,
 	dependencies: [],
 	attributes: { timestamps: false, guarded: [], casts: { active: 'boolean', meta: 'json' } },
 	scopes: [(query) => query.where({ tenant_id: 1 })],
@@ -78,7 +66,7 @@ async function fixture(
 		{
 			definition: {
 				default: 'main',
-				repositories: [repository],
+
 				models: [ProductDefinition, FeaturedDefinition],
 			},
 			observe: (statement) => {

@@ -291,7 +291,7 @@ describe('starter security flows', () => {
 					const factory = await createUserFactory(
 						'FactoryPassword!123',
 						1,
-						async (values: Record<string, unknown>) => (await users.create({}, values)).toObject(),
+						(values: Record<string, unknown>) => users.create({}, values),
 					);
 
 					const made = factory.make({ email: 'factory-made@example.test' });
@@ -302,9 +302,16 @@ describe('starter security flows', () => {
 					expect(await users.query().where({ email: made.email }).first()).toBeNull();
 					const created = await factory.create({ email: 'factory-created@example.test' });
 
-					expect(created.tenant_id).toBe(1);
-					expect(await verifyPassword('FactoryPassword!123', created.password)).toBe(true);
-					expect(await users.query().where({ email: created.email }).value('id')).toBe(created.id);
+					expect(created).toBeInstanceOf(User);
+					expect(created.get('tenant_id')).toBe(1);
+					expect(await verifyPassword('FactoryPassword!123', created.get('password'))).toBe(true);
+					expect(created.toArray()).not.toHaveProperty('password');
+					expect(
+						await users
+							.query()
+							.where({ email: created.get('email') })
+							.value('id'),
+					).toBe(created.id);
 					await database.execute({
 						text: "INSERT INTO tenant(id,slug) VALUES(2,'other')",
 						params: [],

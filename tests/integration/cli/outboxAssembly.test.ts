@@ -89,7 +89,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 				root: directory,
 				database: () => connection,
 				models: [],
-				repositories: [],
+
 				tenancy: 'none',
 				frontend: 'api',
 				defaults: { DATABASE_URL: database.url },

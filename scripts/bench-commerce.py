@@ -49,7 +49,7 @@ def plan(quick, wire):
         if size != 100:
             for stage in ("react", "view", "response", "native-response"):
                 add("components", f"ssr-{stage}-{size}", 1, limit)
-        for stage in """native native-values session builder models related
+        for stage in """native native-values session projection models related
             native-related-resource related-resource native-paginate paginate construct
             compile convert hydrate cast serialize resource""".split():
             add("components", f"orm-{stage}-{size}", 1, limit)

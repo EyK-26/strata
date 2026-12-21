@@ -1,14 +1,11 @@
 import type { ModelBinding, ModelState } from '@getstrata/core/database/definitions';
 
-import type BaseRepository from './baseRepository.ts';
 import type { Model } from './model.ts';
 import type { LoadedAttributes } from './modelAttributes.ts';
 
 /** Private-field accessors that Model's static initializer installs exactly once. */
 interface ModelAccess {
-	binding<R extends object, K extends keyof R & string>(
-		entity: Model<R, K>,
-	): ModelBinding<R, K, BaseRepository<R, K>>;
+	binding<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelBinding<R, K>;
 	state<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelState<R>;
 	accept<R extends object, K extends keyof R & string>(entity: Model<R, K>, record: R): void;
 	acceptRelation<R extends object, K extends keyof R & string>(
@@ -27,13 +24,11 @@ interface ModelAccess {
  * implement its persistence, serialisation and eager loading.
  */
 interface ModelPort<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
-	readonly binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>;
+	readonly binding: ModelBinding<TEntity, PrimaryKey>;
 	/** The private attribute record itself, bypassing the overridable `attributes` getter. */
 	ownAttributes(): TEntity;
 	/** The protected `attributes` getter, so subclass overrides still apply. */
 	attributes(): TEntity;
-	/** The protected `repository` getter, so subclass overrides still apply. */
-	repository(): BaseRepository<TEntity, PrimaryKey>;
 	exists(): boolean;
 	markDeleted(): void;
 	original(): Partial<TEntity>;
@@ -50,7 +45,7 @@ function installModelAccess(installed: ModelAccess): void {
 
 function getModelBinding<R extends object, K extends keyof R & string>(
 	entity: Model<R, K>,
-): ModelBinding<R, K, BaseRepository<R, K>> {
+): ModelBinding<R, K> {
 	return access.binding(entity);
 }
 

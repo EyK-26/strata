@@ -384,13 +384,16 @@ function buildGroupedCountQuery<TEntity extends object, K extends keyof TEntity 
 	column: K,
 	where: QueryWhere<TEntity> = {},
 	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed'> = {},
+	whereNodes: readonly WhereNode<TEntity>[] = [],
 ): { text: string; params: unknown[] } {
 	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
 
-	const { clause, params } = buildQueryWhereClause(dialect, table, {
-		where,
-		...options,
-	});
+	const { clause, params } = buildQueryWhereClause(
+		dialect,
+		table,
+		{ where, ...options },
+		whereNodes,
+	);
 
 	return {
 		text: `SELECT ${qualifiedColumn} AS ${quoteIdentifier(dialect, 'value')}, COUNT(*) AS ${quoteIdentifier(dialect, 'count')} FROM ${quoteIdentifier(dialect, table.name)}${clause} GROUP BY ${qualifiedColumn} ORDER BY ${qualifiedColumn} ASC`,

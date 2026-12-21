@@ -61,25 +61,30 @@ function snapshotFields<T extends object>(input: T): T {
 	return fields(input) as T;
 }
 
-function snapshotTable<R extends object, K extends keyof R & string>(
+// Only immutable snapshots produced here can skip metadata validation.
+const snapshots = new WeakSet<object>();
+
+function snapshotTable<R, K extends keyof R & string>(
 	table: TableDefinition<R, K>,
 ): TableDefinition<R, K> {
+	if (snapshots.has(table)) {
+		return table;
+	}
+
 	const v = snapshotFields(table);
+
+	const columns = array(v.columns);
 
 	text(v.name);
 	text(v.primaryKey);
 
-	if (
-		!Array.isArray(v.columns) ||
-		!array(v.columns).every((c) => typeof c === 'string') ||
-		!array(v.columns).includes(v.primaryKey)
-	) {
+	if (!columns.every((c) => typeof c === 'string') || !columns.includes(v.primaryKey)) {
 		throw new TypeError('Invalid table columns.');
 	}
 
-	return Object.freeze({
+	const snapshot = Object.freeze({
 		...v,
-		columns: Object.freeze(array(v.columns)),
+		columns: Object.freeze(columns),
 		...(v.defaultOrderBy === undefined
 			? {}
 			: {
@@ -91,6 +96,10 @@ function snapshotTable<R extends object, K extends keyof R & string>(
 			? { softDeletes: Object.freeze(snapshotFields(v.softDeletes)) }
 			: {}),
 	});
+
+	snapshots.add(snapshot);
+
+	return snapshot;
 }
 
 /** Freezes in place and keeps the mutable element type that table metadata declares. */

@@ -9,7 +9,6 @@ import type { ExecutionPersistence } from '../contracts/persistence';
 import type { DependencyValues, NonPromisePayload } from '../contracts/services';
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index';
 
-import type { BaseRepository } from './baseRepository';
 import { array, fields, snapshotTable, text } from './definitionSnapshot';
 import type { DatabaseCapabilities } from './driverPorts';
 import type { Model } from './model';
@@ -21,21 +20,20 @@ import type {
 	ModelRelationInput,
 	ModelRelationName,
 } from './modelQuery';
-import type { RepositoryQuery } from './repositoryQuery';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table';
+import type { TableQuery } from './tableQuery';
 import type { AfterCommitBatch, TransactionSession } from './transactionSession';
 import type { ModelWhere, ModelWriteValues, QueryOptions } from './types';
 
 const definitionBrand: unique symbol = Symbol('database.definition');
 
-declare const repositoryType: unique symbol;
 declare const modelType: unique symbol;
 declare const modelIdentityType: unique symbol;
 type Session = DatabaseSession | TransactionSession;
 
-interface RepositoryBinding<R extends object, K extends keyof R & string> {
+interface TableBinding<R extends object, K extends keyof R & string> {
 	readonly session: Session;
 	readonly table: TableDefinition<R, K>;
 	readonly dialect: SqlDialect;
@@ -43,13 +41,8 @@ interface RepositoryBinding<R extends object, K extends keyof R & string> {
 	readonly run: <V>(work: () => V | Promise<V>) => Promise<V>;
 }
 
-interface ModelBinding<
-	R extends object,
-	K extends keyof R & string,
-	T extends BaseRepository<R, K>,
-> extends RepositoryBinding<R, K> {
+interface ModelBinding<R extends object, K extends keyof R & string> extends TableBinding<R, K> {
 	readonly definition: ModelIdentity<R, K>;
-	readonly repository: T;
 }
 
 interface ModelIdentity<R extends object, K extends keyof R & string> {
@@ -102,23 +95,23 @@ type ModelObserver<M> = Partial<
 	>
 >;
 
-type RepositoryAction = 'created' | 'updated' | 'deleted' | 'restored' | 'force-deleted';
+type MutationAction = 'created' | 'updated' | 'deleted' | 'restored' | 'force-deleted';
 
-type RepositoryWriteOperation =
+type WriteOperation =
 	'create' | 'upsert' | 'insertMany' | 'updateById' | 'updateWhere' | 'updateWhereReturning';
 
-interface RepositoryHooks<R extends object, K extends keyof R & string> {
+interface ModelHooks<R extends object, K extends keyof R & string> {
 	readonly transformWrite?: (
-		action: RepositoryAction,
+		action: MutationAction,
 		values: Readonly<Partial<R>>,
-		binding: RepositoryBinding<R, K>,
-		operation: RepositoryWriteOperation,
+		binding: TableBinding<R, K>,
+		operation: WriteOperation,
 	) => Partial<R> | Promise<Partial<R>>;
-	readonly hydrateRow?: (row: Readonly<R>, binding: RepositoryBinding<R, K>) => R;
+	readonly hydrateRow?: (row: Readonly<R>, binding: TableBinding<R, K>) => R;
 }
 
-/** Every repository action whose listeners receive the full written row. */
-type RowRepositoryAction = Exclude<RepositoryAction, 'force-deleted'>;
+/** Every mutation whose listeners receive the full written row. */
+type RowMutationAction = Exclude<MutationAction, 'force-deleted'>;
 
 /**
  * What force-deleted listeners receive: the record is gone and is not re-read, so only its
@@ -127,39 +120,37 @@ type RowRepositoryAction = Exclude<RepositoryAction, 'force-deleted'>;
 type ForceDeletedRow<R extends object, K extends keyof R & string> = Readonly<{ id: R[K] }>;
 
 /** The row a listener for action `A` receives. */
-type RepositoryRow<
+type MutationRow<
 	R extends object,
 	K extends keyof R & string,
-	A extends RepositoryAction,
+	A extends MutationAction,
 > = A extends 'force-deleted' ? ForceDeletedRow<R, K> : Readonly<R>;
 
-type RepositoryPublication<
+type ModelPublication<
 	R extends object,
 	K extends keyof R & string,
-	A extends RepositoryAction = RowRepositoryAction,
+	A extends MutationAction = RowMutationAction,
 > = Readonly<{
 	session: TransactionSession;
-	definition: RepositoryDefinition<R, K, BaseRepository<R, K>>;
+	definition: AnyModelDefinition & { readonly table: TableDefinition<R, K> };
 	action: A;
-	row: RepositoryRow<R, K, A>;
+	row: MutationRow<R, K, A>;
 }>;
 
-type TransactionalRepositoryListener<
+type TransactionalModelListener<
 	R extends object,
 	K extends keyof R & string,
-	A extends RepositoryAction = RowRepositoryAction,
-> = (publication: RepositoryPublication<R, K, A>) => void | Promise<void>;
+	A extends MutationAction = RowMutationAction,
+> = (publication: ModelPublication<R, K, A>) => void | Promise<void>;
 
-type AfterCommitRepositoryContext = Readonly<
-	ExecutionPersistence & { execution: ExecutionContext }
->;
+type AfterCommitModelContext = Readonly<ExecutionPersistence & { execution: ExecutionContext }>;
 
-type AfterCommitRepositoryListener<R extends object> = (
+type AfterCommitModelListener<R extends object> = (
 	row: Readonly<R>,
-	context: AfterCommitRepositoryContext,
+	context: AfterCommitModelContext,
 ) => void | Promise<void>;
 
-type AfterCommitRepositoryScheduler = (
+type AfterCommitModelScheduler = (
 	work: () => void | Promise<void>,
 	batch?: AfterCommitBatch,
 ) => void | Promise<void>;
@@ -169,60 +160,45 @@ type AfterCommitRepositoryScheduler = (
  * Registration runs during publication; only work passed to schedule runs after commit.
  * Batch metadata is honored by a transaction journal, and collected immediately otherwise.
  */
-interface AfterCommitRepositoryRegistration<R extends object> {
-	register(row: Readonly<R>, schedule: AfterCommitRepositoryScheduler): void | Promise<void>;
+interface AfterCommitModelRegistration<R extends object> {
+	register(row: Readonly<R>, schedule: AfterCommitModelScheduler): void | Promise<void>;
 }
 
-interface RepositoryEffect {
-	readonly action: RepositoryAction;
+interface ModelEffect {
+	readonly action: MutationAction;
 	readonly transactional?: AnyServiceToken;
 	readonly afterCommit?: AnyServiceToken;
 }
 
-const effectsBrand: unique symbol = Symbol('database.repository.effects');
+const effectsBrand: unique symbol = Symbol('database.model.effects');
 
-interface RepositoryEffectsDeclaration {
-	readonly definition: AnyRepositoryDefinition | AnyModelClass;
-	readonly effects: readonly RepositoryEffect[];
+interface ModelEffectsDeclaration {
+	readonly definition: AnyModelDefinition | AnyModelClass;
+	readonly effects: readonly ModelEffect[];
 	readonly [effectsBrand]: object;
 }
 
-type TypedRepositoryEffect<R extends object, K extends keyof R & string> =
+type TypedModelEffect<R extends object, K extends keyof R & string> =
 	| Readonly<{
-			action: RowRepositoryAction;
-			transactional?: ServiceToken<TransactionalRepositoryListener<R, K>>;
+			action: RowMutationAction;
+			transactional?: ServiceToken<TransactionalModelListener<R, K>>;
 			afterCommit?:
-				| ServiceToken<AfterCommitRepositoryListener<R>>
-				| ServiceToken<AfterCommitRepositoryRegistration<R>>;
+				ServiceToken<AfterCommitModelListener<R>> | ServiceToken<AfterCommitModelRegistration<R>>;
 	  }>
 	| Readonly<{
 			action: 'force-deleted';
-			transactional?: ServiceToken<TransactionalRepositoryListener<R, K, 'force-deleted'>>;
+			transactional?: ServiceToken<TransactionalModelListener<R, K, 'force-deleted'>>;
 			afterCommit?:
-				| ServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<R, K>>>
-				| ServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<R, K>>>;
+				| ServiceToken<AfterCommitModelListener<ForceDeletedRow<R, K>>>
+				| ServiceToken<AfterCommitModelRegistration<ForceDeletedRow<R, K>>>;
 	  }>;
 
-interface AnyRepositoryDefinition {
-	readonly kind: 'repository';
+interface PhysicalTable {
 	readonly name: string;
-	readonly [definitionBrand]: object;
-	readonly table: Readonly<{
-		name: string;
-		primaryKey: string;
-		columns: readonly string[];
-		defaultOrderBy?: unknown;
-		softDeletes?: unknown;
-	}>;
-	readonly dependencies: readonly AnyServiceToken[];
-	/**
-	 * Erased call signature, as for service factories: the registry calls it with the bound
-	 * `RepositoryBinding` followed by the resolved values of `dependencies`, which is the
-	 * argument list `defineRepository` typed it with (see `invokeWithDependencies`).
-	 */
-	readonly create: (...args: never[]) => unknown;
-	readonly hooks?: unknown;
-	readonly effects: readonly RepositoryEffect[];
+	readonly primaryKey: string;
+	readonly columns: readonly string[];
+	readonly defaultOrderBy?: unknown;
+	readonly softDeletes?: unknown;
 }
 
 interface AnyModelDefinition extends Omit<
@@ -230,7 +206,9 @@ interface AnyModelDefinition extends Omit<
 	typeof modelIdentityType
 > {
 	readonly aliases: readonly string[];
-	readonly repository: AnyRepositoryDefinition;
+	readonly table: PhysicalTable;
+	readonly hooks?: unknown;
+	readonly effects: readonly ModelEffect[];
 	readonly dependencies: readonly AnyServiceToken[];
 	readonly attributes: Readonly<{
 		fillable?: readonly string[];
@@ -251,28 +229,12 @@ interface AnyModelDefinition extends Omit<
 	readonly construct: (...args: never[]) => unknown;
 }
 
-type RepositoryDefinition<
-	R extends object,
-	K extends keyof R & string,
-	T extends BaseRepository<R, K>,
-> = Omit<AnyRepositoryDefinition, 'table' | 'hooks'> & {
-	readonly table: TableDefinition<R, K>;
-	readonly hooks?: RepositoryHooks<R, K>;
-	readonly [repositoryType]: (value: [R, K, T]) => [R, K, T];
-};
-
-/** The repository type a repository definition creates, read from its phantom type member. */
-type RepositoryInstance<D> = D extends {
-	readonly [repositoryType]: (value: [never, never, infer T]) => unknown;
-}
-	? T
-	: never;
-
 type ModelDefinition<R extends object, K extends keyof R & string, M extends Model<R, K>> = Omit<
 	AnyModelDefinition,
-	'repository' | 'attributes'
+	'table' | 'attributes' | 'hooks'
 > & {
-	readonly repository: AnyRepositoryDefinition;
+	readonly table: TableDefinition<R, K>;
+	readonly hooks?: ModelHooks<R, K>;
 	readonly attributes: ModelAttributeOptions<R>;
 	readonly [modelType]: (value: [R, K, M]) => [R, K, M];
 	readonly [modelIdentityType]: (value: [R, K]) => [R, K];
@@ -281,7 +243,7 @@ type ModelDefinition<R extends object, K extends keyof R & string, M extends Mod
 interface BoundModel<R extends object, K extends keyof R & string, M extends Model<R, K>> {
 	readonly definition: ModelDefinition<R, K, M>;
 	readonly name: string;
-	repository(): BaseRepository<R, K>;
+
 	query(): ModelQuery<M>;
 	newRecord(values: Partial<R>): M;
 	hydrate(values: R, exists?: boolean): M;
@@ -332,12 +294,11 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 }
 
 /** Members that exist only at the type level, or are attached by {@link brand} itself. */
-type PhantomDefinitionKeys =
-	typeof definitionBrand | typeof repositoryType | typeof modelType | typeof modelIdentityType;
+type PhantomDefinitionKeys = typeof definitionBrand | typeof modelType | typeof modelIdentityType;
 
 /**
  * Freezes and self-brands a validated definition literal. The phantom members
- * (`[repositoryType]`, `[modelType]`, `[modelIdentityType]`) carry no runtime value and
+ * (`[modelType]`, `[modelIdentityType]`) carry no runtime value and
  * `[definitionBrand]` is attached here, so this is the single place a literal that has every
  * other member of `D` becomes `D`.
  */
@@ -361,64 +322,17 @@ function tokens(values: readonly AnyServiceToken[]): readonly AnyServiceToken[] 
 	return Object.freeze(copied);
 }
 
-function defineRepository<
-	R extends object,
-	K extends keyof R & string,
-	T extends BaseRepository<R, K>,
-	const D extends readonly AnyServiceToken[],
->(s: {
-	name: string;
-	table: TableDefinition<R, K>;
-	dependencies: D;
-	hooks?: RepositoryHooks<R, K>;
-	effects?: readonly TypedRepositoryEffect<R, K>[];
-	create: (
-		binding: RepositoryBinding<R, K>,
-		...dependencies: DependencyValues<D>
-	) => T & NonPromisePayload<T>;
-}): RepositoryDefinition<R, K, T> {
-	fields(s);
-	text(s.name);
-
-	if (typeof s.create !== 'function') {
-		throw new TypeError('Repository requires a constructor.');
-	}
-
-	const hooks = s.hooks === undefined ? undefined : fields(s.hooks);
-
-	if (
-		hooks &&
-		Object.entries(hooks).some(
-			([key, value]) =>
-				!['transformWrite', 'hydrateRow'].includes(key) || typeof value !== 'function',
-		)
-	) {
-		throw new TypeError('Invalid repository hook.');
-	}
-
-	return brand<RepositoryDefinition<R, K, T>>({
-		kind: 'repository',
-		name: s.name,
-		table: snapshotTable(s.table),
-		dependencies: tokens(s.dependencies),
-		// The container resolves exactly the values of `dependencies` before calling `create`;
-		// the stored signature erases that tuple to `never[]`.
-		create: s.create,
-		effects: snapshotEffects(s.effects ?? []),
-		...(hooks ? { hooks: Object.freeze(hooks) } : {}),
-	});
-}
-
 function defineModel<
 	R extends object,
 	K extends keyof R & string,
 	M extends Model<R, K>,
-	T extends BaseRepository<R, K>,
 	const D extends readonly AnyServiceToken[],
 >(s: {
 	name: string;
 	aliases?: readonly string[];
-	repository: RepositoryDefinition<R, K, T>;
+	table: TableDefinition<R, K>;
+	hooks?: ModelHooks<R, K>;
+	effects?: readonly TypedModelEffect<R, K>[];
 	dependencies: D;
 	attributes: Omit<ModelAttributeOptions<R>, 'dehydrate'> & {
 		readonly dehydrate?: (
@@ -428,19 +342,29 @@ function defineModel<
 	};
 	observers?: readonly ServiceToken<ModelObserver<M>>[];
 	scopes?: readonly ((
-		query: RepositoryQuery<R, K>,
+		query: TableQuery<R, K>,
 		...dependencies: DependencyValues<D>
-	) => RepositoryQuery<R, K>)[];
+	) => TableQuery<R, K>)[];
 	construct: (
 		state: ModelState<R>,
-		binding: ModelBinding<R, K, T>,
+		binding: ModelBinding<R, K>,
 		source: M | undefined,
 		...dependencies: DependencyValues<D>
 	) => M & NonPromisePayload<M>;
-}): ModelDefinition<R, K, M> & { readonly repository: RepositoryDefinition<R, K, T> } {
+}): ModelDefinition<R, K, M> {
 	fields(s);
 	text(s.name);
-	assertDefinition(s.repository, 'repository');
+	const hooks = s.hooks === undefined ? undefined : fields(s.hooks);
+
+	if (
+		hooks &&
+		Object.entries(hooks).some(
+			([key, value]) =>
+				!['transformWrite', 'hydrateRow'].includes(key) || typeof value !== 'function',
+		)
+	) {
+		throw new TypeError('Invalid model hook.');
+	}
 
 	if (typeof s.construct !== 'function') {
 		throw new TypeError('Model requires a constructor.');
@@ -528,14 +452,16 @@ function defineModel<
 		text(alias);
 	}
 
-	return brand<ModelDefinition<R, K, M> & { readonly repository: RepositoryDefinition<R, K, T> }>({
+	return brand<ModelDefinition<R, K, M>>({
 		kind: 'model',
 		name: s.name,
 		aliases: Object.freeze(aliases),
-		repository: s.repository,
+		table: snapshotTable(s.table),
+		effects: snapshotEffects(s.effects ?? []),
+		...(hooks ? { hooks: Object.freeze(hooks) } : {}),
 		dependencies: tokens(s.dependencies),
 		attributes: Object.freeze(attrs),
-		observers: tokens(s.observers ?? []),
+		observers: Object.freeze([...new Set(tokens(s.observers ?? []))]),
 		scopes: Object.freeze(
 			array(s.scopes ?? []).map((scope) => {
 				if (typeof scope !== 'function') {
@@ -545,21 +471,13 @@ function defineModel<
 				return scope;
 			}),
 		),
-		// The registry builds the binding from `repository` and resolves exactly the values of
+		// The registry builds the binding from table metadata and resolves exactly the values of
 		// `dependencies`; the stored signature erases both to what the definition can track.
 		construct: s.construct,
 	});
 }
 
-function assertDefinition(
-	value: unknown,
-	kind: 'repository',
-): asserts value is AnyRepositoryDefinition;
-function assertDefinition(value: unknown, kind: 'model'): asserts value is AnyModelDefinition;
-function assertDefinition(
-	value: unknown,
-	kind: 'repository' | 'model',
-): asserts value is AnyRepositoryDefinition | AnyModelDefinition {
+function assertDefinition(value: unknown, kind: 'model'): asserts value is AnyModelDefinition {
 	if (
 		!value ||
 		typeof value !== 'object' ||
@@ -572,12 +490,11 @@ function assertDefinition(
 }
 
 export type {
-	AfterCommitRepositoryContext,
-	AfterCommitRepositoryListener,
-	AfterCommitRepositoryRegistration,
-	AfterCommitRepositoryScheduler,
+	AfterCommitModelContext,
+	AfterCommitModelListener,
+	AfterCommitModelRegistration,
+	AfterCommitModelScheduler,
 	AnyModelDefinition,
-	AnyRepositoryDefinition,
 	BoundModel,
 	ForceDeletedRow,
 	ModelAttributeOptions,
@@ -586,27 +503,25 @@ export type {
 	ModelIdentity,
 	ModelObserver,
 	ModelState,
-	RepositoryAction,
-	RepositoryWriteOperation,
-	RepositoryBinding,
-	RepositoryDefinition,
-	RepositoryEffect,
-	RepositoryHooks,
-	RepositoryInstance,
-	RepositoryPublication,
-	RepositoryRow,
-	RowRepositoryAction,
-	TransactionalRepositoryListener,
+	MutationAction,
+	WriteOperation,
+	TableBinding,
+	ModelEffect,
+	ModelHooks,
+	ModelPublication,
+	MutationRow,
+	RowMutationAction,
+	TransactionalModelListener,
 };
-export { assertDefinition, defineModel, defineRepository };
+export { assertDefinition, defineModel };
 
-function snapshotEffects(effects: readonly RepositoryEffect[]): readonly RepositoryEffect[] {
+function snapshotEffects(effects: readonly ModelEffect[]): readonly ModelEffect[] {
 	return Object.freeze(
 		array(effects).map((effect) => {
 			fields(effect);
 
 			if (!['created', 'updated', 'deleted', 'restored', 'force-deleted'].includes(effect.action)) {
-				throw new TypeError('Invalid repository effect action.');
+				throw new TypeError('Invalid model effect action.');
 			}
 
 			if (effect.transactional) {
@@ -622,23 +537,10 @@ function snapshotEffects(effects: readonly RepositoryEffect[]): readonly Reposit
 	);
 }
 
-function repositoryEffects<
-	R extends object,
-	K extends keyof R & string,
-	T extends BaseRepository<R, K>,
->(
-	definition: RepositoryDefinition<R, K, T>,
-	effects: readonly TypedRepositoryEffect<R, K>[],
-): RepositoryEffectsDeclaration & { readonly definition: AnyRepositoryDefinition } {
-	assertDefinition(definition, 'repository');
-
-	return brandEffects({ definition, effects: snapshotEffects(effects) });
-}
-
 /** Freezes and self-brands an effects declaration, exactly as the assertion below expects. */
-function brandEffects<D extends Omit<RepositoryEffectsDeclaration, typeof effectsBrand>>(
+function brandEffects<D extends Omit<ModelEffectsDeclaration, typeof effectsBrand>>(
 	body: D,
-): D & RepositoryEffectsDeclaration {
+): D & ModelEffectsDeclaration {
 	// The placeholder is replaced below by a non-enumerable, read-only self-reference.
 	const declaration = { ...body, [effectsBrand]: body };
 
@@ -652,28 +554,35 @@ function brandEffects<D extends Omit<RepositoryEffectsDeclaration, typeof effect
 	return Object.freeze(declaration);
 }
 
-function assertRepositoryEffectsDeclaration(
-	value: unknown,
-): asserts value is RepositoryEffectsDeclaration {
+function assertModelEffectsDeclaration(value: unknown): asserts value is ModelEffectsDeclaration {
 	if (
 		!value ||
 		typeof value !== 'object' ||
 		!Object.isFrozen(value) ||
 		Object.getOwnPropertyDescriptor(value, effectsBrand)?.value !== value
 	) {
-		throw new TypeError('Expected original repository effects declaration.');
+		throw new TypeError('Expected original model effects declaration.');
 	}
 }
 
-export type { RepositoryEffectsDeclaration, TypedRepositoryEffect };
-export { assertRepositoryEffectsDeclaration, repositoryEffects };
+export type { ModelEffectsDeclaration, TypedModelEffect };
+export { assertModelEffectsDeclaration, modelEffects };
 
-/** Attach effects to a class model's implicit repository at registry snapshot time. */
 function modelEffects<C extends AnyModelClass>(
 	model: C,
-	effects: readonly TypedRepositoryEffect<ClassModelRow<C>, ClassModelKey<C>>[],
-): RepositoryEffectsDeclaration {
+	effects: readonly TypedModelEffect<ClassModelRow<C>, ClassModelKey<C>>[],
+): ModelEffectsDeclaration;
+function modelEffects<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+	model: ModelDefinition<R, K, M>,
+	effects: readonly TypedModelEffect<NoInfer<R>, NoInfer<K>>[],
+): ModelEffectsDeclaration;
+function modelEffects(
+	model: AnyModelDefinition | AnyModelClass,
+	effects: readonly ModelEffect[],
+): ModelEffectsDeclaration {
+	if (typeof model !== 'function') {
+		assertDefinition(model, 'model');
+	}
+
 	return brandEffects({ definition: model, effects: snapshotEffects(effects) });
 }
-
-export { modelEffects };

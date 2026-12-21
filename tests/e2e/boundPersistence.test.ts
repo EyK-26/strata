@@ -85,14 +85,16 @@ redisTest(
 			await writeFile(
 				join(directory, 'private.contract.ts'),
 				`import * as Models from "@getstrata/core/database/model";
-import * as Queries from "@getstrata/core/database/repositoryQuery";
+import * as Tables from "@getstrata/core/database/tableQuery";
 export function excludedPrivateAuthority() {
   // @ts-expect-error Public model subpath excludes private construction authority.
   Models.createBoundModel;
   // @ts-expect-error Model snapshots are internal owned query authority.
   Models.snapshotModelQuery;
-  // @ts-expect-error Repository snapshots are internal owned query authority.
-  Queries.snapshotRepositoryQuery;
+  // @ts-expect-error The former repository query module is unavailable.
+  void import("@getstrata/core/database/repositoryQuery");
+  // @ts-expect-error Table query snapshots are internal owned query authority.
+  Tables.snapshotTableQuery;
   // @ts-expect-error ModelQuery implementation is not an exported package subpath.
   void import("@getstrata/core/database/modelQuery");
   // @ts-expect-error A consumer cannot resolve its dependency's private port alias.

@@ -1,5 +1,4 @@
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { defineModel } from '@getstrata/core/database/definitions';
 /** Compiled against source and packed declarations; not executed. */
 import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
@@ -23,16 +22,11 @@ class FeaturedProduct extends Product {
 	}
 }
 
-const repository = defineRepository({
-	name: 'products',
-	table,
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
-});
+const records = table;
 
 const productDefinition = defineModel({
 	name: 'Product',
-	repository,
+	table: records,
 	dependencies: [],
 	attributes: { guarded: [] },
 	construct: (state, binding) => new Product(state, binding),
@@ -40,7 +34,7 @@ const productDefinition = defineModel({
 
 const featuredDefinition = defineModel({
 	name: 'FeaturedProduct',
-	repository,
+	table: records,
 	dependencies: [],
 	attributes: { guarded: [] },
 	construct: (state, binding) => new FeaturedProduct(state, binding),

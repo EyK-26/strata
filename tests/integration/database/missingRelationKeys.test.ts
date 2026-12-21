@@ -1,16 +1,11 @@
 import { expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import {
-	defineModel,
-	defineRepository,
-	type ModelDefinition,
-} from '@getstrata/core/database/definitions';
+import { defineModel, type ModelDefinition } from '@getstrata/core/database/definitions';
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { Model, op } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../../helpers/boundTableHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
@@ -54,42 +49,27 @@ class ChildEntity extends Model<Child, 'id'> {
 	}
 }
 
-const parentRepository = defineRepository({
-	name: 'MissingKeyParents',
-	table: defineTable<Parent, 'id'>({
-		name: 'parents',
-		primaryKey: 'id',
-		columns: ['id', 'name'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+const parentTable = defineTable<Parent, 'id'>({
+	name: 'parents',
+	primaryKey: 'id',
+	columns: ['id', 'name'],
 });
 
-const childRepository = defineRepository({
-	name: 'MissingKeyChildren',
-	table: defineTable<Child, 'id'>({
-		name: 'children',
-		primaryKey: 'id',
-		columns: ['id', 'parent_id', 'bridge_id', 'name', 'imageable_type', 'imageable_id'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+const childTable = defineTable<Child, 'id'>({
+	name: 'children',
+	primaryKey: 'id',
+	columns: ['id', 'parent_id', 'bridge_id', 'name', 'imageable_type', 'imageable_id'],
 });
 
-const bridgeRepository = defineRepository({
-	name: 'MissingKeyBridges',
-	table: defineTable<Bridge, 'id'>({
-		name: 'bridges',
-		primaryKey: 'id',
-		columns: ['id', 'parent_id'],
-	}),
-	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+const bridgeTable = defineTable<Bridge, 'id'>({
+	name: 'bridges',
+	primaryKey: 'id',
+	columns: ['id', 'parent_id'],
 });
 
 const parentDefinition: ModelDefinition<Parent, 'id', ParentEntity> = defineModel({
 	name: 'MissingKeyParent',
-	repository: parentRepository,
+	table: parentTable,
 	dependencies: [],
 	attributes: { fillable: ['name'], timestamps: false },
 	construct: (state, binding) => new ParentEntity(state, binding),
@@ -97,7 +77,7 @@ const parentDefinition: ModelDefinition<Parent, 'id', ParentEntity> = defineMode
 
 const childDefinition: ModelDefinition<Child, 'id', ChildEntity> = defineModel({
 	name: 'MissingKeyChild',
-	repository: childRepository,
+	table: childTable,
 	dependencies: [],
 	attributes: { fillable: ['name', 'parent_id'], timestamps: false },
 	construct: (state, binding) => new ChildEntity(state, binding),
@@ -105,7 +85,7 @@ const childDefinition: ModelDefinition<Child, 'id', ChildEntity> = defineModel({
 
 const bridgeDefinition: ModelDefinition<Bridge, 'id', Model<Bridge, 'id'>> = defineModel({
 	name: 'MissingKeyBridge',
-	repository: bridgeRepository,
+	table: bridgeTable,
 	dependencies: [],
 	attributes: { fillable: ['parent_id'], timestamps: false },
 	construct: (state, binding) => new Model(state, binding),
@@ -120,7 +100,7 @@ for (const missing of [undefined, null]) {
 				definition: {
 					default: 'main',
 					connections: { main: UNOPENED_POSTGRES },
-					repositories: [parentRepository, childRepository, bridgeRepository],
+
 					models: [parentDefinition, childDefinition, bridgeDefinition],
 				},
 				connection: {
@@ -236,7 +216,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: [parentRepository, childRepository, bridgeRepository],
+
 				models: [parentDefinition, childDefinition, bridgeDefinition],
 			},
 			connection: {
@@ -286,7 +266,7 @@ test('through existence and absence work when the bridge has no soft-delete colu
 		{
 			definition: {
 				default: 'main',
-				repositories: [parentRepository, childRepository, bridgeRepository],
+
 				models: [parentDefinition, childDefinition, bridgeDefinition],
 			},
 		},

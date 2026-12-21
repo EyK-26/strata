@@ -1,10 +1,9 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphToRelation } from '../relationships.ts';
-import type { RepositoryQuery } from '../repositoryQuery.ts';
+import { TableQuery } from '../tableQuery.ts';
 import type { QueryWhere } from '../types.ts';
 
 import {
@@ -16,6 +15,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationBinding,
 	relationFilter,
 	type RelationHost,
 	snapshotHost,
@@ -51,7 +51,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		work: (plan: MorphToRelationQuery<TChild, ChildKey>, input: A) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const binding = getRepositoryBinding(this.parent.getRepository());
+		const binding = relationBinding(this.parent);
 
 		let plan: MorphToRelationQuery<TChild, ChildKey>;
 
@@ -76,15 +76,18 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		return this;
 	}
 
-	applyEagerLoad(query: RepositoryQuery<TChild, ChildKey>, alias: string): void {
-		const repositories = new Map(
-			Object.entries(this.relatedByType).map(([type, model]) => [type, model.repository()]),
+	applyEagerLoad(query: TableQuery<TChild, ChildKey>, alias: string): void {
+		const tables = new Map(
+			Object.entries(this.relatedByType).map(([type, model]) => [
+				type,
+				new TableQuery(model.binding),
+			]),
 		);
 
 		query.withMorphTo(
 			alias,
 			this.relation,
-			repositories,
+			tables,
 			{},
 			new Map(
 				Object.entries(this.relatedByType).map(([type, model]) => [
@@ -113,7 +116,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+		const dialect = relationBinding(this.parent).dialect;
 
 		const params: unknown[] = [];
 
@@ -127,7 +130,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 			params.push(type);
 			const discriminator = dialect.placeholder(params.length);
 
-			const table = related.repository().getTable();
+			const table = related.binding.table;
 
 			const extra = relatedConditions(dialect, related, this.extraWhere, {}, params, [parentTable]);
 
@@ -182,7 +185,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		return this.relatedByType[type];
 	}
 
-	private relatedQuery(): RepositoryQuery<Record<string, unknown>, 'id'> | null {
+	private relatedQuery(): TableQuery<Record<string, unknown>, 'id'> | null {
 		const id = this.parent.get(this.relation.morphIdKey);
 
 		const related = this.relatedForCurrentType();
@@ -191,11 +194,11 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 			return null;
 		}
 
-		const table = related.repository().getTable();
+		const table = related.binding.table;
 
 		return relatedRead(
 			related,
-			getRepositoryBinding(this.parent.getRepository()).session,
+			relationBinding(this.parent),
 			asWhere<Record<string, unknown>>({ [table.primaryKey]: id }),
 			this.extraWhere,
 		);

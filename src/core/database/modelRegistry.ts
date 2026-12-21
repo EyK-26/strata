@@ -2,23 +2,21 @@ import { assertServicePayload } from '@getstrata/core/contracts/services';
 import type { AnyServiceToken } from '@getstrata/core/contracts/token';
 import { serviceTokenKey } from '@getstrata/core/contracts/token';
 import type {
-	AfterCommitRepositoryContext,
-	AfterCommitRepositoryScheduler,
+	AfterCommitModelContext,
+	AfterCommitModelScheduler,
 	AnyModelDefinition,
-	AnyRepositoryDefinition,
 	BoundModel,
 	ModelBinding,
 	ModelDefinition,
+	ModelEffectsDeclaration,
 	ModelObserver,
 	ModelState,
-	RepositoryAction,
-	RepositoryBinding,
-	RepositoryDefinition,
-	RepositoryEffectsDeclaration,
+	MutationAction,
+	TableBinding,
 } from '@getstrata/core/database/definitions';
 import {
 	assertDefinition,
-	assertRepositoryEffectsDeclaration,
+	assertModelEffectsDeclaration,
 } from '@getstrata/core/database/definitions';
 
 import {
@@ -29,19 +27,21 @@ import {
 	createMutationPorts,
 } from '#strata-orm-internal';
 import {
-	BaseRepository,
 	createBoundModel,
 	createClassModelDefinition,
 	getModelBinding,
-	getRepositoryBinding,
+	getTableBinding,
 	isModelClass,
 	Model,
+	modelStatics,
+	TableQuery,
 } from '#strata-orm-runtime';
 
 import type { ExecutionContext } from '../contracts/application';
 import type { OwnedExecution } from '../contracts/executionOwnership';
 import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
 
+import { snapshotTable } from './definitionSnapshot';
 import type { RawPool } from './driverPorts';
 import type {
 	AnyModelClass,
@@ -51,64 +51,58 @@ import type {
 	ClassModelRow,
 } from './modelAuthoring';
 import type { DatabaseSession } from './session';
+import type { TableDefinition } from './table';
 import type { TransactionSession } from './transactionSession';
 
 type Row = Record<string, unknown>;
 
-type Repo = BaseRepository<Row, string>;
-
 type Entity = Model<Row, string>;
 
-type RepoDef = RepositoryDefinition<Row, string, Repo>;
-
-/** What a repository's transactional listeners receive, on the erased row shape. */
 type TransactionalPublication = Readonly<{
 	session: TransactionSession;
-	definition: RepoDef;
-	action: RepositoryAction;
+	definition: AnyModelDefinition;
+	action: MutationAction;
 	row: Readonly<Row>;
 }>;
 
 /** What the registry's after-commit wrapper receives before calling the declared listener. */
 type AfterCommitPublication = Readonly<{
 	row: Readonly<Row>;
-	context: () => AfterCommitRepositoryContext;
-	schedule: AfterCommitRepositoryScheduler;
+	context: () => AfterCommitModelContext;
+	schedule: AfterCommitModelScheduler;
 }>;
 
-/** Ordered async listeners per repository action; a dispatch awaits each in registration order. */
+/** Ordered async listeners per mutation; a dispatch awaits each in registration order. */
 class ActionListeners<P> {
-	readonly #listeners = new Map<RepositoryAction, ((payload: P) => Promise<void>)[]>();
+	readonly #listeners = new Map<MutationAction, Map<symbol, (payload: P) => Promise<void>>>();
 
-	add(action: RepositoryAction, listener: (payload: P) => Promise<void>): void {
-		const listeners = this.#listeners.get(action);
-
-		if (listeners) {
-			listeners.push(listener);
-		} else {
-			this.#listeners.set(action, [listener]);
+	add(
+		action: MutationAction,
+		token: AnyServiceToken,
+		listener: (payload: P) => Promise<void>,
+	): void {
+		let listeners = this.#listeners.get(action);
+		if (!listeners) {
+			listeners = new Map();
+			this.#listeners.set(action, listeners);
 		}
+		listeners.set(serviceTokenKey(token), listener);
 	}
 
-	has(action: RepositoryAction): boolean {
+	has(action: MutationAction): boolean {
 		return this.#listeners.has(action);
 	}
 
-	async dispatch(action: RepositoryAction, payload: P): Promise<void> {
-		for (const listener of this.#listeners.get(action) ?? []) {
+	async dispatch(action: MutationAction, payload: P): Promise<void> {
+		for (const listener of this.#listeners.get(action)?.values() ?? []) {
 			await listener(payload);
 		}
 	}
 }
 
-interface PreparedRepository {
-	readonly definition: AnyRepositoryDefinition;
-	readonly dependencies: readonly unknown[];
+interface PreparedModel {
 	readonly transactional: ActionListeners<TransactionalPublication>;
 	readonly afterCommit: ActionListeners<AfterCommitPublication>;
-}
-
-interface PreparedModel {
 	readonly definition: AnyModelDefinition;
 	readonly dependencies: readonly unknown[];
 	readonly observers: readonly ModelObserver<unknown>[];
@@ -116,7 +110,7 @@ interface PreparedModel {
 
 interface PreparedRegistry {
 	readonly app: object;
-	readonly repositories: ReadonlyMap<AnyRepositoryDefinition, PreparedRepository>;
+
 	readonly models: ReadonlyMap<AnyModelDefinition, PreparedModel>;
 	readonly names: ReadonlyMap<string, AnyModelDefinition>;
 	readonly classes: ReadonlyMap<AnyModelClass, AnyModelDefinition>;
@@ -124,10 +118,10 @@ interface PreparedRegistry {
 
 interface RegistrySnapshot {
 	readonly classes: ReadonlyMap<AnyModelClass, AnyModelDefinition>;
-	readonly repositories: readonly AnyRepositoryDefinition[];
+
 	readonly models: readonly AnyModelDefinition[];
 	readonly dependencies: readonly AnyServiceToken[];
-	readonly repositoryEffects: readonly RepositoryEffectsDeclaration[];
+	readonly modelEffects: readonly ModelEffectsDeclaration[];
 }
 
 /** Model classes and immutable definitions expose their declared name as own data. */
@@ -162,7 +156,7 @@ function definitionArray<T>(values: readonly T[]): readonly T[] {
  * Definitions erase these functions' parameters to `never[]` (and their results to `unknown`)
  * because one registry holds every definition. The registry resolves exactly the definition's
  * own `dependencies` tokens, in order, which is the argument list the authored function declared;
- * callers that receive a model or repository still check the result at runtime, while dehydrate
+ * callers that receive a model still check the result at runtime, while dehydrate
  * hooks and query scopes are trusted to return the shape `defineModel` typed them with. This is
  * the one place the registry re-attaches a stored function's call signature.
  */
@@ -175,14 +169,10 @@ function invokeWithDependencies<V>(
 }
 
 function snapshotRegistry(
-	repositories: readonly AnyRepositoryDefinition[] = [],
 	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
-	repositoryEffects: readonly RepositoryEffectsDeclaration[] = [],
+	modelEffects: readonly ModelEffectsDeclaration[] = [],
 ): RegistrySnapshot {
-	repositories = definitionArray(repositories);
 	const classDefinitions = new Map<AnyModelClass, AnyModelDefinition>();
-
-	const implicitRepositories: AnyRepositoryDefinition[] = [];
 
 	const resolvedModels = definitionArray(models).map((model) => {
 		if (!isModelClass(model)) {
@@ -196,17 +186,11 @@ function snapshotRegistry(
 		const definition = createClassModelDefinition(model);
 
 		classDefinitions.set(model, definition);
-		implicitRepositories.push(definition.repository);
 
 		return definition;
 	});
 
-	repositories = Object.freeze([...repositories, ...implicitRepositories]);
-	repositoryEffects = definitionArray(repositoryEffects);
-	const repos = new Set<AnyRepositoryDefinition>();
-
-	const repoNames = new Set<string>();
-
+	modelEffects = definitionArray(modelEffects);
 	const names = new Set<string>();
 
 	const definitions = new Set<AnyModelDefinition>();
@@ -219,17 +203,8 @@ function snapshotRegistry(
 		}
 	};
 
-	for (const definition of repositories) {
-		assertDefinition(definition, 'repository');
-
-		if (repos.has(definition) || repoNames.has(definition.name)) {
-			throw new TypeError('Duplicate repository definition.');
-		}
-
-		repos.add(definition);
-		repoNames.add(definition.name);
-		definition.dependencies.forEach(add);
-		for (const effect of definition.effects) {
+	const collectEffects = (effects: ModelEffectsDeclaration['effects']) => {
+		for (const effect of effects) {
 			if (effect.transactional) {
 				add(effect.transactional);
 			}
@@ -238,36 +213,13 @@ function snapshotRegistry(
 				add(effect.afterCommit);
 			}
 		}
-	}
-
-	for (const declaration of repositoryEffects) {
-		assertRepositoryEffectsDeclaration(declaration);
-		const effectRepository = isModelClass(declaration.definition)
-			? classDefinitions.get(declaration.definition)?.repository
-			: declaration.definition;
-
-		assertDefinition(effectRepository, 'repository');
-
-		if (!repos.has(effectRepository)) {
-			throw new TypeError('Effect repository is not registered.');
-		}
-
-		for (const effect of declaration.effects) {
-			if (effect.transactional) {
-				add(effect.transactional);
-			}
-
-			if (effect.afterCommit) {
-				add(effect.afterCommit);
-			}
-		}
-	}
+	};
 
 	for (const definition of resolvedModels) {
 		assertDefinition(definition, 'model');
 
-		if (definitions.has(definition) || !repos.has(definition.repository)) {
-			throw new TypeError('Duplicate model or unregistered repository.');
+		if (definitions.has(definition)) {
+			throw new TypeError('Duplicate model definition.');
 		}
 
 		definitions.add(definition);
@@ -279,7 +231,7 @@ function snapshotRegistry(
 			names.add(name);
 		}
 
-		const columns = definition.repository.table.columns;
+		const columns = definition.table.columns;
 
 		for (const key of ['fillable', 'guarded'] as const) {
 			const values = definition.attributes[key];
@@ -297,14 +249,27 @@ function snapshotRegistry(
 
 		definition.dependencies.forEach(add);
 		definition.observers.forEach(add);
+		collectEffects(definition.effects);
+	}
+
+	for (const declaration of modelEffects) {
+		assertModelEffectsDeclaration(declaration);
+		const model = isModelClass(declaration.definition)
+			? classDefinitions.get(declaration.definition)
+			: declaration.definition;
+
+		if (!model || !definitions.has(model)) {
+			throw new TypeError('Effect model is not registered.');
+		}
+
+		collectEffects(declaration.effects);
 	}
 
 	return Object.freeze({
-		repositories: Object.freeze([...repositories]),
 		models: Object.freeze(resolvedModels),
 		classes: classDefinitions,
 		dependencies: Object.freeze(dependencies),
-		repositoryEffects,
+		modelEffects,
 	});
 }
 
@@ -319,20 +284,22 @@ function prepareRegistry(
 
 	const resolve = (token: AnyServiceToken) => supplied.get(serviceTokenKey(token));
 
-	const repositories = new Map<AnyRepositoryDefinition, PreparedRepository>();
+	const models = new Map<AnyModelDefinition, PreparedModel>();
 
-	for (const definition of snapshot.repositories) {
+	const names = new Map<string, AnyModelDefinition>();
+
+	for (const definition of snapshot.models) {
 		const transactional = new ActionListeners<TransactionalPublication>();
 
 		const afterCommit = new ActionListeners<AfterCommitPublication>();
 
 		for (const effect of [
 			...definition.effects,
-			...snapshot.repositoryEffects
+			...snapshot.modelEffects
 				.filter(
 					(item) =>
 						(isModelClass(item.definition)
-							? snapshot.classes.get(item.definition)?.repository
+							? snapshot.classes.get(item.definition)
 							: item.definition) === definition,
 				)
 				.flatMap((item) => item.effects),
@@ -344,7 +311,7 @@ function prepareRegistry(
 					throw new TypeError('Transactional listener must be a function.');
 				}
 
-				transactional.add(effect.action, async (publication) => {
+				transactional.add(effect.action, effect.transactional, async (publication) => {
 					await listener(publication);
 				});
 			}
@@ -353,7 +320,7 @@ function prepareRegistry(
 				const listener = resolve(effect.afterCommit);
 
 				if (typeof listener === 'function') {
-					afterCommit.add(effect.action, async ({ row, context, schedule }) => {
+					afterCommit.add(effect.action, effect.afterCommit, async ({ row, context, schedule }) => {
 						await schedule(() => listener(row, context()));
 					});
 				} else if (
@@ -364,7 +331,7 @@ function prepareRegistry(
 				) {
 					const register = listener.register.bind(listener);
 
-					afterCommit.add(effect.action, async ({ row, schedule }) => {
+					afterCommit.add(effect.action, effect.afterCommit, async ({ row, schedule }) => {
 						await register(row, schedule);
 					});
 				} else {
@@ -373,27 +340,13 @@ function prepareRegistry(
 			}
 		}
 
-		repositories.set(
+		models.set(
 			definition,
 			Object.freeze({
 				definition,
 				dependencies: Object.freeze(definition.dependencies.map(resolve)),
 				transactional,
 				afterCommit,
-			}),
-		);
-	}
-
-	const models = new Map<AnyModelDefinition, PreparedModel>();
-
-	const names = new Map<string, AnyModelDefinition>();
-
-	for (const definition of snapshot.models) {
-		models.set(
-			definition,
-			Object.freeze({
-				definition,
-				dependencies: Object.freeze(definition.dependencies.map(resolve)),
 				observers: Object.freeze(
 					definition.observers.map(resolve),
 				) as readonly ModelObserver<unknown>[],
@@ -404,7 +357,7 @@ function prepareRegistry(
 		}
 	}
 
-	return Object.freeze({ app, repositories, models, names, classes: snapshot.classes });
+	return Object.freeze({ app, models, names, classes: snapshot.classes });
 }
 
 /** The session being attached; only transaction sessions carry transactional authority. */
@@ -422,9 +375,9 @@ interface SessionAuthority {
 }
 
 interface BoundRegistry {
-	repository<R extends object, K extends keyof R & string, T extends BaseRepository<R, K>>(
-		definition: RepositoryDefinition<R, K, T>,
-	): T;
+	table<R extends object, K extends keyof R & string>(
+		table: TableDefinition<R, K>,
+	): TableQuery<R, K>;
 	model<C extends AnyModelClass>(
 		model: C,
 	): BoundModel<ClassModelRow<C>, ClassModelKey<C>, ClassModelInstance<C>>;
@@ -434,12 +387,12 @@ interface BoundRegistry {
 }
 
 /**
- * Bound repositories and model facades keyed by definition identity. A definition fixes its row,
- * key, repository and model types, so the value cached under it always has the types of any
+ * Bound model facades keyed by definition identity. A definition fixes its row,
+ * key and model types, so the value cached under it always has the types of any
  * caller holding that definition; `get` re-attaches them, and is the cache's one erasure point.
  */
 function createDefinitionCache<D extends object>() {
-	const entries = new Map<D, unknown>();
+	const entries = new WeakMap<D, unknown>();
 
 	return {
 		get<V>(definition: D): V | undefined {
@@ -467,9 +420,8 @@ function createBoundRegistryFactory(
 
 			const transaction = attached.transactional ? attached.session : undefined;
 
-			// Bind ownership immediately. A query-only session needs neither constructor cache.
-			let repositories:
-				ReturnType<typeof createDefinitionCache<AnyRepositoryDefinition>> | undefined;
+			// Query-only sessions never construct a model facade.
+			let tables: ReturnType<typeof createDefinitionCache<object>> | undefined;
 
 			let models: ReturnType<typeof createDefinitionCache<AnyModelDefinition>> | undefined;
 
@@ -478,45 +430,20 @@ function createBoundRegistryFactory(
 			const tenant = context.tenant;
 
 			const registry: BoundRegistry = {
-				repository<R extends object, K extends keyof R & string, T extends BaseRepository<R, K>>(
-					definition: RepositoryDefinition<R, K, T>,
-				): T {
+				table<R extends object, K extends keyof R & string>(table: TableDefinition<R, K>) {
 					authority.assertActive();
-					assertDefinition(definition, 'repository');
-					const erased = definition;
+					// Reuse only immutable metadata and its session-owned ports. Every chain starts empty.
+					const metadata = snapshotTable(table);
 
-					const template = prepared.repositories.get(erased);
+					tables ??= createDefinitionCache<object>();
+					let binding = tables.get<TableBinding<R, K>>(metadata);
 
-					if (!template) {
-						throw new TypeError(
-							`Repository is not registered in this application. Repository: ${declarationName(erased)}.`,
-						);
+					if (!binding) {
+						binding = makeBinding<R, K>({ table: metadata });
+						tables.set(metadata, binding);
 					}
 
-					repositories ??= createDefinitionCache<AnyRepositoryDefinition>();
-					const cached = repositories.get<T>(erased);
-
-					if (cached) {
-						return cached;
-					}
-
-					const binding = makeBinding<R, K>(template);
-
-					const result = invokeWithDependencies<T>(
-						template.definition.create,
-						[binding],
-						template.dependencies,
-					);
-
-					assertServicePayload(result);
-
-					if (!(result instanceof BaseRepository) || getRepositoryBinding(result) !== binding) {
-						throw new TypeError('Repository constructor returned the wrong binding.');
-					}
-
-					repositories.set(erased, result);
-
-					return result;
+					return new TableQuery(binding);
 				},
 				model: bindModel,
 			};
@@ -550,10 +477,7 @@ function createBoundRegistryFactory(
 
 				const template = prepared.models.get(erased);
 
-				// Snapshot validation registers a repository for every registered model.
-				const repository = prepared.repositories.get(erased.repository);
-
-				if (!template || !repository) {
+				if (!template) {
 					throw new TypeError(
 						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
 							'Add this model to the application database definitions.',
@@ -567,7 +491,7 @@ function createBoundRegistryFactory(
 					return cached;
 				}
 
-				const binding = makeBinding<R, K>(repository, template);
+				const binding = makeBinding<R, K>({ model: template });
 
 				// R is the registered physical row; M extends Model<R,K>. The implementation
 				// retains legacy conditional generic overloads whose covariance TS cannot prove.
@@ -578,42 +502,36 @@ function createBoundRegistryFactory(
 				return facade;
 			}
 
-			/*
-			 * The prepared templates erase every definition's row and key types, so a binding is
-			 * built on the erased row shape. Callers look the template up by the identity of
-			 * their own definition, which fixes `R`/`K`; the overloads re-attach those types for
-			 * that caller (the same invariant as `typedRepositoryDefinition`).
-			 */
-			function makeBinding<R extends object, K extends keyof R & string>(
-				template: PreparedRepository,
-			): RepositoryBinding<R, K>;
-			function makeBinding<R extends object, K extends keyof R & string>(
-				template: PreparedRepository,
-				model: PreparedModel,
-			): ModelBinding<R, K, BaseRepository<R, K>>;
+			// Typed entry points preserve the row/key pair. Only the application registry
+			// needs to erase them in order to cache different models in a single map.
+			function makeBinding<R extends object, K extends keyof R & string>(input: {
+				model: PreparedModel;
+			}): ModelBinding<R, K>;
+			function makeBinding<R extends object, K extends keyof R & string>(input: {
+				table: TableDefinition<R, K>;
+			}): TableBinding<R, K>;
 			function makeBinding(
-				template: PreparedRepository,
-				model?: PreparedModel,
-			): RepositoryBinding<Row, string> {
-				// The prepared template erases the definition's row and key types; bound
-				// repositories, hooks and reselection all work on the erased row shape.
-				const definition = template.definition as RepoDef;
+				input: { model: PreparedModel } | { table: TableDefinition<Row, string> },
+			): TableBinding<Row, string> {
+				const model = 'model' in input ? input.model : undefined;
+
+				const definition = model?.definition as ModelDefinition<Row, string, Entity> | undefined;
+
+				const table =
+					'table' in input
+						? input.table
+						: (input.model.definition.table as TableDefinition<Row, string>);
 
 				mutationPorts ??= createMutationPorts(ownership, authority.assertActive);
 				const mutation = mutationPorts;
 
-				const binding: RepositoryBinding<Row, string> = {
+				const binding: TableBinding<Row, string> = {
 					session,
-					table: definition.table,
+					table,
 					dialect: authority.pool.dialect,
 					capabilities: authority.pool.capabilities,
 					run: authority.run,
-					...(model
-						? {
-								definition: model.definition,
-								repository: registry.repository(definition),
-							}
-						: {}),
+					...(definition ? { definition } : {}),
 				};
 
 				const dehydrate = model?.definition.attributes.dehydrate;
@@ -623,10 +541,14 @@ function createBoundRegistryFactory(
 					pool: authority.pool,
 					branch: authority.branch,
 					tenant,
-					definition,
-					hooks: definition.hooks,
+					onSession(selected) {
+						return definition
+							? modelStatics(selected.model(definition)).binding
+							: getTableBinding(selected.table(table));
+					},
+					hooks: definition?.hooks,
 					assertActive: authority.assertActive,
-					repository: registry.repository,
+
 					model: <R extends object, K extends keyof R & string, M extends Model<R, K>>(
 						value:
 							| ModelDefinition<R, K, M>
@@ -640,60 +562,75 @@ function createBoundRegistryFactory(
 						if (!def) {
 							throw new TypeError(
 								`Unknown related model ${JSON.stringify(value)} on ` +
-									`${declarationName(model?.definition ?? template.definition)}.`,
+									`${declarationName(definition ?? table)}.`,
 							);
 						}
 
 						return bindModel<R, K, M>(def);
 					},
-					assertMutation: (action) => {
+					assertMutation: (action, kind) => {
 						authority.assertActive();
 
-						if (template.transactional.has(action) && !transactional) {
+						// Set-based operations cannot provide the individual records these listeners require.
+						if (
+							kind === 'bulk' &&
+							(model?.transactional.has(action) || model?.afterCommit.has(action))
+						) {
+							throw new TypeError(
+								`Bulk writes cannot deliver ${action} row effects. Use individual model writes in a transaction.`,
+							);
+						}
+
+						if (model?.transactional.has(action) && !transactional) {
 							throw new TypeError('Transactional listeners require an explicit transaction.');
 						}
 					},
 					mutation: <V>(
-						action: RepositoryAction,
-						work: (repository: Repo) => V | Promise<V>,
+						action: MutationAction,
+						work: (target: TableBinding<Row, string>) => V | Promise<V>,
 					): Promise<V> => {
 						ports.assertMutation(action);
 
-						if (!template.transactional.has(action)) {
-							return authority.run(() => work(registry.repository(definition)));
+						if (!model?.transactional.has(action)) {
+							return authority.run(() => work(binding));
 						}
 
-						return session.transaction((child) => work(child.repository(definition)));
+						return session.transaction((child) => work(ports.onSession(child)));
 					},
 					publish: async (action, row) => {
 						authority.assertActive();
+
+						if (!model || (!model.transactional.has(action) && !model.afterCommit.has(action))) {
+							return;
+						}
+
 						const copied = Object.freeze({ ...row });
 
-						if (template.transactional.has(action)) {
+						if (model.transactional.has(action)) {
 							// Writes reach here through `mutation`, which runs listener-bearing
 							// actions in a transaction; a direct publish elsewhere is refused alike.
 							if (!transaction) {
 								throw new TypeError('Transactional listeners require an explicit transaction.');
 							}
 
-							await template.transactional.dispatch(
+							await model.transactional.dispatch(
 								action,
 								Object.freeze({
 									session: transaction,
-									definition,
+									definition: model.definition,
 									action,
 									row: copied,
 								}),
 							);
 						}
 
-						if (!template.afterCommit.has(action)) {
+						if (!model.afterCommit.has(action)) {
 							return;
 						}
 
-						let publicationContext: AfterCommitRepositoryContext | undefined;
+						let publicationContext: AfterCommitModelContext | undefined;
 
-						await template.afterCommit.dispatch(action, {
+						await model.afterCommit.dispatch(action, {
 							row: copied,
 							context: () => {
 								const database = authority.root();
@@ -711,7 +648,9 @@ function createBoundRegistryFactory(
 									transaction.afterCommit(work, batch);
 								} else {
 									batch?.collect(Object.freeze({}));
-									await work();
+									await ownership.afterCommit(async () => {
+										await work();
+									});
 								}
 							},
 						});

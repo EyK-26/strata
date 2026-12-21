@@ -1,12 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository, type RepositoryBinding } from '@getstrata/core/database/definitions';
-import { hasMany, indexBelongsToRelation } from '@getstrata/core/database/relationships';
+import { belongsTo, hasMany, indexBelongsToRelation } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
-import { withRepositories } from '../helpers/boundRepositoryHarness';
+import { withTables } from '../helpers/boundTableHarness';
 
 type Squad = {
 	id: number;
@@ -54,78 +52,36 @@ class FakeConnection implements DatabaseConnection {
 	}
 }
 
-class SquadRepository extends BaseRepository<Squad, 'id'> {}
-
-const SquadRepositoryDefinition = defineRepository({
-	name: 'SquadRepository',
-	table: squadTable,
-	dependencies: [],
-	create: (binding) => new SquadRepository(binding),
-});
-
-class CrewRepository extends BaseRepository<CrewMember, 'id'> {
-	constructor(private readonly binding: RepositoryBinding<CrewMember, 'id'>) {
-		super(binding);
-	}
-
-	attachSquads(members: readonly CrewMember[]): Promise<Array<CrewMember & { squad?: Squad }>> {
-		return this.binding.run(async () => {
-			const squadsById = await this.loadBelongsToForParents(
-				members,
-				{
-					type: 'belongsTo',
-					name: 'squad',
-					foreignKey: 'squad_id',
-					ownerKey: 'id',
-				},
-				this.binding.session.repository(SquadRepositoryDefinition),
-			);
-
-			return members.map((member) => ({
-				...member,
-				squad: squadsById.get(member.squad_id),
-			}));
-		});
-	}
-
-	async loadBySquads(squads: readonly Squad[]) {
-		return await this.loadHasManyForParents(squads, squadHasManyCrewMembers);
-	}
-}
-
-const CrewRepositoryDefinition = defineRepository({
-	name: 'CrewRepository',
-	table: crewTable,
-	dependencies: [],
-	create: (binding) => new CrewRepository(binding),
+const crewBelongsToSquad = belongsTo<CrewMember, Squad, 'squad_id', 'id'>({
+	name: 'squad',
+	foreignKey: 'squad_id',
+	ownerKey: 'id',
 });
 
 describe('belongsTo eager loading', () => {
 	test('loads parent records for child rows', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[CrewRepositoryDefinition, SquadRepositoryDefinition] as const,
-			async ([crewRepository]) => {
-				const members: CrewMember[] = [
-					{ id: 1, name: 'Ripley', squad_id: 10 },
-					{ id: 2, name: 'Hicks', squad_id: 10 },
-					{ id: 3, name: 'Bishop', squad_id: 20 },
-				];
+		await withTables(connection, [crewTable, squadTable] as const, async ([crew, squads]) => {
+			const members: CrewMember[] = [
+				{ id: 1, name: 'Ripley', squad_id: 10 },
+				{ id: 2, name: 'Hicks', squad_id: 10 },
+				{ id: 3, name: 'Bishop', squad_id: 20 },
+			];
 
-				connection.queue([
-					{ id: 10, label: 'Alpha' },
-					{ id: 20, label: 'Beta' },
-				]);
+			connection.queue([
+				{ id: 10, label: 'Alpha' },
+				{ id: 20, label: 'Beta' },
+			]);
 
-				const withSquads = await crewRepository.attachSquads(members);
+			const withSquads = await crew
+				.withBelongsTo('squad', crewBelongsToSquad, squads)
+				.attachToRows(members);
 
-				expect(withSquads[0]?.squad).toEqual({ id: 10, label: 'Alpha' });
-				expect(withSquads[2]?.squad).toEqual({ id: 20, label: 'Beta' });
-				expect(connection.calls[0]?.params).toEqual([10, 20]);
-			},
-		);
+			expect(withSquads[0]?.squad).toEqual({ id: 10, label: 'Alpha' });
+			expect(withSquads[2]?.squad).toEqual({ id: 20, label: 'Beta' });
+			expect(connection.calls[0]?.params).toEqual([10, 20]);
+		});
 	});
 
 	test('indexes belongsTo relations by foreign key', () => {
@@ -163,42 +119,34 @@ describe('hasMany eager loading', () => {
 	test('preserves empty parent groups', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[CrewRepositoryDefinition, SquadRepositoryDefinition] as const,
-			async ([crewRepository]) => {
-				const squads: Squad[] = [
-					{ id: 10, label: 'Alpha' },
-					{ id: 20, label: 'Beta' },
-				];
+		await withTables(connection, [crewTable, squadTable] as const, async ([crew]) => {
+			const squads: Squad[] = [
+				{ id: 10, label: 'Alpha' },
+				{ id: 20, label: 'Beta' },
+			];
 
-				connection.queue([]);
+			connection.queue([]);
 
-				const grouped = await crewRepository.loadBySquads(squads);
+			const grouped = await crew.loadHasManyForParents(squads, squadHasManyCrewMembers);
 
-				expect(grouped.get(10)).toEqual([]);
-				expect(grouped.get(20)).toEqual([]);
-			},
-		);
+			expect(grouped.get(10)).toEqual([]);
+			expect(grouped.get(20)).toEqual([]);
+		});
 	});
 
 	test('matches int4 parent keys to int8 child foreign keys', async () => {
 		const connection = new FakeConnection();
 
-		await withRepositories(
-			connection,
-			[CrewRepositoryDefinition, SquadRepositoryDefinition] as const,
-			async ([crewRepository]) => {
-				const squads: Squad[] = [{ id: 10, label: 'Alpha' }];
+		await withTables(connection, [crewTable, squadTable] as const, async ([crew]) => {
+			const squads: Squad[] = [{ id: 10, label: 'Alpha' }];
 
-				connection.queue([{ id: 1, name: 'Ripley', squad_id: 10n }]);
+			connection.queue([{ id: 1, name: 'Ripley', squad_id: 10n }]);
 
-				const grouped = await crewRepository.loadBySquads(squads);
+			const grouped = await crew.loadHasManyForParents(squads, squadHasManyCrewMembers);
 
-				expect(grouped.get(10)).toEqual([
-					{ id: 1, name: 'Ripley', squad_id: 10n as unknown as number },
-				]);
-			},
-		);
+			expect(grouped.get(10)).toEqual([
+				{ id: 1, name: 'Ripley', squad_id: 10n as unknown as number },
+			]);
+		});
 	});
 });

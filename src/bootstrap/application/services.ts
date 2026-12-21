@@ -76,6 +76,7 @@ import {
 	DATABASE_URL_CONFIG_KEY,
 	REDIS_URL_CONFIG_KEY,
 } from '../config';
+import { withApplicationModelScope } from '../modelInvocation';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 import { createViewProvider } from '../viewProvider';
 import { APPLICATION_WEBHOOKS, OutboundWebhooks } from '../webhooks';
@@ -260,6 +261,8 @@ export function createApplicationServices(
 
 	const operations = options.operations ?? invoke;
 
+	const invokeJob = env.TENANCY_DRIVER === 'rls' ? invoke : withApplicationModelScope(invoke);
+
 	const workspaceJobs =
 		env.TENANCY_DRIVER === 'rls' && !options.queueIdentity
 			? workspaceQueueIdentity(env)
@@ -327,7 +330,7 @@ export function createApplicationServices(
 			lifetime: 'application',
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
-				createApplicationQueueServices(invoke, {
+				createApplicationQueueServices(invokeJob, {
 					operations,
 					queueIdentity: options.queueIdentity ?? workspaceJobs,
 					resolveTenant: options.resolveTenant,

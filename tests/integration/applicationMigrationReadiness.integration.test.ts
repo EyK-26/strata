@@ -28,7 +28,7 @@ function withReadinessApp(
 			root,
 			database: () => ({ url: runtimeUrl, max: 2 }),
 			models: [],
-			repositories: [],
+
 			outbox: { listeners: [] },
 			tenancy: 'none',
 			frontend: 'api',

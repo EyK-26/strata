@@ -17,7 +17,7 @@ import { createdResponse, noContentResponse } from '@getstrata/core/http/respons
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 import { required, stringRule } from '@getstrata/core/validation/rules';
 
-import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { withBoundDatabase } from '../helpers/boundTableHarness';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 import { createMockDependencies } from './testHelpers';

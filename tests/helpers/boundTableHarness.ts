@@ -4,10 +4,6 @@ import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type {
-	AnyRepositoryDefinition,
-	RepositoryInstance,
-} from '@getstrata/core/database/definitions';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -21,13 +17,15 @@ import type {
 	Terminal,
 } from '../../src/core/database/driverPorts';
 import { postgresDialect } from '../../src/core/database/sqlDialects';
+import type { TableDefinition } from '../../src/core/database/table';
+import type { TableQuery } from '../../src/core/database/tableQuery';
 
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
 type SqlFixture = Pick<DatabaseConnection, 'unsafe' | 'begin'>;
 
 /** Synthetic SQL compiler adapter. These ACKs establish fixture behavior only. */
-function syntheticRepositoryPool(connection: SqlFixture): RawPool {
+function syntheticTablePool(connection: SqlFixture): RawPool {
 	function transaction(source: SqlFixture): RawTransaction {
 		const raw: RawTransaction = {
 			execute: (statement) => source.unsafe(statement.text, statement.params),
@@ -167,10 +165,10 @@ async function withBoundDatabase<T>(
 
 								const descriptor: ResourceSpec<RawPool> = connection
 									? {
-											name: 'repository-fixture',
+											name: 'table-fixture',
 											open: () => ({
 												ok: true,
-												value: syntheticRepositoryPool(connection),
+												value: syntheticTablePool(connection),
 											}),
 											close: () => {},
 										}
@@ -251,14 +249,24 @@ async function withBoundDatabase<T>(
 	}
 }
 
-type Repositories<D extends readonly AnyRepositoryDefinition[]> = {
-	[I in keyof D]: RepositoryInstance<D[I]>;
+type TestTable = {
+	readonly name: string;
+	readonly primaryKey: string;
+	readonly columns: readonly string[];
 };
 
-function withRepositories<const D extends readonly AnyRepositoryDefinition[], T>(
+type TableQueries<Definitions extends readonly TestTable[]> = {
+	[I in keyof Definitions]: Definitions[I] extends TableDefinition<infer R, infer K>
+		? R extends object
+			? TableQuery<R, K>
+			: never
+		: never;
+};
+
+function withTables<const Definitions extends readonly TestTable[], T>(
 	connection: SqlFixture,
-	definitions: D,
-	work: (repositories: Repositories<D>, database: DatabaseSession) => T | Promise<T>,
+	definitions: Definitions,
+	work: (tables: TableQueries<Definitions>, database: DatabaseSession) => T | Promise<T>,
 	services: readonly ServiceDeclaration[] = [],
 ): Promise<T> {
 	return withBoundDatabase(
@@ -266,20 +274,21 @@ function withRepositories<const D extends readonly AnyRepositoryDefinition[], T>
 			definition: {
 				default: 'main',
 				connections: { main: UNOPENED_POSTGRES },
-				repositories: definitions,
 			},
 			connection,
 			services,
 		},
 		(database) => {
-			const repositories = definitions.map((definition) =>
-				database.repository(definition as never),
-			) as Repositories<D>;
+			// Mapping selects each definition with its corresponding row and key types.
+			// Array.map cannot retain that relationship across a heterogeneous tuple.
+			const tables = definitions.map((definition) =>
+				database.table(definition as never),
+			) as TableQueries<Definitions>;
 
-			return work(repositories, database);
+			return work(tables, database);
 		},
 	);
 }
 
 export type { BoundDatabaseFixture, DatabaseInvocation, SqlFixture };
-export { syntheticRepositoryPool, withBoundDatabase, withRepositories };
+export { syntheticTablePool, withBoundDatabase, withTables };

@@ -84,15 +84,15 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 		'database/modelQuery',
 		'database/modelObservers',
 	],
-	repositoryOperations: [
+	tableOperations: [
 		'database/aggregateValues',
-		'database/baseRepository',
-		'database/repositoryPorts',
-		'database/repositoryReads',
-		'database/repositoryWrites',
-		'database/repositoryAggregates',
-		'database/repositoryRelationLoaders',
-		'database/repositoryQuery',
+
+		'database/tablePorts',
+		'database/tableReads',
+		'database/tableWrites',
+		'database/tableAggregates',
+		'database/tableRelationLoaders',
+		'database/tableQuery',
 	],
 	relations: [
 		'database/relations/shared',
@@ -292,7 +292,10 @@ const layerDependencies: Readonly<
 			'token',
 		],
 	},
-	sqlTypes: { values: ['queryExpressions'], types: ['sqlTypes', 'sqlCompiler', 'pagination'] },
+	sqlTypes: {
+		values: ['queryExpressions', 'definitionSnapshot'],
+		types: ['sqlTypes', 'sqlCompiler', 'pagination'],
+	},
 	queryExpressions: { values: ['querySnapshot', 'persistenceErrors'], types: ['sqlTypes'] },
 	sqlCompiler: {
 		values: ['sqlCompiler', 'ormIdentity', 'queryExpressions', 'persistenceErrors'],
@@ -328,7 +331,7 @@ const layerDependencies: Readonly<
 			'persistenceTypes',
 			'services',
 			'pagination',
-			'repositoryOperations',
+			'tableOperations',
 			'persistenceTypesPort',
 			'modelClass',
 			'modelAuthoring',
@@ -342,6 +345,7 @@ const layerDependencies: Readonly<
 	},
 	modelRegistry: {
 		values: [
+			'definitionSnapshot',
 			'services',
 			'token',
 			'ormDefinitions',
@@ -351,6 +355,7 @@ const layerDependencies: Readonly<
 			'scopedPolicy',
 		],
 		types: [
+			'sqlTypes',
 			'modelAuthoring',
 			'applicationTypes',
 			'executionOwnershipToken',
@@ -371,7 +376,7 @@ const layerDependencies: Readonly<
 		values: ['hydration', 'token', 'persistenceErrors', 'modelScope'],
 		types: [
 			'executionOwnershipToken',
-			'repositoryOperations',
+			'tableOperations',
 			'ormDefinitions',
 			'persistenceTypesPort',
 			'modelClass',
@@ -380,18 +385,18 @@ const layerDependencies: Readonly<
 		],
 	},
 	ormRuntime: {
-		values: ['repositoryOperations', 'modelClass', 'modelAuthoring'],
+		values: ['tableOperations', 'modelClass', 'modelAuthoring'],
 		types: ['relationTypes'],
 	},
 	modelAuthoring: {
 		values: ['ormDefinitions', 'ormRuntime', 'definitionSnapshot'],
-		types: ['token', 'repositoryOperations', 'modelAttributes', 'sqlTypes', 'modelClass'],
+		types: ['token', 'tableOperations', 'modelAttributes', 'sqlTypes', 'modelClass'],
 	},
 	modelTypes: {
 		values: [],
 		types: [
 			'ormDefinitions',
-			'repositoryOperations',
+			'tableOperations',
 			'modelClass',
 			'modelAttributes',
 			'modelOperations',
@@ -408,7 +413,7 @@ const layerDependencies: Readonly<
 			'modelOperations',
 			'querySnapshot',
 			'ormDefinitions',
-			'repositoryOperations',
+			'tableOperations',
 			'modelAuthoring',
 			'sqlCompiler',
 			'relationFacade',
@@ -417,14 +422,14 @@ const layerDependencies: Readonly<
 		],
 		types: ['pagination', 'relationTypes', 'sqlTypes', 'token'],
 	},
-	repositoryOperations: {
+	tableOperations: {
 		values: [
 			'queryExpressions',
 			'persistenceErrors',
 			'sqlCompiler',
 			'ormIdentity',
 			'querySnapshot',
-			'repositoryOperations',
+			'tableOperations',
 			'pagination',
 			'sqlTypes',
 			'modelLeaves',
@@ -433,7 +438,7 @@ const layerDependencies: Readonly<
 	},
 	relations: {
 		values: [
-			'repositoryOperations',
+			'tableOperations',
 			'ormIdentity',
 			'sqlCompiler',
 			'querySnapshot',
@@ -442,9 +447,12 @@ const layerDependencies: Readonly<
 			'relations',
 			'persistenceErrors',
 		],
-		types: ['dialect', 'sqlTypes', 'modelLeaves'],
+		types: ['dialect', 'sqlTypes', 'modelLeaves', 'ormDefinitions'],
 	},
-	modelLoader: { values: ['modelClass', 'relationFacade'], types: ['repositoryOperations'] },
+	modelLoader: {
+		values: ['modelClass', 'relationFacade', 'tableOperations', 'modelTypes'],
+		types: [],
+	},
 	modelAttributes: { values: ['password'], types: [] },
 	querySnapshot: { values: ['ormDefinitions'], types: [] },
 	provider: { values: [], types: ['applicationTypes', 'services'] },
@@ -463,13 +471,7 @@ const layerDependencies: Readonly<
 			'querySnapshot',
 			'relationFacade',
 		],
-		types: [
-			'repositoryOperations',
-			'relationTypes',
-			'modelLeaves',
-			'sqlTypes',
-			'persistenceTypesPort',
-		],
+		types: ['tableOperations', 'relationTypes', 'modelLeaves', 'sqlTypes', 'persistenceTypesPort'],
 	},
 	relationFacade: { values: ['relations'], types: [] },
 	container: { values: ['token', 'services'], types: [] },
@@ -697,8 +699,9 @@ const privateIdentityOwners: Readonly<Record<string, readonly string[]>> = {
 		'database/querySql',
 		'database/modelRegistry',
 		'tenant/scopedDatabasePolicy',
-		'database/baseRepository',
-		'database/repositoryPorts',
+
+		'database/tablePorts',
+		'database/tableWrites',
 		'database/model',
 		'database/modelObservers',
 		'database/modelFacade',
@@ -716,7 +719,7 @@ const privateIdentityOwners: Readonly<Record<string, readonly string[]>> = {
 		'database/relations/morphOne',
 		'database/relations/morphTo',
 		'database/relations/hasManyThrough',
-		'database/repositoryQuery',
+		'database/tableQuery',
 	].map(PATH),
 	[PATH('database/ormRuntime')]: ['database/modelRegistry', 'database/modelAuthoring'].map(PATH),
 };
@@ -774,7 +777,7 @@ function allows(file: string, edge: DependencyEdge): boolean {
 		return true;
 	}
 
-	if (file === PATH('database/repositoryWrites') && edge.path === 'node:util') {
+	if (file === PATH('database/tableWrites') && edge.path === 'node:util') {
 		return edge.exactEqualityImport === true;
 	}
 
@@ -838,7 +841,7 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 					edge.kind === 'import-statement' &&
 					(allows(file, { path: edge.path, typeOnly: false }) ||
 						// Bun only reports the path. The source scan below checks the named import.
-						(file === PATH('database/repositoryWrites') && edge.path === 'node:util'))
+						(file === PATH('database/tableWrites') && edge.path === 'node:util'))
 				)) {
 					report(
 						0,

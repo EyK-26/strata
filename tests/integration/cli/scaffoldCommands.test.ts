@@ -130,9 +130,9 @@ describe('makeModuleCommand', () => {
 			await ensureDirectory(join(workspace, 'src', 'models'));
 			await writeFile(
 				registerPath,
-				`import { Note, NoteRepository } from "./Note.ts";
+				`import { Note, NoteObserver } from "./Note.ts";
 export const modelDefinitions = [Note];
-export const repositoryDefinitions = [NoteRepository];
+export const observerDefinitions = [NoteObserver];
 `,
 			);
 			const { makeModuleCommand } = await import('@getstrata/cli/scaffold');
@@ -147,17 +147,17 @@ export const repositoryDefinitions = [NoteRepository];
 
 			const register = await Bun.file(registerPath).text();
 
-			expect(register).toBe(`import { Note, NoteRepository } from "./Note.ts";
+			expect(register).toBe(`import { Note, NoteObserver } from "./Note.ts";
 export const modelDefinitions = [Note];
-export const repositoryDefinitions = [NoteRepository];
+export const observerDefinitions = [NoteObserver];
 `);
-			const repository = await Bun.file(
+			const generatedModel = await Bun.file(
 				join(workspace, 'src/modules/invoice/models/Invoice.ts'),
 			).text();
 
-			expect(repository).toContain('class Invoice extends defineModel({');
-			expect(repository).not.toContain('Repository');
-			expect(repository).not.toContain('registerModelClass');
+			expect(generatedModel).toContain('class Invoice extends defineModel({');
+			expect(generatedModel).not.toContain('Repository');
+			expect(generatedModel).not.toContain('registerModelClass');
 			// The module registers its own model and grants its own abilities: no central edit.
 			const index = await Bun.file(join(workspace, 'src/modules/invoice/index.ts')).text();
 
@@ -379,11 +379,9 @@ describe('makeFactoryCommand', () => {
 
 			expect(factorySource).toContain('from "@getstrata/core/database/factory"');
 			expect(factorySource).toContain('definition: () => WidgetRecord');
-			expect(factorySource).toContain('persist?: FactoryPersist<WidgetRecord>');
-			expect(factorySource).toContain(
-				'function createWidgetFactory(\n  definition: () => WidgetRecord,\n  persist?: FactoryPersist<WidgetRecord>,\n)',
-			);
-			expect(factorySource).toContain('createFactory({ definition, persist })');
+			expect(factorySource).toContain('return createFactory<WidgetRecord, Widget>({');
+			expect(factorySource).toContain('persist: (values) => Widget.create({}, values)');
+
 			expect(factorySource).not.toContain('extends Factory');
 			expect(factorySource).not.toContain('as WidgetRecord');
 			await expect(makeFactoryCommand('widget')).rejects.toThrow(
@@ -590,7 +588,7 @@ test('make:model emits an executable class usable through session registration a
 
 		const { Contact } = (await import(path)) as { Contact: typeof ContactContract };
 
-		const { withBoundDatabase } = await import('../../helpers/boundRepositoryHarness');
+		const { withBoundDatabase } = await import('../../helpers/boundTableHarness');
 
 		const { isolatedConnection, withIsolatedPostgres } =
 			await import('../../helpers/isolatedPostgres');

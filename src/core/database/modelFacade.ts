@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import type {
+	BoundModel,
 	ModelBinding,
 	ModelDefinition,
 	ModelState,
@@ -16,7 +17,6 @@ import {
 
 import type { KeysetOptions } from '../pagination/index.ts';
 
-import type BaseRepository from './baseRepository.ts';
 import { Model } from './model.ts';
 import { getModelBinding, inspectModelState } from './modelAccess.ts';
 import {
@@ -35,8 +35,8 @@ import {
 	ModelQuery,
 	primaryKeyWhere,
 	type RelationNameInput,
-	repositoryPlan,
 	snapshotModelQuery,
+	tablePlan,
 } from './modelQuery.ts';
 import type {
 	ModelRelationFor,
@@ -46,7 +46,7 @@ import type {
 } from './modelRelationTypes';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { RelatedModelClass } from './relationQuery.ts';
-import type { RepositoryQuery } from './repositoryQuery.ts';
+import { TableQuery } from './tableQuery.ts';
 import type { ModelWhere, ModelWriteValues, QueryOptions, QueryWhere } from './types.ts';
 
 /*
@@ -87,7 +87,11 @@ function morphClassOf<R extends object, K extends keyof R & string>(model: Model
  * was built from as `object`. The class check is real; row and key types are erased to the
  * `Record<string, unknown>` view because one implementation serves every bound model.
  */
-function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
+function modelStatics<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+	model: BoundModel<R, K, M>,
+): BoundModelFacade<R, K, M>;
+function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel>;
+function modelStatics(model: object): object {
 	if (!(model instanceof BoundModelFacade)) {
 		throw new TypeError('Expected a bound model facade.');
 	}
@@ -103,11 +107,11 @@ function modelFacade<R extends object, K extends keyof R & string>(
 
 class BoundModelFacade<R extends object, K extends keyof R & string, M extends Model<R, K>> {
 	declare readonly prototype: M;
-	readonly #binding: ModelBinding<R, K, BaseRepository<R, K>>;
-	constructor(binding: ModelBinding<R, K, BaseRepository<R, K>>) {
+	readonly #binding: ModelBinding<R, K>;
+	constructor(binding: ModelBinding<R, K>) {
 		this.#binding = binding;
 	}
-	get binding(): ModelBinding<R, K, BaseRepository<R, K>> {
+	get binding(): ModelBinding<R, K> {
 		return this.#binding;
 	}
 	get definition(): ModelDefinition<R, K, M> {
@@ -160,18 +164,13 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	get $appends(): readonly string[] | undefined {
 		return this.definition.attributes.appends;
 	}
-	repository(): BaseRepository<R, K> {
-		getBindingPorts(this.binding).assertActive();
+	scopeQuery(): TableQuery<R, K> {
+		const ports = getBindingPorts(this.binding);
 
-		return this.binding.repository;
-	}
-	scopeQuery<A extends object, B extends keyof A & string>(
-		query: RepositoryQuery<A, B>,
-	): RepositoryQuery<A, B> {
-		getBindingPorts(this.binding).assertActive();
-		let scoped = query;
+		ports.assertActive();
+		let scoped = new TableQuery(this.binding);
 
-		for (const scope of getBindingPorts(this.binding).scopes) {
+		for (const scope of ports.scopes) {
 			scoped = scope(scoped).protectWhere();
 		}
 
@@ -257,7 +256,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): RelatedModelClass<A, B> {
 		const definition = isLazyRelatedRef(reference) ? reference() : reference;
 
-		return getBindingPorts(this.binding).model(definition);
+		return modelStatics(getBindingPorts(this.binding).model(definition));
 	}
 	private terminal<V, A>(
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
@@ -289,11 +288,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}
 	query<TModel extends object>(this: { prototype: TModel }): ModelQuery<TModel>;
 	query(this: object): ModelQuery {
-		const repository = modelStatics(this).repository();
-
-		const scopeQuery = BoundModelFacade.prototype.scopeQuery<Record<string, unknown>, 'id'>;
-
-		return new ModelQuery(this, scopeQuery.call(this, repository.query()));
+		return new ModelQuery(this, modelStatics(this).scopeQuery());
 	}
 
 	newFromRecord<TModel extends object>(
@@ -378,7 +373,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<void> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				await repositoryPlan(capturedQuery).chunk(input.count, async (rows) => {
+				await tablePlan(capturedQuery).chunk(input.count, async (rows) => {
 					return await input.callback(rows.map((row) => facade.newFromRecord(row, true)));
 				});
 			},
@@ -411,7 +406,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const page = await repositoryPlan(capturedQuery).cursorPaginate({
+				const page = await tablePlan(capturedQuery).cursorPaginate({
 					perPage: input.options.perPage,
 					cursor: input.options.cursor,
 				});
@@ -473,7 +468,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	find(this: object, id: unknown): Promise<Model<Record<string, unknown>, 'id'> | null> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const primaryKey = facade.repository().getTable().primaryKey;
+				const primaryKey = facade.binding.table.primaryKey;
 
 				capturedQuery.where(primaryKeyWhere(primaryKey, input.id));
 
@@ -699,7 +694,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 }
 
 function createBoundModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-	binding: ModelBinding<R, K, BaseRepository<R, K>>,
+	binding: ModelBinding<R, K>,
 ): BoundModelFacade<R, K, M> {
 	return new BoundModelFacade(binding);
 }

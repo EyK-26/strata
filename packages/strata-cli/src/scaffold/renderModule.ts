@@ -7,6 +7,12 @@ type ModuleRenderOptions = {
 	withWeb: boolean;
 };
 
+function moduleModelImport(name: string, reserved: readonly string[]) {
+	return reserved.includes(name)
+		? { imported: `${name} as ModuleModel`, local: 'ModuleModel' }
+		: { imported: name, local: name };
+}
+
 /** The abilities a module's routes require, one per action, as list items at `indent`. */
 function moduleAbilities(collection: string, indent: string): string {
 	return ['list', 'view', 'create', 'update', 'delete']
@@ -51,12 +57,26 @@ function renderModuleScaffold({
 
 	const tableName = pluralSlug.replaceAll('-', '_');
 
+	const policyModel = moduleModelImport(moduleName, ['AuthUser', 'Policy']);
+
+	const resourceModel = moduleModelImport(moduleName, ['PaginationMeta']);
+
+	const controllerModel = moduleModelImport(moduleName, [
+		'BusinessRouteHandler',
+		'CachedJson',
+		'Request',
+	]);
+
+	const routeModel = moduleModelImport(moduleName, ['CachedJson', 'HttpKernel']);
+
+	const registeredModel = moduleModelImport(moduleName, ['AppModule']);
+
 	const files = new Map<string, string>([
 		[
 			`models/${moduleName}.ts`,
-			`import { defineModel, field, type ModelAttributes } from "@getstrata/core/database/model";
+			`import { defineModel, field } from "@getstrata/core/database/model";
 
-class ${moduleName} extends defineModel({
+export class ${moduleName} extends defineModel({
   table: "${tableName}",
   fields: { id: field.number(), name: field.string() },
   defaultOrderBy: { column: "id", direction: "ASC" },
@@ -64,18 +84,13 @@ class ${moduleName} extends defineModel({
   static $fillable = ["name"] as const;
   static $timestamps = false;
 }
-
-type ${moduleName}Record = ModelAttributes<${moduleName}>;
-
-export { ${moduleName} };
-export type { ${moduleName}Record };
 `,
 		],
 		[
 			`policies/${moduleName}Policy.ts`,
 			`import type { AuthUser } from "@getstrata/core/auth/authContext";
 import { Policy } from "@getstrata/core/auth/policy";
-import type { ${moduleName} } from "../models/${moduleName}.ts";
+import type { ${policyModel.imported} } from "../models/${moduleName}.ts";
 
 class ${moduleName}Policy extends Policy {
   /** Collection routes: may this user list ${pluralSlug} at all? */
@@ -83,7 +98,7 @@ class ${moduleName}Policy extends Policy {
     return false;
   }
 
-  override view(_user: AuthUser | null, _resource: ${moduleName}): boolean {
+  override view(_user: AuthUser | null, _resource: ${policyModel.local}): boolean {
     return false;
   }
 
@@ -91,11 +106,11 @@ class ${moduleName}Policy extends Policy {
     return false;
   }
 
-  override update(_user: AuthUser | null, _resource: ${moduleName}): boolean {
+  override update(_user: AuthUser | null, _resource: ${policyModel.local}): boolean {
     return false;
   }
 
-  override delete(_user: AuthUser | null, _resource: ${moduleName}): boolean {
+  override delete(_user: AuthUser | null, _resource: ${policyModel.local}): boolean {
     return false;
   }
 }
@@ -115,23 +130,23 @@ export default ${moduleName}Policy;
 			'resources.ts',
 			`import { defineJsonResource, toPaginatedResourceCollection, toResourceCollection } from "@getstrata/core/http/resources";
 import type { PaginationMeta } from "@getstrata/core/pagination";
-import type { ${moduleName}Record } from "./models/${moduleName}.ts";
+import type { ${resourceModel.imported} } from "./models/${moduleName}.ts";
 
-const to${moduleName}Resource = defineJsonResource<${moduleName}Record>()({
+const to${moduleName}Resource = defineJsonResource<${resourceModel.local}>()({
   id: { schema: { type: "integer", minimum: 1 }, read: (record) => record.id },
-  name: { schema: { type: "string" }, read: (record) => record.name },
+  name: { schema: { type: "string" }, read: (record) => record.get("name") },
 });
 
 type ${moduleName}Resource = ReturnType<typeof to${moduleName}Resource>;
 
 function to${moduleName}ResourceCollection(
-  records: readonly ${moduleName}Record[],
+  records: readonly ${resourceModel.local}[],
 ): ${moduleName}Resource[] {
   return toResourceCollection(records, to${moduleName}Resource);
 }
 
 function to${moduleName}PaginatedResourceCollection(
-  records: readonly ${moduleName}Record[],
+  records: readonly ${resourceModel.local}[],
   meta: PaginationMeta,
 ) {
   return toPaginatedResourceCollection(records, meta, to${moduleName}Resource);
@@ -151,17 +166,14 @@ export type { ${moduleName}Resource };
 import type { CachedJson } from "@getstrata/core/contracts/di";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import { createdResponse, jsonResponse, noContentResponse } from "@getstrata/core/http/response";
-import type { RouteRequest } from "@getstrata/core/http/route";
 import { buildRequestCacheKey } from "@getstrata/core/http/validation";
-import { ${moduleName} } from "../../models/${moduleName}.ts";
+import { ${controllerModel.imported} } from "../../models/${moduleName}.ts";
 import {
   to${moduleName}PaginatedResourceCollection,
   to${moduleName}Resource,
 } from "../../resources.ts";
 import Store${moduleName}Request from "../requests/Store${moduleName}Request.ts";
 import Update${moduleName}Request from "../requests/Update${moduleName}Request.ts";
-
-type ${moduleName}RecordRequest = RouteRequest<{ id: string }>;
 
 const ${moduleIdentifier.toUpperCase()}_CACHE_TAG = "${pluralSlug}";
 
@@ -174,9 +186,9 @@ class ${moduleName}Controller {
     return await this.cachedJson(
       buildRequestCacheKey("/${pluralSlug}", request),
       async () => {
-        const result = await ${moduleName}.query().paginate(page);
+        const result = await ${controllerModel.local}.query().paginate(page);
 
-        return to${moduleName}PaginatedResourceCollection(result.data.map((record) => record.toObject()), result.meta);
+        return to${moduleName}PaginatedResourceCollection(result.data, result.meta);
       },
       [${moduleIdentifier.toUpperCase()}_CACHE_TAG],
       request,
@@ -186,21 +198,21 @@ class ${moduleName}Controller {
   readonly store: BusinessRouteHandler = async (request) => {
     const values = await new Store${moduleName}Request().validate(request);
 
-    const record = await ${moduleName}.create(values);
+    const record = await ${controllerModel.local}.create(values);
 
-    return createdResponse(to${moduleName}Resource(record.toObject()));
+    return createdResponse(to${moduleName}Resource(record));
   };
 
-  readonly show = (_request: ${moduleName}RecordRequest, record: ${moduleName}) =>
-    jsonResponse(to${moduleName}Resource(record.toObject()));
+  readonly show = (_request: Request, record: ${controllerModel.local}) =>
+    jsonResponse(to${moduleName}Resource(record));
 
-  readonly update = async (request: ${moduleName}RecordRequest, record: ${moduleName}) => {
+  readonly update = async (request: Request, record: ${controllerModel.local}) => {
     const updated = await record.update(await new Update${moduleName}Request().validate(request));
 
-    return jsonResponse(to${moduleName}Resource(updated.toObject()));
+    return jsonResponse(to${moduleName}Resource(updated));
   };
 
-  readonly destroy = async (_request: ${moduleName}RecordRequest, record: ${moduleName}) => {
+  readonly destroy = async (_request: Request, record: ${controllerModel.local}) => {
     await record.delete();
 
     return noContentResponse();
@@ -213,13 +225,13 @@ export default ${moduleName}Controller;
 		[
 			'routes.ts',
 			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
-import { definePolicies, recordPolicy, routePolicy } from "@getstrata/core/auth/policy";
-import type { AppRouteDeclarations, CachedJson } from "@getstrata/core/contracts/di";
+import { definePolicies } from "@getstrata/core/auth/policy";
+import type { CachedJson } from "@getstrata/core/contracts/di";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller.ts";
 import Store${moduleName}Request from "./http/requests/Store${moduleName}Request.ts";
 import Update${moduleName}Request from "./http/requests/Update${moduleName}Request.ts";
 import { to${moduleName}Resource } from "./resources.ts";
-import { ${moduleName} } from "./models/${moduleName}.ts";
+import { ${routeModel.imported} } from "./models/${moduleName}.ts";
 import ${moduleName}Policy from "./policies/${moduleName}Policy.ts";
 
 const policies = definePolicies({ "${pluralSlug}": new ${moduleName}Policy() });
@@ -231,21 +243,18 @@ function create${moduleName}Routes(
 ) {
   const controller = new ${moduleName}Controller(cachedJson);
 
-  const apiBase = apiPrefix + "/${pluralSlug}";
-
-  const find = (id: number) => ${moduleName}.find(id);
-
-  return {
-    [apiBase]: {
-      GET: kernel.route(controller.index, { auth: "required", ability: "${pluralSlug}:list", policy: routePolicy(policies, "${pluralSlug}", "viewAny"), openApi: { summary: "List ${pluralSlug}", resource: to${moduleName}Resource, pagination: true } }),
-      POST: kernel.route(controller.store, { auth: "required", ability: "${pluralSlug}:create", policy: routePolicy(policies, "${pluralSlug}", "create"), openApi: { summary: "Create ${moduleName}", body: Store${moduleName}Request, resource: to${moduleName}Resource, status: 201 } }),
+  return kernel.resource(apiPrefix + "/${pluralSlug}", {
+    model: ${routeModel.local},
+    policy: "${pluralSlug}",
+    controller,
+    actions: {
+      index: { ability: "${pluralSlug}:list", openApi: { summary: "List ${pluralSlug}", resource: to${moduleName}Resource, pagination: true } },
+      store: { ability: "${pluralSlug}:create", openApi: { summary: "Create ${moduleName}", body: Store${moduleName}Request, resource: to${moduleName}Resource, status: 201 } },
+      show: { ability: "${pluralSlug}:view", etag: true, openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } },
+      update: { ability: "${pluralSlug}:update", openApi: { summary: "Update ${moduleName}", body: Update${moduleName}Request, resource: to${moduleName}Resource } },
+      destroy: { ability: "${pluralSlug}:delete", openApi: { summary: "Delete ${moduleName}", responses: { 204: { description: "Record deleted" } } } },
     },
-    [apiBase + "/:id"]: {
-      GET: kernel.bindModel("id", find, { ...recordPolicy(policies, "${pluralSlug}", "view"), etag: true }, controller.show, { auth: "required", ability: "${pluralSlug}:view", openApi: { summary: "Read ${moduleName}", resource: to${moduleName}Resource } }),
-      PATCH: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "update"), controller.update, { auth: "required", ability: "${pluralSlug}:update", openApi: { summary: "Update ${moduleName}", body: Update${moduleName}Request, resource: to${moduleName}Resource } }),
-      DELETE: kernel.bindModel("id", find, recordPolicy(policies, "${pluralSlug}", "delete"), controller.destroy, { auth: "required", ability: "${pluralSlug}:delete", openApi: { summary: "Delete ${moduleName}", responses: { 204: { description: "Record deleted" } } } }),
-    },
-  } satisfies AppRouteDeclarations;
+  });
 }
 
 export { create${moduleName}Routes, policies };
@@ -255,7 +264,7 @@ export { create${moduleName}Routes, policies };
 			'index.ts',
 			`import { type AppModule } from "@getstrata/bootstrap/contracts";
 import ${moduleName}Controller from "./http/controllers/${moduleName}Controller.ts";
-import { ${moduleName} } from "./models/${moduleName}.ts";
+import { ${registeredModel.imported} } from "./models/${moduleName}.ts";
 import { create${moduleName}Routes, policies } from "./routes.ts";${
 				withWeb
 					? `
@@ -268,7 +277,7 @@ const ${moduleVariable}: AppModule = {
   order: 100,
   tableName: "${tableName}",
   cacheTags: ["${pluralSlug}"],
-  models: [${moduleName}],
+  models: [${registeredModel.local}],
   // Administrators hold these abilities; ${moduleName}Policy still denies each action until
   // you implement it.
   abilities: {
@@ -304,7 +313,6 @@ export { create${moduleName}WebRoutes } from "./webRoutes.ts";`
 					: ''
 			}
 export { ${moduleName} } from "./models/${moduleName}.ts";
-export type { ${moduleName}Record } from "./models/${moduleName}.ts";
 `,
 		],
 	]);
@@ -320,6 +328,8 @@ function renderModuleWebScaffold(moduleName: string, pluralSlug: string, withWeb
 	const viewFiles = new Map<string, string>();
 
 	if (withWeb) {
+		const model = moduleModelImport(moduleName, ['BusinessRouteHandler', 'NamespacedViewRenderer']);
+
 		viewFiles.set(
 			'Index.tsx',
 			`export default function Index({ data }: { data: Record<string, unknown> }) {
@@ -349,17 +359,18 @@ function renderModuleWebScaffold(moduleName: string, pluralSlug: string, withWeb
 			`import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import type { NamespacedViewRenderer } from "@getstrata/core/view";
-import { ${moduleName} } from "../../models/${moduleName}.ts";
+import { ${model.imported} } from "../../models/${moduleName}.ts";
+import { to${moduleName}Resource } from "../../resources.ts";
 
 class ${moduleName}WebController {
   constructor(private readonly views: NamespacedViewRenderer) {}
 
   readonly index: BusinessRouteHandler = async (request) => {
-    const result = await ${moduleName}.query().paginate(parsePaginationQuery(request));
+    const result = await ${model.local}.query().paginate(parsePaginationQuery(request));
 
     return this.views.render("index", {
         layout: { title: "${moduleName}s" },
-        records: result.data.map(record => record.toObject()),
+        records: result.data.map(to${moduleName}Resource),
         meta: result.meta,
       }, { request },
     );
@@ -397,4 +408,10 @@ export { create${moduleName}WebRoutes };
 	return { webFiles, viewFiles };
 }
 
-export { moduleAbilities, renderModuleFormRequest, renderModuleScaffold, renderModuleWebScaffold };
+export {
+	moduleAbilities,
+	moduleModelImport,
+	renderModuleFormRequest,
+	renderModuleScaffold,
+	renderModuleWebScaffold,
+};

@@ -48,7 +48,7 @@ const PARALLEL_E2E_FILES = new Set(
 		'providerPhaseAdmission',
 		'redisProtocolContracts',
 		'relationQueryContracts',
-		'repositoryRebinding',
+		'modelSessions',
 		'routeCollisionContracts',
 		'starterCombinations',
 		'starterCsrfTargetOrigin',

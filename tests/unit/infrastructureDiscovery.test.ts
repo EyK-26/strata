@@ -162,7 +162,7 @@ test('reset invalidates pending job publication', async () => {
 
 test('listener discovery awaits TLA, copies immutable declarations, and rejects malformed helpers', async () => {
 	const directory = await fixture({
-		'a.ts': 'await Bun.sleep(25); export default {services:[],repositoryEffects:[]};',
+		'a.ts': 'await Bun.sleep(25); export default {services:[],modelEffects:[]};',
 		'nested/b.js': "export {default} from '../a.ts';",
 		'helper.ts': 'export default 123;',
 	});
@@ -177,10 +177,10 @@ test('listener discovery awaits TLA, copies immutable declarations, and rejects 
 			(value) =>
 				Object.isFrozen(value) &&
 				Object.isFrozen(value.services) &&
-				Object.isFrozen(value.repositoryEffects),
+				Object.isFrozen(value.modelEffects),
 		),
 	).toBe(true);
-	const declaration = { services: [], repositoryEffects: [] };
+	const declaration = { services: [], modelEffects: [] };
 
 	const manifest = [declaration, declaration];
 
@@ -191,7 +191,7 @@ test('listener discovery awaits TLA, copies immutable declarations, and rejects 
 	expect(await discoverListeners({ manifest })).toEqual(values);
 	await expect(discoverListeners({ manifest: [1] as never })).rejects.toThrow('manifest[0]');
 	const legacy = await fixture({
-		'cjs.js': 'module.exports={default:{services:[],repositoryEffects:[]}};',
+		'cjs.js': 'module.exports={default:{services:[],modelEffects:[]}};',
 	});
 
 	expect(await discoverListeners({ directory: legacy })).toHaveLength(1);
@@ -371,21 +371,21 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 const jobRegistry = new JobRegistry();
 import {service} from '@getstrata/core/contracts/services';
 import {createServiceToken} from '@getstrata/core/contracts/token';
-import {BaseRepository} from '@getstrata/core/database/baseRepository';
-import {defineRepository,repositoryEffects} from '@getstrata/core/database/definitions';
+import {defineModel,field} from '@getstrata/core/database/model';
+import {modelEffects} from '@getstrata/core/database/definitions';
 import {createDatabaseBindings} from '@getstrata/core/database/bindings';
 let jobs=0,listeners=0,boots=0;
 class Example {static jobName='bundled-job'; async handle(){jobs++;}}
 const jobManifest=[Example];
 const listenerToken=createServiceToken('fixture.listener');
-const repository=defineRepository({name:'Fixture',table:{name:'fixture',primaryKey:'id',columns:['id']},dependencies:[],create:binding=>new BaseRepository(binding)});
-const listenerManifest=[{services:[service(listenerToken,{lifetime:'application',dependencies:[],async create(){await Bun.sleep(5);listeners++;return async()=>{};}})],repositoryEffects:[repositoryEffects(repository,[{action:'created',afterCommit:listenerToken}])]}];
+class Fixture extends defineModel({table:'fixture',fields:{id:field.number()}}){}
+const listenerManifest=[{services:[service(listenerToken,{lifetime:'application',dependencies:[],async create(){await Bun.sleep(5);listeners++;return async()=>{};}})],modelEffects:[modelEffects(Fixture,[{action:'created',afterCommit:listenerToken}])]}];
 const discovery=createModuleDiscovery({manifest:[{name:'feature',providers:[{name:'feature.boot',async boot(){boots++;}}]}]});
 const [modules,again] = await Promise.all([discovery.load(),discovery.load()]);
 await Promise.all([discoverJobs(jobRegistry, {manifest:jobManifest}),discoverJobs(jobRegistry, {manifest:jobManifest})]);
 const before={boots,listeners};
 const declarations=await discoverListeners({manifest:listenerManifest});
-const application=createApplication({providers:[],services:[...declarations.flatMap(value=>value.services),...createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened_test'}},repositories:[repository],repositoryEffects:declarations.flatMap(value=>value.repositoryEffects)})]});
+const application=createApplication({providers:[],services:[...declarations.flatMap(value=>value.services),...createDatabaseBindings({default:'main',connections:{main:{url:'postgres://strata@127.0.0.1:1/unopened_test'}},models:[Fixture],modelEffects:declarations.flatMap(value=>value.modelEffects)})]});
 await application.start();
 await jobRegistry.create('bundled-job').handle({});
 if(!(await application.stop()).successful)throw new Error('Bundled application cleanup failed');
