@@ -236,9 +236,12 @@ merge needed changes by hand. Adoption checks the generated files that currently
 available capability installers would change. Those files must match the target
 reference and belong to the recorded inventory. The `package.json` check only
 requires compatible dependencies. Paths the installers would create must be free.
-For a 12.0.1 React starter moving to 14.0.0, update the
-generated `README.md` to the target version before applying adoption. Save any
-custom edits to these files and reapply them after installing the capability.
+For example, the 12.0.1 React starter with RLS moving to 14.0.0 required
+reconciling both `README.md` and `AGENTS.md` with the target reference.
+Save your edits and reapply them after installation. Review the new field
+helper in `resources/js/Layouts/App.tsx` and the password hints in
+`Register.tsx` and `ResetPassword.tsx` together. The installer cannot
+update these application views on your behalf.
 Review dependency additions and keep historical migrations as recorded.
 
 ```sh

@@ -102,7 +102,7 @@ Update custom clients to send the user's input verbatim and use the new policy
 when collecting a replacement password.
 
 The initial-admin CLI requires at least 16 Unicode code points and at most
-256 UTF-8 bytes, with additional checks for control characters and the demo
+256 UTF-8 bytes, with at least one non-whitespace character. It also checks for control characters and the demo
 password.
 
 ## Named guards

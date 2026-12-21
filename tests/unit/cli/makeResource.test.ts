@@ -27,7 +27,7 @@ async function workspace(run: () => Promise<void>) {
 test('standalone resource maker still produces one presenter', () =>
 	workspace(async () => {
 		await makeResourceCommand('Product');
-		expect(await readdir('src', { recursive: true })).toEqual([
+		expect((await readdir('src', { recursive: true })).sort()).toEqual([
 			'http',
 			'http/resources',
 			'http/resources/ProductResource.ts',
@@ -93,10 +93,10 @@ for (const link of [false, true]) {
 				await symlink('../../existing.ts', route);
 			}
 
-			const before = await readdir('src', { recursive: true });
+			const before = (await readdir('src', { recursive: true })).sort();
 
 			await expect(makeResourceCommand('Product', '--crud')).rejects.toThrow('already exists');
-			expect(await readdir('src', { recursive: true })).toEqual(before);
+			expect((await readdir('src', { recursive: true })).sort()).toEqual(before);
 			expect(await readFile(original, 'utf8')).toBe('// user-owned route\n');
 		}));
 }
