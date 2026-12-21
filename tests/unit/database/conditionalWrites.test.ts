@@ -140,8 +140,10 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 		},
 	);
 });
-test('bulk writes do not synthesize row observer or transactional-listener events', async () => {
+test('bulk writes reject required row effects before SQL without synthesizing events for other operations', async () => {
 	let calls = 0;
+
+	let writes = 0;
 
 	type Row = { id: number; owner: string; stock: number; deleted_at: Date | null };
 
@@ -165,6 +167,8 @@ test('bulk writes do not synthesize row observer or transactional-listener event
 			},
 			connection: {
 				async unsafe<T>() {
+					writes++;
+
 					return [{ id: 1 }] as T[];
 				},
 			},
@@ -178,9 +182,16 @@ test('bulk writes do not synthesize row observer or transactional-listener event
 			],
 		},
 		async (database) => {
-			expect(await database.model(definition).query().where({ id: 1 }).update({ stock: 1 })).toBe(
-				1,
+			const stock = database.model(definition);
+
+			await expect(stock.query().where({ id: 1 }).update({ stock: 1 })).rejects.toThrow(
+				'Bulk writes cannot deliver updated row effects',
 			);
+			expect(writes).toBe(0);
+			expect(calls).toBe(0);
+			expect(await stock.query().where({ id: 1 }).delete()).toBe(1);
+			expect(await database.table(table).where({ id: 2 }).update({ stock: 1 })).toBe(1);
+			expect(writes).toBe(2);
 			expect(calls).toBe(0);
 		},
 	);
