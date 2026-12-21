@@ -45,9 +45,14 @@ function renderModelController(className: string, segments: string[], model: Res
 
 	const request = `Save${className.slice(0, -'Controller'.length)}Request`;
 
-	const record = [className, 'BusinessRouteHandler', 'FormRequest', 'Request', request].includes(
-		local,
-	)
+	const record = [
+		className,
+		'BusinessRouteHandler',
+		'FormRequest',
+		'Request',
+		'RouteRequest',
+		request,
+	].includes(local)
 		? `Resource${local}`
 		: local;
 
@@ -80,6 +85,7 @@ function renderModelController(className: string, segments: string[], model: Res
 import { FormRequest } from "@getstrata/core/http/formRequest";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import { ${responseImports} } from "@getstrata/core/http/response";
+import type { RouteRequest } from "@getstrata/core/http/route";
 import { maxLength, minLength, required, stringRule } from "@getstrata/core/validation/rules";
 import ${imported} from ${JSON.stringify(modelImport)};
 
@@ -108,15 +114,15 @@ export class ${className} {
     return ${created};
   };
 
-  readonly show = (_request: Request, record: ${record}) => ${json}(${present}(record));
+  readonly show = (_request: RouteRequest<{ id: string }>, record: ${record}) => ${json}(${present}(record));
 
-  readonly update = async (request: Request, record: ${record}) => {
+  readonly update = async (request: RouteRequest<{ id: string }>, record: ${record}) => {
     const values = await new ${request}().validate(request);
 
     return ${json}(${present}(await record.update(values)));
   };
 
-  readonly destroy = async (_request: Request, record: ${record}) => {
+  readonly destroy = async (_request: RouteRequest<{ id: string }>, record: ${record}) => {
     await record.delete();
 
     return noContentResponse();

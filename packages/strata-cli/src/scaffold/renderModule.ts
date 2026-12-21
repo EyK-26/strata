@@ -65,6 +65,7 @@ function renderModuleScaffold({
 		'BusinessRouteHandler',
 		'CachedJson',
 		'Request',
+		'RouteRequest',
 	]);
 
 	const routeModel = moduleModelImport(moduleName, ['CachedJson', 'HttpKernel']);
@@ -166,6 +167,7 @@ export type { ${moduleName}Resource };
 import type { CachedJson } from "@getstrata/core/contracts/di";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import { createdResponse, jsonResponse, noContentResponse } from "@getstrata/core/http/response";
+import type { RouteRequest } from "@getstrata/core/http/route";
 import { buildRequestCacheKey } from "@getstrata/core/http/validation";
 import { ${controllerModel.imported} } from "../../models/${moduleName}.ts";
 import {
@@ -203,16 +205,16 @@ class ${moduleName}Controller {
     return createdResponse(to${moduleName}Resource(record));
   };
 
-  readonly show = (_request: Request, record: ${controllerModel.local}) =>
+  readonly show = (_request: RouteRequest<{ id: string }>, record: ${controllerModel.local}) =>
     jsonResponse(to${moduleName}Resource(record));
 
-  readonly update = async (request: Request, record: ${controllerModel.local}) => {
+  readonly update = async (request: RouteRequest<{ id: string }>, record: ${controllerModel.local}) => {
     const updated = await record.update(await new Update${moduleName}Request().validate(request));
 
     return jsonResponse(to${moduleName}Resource(updated));
   };
 
-  readonly destroy = async (_request: Request, record: ${controllerModel.local}) => {
+  readonly destroy = async (_request: RouteRequest<{ id: string }>, record: ${controllerModel.local}) => {
     await record.delete();
 
     return noContentResponse();

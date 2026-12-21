@@ -66,6 +66,9 @@ test('grouped resource files agree on model, validation, projection and policy',
 			'toProductResource } from "../../resources/Shop/ProductResource.ts"',
 		);
 		expect(controller).toContain('ResourceModel.query()');
+		expect(
+			controller.match(/request: RouteRequest<\{ id: string \}>,\s+record: ResourceModel/g),
+		).toHaveLength(3);
 		expect(controller).toContain('ResourceModel.create(values)');
 		expect(controller).not.toContain('database.model(');
 		expect(controller).toContain('.orderBy({ id: "asc" })');

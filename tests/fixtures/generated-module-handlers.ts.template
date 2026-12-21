@@ -28,6 +28,8 @@ export function generatedHandlerContracts(
   controller.destroy(item, model);
   // @ts-expect-error A model-bound read requires an id, not an unrelated parameter.
   controller.show(other, model);
+  // @ts-expect-error A model-bound update requires the actual id parameter.
+  controller.update(other, model);
   // @ts-expect-error A model-bound delete requires the actual id parameter.
   controller.destroy(other, model);
   for (const route of Object.values(createTargetRoutes(cachedJson, kernel))) {

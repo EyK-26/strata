@@ -128,7 +128,9 @@ test('resource controllers use scoped queries without retaining request state', 
 	]) {
 		for (const name of ['show', 'update', 'destroy']) {
 			expect(source).toMatch(
-				new RegExp(`readonly ${name} = (?:async )?\\(_?request: \\w+, record: \\w+\\)`),
+				new RegExp(
+					`readonly ${name} = (?:async )?\\(_?request: RouteRequest<{ id: string }>, record: \\w+\\)`,
+				),
 			);
 		}
 

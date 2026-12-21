@@ -119,6 +119,7 @@ export default ${moduleIdentifier}Module;
 			`import type { BusinessRouteHandler } from "@getstrata/bootstrap/contracts";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import { noContentResponse, privateJsonResponse } from "@getstrata/core/http/response";
+import type { RouteRequest } from "@getstrata/core/http/route";
 import { ${moduleName} as ModuleModel } from "../../models/${moduleName}.ts";
 import { to${moduleName}Resource } from "../../resources.ts";
 import { Store${moduleName}Request } from "../requests/Store${moduleName}Request.ts";
@@ -139,15 +140,15 @@ export class ${moduleName}Controller {
     return privateJsonResponse(to${moduleName}Resource(record), { status: 201 });
   };
 
-  readonly show = (_request: Request, record: ModuleModel) => privateJsonResponse(to${moduleName}Resource(record));
+  readonly show = (_request: RouteRequest<{ id: string }>, record: ModuleModel) => privateJsonResponse(to${moduleName}Resource(record));
 
-  readonly update = async (request: Request, record: ModuleModel) => {
+  readonly update = async (request: RouteRequest<{ id: string }>, record: ModuleModel) => {
     await record.update(await new Update${moduleName}Request().validate(request));
 
     return privateJsonResponse(to${moduleName}Resource(record));
   };
 
-  readonly destroy = async (_request: Request, record: ModuleModel) => {
+  readonly destroy = async (_request: RouteRequest<{ id: string }>, record: ModuleModel) => {
     await record.delete();
 
     return noContentResponse();

@@ -428,6 +428,9 @@ export default class SaveReportRequest extends defineModel({
 		);
 
 		expect(generated).toContain('import Product from "../../../models/Product.ts"');
+		expect(
+			generated.match(/request: RouteRequest<\{ id: string \}>,\s+record: Product/g),
+		).toHaveLength(3);
 		expect(generated).toContain('Product.create(values)');
 		expect(generated).not.toContain('randomUUID');
 		await makeControllerCommand(
